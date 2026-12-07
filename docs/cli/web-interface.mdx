@@ -93,9 +93,7 @@ curl \
   http://127.0.0.1:8000/api/history
 ```
 
-The HTML view displays agent names, filter values, and event data as text.
-Characters such as angle brackets and quotation marks remain visible in the
-displayed values.
+Monitoring values and history filters are displayed as text: HTML markup in an agent name, event payload, or filter value is not interpreted by the page. JSON responses preserve the original values.
 
 ## Status Codes
 
@@ -128,9 +126,7 @@ curl -i "http://127.0.0.1:8000/api/agents/ghost?format=json"
 The correlation fields are omitted above; the full shape is in
 [Error Responses](/cli/runtime-commands#error-responses).
 
-ZeroMQ requests run in worker threads, so `/api/health` can respond while
-monitoring requests wait for their five-second timeout. The command interface
-may process commands sequentially.
+ZeroMQ requests run in worker threads. A slow or unreachable orchestrator does not block the web event loop, so `/api/health` can still respond while monitoring requests wait for their five-second timeout. The command interface may still process commands sequentially.
 
 ## History Filters
 

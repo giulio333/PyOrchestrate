@@ -33,13 +33,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The web monitor escapes data in HTML pages so that markup characters in
-  names, filters, and event data display as text.
 - `pyorchestrate create` protects an existing `starter.py`. A newly generated
   starter runs in daemon mode so CLI commands work even before agents are registered.
-- Web monitoring waits for ZeroMQ replies in worker threads, so health checks
-  can respond while monitoring requests wait for their five-second timeout.
-  Each request closes its ZeroMQ channel in the worker thread that opened it.
+
+- The web monitoring pages escape inline-script data, metadata and filter
+  values so agent/event content and query parameters cannot inject HTML or
+  terminate the page script. JSON responses retain the original values.
+
+- Web monitoring requests no longer block the HTTP event loop while waiting
+  for ZeroMQ replies. Health checks remain responsive during a slow or
+  unreachable orchestrator; the five-second timeout and response payloads
+  are unchanged. Each request also closes its ZeroMQ channel in the worker
+  that created it, avoiding socket cleanup from a different thread.
 
 - Documentation snippets that misled or failed a type checker: the validation
   example declared its agent's `Config` on `BaseClassConfig` instead of
@@ -130,13 +135,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   floating in CI while `uv.lock` held `2.20.0`, a local regeneration rewrote
   files whose docstrings had not changed, and each new Pygments release would
   have produced a regeneration commit of its own.
-- The Python snippets in `docs/` and the README are tested
-  (`test/test_docs_snippets.py`): every `PyOrchestrate` import must resolve,
-  every complete snippet must pass mypy, and every keyword passed to a
-  framework `Config(...)` must be one of its settings, since an unknown one is
-  stored as a user-defined attribute that nothing reads. Run against the
-  documentation as it stood before this release's snippet fixes, it reports
-  each of them.
 
 ### Removed
 
