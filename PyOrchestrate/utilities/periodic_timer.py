@@ -88,8 +88,8 @@ class PeriodicTimer:
                 method returns immediately.
 
         Returns:
-            bool: Returns True if the `stop_event` was set during the wait, indicating
-                that the loop should terminate. Returns False otherwise.
+            bool: Returns True if `stop_event` is set, even when the timer is
+                already behind schedule. Returns False otherwise.
 
         Example:
             ```python
@@ -119,7 +119,7 @@ class PeriodicTimer:
                 self.reset()
             # Compensating: keep the absolute schedule, so the following
             # iterations recover the delay and the average rate is preserved
-            return False
+            return stop_event.wait(timeout=0)
 
     def reset(self):
         """
