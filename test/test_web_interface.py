@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from fastapi import HTTPException
 
@@ -58,6 +60,24 @@ def test_web_server_defaults_to_cli_zmq_address():
 
     assert config.port == 8000
     assert config.socket_path == "tcp://127.0.0.1:5555"
+
+
+def test_html_monitor_displays_markup_characters_as_text():
+    label = 'Worker <blue> & "green"'
+    data = {"timestamp": label, "agent": label}
+    response = server.create_html_response(
+        label, data, "/api/history", show_filters=True, current_params={"agent": label}
+    )
+    html = response.body.decode("utf-8")
+    escaped = "Worker &lt;blue&gt; &amp; &quot;green&quot;"
+
+    assert f"<title>{escaped} - PyOrchestrate</title>" in html
+    assert f'<span id="timestamp">{escaped}</span>' in html
+    assert f'value="{escaped}"' in html
+
+    script_value = html.split("const jsonData = ", 1)[1].split(";\n", 1)[0]
+    assert "<" not in script_value
+    assert json.loads(json.loads(script_value)) == data
 
 
 def test_web_server_only_exposes_supported_orchestrator_routes():

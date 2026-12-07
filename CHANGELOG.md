@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The web monitor escapes data in HTML pages so that markup characters in
+  names, filters, and event data display as text.
 - `pyorchestrate create` protects an existing `starter.py`. A newly generated
   starter runs in daemon mode so CLI commands work even before agents are registered.
 - Web monitoring waits for ZeroMQ replies in worker threads, so health checks
