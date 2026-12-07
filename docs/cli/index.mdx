@@ -64,58 +64,41 @@ pyorchestrate --help
 
 ## Getting Started
 
-### Basic Usage
+### Create and Start a Project
 
 ```bash
-# Initialize a new project
 pyorchestrate create my-project
-
-# Show CLI help
-pyorchestrate --help
-
-# Show WebServer help
-pyorchestrate-web --help
-
-# Start web interface
-pyorchestrate-web --host 0.0.0.0 --port 8000 --socket tcp://127.0.0.1:5555
+cd my-project
+python starter.py
 ```
 
-### Runtime Control
+The generated starter runs in daemon mode with the command interface on
+`tcp://127.0.0.1:5555`. It stays available even with no registered agents.
+If the target already contains `starter.py`, `create` reports an error and
+preserves the file.
 
-To use runtime commands, the orchestrator command interface must be enabled. It is enabled by default, but configuring it explicitly makes the runtime endpoint clear:
-
-```python
-from PyOrchestrate.core.orchestrator import Orchestrator
-
-config = Orchestrator.Config(
-    enable_command_interface=True,
-    command_zmq_address="tcp://127.0.0.1:5555",
-)
-
-orchestrator = Orchestrator(config=config)
-```
-
-Then you can control the running orchestrator:
+In another terminal, inspect the orchestrator and then shut it down:
 
 ```bash
-# List all agents and their status
+pyorchestrate status
 pyorchestrate ps
-
-# Get orchestrator statistics (real-time monitoring)
-pyorchestrate stats
-
-# Start a specific agent
-pyorchestrate start MyAgent
-
-# Get event history
-pyorchestrate history --last 10
-
-# Shutdown orchestrator
 pyorchestrate shutdown
-
-# Start web interface for visual monitoring
-pyorchestrate-web --port 8000 --socket tcp://127.0.0.1:5555
 ```
+
+To configure an existing project for CLI control, see [CLI Configuration](/cli/configuration#long-running-orchestrators).
+
+### Web Monitoring
+
+From the PyOrchestrate source checkout, install the `web` extra. With the
+orchestrator running, start the monitor in another terminal:
+
+```bash
+pip install ".[web]"
+pyorchestrate-web
+```
+
+Open `http://127.0.0.1:8000` and see [Web Interface](/cli/web-interface) for
+configuration and authentication.
 
 ## Architecture
 

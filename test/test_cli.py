@@ -1,4 +1,7 @@
 import json
+import socket
+import subprocess
+import sys
 from unittest.mock import MagicMock
 
 import pytest
@@ -94,6 +97,64 @@ def test_starter_template_uses_current_command_interface_config():
     compile(CLIConstants.STARTER_TEMPLATE, "starter.py", "exec")
     assert 'command_zmq_address="tcp://127.0.0.1:5555"' in CLIConstants.STARTER_TEMPLATE
     assert "command_socket_path" not in CLIConstants.STARTER_TEMPLATE
+
+
+def _run_cli(*args, cwd):
+    return subprocess.run(
+        [sys.executable, "-m", "PyOrchestrate.cli", *args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+
+def test_create_preserves_an_existing_starter(tmp_path):
+    _run_cli("create", "demo", cwd=tmp_path).check_returncode()
+    starter = tmp_path / "demo" / "starter.py"
+    custom_source = "# My starter configuration\n"
+    starter.write_text(custom_source, encoding="utf-8")
+
+    result = _run_cli("create", "demo", cwd=tmp_path)
+
+    assert result.returncode != 0
+    assert "starter.py" in result.stdout + result.stderr
+    assert starter.read_text(encoding="utf-8") == custom_source
+
+
+def test_generated_starter_accepts_runtime_commands_with_no_agents(tmp_path):
+    _run_cli("create", "demo", cwd=tmp_path).check_returncode()
+    project = tmp_path / "demo"
+    starter = project / "starter.py"
+    with socket.socket() as available:
+        available.bind(("127.0.0.1", 0))
+        address = f"tcp://127.0.0.1:{available.getsockname()[1]}"
+    source = starter.read_text(encoding="utf-8")
+    starter.write_text(
+        source.replace(CLIConstants.DEFAULT_ZMQ_ADDRESS, address), encoding="utf-8"
+    )
+    cli_options = ("--socket", address, "--format", "json")
+
+    with subprocess.Popen(
+        [sys.executable, str(starter)], cwd=project, stdout=subprocess.DEVNULL
+    ) as orchestrator_process:
+        try:
+            history = _run_cli("history", "--type", "INIT", *cli_options, cwd=project)
+            assert history.stdout.lstrip().startswith("{"), history.stdout
+            init_event = json.loads(history.stdout)["events"][0]
+            assert init_event["data"]["run_mode"] == "daemon"
+
+            status = _run_cli("status", *cli_options, cwd=project)
+            assert json.loads(status.stdout)["total_agents"] == 0
+            shutdown = _run_cli("shutdown", *cli_options, cwd=project)
+            assert (
+                json.loads(shutdown.stdout)["message"]
+                == "Orchestrator shutdown initiated"
+            )
+            assert orchestrator_process.wait(timeout=10) == 0
+        finally:
+            if orchestrator_process.poll() is None:
+                orchestrator_process.terminate()
 
 
 def test_history_type_option_is_forwarded_as_event_name():

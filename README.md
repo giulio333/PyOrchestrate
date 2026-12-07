@@ -211,8 +211,9 @@ runnable examples in [`examples/communication/`](examples/communication/)
 ## Command Line Interface
 
 `pyorchestrate create <app_name>` scaffolds a project (`models/`,
-`configurations/` and a `starter.py`). The remaining commands talk to a running
-orchestrator over ZeroMQ:
+`configurations/` and a `starter.py`). An existing `starter.py` is preserved.
+The generated starter runs in daemon mode until `pyorchestrate shutdown`, even
+with an empty agent list. Runtime commands use ZeroMQ.
 
 | Command | Description |
 | --- | --- |
