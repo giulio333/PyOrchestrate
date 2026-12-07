@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Web monitoring waits for ZeroMQ replies in worker threads, so health checks
+  can respond while monitoring requests wait for their five-second timeout.
+  Each request closes its ZeroMQ channel in the worker thread that opened it.
+
 - Documentation snippets that misled or failed a type checker: the validation
   example declared its agent's `Config` on `BaseClassConfig` instead of
   `BaseProcessAgent.Config`, which mypy rejects as an incompatible override of
