@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The web monitoring pages escape inline-script data, metadata and filter
+  values so agent/event content and query parameters cannot inject HTML or
+  terminate the page script. JSON responses retain the original values.
+
 - Web monitoring requests no longer block the HTTP event loop while waiting
   for ZeroMQ replies. Health checks remain responsive during a slow or
   unreachable orchestrator; the five-second timeout and response payloads
