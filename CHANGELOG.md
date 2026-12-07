@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `pyorchestrate create` protects an existing `starter.py`. A newly generated
+  starter runs in daemon mode so CLI commands work even before agents are registered.
+
 - The web monitoring pages escape inline-script data, metadata and filter
   values so agent/event content and query parameters cannot inject HTML or
   terminate the page script. JSON responses retain the original values.

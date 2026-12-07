@@ -5,6 +5,7 @@ import time
 import signal
 import sys
 from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import Dict, List, Any, Optional
 
 from PyOrchestrate import __version__
@@ -29,17 +30,18 @@ class CLIConstants:
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 # Imports
-from PyOrchestrate.core.orchestrator import Orchestrator
+from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
 
 if __name__ == "__main__":
 
-    # Initialize Orchestrator with command interface enabled.
+    # Keep the orchestrator available for CLI commands, even without agents.
     # This address is reachable from this machine only. The interface
     # authenticates nobody, so use "tcp://*:5555" for remote CLI clients only
     # when the port is protected by something else.
     config = Orchestrator.Config(
         enable_command_interface=True,
-        command_zmq_address="tcp://127.0.0.1:5555"
+        command_zmq_address="tcp://127.0.0.1:5555",
+        run_mode=RunMode.DAEMON,
     )
     orchestrator = Orchestrator(config=config)
 
@@ -49,7 +51,7 @@ if __name__ == "__main__":
     # Start Orchestrator
     orchestrator.start()
 
-    # Join Agents
+    # Wait for the shutdown command.
     orchestrator.join()
 """
 
@@ -115,16 +117,24 @@ class ProjectCommand(BaseCommand):
         print("\n🚀 To get started:")
         print(f"   cd {args.app_name}")
         print("   python starter.py")
-        print("\n📋 Then use CLI commands to control it:")
-        print("   python -m PyOrchestrate.cli ps")
-        print("   python -m PyOrchestrate.cli shutdown")
+        print("\n📋 In another terminal, control it with:")
+        print("   pyorchestrate status")
+        print("   pyorchestrate shutdown")
 
     def _create_project_structure(self, app_name: str) -> None:
         """Create the project structure for the specified app name."""
-        os.makedirs(f"{app_name}/models", exist_ok=True)
-        os.makedirs(f"{app_name}/configurations", exist_ok=True)
-        with open(f"{app_name}/starter.py", "w") as f:
-            f.write(CLIConstants.STARTER_TEMPLATE)
+        if not app_name:
+            raise ValueError("Project path must not be empty")
+
+        project_path = Path(app_name)
+        starter_path = project_path / "starter.py"
+        if starter_path.exists() or starter_path.is_symlink():
+            raise FileExistsError(f"Starter file already exists: {starter_path}")
+
+        (project_path / "models").mkdir(parents=True, exist_ok=True)
+        (project_path / "configurations").mkdir(exist_ok=True)
+        with starter_path.open("x", encoding="utf-8") as starter:
+            starter.write(CLIConstants.STARTER_TEMPLATE)
 
 
 class OrchestratorCommand(BaseCommand):

@@ -44,6 +44,17 @@ class TestPeriodicTimerDelayHandling(unittest.TestCase):
 
         self.assertTrue(timer.wait(stop_event))
 
+    def test_wait_reports_a_set_stop_event_when_behind_schedule(self):
+        stop_event = threading.Event()
+        stop_event.set()
+
+        for compensate_delay in (True, False):
+            with self.subTest(compensate_delay=compensate_delay):
+                timer = PeriodicTimer(interval=1.0, compensate_delay=compensate_delay)
+                timer.next_time = time.perf_counter() - 2.0
+
+                self.assertTrue(timer.wait(stop_event))
+
     def test_interval_must_be_positive(self):
         with self.assertRaises(ValueError):
             PeriodicTimer(interval=0)
