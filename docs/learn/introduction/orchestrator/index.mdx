@@ -68,7 +68,7 @@ This section describes how execution proceeds; final liveness depends solely on 
 
 3. **Monitor running Agents**  
 
-   The Orchestrator tracks started Agents. When one finishes, it frees its worker slot and attempts to start one queued Agent. The Agent's `agent_close` status message is what produces the `AGENT_TERMINATED` callback.
+   The Orchestrator tracks started Agents. When one finishes, it frees its worker slot and attempts to start one queued Agent. The first close message or observed exit triggers the `AGENT_TERMINATED` callback for that generation.
 
 4. **Graceful termination vs. daemon behavior**  
 

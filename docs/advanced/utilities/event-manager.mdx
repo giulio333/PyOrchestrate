@@ -25,7 +25,7 @@ The supported orchestrator events are:
 | `AGENT_STARTED` | `agent_name` |
 | `AGENT_READY` | `agent_name` |
 | `AGENT_TERMINATED` | `agent_name` |
-| `AGENT_ERROR` | `agent_name`, `error_message` |
+| `AGENT_ERROR` | `agent_name`, `error_message`, and `exit_code` for unexpected nonzero process exits |
 | `AGENT_HEARTBEAT` | `agent_name` when routed by `MessageRouter` |
 
 `event_date` and `event_time` are added by `EventManager` when a callback accepts them or accepts `**kwargs`.

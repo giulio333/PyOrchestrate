@@ -2,6 +2,7 @@
 
 import threading
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING
@@ -10,7 +11,7 @@ from PyOrchestrate.core.orchestrator.lifecycle_manager import (
     LifecycleStartResult,
     LifecycleStartStatus,
 )
-from PyOrchestrate.core.orchestrator.memory import AgentStartAttempt
+from PyOrchestrate.core.orchestrator.memory import AgentEntry, AgentStartAttempt
 
 if TYPE_CHECKING:
     from PyOrchestrate.core.orchestrator.lifecycle_manager import AgentLifecycleManager
@@ -46,11 +47,16 @@ class WorkerPoolScheduler:
     """Reserve capacity and schedule agents without blocking the pool lock."""
 
     def __init__(
-        self, max_workers: int, lifecycle_manager: "AgentLifecycleManager", logger
+        self,
+        max_workers: int,
+        lifecycle_manager: "AgentLifecycleManager",
+        logger,
+        on_termination: Callable[[AgentEntry], None] | None = None,
     ):
         self.max_workers = max_workers
         self.lifecycle_manager = lifecycle_manager
         self.logger = logger
+        self._on_termination = on_termination
 
         self._starting_agents: set[str] = set()
         self._started_agents: set[str] = set()
@@ -191,22 +197,30 @@ class WorkerPoolScheduler:
         }
         return WorkerStartResult(status_map[result.status], result.reason)
 
-    def on_agent_terminated(self, agent_name: str) -> None:
+    def on_agent_terminated(
+        self, agent_name: str, generation_id: int | None = None
+    ) -> None:
         """Release tracked capacity and schedule queued work."""
         with self._lock:
-            tracked = self.tracks_agent(agent_name)
+            if not self.tracks_agent(agent_name):
+                self.logger.debug(
+                    f"Agent '{agent_name}' terminated without an owned worker slot."
+                )
+                return
+            agent = self.lifecycle_manager.get_agent(agent_name)
+            if generation_id is not None and (
+                agent.generation_id != generation_id
+                or agent_name in self._starting_agents
+            ):
+                return
+            self.lifecycle_manager.mark_terminated(agent_name)
             self._starting_agents.discard(agent_name)
             self._started_agents.discard(agent_name)
             self._failed_live_agents.discard(agent_name)
             occupied = self._occupied_count_unlocked()
+            if self._on_termination is not None:
+                self._on_termination(agent)
 
-        if not tracked:
-            self.logger.debug(
-                f"Agent '{agent_name}' terminated without an owned worker slot."
-            )
-            return
-
-        self.lifecycle_manager.mark_terminated(agent_name)
         self.logger.info(
             f"Agent '{agent_name}' terminated "
             f"({occupied}/{self.max_workers} slots used)"

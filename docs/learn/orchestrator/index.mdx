@@ -84,8 +84,8 @@ Available events are stored in the `OrchestratorEvent` class:
 | `AGENT_REGISTERED`      | `event_date`, `event_time`, `agent_name` | Emitted when an agent is registered.      |
 | `AGENT_STARTED`         | `event_date`, `event_time`, `agent_name` | Emitted when an agent starts.             |
 | `AGENT_READY`           | `event_date`, `event_time`, `agent_name` | Emitted when an agent is ready.           |
-| `AGENT_TERMINATED`      | `event_date`, `event_time`, `agent_name` | Emitted when an agent terminates.         |
-| `AGENT_ERROR`           | `event_date`, `event_time`, `agent_name`, `error_message` | Emitted when an agent reports an error. |
+| `AGENT_TERMINATED`      | `event_date`, `event_time`, `agent_name` | Emitted once per agent generation when an agent closes or the orchestrator observes its exit. |
+| `AGENT_ERROR`           | `event_date`, `event_time`, `agent_name`, `error_message`, optional `exit_code` | Emitted when an agent reports an error or a process exits unexpectedly with a nonzero code. |
 | `AGENT_HEARTBEAT`       | `event_date`, `event_time`, `agent_name` | Emitted when an agent sends a heartbeat. |
 
 Agent events routed from `MessageChannel` trigger the registered callbacks and are recorded in `EventStore`, so they appear in the CLI history.

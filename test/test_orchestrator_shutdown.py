@@ -5,6 +5,7 @@ agents to verify that leaving the join() loop actually terminates them before
 channels and plugins are torn down.
 """
 
+import os
 import threading
 import time
 
@@ -18,7 +19,8 @@ from PyOrchestrate.core.agent import (
 from PyOrchestrate.core.orchestrator.memory import AgentLifecycleState
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.utilities.command_handler import CommandHandler
-from PyOrchestrate.core.utilities.event import OrchestratorEvent
+from PyOrchestrate.core.utilities.event import AgentEvent, OrchestratorEvent
+from PyOrchestrate.core.utilities.messaging import ServiceMessage
 
 
 class CooperativeWorker(LoopingThreadAgent):
@@ -34,6 +36,19 @@ class StubbornProcessWorker(BaseProcessAgent):
     def execute(self) -> None:
         while True:
             time.sleep(0.05)
+
+
+class ExitingProcessWorker(BaseProcessAgent):
+    def __init__(self, *, exit_code: int, wait_for_stop: bool = False, **kwargs):
+        super().__init__(**kwargs)
+        self.exit_code = exit_code
+        self.wait_for_stop = wait_for_stop
+
+    def execute(self) -> None:
+        if self.wait_for_stop:
+            self.control_events.stop_event.wait()
+        if self.exit_code:
+            os._exit(self.exit_code)
 
 
 class BlockingThreadWorker(BaseThreadAgent):
@@ -100,6 +115,89 @@ def test_daemon_shutdown_force_terminates_stubborn_process_agent(orchestrator):
 
     assert not entry.is_alive()
     assert entry.state is AgentLifecycleState.TERMINATED
+
+
+def test_process_exit_releases_slot_and_reports_error(orchestrator):
+    orchestrator.config.run_mode = RunMode.STOP_ON_EMPTY
+    orchestrator.worker_pool.max_workers = 1
+    entry = orchestrator.register_agent(ExitingProcessWorker, "crashed", exit_code=7)
+    queued = orchestrator.register_agent(ExitingProcessWorker, "queued", exit_code=0)
+    orchestrator.add_dependency("queued", ["crashed"])
+    terminated = []
+    orchestrator.register_event(
+        OrchestratorEvent.AGENT_TERMINATED,
+        lambda agent_name: terminated.append(agent_name),
+    )
+
+    orchestrator.start()
+    orchestrator.join()
+
+    assert entry.instance.exitcode == 7
+    assert queued.instance.exitcode == 0
+    assert orchestrator.worker_pool.all_finished
+    errors = orchestrator.event_bus.get_history(
+        agent_name="crashed", event_type=OrchestratorEvent.AGENT_ERROR.value
+    )
+    assert len(errors) == 1
+    assert errors[0].severity == "ERROR"
+    assert "exit code 7" in errors[0].data["error_message"]
+    assert errors[0].data["exit_code"] == "7"
+    assert sorted(terminated) == ["crashed", "queued"]
+    assert not orchestrator.event_bus.get_history(
+        agent_name="queued", event_type=OrchestratorEvent.AGENT_ERROR.value
+    )
+
+
+def test_late_close_does_not_duplicate_termination_after_reaping(orchestrator):
+    entry = orchestrator.register_agent(ExitingProcessWorker, "worker", exit_code=7)
+    for generation_id in (1, 2):
+        assert orchestrator.worker_pool.start_agent("worker").started
+        entry.instance.join(timeout=5)
+        assert not entry.is_alive()
+        orchestrator.reap_terminated_agents()
+        orchestrator.message_router.route_agent_message(
+            ServiceMessage.create_status(
+                sender="worker",
+                status="success",
+                event_name=AgentEvent.AGENT_CLOSE.value,
+                generation_id=generation_id,
+            )
+        )
+        assert (
+            len(
+                orchestrator.event_bus.get_history(
+                    agent_name="worker",
+                    event_type=OrchestratorEvent.AGENT_TERMINATED.value,
+                )
+            )
+            == generation_id
+        )
+    orchestrator.shutdown()
+
+
+@pytest.mark.parametrize("exit_code", [0, 7])
+def test_requested_process_stop_reports_termination_without_error(
+    orchestrator, exit_code
+):
+    entry = orchestrator.register_agent(
+        ExitingProcessWorker, "stopped", exit_code=exit_code, wait_for_stop=True
+    )
+    orchestrator.start()
+    assert orchestrator.shutdown() == []
+
+    assert entry.instance.exitcode == exit_code
+    assert (
+        len(
+            orchestrator.event_bus.get_history(
+                agent_name="stopped",
+                event_type=OrchestratorEvent.AGENT_TERMINATED.value,
+            )
+        )
+        == 1
+    )
+    assert not orchestrator.event_bus.get_history(
+        agent_name="stopped", event_type=OrchestratorEvent.AGENT_ERROR.value
+    )
 
 
 def test_stop_ends_a_daemon_join(orchestrator):

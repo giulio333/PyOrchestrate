@@ -95,10 +95,7 @@ class MessageRouter:
 
         event = msg.payload.get("event")
         if event == AgentEvent.AGENT_CLOSE.value:
-            self.mark_agent_terminated(msg.sender, generation_id)
-            self.event_bus.emit(
-                OrchestratorEvent.AGENT_TERMINATED, agent_name=msg.sender
-            )
+            self.notify_agent_terminated(msg.sender, generation_id)
         elif event == AgentEvent.AGENT_START.value:
             self.event_bus.emit(OrchestratorEvent.AGENT_STARTED, agent_name=msg.sender)
         elif event == AgentEvent.AGENT_READY.value:
@@ -132,6 +129,21 @@ class MessageRouter:
                     return
                 generation_id = active
             self._terminated_generations.add((agent_name, generation_id))
+
+    def notify_agent_terminated(
+        self, agent_name: str, generation_id: int | None
+    ) -> None:
+        """Emit termination once, whether the close message or reaper wins."""
+        with self._generation_lock:
+            if self._active_generations.get(agent_name, generation_id) != generation_id:
+                return
+            record = (agent_name, generation_id)
+            if record in self._terminated_generations:
+                return
+            self._terminated_generations.add(record)
+            self.event_bus.emit(
+                OrchestratorEvent.AGENT_TERMINATED, agent_name=agent_name
+            )
 
     def is_agent_terminated(
         self, agent_name: str, generation_id: int | None = None

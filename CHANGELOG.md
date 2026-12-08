@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Unexpected nonzero process exits now emit `AGENT_ERROR` with the exit code.
+  The worker pool reports termination even when the agent exits without
+  sending a close message, with one `AGENT_TERMINATED` event per generation.
+
 - An explicit stop now lets `join()` reach bounded shutdown in
   `STOP_ON_EMPTY` mode even when an agent ignores the stop request.
 - Repeated `shutdown()` calls report agents that are still alive.

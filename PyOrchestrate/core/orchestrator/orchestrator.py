@@ -3,7 +3,7 @@ from threading import Lock
 from typing import List, Optional, TypeAlias
 from enum import Enum
 
-from PyOrchestrate.core.agent.base_agent import BaseAgent
+from PyOrchestrate.core.agent.base_agent import BaseAgent, BaseProcessAgent
 from PyOrchestrate.core.orchestrator.memory import OMemory, AgentEntry
 from PyOrchestrate.core.orchestrator.dependency_graph import DependencyGraph
 from PyOrchestrate.core.orchestrator.lifecycle_manager import AgentLifecycleManager
@@ -328,7 +328,10 @@ class Orchestrator(BaseClass):
         )
 
         self.worker_pool = WorkerPoolScheduler(
-            self.config.max_workers, self.lifecycle_manager, self.logger
+            self.config.max_workers,
+            self.lifecycle_manager,
+            self.logger,
+            on_termination=self._report_agent_exit,
         )
 
         # Message router for agent message handling (manages its own ChannelHandler)
@@ -684,8 +687,8 @@ class Orchestrator(BaseClass):
 
         One pass of what the `join()` loop does on each tick: an agent that is
         no longer alive gives its slot back to the scheduler, which starts the
-        next queued agent, and its generation is marked terminated so late
-        messages from it are ignored.
+        next queued agent. Termination is reported once per generation, and
+        an unexpected nonzero process exit also emits `AGENT_ERROR`.
 
         Notes:
             A driver other than `join()` has to call this itself. `PoolAgent`
@@ -694,6 +697,7 @@ class Orchestrator(BaseClass):
             never started the ones left in the queue.
         """
         for agent in self.memory.agents:
+            generation_id = agent.generation_id
             # A prepared generation may already have an instance but not
             # have called Thread/Process.start() yet. Startup owns the slot
             # until it publishes its typed result.
@@ -704,11 +708,23 @@ class Orchestrator(BaseClass):
                 continue
 
             if not agent.is_alive() and self.worker_pool.tracks_agent(agent.name):
-                self.logger.info(f"Agent '{agent.name}' ended.")
-                self.worker_pool.on_agent_terminated(agent.name)
-                self.message_router.mark_agent_terminated(
-                    agent.name, agent.generation_id
+                self.worker_pool.on_agent_terminated(agent.name, generation_id)
+
+    def _report_agent_exit(self, agent: AgentEntry) -> None:
+        if agent.is_initialized and not agent.stop_requested:
+            instance = agent.instance
+            if isinstance(instance, BaseProcessAgent) and instance.exitcode:
+                error = (
+                    f"Process exited unexpectedly with exit code {instance.exitcode}"
                 )
+                self.logger.error(f"Agent '{agent.name}': {error}")
+                self.event_bus.emit(
+                    OrchestratorEvent.AGENT_ERROR,
+                    agent_name=agent.name,
+                    error_message=error,
+                    exit_code=instance.exitcode,
+                )
+        self.message_router.notify_agent_terminated(agent.name, agent.generation_id)
 
     def _should_continue_running(self, all_finished: bool) -> bool:
         """Decide whether the main join loop should continue based on run_mode.

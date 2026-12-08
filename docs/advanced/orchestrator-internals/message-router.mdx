@@ -18,11 +18,10 @@ title: MessageRouter
 
 Messages whose top-level type is not `STATUS`, and unknown event values, are logged and ignored.
 
-These messages are notifications, not lifecycle control commands. In
-particular, receiving `agent_close` marks the router generation as terminated
-and emits a callback, but worker capacity is released separately after
-`Orchestrator.join()` observes that the concrete thread or process is no longer
-alive.
+`agent_close` marks the generation as terminated for message routing. The
+worker pool releases capacity once it observes that the thread or process
+has exited. The close message and the observed exit share a single
+`AGENT_TERMINATED` notification per generation, whichever arrives first.
 
 ## Construction and lifecycle
 
@@ -102,9 +101,12 @@ through `OrchestratorEventBus.emit()`. Each one therefore reaches both the
 registered callbacks and `EventStore`, so routed start, ready, heartbeat, error
 and termination events appear in CLI `history` and in `get_agent_timeline()`.
 
-`agent_error` is recorded with severity `ERROR` and carries the reported
-message under `data.error_message`; the other lifecycle events are recorded as
-`INFO`.
+`agent_error` is recorded with severity `ERROR` and carries the message
+under `data.error_message`. When the orchestrator observes an unexpected
+nonzero process exit, the record also contains `data.exit_code`. Negative
+exit codes identify the signal that ended the process. A process exit after a
+stop request still produces a termination event. The exit code alone is used
+to report an error only when the orchestrator did not request the stop.
 
 <Note>
   Passing the bare `event_bus.event_manager` still works — it also exposes

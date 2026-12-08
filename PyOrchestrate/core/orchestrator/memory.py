@@ -235,6 +235,12 @@ class AgentEntry:
             return self._generation_id
 
     @property
+    def stop_requested(self) -> bool:
+        """Whether the orchestrator requested a stop for this generation."""
+        with self._state_lock:
+            return self._stop_requested_generation_id == self._generation_id
+
+    @property
     def is_initialized(self) -> bool:
         """Return whether the concrete thread/process instance exists."""
         with self._state_lock:
