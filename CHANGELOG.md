@@ -33,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An explicit stop now lets `join()` reach bounded shutdown in
+  `STOP_ON_EMPTY` mode even when an agent ignores the stop request.
+- Repeated `shutdown()` calls report agents that are still alive.
+  Quarantined threads can finish after the agent message channel closes.
+
 - `pyorchestrate create` protects an existing `starter.py`. A newly generated
   starter runs in daemon mode so CLI commands work even before agents are registered.
 

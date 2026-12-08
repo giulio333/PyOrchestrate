@@ -504,7 +504,12 @@ class BaseAgent(BaseClass, ABC):
             and "generation_id" not in msg.payload
         ):
             msg.payload["generation_id"] = self.generation_id
-        self.msg_channel.send("orchestrator", msg)
+        try:
+            self.msg_channel.send("orchestrator", msg)
+        except ValueError:
+            # A quarantined thread can finish after its orchestrator shuts down.
+            if not self.msg_channel.closed:
+                raise
 
     def on_message(self, msg: ServiceMessage) -> None:
         """

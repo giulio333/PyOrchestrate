@@ -330,6 +330,11 @@ class MessageChannel:
                 "Invalid a_type. Must be 'thread', 'process', 'zmq_router', or 'zmq_dealer'."
             )
 
+    @property
+    def closed(self) -> bool:
+        """Whether the process queue has been closed."""
+        return self._closed
+
     def send(self, target: str, msg: ServiceMessage) -> None:
         """Send a message through the communication channel.
 

@@ -215,13 +215,15 @@ stop can therefore cancel an entry in `STARTING` without waiting for the full
 
 `WorkerPoolScheduler.stop_agent()` removes a queued start before delegating to
 the lifecycle manager. `Orchestrator.stop()` similarly clears the scheduler
-queue before requesting a stop for every registered entry.
+queue before requesting a stop for every registered entry. An explicit stop
+ends the `join()` loop in either run mode, so the shutdown timeout also applies
+when an agent ignores the stop request in `STOP_ON_EMPTY` mode.
 
 ## Orchestrator Shutdown
 
 `stop_all()` requests termination and returns. `shutdown_all()` is its blocking
-counterpart, used by `Orchestrator.join()` once its loop exits, because agents
-must be gone before the message router and the plugins are torn down:
+counterpart, used by `Orchestrator.join()` once its loop exits to give agents a
+chance to finish before the message router and plugins are torn down:
 
 ```python
 survivors = orchestrator.worker_pool.shutdown_all(timeout=10.0)
@@ -245,6 +247,11 @@ survivors = orchestrator.worker_pool.shutdown_all(timeout=10.0)
     agents that are still alive.
   </Step>
 </Steps>
+
+Subsequent calls to `Orchestrator.shutdown()` report the agents that are still
+alive at the time of the call. A quarantined thread can finish later. Any
+messages it tries to send through the closed agent channel are dropped so its
+final cleanup can complete.
 
 The budget comes from `Orchestrator.Config.agent_stop_timeout`, which defaults
 to `10.0` seconds.

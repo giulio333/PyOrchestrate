@@ -10,7 +10,11 @@ import time
 
 import pytest
 
-from PyOrchestrate.core.agent import BaseProcessAgent, LoopingThreadAgent
+from PyOrchestrate.core.agent import (
+    BaseProcessAgent,
+    BaseThreadAgent,
+    LoopingThreadAgent,
+)
 from PyOrchestrate.core.orchestrator.memory import AgentLifecycleState
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.utilities.command_handler import CommandHandler
@@ -30,6 +34,17 @@ class StubbornProcessWorker(BaseProcessAgent):
     def execute(self) -> None:
         while True:
             time.sleep(0.05)
+
+
+class BlockingThreadWorker(BaseThreadAgent):
+    """Wait for the test to release this worker, regardless of stop requests."""
+
+    def __init__(self, *, release_worker: threading.Event, **kwargs):
+        super().__init__(**kwargs)
+        self.release_worker = release_worker
+
+    def execute(self) -> None:
+        self.release_worker.wait(timeout=10)
 
 
 @pytest.fixture
@@ -101,6 +116,58 @@ def test_stop_ends_a_daemon_join(orchestrator):
     assert not joined.is_alive()
     assert not entry.is_alive()
     assert entry.state is AgentLifecycleState.TERMINATED
+
+
+def test_stop_ends_stop_on_empty_join_with_a_live_worker(orchestrator):
+    orchestrator.config.run_mode = RunMode.STOP_ON_EMPTY
+    orchestrator.config.agent_stop_timeout = 0.05
+    release_worker = threading.Event()
+    entry = orchestrator.register_agent(
+        BlockingThreadWorker, "blocked", release_worker=release_worker
+    )
+    orchestrator.start()
+    joined = threading.Thread(target=orchestrator.join)
+    joined.start()
+    try:
+        orchestrator.stop()
+        joined.join(timeout=3)
+
+        assert not joined.is_alive()
+        assert entry.state is AgentLifecycleState.QUARANTINED
+        assert entry.is_alive()
+    finally:
+        release_worker.set()
+        entry.instance.join(timeout=3)
+        joined.join(timeout=3)
+
+
+def test_repeated_shutdown_reports_live_workers(orchestrator):
+    release_worker = threading.Event()
+    entry = orchestrator.register_agent(
+        BlockingThreadWorker, "blocked", release_worker=release_worker
+    )
+    orchestrator.start()
+    try:
+        assert orchestrator.shutdown(timeout=0.05) == ["blocked"]
+        assert orchestrator.shutdown(timeout=0.05) == ["blocked"]
+    finally:
+        release_worker.set()
+        entry.instance.join(timeout=3)
+    assert orchestrator.shutdown() == []
+
+
+def test_quarantined_thread_can_finish_after_shutdown(orchestrator):
+    release_worker = threading.Event()
+    entry = orchestrator.register_agent(
+        BlockingThreadWorker, "blocked", release_worker=release_worker
+    )
+    orchestrator.start()
+    try:
+        assert orchestrator.shutdown(timeout=0.05) == ["blocked"]
+    finally:
+        release_worker.set()
+        entry.instance.join(timeout=3)
+    assert entry.instance.state_events.close_event.is_set()
 
 
 def test_join_without_start_does_not_raise(orchestrator):

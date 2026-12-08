@@ -28,23 +28,23 @@ sequenceDiagram
     CLI->>Commands: runtime command
     Commands->>Orchestrator: inspect or control
 
-    alt RunMode.STOP_ON_EMPTY
+    alt Work is complete in STOP_ON_EMPTY
         Orchestrator->>Orchestrator: stop when work is complete
-    else RunMode.DAEMON
-        CLI->>Commands: shutdown
-        Commands->>Orchestrator: request graceful shutdown
+    else Explicit stop in either mode
+        App->>Orchestrator: stop()
+        Note over CLI,Commands: CLI shutdown also requests a stop
     end
 
     Orchestrator->>Workers: shutdown_all(agent_stop_timeout)
-    Workers-->>Orchestrator: agents terminated
+    Workers-->>Orchestrator: names of any surviving agents
     Orchestrator->>Router: stop()
     Orchestrator->>Commands: stop()
 ```
 
-Agents are always stopped and joined before the router, the command interface,
-and the plugins are shut down. A process agent that ignores the cooperative
-stop request is force-terminated once `agent_stop_timeout` expires; a thread
-agent that ignores it cannot be, so it is quarantined and reported.
+The orchestrator requests a stop and gives agents time to exit before shutting
+down the router, command interface, and plugins. When `agent_stop_timeout`
+expires, it attempts to terminate surviving process agents and quarantines
+any agents still alive. `shutdown()` reports their names.
 
 ## Configuration
 

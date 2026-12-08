@@ -1,4 +1,5 @@
 import time
+from threading import Lock
 from typing import List, Optional, TypeAlias
 from enum import Enum
 
@@ -360,6 +361,7 @@ class Orchestrator(BaseClass):
 
         self._shutdown_completed = False
         """Whether shutdown() has already released everything."""
+        self._shutdown_lock = Lock()
 
         self.start_time = time.time()
         """Set again by start(); initialized here so join() never reads it unset."""
@@ -546,10 +548,8 @@ class Orchestrator(BaseClass):
 
         Notes:
             The worker pool stops accepting new starts, so this is a one-way
-            transition. It also raises the shutdown flag, which is what makes
-            `RunMode.DAEMON` honour the programmatic stop its documentation
-            promises: without it a `join()` running in another thread waited
-            forever for the CLI `shutdown` command.
+            transition. The shutdown flag ends the `join()` loop in either
+            run mode so it can apply the shutdown timeout.
 
             This method only requests termination. Use `shutdown()` to wait for
             the agents and release the orchestrator's own resources, or let
@@ -567,31 +567,35 @@ class Orchestrator(BaseClass):
         orchestrator inside a `PoolAgent`, for instance.
 
         Notes:
-            Agents are stopped and joined first: they must be gone before the
-            message router and the plugins are torn down, otherwise they keep
-            running against closed channels. A process agent that ignores the
-            cooperative stop is force-terminated; a thread agent that ignores it
-            cannot be, so it is quarantined and reported.
+            Agents are stopped and joined before resource teardown. A process
+            agent that ignores the cooperative stop is force-terminated; a
+            thread agent that survives is quarantined and reported. Agents can
+            finish after the message channel closes.
 
-            Then the channel handlers are stopped, the plugins finalized, the
-            event bus shut down and the agent message channel closed. Skipping
-            the last two left an executor thread and a queue feeder thread per
-            orchestrator alive for the life of the process.
-
-            Calling this more than once is a no-op.
+            Repeated or concurrent calls report which agents are currently
+            alive without running teardown again.
 
         Args:
             timeout: Budget in seconds for the cooperative wait, shared by all
                 agents. Defaults to `Config.agent_stop_timeout`.
 
         Returns:
-            List[str]: Names of the agents still alive afterwards.
+            List[str]: Names of the agents still alive when the call returns.
         """
-        if self._shutdown_completed:
-            return []
-        self._shutdown_completed = True
         self._shutdown_requested = True
+        # A callback running during teardown can also request shutdown.
+        if self._shutdown_lock.acquire(blocking=False):
+            try:
+                if not self._shutdown_completed:
+                    self._shutdown(timeout)
+                    self._shutdown_completed = True
+                else:
+                    self.reap_terminated_agents()
+            finally:
+                self._shutdown_lock.release()
+        return [agent.name for agent in self.memory.agents if agent.is_alive()]
 
+    def _shutdown(self, timeout: float | None) -> None:
         self.logger.info("Orchestrator is shutting down...")
 
         if timeout is None:
@@ -622,14 +626,12 @@ class Orchestrator(BaseClass):
 
         self._release_resources()
 
-        return survivors
-
     def _release_resources(self) -> None:
         """
         Release the threads and handles the orchestrator itself owns.
 
-        Runs after the channel handlers are stopped, so nothing can emit an
-        event or push a message into a closed channel afterwards.
+        Runs after the channel handlers are stopped. Quarantined threads may
+        still finish their own cleanup after the message channel closes.
         """
         try:
             self.event_bus.shutdown()
@@ -646,11 +648,10 @@ class Orchestrator(BaseClass):
         Check the status of all agents and wait for them to complete.
 
         Notes:
-            This method blocks the current thread until all agents are terminated.
-
-            If command interface is enabled, the orchestrator will continue running
-            even after all agents have finished, allowing remote control via CLI.
-            Use the 'shutdown' command to terminate the orchestrator in this mode.
+            In `RunMode.STOP_ON_EMPTY`, the loop ends when the worker pool is
+            empty or shutdown is requested. In `RunMode.DAEMON`, it waits for
+            a shutdown request even after all agents have finished. Either
+            mode accepts `stop()` or the CLI `shutdown` command.
 
             - When agent is terminated, it emits an `OrchestratorEvent.AGENT_TERMINATED` event.
 
@@ -714,13 +715,12 @@ class Orchestrator(BaseClass):
 
         Notes:
             - DAEMON: keep running until shutdown requested.
-            - STOP_ON_EMPTY: stop when all agents have finished.
+            - STOP_ON_EMPTY: stop when all agents have finished or shutdown
+              is requested.
         """
-        rm = self.config.run_mode
-        if rm == RunMode.DAEMON:
-            return not self._shutdown_requested
-        # Default enforced by validation: STOP_ON_EMPTY
-        return not all_finished
+        return not self._shutdown_requested and (
+            self.config.run_mode == RunMode.DAEMON or not all_finished
+        )
 
     def simple_join(self) -> None:
         """
