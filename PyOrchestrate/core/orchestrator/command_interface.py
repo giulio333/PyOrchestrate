@@ -87,7 +87,7 @@ class CommandInterface:
         self.logger = logger
 
         # Create command channel (ZeroMQ ROUTER socket)
-        self.command_channel = MessageChannel("zmq_router", zmq_address)
+        self.command_channel = MessageChannel("zmq_router", zmq_address, wakeable=True)
 
         # Create command handler
         self.command_handler = CommandHandler(orchestrator, allowed_commands)

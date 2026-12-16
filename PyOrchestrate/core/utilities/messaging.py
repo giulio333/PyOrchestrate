@@ -1,6 +1,8 @@
 import ipaddress
 import queue
+import socket
 import multiprocessing
+from multiprocessing.connection import wait
 import json
 import uuid
 from datetime import datetime
@@ -306,12 +308,19 @@ class MessageChannel:
         self,
         a_type: Literal["thread", "process", "zmq_router", "zmq_dealer"],
         zmq_address: str = DEFAULT_ZMQ_ADDRESS,
+        *,
+        wakeable: bool = False,
     ):
         self.a_type = a_type
         self.zmq_address = zmq_address
         self._zmq_context: Optional[zmq.Context] = None
         self._zmq_socket: Optional[zmq.Socket] = None
         self._closed = False
+        self._wake_pipe = (
+            multiprocessing.Pipe(duplex=False)
+            if wakeable and a_type == "process"
+            else None
+        )
         # Declared once for the two queue flavours -- a `queue.Queue` for a
         # thread, a `multiprocessing.Queue` for a process. The two ZeroMQ
         # flavours never assign it: they talk through `_zmq_socket`.
@@ -329,10 +338,15 @@ class MessageChannel:
             raise ValueError(
                 "Invalid a_type. Must be 'thread', 'process', 'zmq_router', or 'zmq_dealer'."
             )
+        self._wake_sockets = (
+            socket.socketpair() if wakeable and a_type == "zmq_router" else None
+        )
+        if self._wake_sockets is not None:
+            self._wake_sockets[1].setblocking(False)
 
     @property
     def closed(self) -> bool:
-        """Whether the process queue has been closed."""
+        """Whether the process queue or ZeroMQ channel has been closed."""
         return self._closed
 
     def send(self, target: str, msg: ServiceMessage) -> None:
@@ -363,10 +377,23 @@ class MessageChannel:
 
         Returns:
             A ServiceMessage if one was received, None if no message is available or
-            timeout was reached.
+            the timeout was reached, or the queue was woken.
         """
         if self.a_type in ["thread", "process"]:
             try:
+                if self._wake_pipe is not None and not self._closed:
+                    reader, _ = self._wake_pipe
+                    # Queue exposes no public waitable handle. Poll its reader
+                    # alongside the stop pipe, then use get() to read messages.
+                    assert isinstance(self._queue, multiprocessing.queues.Queue)
+                    queue_reader = self._queue._reader  # type: ignore[attr-defined]
+                    ready = wait([reader, queue_reader], timeout)
+                    if reader in ready:
+                        reader.recv_bytes()
+                        return None
+                    if not ready:
+                        return None
+                    timeout = 0
                 msg = self._queue.get(timeout=timeout)
                 return msg
             except queue.Empty:
@@ -374,6 +401,27 @@ class MessageChannel:
         elif self.a_type in ["zmq_router", "zmq_dealer"]:
             return self._receive_zmq(timeout)
         return None
+
+    def wake(self) -> None:
+        """Interrupt receive on a channel configured for wakeups."""
+        if self._wake_sockets is not None and not self._closed:
+            try:
+                self._wake_sockets[1].send(b"\0")
+            except BlockingIOError:
+                # The socket already has a pending wakeup.
+                pass
+            except OSError:
+                if not self._closed:
+                    raise
+        if self._wake_pipe is not None and not self._closed:
+            try:
+                reader, writer = self._wake_pipe
+                if not reader.poll():
+                    writer.send_bytes(b"")
+            except OSError:
+                # A concurrent close already ended the receive.
+                if not self._closed:
+                    raise
 
     def send_and_receive(
         self, msg: ServiceMessage, timeout: float = 5.0, auto_close: bool = False
@@ -411,23 +459,25 @@ class MessageChannel:
         Calling this more than once is safe.
         """
         if self.a_type in ["zmq_router", "zmq_dealer"]:
+            self._closed = True
             if self._zmq_socket:
                 self._zmq_socket.close()
                 self._zmq_socket = None
             if self._zmq_context:
                 self._zmq_context.term()
                 self._zmq_context = None
+            if self._wake_sockets is not None:
+                for wake_socket in self._wake_sockets:
+                    wake_socket.close()
         elif self.a_type == "process" and not self._closed:
             self._closed = True
             # Only a process channel holds a `multiprocessing.Queue`.
             assert isinstance(self._queue, multiprocessing.queues.Queue)
             self._queue.close()
-            # Only messages this process queued are still buffered, and the
-            # orchestrator process never sends on this channel, so the feeder
-            # has nothing left to flush. The queue object is kept: sending or
-            # receiving on it now raises ValueError, which ChannelHandler
-            # already reads as "this channel is gone".
             self._queue.join_thread()
+            if self._wake_pipe is not None:
+                for connection in self._wake_pipe:
+                    connection.close()
 
     def _setup_zmq_router(self):
         """Setup ZMQ ROUTER socket (server mode for orchestrator)."""
@@ -473,6 +523,22 @@ class MessageChannel:
             # Would block, skip this message
             pass
 
+    def _poll_zmq(self, timeout_ms: int) -> bool:
+        assert self._zmq_socket is not None
+        if self._wake_sockets is None:
+            return bool(self._zmq_socket.poll(timeout_ms, zmq.POLLIN))
+
+        reader, _ = self._wake_sockets
+        wake_fd = reader.fileno()
+        poller = zmq.Poller()
+        poller.register(self._zmq_socket, zmq.POLLIN)
+        poller.register(wake_fd, zmq.POLLIN)
+        ready = dict(poller.poll(timeout_ms))
+        if wake_fd in ready:
+            reader.recv(4096)
+            return False
+        return bool(ready.get(self._zmq_socket, 0) & zmq.POLLIN)
+
     def _receive_zmq(self, timeout: Optional[float]) -> Optional[ServiceMessage]:
         """Receive message via ZMQ socket.
 
@@ -488,7 +554,7 @@ class MessageChannel:
         timeout_ms = int(timeout * 1000) if timeout is not None else -1
 
         try:
-            if self._zmq_socket.poll(timeout_ms, zmq.POLLIN):
+            if self._poll_zmq(timeout_ms):
                 if self.a_type == "zmq_router":
                     # ROUTER receives: [identity, message] from DEALER
                     # Note: DEALER doesn't send empty delimiter frame

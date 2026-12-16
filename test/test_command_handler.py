@@ -39,7 +39,9 @@ def handler():
     orchestrator.register_agent(Worker, "consumer")
     orchestrator.register_agent(Worker, "producer")
     orchestrator.add_dependency("consumer", ["producer"])
-    return CommandHandler(orchestrator)
+    yield CommandHandler(orchestrator)
+
+    orchestrator.shutdown()
 
 
 def test_dependencies_command_reads_the_dependency_graph(handler):

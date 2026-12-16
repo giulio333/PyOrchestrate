@@ -71,7 +71,7 @@ def orchestrator():
 
     yield result
 
-    result.worker_pool.shutdown_all(timeout=2.0)
+    result.shutdown(timeout=2.0)
 
 
 @pytest.fixture

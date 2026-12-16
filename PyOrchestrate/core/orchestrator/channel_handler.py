@@ -60,7 +60,7 @@ def _stop_live_handlers() -> None:
         handlers = list(_live_handlers)
 
     for handler in handlers:
-        handler._signal_stop()
+        handler._signal_stop(wake=True)
     for handler in handlers:
         handler.stop(timeout=_ATEXIT_JOIN_TIMEOUT)
 
@@ -187,7 +187,7 @@ class ChannelHandler:
         if not self._running and self._thread is None:
             return
 
-        self._signal_stop()
+        self._signal_stop(wake=True)
 
         if self._thread:
             self._thread.join(timeout=timeout)
@@ -199,16 +199,19 @@ class ChannelHandler:
 
             self._thread = None
 
-    def _signal_stop(self) -> None:
+    def _signal_stop(self, *, wake: bool = False) -> None:
         """
         Ask the loop to leave without waiting for it.
 
         Separate from :meth:`stop` so several handlers can be signalled first
         and joined afterwards, which is what the atexit backstop does.
         """
-        self._running = False
         with _live_handlers_lock:
+            was_running = self._running
+            self._running = False
             _live_handlers.discard(self)
+        if wake and was_running:
+            self.channel.wake()
 
     def is_running(self) -> bool:
         """
@@ -265,6 +268,8 @@ class ChannelHandler:
                 self._log("error", f"Error in {self.name}: {e}")
                 continue
 
+            if not self._running:
+                return
             if not msg:
                 continue
 

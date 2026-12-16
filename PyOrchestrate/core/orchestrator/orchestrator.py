@@ -306,7 +306,7 @@ class Orchestrator(BaseClass):
         self.validate_config()
 
         self.memory = OMemory()
-        self.msg_channel = MessageChannel("process")
+        self.msg_channel = MessageChannel("process", wakeable=True)
 
         # Event store for history tracking
         event_store = EventStore(

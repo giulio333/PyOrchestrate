@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import threading
 import unittest
 import time
 from unittest.mock import MagicMock, patch
@@ -296,6 +297,38 @@ CLOSE_THE_CHANNEL = "channel._queue._reader.close()\ntime.sleep(0.3)"
 
 class TestChannelHandlerShutdown(unittest.TestCase):
     """A handler nobody stopped must not take the interpreter down with it."""
+
+    def test_stop_wakes_an_idle_process_channel(self):
+        self._assert_stop_wakes_idle_channel(MessageChannel("process", wakeable=True))
+
+    def test_stop_wakes_an_idle_zmq_channel(self):
+        self._assert_stop_wakes_idle_channel(
+            MessageChannel("zmq_router", "tcp://127.0.0.1:*", wakeable=True)
+        )
+
+    def _assert_stop_wakes_idle_channel(self, channel):
+        self.addCleanup(channel.close)
+        receiving = threading.Event()
+        callback = MagicMock()
+        receive = channel.receive
+
+        def receive_with_signal(timeout):
+            receiving.set()
+            return receive(timeout)
+
+        handler = ChannelHandler(channel, callback, poll_timeout=5.0)
+        with patch.object(channel, "receive", side_effect=receive_with_signal):
+            handler.start()
+            thread = handler._thread
+            assert thread is not None
+            try:
+                self.assertTrue(receiving.wait(1.0))
+                handler.stop(timeout=1.0)
+                self.assertFalse(thread.is_alive())
+                callback.assert_not_called()
+            finally:
+                channel.wake()
+                thread.join(timeout=1.0)
 
     def _start_handler(self, logger, poll_timeout=0.05):
         """Start a handler on a real process channel and return both."""
