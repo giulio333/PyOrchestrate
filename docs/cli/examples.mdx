@@ -116,6 +116,46 @@ pyorchestrate history-stats --agent Worker
 
 The history holds registration events, the agent messages routed as start, ready, heartbeat, error and termination, and everything emitted through `orchestrator.event_bus.emit(...)`. It is a ring buffer sized by `history_max_events`, so the oldest events are dropped once it is full.
 
+## Recover from a Worker Crash
+
+From the repository root, run the demo:
+
+```bash
+uv run python examples/cli/example_crash_recovery.py
+```
+
+The producer publishes a sample every second. The process worker reads the
+latest sample and deliberately exits with code 7 when it reaches sample 3.
+The producer continues running while the worker is down.
+
+After the crash message appears, use a second terminal in the repository root:
+
+```bash
+uv run pyorchestrate history --agent Worker --type agent_error --format json
+uv run pyorchestrate ps
+```
+
+Check for an `agent_error` event with `exit_code` set to `"7"` and a stopped
+worker. If the event has not appeared yet, give the orchestrator a moment to
+reap the process and query the history again. Start a new instance of the
+registered worker:
+
+```bash
+uv run pyorchestrate start Worker
+```
+
+In the first terminal, look for a new worker PID processing samples. The worker
+reads the latest sample, so it can skip samples published while it was down.
+Stop the demo from the second terminal:
+
+```bash
+uv run pyorchestrate shutdown
+```
+
+The first terminal prints `Shutdown complete: both agents stopped.` and exits.
+If port 5555 is in use, pass `--port 5556` to the demo and
+`--socket tcp://127.0.0.1:5556` to each CLI command.
+
 ## Monitor Resource Usage
 
 Refresh every five seconds:
