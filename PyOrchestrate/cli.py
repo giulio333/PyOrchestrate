@@ -9,10 +9,7 @@ from pathlib import Path
 from typing import Dict, List, Any, Optional
 
 from PyOrchestrate import __version__
-from PyOrchestrate.core.utilities.messaging import (
-    MessageChannel,
-    ServiceMessage,
-)
+from PyOrchestrate.client import OrchestratorUnavailable, request
 
 
 class CLIConstants:
@@ -24,6 +21,8 @@ class CLIConstants:
     VERSION = __version__
     DEFAULT_ZMQ_ADDRESS = "tcp://127.0.0.1:5555"
     DEFAULT_STATS_INTERVAL = 2.0
+    #: Seconds the CLI waits for the orchestrator to answer a command.
+    COMMAND_TIMEOUT = 10.0
 
     STARTER_TEMPLATE = """import os, sys
 
@@ -65,28 +64,27 @@ class CommandClient:
     def send_command(
         self, command: str, args: Optional[List[str]] = None
     ) -> Optional[Dict[str, Any]]:
-        """Send a command to the orchestrator and return the response."""
+        """Send a command to the orchestrator and return the response.
+
+        Returns:
+            The response payload, or ``None`` when the orchestrator does not
+            answer within :attr:`CLIConstants.COMMAND_TIMEOUT`.
+
+        Raises:
+            RuntimeError: The request could not be sent at all.
+        """
         try:
-            client = MessageChannel("zmq_dealer", self.zmq_address)
-
-            msg = ServiceMessage.create_command(
+            return request(
+                self.zmq_address,
+                command,
+                args,
                 sender="cli",
-                command=command,
-                args=args or [],
+                timeout=CLIConstants.COMMAND_TIMEOUT,
             )
-
-            response_msg = client.send_and_receive(msg, timeout=10.0)
-
-            if response_msg:
-                return response_msg.payload
-            return None
-
-        except ImportError:
-            raise RuntimeError(
-                "Cannot import MessageChannelClient. PyOrchestrate not properly installed."
-            )
-        except Exception as e:
-            raise RuntimeError(f"Communication error: {e}")
+        except OrchestratorUnavailable as e:
+            if e.timed_out:
+                return None
+            raise RuntimeError(f"Communication error: {e.__cause__ or e}")
 
 
 class BaseCommand(ABC):

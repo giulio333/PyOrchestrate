@@ -1,0 +1,116 @@
+---
+title: MCP Server
+---
+
+# PyOrchestrate MCP Server
+
+`pyorchestrate-mcp` exposes a running orchestrator to AI applications that speak the [Model Context Protocol](https://modelcontextprotocol.io) — Claude Desktop, Claude Code, Codex and other MCP clients. The model can then list the agents, read their state, statistics and event history and, when you allow it, start and stop them.
+
+It is a thin adapter, like the [web interface](/cli/web-interface): every tool call becomes a command sent to the orchestrator's ZeroMQ [command interface](/advanced/orchestrator-internals/command-interface), and the orchestrator decides what is permitted.
+
+## Install
+
+```bash
+pip install "PyOrchestrate[mcp]"
+```
+
+The `mcp` extra installs the MCP SDK and the `pyorchestrate-mcp` command. To run it without installing it globally, use `uvx`:
+
+```bash
+uvx --from "PyOrchestrate[mcp]" pyorchestrate-mcp
+```
+
+## How It Runs
+
+You do not start `pyorchestrate-mcp` yourself. The MCP client launches it as a child process and talks to it on standard input and output (the `stdio` transport), so it lives as long as the client session.
+
+It does not connect to the orchestrator when it starts. Each tool call opens a connection, sends one command and closes it, so:
+
+- the client starts even when the orchestrator is not running yet, and every call reports `Cannot reach orchestrator at ...` until it is;
+- restarting the orchestrator during a session needs no reconfiguration: the next call reaches the new one.
+
+The orchestrator must have its command interface enabled. See [CLI Configuration](/cli/configuration).
+
+| Option | Default | Description |
+|---|---|---|
+| `--address` | `tcp://127.0.0.1:5555` | ZeroMQ address of the orchestrator command interface |
+| `--allow-control` | disabled | Also expose `start_agent` and `stop_agent` |
+| `--timeout` | `5.0` | Seconds each tool call waits for the orchestrator; must be positive |
+
+## Configure a Client
+
+Use the absolute path of the command when the client does not inherit your shell's `PATH`, for example `/path/to/project/.venv/bin/pyorchestrate-mcp`.
+
+<Tabs>
+  <Tab title="Claude Code">
+    ```bash
+    claude mcp add pyorchestrate -- pyorchestrate-mcp --allow-control
+    ```
+  </Tab>
+  <Tab title="Claude Desktop">
+    Add the server to `claude_desktop_config.json` and restart the app:
+
+    ```json
+    {
+      "mcpServers": {
+        "pyorchestrate": {
+          "command": "pyorchestrate-mcp",
+          "args": ["--allow-control"]
+        }
+      }
+    }
+    ```
+  </Tab>
+  <Tab title="Codex">
+    ```bash
+    codex mcp add pyorchestrate -- pyorchestrate-mcp --allow-control
+    ```
+
+    Or in `~/.codex/config.toml`:
+
+    ```toml
+    [mcp_servers.pyorchestrate]
+    command = "pyorchestrate-mcp"
+    args = ["--allow-control"]
+    ```
+  </Tab>
+</Tabs>
+
+Leave out `--allow-control` for a read-only server.
+
+## Tools
+
+| Tool | Command | Description |
+|---|---|---|
+| `list_agents` | `ps` | Registered agents with their type, state and configuration |
+| `agent_status` | `status` | One agent's status, or the orchestrator's when no name is given |
+| `dependencies` | `dependencies` | Each agent with the agents it depends on |
+| `stats` | `stats` | CPU, memory, threads and uptime per agent |
+| `history` | `history` | Most recent events, filtered by agent or event name; `last` from 1 to 1000 |
+| `history_stats` | `history-stats` | Number of events of each type, optionally for one agent |
+| `start_agent` | `start` | Start a registered agent; only with `--allow-control` |
+| `stop_agent` | `stop` | Ask a running agent to stop; only with `--allow-control` |
+
+The tools return the `data` object of the response documented in [Runtime Commands](/cli/runtime-commands). A command error — an unknown agent, a denied command — comes back to the model as a tool error carrying the orchestrator's code and message, for example `404: Agent ghost not found`.
+
+`start_agent` and `stop_agent` are marked as not read-only, so MCP clients ask you before calling them. `shutdown` is never exposed.
+
+<Note>
+`stats` measures processes. A thread agent runs inside the orchestrator's process and has no process of its own, so its `pid` is `null` and its resource fields are `N/A`.
+</Note>
+
+<Note>
+Stopping is asynchronous: the orchestrator keeps tracking a stopped agent until its `join()` loop reaps it, up to `check_interval` later. A `start_agent` in that window answers `409: Agent ... is already started`; calling it again a moment later succeeds.
+</Note>
+
+## Permissions
+
+`--allow-control` only decides whether the control tools are listed. What is permitted is still decided by the orchestrator's `allowed_commands`, the same setting that applies to the CLI and the web interface: with the `production` preset, for example, `start_agent` and `stop_agent` are listed but every call returns `403: Command 'start' is not allowed`. See [Command Permissions](/cli/configuration#command-permissions).
+
+<Warning title="Local use only">
+The command interface does not authenticate clients. Keep the orchestrator bound to `127.0.0.1`, run the MCP server on the same machine, and restrict `allowed_commands` when the model should only observe.
+</Warning>
+
+## Python API
+
+The tools and the command-line entry point are documented in the [MCP API reference](/api/mcp). The connection itself goes through `PyOrchestrate.client.request`, shared with the CLI and the web interface — see the [Client API reference](/api/client).

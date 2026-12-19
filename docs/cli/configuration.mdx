@@ -70,6 +70,8 @@ The command interface does not add authentication or encryption to ZeroMQ. Any c
 
 ## Command Permissions
 
+The permissions are enforced by the orchestrator on every request, whichever client sends it: the CLI, the [web interface](/cli/web-interface) and the [MCP server](/cli/mcp-server) are all subject to the same `allowed_commands`.
+
 `allowed_commands=None` enables every registered command. You can instead use a predefined preset:
 
 | Preset | Intended use |

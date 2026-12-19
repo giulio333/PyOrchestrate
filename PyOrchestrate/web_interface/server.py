@@ -18,7 +18,7 @@ from pydantic import BaseModel
 import uvicorn
 
 from PyOrchestrate import __version__
-from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
+from PyOrchestrate.client import OrchestratorUnavailable, request
 from PyOrchestrate.cli import CLIConstants
 
 
@@ -60,35 +60,23 @@ class OrchestratorClient:
                 the timeout, ``500`` when the request could not be sent at all.
         """
         try:
-            client = MessageChannel("zmq_dealer", self.zmq_address)
-
-            try:
-                msg = ServiceMessage.create_command(
-                    sender="web_interface",
-                    command=command,
-                    args=args or [],
+            return request(
+                self.zmq_address,
+                command,
+                args,
+                sender="web_interface",
+                timeout=5.0,
+            )
+        except OrchestratorUnavailable as e:
+            if e.timed_out:
+                raise HTTPException(
+                    status_code=503,
+                    detail=f"Cannot connect to orchestrator at {self.zmq_address}",
                 )
-
-                response_msg = client.send_and_receive(msg, timeout=5.0)
-            finally:
-                client.close()
-
-        except Exception as e:
             raise HTTPException(
-                status_code=500, detail=f"Communication error: {str(e)}"
+                status_code=500,
+                detail=f"Communication error: {e.__cause__ or e}",
             )
-
-        if response_msg is None:
-            # Raised outside the try on purpose: as a sibling of the clause
-            # above, this 503 was caught by it and reported as
-            # `500 Communication error: 503: Cannot connect to ...`, so an
-            # unreachable orchestrator looked like a server fault.
-            raise HTTPException(
-                status_code=503,
-                detail=f"Cannot connect to orchestrator at {self.zmq_address}",
-            )
-
-        return response_msg.payload
 
 
 def create_json_response(data: Dict[str, Any]) -> JSONResponse:

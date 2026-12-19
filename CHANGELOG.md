@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The CLI, the web interface and the MCP server send their commands through a
+  single function, `PyOrchestrate.client.request`, instead of two copies of
+  the same code in `cli.CommandClient` and `web_interface.server.OrchestratorClient`.
+  Both classes keep their signatures, return values and exceptions. It raises
+  `OrchestratorUnavailable`, whose `timed_out` tells a missing response from a
+  channel that could not be opened, and rejects a timeout that is not
+  positive, which zmq would have turned into a wait with no end.
 - CI type-checks the package: `mypy` is a required job next to `black` and
   `flake8`, configured in `[tool.mypy]` and pinned to `2.3.1` in the `dev`
   group, so `uv run mypy` locally is the same check CI runs. It reads the
@@ -33,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `cli.CommandClient.send_command()` never closed its ZeroMQ channel, so every
+  command left a context and a socket open for the life of the process. It
+  now closes it before returning.
 - Unexpected nonzero process exits now emit `AGENT_ERROR` with the exit code.
   The worker pool reports termination even when the agent exits without
   sending a close message, with one `AGENT_TERMINATED` event per generation.
@@ -107,6 +117,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `pyorchestrate-mcp`, an MCP server that exposes a running orchestrator to
+  AI applications speaking the Model Context Protocol (Claude Desktop, Claude
+  Code, Codex). It is installed by the new `mcp` extra
+  (`pip install "PyOrchestrate[mcp]"`), runs on the `stdio` transport, and
+  forwards every tool call to the command interface, like the web interface.
+  The tools `list_agents`, `agent_status`, `dependencies`, `stats`, `history`
+  and `history_stats` are always listed; `start_agent` and `stop_agent` only
+  with `--allow-control`; `shutdown` never. The orchestrator's
+  `allowed_commands` still decide what is permitted: a denied command comes
+  back to the model as a tool error with code 403.
 - The [PEP 561](https://peps.python.org/pep-0561/) marker
   (`PyOrchestrate/py.typed`), so a type checker in a consumer's project reads
   the annotations instead of treating an installed PyOrchestrate as untyped.

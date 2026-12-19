@@ -88,6 +88,7 @@
               "cli/runtime-commands",
               "cli/configuration",
               "cli/web-interface",
+              "cli/mcp-server",
               "cli/examples"
             ]
           }

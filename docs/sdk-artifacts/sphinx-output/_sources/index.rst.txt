@@ -13,4 +13,6 @@ in the sources.
    utilities
    base
    cli
+   client
    web
+   mcp

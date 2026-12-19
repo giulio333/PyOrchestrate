@@ -194,7 +194,22 @@ The CLI's JSON formatter prints only the `data` object for successful responses.
 
 ## Client Example
 
-Use the public CLI client wrapper:
+`PyOrchestrate.client.request` sends one command and returns the complete response payload. The CLI, the web interface and the MCP server all go through it:
+
+```python
+from PyOrchestrate.client import OrchestratorUnavailable, request
+
+try:
+    response = request("tcp://127.0.0.1:5555", "status", sender="my-client", timeout=5.0)
+except OrchestratorUnavailable as error:
+    print(f"orchestrator not reachable: {error}")
+else:
+    print(response["data"] if response["status"] == "success" else response["error"])
+```
+
+Each call opens its own channel and closes it before returning. `OrchestratorUnavailable.timed_out` tells a missing response apart from a channel that could not be opened. See the [Client API reference](/api/client).
+
+The CLI wraps it in `CommandClient`, which returns `None` when the orchestrator does not answer:
 
 ```python
 from PyOrchestrate.cli import CommandClient
