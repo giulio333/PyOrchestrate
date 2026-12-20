@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The CLI, the web interface and the MCP server send their commands through a
+  single function, `PyOrchestrate.client.request`, instead of two copies of
+  the same code in `cli.CommandClient` and `web_interface.server.OrchestratorClient`.
+  Both classes keep their signatures, return values and exceptions. It raises
+  `OrchestratorUnavailable`, whose `timed_out` tells a missing response from a
+  channel that could not be opened, and rejects a timeout that is not
+  positive, which zmq would have turned into a wait with no end.
 - CI type-checks the package: `mypy` is a required job next to `black` and
   `flake8`, configured in `[tool.mypy]` and pinned to `2.3.1` in the `dev`
   group, so `uv run mypy` locally is the same check CI runs. It reads the
@@ -30,9 +37,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in an explicit `return None`; and `EventStore.get_capacity_info()` no longer
   claims a third level of nesting that its `summary` key never had. None of
   these changes what the code does at runtime.
+- The `production` and `read_only` permission presets also allow the new
+  `capabilities` and `invoke` commands — calls to capabilities without side
+  effects only — and `monitoring` allows `capabilities`. `development` and
+  `allowed_commands=None` allow everything, `invoke-control` included. An
+  explicit set of commands allows nothing new. The warning logged for a command
+  interface reachable from other hosts now names `invoke` as well.
 
 ### Fixed
 
+- `cli.CommandClient.send_command()` never closed its ZeroMQ channel, so every
+  command left a context and a socket open for the life of the process. It
+  now closes it before returning.
 - Unexpected nonzero process exits now emit `AGENT_ERROR` with the exit code.
   The worker pool reports termination even when the agent exits without
   sending a close message, with one `AGENT_TERMINATED` event per generation.
@@ -107,6 +123,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `pyorchestrate-mcp`, an MCP server that exposes a running orchestrator to
+  AI applications speaking the Model Context Protocol (Claude Desktop, Claude
+  Code, Codex). It is installed by the new `mcp` extra
+  (`pip install "PyOrchestrate[mcp]"`), runs on the `stdio` transport, and
+  forwards every tool call to the command interface, like the web interface.
+  The tools `list_agents`, `agent_status`, `dependencies`, `stats`, `history`
+  and `history_stats` are always listed; `start_agent` and `stop_agent` only
+  with `--allow-control`; `shutdown` never. The orchestrator's
+  `allowed_commands` still decide what is permitted: a denied command comes
+  back to the model as a tool error with code 403.
+- Agent capabilities: an agent method decorated with `@capability`
+  (`PyOrchestrate.core.capabilities`) can be called through the orchestrator
+  while the agent runs. Its parameters and return type are annotated with
+  JSON-compatible types, from which a JSON Schema is generated; a declaration
+  that breaks the rules makes `register_agent` raise `TypeError`. The method
+  runs in a dedicated thread of the agent, concurrently with
+  `execute`/`cycle`/`runner`, one call at a time per agent, from the end of
+  `setup()` until `execute()` returns. Each call has a deadline counted from
+  when the orchestrator receives it: a request still queued at its deadline is
+  never run, and one that has started is never interrupted. Stopping an agent
+  waits for the call in progress. Every call is recorded in the history as
+  `CAPABILITY_INVOKED`. See the new
+  [Capabilities](https://pyorchestrate.mintlify.app/learn/agents/capabilities)
+  page and `examples/example_capabilities.py`, a garden with a `sensors` and a
+  `valve` agent that an AI client combines.
+- The runtime commands `capabilities [agent]`, which lists the capabilities
+  with the state and readiness of each agent, and `invoke`, which calls one and
+  answers with its result or with a code: 400, 403, 404, 409, 429, 500, 502,
+  503 or 504. The new `invoke-control` permission in `allowed_commands` lets
+  `invoke` call the capabilities declared with `side_effects=True`. The CLI has
+  `pyorchestrate capabilities [AGENT]` and
+  `pyorchestrate invoke AGENT CAPABILITY [--args JSON] [--timeout S]`.
+- `pyorchestrate-mcp` lists every capability as a tool named
+  `<agent>__<capability>`, read from the orchestrator each time the client
+  lists the tools, plus a `list_capabilities` tool. Capabilities with side
+  effects are listed only with `--allow-control`, and marked destructive.
+- `Orchestrator.Config` settings `capability_max_pending` (default 4), the
+  capability calls one agent may have waiting before `invoke` answers 429, and
+  `command_invoke_workers` (default 8), the worker threads serving `invoke`.
+  `CommandInterface` answers `invoke` from that pool, so a slow capability does
+  not hold up the other commands; it polls its socket every 50 ms instead of
+  every second to send those replies.
 - The [PEP 561](https://peps.python.org/pep-0561/) marker
   (`PyOrchestrate/py.typed`), so a type checker in a consumer's project reads
   the annotations instead of treating an installed PyOrchestrate as untyped.

@@ -11,7 +11,7 @@ title: CommandInterface
 | Responsibility | Implementation |
 |---|---|
 | Transport | `MessageChannel("zmq_router", address)` |
-| Request handling | `CommandHandler.execute_command_msg()` |
+| Request handling | `CommandHandler.execute_command_msg()`, in the socket thread or, for `invoke`, in a worker pool |
 | Permission checks | `CommandPermissions` and `allowed_commands` |
 | Response protocol | Structured `ServiceMessage` command responses |
 | Error history | Failed interface operations are recorded as `CLI_ERROR` events |
@@ -50,6 +50,7 @@ orchestrator = Orchestrator(config=config)
 | `enable_command_interface` | `True` | Create and start the external command interface |
 | `command_zmq_address` | `"tcp://127.0.0.1:5555"` | ROUTER bind address, loopback-only by default |
 | `allowed_commands` | `None` | Preset name, explicit command set, or all commands |
+| `command_invoke_workers` | `8` | Worker threads serving `invoke`, that is the capability calls that can be waiting at once |
 
 The command interface starts during `Orchestrator` initialization and stops during orchestrator shutdown. `stop()` ends the polling thread before closing the ROUTER socket, and the same [shutdown rules as the router's handler](/advanced/orchestrator-internals/message-router#shutdown-of-the-polling-thread) apply to an interface nobody stopped.
 
@@ -68,7 +69,23 @@ The handler recognizes:
 | `stats` | Read resource statistics |
 | `history` | Read event history |
 | `history-stats` | Read aggregate event statistics |
+| `capabilities` | List the capabilities agents declare |
+| `invoke` | Call a capability of an agent |
 | `shutdown` | Request graceful shutdown |
+
+`invoke-control` is also accepted in `allowed_commands`, but it is a permission, not a command: it lets `invoke` call the capabilities declared with side effects. See [Capabilities](/learn/agents/capabilities#permissions).
+
+## Asynchronous `invoke`
+
+Every command but `invoke` is executed and answered in the socket thread, in arrival order. A capability call can take seconds, so `invoke` is answered asynchronously instead:
+
+1. the socket thread records the arrival time, hands the request and the identity of the client to a pool of `command_invoke_workers` threads, and goes back to receiving;
+2. a worker passes the call to the orchestrator's `CapabilityBroker`, which queues it to the agent and waits for the answer, the deadline or the end of the agent;
+3. the worker queues the reply, and the socket thread sends it to that client after its next poll, every 50 ms at most — the socket is only ever used from its own thread.
+
+So a slow capability does not hold up `ps`, `stop` or any other command. The call's deadline counts from the arrival time taken in step 1: a request that waited for a free worker past its deadline is answered `504` and never sent to the agent.
+
+When the interface stops, the pool takes no more work, requests not started yet are cancelled, and replies not sent by then are discarded. The orchestrator fails the calls still waiting before it stops the interface, so no worker is left waiting on an agent.
 
 ## Lifecycle command routing
 
@@ -108,13 +125,15 @@ response payloads.
 
 ### `production`
 
-Allows operational inspection:
+Allows operational inspection, and the capabilities without side effects:
 
 ```text
+capabilities
 commands
 dependencies
 history
 history-stats
+invoke
 ps
 stats
 status
@@ -122,7 +141,7 @@ status
 
 ### `development`
 
-Allows every command.
+Allows every command, and the `invoke-control` permission.
 
 ### `read_only`
 
@@ -133,6 +152,7 @@ Allows the same read-only surface as `production`.
 Allows:
 
 ```text
+capabilities
 commands
 history
 history-stats
@@ -140,6 +160,8 @@ ps
 stats
 status
 ```
+
+It lists the capabilities but cannot call them.
 
 Use a preset:
 
@@ -157,7 +179,7 @@ config = Orchestrator.Config(
 )
 ```
 
-`None` allows all registered commands. Lists are not accepted.
+`None` allows all registered commands, `invoke-control` included. Lists are not accepted.
 
 ## Request Protocol
 
@@ -194,7 +216,22 @@ The CLI's JSON formatter prints only the `data` object for successful responses.
 
 ## Client Example
 
-Use the public CLI client wrapper:
+`PyOrchestrate.client.request` sends one command and returns the complete response payload. The CLI, the web interface and the MCP server all go through it:
+
+```python
+from PyOrchestrate.client import OrchestratorUnavailable, request
+
+try:
+    response = request("tcp://127.0.0.1:5555", "status", sender="my-client", timeout=5.0)
+except OrchestratorUnavailable as error:
+    print(f"orchestrator not reachable: {error}")
+else:
+    print(response["data"] if response["status"] == "success" else response["error"])
+```
+
+Each call opens its own channel and closes it before returning. `OrchestratorUnavailable.timed_out` tells a missing response apart from a channel that could not be opened. See the [Client API reference](/api/client).
+
+The CLI wraps it in `CommandClient`, which returns `None` when the orchestrator does not answer:
 
 ```python
 from PyOrchestrate.cli import CommandClient
@@ -218,7 +255,7 @@ event_name: CLI_ERROR
 severity: ERROR
 ```
 
-Successful commands are not currently written as dedicated command-audit events.
+Successful commands are not currently written as dedicated command-audit events, with one exception: every `invoke`, successful or not, is recorded as `CAPABILITY_INVOKED` in category `capability` — see [Capabilities — History](/learn/agents/capabilities#history).
 
 Agent lifecycle messages routed by `MessageRouter` are recorded, so `history` covers start, ready, heartbeat, error and termination alongside the events emitted by the orchestrator itself.
 
@@ -232,7 +269,7 @@ config = Orchestrator.Config(
 )
 ```
 
-`CommandInterface` logs a warning on startup whenever the address it binds is reachable from other hosts — a wildcard, a routable address, or a host name it cannot resolve to loopback. Non-TCP transports (`ipc://`, `inproc://`) never reach the network and stay quiet.
+`CommandInterface` logs a warning on startup whenever the address it binds is reachable from other hosts — a wildcard, a routable address, or a host name it cannot resolve to loopback. The warning spells out the exposure: any client reaching the port can run the allowed commands, `shutdown` included, and through `invoke` every capability the agents declare, those with side effects too when `invoke-control` is allowed. Non-TCP transports (`ipc://`, `inproc://`) never reach the network and stay quiet.
 
 The command transport does not add authentication or encryption, so whoever reaches the port runs commands as the orchestrator. When remote access is necessary:
 

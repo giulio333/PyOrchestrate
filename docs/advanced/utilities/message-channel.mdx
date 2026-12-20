@@ -91,9 +91,10 @@ client.close()
 - A generated `request_id` is carried in command payloads, but `MessageChannel` itself does not match multiple outstanding responses by that ID.
 - No message-size limit is enforced by this class.
 - `close()` uses ZeroMQ `LINGER=0`; it does not drain pending application messages.
-- A ROUTER reply is sent to the identity from its most recent receive operation.
+- A ROUTER reply through `send()` goes to the identity from its most recent receive operation. To answer a client later, after other requests were received in between, read `last_identity` right after `receive()` and reply with `send_to(identity, msg)` — from the thread that receives on the channel, like every use of the socket.
+- `discard()` closes a process channel without waiting for the messages this process queued: they are dropped. The orchestrator uses it for the capability request queues it writes to.
 
-These details matter when reusing the utility directly; the supported CLI/web command path serializes requests through `CommandInterface`.
+These details matter when reusing the utility directly; the supported CLI/web command path goes through `CommandInterface`, which answers `invoke` with `send_to` — see [Asynchronous `invoke`](/advanced/orchestrator-internals/command-interface#asynchronous-invoke).
 
 ## API reference
 

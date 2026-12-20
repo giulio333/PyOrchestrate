@@ -63,3 +63,5 @@ class AgentEvent(Enum):
     """Event emitted when the agent stops a command. Take the command as argument (`command`)."""
     AGENT_HEARTBEAT = "agent_heartbeat"
     """Event emitted when the agent sends a heartbeat signal. Take no arguments."""
+    CAPABILITY_RESULT = "capability_result"
+    """Event emitted when the agent answers a capability request. The payload carries `request_id`, `ok` and either `result` or `error_type` and `error`."""

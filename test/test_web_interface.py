@@ -4,6 +4,7 @@ import pytest
 from fastapi import HTTPException
 
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
+from PyOrchestrate import client as client_module
 from PyOrchestrate.web_interface import server
 from PyOrchestrate.web_interface.server import (
     OrchestratorClient,
@@ -98,7 +99,7 @@ def test_the_client_returns_the_payload_of_a_running_orchestrator(orchestrator):
 
 def test_an_unreachable_orchestrator_is_reported_as_unavailable(monkeypatch):
     """The 503 was raised inside the try that answers 500, and lost to it."""
-    monkeypatch.setattr(server, "MessageChannel", SilentChannel)
+    monkeypatch.setattr(client_module, "MessageChannel", SilentChannel)
 
     with pytest.raises(HTTPException) as error:
         OrchestratorClient("tcp://127.0.0.1:5999").send_command("ps")
@@ -110,7 +111,7 @@ def test_an_unreachable_orchestrator_is_reported_as_unavailable(monkeypatch):
 
 
 def test_a_transport_failure_is_still_reported_as_a_server_error(monkeypatch):
-    monkeypatch.setattr(server, "MessageChannel", BrokenChannel)
+    monkeypatch.setattr(client_module, "MessageChannel", BrokenChannel)
 
     with pytest.raises(HTTPException) as error:
         OrchestratorClient("not-a-zmq-address").send_command("ps")

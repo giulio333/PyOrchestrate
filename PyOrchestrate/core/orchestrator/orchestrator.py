@@ -9,6 +9,7 @@ from PyOrchestrate.core.orchestrator.dependency_graph import DependencyGraph
 from PyOrchestrate.core.orchestrator.lifecycle_manager import AgentLifecycleManager
 from PyOrchestrate.core.orchestrator.worker_pool import WorkerPoolScheduler
 from PyOrchestrate.core.orchestrator.message_router import MessageRouter
+from PyOrchestrate.core.orchestrator.capability_broker import CapabilityBroker
 from PyOrchestrate.core.orchestrator.event_bus import OrchestratorEventBus
 from PyOrchestrate.core.orchestrator.command_interface import CommandInterface
 from PyOrchestrate.core.orchestrator.event_store import EventStore, BucketRingStore
@@ -68,6 +69,11 @@ class OrchestratorConfig(BaseClass.Config):
         run_mode (RunMode): Required lifecycle policy. Defaults to RunMode.STOP_ON_EMPTY.
         history_max_events (int): Maximum number of events to store in history (ring buffer size). Defaults to 5000.
         history_payload_bytes (int): Maximum size for event payload data. Defaults to 256.
+        capability_max_pending (int): Capability calls one agent may have waiting for
+            an answer at once; beyond it a call is refused with 429. A call answered
+            504 stops counting, even if the agent is still running it. Defaults to 4.
+        command_invoke_workers (int): Worker threads the command interface uses to
+            serve ``invoke`` commands. Defaults to 8.
     """
 
     check_interval: float = 1
@@ -97,6 +103,10 @@ class OrchestratorConfig(BaseClass.Config):
     """Maximum number of events to store in history (ring buffer size)."""
     history_payload_bytes: int = 256
     """Maximum size for event payload data."""
+    capability_max_pending: int = 4
+    """Capability calls one agent may have waiting at once; beyond it, 429."""
+    command_invoke_workers: int = 8
+    """Worker threads the command interface uses to serve ``invoke`` commands."""
 
     def __init__(
         self,
@@ -110,6 +120,8 @@ class OrchestratorConfig(BaseClass.Config):
         run_mode: RunMode | None = None,
         history_max_events: int | None = None,
         history_payload_bytes: int | None = None,
+        capability_max_pending: int | None = None,
+        command_invoke_workers: int | None = None,
         **kwargs,
     ):
         """
@@ -128,6 +140,10 @@ class OrchestratorConfig(BaseClass.Config):
                 (stops when all agents finish).
             history_max_events (int | None, optional): Maximum number of events to store in history (ring buffer size). Defaults to None.
             history_payload_bytes (int | None, optional): Maximum size for event payload data. Defaults to None.
+            capability_max_pending (int | None, optional): Capability calls one agent may have
+                waiting for an answer at once. Defaults to None, which keeps 4.
+            command_invoke_workers (int | None, optional): Worker threads serving ``invoke``
+                commands. Defaults to None, which keeps 8.
         """
         super().__init__(**kwargs)
 
@@ -160,6 +176,12 @@ class OrchestratorConfig(BaseClass.Config):
 
         if history_payload_bytes is not None:
             self.history_payload_bytes = history_payload_bytes
+
+        if capability_max_pending is not None:
+            self.capability_max_pending = capability_max_pending
+
+        if command_invoke_workers is not None:
+            self.command_invoke_workers = command_invoke_workers
 
     def validate(self) -> List[ValidationResult]:
         results = super().validate()
@@ -237,6 +259,16 @@ class OrchestratorConfig(BaseClass.Config):
                     severity=ValidationSeverity.ERROR,
                 )
             )
+
+        for field in ("capability_max_pending", "command_invoke_workers"):
+            if getattr(self, field) <= 0:
+                results.append(
+                    ValidationResult(
+                        field=field,
+                        message=f"{field} must be greater than 0.",
+                        severity=ValidationSeverity.ERROR,
+                    )
+                )
 
         return results
 
@@ -340,6 +372,15 @@ class Orchestrator(BaseClass):
         )
         self.lifecycle_manager.before_start = self.message_router.activate_generation
 
+        self.capability_broker = CapabilityBroker(
+            self.memory,
+            event_store,
+            self.logger,
+            max_pending=self.config.capability_max_pending,
+        )
+        """Sends capability calls to the agents and waits for their answers."""
+        self.message_router.capability_broker = self.capability_broker
+
         # Initialize plugin manager for centralized plugin management
         self.plugin_manager = PluginManager(self.plugin)
         self.plugin_manager.set_owner(self)
@@ -357,6 +398,7 @@ class Orchestrator(BaseClass):
                 allowed_commands=self.config.allowed_commands,
                 event_store=event_store,
                 logger=self.logger,
+                invoke_workers=self.config.command_invoke_workers,
             )
 
         self._shutdown_requested = False
@@ -604,22 +646,31 @@ class Orchestrator(BaseClass):
         if timeout is None:
             timeout = self.config.agent_stop_timeout
 
-        survivors = self.worker_pool.shutdown_all(timeout=timeout)
-        if survivors:
-            self.logger.critical(
-                f"Agents still alive after shutdown: {', '.join(survivors)}"
-            )
+        try:
+            survivors = self.worker_pool.shutdown_all(timeout=timeout)
+            if survivors:
+                self.logger.critical(
+                    f"Agents still alive after shutdown: {', '.join(survivors)}"
+                )
 
-        # Track orchestrator shutdown
-        self.event_bus.event_store.record(
-            category="orchestrator",
-            event_name="SHUTDOWN",
-            severity="INFO",
-            data={
-                "total_agents": str(len(self.memory.agents)),
-                "surviving_agents": str(len(survivors)),
-            },
-        )
+            # Track orchestrator shutdown
+            self.event_bus.event_store.record(
+                category="orchestrator",
+                event_name="SHUTDOWN",
+                severity="INFO",
+                data={
+                    "total_agents": str(len(self.memory.agents)),
+                    "surviving_agents": str(len(survivors)),
+                },
+            )
+        finally:
+            # Before the router and the command interface stop: the calls still
+            # waiting fail now instead of at their capability timeout. After the
+            # agents, so a call they finish while stopping still gets its
+            # answer. Even if the steps above raised: a call left waiting would
+            # keep its `invoke` worker, a non-daemon thread, and with it the
+            # process alive until the capability timeout.
+            self.capability_broker.close()
 
         # Stop all channel handlers
         self._shutdown_channel_handlers()

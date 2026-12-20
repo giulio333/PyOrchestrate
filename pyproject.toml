@@ -54,6 +54,12 @@ web = [
     "pydantic>=2.11.7",
     "uvicorn[standard]>=0.35.0",
 ]
+# Used solely by `pyorchestrate-mcp` (PyOrchestrate/mcp_server/), the adapter
+# that exposes a running orchestrator to MCP clients such as Claude Desktop.
+# Install with `pip install PyOrchestrate[mcp]` or `uv sync --extra mcp`.
+mcp = [
+    "mcp>=2.4.0",
+]
 
 [project.urls]
 Homepage = "https://github.com/giulio333/PyOrchestrate"
@@ -63,6 +69,7 @@ Issues = "https://github.com/giulio333/PyOrchestrate/issues"
 [project.scripts]
 pyorchestrate = "PyOrchestrate.cli:main"
 pyorchestrate-web = "PyOrchestrate.web_interface.server:main"
+pyorchestrate-mcp = "PyOrchestrate.mcp_server.__main__:main"
 
 # Replaces requirements-dev.txt: uv installs this group by default, so
 # `uv run pytest` works with no flags and there is no second list to keep in

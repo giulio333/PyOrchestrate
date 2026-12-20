@@ -7,7 +7,7 @@ import threading
 import pytest
 import zmq
 
-from PyOrchestrate.web_interface import server
+from PyOrchestrate import client as client_module
 from PyOrchestrate.web_interface.server import WebServerConfig, create_app
 
 
@@ -76,7 +76,7 @@ def tracked_channels(monkeypatch):
     channels = []
     closed = []
 
-    class TrackedChannel(server.MessageChannel):
+    class TrackedChannel(client_module.MessageChannel):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             channels.append((self, threading.get_ident()))
@@ -85,7 +85,7 @@ def tracked_channels(monkeypatch):
             closed.append((self, threading.get_ident()))
             super().close()
 
-    monkeypatch.setattr(server, "MessageChannel", TrackedChannel)
+    monkeypatch.setattr(client_module, "MessageChannel", TrackedChannel)
     try:
         yield channels, closed
     finally:

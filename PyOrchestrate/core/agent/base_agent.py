@@ -14,6 +14,8 @@ from PyOrchestrate.core.utilities.event import AgentEvent
 from PyOrchestrate.core.plugins.plugin_manager import PluginManager
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
 from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
+from PyOrchestrate.core.capabilities.declaration import collect_capabilities
+from PyOrchestrate.core.capabilities.server import CapabilityServer
 
 
 class AgentTerminationStatus(Enum):
@@ -162,6 +164,7 @@ class BaseAgent(BaseClass, ABC):
         state_events: Optional[StateEvents] = None,
         msg_channel: Optional[MessageChannel] = None,
         generation_id: int = 0,
+        capability_channel: Optional[MessageChannel] = None,
         **kwargs,
     ):
         """
@@ -189,6 +192,10 @@ class BaseAgent(BaseClass, ABC):
             control_events (ControlEvents, optional): Events for external command handling.
             state_events (StateEvents, optional): Events for internal state management.
             msg_channel (MessageChannel, optional): Message channel for service communication.
+            generation_id (int): Lifecycle generation assigned by the orchestrator.
+            capability_channel (MessageChannel, optional): Queue of capability
+                requests for this generation. Only passed for a class that
+                declares capabilities; without it none is served.
             **kwargs: Additional keyword arguments for agent configuration.
         """
         super().__init__(**kwargs)
@@ -258,6 +265,8 @@ class BaseAgent(BaseClass, ABC):
         """Plugin manager for managing plugins."""
         self.msg_channel = msg_channel or MessageChannel(self.a_type)
         """Message channel for service communication."""
+        self.capability_channel = capability_channel
+        """Queue of capability requests for this generation, if any."""
 
     @final
     def run(self) -> None:
@@ -286,6 +295,7 @@ class BaseAgent(BaseClass, ABC):
 
         self.setup_logger()
 
+        capability_server: Optional[CapabilityServer] = None
         try:
             self._info()
 
@@ -297,6 +307,10 @@ class BaseAgent(BaseClass, ABC):
             self.plugin_manager.initialize_plugins()
 
             self.setup()
+
+            # Started before AGENT_READY, so a ready agent is already serving,
+            # and after setup(), so the state it prepares exists.
+            capability_server = self._start_capability_server()
 
             self._handle_ready()
 
@@ -339,6 +353,11 @@ class BaseAgent(BaseClass, ABC):
 
         finally:
 
+            # First, so the call in progress finishes before the teardown
+            # below releases what it may be using.
+            if capability_server is not None:
+                capability_server.stop()
+
             self.on_close()
 
             self.plugin_manager.finalize_plugins()
@@ -352,6 +371,20 @@ class BaseAgent(BaseClass, ABC):
             self.logger.debug(
                 f"Agent lifecycle completed in {elapsed:.3f} seconds with status: {self.termination_status.value}"
             )
+
+    def _start_capability_server(self) -> Optional[CapabilityServer]:
+        """
+        Start serving capability requests, if there is anything to serve.
+
+        Returns:
+            The running server, or None when the agent has no request queue or
+            its class declares no capability.
+        """
+        if self.capability_channel is None or not collect_capabilities(type(self)):
+            return None
+        server = CapabilityServer(self, self.capability_channel)
+        server.start()
+        return server
 
     def _handle_start(self):
         """

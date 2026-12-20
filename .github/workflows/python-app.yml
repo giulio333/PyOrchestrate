@@ -41,11 +41,12 @@ jobs:
           pip install flake8 pytest black pre-commit "mypy==2.3.1"
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
 
-      # `[web]` because fastapi/uvicorn/pydantic are an extra: without it the
-      # web interface is not importable and modules touching it are untestable.
+      # `[web]` and `[mcp]` because fastapi/uvicorn/pydantic and the MCP SDK are
+      # extras: without them the web interface and the MCP server are not
+      # importable and the modules touching them are untestable.
       - name: Install repository
         run: |
-          pip install -e ".[web]"
+          pip install -e ".[web,mcp]"
 
       - name: Lint with flake8
         run: |

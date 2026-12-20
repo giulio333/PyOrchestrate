@@ -18,6 +18,13 @@ title: MessageRouter
 
 Messages whose top-level type is not `STATUS`, and unknown event values, are logged and ignored.
 
+The router also feeds the orchestrator's `CapabilityBroker`, which serves the
+[capability](/learn/agents/capabilities) calls: `agent_ready` tells it that the
+agent's generation is serving its capabilities, a terminated generation fails
+the calls still waiting on it with `502`, and `capability_result` — the answer
+to one call — is handed to the call waiting for it. `capability_result` emits no
+event.
+
 `agent_close` marks the generation as terminated for message routing. The
 worker pool releases capacity once it observes that the thread or process
 has exited. The close message and the observed exit share a single

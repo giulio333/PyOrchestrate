@@ -4,7 +4,7 @@ title: Runtime Commands
 
 # Runtime Commands
 
-Runtime commands let you inspect and control a running PyOrchestrate orchestrator through a ZeroMQ ROUTER/DEALER channel over TCP. They support monitoring, agent lifecycle operations, event history, and graceful shutdown without stopping the application first.
+Runtime commands let you inspect and control a running PyOrchestrate orchestrator through a ZeroMQ ROUTER/DEALER channel over TCP. They support monitoring, agent lifecycle operations, calls to agent capabilities, event history, and graceful shutdown without stopping the application first.
 
 ## Prerequisites
 
@@ -24,7 +24,7 @@ orchestrator = Orchestrator(config=config)
 `tcp://127.0.0.1:5555` is the default on both sides: the orchestrator binds it, and CLI clients connect to it. The snippet above spells it out, but an orchestrator that says nothing about `command_zmq_address` binds the same address.
 
 <Warning title="Network exposure">
-Binding anything but loopback — `tcp://*:5555` covers every network interface — exposes the command interface to other hosts, and it authenticates nobody: whoever reaches the port can run every command in `allowed_commands`, `shutdown` included. The orchestrator logs a warning at startup when the address it binds is reachable from other hosts.
+Binding anything but loopback — `tcp://*:5555` covers every network interface — exposes the command interface to other hosts, and it authenticates nobody: whoever reaches the port can run every command in `allowed_commands`, `shutdown` included, and through `invoke` every capability the agents declare — those with side effects too when `invoke-control` is allowed. The orchestrator logs a warning at startup when the address it binds is reachable from other hosts.
 </Warning>
 
 ## Command Syntax
@@ -95,11 +95,15 @@ The reason is always carried by `error`, and `code` classifies it:
 
 | Code | Meaning |
 |---|---|
-| `400` | The command is not recognised, or an agent command arrived without an agent name: `pyorchestrate start` with no argument answers `Unknown command: start` |
-| `403` | The command is not in `allowed_commands` — see [`commands`](#commands) |
-| `404` | The agent named in the request is not registered |
-| `409` | The agent is already active, for `start` |
-| `500` | The command failed unexpectedly |
+| `400` | The command is not recognised, or an agent command arrived without an agent name: `pyorchestrate start` with no argument answers `Unknown command: start`. For `invoke`, malformed arguments or arguments that do not match the capability's schema |
+| `403` | The command is not in `allowed_commands` — see [`commands`](#commands). For `invoke`, also a capability with side effects called without `invoke-control` |
+| `404` | The agent named in the request is not registered, or, for `invoke`, has no such capability |
+| `409` | The agent is already active, for `start`; the agent is not running or not ready, for `invoke` |
+| `429` | The agent already has `capability_max_pending` capability calls waiting, for `invoke` |
+| `500` | The command failed unexpectedly; for `invoke`, the capability raised (`<ExceptionType>: <message>`) or returned a value that does not match its return type |
+| `502` | The agent ended or was restarted during an `invoke` |
+| `503` | The orchestrator is shutting down, for `invoke` |
+| `504` | The `invoke` deadline passed: the call never started, or started and may still be running |
 
 <Note>
   The CLI prints the error and still exits with status `0`. When scripting,
@@ -116,6 +120,8 @@ The reason is always carried by `error`, and `code` classifies it:
 | `start` | Start a registered agent |
 | `stop` | Stop a registered agent |
 | `commands` | List commands allowed by the current orchestrator configuration |
+| `capabilities` | List the capabilities agents declare |
+| `invoke` | Call a capability of an agent and print its result |
 | `history` | Read recent orchestrator events |
 | `history-stats` | Show aggregated event statistics |
 | `stats` | Continuously refresh agent resource statistics |
@@ -249,6 +255,111 @@ pyorchestrate commands [--socket ZMQ_ADDRESS] [--format {table,json}]
 
 The result includes allowed commands, restricted commands, and whether restrictions are active.
 
+## `capabilities`
+
+List the [capabilities](/learn/agents/capabilities) of every agent that declares any, or of one agent:
+
+```bash
+pyorchestrate capabilities [AGENT_NAME] [--socket ZMQ_ADDRESS] [--format {table,json}]
+```
+
+Table output has one row per capability, with the agent's lifecycle state and whether it is ready to serve calls:
+
+```text
+AGENT    STATE    READY  CAPABILITY  SIDE EFFECTS  DESCRIPTION
+sensors  running  yes    moisture    no            Current soil moisture per garden zone, in percent.
+valve    running  yes    open        yes           Opens the irrigation valve of a garden zone ('A' or 'B') for the given number of seconds.
+```
+
+JSON output carries, for each agent, `name`, `state`, `ready` and its `capabilities`, each with `name`, `description`, `side_effects`, `timeout`, `input_schema` and `output_schema`:
+
+```json
+{
+  "agents": [
+    {
+      "name": "sensors",
+      "state": "running",
+      "ready": true,
+      "capabilities": [
+        {
+          "name": "moisture",
+          "description": "Current soil moisture per garden zone, in percent.",
+          "side_effects": false,
+          "timeout": 30.0,
+          "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": {"type": "number"}
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+Agents without capabilities are left out. A stopped agent's capabilities stay listed with its state, so you can see why a call to it is refused.
+
+## `invoke`
+
+Call a capability and print its result:
+
+```bash
+pyorchestrate invoke AGENT_NAME CAPABILITY \
+  [--args JSON] \
+  [--timeout SECONDS] \
+  [--socket ZMQ_ADDRESS] \
+  [--format {table,json}]
+```
+
+Options:
+
+- `--args JSON`: the arguments, as a JSON object. Default: `{}`
+- `--timeout SECONDS`: how long the call may take, counted from when the
+  orchestrator receives it. It is capped by the capability's own `timeout`,
+  which applies when the option is left out
+
+```bash
+pyorchestrate invoke valve open --args '{"zone": "B", "seconds": 5}'
+```
+
+Table output prints the result alone, as JSON:
+
+```text
+"Valve of zone B open for 5 s"
+```
+
+`--format json` prints the whole `data` object:
+
+```json
+{
+  "agent": "valve",
+  "capability": "open",
+  "result": "Valve of zone B open for 5 s"
+}
+```
+
+The CLI waits for the answer five seconds longer than the call may take — the
+capability's `timeout`, which it reads first with `capabilities`, or
+`--timeout` — so that the orchestrator's `504` arrives first. When even that
+passes without an answer it prints
+`No answer within N s; the call may still be running.`: a call that has started
+is never interrupted. See [Timeouts](/learn/agents/capabilities#timeouts).
+
+Calling a capability with side effects needs `invoke-control` in
+`allowed_commands` besides `invoke`; see
+[Permissions](/learn/agents/capabilities#permissions). The codes an `invoke`
+can fail with are listed in [Error Responses](#error-responses).
+
+Over the raw protocol, `invoke` takes `[agent, capability]`,
+`[agent, capability, arguments]` or `[agent, capability, arguments, timeout]`,
+with `arguments` an object and `timeout` a number of seconds greater than zero.
+
 ## `history`
 
 Read recent events from the orchestrator event store:
@@ -273,13 +384,19 @@ Options:
 
 Each event returned as JSON includes `seq`, `timestamp`, `t_wall`, `t_mono_ns`, `category`, `event_name`, `agent`, `severity`, and `data`.
 
-Event names are stored as lowercase enum values, for example `agent_registered` and `agent_started`.
+Lifecycle event names are stored as lowercase enum values, for example `agent_registered` and `agent_started`; events the orchestrator records directly, such as `CAPABILITY_INVOKED`, `CLI_ERROR` and `SHUTDOWN`, are uppercase.
 
 The history covers registration events, the lifecycle events routed from the
 agents (`agent_started`, `agent_ready`, `agent_heartbeat`, `agent_error`,
 `agent_terminated`), and explicit `orchestrator.event_bus.emit(...)` calls.
 `agent_error` is stored with severity `ERROR` and carries the reported message
 under `data.error_message`.
+
+Capability calls are recorded too, as `CAPABILITY_INVOKED` in category
+`capability`, with the outcome — `ok` or the error code — in `data.outcome`.
+An `invoke` refused before it reaches the capability broker — not allowed, or
+with malformed arguments — is not recorded.
+See [Capabilities — History](/learn/agents/capabilities#history).
 
 <Note>
   The store is a ring buffer sized by `history_max_events` (default `5000`), so

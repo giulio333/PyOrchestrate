@@ -50,3 +50,8 @@ PyOrchestrate.core.orchestrator.memory
 --------------------------------------
 
 .. automodule:: PyOrchestrate.core.orchestrator.memory
+
+PyOrchestrate.core.orchestrator.capability_broker
+-------------------------------------------------
+
+.. automodule:: PyOrchestrate.core.orchestrator.capability_broker
