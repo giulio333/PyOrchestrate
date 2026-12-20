@@ -13,6 +13,9 @@ Capabilities are reached through the orchestrator's [command interface](/advance
 - a script, through `PyOrchestrate.client.request`;
 - an AI application, through the [MCP server](/cli/mcp-server), which turns each capability into a tool named `<agent>__<capability>`.
 
+<img src="/images/capability-clients-light.png" alt="Three ways to call capabilities: an AI application through MCP, a script through the Python client, and the CLI." className="block dark:hidden" />
+<img src="/images/capability-clients-dark.png" alt="Three ways to call capabilities: an AI application through MCP, a script through the Python client, and the CLI." className="hidden dark:block" />
+
 The running example on this page is [`examples/example_capabilities.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_capabilities.py): a garden with a `sensors` agent that measures soil moisture and a `valve` agent that waters a zone. Neither agent knows the other; a client — a person at the CLI or an AI model — combines them.
 
 ## Declaring a Capability

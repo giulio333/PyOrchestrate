@@ -3,12 +3,23 @@
   "theme": "mint",
   "name": "PyOrchestrate",
   "colors": {
-    "primary": "#6D28D9",
-    "light": "#A78BFA",
-    "dark": "#4C1D95"
+    "primary": "#9D3046",
+    "light": "#FFA6B5",
+    "dark": "#9D3046"
   },
   "background": {
-    "decoration": "gradient"
+    "color": {
+      "light": "#F8F3EA",
+      "dark": "#242022"
+    }
+  },
+  "fonts": {
+    "body": {
+      "family": "DM Sans"
+    },
+    "heading": {
+      "family": "Bricolage Grotesque"
+    }
   },
   "icons": {
     "library": "lucide"
@@ -16,7 +27,7 @@
   "favicon": "/images/favicon.ico",
   "logo": {
     "light": "/images/logo.png",
-    "dark": "/images/logo.png"
+    "dark": "/images/logo-dark.png"
   },
   "navbar": {
     "links": [
