@@ -161,14 +161,14 @@ Creates the inner `Orchestrator` from `config.orchestrator_config`, registers ev
 @final
 ```
 
-The supervision step. It calls `pre_runner`, reclaims the worker slots of children that have finished — which is what starts the next child waiting in the queue — checks whether every child has stopped, and if so stops the pool; otherwise it calls `post_runner`.
+The supervision step calls `pre_runner` and checks whether the inner pool has any occupied slots or queued children. It stops the pool when both are empty, and otherwise calls `post_runner`.
 
 <Warning title="Do not override">
 Marked as `@final`. Implement [pre_runner](#pre-runner) or [post_runner](#post-runner) instead.
 </Warning>
 
 <Note>
-Reclaiming those slots is the pool's job because nothing else does it: the inner orchestrator's `join()` is never called, and that loop is what normally drains the worker queue. A pool with more children than the inner `max_workers` (`5` by default) depends on this to start the ones beyond the limit.
+The inner orchestrator's [runtime monitor](/advanced/orchestrator-internals/runtime-monitor) reclaims slots and advances its queue independently of `runner()` and `join()`.
 </Note>
 
 ### pre_runner

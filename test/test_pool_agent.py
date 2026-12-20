@@ -224,7 +224,7 @@ class TestPoolAgentTeardown(unittest.TestCase):
 
     def test_queued_agents_start_when_a_slot_is_released(self):
         """Test a pool larger than max_workers does not strand its queue."""
-        names = [f"w{index}" for index in range(4)]
+        names = [f"w{index}" for index in range(2)]
         entries = [AgentEntry(ChildAgent, name) for name in names]
 
         class Pool(PoolThreadAgent):
@@ -233,7 +233,7 @@ class TestPoolAgentTeardown(unittest.TestCase):
                 agents_entry = entries
                 orchestrator_config = OrchestratorConfig(
                     enable_command_interface=False,
-                    max_workers=2,  # half the pool has to wait in the queue
+                    max_workers=1,
                 )
 
             config: Config
@@ -242,6 +242,7 @@ class TestPoolAgentTeardown(unittest.TestCase):
         pool.start()
         pool.join(timeout=20)
 
+        self.assertFalse(pool.is_alive())
         started = {
             entry.name
             for entry in pool.orchestrator.memory.agents

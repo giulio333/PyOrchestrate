@@ -3,6 +3,7 @@
 import threading
 from typing import TYPE_CHECKING, Optional, Set
 
+from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.utilities.event import AgentEvent, OrchestratorEvent
 from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
 
@@ -12,6 +13,9 @@ if TYPE_CHECKING:
     from PyOrchestrate.core.orchestrator.capability_broker import CapabilityBroker
     from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
     from PyOrchestrate.core.orchestrator.event_bus import OrchestratorEventBus
+
+
+Generation = AttemptKey | int | None
 
 
 class MessageRouter:
@@ -28,8 +32,8 @@ class MessageRouter:
         self.event_bus = event_bus
         self.message_channel = message_channel
         self.logger = logger
-        self._active_generations: dict[str, int] = {}
-        self._terminated_generations: set[tuple[str, int | None]] = set()
+        self._active_generations: dict[str, AttemptKey | int] = {}
+        self._terminated_generations: set[tuple[str, Generation]] = set()
         self._generation_lock = threading.Lock()
         self._channel_handler: Optional["ChannelHandler"] = None
         self.capability_broker: Optional["CapabilityBroker"] = None
@@ -62,7 +66,9 @@ class MessageRouter:
     def is_running(self) -> bool:
         return self._channel_handler is not None
 
-    def activate_generation(self, agent_name: str, generation_id: int) -> None:
+    def activate_generation(
+        self, agent_name: str, generation_id: AttemptKey | int
+    ) -> None:
         """Make one generation authoritative before its instance starts."""
         with self._generation_lock:
             self._active_generations[agent_name] = generation_id
@@ -72,7 +78,7 @@ class MessageRouter:
                 if record[0] != agent_name
             }
 
-    def _accepts(self, agent_name: str, generation_id: int | None) -> bool:
+    def _accepts(self, agent_name: str, generation_id: Generation) -> bool:
         with self._generation_lock:
             active = self._active_generations.get(agent_name)
             if active is None:
@@ -88,7 +94,7 @@ class MessageRouter:
             self.logger.warning(f"Ignoring non-STATUS message type: {msg.type}")
             return
 
-        generation_id = msg.payload.get("generation_id")
+        generation_id = msg.payload.get("attempt_key", msg.payload.get("generation_id"))
         if not self._accepts(msg.sender, generation_id):
             self.logger.debug(
                 f"Ignoring stale message from agent '{msg.sender}' "
@@ -98,12 +104,24 @@ class MessageRouter:
 
         event = msg.payload.get("event")
         if event == AgentEvent.AGENT_CLOSE.value:
-            self.notify_agent_terminated(msg.sender, generation_id)
+            if isinstance(generation_id, AttemptKey):
+                if self.capability_broker is not None:
+                    self.capability_broker.agent_stopping(msg.sender, generation_id)
+            else:
+                self.notify_agent_terminated(msg.sender, generation_id)
         elif event == AgentEvent.AGENT_START.value:
             self.event_bus.emit(OrchestratorEvent.AGENT_STARTED, agent_name=msg.sender)
         elif event == AgentEvent.AGENT_READY.value:
-            if self.capability_broker is not None:
-                self.capability_broker.agent_ready(msg.sender, generation_id)
+            if isinstance(generation_id, AttemptKey):
+                if self.is_agent_terminated(msg.sender, generation_id):
+                    return
+                if (
+                    self.capability_broker is not None
+                    and not self.capability_broker.agent_ready(
+                        msg.sender, generation_id
+                    )
+                ):
+                    return
             self.event_bus.emit(OrchestratorEvent.AGENT_READY, agent_name=msg.sender)
         elif event == AgentEvent.CAPABILITY_RESULT.value:
             if self.capability_broker is not None:
@@ -127,7 +145,7 @@ class MessageRouter:
             self.logger.warning(f"Unknown agent event: {event}")
 
     def mark_agent_terminated(
-        self, agent_name: str, generation_id: int | None = None
+        self, agent_name: str, generation_id: Generation = None
     ) -> None:
         """Mark only the matching active generation as terminated."""
         with self._generation_lock:
@@ -139,9 +157,12 @@ class MessageRouter:
             self._terminated_generations.add((agent_name, generation_id))
 
     def notify_agent_terminated(
-        self, agent_name: str, generation_id: int | None
+        self,
+        agent_name: str,
+        generation_id: Generation,
+        history_data: dict[str, object] | None = None,
     ) -> None:
-        """Emit termination once, whether the close message or reaper wins."""
+        """Publish physical termination for a managed attempt exactly once."""
         with self._generation_lock:
             if self._active_generations.get(agent_name, generation_id) != generation_id:
                 return
@@ -149,15 +170,21 @@ class MessageRouter:
             if record in self._terminated_generations:
                 return
             self._terminated_generations.add(record)
-            self.event_bus.emit(
-                OrchestratorEvent.AGENT_TERMINATED, agent_name=agent_name
-            )
-        # Outside the lock: the broker takes its own and wakes waiting callers.
-        if self.capability_broker is not None:
+            if history_data is None:
+                self.event_bus.emit(
+                    OrchestratorEvent.AGENT_TERMINATED, agent_name=agent_name
+                )
+            else:
+                self.event_bus.emit(
+                    OrchestratorEvent.AGENT_TERMINATED,
+                    agent_name=agent_name,
+                    history_data=history_data,
+                )
+        if self.capability_broker is not None and isinstance(generation_id, AttemptKey):
             self.capability_broker.agent_terminated(agent_name, generation_id)
 
     def is_agent_terminated(
-        self, agent_name: str, generation_id: int | None = None
+        self, agent_name: str, generation_id: Generation = None
     ) -> bool:
         with self._generation_lock:
             active = self._active_generations.get(agent_name)

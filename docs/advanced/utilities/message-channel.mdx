@@ -36,9 +36,9 @@ command = ServiceMessage.create_command(
 ```
 
 When a `STATUS` message is sent through `BaseAgent.send_message()`, the agent's
-current non-zero `generation_id` is added automatically if the payload does not
-already contain one. An explicit generation is preserved. This keeps custom
-agent and plugin status messages compatible with generation-aware routing.
+current `AttemptKey` is added automatically for managed runtimes. The router
+checks it before accepting a status or capability result. The numeric
+`generation_id` also remains in normal lifecycle status messages.
 
 The orchestrator's process queue carries agent-to-orchestrator status
 notifications. Startup acknowledgement and cooperative stop control use shared

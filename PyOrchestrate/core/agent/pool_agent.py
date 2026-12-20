@@ -191,11 +191,6 @@ class PoolAgent(PeriodicAgent):
         """
         self.pre_runner()
 
-        # Nothing else drives the inner orchestrator: without this the
-        # scheduler never reclaims a finished agent's slot, and a pool with
-        # more agents than max_workers left the rest queued forever.
-        self.orchestrator.reap_terminated_agents()
-
         if self.orchestrator.worker_pool.all_finished:
             self.logger.info("All agents are stopped.")
             self.stop()
@@ -302,5 +297,5 @@ class PoolThreadAgent(PoolAgent, threading.Thread, ABC):
         Args:
             name (str | None, optional): The name of the agent. Defaults to None.
         """
-        threading.Thread.__init__(self, name=name)
+        threading.Thread.__init__(self, name=name, daemon=False)
         PoolAgent.__init__(self, name=name, a_type="thread", **kwargs)

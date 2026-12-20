@@ -9,6 +9,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.capabilities import (
     CapabilityError,
     CapabilitySpec,
@@ -31,7 +32,7 @@ class _PendingCall:
     """One request sent to an agent and not answered yet."""
 
     agent_name: str
-    generation_id: int
+    key: AttemptKey
     done: threading.Event = field(default_factory=threading.Event)
     result: Any = None
     error: CapabilityError | None = None
@@ -79,7 +80,8 @@ class CapabilityBroker:
         # call is registered and a termination fails calls atomically, so no
         # call can be registered for an agent that has just ended.
         self._lock = threading.Lock()
-        self._ready: dict[str, int | None] = {}
+        self._ready: dict[str, AttemptKey] = {}
+        self._stopping: set[AttemptKey] = set()
         self._pending: dict[str, _PendingCall] = {}
         self._closed = False
 
@@ -151,48 +153,53 @@ class CapabilityBroker:
                 return False
             ready_generation = self._ready[agent_name]
         return (
-            ready_generation == entry.generation_id
+            ready_generation == entry.current_attempt_key
             and entry.state is AgentLifecycleState.RUNNING
         )
 
-    def agent_ready(self, agent_name: str, generation_id: int | None) -> None:
-        """Record that a generation of the agent is serving its capabilities.
-
-        Calls still waiting on an older generation cannot be answered any
-        more, so they fail with 502.
-
-        Args:
-            agent_name: Name of the agent.
-            generation_id: The generation that reported ready; None from a
-                producer that sends no generation.
-        """
+    def agent_ready(self, agent_name: str, key: AttemptKey) -> bool:
+        """Record readiness only for the current attempt while it accepts work."""
         with self._lock:
-            self._ready[agent_name] = generation_id
-            stale = [
-                request_id
-                for request_id, call in self._pending.items()
-                if call.agent_name == agent_name
-                and generation_id is not None
-                and call.generation_id != generation_id
-            ]
-            self._fail_unlocked(stale, "agent was restarted during the call", 502)
+            entry = self.memory.get_agent(agent_name)
+            if (
+                self._closed
+                or key in self._stopping
+                or entry is None
+                or entry.current_attempt_key != key
+                or entry.state
+                not in {AgentLifecycleState.STARTING, AgentLifecycleState.RUNNING}
+            ):
+                return False
+            self._ready[agent_name] = key
+            return True
 
-    def agent_terminated(self, agent_name: str, generation_id: int | None) -> None:
-        """Forget the agent's readiness and fail its calls with 502.
-
-        Args:
-            agent_name: Name of the agent.
-            generation_id: The generation that ended; None fails the calls of
-                every generation.
-        """
+    def agent_stopping(self, agent_name: str, key: AttemptKey) -> None:
+        """Withdraw readiness while still accepting replies to admitted calls."""
         with self._lock:
-            if generation_id is None or self._ready.get(agent_name) == generation_id:
-                self._ready.pop(agent_name, None)
+            entry = self.memory.get_agent(agent_name)
+            if (
+                not self._closed
+                and entry is not None
+                and entry.current_attempt_key == key
+                and entry.state
+                not in {AgentLifecycleState.TERMINATED, AgentLifecycleState.FAILED}
+            ):
+                self._stopping.add(key)
+            self._withdraw_readiness(agent_name, key)
+
+    def _withdraw_readiness(self, agent_name: str, key: AttemptKey) -> None:
+        if self._ready.get(agent_name) == key:
+            del self._ready[agent_name]
+
+    def agent_terminated(self, agent_name: str, key: AttemptKey) -> None:
+        """Forget readiness and fail pending calls for the exact attempt."""
+        with self._lock:
+            self._stopping.discard(key)
+            self._withdraw_readiness(agent_name, key)
             ended = [
                 request_id
                 for request_id, call in self._pending.items()
-                if call.agent_name == agent_name
-                and (generation_id is None or call.generation_id == generation_id)
+                if call.key == key
             ]
             self._fail_unlocked(ended, "agent terminated during the call", 502)
 
@@ -208,7 +215,11 @@ class CapabilityBroker:
         request_id = str(payload.get("request_id"))
         with self._lock:
             call = self._pending.get(request_id)
-            if call is None or call.agent_name != agent_name:
+            if (
+                call is None
+                or call.agent_name != agent_name
+                or call.key != payload.get("attempt_key")
+            ):
                 self.logger.debug(
                     f"Dropped capability answer {request_id} from '{agent_name}': "
                     "no call is waiting for it."
@@ -232,6 +243,7 @@ class CapabilityBroker:
         with self._lock:
             self._closed = True
             self._ready.clear()
+            self._stopping.clear()
             self._fail_unlocked(
                 list(self._pending), "orchestrator is shutting down", 503
             )
@@ -324,30 +336,28 @@ class CapabilityBroker:
         """Check readiness and the cap, and register the call, atomically."""
         entry = self.memory.get_agent(agent_name)
         assert entry is not None
-        generation_id = entry.generation_id
+        key = entry.current_attempt_key
         channel = entry.capability_channel
         with self._lock:
             if self._closed:
                 raise CapabilityError("orchestrator is shutting down", 503)
             ready = (
-                agent_name in self._ready
-                and self._ready[agent_name] == generation_id
+                key is not None
+                and self._ready.get(agent_name) == key
                 and entry.state is AgentLifecycleState.RUNNING
                 # Re-read: a restart between the two reads above changed both.
-                and entry.generation_id == generation_id
+                and entry.current_attempt_key == key
             )
-            if not ready or channel is None:
+            if not ready or channel is None or key is None:
                 raise CapabilityError(
                     f"Agent '{agent_name}' is not running or not ready", 409
                 )
-            waiting = sum(
-                1 for call in self._pending.values() if call.agent_name == agent_name
-            )
+            waiting = sum(1 for call in self._pending.values() if call.key == key)
             if waiting >= self.max_pending:
                 raise CapabilityError(
                     f"Agent '{agent_name}' already has {waiting} calls waiting", 429
                 )
-            call = _PendingCall(agent_name, generation_id)
+            call = _PendingCall(agent_name, key)
             self._pending[request_id] = call
         return call, channel
 

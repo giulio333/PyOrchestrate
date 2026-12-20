@@ -219,5 +219,5 @@ class PeriodicThreadAgent(PeriodicAgent, threading.Thread, ABC):
         Args:
             name (str | None, optional): The name of the agent. Defaults to None.
         """
-        threading.Thread.__init__(self, name=name)
+        threading.Thread.__init__(self, name=name, daemon=False)
         PeriodicAgent.__init__(self, name=name, a_type="thread", **kwargs)

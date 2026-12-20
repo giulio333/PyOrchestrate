@@ -154,6 +154,7 @@
               "advanced/orchestrator-internals/dependency-graph",
               "advanced/orchestrator-internals/lifecycle-manager",
               "advanced/orchestrator-internals/worker-pool",
+              "advanced/orchestrator-internals/runtime-monitor",
               "advanced/orchestrator-internals/event-bus",
               "advanced/orchestrator-internals/message-router",
               "advanced/orchestrator-internals/command-interface"

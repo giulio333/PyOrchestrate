@@ -1,9 +1,12 @@
 """Tests for worker-slot reservation, queueing, and quarantine."""
 
 import threading
+import time
+from uuid import uuid4
 from itertools import count
 from unittest.mock import MagicMock
 
+from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.orchestrator.lifecycle_manager import (
     LifecycleStartResult,
     LifecycleStartStatus,
@@ -39,6 +42,23 @@ def make_scheduler(max_workers=3):
 
 def executed_names(lifecycle):
     return [call.args[0] for call in lifecycle.execute_start.call_args_list]
+
+
+def release_agent(scheduler, lifecycle, name):
+    key = next(
+        call.args[1].key
+        for call in reversed(lifecycle.execute_start.call_args_list)
+        if call.args[0] == name
+    )
+    assert scheduler.release(key)
+    scheduler.dispatch_waiting()
+
+
+def wait_until(predicate):
+    deadline = time.monotonic() + 2
+    while not predicate() and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert predicate()
 
 
 def test_initial_state_and_stats_are_consistent():
@@ -79,17 +99,17 @@ def test_termination_starts_next_agent_fifo():
     scheduler.start_agent("one")
     scheduler.start_agent("two")
 
-    scheduler.on_agent_terminated("one")
+    release_agent(scheduler, lifecycle, "one")
 
+    wait_until(lambda: scheduler.is_started("two"))
     assert executed_names(lifecycle) == ["one", "two"]
-    assert scheduler.is_started("two")
     assert scheduler.queue_size == 0
 
 
 def test_unknown_termination_does_not_mutate_lifecycle():
     scheduler, lifecycle = make_scheduler()
 
-    scheduler.on_agent_terminated("unknown")
+    assert not scheduler.release(AttemptKey(uuid4(), 1))
 
     lifecycle.mark_terminated.assert_not_called()
     assert scheduler.all_finished
@@ -105,7 +125,10 @@ def test_clean_queued_failure_advances_to_following_agent():
         outcome(LifecycleStartStatus.STARTED),
     ]
 
-    scheduler.on_agent_terminated("running")
+    release_agent(scheduler, lifecycle, "running")
+    wait_until(lambda: "fails" in executed_names(lifecycle))
+    release_agent(scheduler, lifecycle, "fails")
+    wait_until(lambda: scheduler.is_started("starts"))
 
     assert executed_names(lifecycle)[-2:] == ["fails", "starts"]
     assert scheduler.is_started("starts")
@@ -121,8 +144,9 @@ def test_live_queued_failure_remains_tracked_and_blocks_slot():
         LifecycleStartStatus.FAILED_LIVE, "still alive"
     )
 
-    scheduler.on_agent_terminated("running")
+    release_agent(scheduler, lifecycle, "running")
 
+    wait_until(lambda: scheduler.get_stats()["quarantined_agents"] == ["stubborn"])
     stats = scheduler.get_stats()
     assert scheduler.tracks_agent("stubborn")
     assert stats["quarantined_agents"] == ["stubborn"]
@@ -132,13 +156,27 @@ def test_live_queued_failure_remains_tracked_and_blocks_slot():
 
 
 def test_stats_separate_running_starting_and_quarantined():
-    scheduler, _ = make_scheduler()
-    scheduler._started_agents.add("running")
-    scheduler._starting_agents.add("starting")
-    scheduler._failed_live_agents.add("quarantined")
-    scheduler._waiting_queue.append("queued")
+    scheduler, lifecycle = make_scheduler()
+    scheduler.start_agent("running")
+    lifecycle.execute_start.return_value = outcome(LifecycleStartStatus.FAILED_LIVE)
+    scheduler.start_agent("quarantined")
+    entered, release = threading.Event(), threading.Event()
 
-    stats = scheduler.get_stats()
+    def hold_start(*_args):
+        entered.set()
+        release.wait(2)
+        return outcome(LifecycleStartStatus.STARTED)
+
+    lifecycle.execute_start.side_effect = hold_start
+    startup = threading.Thread(target=scheduler.start_agent, args=("starting",))
+    startup.start()
+    try:
+        assert entered.wait(1)
+        assert scheduler.start_agent("queued").queued
+        stats = scheduler.get_stats()
+    finally:
+        release.set()
+        startup.join(2)
 
     assert stats["running"] == 2
     assert stats["starting"] == 1
@@ -212,6 +250,9 @@ def test_clean_immediate_failure_drains_work_queued_during_startup():
 
     release.set()
     startup.join(timeout=1)
+    assert scheduler.is_queued("next")
+    release_agent(scheduler, lifecycle, "fails")
+    wait_until(lambda: scheduler.is_started("next"))
 
     assert scheduler.is_started("next")
     assert scheduler.queue_size == 0
@@ -219,7 +260,7 @@ def test_clean_immediate_failure_drains_work_queued_during_startup():
 
 def test_starting_reservation_prevents_finished_state():
     scheduler, _ = make_scheduler(max_workers=1)
-    scheduler._starting_agents.add("slow")
+    assert scheduler.try_reserve(AttemptKey(uuid4(), 1))
 
     assert not scheduler.all_finished
     assert not scheduler.can_start_agent()
@@ -242,7 +283,9 @@ def test_pool_lock_is_available_during_blocking_startup():
 
     assert scheduler.get_stats()["starting_agents"] == ["slow"]
     scheduler.stop_agent("slow")
-    lifecycle.stop_agent.assert_called_once_with("slow")
+    lifecycle.request_stop.assert_called_once_with(
+        lifecycle.execute_start.call_args.args[1].key
+    )
 
     release.set()
     startup.join(timeout=1)
@@ -257,7 +300,7 @@ def test_stop_queued_agent_cancels_it():
     scheduler.stop_agent("queued")
 
     assert not scheduler.is_queued("queued")
-    lifecycle.stop_agent.assert_called_once_with("queued")
+    lifecycle.request_stop.assert_not_called()
 
 
 def test_stop_all_clears_queue_before_delegating():
@@ -268,7 +311,7 @@ def test_stop_all_clears_queue_before_delegating():
     scheduler.stop_all()
 
     assert scheduler.queue_size == 0
-    lifecycle.stop_all.assert_called_once_with()
+    lifecycle.stop_all.assert_called_once_with(background=True)
 
 
 def test_stop_all_rejects_starts_arriving_during_shutdown():
@@ -276,7 +319,7 @@ def test_stop_all_rejects_starts_arriving_during_shutdown():
     entered = threading.Event()
     release = threading.Event()
 
-    def blocking_stop_all():
+    def blocking_stop_all(**_kwargs):
         entered.set()
         assert release.wait(timeout=1)
 
@@ -312,8 +355,8 @@ def test_stop_command_preserves_slot_until_termination():
 
     assert scheduler.is_started("one")
     assert scheduler.is_queued("two")
-    scheduler.on_agent_terminated("one")
-    assert scheduler.is_started("two")
+    release_agent(scheduler, lifecycle, "one")
+    wait_until(lambda: scheduler.is_started("two"))
 
 
 def test_stop_command_preserves_not_found_error():
@@ -326,3 +369,17 @@ def test_stop_command_preserves_not_found_error():
         raise AssertionError("expected CommandException")
     except CommandException as error:
         assert error.code == 404
+
+
+def test_release_is_exact_and_does_not_dispatch():
+    scheduler, lifecycle = make_scheduler(max_workers=1)
+    scheduler.start_agent("one")
+    scheduler.start_agent("two")
+    key = lifecycle.execute_start.call_args.args[1].key
+    assert not scheduler.release(AttemptKey(key.instance_id, key.generation + 1))
+    assert scheduler.occupied_count == 1
+    assert scheduler.release(key)
+    assert not scheduler.release(key)
+    assert scheduler.occupied_count == 0
+    assert executed_names(lifecycle) == ["one"]
+    assert scheduler.is_queued("two")

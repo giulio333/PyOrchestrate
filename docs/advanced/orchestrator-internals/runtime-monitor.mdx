@@ -1,0 +1,57 @@
+---
+title: RuntimeMonitor
+description: How PyOrchestrate observes a thread or process attempt and reports its terminal outcome.
+---
+
+# RuntimeMonitor
+
+The runtime monitor combines the outcome reported by an agent with evidence
+that its runtime has exited. It produces one terminal observation per tracked
+attempt, including a launch that settled without creating a live runtime. The
+orchestrator consumes these observations independently of `join()`.
+
+## The life of an attempt
+
+1. The worker pool reserves one slot for the prepared attempt.
+2. The launcher constructs the agent, commits the launch and starts it.
+3. The launcher publishes settlement when startup handling has completed.
+4. The agent runs its hooks and publishes its logical outcome after cleanup.
+5. The monitor observes settlement and physical exit, then reads the outcome.
+6. The orchestrator updates the entry, publishes history, releases the slot,
+   and separately dispatches waiting starts.
+
+A fast agent can exit before the launcher publishes settlement. The monitor
+waits for settlement in that case, so a partially started runtime cannot lose
+its reservation. A running system advances without a caller waiting on it.
+During shutdown, a survivor can keep its slot and finish local accounting
+after the router and event listeners close.
+
+## Outcome types
+
+| Type | Meaning |
+|---|---|
+| `AttemptKey` | Stable instance ID plus the generation of this launch |
+| `OutcomeKind` | `SUCCEEDED`, `FAILED`, `CANCELLED`, or `UNCONFIRMED` |
+| `AttemptOutcome` | Outcome kind and an optional bounded diagnostic reason |
+
+## Outcome channel
+
+A thread writes to a locked, single-result cell. A process writes a single
+bounded record to a one-way pipe. The diagnostic reason is limited to 120 UTF-8
+bytes. After physical exit, the reader checks for a record before reading, so
+a missing report cannot make it wait for an inherited pipe endpoint to close.
+
+## Classification
+
+`scan()` first checks for a launcher result such as a timeout, launch failure
+or cancellation. If startup settled normally, a nonzero process exit is
+`FAILED`, or `CANCELLED` when a stop had already been requested. Otherwise a
+reported outcome is used. Without a report, the result is `CANCELLED` for a
+requested stop and `UNCONFIRMED` for an unexplained exit. Exit code zero alone
+cannot establish success.
+
+The monitor owns observation and hands its result to the orchestrator.
+Launching and stopping belong to the lifecycle manager, slot accounting
+belongs to the pool, and publishing events belongs to the orchestrator.
+
+See the [generated API reference](/api/orchestrator).

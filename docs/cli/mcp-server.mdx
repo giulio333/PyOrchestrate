@@ -103,7 +103,7 @@ Besides these, every capability an agent declares is a tool of its own, describe
 </Note>
 
 <Note>
-Stopping is asynchronous: the orchestrator keeps tracking a stopped agent until its `join()` loop reaps it, up to `check_interval` later. A `start_agent` in that window answers `409: Agent ... is already started`; calling it again a moment later succeeds.
+Stopping is asynchronous. The orchestrator tracks the attempt until the [runtime monitor](/advanced/orchestrator-internals/runtime-monitor) observes physical exit. While the slot remains held, `start_agent` returns `409: Agent ... is already started`.
 </Note>
 
 ## Capability Tools

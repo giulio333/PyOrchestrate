@@ -21,6 +21,16 @@ PyOrchestrate.core.orchestrator.worker_pool
 
 .. automodule:: PyOrchestrate.core.orchestrator.worker_pool
 
+PyOrchestrate.core.attempt
+--------------------------
+
+.. automodule:: PyOrchestrate.core.attempt
+
+PyOrchestrate.core.orchestrator.runtime_monitor
+-----------------------------------------------
+
+.. automodule:: PyOrchestrate.core.orchestrator.runtime_monitor
+
 PyOrchestrate.core.orchestrator.event_bus
 -----------------------------------------
 

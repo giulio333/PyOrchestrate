@@ -44,15 +44,18 @@ sequenceDiagram
 The orchestrator requests a stop and gives agents time to exit before shutting
 down the router, command interface, and plugins. When `agent_stop_timeout`
 expires, it attempts to terminate surviving process agents and quarantines
-any agents still alive. `shutdown()` reports their names.
+any agents still alive. `shutdown()` reports their names and any launches
+still blocked in construction or startup. These attempts hold their worker
+slots until they finish. After the router closes, the [runtime monitor](/advanced/orchestrator-internals/runtime-monitor)
+can still release those slots locally.
 
 ## Configuration
 
 | Attribute | Default | Description |
 |---|---|---|
-| `check_interval` | `1` | Agent status polling interval in seconds |
-| `max_workers` | `5` | Maximum number of concurrently running agents |
-| `agent_start_timeout` | `30.0` | Timeout for the `start_event` acknowledgement, for supplied and default state events alike |
+| `check_interval` | `1` | Interval in seconds at which `join()` checks for completion |
+| `max_workers` | `5` | Maximum number of occupied worker slots, including pending launches and surviving runtimes |
+| `agent_start_timeout` | `30.0` | Startup budget for agent construction, launch, and the `start_event` acknowledgement |
 | `agent_stop_timeout` | `10.0` | Budget shared by all agents while shutdown waits for them to terminate |
 | `enable_command_interface` | `True` | Enable external runtime commands |
 | `command_zmq_address` | `"tcp://127.0.0.1:5555"` | ZeroMQ ROUTER bind address, loopback-only by default |

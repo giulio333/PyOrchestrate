@@ -8,7 +8,14 @@ import time
 from abc import ABC, abstractmethod
 from typing import final, Protocol, Literal, Optional, TypeAlias
 from enum import Enum
+from functools import partial
 
+from PyOrchestrate.core.attempt import (
+    AttemptKey,
+    AttemptOutcome,
+    OutcomeKind,
+    OutcomeWriter,
+)
 from PyOrchestrate.core.base.base import BaseClass
 from PyOrchestrate.core.utilities.event import AgentEvent
 from PyOrchestrate.core.plugins.plugin_manager import PluginManager
@@ -165,6 +172,7 @@ class BaseAgent(BaseClass, ABC):
         msg_channel: Optional[MessageChannel] = None,
         generation_id: int = 0,
         capability_channel: Optional[MessageChannel] = None,
+        outcome_writer: OutcomeWriter | None = None,
         **kwargs,
     ):
         """
@@ -196,6 +204,7 @@ class BaseAgent(BaseClass, ABC):
             capability_channel (MessageChannel, optional): Queue of capability
                 requests for this generation. Only passed for a class that
                 declares capabilities; without it none is served.
+            outcome_writer: Internal sink for the final logical attempt outcome.
             **kwargs: Additional keyword arguments for agent configuration.
         """
         super().__init__(**kwargs)
@@ -204,6 +213,9 @@ class BaseAgent(BaseClass, ABC):
         self.plugin = plugin if plugin else self.Plugin()
         self.name = name if name else self.__class__.__name__
         self.generation_id = generation_id
+        self._attempt_key: AttemptKey | None = None
+        self._outcome_writer = outcome_writer
+        self._execution_completed = False
 
         self.start_time = 0
         """Timestamp when the agent started running."""
@@ -280,96 +292,103 @@ class BaseAgent(BaseClass, ABC):
             override the `setup` and `execute` methods.
 
         Notes:
-            This method is called by the `run` method of the derived classes. So it can be considered the entry point
-            for the agent execution.
+            The runtime reports success after normal execution and cleanup. An
+            execution or cleanup exception reports failure, and a cooperative
+            stop before completion reports cancellation.
 
         Returns:
             None
         """
         self.start_time = time.time()
-
-        self._handle_start()
-
-        if self.state_events is not None:
-            self.state_events.start_event.set()
-
-        self.setup_logger()
-
-        capability_server: Optional[CapabilityServer] = None
+        capability_server: CapabilityServer | None = None
+        outcome = AttemptOutcome(OutcomeKind.SUCCEEDED)
         try:
+            self.setup_logger()
+            self._handle_start()
+            if self.state_events is not None:
+                self.state_events.start_event.set()
+
             self._info()
-
             self.validate_config()
-
-            # Pass agent reference to plugins before initialization
             self.plugin_manager.set_owner(self)
-
             self.plugin_manager.initialize_plugins()
-
             self.setup()
 
-            # Started before AGENT_READY, so a ready agent is already serving,
-            # and after setup(), so the state it prepares exists.
             capability_server = self._start_capability_server()
-
             self._handle_ready()
-
             if self.state_events is not None:
                 self.state_events.ready_event.set()
 
             self.execute()
-
-        except ConfigValidationError as e:
-            self.logger.error(
-                f"[{self.name}] Agent cannot start due to configuration error: {e}"
-            )
-            self.termination_status = AgentTerminationStatus.ERROR
-
-            # Same reporting path as the generic branch below: without it the
-            # failure exists only in the log, with no agent_error in the event
-            # store and no AGENT_ERROR callback.
-            error_message = ServiceMessage.create_status(
-                sender=self.name,
-                status="error",
-                event_name=AgentEvent.AGENT_ERROR.value,
-                error=str(e),
-                generation_id=self.generation_id,
-            )
-            self.send_message(error_message)
-
-        except Exception as ex:
-            self.logger.exception(f"[{self.name}] Error during execution: {ex}")
-            self.termination_status = AgentTerminationStatus.CRITICAL
-
-            # Send error message to orchestrator
-            error_message = ServiceMessage.create_status(
-                sender=self.name,
-                status="error",
-                event_name=AgentEvent.AGENT_ERROR.value,
-                error=str(ex),
-                generation_id=self.generation_id,
-            )
-            self.send_message(error_message)
-
+            if (
+                self.control_events.stop_event.is_set()
+                and not self._execution_completed
+            ):
+                outcome = AttemptOutcome(OutcomeKind.CANCELLED)
+        except BaseException as error:
+            outcome = AttemptOutcome.failure(error)
+            self._report_runtime_failure(error)
+            if not isinstance(error, Exception):
+                raise
         finally:
+            outcome, fatal_cleanup_error = self._finish_runtime(
+                capability_server, outcome
+            )
+            writer = self._outcome_writer
+            if writer is not None:
+                try:
+                    writer.publish(outcome)
+                finally:
+                    writer.close()
+            if fatal_cleanup_error is not None:
+                raise fatal_cleanup_error
 
-            # First, so the call in progress finishes before the teardown
-            # below releases what it may be using.
-            if capability_server is not None:
-                capability_server.stop()
+    def _finish_runtime(
+        self, server: CapabilityServer | None, outcome: AttemptOutcome
+    ) -> tuple[AttemptOutcome, BaseException | None]:
+        # Stop capability work before the resources it may still be using.
+        cleanup = (
+            server.stop if server is not None else None,
+            self.on_close,
+            partial(self.plugin_manager.finalize_plugins, raise_errors=True),
+            self._handle_stop,
+        )
+        fatal_error: BaseException | None = None
+        for action in cleanup:
+            if action is None:
+                continue
+            try:
+                action()
+            except BaseException as error:
+                if outcome.kind is not OutcomeKind.FAILED:
+                    outcome = AttemptOutcome.failure(error)
+                    self._report_runtime_failure(error)
+                if fatal_error is None and not isinstance(error, Exception):
+                    fatal_error = error
 
-            self.on_close()
+        if self.state_events is not None:
+            self.state_events.close_event.set()
+        return outcome, fatal_error
 
-            self.plugin_manager.finalize_plugins()
-
-            self._handle_stop()
-
-            if self.state_events is not None:
-                self.state_events.close_event.set()
-
-            elapsed = time.time() - self.start_time
-            self.logger.debug(
-                f"Agent lifecycle completed in {elapsed:.3f} seconds with status: {self.termination_status.value}"
+    def _report_runtime_failure(self, error: BaseException) -> None:
+        self.termination_status = (
+            AgentTerminationStatus.ERROR
+            if isinstance(error, ConfigValidationError)
+            else AgentTerminationStatus.CRITICAL
+        )
+        if hasattr(self, "logger"):
+            self.logger.error(f"[{self.name}] Lifecycle failed: {error}")
+        # For managed attempts the monitor publishes this failure once, after
+        # physical exit. Standalone agents still report through their channel.
+        if self._outcome_writer is None:
+            self.send_message(
+                ServiceMessage.create_status(
+                    sender=self.name,
+                    status="error",
+                    event_name=AgentEvent.AGENT_ERROR.value,
+                    error=str(error),
+                    generation_id=self.generation_id,
+                )
             )
 
     def _start_capability_server(self) -> Optional[CapabilityServer]:
@@ -537,6 +556,8 @@ class BaseAgent(BaseClass, ABC):
             and "generation_id" not in msg.payload
         ):
             msg.payload["generation_id"] = self.generation_id
+        if self._attempt_key is not None and msg.type == "STATUS":
+            msg.payload["attempt_key"] = self._attempt_key
         try:
             self.msg_channel.send("orchestrator", msg)
         except ValueError:
@@ -598,7 +619,7 @@ class BaseThreadAgent(BaseAgent, threading.Thread, ABC):
         Args:
             name: The agent name.
         """
-        threading.Thread.__init__(self, name=name)
+        threading.Thread.__init__(self, name=name, daemon=False)
         BaseAgent.__init__(self, name=name, a_type="thread", **kwargs)
 
 

@@ -12,7 +12,7 @@ title: MessageRouter
 |---|---|---|
 | `agent_started` | `OrchestratorEvent.AGENT_STARTED` | `agent_name` |
 | `agent_ready` | `OrchestratorEvent.AGENT_READY` | `agent_name` |
-| `agent_close` | `OrchestratorEvent.AGENT_TERMINATED` | `agent_name` |
+| `agent_close` | Withdraw readiness for a managed attempt | — |
 | `agent_heartbeat` | `OrchestratorEvent.AGENT_HEARTBEAT` | `agent_name` |
 | `agent_error` (or legacy `ERROR`) | `OrchestratorEvent.AGENT_ERROR` | `agent_name`, `error_message` |
 
@@ -25,10 +25,11 @@ the calls still waiting on it with `502`, and `capability_result` — the answer
 to one call — is handed to the call waiting for it. `capability_result` emits no
 event.
 
-`agent_close` marks the generation as terminated for message routing. The
-worker pool releases capacity once it observes that the thread or process
-has exited. The close message and the observed exit share a single
-`AGENT_TERMINATED` notification per generation, whichever arrives first.
+`agent_close` withdraws a managed attempt from capability admission. Late
+readiness for that key stays withdrawn, and admitted calls can still reply.
+The orchestrator publishes `AGENT_TERMINATED` and any managed attempt failure
+from the [runtime monitor](/advanced/orchestrator-internals/runtime-monitor)'s terminal observation. A legacy close from an unmanaged
+producer can still be routed as a termination notification.
 
 ## Construction and lifecycle
 
@@ -81,18 +82,10 @@ instead of ending it.
 
 ## Generation filtering
 
-Every lifecycle-created instance receives a monotonically increasing
-`generation_id`. Before startup, the lifecycle manager activates the pair
-`(agent_name, generation_id)` in the router. All status messages from an older
-generation are ignored, including late close, ready, error, and heartbeat
-messages.
-
-```python
-router.activate_generation("worker", 2)
-router.mark_agent_terminated("worker", 2)
-router.is_agent_terminated("worker", 2)    # True
-router.get_terminated_agents()             # returns a copy
-```
+Each managed status message carries the `AttemptKey` for its sender.
+The lifecycle manager activates that key when preparing the launch. The key
+combines instance ID and generation, so late status messages and capability
+replies from older attempts cannot affect the current one.
 
 Legacy messages without a generation are accepted only when no active
 generation has been registered for that name.
@@ -105,15 +98,16 @@ state rather than accumulating one tuple for every restart.
 
 The constructor accepts an `OrchestratorEventBus`, and every routed event goes
 through `OrchestratorEventBus.emit()`. Each one therefore reaches both the
-registered callbacks and `EventStore`, so routed start, ready, heartbeat, error
-and termination events appear in CLI `history` and in `get_agent_timeline()`.
+registered callbacks and `EventStore`. Managed attempt errors and termination
+reach the same history through the terminal observation.
 
 `agent_error` is recorded with severity `ERROR` and carries the message
 under `data.error_message`. When the orchestrator observes an unexpected
 nonzero process exit, the record also contains `data.exit_code`. Negative
-exit codes identify the signal that ended the process. A process exit after a
-stop request still produces a termination event. The exit code alone is used
-to report an error only when the orchestrator did not request the stop.
+exit codes identify the signal that ended the process. For managed attempts the orchestrator records the instance ID, generation,
+outcome, optional reason and exit code when available. The outcomes are
+`succeeded`, `failed`, `cancelled` and `unconfirmed`. Refer to the
+[Event Bus](/advanced/orchestrator-internals/event-bus) for the history keys.
 
 <Note>
   Passing the bare `event_bus.event_manager` still works — it also exposes
@@ -136,8 +130,8 @@ message = ServiceMessage.create_status(
 )
 ```
 
-The router reads `msg.type`, `msg.sender`, and the `event`, `generation_id`, and
-optional `message`/`error` keys in `msg.payload`.
+`BaseAgent.send_message()` attaches the managed attempt key. The router uses
+that key to filter agent status messages before dispatch.
 
 ## Source reference
 

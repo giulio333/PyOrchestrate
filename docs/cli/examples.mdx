@@ -115,7 +115,7 @@ pyorchestrate history-stats
 pyorchestrate history-stats --agent Worker
 ```
 
-The history holds registration events, the agent messages routed as start, ready, heartbeat, error and termination, and everything emitted through `orchestrator.event_bus.emit(...)`. It is a ring buffer sized by `history_max_events`, so the oldest events are dropped once it is full.
+The history holds registration events, routed start, ready, heartbeat and application errors, observed attempt errors and terminations, and everything emitted through `orchestrator.event_bus.emit(...)`. It is a ring buffer sized by `history_max_events`, so the oldest events are dropped once it is full.
 
 ## Recover from a Worker Crash
 
@@ -137,8 +137,8 @@ uv run pyorchestrate ps
 ```
 
 Check for an `agent_error` event with `exit_code` set to `"7"` and a stopped
-worker. If the event has not appeared yet, give the orchestrator a moment to
-reap the process and query the history again. Start a new instance of the
+worker. If the event has not appeared yet, wait for the runtime monitor to
+observe the exit and query the history again. Start a new instance of the
 registered worker:
 
 ```bash

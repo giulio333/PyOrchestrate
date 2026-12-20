@@ -1,0 +1,185 @@
+"""Lifecycle outcomes produced by real thread and process agents."""
+
+from pathlib import Path
+import threading
+
+import pytest
+
+from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
+from PyOrchestrate.core.agent.looping_agent import LoopingProcessAgent
+from PyOrchestrate.core.agent.periodic_agent import PeriodicThreadAgent
+from PyOrchestrate.core.base.exceptions import (
+    NonRecoverableException,
+    RecoverableException,
+)
+
+
+class RecordingWriter:
+    def __init__(self, path: Path):
+        self.path = path
+
+    def publish(self, outcome):
+        with self.path.open("a") as sink:
+            sink.write(f"{outcome.kind.value}|{outcome.reason or ''}\n")
+
+    def close(self):
+        pass
+
+
+class CleanThread(BaseThreadAgent):
+    def execute(self):
+        pass
+
+
+class CleanProcess(BaseProcessAgent):
+    def execute(self):
+        pass
+
+
+class RuntimeErrorProcess(BaseProcessAgent):
+    def execute(self):
+        raise RuntimeError("é" * 150)
+
+
+class BadCycleProcess(LoopingProcessAgent):
+    def cycle(self):
+        raise NonRecoverableException("bad cycle")
+
+
+class BadCleanupThread(CleanThread):
+    def on_close(self):
+        raise ValueError("bad cleanup")
+
+
+class WaitThread(BaseThreadAgent):
+    def execute(self):
+        self.entered.set()
+        self.control_events.stop_event.wait(5)
+
+
+class PeriodicCounter(PeriodicThreadAgent):
+    calls = 0
+
+    def runner(self):
+        self.calls += 1
+
+
+class RecoverableCounter(PeriodicCounter):
+    def runner(self):
+        super().runner()
+        if self.calls == 1:
+            raise RecoverableException("continue")
+
+
+def assert_outcome(agent, path, status, reason=""):
+    agent.join(8)
+    if agent.is_alive() and isinstance(agent, BaseProcessAgent):
+        agent.terminate()
+        agent.join(2)
+        pytest.fail("process agent did not complete")
+    assert not agent.is_alive()
+    observed, detail = path.read_text().strip().split("|", 1)
+    assert observed == status
+    assert reason in detail
+    assert len(detail.encode()) <= 120
+
+
+@pytest.mark.parametrize("agent_type", [CleanThread, CleanProcess, PeriodicCounter])
+def test_normal_completion_reports_success(agent_type, tmp_path):
+    path = tmp_path / "outcome"
+    kwargs = (
+        {"config": PeriodicCounter.Config(limit=10, execution_interval=0.01)}
+        if agent_type is PeriodicCounter
+        else {}
+    )
+    agent = agent_type(outcome_writer=RecordingWriter(path), **kwargs)
+    agent.start()
+    assert_outcome(agent, path, "succeeded")
+    if isinstance(agent, PeriodicCounter):
+        assert agent.calls == 10
+
+
+def test_runtime_error_reports_failure(tmp_path):
+    path = tmp_path / "outcome"
+    agent = RuntimeErrorProcess(outcome_writer=RecordingWriter(path))
+    agent.start()
+    assert_outcome(agent, path, "failed", "RuntimeError")
+    assert agent.exitcode == 0
+
+
+def test_nonrecoverable_cycle_reports_failure(tmp_path):
+    path = tmp_path / "outcome"
+    agent = BadCycleProcess(outcome_writer=RecordingWriter(path))
+    agent.start()
+    assert_outcome(agent, path, "failed", "bad cycle")
+
+
+def test_cleanup_error_reports_failure(tmp_path):
+    path = tmp_path / "outcome"
+    agent = BadCleanupThread(outcome_writer=RecordingWriter(path))
+    agent.start()
+    assert_outcome(agent, path, "failed", "bad cleanup")
+    assert agent.state_events.close_event.is_set()
+
+
+def test_cooperative_stop_reports_cancelled(tmp_path):
+    path = tmp_path / "outcome"
+    entered = threading.Event()
+    agent = WaitThread(outcome_writer=RecordingWriter(path), entered=entered)
+    agent.start()
+    try:
+        assert entered.wait(3)
+    finally:
+        agent.stop()
+    assert_outcome(agent, path, "cancelled")
+
+
+def test_recoverable_cycle_consumes_one_iteration(tmp_path):
+    path = tmp_path / "outcome"
+    agent = RecoverableCounter(
+        outcome_writer=RecordingWriter(path),
+        config=RecoverableCounter.Config(limit=2, execution_interval=0.01),
+    )
+    agent.start()
+    assert_outcome(agent, path, "succeeded")
+    assert agent.calls == 2
+
+
+def test_cleanup_failure_preserves_first_error(tmp_path):
+    class TwoFailures(BadCleanupThread):
+        def execute(self):
+            raise RuntimeError("execution broke first")
+
+    path = tmp_path / "outcome"
+    agent = TwoFailures(outcome_writer=RecordingWriter(path))
+    agent.start()
+    assert_outcome(agent, path, "failed", "execution broke first")
+    assert agent.state_events.close_event.is_set()
+
+
+def test_plugin_cleanup_error_fails_attempt_and_all_finalizers_run(tmp_path):
+    class Finalizer:
+        def __init__(self, fails=False):
+            self.fails = fails
+            self.finalized = False
+
+        def set_owner(self, owner):
+            pass
+
+        def initialize(self):
+            pass
+
+        def finalize(self):
+            self.finalized = True
+            if self.fails:
+                raise RuntimeError("plugin cleanup failed")
+
+    path = tmp_path / "outcome"
+    failing, other = Finalizer(fails=True), Finalizer()
+    agent = CleanThread(
+        plugin=CleanThread.Plugin(failing=failing, other=other),
+        outcome_writer=RecordingWriter(path),
+    )
+    agent.start()
+    assert_outcome(agent, path, "failed", "plugin cleanup failed")
+    assert failing.finalized and other.finalized

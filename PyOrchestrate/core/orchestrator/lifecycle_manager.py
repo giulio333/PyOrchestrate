@@ -6,6 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 
+from PyOrchestrate.core.attempt import AttemptKey, AttemptOutcome, OutcomeKind
+from PyOrchestrate.core.orchestrator.runtime_monitor import RuntimeMonitor
 from PyOrchestrate.core.agent.base_agent import BaseAgent, AgentProtocol
 from PyOrchestrate.core.base.base import BaseClass
 from PyOrchestrate.core.orchestrator.memory import (
@@ -59,6 +61,9 @@ class AgentLifecycleManager:
         self.config = config
         self.logger = logger
         self.before_start = before_start
+        self.monitor = RuntimeMonitor()
+        self.on_prepared: Callable[[str, AttemptKey], None] | None = None
+        self.on_stop_requested: Callable[[str, AttemptKey], None] | None = None
         # Registration mutates shared memory. Blocking lifecycle operations
         # intentionally do not hold this manager-wide lock.
         self._lock = threading.RLock()
@@ -91,7 +96,12 @@ class AgentLifecycleManager:
 
     def prepare_start(self, agent_name: str) -> AgentStartAttempt:
         """Prepare a non-blocking startup attempt for scheduler ownership."""
-        return self.get_agent(agent_name)._prepare_start()
+        deadline = time.monotonic() + self.config.agent_start_timeout
+        attempt = self.get_agent(agent_name)._prepare_start(deadline)
+        self.monitor.track(attempt.runtime)
+        if self.on_prepared is not None:
+            self.on_prepared(agent_name, attempt.key)
+        return attempt
 
     def execute_start(
         self,
@@ -99,29 +109,63 @@ class AgentLifecycleManager:
         attempt: AgentStartAttempt,
     ) -> LifecycleStartResult:
         """Create and start one prepared generation with bounded acknowledgement."""
+        outcome: AttemptOutcome | None = None
+        try:
+            result = self._execute_start(agent_name, attempt)
+            if result.status is LifecycleStartStatus.CANCELLED:
+                outcome = AttemptOutcome(OutcomeKind.CANCELLED)
+            elif not result.started and not attempt.runtime.exited_before_ack:
+                outcome = AttemptOutcome(OutcomeKind.FAILED, result.reason)
+            return result
+        except BaseException as error:
+            outcome = AttemptOutcome.failure(error)
+            raise
+        finally:
+            attempt.runtime.settle(outcome)
+
+    def abandon_start(self, attempt: AgentStartAttempt, error: BaseException) -> None:
+        """Settle an attempt whose launcher could not be dispatched."""
+        attempt.runtime.settle(AttemptOutcome.failure(error))
+
+    def _execute_start(
+        self, agent_name: str, attempt: AgentStartAttempt
+    ) -> LifecycleStartResult:
         agent = self.get_agent(agent_name)
-        if agent._attempt_cancel_requested(attempt):
-            return self._finish_failed_start(agent, attempt, cancelled=True)
+        if result := self._interrupted_start(agent, attempt):
+            return result
         try:
             if not agent._initialize_instance(attempt):
                 return self._finish_failed_start(agent, attempt, cancelled=True)
-            if agent._attempt_cancel_requested(attempt):
-                return self._finish_failed_start(agent, attempt, cancelled=True)
+            if result := self._interrupted_start(agent, attempt):
+                return result
             if self.before_start:
                 self.before_start(agent_name, attempt.generation_id)
-            if agent._attempt_cancel_requested(attempt):
-                return self._finish_failed_start(agent, attempt, cancelled=True)
             if not agent._start_instance(attempt):
-                return self._finish_failed_start(agent, attempt, cancelled=True)
+                return self._interrupted_start(
+                    agent, attempt
+                ) or self._finish_failed_start(agent, attempt, cancelled=True)
         except Exception as error:
             self.logger.error(f"Failed to start agent '{agent_name}': {error}")
             return self._finish_failed_start(agent, attempt, reason=str(error))
 
         start_event = agent.state_events.start_event if agent.state_events else None
-        deadline = time.monotonic() + self.config.agent_start_timeout
+        deadline = attempt.deadline
         while start_event and not start_event.is_set():
             if agent._attempt_cancel_requested(attempt):
                 return self._finish_failed_start(agent, attempt, cancelled=True)
+            if not agent.is_alive(attempt):
+                if start_event.is_set():
+                    break
+                agent._transition_attempt_to(
+                    attempt,
+                    AgentLifecycleState.FAILED,
+                    {AgentLifecycleState.STARTING, AgentLifecycleState.STOPPING},
+                )
+                attempt.runtime.exited_before_ack = True
+                return LifecycleStartResult(
+                    LifecycleStartStatus.FAILED_CLEAN,
+                    "runtime exited before startup acknowledgement",
+                )
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 reason = (
@@ -132,8 +176,8 @@ class AgentLifecycleManager:
                 return self._finish_failed_start(agent, attempt, reason=reason)
             start_event.wait(min(self._START_WAIT_POLL_INTERVAL, remaining))
 
-        if agent._attempt_cancel_requested(attempt):
-            return self._finish_failed_start(agent, attempt, cancelled=True)
+        if result := self._interrupted_start(agent, attempt):
+            return result
 
         try:
             agent._transition_attempt_to(
@@ -148,6 +192,15 @@ class AgentLifecycleManager:
 
         self.logger.info(f"Agent '{agent_name}' started successfully.")
         return LifecycleStartResult(LifecycleStartStatus.STARTED)
+
+    def _interrupted_start(
+        self, agent: AgentEntry, attempt: AgentStartAttempt
+    ) -> LifecycleStartResult | None:
+        if agent._attempt_cancel_requested(attempt):
+            return self._finish_failed_start(agent, attempt, cancelled=True)
+        if attempt.runtime.expired:
+            return self._finish_failed_start(agent, attempt, reason="startup timed out")
+        return None
 
     def start_agent(self, agent_name: str) -> LifecycleStartResult:
         """Prepare and execute a fresh generation without scheduler accounting."""
@@ -218,16 +271,10 @@ class AgentLifecycleManager:
         attempt: AgentStartAttempt,
     ) -> bool:
         """Attempt bounded cleanup and report whether no live instance remains."""
-        if not agent._has_instance(attempt):
+        if not attempt.runtime.committed or not agent._has_instance(attempt):
             return True
 
-        try:
-            agent._stop_instance(attempt)
-        except Exception as stop_error:
-            self.logger.error(
-                f"Failed to stop agent '{agent.name}' after startup failure: "
-                f"{stop_error}"
-            )
+        self._stop_instance(agent, attempt)
 
         try:
             agent._join_instance(
@@ -268,50 +315,59 @@ class AgentLifecycleManager:
             return False
         return True
 
-    def stop_agent(self, agent_name: str) -> None:
-        """Cancel startup or request stop without waiting on another agent."""
-        agent = self.get_agent(agent_name)
-        state, attempt = agent._request_stop()
+    def request_stop(self, key: AttemptKey) -> None:
+        """Request stop only for the specified runtime attempt."""
+        attempt = self.monitor.get(key)
+        if attempt is not None:
+            self.stop_agent(attempt.agent_name, key, background=True)
 
-        if state in {
-            AgentLifecycleState.REGISTERED,
-            AgentLifecycleState.TERMINATED,
-            AgentLifecycleState.FAILED,
-            AgentLifecycleState.STOPPING,
+    def stop_agent(
+        self,
+        agent_name: str,
+        key: AttemptKey | None = None,
+        *,
+        background: bool = False,
+    ) -> None:
+        """Record cancellation before asking a live instance to stop."""
+        agent = self.get_agent(agent_name)
+        state, attempt = agent._request_stop(key)
+        if attempt is None or state not in {
+            AgentLifecycleState.STARTING,
+            AgentLifecycleState.RUNNING,
+            AgentLifecycleState.QUARANTINED,
         }:
             return
 
-        if attempt is None or not agent.is_alive(attempt):
-            # A concurrent startup owns the final STARTING/STOPPING outcome.
-            if state is not AgentLifecycleState.STARTING:
-                agent._transition_to(
-                    AgentLifecycleState.TERMINATED,
-                    {AgentLifecycleState.STOPPING},
-                )
-            return
+        if self.on_stop_requested is not None:
+            self.on_stop_requested(agent_name, attempt.key)
 
+        if not agent.is_alive(attempt):
+            return
+        if background:
+            threading.Thread(
+                target=self._stop_instance,
+                args=(agent, attempt),
+                name=f"Stop:{agent_name}",
+                daemon=True,
+            ).start()
+        else:
+            self._stop_instance(agent, attempt)
+
+    def _stop_instance(self, agent: AgentEntry, attempt: AgentStartAttempt) -> None:
         try:
             agent._stop_instance(attempt)
-        except Exception:
-            if agent.is_alive(attempt):
-                agent._transition_to(
-                    AgentLifecycleState.QUARANTINED,
-                    {AgentLifecycleState.STOPPING},
-                )
-            else:
-                agent._transition_to(
-                    AgentLifecycleState.FAILED,
-                    {AgentLifecycleState.STOPPING},
-                )
-            raise
-        self.logger.info(f"Stop requested for agent '{agent_name}'.")
+        except Exception as error:
+            self.logger.error(f"Failed to stop '{agent.name}': {error}")
+        # Never strand the cooperative stop event if a stop hook raises.
+        finally:
+            agent._signal_stop(attempt)
 
-    def stop_all(self) -> None:
+    def stop_all(self, *, background: bool = False) -> None:
         """Request stop for every registered agent."""
         errors: list[Exception] = []
         for agent in self.memory.agents:
             try:
-                self.stop_agent(agent.name)
+                self.stop_agent(agent.name, background=background)
             except Exception as error:
                 errors.append(error)
                 self.logger.error(f"Failed to stop agent '{agent.name}': {error}")
@@ -332,36 +388,37 @@ class AgentLifecycleManager:
         Returns:
             list[str]: Names of the agents that are still alive afterwards.
         """
-        try:
-            self.stop_all()
-        except ExceptionGroup:
-            # stop_all() already logged every individual failure. Shutdown must
-            # continue: an agent whose stop request failed is still joined and
-            # escalated below.
-            pass
-
         deadline = None if timeout is None else time.monotonic() + timeout
-
-        for agent in self.memory.agents:
-            if not agent.is_initialized or not agent.is_alive():
-                continue
-            remaining = (
-                None if deadline is None else max(0.0, deadline - time.monotonic())
-            )
-            try:
-                agent._join_instance(timeout=remaining)
-            except Exception as error:
-                self.logger.error(f"Failed to join agent '{agent.name}': {error}")
+        try:
+            self.stop_all(background=True)
+        except ExceptionGroup:
+            pass
 
         survivors: list[str] = []
         for agent in self.memory.agents:
-            if agent.is_initialized and agent.is_alive():
-                if not self._escalate_shutdown(agent):
-                    survivors.append(agent.name)
-                    continue
-            self.mark_terminated(agent.name)
-
+            if not self._finish_shutdown(agent, deadline):
+                survivors.append(agent.name)
         return survivors
+
+    def _finish_shutdown(self, agent: AgentEntry, deadline: float | None) -> bool:
+        attempt = agent.current_attempt
+        if attempt is None:
+            return True
+
+        def remaining() -> float | None:
+            return None if deadline is None else max(0.0, deadline - time.monotonic())
+
+        if not attempt.runtime.settled.wait(remaining()):
+            return False
+        if agent.is_alive(attempt):
+            try:
+                agent._join_instance(timeout=remaining(), attempt=attempt)
+            except Exception as error:
+                self.logger.error(f"Failed to join '{agent.name}': {error}")
+        if agent.is_alive(attempt) and not self._escalate_shutdown(agent):
+            return False
+        self.mark_terminated(agent.name, attempt.key)
+        return True
 
     def _escalate_shutdown(self, agent: AgentEntry) -> bool:
         """Force-terminate a surviving agent and report whether it is gone."""
@@ -414,23 +471,25 @@ class AgentLifecycleManager:
         """Return whether the instance owned by ``attempt`` remains alive."""
         return self.get_agent(agent_name).is_alive(attempt)
 
-    def mark_terminated(self, agent_name: str) -> None:
-        """Record termination observed by the orchestrator."""
+    def mark_terminated(self, agent_name: str, key: AttemptKey | None = None) -> None:
+        """Record physical exit only for the exact current attempt."""
         agent = self.get_agent(agent_name)
-        state = agent.state
-        if state is AgentLifecycleState.TERMINATED:
-            return
-        if state is AgentLifecycleState.FAILED and not agent.is_alive():
-            return
-        agent._transition_to(
-            AgentLifecycleState.TERMINATED,
-            {
-                AgentLifecycleState.STARTING,
-                AgentLifecycleState.RUNNING,
-                AgentLifecycleState.STOPPING,
-                AgentLifecycleState.QUARANTINED,
-            },
-        )
+        with agent._state_lock:
+            if key is not None and agent.current_attempt_key != key:
+                return
+            if agent.state not in {
+                AgentLifecycleState.TERMINATED,
+                AgentLifecycleState.FAILED,
+            }:
+                agent._transition_to(
+                    AgentLifecycleState.TERMINATED,
+                    {
+                        AgentLifecycleState.STARTING,
+                        AgentLifecycleState.RUNNING,
+                        AgentLifecycleState.STOPPING,
+                        AgentLifecycleState.QUARANTINED,
+                    },
+                )
 
     def get_agent(self, agent_name: str) -> AgentEntry:
         agent = self.memory.get_agent(agent_name)

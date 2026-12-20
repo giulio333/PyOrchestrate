@@ -87,7 +87,13 @@ class OrchestratorEventBus:
         """
         self.event_manager.register_event(event_type, callback)
 
-    def emit(self, event_type: OrchestratorEvent, **kwargs) -> None:
+    def emit(
+        self,
+        event_type: OrchestratorEvent,
+        *,
+        history_data: dict[str, object] | None = None,
+        **kwargs,
+    ) -> None:
         """
         Emit an event and automatically track it to history.
 
@@ -97,6 +103,7 @@ class OrchestratorEventBus:
 
         Args:
             event_type: The orchestrator event to emit
+            history_data: Additional fields stored only in history.
             **kwargs: Event data passed to callbacks and stored in history
 
         Example:
@@ -120,7 +127,10 @@ class OrchestratorEventBus:
             event_name=event_type.value,
             agent=kwargs.get("agent_name"),
             severity=severity,
-            data={k: str(v) for k, v in kwargs.items() if k != "agent_name"},
+            data={
+                **{k: str(v) for k, v in kwargs.items() if k != "agent_name"},
+                **{k: str(v) for k, v in (history_data or {}).items()},
+            },
         )
 
     def get_history(
