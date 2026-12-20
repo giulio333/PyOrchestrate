@@ -114,6 +114,7 @@ class ChannelHandler:
         name: str = "ChannelHandler",
         logger=None,
         poll_timeout: float = 1.0,
+        after_poll: Optional[Callable[[], None]] = None,
     ):
         """
         Initialize the channel handler.
@@ -127,12 +128,19 @@ class ChannelHandler:
                    warning, and error methods.
             poll_timeout (float): Timeout for channel polling in seconds. Defaults to 1.0.
                                  Lower values provide faster shutdown response but higher CPU usage.
+            after_poll (Callable, optional): Called in the handler thread after
+                every receive attempt, whether a message arrived or not, and
+                after that message was handled. It lets the owner of the channel
+                do socket work that must stay in this thread, such as sending
+                replies prepared elsewhere. An exception it raises is logged
+                and the loop goes on.
         """
         self.channel = channel
         self.message_handler = message_handler
         self.name = name
         self.logger = logger
         self.poll_timeout = poll_timeout
+        self.after_poll = after_poll
 
         self._running = False
         self._thread: Optional[threading.Thread] = None
@@ -250,8 +258,8 @@ class ChannelHandler:
         Notes:
             - A closed channel ends the loop instead of being logged: retrying
               would only produce the same error, once per poll.
-            - Every other exception, from the poll or from the message handler,
-              is caught and logged so that the thread survives it.
+            - Every other exception, from the poll, the message handler or
+              ``after_poll``, is caught and logged so that the thread survives it.
             - Uses the configured poll_timeout to balance responsiveness and CPU usage.
         """
         while self._running:
@@ -263,12 +271,16 @@ class ChannelHandler:
                     self._log("debug", f"{self.name} stopping: channel closed ({e})")
                     return
                 self._log("error", f"Error in {self.name}: {e}")
-                continue
+                msg = None
 
-            if not msg:
-                continue
+            if msg:
+                try:
+                    self.message_handler(msg)
+                except Exception as e:
+                    self._log("error", f"Error in {self.name}: {e}")
 
-            try:
-                self.message_handler(msg)
-            except Exception as e:
-                self._log("error", f"Error in {self.name}: {e}")
+            if self.after_poll is not None:
+                try:
+                    self.after_poll()
+                except Exception as e:
+                    self._log("error", f"Error in {self.name} after poll: {e}")

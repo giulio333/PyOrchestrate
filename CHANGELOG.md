@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in an explicit `return None`; and `EventStore.get_capacity_info()` no longer
   claims a third level of nesting that its `summary` key never had. None of
   these changes what the code does at runtime.
+- The `production` and `read_only` permission presets also allow the new
+  `capabilities` and `invoke` commands — calls to capabilities without side
+  effects only — and `monitoring` allows `capabilities`. `development` and
+  `allowed_commands=None` allow everything, `invoke-control` included. An
+  explicit set of commands allows nothing new. The warning logged for a command
+  interface reachable from other hosts now names `invoke` as well.
 
 ### Fixed
 
@@ -127,6 +133,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `--allow-control`; `shutdown` never. The orchestrator's
   `allowed_commands` still decide what is permitted: a denied command comes
   back to the model as a tool error with code 403.
+- Agent capabilities: an agent method decorated with `@capability`
+  (`PyOrchestrate.core.capabilities`) can be called through the orchestrator
+  while the agent runs. Its parameters and return type are annotated with
+  JSON-compatible types, from which a JSON Schema is generated; a declaration
+  that breaks the rules makes `register_agent` raise `TypeError`. The method
+  runs in a dedicated thread of the agent, concurrently with
+  `execute`/`cycle`/`runner`, one call at a time per agent, from the end of
+  `setup()` until `execute()` returns. Each call has a deadline counted from
+  when the orchestrator receives it: a request still queued at its deadline is
+  never run, and one that has started is never interrupted. Stopping an agent
+  waits for the call in progress. Every call is recorded in the history as
+  `CAPABILITY_INVOKED`. See the new
+  [Capabilities](https://pyorchestrate.mintlify.app/learn/agents/capabilities)
+  page and `examples/example_capabilities.py`, a garden with a `sensors` and a
+  `valve` agent that an AI client combines.
+- The runtime commands `capabilities [agent]`, which lists the capabilities
+  with the state and readiness of each agent, and `invoke`, which calls one and
+  answers with its result or with a code: 400, 403, 404, 409, 429, 500, 502,
+  503 or 504. The new `invoke-control` permission in `allowed_commands` lets
+  `invoke` call the capabilities declared with `side_effects=True`. The CLI has
+  `pyorchestrate capabilities [AGENT]` and
+  `pyorchestrate invoke AGENT CAPABILITY [--args JSON] [--timeout S]`.
+- `pyorchestrate-mcp` lists every capability as a tool named
+  `<agent>__<capability>`, read from the orchestrator each time the client
+  lists the tools, plus a `list_capabilities` tool. Capabilities with side
+  effects are listed only with `--allow-control`, and marked destructive.
+- `Orchestrator.Config` settings `capability_max_pending` (default 4), the
+  capability calls one agent may have waiting before `invoke` answers 429, and
+  `command_invoke_workers` (default 8), the worker threads serving `invoke`.
+  `CommandInterface` answers `invoke` from that pool, so a slow capability does
+  not hold up the other commands; it polls its socket every 50 ms instead of
+  every second to send those replies.
 - The [PEP 561](https://peps.python.org/pep-0561/) marker
   (`PyOrchestrate/py.typed`), so a type checker in a consumer's project reads
   the annotations instead of treating an installed PyOrchestrate as untyped.

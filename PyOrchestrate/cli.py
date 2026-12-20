@@ -1,4 +1,5 @@
 import argparse
+import math
 import os
 import json
 import time
@@ -23,6 +24,12 @@ class CLIConstants:
     DEFAULT_STATS_INTERVAL = 2.0
     #: Seconds the CLI waits for the orchestrator to answer a command.
     COMMAND_TIMEOUT = 10.0
+    #: Seconds ``invoke`` waits beyond the call's own limit (the capability's
+    #: timeout, or ``--timeout``), so the orchestrator's 504 arrives first.
+    INVOKE_MARGIN = 5.0
+    #: Limit assumed for a capability whose timeout cannot be read: the default
+    #: timeout of ``@capability``.
+    DEFAULT_CAPABILITY_TIMEOUT = 30.0
 
     STARTER_TEMPLATE = """import os, sys
 
@@ -62,13 +69,23 @@ class CommandClient:
         self.zmq_address = zmq_address
 
     def send_command(
-        self, command: str, args: Optional[List[str]] = None
+        self,
+        command: str,
+        args: Optional[List[Any]] = None,
+        *,
+        timeout: float = CLIConstants.COMMAND_TIMEOUT,
     ) -> Optional[Dict[str, Any]]:
         """Send a command to the orchestrator and return the response.
 
         Returns:
             The response payload, or ``None`` when the orchestrator does not
-            answer within :attr:`CLIConstants.COMMAND_TIMEOUT`.
+            answer within ``timeout``.
+
+        Args:
+            command: Runtime command name.
+            args: Optional command arguments.
+            timeout: Seconds to wait for the answer. Defaults to
+                :attr:`CLIConstants.COMMAND_TIMEOUT`.
 
         Raises:
             RuntimeError: The request could not be sent at all.
@@ -79,7 +96,7 @@ class CommandClient:
                 command,
                 args,
                 sender="cli",
-                timeout=CLIConstants.COMMAND_TIMEOUT,
+                timeout=timeout,
             )
         except OrchestratorUnavailable as e:
             if e.timed_out:
@@ -142,22 +159,76 @@ class OrchestratorCommand(BaseCommand):
         """Execute orchestrator command."""
         try:
             command_args = self._prepare_command_args(args)
+            if args.command[0] == "invoke":
+                self._invoke(args, command_args)
+                return
             response = self.client.send_command(args.command[0], command_args)
 
             if response:
-                output_format = getattr(args, "format", "table")
-                output = self.formatter.format_response(
-                    args.command[0], response, output_format
-                )
-                print(output)
+                self._print_response(args, response)
             else:
-                print(
-                    f"Error: Cannot connect to ZMQ address {self.client.zmq_address}. "
-                    "Is the orchestrator running with command interface enabled?"
-                )
+                self._print_unreachable()
 
         except RuntimeError as e:
             print(f"Error: {e}")
+
+    def _invoke(self, args: argparse.Namespace, command_args: List[Any]) -> None:
+        """Run ``invoke``, waiting as long as the call may take.
+
+        The ``capabilities`` lookup that comes first tells an unreachable
+        orchestrator from a call that is still running, and gives the
+        capability's own timeout when no ``--timeout`` is set.
+        """
+        agent, capability = command_args[0], command_args[1]
+        lookup = self.client.send_command("capabilities", [agent])
+        if not lookup:
+            self._print_unreachable()
+            return
+
+        budget = getattr(args, "timeout", None)
+        if budget is None:
+            limit = self._capability_timeout(lookup, agent, capability)
+        else:
+            limit = budget
+            command_args = [*command_args, budget]
+
+        wait = limit + CLIConstants.INVOKE_MARGIN
+        response = self.client.send_command("invoke", command_args, timeout=wait)
+        if response:
+            self._print_response(args, response)
+        else:
+            print(f"No answer within {wait:g} s; the call may still be running.")
+
+    @staticmethod
+    def _capability_timeout(
+        lookup: Dict[str, Any], agent: str, capability: str
+    ) -> float:
+        """Read a capability's timeout from a ``capabilities`` answer.
+
+        Falls back to the default timeout of a capability when the answer is
+        an error or does not list it: ``invoke`` then reports why.
+        """
+        for entry in (lookup.get("data") or {}).get("agents", []):
+            if entry.get("name") != agent:
+                continue
+            for spec in entry.get("capabilities", []):
+                if spec.get("name") == capability:
+                    return float(spec["timeout"])
+        return CLIConstants.DEFAULT_CAPABILITY_TIMEOUT
+
+    def _print_response(
+        self, args: argparse.Namespace, response: Dict[str, Any]
+    ) -> None:
+        """Print an answer of the orchestrator in the requested format."""
+        output_format = getattr(args, "format", "table")
+        print(self.formatter.format_response(args.command[0], response, output_format))
+
+    def _print_unreachable(self) -> None:
+        """Report that the orchestrator did not answer."""
+        print(
+            f"Error: Cannot connect to ZMQ address {self.client.zmq_address}. "
+            "Is the orchestrator running with command interface enabled?"
+        )
 
     def _prepare_command_args(self, args: argparse.Namespace) -> List[str]:
         """Prepare command arguments based on the command type."""
@@ -165,6 +236,10 @@ class OrchestratorCommand(BaseCommand):
             return []
 
         command = args.command[0]
+
+        # ``invoke`` carries the agent, the capability and the arguments object
+        if command == "invoke":
+            return list(args.command[1:])
 
         # Handle agent-specific commands
         if hasattr(args, "agent_name") and args.agent_name:
@@ -328,6 +403,8 @@ class ArgumentParser:
             ("shutdown", "Shutdown the orchestrator gracefully"),
             ("history", "Get event history with optional filtering"),
             ("history-stats", "Get aggregated event statistics"),
+            ("capabilities", "List the capabilities agents declare"),
+            ("invoke", "Call a capability of an agent and print its result"),
         ]
 
         for cmd_name, cmd_help in orchestrator_commands:
@@ -338,8 +415,10 @@ class ArgumentParser:
                 help=f"ZeroMQ address (default: {CLIConstants.DEFAULT_ZMQ_ADDRESS})",
             )
 
-            if cmd_name in ["status", "stop", "start"]:
+            if cmd_name in ["status", "stop", "start", "capabilities"]:
                 cmd_parser.add_argument("agent_name", nargs="?", help="Agent name")
+            elif cmd_name == "invoke":
+                ArgumentParser._add_invoke_arguments(cmd_parser)
             elif cmd_name in ["history", "history-stats"]:
                 cmd_parser.add_argument(
                     "--last", type=int, help="Number of last events"
@@ -363,6 +442,51 @@ class ArgumentParser:
                 default="table",
                 help="Output format",
             )
+
+    @staticmethod
+    def _json_object(text: str) -> Dict[str, Any]:
+        """Parse ``--args``: argparse reports an invalid value as a usage error."""
+        try:
+            value = json.loads(text)
+        except json.JSONDecodeError as e:
+            raise argparse.ArgumentTypeError(f"not valid JSON ({e})")
+        if not isinstance(value, dict):
+            raise argparse.ArgumentTypeError("must be a JSON object")
+        return value
+
+    @staticmethod
+    def _positive_seconds(text: str) -> float:
+        """Parse ``--timeout``: a finite number of seconds greater than zero."""
+        try:
+            value = float(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"not a number: {text!r}")
+        if not math.isfinite(value) or value <= 0:
+            raise argparse.ArgumentTypeError("must be a number greater than zero")
+        return value
+
+    @staticmethod
+    def _add_invoke_arguments(invoke_parser: argparse.ArgumentParser) -> None:
+        """Add the arguments of ``invoke``."""
+        invoke_parser.add_argument("agent_name", help="Agent name")
+        invoke_parser.add_argument("capability", help="Capability name")
+        invoke_parser.add_argument(
+            "--args",
+            type=ArgumentParser._json_object,
+            default={},
+            help="Capability arguments as a JSON object (default: {})",
+        )
+        invoke_parser.add_argument(
+            "--timeout",
+            type=ArgumentParser._positive_seconds,
+            default=None,
+            help=(
+                "Seconds the call may take, counted from when the orchestrator "
+                "receives it; capped by the capability's own timeout, which "
+                "applies when this is left out. The CLI waits "
+                f"{CLIConstants.INVOKE_MARGIN:g} s more for the answer."
+            ),
+        )
 
     @staticmethod
     def _add_stats_command(subparsers) -> None:
@@ -389,7 +513,14 @@ class ArgumentParser:
             # This is an orchestrator command
             command_name = args.command
 
-            if hasattr(args, "agent_name") and args.agent_name:
+            if command_name == "invoke":
+                args.command = [
+                    command_name,
+                    args.agent_name,
+                    args.capability,
+                    args.args,
+                ]
+            elif hasattr(args, "agent_name") and args.agent_name:
                 args.command = [command_name, args.agent_name]
             elif command_name in ["history", "history-stats"]:
                 # Prepare parameters for history commands
@@ -498,8 +629,47 @@ class OutputFormatter:
             return OutputFormatter._format_history(data)
         elif command == "history-stats":
             return OutputFormatter._format_history_stats(data)
+        elif command == "capabilities":
+            return OutputFormatter._format_capabilities(data)
+        elif command == "invoke":
+            return json.dumps(data.get("result"), indent=2, ensure_ascii=False)
         else:
             return json.dumps(response_data, indent=2)
+
+    @staticmethod
+    def _format_capabilities(data: Dict[str, Any]) -> str:
+        """Format the capabilities of the agents, one row per capability."""
+        rows = [
+            (
+                agent.get("name", ""),
+                agent.get("state", ""),
+                "yes" if agent.get("ready") else "no",
+                spec.get("name", ""),
+                "yes" if spec.get("side_effects") else "no",
+                spec.get("description", ""),
+            )
+            for agent in data.get("agents", [])
+            for spec in agent.get("capabilities", [])
+        ]
+        if not rows:
+            return "No capabilities declared"
+
+        header = (
+            "AGENT",
+            "STATE",
+            "READY",
+            "CAPABILITY",
+            "SIDE EFFECTS",
+            "DESCRIPTION",
+        )
+        widths = [
+            max(len(row[column]) for row in [header, *rows]) for column in range(5)
+        ]
+        return "\n".join(
+            "  ".join(cell.ljust(width) for cell, width in zip(row[:5], widths))
+            + f"  {row[5]}"
+            for row in [header, *rows]
+        )
 
     @staticmethod
     def _format_operation(data: Dict[str, Any]) -> str:

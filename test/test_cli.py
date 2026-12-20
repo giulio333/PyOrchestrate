@@ -2,18 +2,24 @@ import json
 import socket
 import subprocess
 import sys
+import threading
+import time
 from unittest.mock import MagicMock
 
 import pytest
 
+import PyOrchestrate.cli as cli_module
 from PyOrchestrate.cli import (
     ArgumentParser,
     CLIConstants,
+    CommandClient,
     OrchestratorCommand,
     OutputFormatter,
     StatsCommand,
 )
-from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.cli import CLIApplication
+from PyOrchestrate.core.agent import BaseThreadAgent, LoopingThreadAgent
+from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.orchestrator.event_store import BucketRingStore, EventStore
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.utilities.command_handler import CommandHandler
@@ -328,3 +334,261 @@ def test_orchestrator_status_formats_zmq_address():
 
     assert "ZeroMQ Address: tcp://*:5555" in output
     assert "Socket Path" not in output
+
+
+class Sensors(LoopingThreadAgent):
+    def cycle(self) -> None:
+        super().cycle()
+        time.sleep(0.01)
+
+    @capability(description="Current readings by zone.", timeout=12.0)
+    def current(self, zone: str = "A") -> dict:
+        return {"zone": zone, "value": 41.0}
+
+    @capability(description="Reset the counters.", side_effects=True)
+    def reset(self) -> str:
+        return "reset"
+
+
+class Sleeper(LoopingThreadAgent):
+    def cycle(self) -> None:
+        super().cycle()
+        time.sleep(0.01)
+
+    @capability(description="Sleep, then answer.")
+    def wait(self, seconds: float) -> str:
+        time.sleep(seconds)
+        return "done"
+
+
+CAPABILITY_ADDRESS = "tcp://127.0.0.1:5740"
+LOCKED_ADDRESS = "tcp://127.0.0.1:5741"
+BUSY_ADDRESS = "tcp://127.0.0.1:5742"
+# Nothing listens here.
+UNREACHABLE_ADDRESS = "tcp://127.0.0.1:5743"
+
+
+def _serve_sensors(address: str, agent_class=Sensors, **config):
+    orchestrator = Orchestrator(
+        config=Orchestrator.Config(
+            run_mode=RunMode.DAEMON,
+            enable_command_interface=True,
+            command_zmq_address=address,
+            check_interval=0.1,
+            **config,
+        ),
+        name="cli_capabilities",
+    )
+    orchestrator.register_agent(agent_class, "sensors")
+    orchestrator.start()
+    joiner = threading.Thread(target=orchestrator.join, daemon=True)
+    joiner.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not orchestrator.capability_broker.is_ready("sensors"):
+            assert time.monotonic() < deadline, "agent never became ready"
+            time.sleep(0.02)
+        yield orchestrator
+    finally:
+        orchestrator.shutdown()
+        joiner.join(timeout=10)
+
+
+@pytest.fixture(scope="module")
+def serving_sensors():
+    yield from _serve_sensors(CAPABILITY_ADDRESS)
+
+
+@pytest.fixture(scope="module")
+def locked_sensors():
+    yield from _serve_sensors(
+        LOCKED_ADDRESS, allowed_commands={"capabilities", "invoke", "ps", "status"}
+    )
+
+
+@pytest.fixture
+def busy_sensors():
+    """An orchestrator with one ``invoke`` worker and a slow capability."""
+    yield from _serve_sensors(BUSY_ADDRESS, Sleeper, command_invoke_workers=1)
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    """The ``(command, args, timeout)`` of every command the CLI sends."""
+    calls = []
+    original = CommandClient.send_command
+
+    def record(self, command, args=None, **kwargs):
+        calls.append((command, args, kwargs.get("timeout")))
+        return original(self, command, args, **kwargs)
+
+    monkeypatch.setattr(CommandClient, "send_command", record)
+    return calls
+
+
+def _cli(*argv: str, capfd) -> str:
+    CLIApplication().run(list(argv))
+    return capfd.readouterr().out
+
+
+def test_capabilities_and_invoke_are_parsed():
+    parser = ArgumentParser.create_parser()
+
+    listing = parser.parse_args(["capabilities", "sensors", "--format", "json"])
+    call = parser.parse_args(
+        ["invoke", "sensors", "current", "--args", '{"zone": "B"}', "--timeout", "5"]
+    )
+    default_call = parser.parse_args(["invoke", "sensors", "current"])
+
+    assert listing.agent_name == "sensors" and listing.format == "json"
+    assert parser.parse_args(["capabilities"]).agent_name is None
+    assert call.args == {"zone": "B"} and call.timeout == 5.0
+    assert default_call.args == {} and default_call.timeout is None
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "soon"])
+def test_invoke_rejects_a_timeout_that_is_not_positive(value, capsys):
+    parser = ArgumentParser.create_parser()
+
+    with pytest.raises(SystemExit):
+        parser.parse_args(["invoke", "sensors", "current", "--timeout", value])
+
+    assert "--timeout" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("value", ["[1]", "not json", '"text"', "3"])
+def test_invoke_rejects_arguments_that_are_not_a_json_object(value, capsys):
+    parser = ArgumentParser.create_parser()
+
+    with pytest.raises(SystemExit):
+        parser.parse_args(["invoke", "sensors", "current", "--args", value])
+
+    assert "--args" in capsys.readouterr().err
+
+
+def test_capabilities_table_lists_every_capability(serving_sensors, capfd):
+    output = _cli("capabilities", "--socket", CAPABILITY_ADDRESS, capfd=capfd)
+
+    header, *rows = output.splitlines()
+    assert header.split() == [
+        "AGENT",
+        "STATE",
+        "READY",
+        "CAPABILITY",
+        "SIDE",
+        "EFFECTS",
+        "DESCRIPTION",
+    ]
+    assert all(row.split()[:3] == ["sensors", "running", "yes"] for row in rows)
+    assert "Current readings by zone." in output
+    assert "Reset the counters." in output
+
+
+def test_capabilities_json_is_filtered_by_agent(serving_sensors, capfd):
+    output = _cli(
+        "capabilities", "sensors", "--socket", CAPABILITY_ADDRESS,
+        "--format", "json", capfd=capfd,
+    )  # fmt: skip
+
+    agents = json.loads(output)["agents"]
+    assert [agent["name"] for agent in agents] == ["sensors"]
+    assert {spec["name"] for spec in agents[0]["capabilities"]} == {"current", "reset"}
+
+
+def test_capabilities_of_an_unknown_agent_is_reported_as_an_error(
+    serving_sensors, capfd
+):
+    output = _cli("capabilities", "ghost", "--socket", CAPABILITY_ADDRESS, capfd=capfd)
+
+    assert output.strip() == "Error: Agent ghost not found"
+
+
+def test_invoke_prints_the_result_as_indented_json(serving_sensors, capfd):
+    output = _cli(
+        "invoke", "sensors", "current", "--args", '{"zone": "B"}',
+        "--socket", CAPABILITY_ADDRESS, capfd=capfd,
+    )  # fmt: skip
+
+    assert json.loads(output) == {"zone": "B", "value": 41.0}
+    assert output.startswith("{\n  ")
+
+
+def test_invoke_without_arguments_uses_an_empty_object(serving_sensors, capfd):
+    output = _cli(
+        "invoke", "sensors", "current", "--socket", CAPABILITY_ADDRESS, capfd=capfd
+    )
+
+    assert json.loads(output)["zone"] == "A"
+
+
+def test_invoke_reports_why_a_side_effect_call_is_refused(locked_sensors, capfd):
+    output = _cli("invoke", "sensors", "reset", "--socket", LOCKED_ADDRESS, capfd=capfd)
+
+    assert output.startswith("Error: ")
+    assert "has side effects" in output
+
+
+def test_invoke_waits_for_the_capability_timeout_by_default(
+    serving_sensors, sent, capfd
+):
+    output = _cli(
+        "invoke", "sensors", "current", "--socket", CAPABILITY_ADDRESS, capfd=capfd
+    )
+
+    assert json.loads(output)["zone"] == "A"
+    # The timeout of `current` is 12 s: no budget is sent, the CLI waits 17 s.
+    assert sent == [
+        ("capabilities", ["sensors"], None),
+        ("invoke", ["sensors", "current", {}], 12.0 + CLIConstants.INVOKE_MARGIN),
+    ]
+
+
+def test_invoke_timeout_is_sent_as_the_budget(serving_sensors, sent, capfd):
+    output = _cli(
+        "invoke", "sensors", "current", "--timeout", "10",
+        "--socket", CAPABILITY_ADDRESS, capfd=capfd,
+    )  # fmt: skip
+
+    assert "zone" in output
+    assert sent[-1] == (
+        "invoke",
+        ["sensors", "current", {}, 10.0],
+        10.0 + CLIConstants.INVOKE_MARGIN,
+    )
+
+
+def test_invoke_with_no_answer_says_the_call_may_still_run(
+    busy_sensors, monkeypatch, capfd
+):
+    monkeypatch.setattr(CLIConstants, "INVOKE_MARGIN", 0.5)
+    holder = threading.Thread(
+        target=cli_module.request,
+        args=(BUSY_ADDRESS, "invoke", ["sensors", "wait", {"seconds": 2.0}]),
+        kwargs={"sender": "test", "timeout": 10.0},
+    )
+    holder.start()
+    try:
+        time.sleep(0.2)  # the only worker is now busy for 2 s
+        output = _cli(
+            "invoke", "sensors", "wait", "--args", '{"seconds": 0}',
+            "--timeout", "0.2", "--socket", BUSY_ADDRESS, capfd=capfd,
+        )  # fmt: skip
+    finally:
+        holder.join(timeout=10)
+
+    assert output.strip() == "No answer within 0.7 s; the call may still be running."
+
+
+def test_invoke_without_an_orchestrator_cannot_connect(monkeypatch, capfd):
+    real_request = cli_module.request
+
+    def quick(*args, **kwargs):
+        return real_request(*args, **{**kwargs, "timeout": 0.5})
+
+    monkeypatch.setattr(cli_module, "request", quick)
+
+    output = _cli(
+        "invoke", "sensors", "current", "--socket", UNREACHABLE_ADDRESS, capfd=capfd
+    )
+
+    assert output.startswith("Error: Cannot connect to ZMQ address")

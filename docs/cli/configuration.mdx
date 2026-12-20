@@ -32,6 +32,8 @@ orchestrator = Orchestrator(config=config)
 | `run_mode` | `RunMode` | `RunMode.STOP_ON_EMPTY` | Decide whether the orchestrator exits when no work remains |
 | `history_max_events` | `int` | `5000` | Event history capacity |
 | `history_payload_bytes` | `int` | `256` | Maximum stored payload size for each event |
+| `capability_max_pending` | `int` | `4` | [Capability](/learn/agents/capabilities) calls one agent may have waiting at once; one more is refused with `429` |
+| `command_invoke_workers` | `int` | `8` | Worker threads serving `invoke`, that is the capability calls that can be waiting at once |
 
 The CLI client connects to `tcp://127.0.0.1:5555` by default. Its `--socket` option accepts a ZeroMQ address:
 
@@ -65,7 +67,7 @@ pyorchestrate status --socket tcp://192.0.2.10:5555
 ```
 
 <Warning title="No transport authentication">
-The command interface does not add authentication or encryption to ZeroMQ. Any client that reaches the port can run every command in `allowed_commands` — `shutdown`, `stop` and `start` included — and read the agent configurations `ps` returns. Do not expose it to an untrusted network: prefer the default loopback binding, and back a wider one with firewall rules, a private network and restrictive command permissions. The orchestrator logs a warning at startup whenever the address it binds is reachable from other hosts.
+The command interface does not add authentication or encryption to ZeroMQ. Any client that reaches the port can run every command in `allowed_commands` — `shutdown`, `stop` and `start` included — read the agent configurations `ps` returns, and through `invoke` call every capability the agents declare, those with side effects too when `invoke-control` is allowed. Do not expose it to an untrusted network: prefer the default loopback binding, and back a wider one with firewall rules, a private network and restrictive command permissions. The orchestrator logs a warning at startup whenever the address it binds is reachable from other hosts.
 </Warning>
 
 ## Command Permissions
@@ -76,10 +78,10 @@ The permissions are enforced by the orchestrator on every request, whichever cli
 
 | Preset | Intended use |
 |---|---|
-| `"production"` | Read-only operational commands, including dependencies and history |
-| `"development"` | Every command |
-| `"read_only"` | Read-only inspection commands |
-| `"monitoring"` | Status, statistics, history, and command inspection |
+| `"production"` | Read-only operational commands, including dependencies and history, and calls to capabilities without side effects |
+| `"development"` | Every command, and calls to capabilities with side effects |
+| `"read_only"` | The same as `"production"` |
+| `"monitoring"` | Status, statistics, history, command inspection and the list of capabilities, without calling them |
 
 ```python
 config = Orchestrator.Config(
@@ -100,10 +102,12 @@ config = Orchestrator.Config(
 The available command names are:
 
 ```text
+capabilities
 commands
 dependencies
 history
 history-stats
+invoke
 ps
 shutdown
 start
@@ -111,6 +115,8 @@ stats
 status
 stop
 ```
+
+The set also accepts `invoke-control`, which is a permission rather than a command: together with `invoke` it allows calling the capabilities declared with side effects. `None` includes it. See [Capabilities — Permissions](/learn/agents/capabilities#permissions).
 
 Unknown names in a custom set are ignored. Passing a list is invalid; use a `set`.
 

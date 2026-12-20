@@ -224,13 +224,18 @@ with an empty agent list. Runtime commands use ZeroMQ.
 | `history` / `history-stats` | event history and aggregated statistics |
 | `stats` | live resource usage, like `docker stats` |
 | `commands` | list the commands this orchestrator allows |
+| `capabilities` / `invoke` | list the capabilities agents declare and call one |
 | `shutdown` | shut the orchestrator down gracefully |
 
 `pyorchestrate-web` serves the same information as a FastAPI web interface
-(requires the `web` extra).
+(requires the `web` extra). `pyorchestrate-mcp` exposes it to AI applications
+over the Model Context Protocol, each agent capability as a tool (requires the
+`mcp` extra).
 
 → [CLI reference](https://pyorchestrate.mintlify.app/cli/index) ·
-[Web interface](https://pyorchestrate.mintlify.app/cli/web-interface)
+[Web interface](https://pyorchestrate.mintlify.app/cli/web-interface) ·
+[MCP server](https://pyorchestrate.mintlify.app/cli/mcp-server) ·
+[Capabilities](https://pyorchestrate.mintlify.app/learn/agents/capabilities)
 
 * * *
 

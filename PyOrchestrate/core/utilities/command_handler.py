@@ -11,6 +11,7 @@ import time
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Dict, List, Set
 
+from PyOrchestrate.core.capabilities import CapabilityError
 from PyOrchestrate.core.orchestrator.event_store import EventRecord
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
 
@@ -38,6 +39,11 @@ class CommandPermissions:
         "history-stats",
         "shutdown",
         "commands",
+        "capabilities",
+        "invoke",
+        # A permission, not a command: it lets `invoke` call capabilities that
+        # declare side effects. `execute_command` never runs it by itself.
+        "invoke-control",
     }
 
     # Predefined permission sets
@@ -49,6 +55,8 @@ class CommandPermissions:
         "history",
         "history-stats",
         "commands",
+        "capabilities",
+        "invoke",
     }
 
     DEVELOPMENT = ALL_COMMANDS.copy()
@@ -61,6 +69,8 @@ class CommandPermissions:
         "history",
         "history-stats",
         "commands",
+        "capabilities",
+        "invoke",
     }
 
     MONITORING = {
@@ -70,6 +80,7 @@ class CommandPermissions:
         "history",
         "history-stats",
         "commands",
+        "capabilities",
     }
 
     @classmethod
@@ -201,8 +212,21 @@ class CommandHandler:
         self,
         command: str,
         args: list,
+        *,
+        received_at: float | None = None,
     ) -> dict:
-        """Execute external commands and return structured responses."""
+        """Execute external commands and return structured responses.
+
+        Args:
+            command: Name of the command.
+            args: Its arguments.
+            received_at: ``time.time()`` when the request reached the
+                orchestrator. Only ``invoke`` uses it: the caller's budget is
+                counted from it. None counts it from now.
+
+        Returns:
+            dict: The data of the response.
+        """
 
         # Check if command is allowed
         if command not in self.allowed_commands:
@@ -241,18 +265,24 @@ class CommandHandler:
             )
         elif command == "commands":
             return self._cmd_allowed_commands()
+        elif command == "capabilities":
+            return self._cmd_capabilities(args)
+        elif command == "invoke":
+            return self._cmd_invoke(args, received_at)
         elif command == "shutdown":
             return self._cmd_shutdown()
         else:
             raise CommandException(f"Unknown command: {command}", code=400)
 
-    def execute_command_msg(self, request_msg: ServiceMessage) -> ServiceMessage:
+    def execute_command_msg(
+        self, request_msg: ServiceMessage, *, received_at: float | None = None
+    ) -> ServiceMessage:
         """Execute a command from a ServiceMessage and return a ServiceMessage response.
 
         This is a non-breaking wrapper that allows callers to pass the full
         request `ServiceMessage` and receive a fully-formed `ServiceMessage`
         response (success or error). It uses the existing `execute_command`
-        implementation internally.
+        implementation internally; ``received_at`` is passed on to it.
         """
         # Expecting payload to be a dict with 'command', 'args', and optional 'request_id'
         payload = request_msg.payload if request_msg.payload is not None else {}
@@ -280,7 +310,7 @@ class CommandHandler:
             )
 
         try:
-            result = self.execute_command(command, args)
+            result = self.execute_command(command, args, received_at=received_at)
             return ServiceMessage.create_command_response(
                 sender="command_handler",
                 status="success",
@@ -603,6 +633,107 @@ class CommandHandler:
                 return "N/A"
         except (ImportError, Exception):
             return "N/A"
+
+    def _cmd_capabilities(self, args: list) -> dict:
+        """List the capabilities of the agents that declare any.
+
+        Args:
+            args: Empty, or ``[agent_name]`` to list a single agent.
+
+        Returns:
+            dict: ``{"agents": [{"name", "state", "ready", "capabilities"}]}``.
+
+        Raises:
+            CommandException: 400 on malformed arguments, 404 on an unknown agent.
+        """
+        if len(args) > 1 or (args and not isinstance(args[0], str)):
+            raise CommandException("Usage: capabilities [agent_name]", code=400)
+
+        if args:
+            entry = self.orchestrator.memory.get_agent(args[0])
+            if entry is None:
+                raise CommandException(f"Agent {args[0]} not found", code=404)
+            entries = [entry]
+        else:
+            entries = list(self.orchestrator.memory.agents)
+
+        broker = self.orchestrator.capability_broker
+        return {
+            "agents": [
+                {
+                    "name": entry.name,
+                    "state": entry.state.value,
+                    "ready": broker.is_ready(entry.name),
+                    "capabilities": [
+                        spec.to_dict() for spec in entry.capabilities.values()
+                    ],
+                }
+                for entry in entries
+                if entry.capabilities
+            ]
+        }
+
+    def _cmd_invoke(self, args: list, received_at: float | None = None) -> dict:
+        """Call a capability of an agent and return its result.
+
+        Side effects are allowed only when ``invoke-control`` is among the
+        allowed commands.
+
+        Args:
+            args: ``[agent_name, capability]``,
+                ``[agent_name, capability, arguments]`` or
+                ``[agent_name, capability, arguments, timeout]``, with
+                ``arguments`` a dict and ``timeout`` the caller's budget in
+                seconds, a number greater than zero. The capability's own
+                timeout caps it and applies when it is left out.
+            received_at: ``time.time()`` when the request reached the
+                orchestrator; the budget is counted from it.
+
+        Returns:
+            dict: ``{"agent", "capability", "result"}``.
+
+        Raises:
+            CommandException: 400 on malformed arguments, otherwise the code of
+                the ``CapabilityError`` the broker raised.
+        """
+        if (
+            len(args) not in (2, 3, 4)
+            or not isinstance(args[0], str)
+            or not isinstance(args[1], str)
+            or (len(args) >= 3 and not isinstance(args[2], dict))
+        ):
+            raise CommandException(
+                "Usage: invoke <agent_name> <capability> [arguments object] "
+                "[timeout seconds]",
+                code=400,
+            )
+
+        timeout = args[3] if len(args) == 4 else None
+        if len(args) == 4 and not (
+            isinstance(timeout, (int, float))
+            and not isinstance(timeout, bool)
+            and timeout > 0
+        ):
+            raise CommandException(
+                f"Invalid timeout {timeout!r}: expected a number of seconds "
+                "greater than zero",
+                code=400,
+            )
+
+        arguments = args[2] if len(args) >= 3 else {}
+        try:
+            result = self.orchestrator.capability_broker.invoke(
+                args[0],
+                args[1],
+                arguments,
+                allow_side_effects="invoke-control" in self.allowed_commands,
+                timeout=timeout,
+                started_at=received_at,
+            )
+        except CapabilityError as error:
+            raise CommandException(str(error), code=error.code)
+
+        return {"agent": args[0], "capability": args[1], "result": result}
 
     def _cmd_shutdown(
         self,

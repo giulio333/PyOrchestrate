@@ -101,7 +101,8 @@ pyorchestrate history --last 20
 # Events for one agent
 pyorchestrate history --agent Worker
 
-# Events with one event name (stored enum value, lowercase)
+# Events with one event name: lifecycle events are lowercase enum values;
+# events the orchestrator records directly, such as CAPABILITY_INVOKED, are uppercase
 pyorchestrate history --type agent_registered
 
 # Events after a known sequence number

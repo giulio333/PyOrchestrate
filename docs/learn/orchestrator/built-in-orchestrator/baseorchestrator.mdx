@@ -60,6 +60,8 @@ any agents still alive. `shutdown()` reports their names.
 | `run_mode` | `RunMode.STOP_ON_EMPTY` | Orchestrator lifecycle policy |
 | `history_max_events` | `5000` | Event history capacity |
 | `history_payload_bytes` | `256` | Maximum stored event payload size |
+| `capability_max_pending` | `4` | [Capability](/learn/agents/capabilities) calls one agent may have waiting at once; one more is refused with `429` |
+| `command_invoke_workers` | `8` | Worker threads the command interface uses to serve `invoke` |
 
 ```python
 from PyOrchestrate.core.orchestrator import Orchestrator, RunMode

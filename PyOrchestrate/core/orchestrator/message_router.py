@@ -9,6 +9,7 @@ from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessag
 if TYPE_CHECKING:
     from loguru import Logger
 
+    from PyOrchestrate.core.orchestrator.capability_broker import CapabilityBroker
     from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
     from PyOrchestrate.core.orchestrator.event_bus import OrchestratorEventBus
 
@@ -31,6 +32,8 @@ class MessageRouter:
         self._terminated_generations: set[tuple[str, int | None]] = set()
         self._generation_lock = threading.Lock()
         self._channel_handler: Optional["ChannelHandler"] = None
+        self.capability_broker: Optional["CapabilityBroker"] = None
+        """Receives readiness, terminations and capability answers, if set."""
 
     def start(self) -> None:
         from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
@@ -99,7 +102,12 @@ class MessageRouter:
         elif event == AgentEvent.AGENT_START.value:
             self.event_bus.emit(OrchestratorEvent.AGENT_STARTED, agent_name=msg.sender)
         elif event == AgentEvent.AGENT_READY.value:
+            if self.capability_broker is not None:
+                self.capability_broker.agent_ready(msg.sender, generation_id)
             self.event_bus.emit(OrchestratorEvent.AGENT_READY, agent_name=msg.sender)
+        elif event == AgentEvent.CAPABILITY_RESULT.value:
+            if self.capability_broker is not None:
+                self.capability_broker.resolve(msg.sender, msg.payload)
         elif event == AgentEvent.AGENT_HEARTBEAT.value:
             if not self.is_agent_terminated(msg.sender, generation_id):
                 self.event_bus.emit(
@@ -144,6 +152,9 @@ class MessageRouter:
             self.event_bus.emit(
                 OrchestratorEvent.AGENT_TERMINATED, agent_name=agent_name
             )
+        # Outside the lock: the broker takes its own and wakes waiting callers.
+        if self.capability_broker is not None:
+            self.capability_broker.agent_terminated(agent_name, generation_id)
 
     def is_agent_terminated(
         self, agent_name: str, generation_id: int | None = None

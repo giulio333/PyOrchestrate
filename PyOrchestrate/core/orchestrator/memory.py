@@ -2,10 +2,12 @@ import datetime
 import threading
 from dataclasses import dataclass
 from enum import Enum
-from typing import Dict, List, Optional, Type, Any
+from typing import Dict, List, Literal, Optional, Type, Any
 
 from PyOrchestrate.core.agent import BaseAgent, AgentProtocol
 from PyOrchestrate.core.base import BaseClass
+from PyOrchestrate.core.capabilities import CapabilitySpec, collect_capabilities
+from PyOrchestrate.core.utilities.messaging import MessageChannel
 
 # The orchestrator drives an agent through these three: `start()` when a worker
 # slot opens, `is_alive()` on every reap pass and `join()` on teardown. None of
@@ -41,6 +43,25 @@ def _check_run_flavour(agent_class: Type[AgentProtocol]) -> None:
         "rather than from BaseAgent, which defines the lifecycle hooks but no way "
         "to run them."
     )
+
+
+def _queue_flavour(agent_class: Type[AgentProtocol]) -> Literal["process", "thread"]:
+    """
+    Tell which kind of queue can reach an instance of the class.
+
+    The Looping, Periodic and Pool flavours set `a_type` per instance, not on
+    the class, so the base class is what tells them apart. A process queue
+    also works between threads, so it is the fallback for anything else.
+
+    Args:
+        agent_class: The registered agent class.
+
+    Returns:
+        `"thread"` for a `threading.Thread` subclass, `"process"` otherwise.
+    """
+    if isinstance(agent_class, type) and issubclass(agent_class, threading.Thread):
+        return "thread"
+    return "process"
 
 
 class AgentLifecycleState(Enum):
@@ -91,6 +112,8 @@ class AgentEntry:
         _record_event_callback (Optional[Any]): Callback to record events.
         kwargs (Any): Additional keyword arguments for the agent.
         instance (BaseAgent): The agent instance.
+        capabilities (dict[str, CapabilitySpec]): The capabilities declared
+            by the agent class, by name; empty when it declares none.
 
     """
 
@@ -119,6 +142,10 @@ class AgentEntry:
         self._generation_id = 0
         self._active_start_attempt: AgentStartAttempt | None = None
         self._stop_requested_generation_id: int | None = None
+        # Raises TypeError on an invalid declaration, so a bad class is
+        # refused at registration rather than at its first call.
+        self.capabilities: dict[str, CapabilitySpec] = collect_capabilities(agent_class)
+        self._capability_channel: MessageChannel | None = None
 
         self.control_events = control_events
         self.state_events = state_events
@@ -233,6 +260,16 @@ class AgentEntry:
         """Return the generation assigned to the current instance."""
         with self._state_lock:
             return self._generation_id
+
+    @property
+    def capability_channel(self) -> MessageChannel | None:
+        """Capability request queue of the current generation.
+
+        None until a generation is created, and always for a class that
+        declares no capability.
+        """
+        with self._state_lock:
+            return self._capability_channel
 
     @property
     def stop_requested(self) -> bool:
@@ -453,6 +490,23 @@ class AgentEntry:
             # Lifecycle identity is owned by the entry and cannot be
             # overridden through registration kwargs.
             params["generation_id"] = attempt.generation_id
+
+            # One request queue per generation, so requests left for a dead
+            # generation never reach the next one. The key is only passed to
+            # a class with capabilities: a user __init__ without **kwargs
+            # would reject it.
+            previous_channel = self._capability_channel
+            self._capability_channel = None
+            if self.capabilities:
+                self._capability_channel = MessageChannel(
+                    _queue_flavour(self.agent_class)
+                )
+                params["capability_channel"] = self._capability_channel
+
+        if previous_channel is not None:
+            # The orchestrator writes to this queue: discard() does not wait
+            # on requests the dead generation never read.
+            previous_channel.discard()
 
         # Agent constructors may perform user-defined, blocking work. Keep that
         # work outside the entry lock so a concurrent stop can cancel startup.

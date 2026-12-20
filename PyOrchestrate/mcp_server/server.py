@@ -2,19 +2,33 @@
 Tools of the PyOrchestrate MCP server.
 
 :func:`create_server` builds an MCP server whose tools forward to a running
-orchestrator through :func:`PyOrchestrate.client.request`.
+orchestrator through :func:`PyOrchestrate.client.request`: a fixed set of
+orchestration tools, plus one tool per capability the agents declare, read
+from the orchestrator every time the client lists the tools.
 """
 
 import json
-from typing import Annotated, Any, Dict, List, Optional
+import logging
+import re
+from functools import partial
+from typing import Annotated, Any, Dict, List, NamedTuple, Optional, Tuple
 
-from mcp.server.mcpserver import MCPServer
+import anyio.to_thread
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import (
+    CallToolResult,
+    InputRequiredResult,
+    TextContent,
+    Tool,
+    ToolAnnotations,
+)
 from pydantic import Field
 
 from PyOrchestrate import __version__
 from PyOrchestrate.client import OrchestratorUnavailable, request
+
+logger = logging.getLogger(__name__)
 
 _READ_ONLY = ToolAnnotations(read_only_hint=True)
 # Not read-only, so MCP clients ask the user before calling them; idempotent
@@ -23,6 +37,16 @@ _READ_ONLY = ToolAnnotations(read_only_hint=True)
 _CONTROL = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=True
 )
+# A capability with side effects changes the world in ways the server knows
+# nothing about, so clients are told to treat it as destructive.
+_SIDE_EFFECTS = ToolAnnotations(read_only_hint=False, destructive_hint=True)
+
+# Tool names allowed by the MCP specification: these characters, at most 64.
+_INVALID_TOOL_CHARACTERS = re.compile(r"[^A-Za-z0-9_-]")
+_MAX_TOOL_NAME = 64
+# Seconds added to a capability's own timeout while waiting for `invoke`, so
+# that the orchestrator's 504 arrives before the client gives up.
+_INVOKE_MARGIN = 5.0
 
 
 def _forward(
@@ -38,22 +62,156 @@ def _forward(
     return payload.get("data") or {}
 
 
+def tool_name(agent: str, capability: str) -> Optional[str]:
+    """Return the MCP tool name of a capability, or ``None`` if it is too long.
+
+    The name is ``<agent>__<capability>``, with every character outside
+    ``[A-Za-z0-9_-]`` replaced by ``_``.
+
+    Args:
+        agent: Name of the agent declaring the capability.
+        capability: Name of the capability.
+
+    Returns:
+        Optional[str]: The tool name, or ``None`` beyond 64 characters.
+    """
+    name = _INVALID_TOOL_CHARACTERS.sub("_", f"{agent}__{capability}")
+    return name if len(name) <= _MAX_TOOL_NAME else None
+
+
+class _Target(NamedTuple):
+    """The capability a tool name stands for."""
+
+    agent: str
+    capability: str
+    timeout: float
+
+
+class _CapabilityServer(MCPServer[Any]):
+    """An ``MCPServer`` that adds one tool per agent capability to its own."""
+
+    def __init__(
+        self, address: str, *, allow_control: bool, timeout: float, **kwargs: Any
+    ) -> None:
+        super().__init__(**kwargs)
+        self._address = address
+        self._allow_control = allow_control
+        self._timeout = timeout
+        self._targets: Dict[str, _Target] = {}
+
+    async def list_tools(self) -> list[Tool]:
+        """List the fixed tools and, if the orchestrator answers, the capabilities."""
+        static = await super().list_tools()
+        reserved = {tool.name for tool in static}
+        try:
+            tools, targets = await anyio.to_thread.run_sync(
+                self._read_capabilities, reserved
+            )
+        except ToolError as e:
+            logger.warning("Capabilities not listed: %s", e)
+            return static
+        self._targets = targets
+        return static + tools
+
+    async def call_tool(
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        context: Context[Any, Any] | None = None,
+    ) -> CallToolResult | InputRequiredResult:
+        """Invoke the capability behind ``name``, or call a fixed tool."""
+        reserved = {tool.name for tool in await super().list_tools()}
+        if name in reserved:
+            return await super().call_tool(name, arguments, context)
+        target = self._targets.get(name)
+        if target is None:
+            # A client may call a tool listed by an earlier connection.
+            _, self._targets = await anyio.to_thread.run_sync(
+                self._read_capabilities, reserved
+            )
+            target = self._targets.get(name)
+        if target is None:
+            return await super().call_tool(name, arguments, context)
+        data = await anyio.to_thread.run_sync(
+            partial(
+                _forward,
+                self._address,
+                max(self._timeout, target.timeout + _INVOKE_MARGIN),
+                "invoke",
+                [target.agent, target.capability, arguments],
+            )
+        )
+        text = json.dumps(data.get("result"))
+        return CallToolResult(content=[TextContent(type="text", text=text)])
+
+    def _read_capabilities(
+        self, reserved: set[str]
+    ) -> Tuple[List[Tool], Dict[str, _Target]]:
+        """Ask the orchestrator for its capabilities and build their tools.
+
+        Raises:
+            ToolError: The orchestrator is unreachable or refuses the command.
+        """
+        data = _forward(self._address, self._timeout, "capabilities")
+        seen = set(reserved)
+        tools: List[Tool] = []
+        targets: Dict[str, _Target] = {}
+        for agent in data.get("agents", []):
+            for spec in agent.get("capabilities", []):
+                if spec.get("side_effects") and not self._allow_control:
+                    continue
+                name = tool_name(agent["name"], spec["name"])
+                if name is None or name in seen:
+                    logger.warning(
+                        "Capability %r of agent %r not exposed: tool name %s",
+                        spec["name"],
+                        agent["name"],
+                        "too long" if name is None else f"{name!r} already in use",
+                    )
+                    continue
+                seen.add(name)
+                tools.append(_capability_tool(name, spec))
+                targets[name] = _Target(agent["name"], spec["name"], spec["timeout"])
+        return tools, targets
+
+
+def _capability_tool(name: str, spec: Dict[str, Any]) -> Tool:
+    """Describe one capability as an MCP tool."""
+    return Tool(
+        name=name,
+        description=spec.get("description"),
+        input_schema=spec["input_schema"],
+        annotations=_SIDE_EFFECTS if spec.get("side_effects") else _READ_ONLY,
+    )
+
+
 def create_server(
     address: str, *, allow_control: bool = False, timeout: float = 5.0
 ) -> MCPServer:
     """Build an MCP server exposing the orchestrator at ``address``.
 
-    The read-only tools are always registered; ``start_agent`` and
-    ``stop_agent`` only with ``allow_control``, and ``shutdown`` never. The
-    orchestrator's ``allowed_commands`` still decide what is permitted: a
-    command it denies comes back as a tool error. The orchestrator is not
-    contacted here: it may be started after the server, and every tool call
-    reports an unreachable orchestrator as a tool error.
+    The read-only tools, ``list_capabilities`` included, are always
+    registered; ``start_agent`` and ``stop_agent`` only with
+    ``allow_control``, and ``shutdown`` never. The orchestrator's
+    ``allowed_commands`` still decide what is permitted: a command it denies
+    comes back as a tool error. The orchestrator is not contacted here: it may
+    be started after the server, and every tool call reports an unreachable
+    orchestrator as a tool error.
+
+    Each agent capability is also a tool, named by :func:`tool_name`, read
+    from the orchestrator every time the tools are listed: when it does not
+    answer, only the fixed tools are listed. A capability with side effects is
+    listed only with ``allow_control``. A name that is too long, or already
+    taken, is skipped with a warning logged on stderr. Calling a capability
+    tool waits for the longer of ``timeout`` and the capability's own timeout
+    plus five seconds.
 
     Args:
         address: ZeroMQ address of the orchestrator command interface.
-        allow_control: Also register the tools that start and stop agents.
-        timeout: Seconds each tool call waits for the orchestrator.
+        allow_control: Also register the tools that start and stop agents,
+            and list the capabilities with side effects.
+        timeout: Seconds each tool call waits for the orchestrator; a
+            capability tool may wait longer, as described above.
 
     Returns:
         MCPServer: The server, ready to be run on a transport.
@@ -63,12 +221,17 @@ def create_server(
     """
     if timeout <= 0:
         raise ValueError(f"timeout must be positive, got {timeout}")
-    server = MCPServer(
-        "PyOrchestrate",
+    server = _CapabilityServer(
+        address,
+        allow_control=allow_control,
+        timeout=timeout,
+        name="PyOrchestrate",
         version=__version__,
         instructions=(
             "Inspect a running PyOrchestrate orchestrator: its agents, their "
-            "state and the history of lifecycle events."
+            "state and the history of lifecycle events. Each capability an "
+            "agent declares is a tool named <agent>__<capability>; "
+            "list_capabilities shows which agents are ready to serve them."
         ),
     )
 
@@ -113,6 +276,11 @@ def create_server(
     def stats() -> Dict[str, Any]:
         """Return CPU, memory, threads and uptime of the orchestrator and each agent."""
         return send("stats")
+
+    @server.tool(name="list_capabilities", annotations=_READ_ONLY)
+    def list_capabilities(agent: Optional[str] = None) -> Dict[str, Any]:
+        """List the capabilities of each agent, or of one, with the agent's state."""
+        return send("capabilities", [agent] if agent else [])
 
     if allow_control:
 

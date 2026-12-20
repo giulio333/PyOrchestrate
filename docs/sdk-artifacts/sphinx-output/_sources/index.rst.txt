@@ -8,6 +8,7 @@ in the sources.
    :maxdepth: 2
 
    agent
+   capabilities
    orchestrator
    plugins
    utilities

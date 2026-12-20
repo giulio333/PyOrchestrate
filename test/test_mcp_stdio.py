@@ -1,6 +1,7 @@
 """The MCP server as an MCP client runs it: a child process spoken to on stdio."""
 
 import asyncio
+import json
 import sys
 import threading
 import time
@@ -14,6 +15,7 @@ from mcp.client.stdio import StdioServerParameters, stdio_client  # noqa: E402
 
 from PyOrchestrate import __version__  # noqa: E402
 from PyOrchestrate.core.agent import LoopingThreadAgent  # noqa: E402
+from PyOrchestrate.core.capabilities import capability  # noqa: E402
 from PyOrchestrate.core.orchestrator.orchestrator import (  # noqa: E402
     Orchestrator,
     RunMode,
@@ -29,6 +31,7 @@ READ_TOOLS = {
     "dependencies",
     "stats",
     "history_stats",
+    "list_capabilities",
 }
 
 
@@ -124,3 +127,54 @@ def test_stdio_process_reports_the_package_version():
 
     assert initialized.server_info.name == "PyOrchestrate"
     assert initialized.server_info.version == __version__
+
+
+CAPABILITY_ADDRESS = "tcp://127.0.0.1:5674"
+
+
+class Sensors(LoopingThreadAgent):
+    def cycle(self) -> None:
+        super().cycle()
+        time.sleep(0.01)
+
+    @capability(description="Echo a zone.")
+    def echo(self, zone: str) -> str:
+        return zone
+
+
+@pytest.fixture
+def capability_orchestrator():
+    result = Orchestrator(
+        config=Orchestrator.Config(
+            run_mode=RunMode.DAEMON,
+            enable_command_interface=True,
+            command_zmq_address=CAPABILITY_ADDRESS,
+            check_interval=0.1,
+        ),
+        name="mcp_stdio_capability_orchestrator",
+    )
+    result.register_agent(Sensors, "sensors")
+    result.start()
+    joiner = threading.Thread(target=result.join, daemon=True)
+    joiner.start()
+    deadline = time.monotonic() + 10
+    while not result.capability_broker.is_ready("sensors"):
+        assert time.monotonic() < deadline, "sensors never became ready"
+        time.sleep(0.05)
+    yield result
+    result.shutdown()
+    joiner.join(timeout=10)
+
+
+def test_stdio_process_lists_and_calls_a_capability_tool(capability_orchestrator):
+    async def scenario(session):
+        tools = await session.list_tools()
+        result = await session.call_tool("sensors__echo", {"zone": "A"})
+        return {tool.name: tool for tool in tools.tools}, result
+
+    _, (tools, result) = run_session(["--address", CAPABILITY_ADDRESS], scenario)
+
+    assert set(tools) == READ_TOOLS | {"sensors__echo"}
+    assert tools["sensors__echo"].description == "Echo a zone."
+    assert result.is_error is False
+    assert json.loads(result.content[0].text) == "A"

@@ -312,6 +312,8 @@ class MessageChannel:
         self._zmq_context: Optional[zmq.Context] = None
         self._zmq_socket: Optional[zmq.Socket] = None
         self._closed = False
+        # Identity of the client a ROUTER channel last received from.
+        self._last_identity: Optional[bytes] = None
         # Declared once for the two queue flavours -- a `queue.Queue` for a
         # thread, a `multiprocessing.Queue` for a process. The two ZeroMQ
         # flavours never assign it: they talk through `_zmq_socket`.
@@ -334,6 +336,44 @@ class MessageChannel:
     def closed(self) -> bool:
         """Whether the process queue has been closed."""
         return self._closed
+
+    @property
+    def last_identity(self) -> Optional[bytes]:
+        """Identity of the client the last message was received from.
+
+        Only a ROUTER channel tracks it: read it right after ``receive`` to
+        answer that client later with :meth:`send_to`. ``None`` for every other
+        channel type, and for a ROUTER that has received nothing yet.
+        """
+        if self.a_type != "zmq_router":
+            return None
+        return self._last_identity
+
+    def send_to(self, identity: bytes, msg: ServiceMessage) -> None:
+        """Send a message to one client of a ROUTER channel.
+
+        Unlike :meth:`send`, which answers the client received from last, the
+        recipient is named, so a reply can be sent after other requests were
+        received in between. A client that is no longer connected is dropped
+        silently by ZeroMQ. Like every use of the socket, call it from the
+        thread that receives on the channel.
+
+        Args:
+            identity: Client identity, as returned by :attr:`last_identity`.
+            msg: The ServiceMessage to send.
+
+        Raises:
+            ValueError: The channel is not a ROUTER.
+        """
+        if self.a_type != "zmq_router":
+            raise ValueError("send_to is only available for zmq_router mode")
+        if not self._zmq_socket:
+            return
+        try:
+            self._zmq_socket.send_multipart([identity, b"", msg.to_json().encode()])
+        except zmq.Again:
+            # Would block, skip this message, as send() does.
+            pass
 
     def send(self, target: str, msg: ServiceMessage) -> None:
         """Send a message through the communication channel.
@@ -429,6 +469,28 @@ class MessageChannel:
             # already reads as "this channel is gone".
             self._queue.join_thread()
 
+    def discard(self) -> None:
+        """Close the channel without waiting for what this process queued.
+
+        For a process channel this process wrote to -- the orchestrator side of
+        a capability request queue -- `close()` would join the feeder thread,
+        which blocks while the reader is gone and the pipe still holds unread
+        messages. Here the feeder is cancelled first, so the call returns at
+        once and the unread messages are dropped. Other channel types are
+        closed as `close()` does.
+
+        Calling this more than once is safe.
+        """
+        if self.a_type != "process":
+            self.close()
+            return
+        if self._closed:
+            return
+        self._closed = True
+        assert isinstance(self._queue, multiprocessing.queues.Queue)
+        self._queue.cancel_join_thread()
+        self._queue.close()
+
     def _setup_zmq_router(self):
         """Setup ZMQ ROUTER socket (server mode for orchestrator)."""
         self._zmq_context = zmq.Context()
@@ -459,7 +521,7 @@ class MessageChannel:
         try:
             if self.a_type == "zmq_router":
                 # ROUTER: Reply to last client (identity set by _receive_zmq)
-                if not hasattr(self, "_last_identity") or not self._last_identity:
+                if not self._last_identity:
                     raise RuntimeError(
                         "ROUTER: no client identity for reply. Must receive before send."
                     )

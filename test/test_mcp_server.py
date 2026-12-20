@@ -1,7 +1,9 @@
 import asyncio
 import json
+import logging
 import threading
 import time
+from typing import Iterator
 
 import pytest
 
@@ -10,11 +12,13 @@ pytest.importorskip("mcp")
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
 from PyOrchestrate.core.agent import LoopingThreadAgent  # noqa: E402
+from PyOrchestrate.core.capabilities import capability  # noqa: E402
 from PyOrchestrate.core.orchestrator.orchestrator import (  # noqa: E402
     Orchestrator,
     RunMode,
 )
 from PyOrchestrate.mcp_server import create_server  # noqa: E402
+from PyOrchestrate.mcp_server.server import tool_name  # noqa: E402
 
 ADDRESS = "tcp://127.0.0.1:5671"
 NOBODY = "tcp://127.0.0.1:5669"
@@ -25,6 +29,7 @@ READ_TOOLS = {
     "dependencies",
     "stats",
     "history_stats",
+    "list_capabilities",
 }
 
 
@@ -229,3 +234,185 @@ def test_history_stats_filters_by_agent(orchestrator):
 
     assert result["agent_filter"] == "worker"
     assert "statistics" in result
+
+
+CAPABILITY_PORTS = iter(range(5730, 5740))
+
+
+class Sensors(LoopingThreadAgent):
+    def cycle(self) -> None:
+        super().cycle()
+        time.sleep(0.01)
+
+    @capability(description="Current readings by zone.")
+    def current(self) -> dict[str, float]:
+        return {"A": 41.0, "B": 18.0}
+
+    @capability(description="Echo a zone.")
+    def echo(self, zone: str) -> str:
+        return zone
+
+
+class Valve(LoopingThreadAgent):
+    def cycle(self) -> None:
+        super().cycle()
+        time.sleep(0.01)
+
+    @capability(description="Open the valve of a zone.", side_effects=True)
+    def open(self, zone: str) -> str:
+        return f"open {zone}"
+
+
+class Echo(LoopingThreadAgent):
+    def cycle(self) -> None:
+        super().cycle()
+        time.sleep(0.01)
+
+    @capability(description="Echo a text.")
+    def echo(self, text: str) -> str:
+        return text
+
+
+def capability_orchestrator(agents: dict) -> Iterator[str]:
+    """Serve `agents` (name -> class) and yield the address once all are ready."""
+    address = f"tcp://127.0.0.1:{next(CAPABILITY_PORTS)}"
+    orchestrator = make_capability_orchestrator(address, agents)
+    joiner = threading.Thread(target=orchestrator.join, daemon=True)
+    joiner.start()
+    try:
+        for name in agents:
+            wait_until(
+                lambda: orchestrator.capability_broker.is_ready(name), timeout=10
+            )
+        yield address
+    finally:
+        orchestrator.shutdown()
+        joiner.join(timeout=10)
+
+
+def make_capability_orchestrator(address: str, agents: dict) -> Orchestrator:
+    result = Orchestrator(
+        config=Orchestrator.Config(
+            run_mode=RunMode.DAEMON,
+            enable_command_interface=True,
+            command_zmq_address=address,
+            check_interval=0.1,
+        ),
+        name="mcp_capability_orchestrator",
+    )
+    for name, agent_class in agents.items():
+        result.register_agent(agent_class, name)
+    result.start()
+    return result
+
+
+@pytest.fixture
+def orch() -> Iterator[str]:
+    yield from capability_orchestrator({"sensors": Sensors, "valve": Valve})
+
+
+def tools_by_name(server) -> dict:
+    return {tool.name: tool for tool in list_tools(server)}
+
+
+def test_capability_tools_are_listed_with_schema(orch):
+    tools = tools_by_name(create_server(orch))
+    spec = next(
+        entry
+        for agent in call(create_server(orch), "list_capabilities", {})["agents"]
+        if agent["name"] == "sensors"
+        for entry in agent["capabilities"]
+        if entry["name"] == "current"
+    )
+
+    tool = tools["sensors__current"]
+    assert tool.input_schema == spec["input_schema"]
+    assert tool.description == "Current readings by zone."
+    assert tool.annotations.read_only_hint is True
+    assert "sensors__echo" in tools
+    assert READ_TOOLS <= set(tools)
+
+
+def test_side_effect_capabilities_only_with_allow_control(orch):
+    assert "valve__open" not in tool_names(create_server(orch))
+
+    tool = tools_by_name(create_server(orch, allow_control=True))["valve__open"]
+
+    assert tool.annotations.read_only_hint is False
+    assert tool.annotations.destructive_hint is True
+
+
+def test_hidden_side_effect_capability_cannot_be_called(orch):
+    with pytest.raises(ToolError, match="Unknown tool"):
+        call(create_server(orch), "valve__open", {"zone": "A"})
+
+
+def test_calling_a_capability_tool_returns_the_result(orch):
+    server = create_server(orch, allow_control=True)
+
+    assert call(server, "sensors__current", {}) == {"A": 41.0, "B": 18.0}
+    assert call(server, "sensors__echo", {"zone": "B"}) == "B"
+    assert call(server, "valve__open", {"zone": "A"}) == "open A"
+
+
+def test_calling_a_capability_tool_before_listing_reads_the_list(orch):
+    server = create_server(orch)
+
+    assert call(server, "sensors__echo", {"zone": "C"}) == "C"
+
+
+def test_capability_error_is_a_tool_error(orch):
+    server = create_server(orch)
+    list_tools(server)
+
+    with pytest.raises(ToolError, match="400"):
+        call(server, "sensors__echo", {"zone": 5})
+
+
+def test_unreachable_orchestrator_lists_only_static_tools():
+    assert tool_names(create_server(NOBODY, timeout=0.5)) == READ_TOOLS
+
+
+def test_list_capabilities_tool(orch):
+    server = create_server(orch)
+
+    every = call(server, "list_capabilities", {})
+    valve = call(server, "list_capabilities", {"agent": "valve"})
+
+    assert {agent["name"] for agent in every["agents"]} == {"sensors", "valve"}
+    assert [agent["name"] for agent in valve["agents"]] == ["valve"]
+    assert valve["agents"][0]["state"] == "running"
+    with pytest.raises(ToolError, match="404"):
+        call(server, "list_capabilities", {"agent": "nobody"})
+
+
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        ("my.agent", "my_agent__echo"),
+        ("two words", "two_words__echo"),
+        ("caf\u00e9-1", "caf_-1__echo"),
+        ("x" * 58, "x" * 58 + "__echo"),
+        ("x" * 59, None),
+        ("x" * 70, None),
+    ],
+)
+def test_tool_name_sanitising(name, expected):
+    assert tool_name(name, "echo") == expected
+
+
+@pytest.fixture
+def orch_with_my_dot_agent_and_my_underscore_agent() -> Iterator[str]:
+    yield from capability_orchestrator({"my.agent": Echo, "my_agent": Echo})
+
+
+def test_colliding_tool_names_are_skipped(
+    orch_with_my_dot_agent_and_my_underscore_agent, caplog
+):
+    server = create_server(orch_with_my_dot_agent_and_my_underscore_agent)
+
+    with caplog.at_level(logging.WARNING, logger="PyOrchestrate.mcp_server.server"):
+        names = [tool.name for tool in list_tools(server)]
+
+    assert names.count("my_agent__echo") == 1
+    assert any("my_agent__echo" in record.getMessage() for record in caplog.records)

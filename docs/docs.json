@@ -46,6 +46,7 @@
             "pages": [
               "learn/agents/index",
               "learn/orchestrator/index",
+              "learn/agents/capabilities",
               "learn/config_and_validation"
             ]
           },
