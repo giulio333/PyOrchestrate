@@ -95,10 +95,10 @@ The reason is always carried by `error`, and `code` classifies it:
 
 | Code | Meaning |
 |---|---|
-| `400` | The command is not recognised, or an agent command arrived without an agent name: `pyorchestrate start` with no argument answers `Unknown command: start`. For `invoke`, malformed arguments or arguments that do not match the capability's schema |
+| `400` | The command or its arguments are invalid. For `invoke`, malformed arguments or arguments that do not match the capability's schema |
 | `403` | The command is not in `allowed_commands` — see [`commands`](#commands). For `invoke`, also a capability with side effects called without `invoke-control` |
-| `404` | The agent named in the request is not registered, or, for `invoke`, has no such capability |
-| `409` | The agent is already active, for `start`; the agent is not running or not ready, for `invoke` |
+| `404` | The workload or instance is unknown, or the instance has no such capability for `invoke` |
+| `409` | The workload type is incompatible or admissions are closed. For `invoke`, the target is no longer ready |
 | `429` | The agent already has `capability_max_pending` capability calls waiting, for `invoke` |
 | `500` | The command failed unexpectedly; for `invoke`, the capability raised (`<ExceptionType>: <message>`) or returned a value that does not match its return type |
 | `502` | The agent ended or was restarted during an `invoke` |
@@ -114,11 +114,12 @@ The reason is always carried by `error`, and `code` classifies it:
 
 | Command | Purpose |
 |---|---|
-| `ps` | List registered agents and their current state |
+| `ps` | List admitted agent instances and their state |
 | `status` | Show orchestrator status or the status of one agent |
-| `dependencies` | Show registered agent dependencies |
-| `start` | Start a registered agent |
-| `stop` | Stop a registered agent |
+| `workloads` | List Deployments and Jobs |
+| `workload-status` | Inspect one workload |
+| `scale` | Set a Deployment target |
+| `cancel` | Cancel a Job |
 | `commands` | List commands allowed by the current orchestrator configuration |
 | `capabilities` | List the capabilities agents declare |
 | `invoke` | Call a capability of an agent and print its result |
@@ -129,13 +130,13 @@ The reason is always carried by `error`, and `code` classifies it:
 
 ## `ps`
 
-List all registered agents:
+List admitted agent instances:
 
 ```bash
 pyorchestrate ps [--socket ZMQ_ADDRESS] [--format {table,json}]
 ```
 
-Table output includes the agent name, whether it is alive, whether it has been started, and whether it is waiting in the worker queue.
+The table shows admitted instances. Use `workloads` for pending starts, since queued instances have no runtime yet.
 
 Each entry in the JSON `agents` list also carries `lifecycle_state`, the
 parent-process state tracked for that entry: `registered`, `starting`,
@@ -161,8 +162,7 @@ Show one agent:
 pyorchestrate status AGENT_NAME [--socket ZMQ_ADDRESS] [--format {table,json}]
 ```
 
-The agent form returns the name, `alive`, `lifecycle_state`, `started`,
-`in_queue`, and the names the agent depends on:
+The agent form reports its live runtime and lifecycle state:
 
 ```json
 {
@@ -170,8 +170,7 @@ The agent form returns the name, `alive`, `lifecycle_state`, `started`,
   "alive": false,
   "lifecycle_state": "registered",
   "started": false,
-  "in_queue": false,
-  "dependencies": ["producer"]
+  "in_queue": false
 }
 ```
 
@@ -188,62 +187,22 @@ An orchestrator JSON response has this shape:
 }
 ```
 
-## `dependencies`
-
-Show the dependency mapping for all registered agents:
+## Workload commands
 
 ```bash
-pyorchestrate dependencies [--socket ZMQ_ADDRESS] [--format {table,json}]
+pyorchestrate workloads
+pyorchestrate workload-status worker
+pyorchestrate scale worker 0
+pyorchestrate cancel report
 ```
 
-The command reports the mapping held by `DependencyGraph`, the same one used to
-compute the startup order:
+Each operation accepts `--socket` and `--format`. A successful scale or
+cancel returns the same snapshot as status, with the accepted target or
+cancellation and the current attempt counts. Attempts can continue stopping
+after the response. Apply workloads from Python.
 
-```json
-{
-  "dependencies": {
-    "consumer": ["producer"]
-  }
-}
-```
-
-Agents without dependencies are absent from the mapping. From in-process code
-the same data is available as `orchestrator.dependency_graph.dependencies`.
-
-## `start`
-
-Start a registered agent:
-
-```bash
-pyorchestrate start AGENT_NAME [--socket ZMQ_ADDRESS] [--format {table,json}]
-```
-
-The agent name is required for the operation to succeed.
-
-The response reports the scheduler outcome rather than assuming success:
-
-```json
-{
-  "message": "Agent worker-1 start initiated",
-  "status": "queued",
-  "reason": null
-}
-```
-
-`status` is one of `started`, `queued`, `cancelled`, `failed_clean`, or
-`failed_live`; `reason` carries the failure description when there is one. See
-[WorkerPoolScheduler](/advanced/orchestrator-internals/worker-pool) for what
-each outcome means for capacity.
-
-## `stop`
-
-Stop a registered agent:
-
-```bash
-pyorchestrate stop AGENT_NAME [--socket ZMQ_ADDRESS] [--format {table,json}]
-```
-
-The agent name is required for the operation to succeed.
+The command names used on the transport and in permissions are
+`list_workloads`, `workload_status`, `scale_workload` and `cancel_job`.
 
 ## `commands`
 
@@ -303,7 +262,7 @@ JSON output carries, for each agent, `name`, `state`, `ready` and its `capabilit
 }
 ```
 
-Agents without capabilities are left out. A stopped agent's capabilities stay listed with its state, so you can see why a call to it is refused.
+Agents without capabilities are left out. Discovered capabilities belong to currently tracked instances.
 
 ## `invoke`
 
@@ -431,7 +390,7 @@ installs for `agent_heartbeat` — see
 
 ## `stats`
 
-Continuously refresh resource statistics for registered agents:
+Continuously refresh resource statistics for admitted agent instances:
 
 ```bash
 pyorchestrate stats [--socket ZMQ_ADDRESS] [--interval SECONDS]

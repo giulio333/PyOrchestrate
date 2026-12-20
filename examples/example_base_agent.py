@@ -2,7 +2,8 @@ import multiprocessing
 import requests
 import zmq
 
-from PyOrchestrate.core.orchestrator import Orchestrator, AgentEntry
+from PyOrchestrate import AgentTemplate, JobSpec
+from PyOrchestrate.core.orchestrator import Orchestrator
 from PyOrchestrate.core.agent import PeriodicProcessAgent, LoopingProcessAgent
 from PyOrchestrate.core.plugins import ZeroMQPubSub
 
@@ -109,27 +110,28 @@ if __name__ == "__main__":
     multiprocessing.set_start_method("spawn")
 
     # Orchestrator initialization
-    orchestrator = Orchestrator()
+    orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
 
-    ready_event = multiprocessing.Event()
-
-    # Registering agents
-    fetch_agent: AgentEntry = orchestrator.register_agent(
-        APIFetchAgent,
-        "APIFetchAgent",
-        APIFetchAgent.Config(execution_interval=1, limit=5),
-        state_events=APIFetchAgent.StateEvents(None, ready_event, None),
-    )
-
-    alert_agent: AgentEntry = orchestrator.register_agent(
-        APIAlertAgent,
-        "APIAlertAgent",
-        APIAlertAgent.Config(execution_interval=1),
-        control_events=APIAlertAgent.ControlEvents(ready_event, None, None),
-    )
-
-    # Starting agents
+    # Apply workloads.
     orchestrator.start()
+    orchestrator.apply(
+        JobSpec(
+            "APIFetchAgent",
+            AgentTemplate(
+                APIFetchAgent,
+                config=APIFetchAgent.Config(execution_interval=1, limit=5),
+            ),
+        )
+    )
+
+    orchestrator.apply(
+        JobSpec(
+            "APIAlertAgent",
+            AgentTemplate(
+                APIAlertAgent, config=APIAlertAgent.Config(execution_interval=1)
+            ),
+        )
+    )
 
     # Waiting for agents to terminate
     orchestrator.join()

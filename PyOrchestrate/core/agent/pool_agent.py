@@ -8,84 +8,25 @@ from PyOrchestrate.core.orchestrator.orchestrator import (
     Orchestrator,
     OrchestratorConfig,
 )
-from PyOrchestrate.core.orchestrator.memory import AgentEntry
+from PyOrchestrate.core.workloads.spec import WorkloadSpec
 from PyOrchestrate.core.utilities.validation import ValidationResult, ValidationSeverity
 
 
 class PoolAgentConfig(PeriodicAgent.Config):
-    """
-    Pool agent configuration class.
+    """Configuration for an agent that supervises child workloads."""
 
-    Attributes:
-        auto_reboot (bool): Flag to enable automatic reboot of agents.
-        agents_entry (list[AgentEntry]): List of agents to be registered.
-        orchestrator_config (OrchestratorConfig | None): Configuration of the inner
-            orchestrator that runs the pool's agents. When omitted, the pool builds
-            one with the command interface disabled, so that it does not compete for
-            the parent orchestrator's command port.
-        execution_interval (float): The interval of checking the agents.
-        delay_compensation (bool): Compensate the delay in the execution.
-        logger (LoggerConfig): Logger configuration.
-
-    Notes:
-        Class attributes store default values for the configuration parameters. If you want to change the default
-        values, you can override them in the derived class or pass them as arguments to the constructor.
-
-        User-defined attributes follow the same pattern. They can be passed as arguments to the constructor or
-        overridden in the derived class.
-
-    Examples:
-        Creating a custom configuration for a PoolAgent:
-
-        >>> class PoolAgentConfig(PeriodicAgent.Config):
-        ...     auto_reboot = True  # Default auto reboot flag
-        ...     agents_entry = [AgentEntry(...), AgentEntry(...)]  # Default agents entry list
-        ...     execution_interval = 2  # Default execution interval
-        ...     delay_compensation = True  # Default delay compensation
-
-        >>> # Default configuration
-        >>> default_pool_config = PoolAgentConfig()
-
-        >>> # Custom configuration
-        >>> custom_pool_config = PoolAgentConfig(
-        ...     auto_reboot=False,
-        ...     agents_entry=[AgentEntry(...), AgentEntry(...)],
-        ...     execution_interval=1,
-        ...     delay_compensation=False
-        ... )
-
-        Exposing the inner orchestrator on its own command port:
-
-        >>> pool_config = PoolAgentConfig(
-        ...     agents_entry=[AgentEntry(...)],
-        ...     orchestrator_config=OrchestratorConfig(
-        ...         command_zmq_address="tcp://*:5556"
-        ...     ),
-        ... )
-    """
-
-    # Plural, matching __init__, validate and setup: a singular name here left
-    # the class default unreachable, so a pool without an explicit
-    # agents_entry raised AttributeError instead of the validation warning.
-    agents_entry: list[AgentEntry] | None = None
-    auto_reboot: bool = False
+    workloads: list[WorkloadSpec] | None = None
     orchestrator_config: OrchestratorConfig | None = None
 
     def __init__(
         self,
-        agents_entry: list[AgentEntry] | None = None,
-        auto_reboot: bool | None = None,
+        workloads: list[WorkloadSpec] | None = None,
         orchestrator_config: OrchestratorConfig | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
-
-        if auto_reboot is not None:
-            self.auto_reboot = auto_reboot
-
-        if agents_entry is not None:
-            self.agents_entry = agents_entry
-
+        if workloads is not None:
+            self.workloads = workloads
         if orchestrator_config is not None:
             self.orchestrator_config = orchestrator_config
 
@@ -99,11 +40,11 @@ class PoolAgentConfig(PeriodicAgent.Config):
         results = super().validate()
 
         # Check if there are agents to register
-        if not hasattr(self, "agents_entry") or not self.agents_entry:
+        if not hasattr(self, "workloads") or not self.workloads:
             results.append(
                 ValidationResult(
-                    field="agents_entry",
-                    message="No agents to register.",
+                    field="workloads",
+                    message="No child workloads to apply.",
                     severity=ValidationSeverity.WARNING,
                 )
             )
@@ -145,8 +86,8 @@ class PoolAgent(PeriodicAgent):
         Set up the PoolAgent.
 
         Notes:
-            The PoolAgent act as an orchestrator for the agents. All agents found in the configuration are registered
-            and started.
+            The inner engine applies the configured child workloads and arms
+            automatic exit in STOP_ON_EMPTY mode.
 
             The inner orchestrator is built from ``config.orchestrator_config``. Without
             one, the command interface is disabled: its default address is the same the
@@ -165,34 +106,17 @@ class PoolAgent(PeriodicAgent):
             or OrchestratorConfig(enable_command_interface=False),
         )
 
-        if not self.config.agents_entry:
-            self.logger.warning("No agents for current pool agent.")
-            return
-
-        for agent in self.config.agents_entry:
-            # By keyword: passed positionally, control_events landed on
-            # custom_plugin, state_events on control_events, and the entry's
-            # own plugin was never forwarded.
-            self.orchestrator.register_agent(
-                agent.agent_class,
-                agent.name,
-                custom_config=agent.config,
-                custom_plugin=agent.plugin,
-                control_events=agent.control_events,
-                state_events=agent.state_events,
-                **agent.kwargs,
-            )
         self.orchestrator.start()
+        for spec in self.config.workloads or ():
+            self.orchestrator.apply(spec)
+        self.orchestrator._arm_auto_exit()
 
     @final
     def runner(self):
-        """
-        Check the status of the agents and restart them if necessary.
-        """
+        """Run pool hooks until the inner engine closes admissions."""
         self.pre_runner()
-
-        if self.orchestrator.worker_pool.all_finished:
-            self.logger.info("All agents are stopped.")
+        if self.orchestrator._controller.closed.is_set():
+            self._execution_completed = True
             self.stop()
             return
         self.post_runner()
@@ -249,8 +173,7 @@ class PoolAgent(PeriodicAgent):
 
     def _info(self):
         super()._info()
-        self.logger.debug(f"Config: auto_reboot: {self.config.auto_reboot}")
-        self.logger.debug(f"Config: agents_entry: {self.config.agents_entry}")
+        self.logger.debug(f"Config: workloads: {self.config.workloads}")
         self.logger.debug(
             f"Config: orchestrator_config: {self.config.orchestrator_config}"
         )

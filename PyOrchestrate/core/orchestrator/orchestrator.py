@@ -1,13 +1,20 @@
 import time
-from threading import Event, Lock, RLock, Thread
+from threading import Event, Lock, Thread
 from typing import List, Optional, TypeAlias
 from enum import Enum
 
-from PyOrchestrate.core.agent.base_agent import BaseAgent
+from PyOrchestrate.core.attempt import AttemptKey
+from PyOrchestrate.core.workloads.controller import WorkloadController
+from PyOrchestrate.core.workloads.spec import (
+    PreparedSpec,
+    WorkloadSpec,
+    prepare_spec,
+    validate_count,
+)
+from PyOrchestrate.core.workloads.state import WorkloadSnapshot
 from PyOrchestrate.core.attempt import OutcomeKind
 from PyOrchestrate.core.orchestrator.runtime_monitor import TerminalAttempt
-from PyOrchestrate.core.orchestrator.memory import OMemory, AgentEntry
-from PyOrchestrate.core.orchestrator.dependency_graph import DependencyGraph
+from PyOrchestrate.core.orchestrator.memory import OMemory
 from PyOrchestrate.core.orchestrator.lifecycle_manager import AgentLifecycleManager
 from PyOrchestrate.core.orchestrator.worker_pool import WorkerPoolScheduler
 from PyOrchestrate.core.orchestrator.message_router import MessageRouter
@@ -311,7 +318,6 @@ class Orchestrator(BaseClass):
     Attributes:
         memory (OMemory): Memory to store the agents.
         event_manager (EventManager): Centralized event manager for handling all agent events.
-        dependencies (dict[str, list[str]]): Dependencies among agents.
 
     """
 
@@ -354,23 +360,16 @@ class Orchestrator(BaseClass):
         # Event bus combines EventManager + EventStore with automatic history tracking
         self.event_bus = OrchestratorEventBus(event_store)
 
-        # Initialize specialized managers
-        self.dependency_graph = DependencyGraph()
-
         self.lifecycle_manager = AgentLifecycleManager(
             self.memory, self.config, self.logger
         )
-
-        self._monitor_thread: Thread | None = None
-        self._monitor_start_lock = Lock()
-        self._observation_lock = RLock()
+        self.worker_pool = WorkerPoolScheduler(self.config.max_workers)
+        self._start_lock = Lock()
         self._monitor_closing = Event()
-
-        self.worker_pool = WorkerPoolScheduler(
-            self.config.max_workers,
-            self.lifecycle_manager,
-            self.logger,
-            on_admission=self._ensure_monitor,
+        self._history_lock = Lock()
+        self._monitor_thread: Thread | None = None
+        self._controller = WorkloadController(
+            self.worker_pool, self._launch, self._stop_attempt, self._retire
         )
 
         # Message router for agent message handling (manages its own ChannelHandler)
@@ -387,6 +386,9 @@ class Orchestrator(BaseClass):
         )
         """Sends capability calls to the agents and waits for their answers."""
         self.message_router.capability_broker = self.capability_broker
+        self.message_router.on_readiness = lambda key, ready: self._controller.observe(
+            key, ready=ready
+        )
         self.lifecycle_manager.on_stop_requested = self.capability_broker.agent_stopping
 
         # Initialize plugin manager for centralized plugin management
@@ -408,9 +410,6 @@ class Orchestrator(BaseClass):
                 logger=self.logger,
                 invoke_workers=self.config.command_invoke_workers,
             )
-
-        self._shutdown_requested = False
-        """Flag for graceful shutdown via CLI"""
 
         self._shutdown_completed = False
         """Whether shutdown() has already released everything."""
@@ -456,80 +455,53 @@ class Orchestrator(BaseClass):
         if self.command_interface:
             self.command_interface.stop(timeout=2.0)
 
-    def register_agent(
-        self,
-        agent_class,
-        name: str,
-        custom_config: BaseClass.Config | None = None,
-        custom_plugin: BaseClass.Plugin | None = None,
-        control_events: BaseAgent.ControlEvents | None = None,
-        state_events: BaseAgent.StateEvents | None = None,
-        msg_channel: MessageChannel | None = None,
-        **kwargs,
-    ) -> AgentEntry:
-        """
-        Register an agent on the orchestrator.
+    def _launch(self, prepared: PreparedSpec, name: str, key: AttemptKey) -> None:
+        entry = self.lifecycle_manager.register_agent(
+            prepared.spec.template.agent_class, name, msg_channel=self.msg_channel
+        )
+        entry.instance_id = key.instance_id
+        entry._generation_id = key.generation - 1
+        attempt = self.lifecycle_manager.prepare_start(name)
 
-        Notes:
-            After registering the agent, you can call the `start` method to start all agents.
-
-            Events from agents are handled centrally by the orchestrator's event manager.
-            Agents communicate with the orchestrator via message channel.
-
-            Delegates to AgentLifecycleManager.
-
-        Warnings:
-            agent_name must be unique.
-
-        Args:
-            agent_class: Class of the agent to register.
-            name: Name of the agent.
-            custom_config: Custom configuration for the agent.
-            custom_plugin: Custom plugin for the agent.
-            control_events: Control events for the agent.
-            state_events: State events for the agent.
-            msg_channel: Message channel for the agent.
-            kwargs: Additional arguments for the agent.
-
-        Returns:
-            AgentEntry: The agent entry object stored in the memory.
-
-        Raises:
-            TypeError: If `agent_class` has no process or thread flavour, and
-                therefore cannot be started, joined or polled for liveness.
-            ValueError: If an agent with the same name is already registered.
-            Exception: If agent registration fails for any reason.
-        """
+        def inputs():
+            config, plugin = prepared.copy_inputs()
+            heartbeat = self.plugin_manager.get_plugin("heartbeat")
+            if isinstance(heartbeat, OrchestratorHeartbeatPlugin):
+                plugin = heartbeat.inject_agent_heartbeat_plugin(
+                    plugin, prepared.spec.template.agent_class
+                )
+            return config, plugin
 
         try:
-            # Auto-inject heartbeat plugin if exists
-            heartbeat_plugin = self.plugin_manager.get_plugin("heartbeat")
-            if heartbeat_plugin:
-                assert isinstance(heartbeat_plugin, OrchestratorHeartbeatPlugin)
-                custom_plugin = heartbeat_plugin.inject_agent_heartbeat_plugin(
-                    custom_plugin, agent_class
-                )
-
-            # Register via lifecycle manager
-            agent_entry: AgentEntry = self.lifecycle_manager.register_agent(
-                agent_class=agent_class,
-                name=name,
-                custom_config=custom_config,
-                custom_plugin=custom_plugin,
-                control_events=control_events,
-                state_events=state_events,
-                msg_channel=msg_channel or self.msg_channel,
-                **kwargs,
-            )
-
-            # Emit registration event
             self.event_bus.emit(OrchestratorEvent.AGENT_REGISTERED, agent_name=name)
+        except Exception as error:
+            self.logger.error(f"Failed to publish admission for '{name}': {error}")
+        self.lifecycle_manager.launch(attempt, inputs, self._controller.observe)
 
-            return agent_entry
+    def _stop_attempt(self, name: str, key: AttemptKey) -> None:
+        self.lifecycle_manager.stop_agent(name, key, background=True)
 
-        except Exception as e:
-            self.logger.error(f"Failed to register agent '{name}': {e}")
-            raise
+    def _retire(self, name: str, terminal: TerminalAttempt) -> None:
+        entry = self.memory.get_agent(name)
+        if entry is None:
+            return
+        try:
+            self.lifecycle_manager.mark_terminated(name, terminal.key)
+            with self._history_lock:
+                if not self._monitor_closing.is_set():
+                    self._publish_terminal(name, terminal)
+        except Exception as error:
+            self.logger.error(f"Failed to record termination for '{name}': {error}")
+        finally:
+            try:
+                if channel := entry.capability_channel:
+                    channel.discard()
+            except Exception as error:
+                self.logger.error(
+                    f"Failed to close capability channel for '{name}': {error}"
+                )
+            self.message_router.retire_generation(name, terminal.key)
+            self.memory.remove_agent(name)
 
     def register_event(self, event_type, callback):
         """
@@ -547,70 +519,49 @@ class Orchestrator(BaseClass):
         self.event_bus.register_callback(event_type, callback)
         self.logger.debug(f"Event callback registered for event type: {event_type}")
 
-    def add_dependency(self, agent_name: str, depends_on: list[str]):
-        """
-        Add dependencies: agent_name depends on depends_on.
+    def start(self) -> None:
+        """Activate workload reconciliation. Repeated starts are idempotent."""
+        with self._start_lock:
+            self._controller.start()
+            if self._monitor_thread is None:
+                self.start_time = time.time()
+                self._monitor_thread = Thread(
+                    target=self._monitor_runtime,
+                    name=f"RuntimeMonitor:{self.name}",
+                    daemon=True,
+                )
+                self._monitor_thread.start()
 
-        Validation is performed during validate_dependencies() call.
-        Delegates entirely to DependencyGraph.
+    def apply(self, spec: WorkloadSpec) -> WorkloadSnapshot:
+        """Accept workload intent and return its published status."""
+        self._require_admissions()
+        return self._controller.apply(prepare_spec(spec))
 
-        Args:
-            agent_name: Name of the agent that has dependencies
-            depends_on: List of agent names that agent_name depends on
-        """
-        self.dependency_graph.add_dependency(agent_name, depends_on)
-        self.logger.info(f"Agent '{agent_name}' depends on {depends_on}.")
+    def scale(self, name: str, replicas: int) -> WorkloadSnapshot:
+        """Set a Deployment target and record any required stop requests."""
+        self._require_admissions()
+        validate_count("replicas", replicas, 0)
+        return self._controller.scale(name, replicas)
 
-    def validate_dependencies(self):
-        """
-        Validate dependency graph for errors (cycles, missing agents).
+    def cancel(self, name: str) -> WorkloadSnapshot:
+        """Cancel a Job unless it already has a terminal result."""
+        return self._controller.cancel(name)
 
-        Delegates entirely to DependencyGraph.
+    def workloads(self) -> tuple[WorkloadSnapshot, ...]:
+        """Return the latest published workload snapshots."""
+        return self._controller.snapshots
 
-        Raises:
-            ValueError: If validation fails (cycles or unregistered agents)
-        """
-        agent_names = {agent.name for agent in self.memory.agents}
-        self.dependency_graph.validate(agent_names)
+    def workload(self, name: str) -> WorkloadSnapshot:
+        """Return the latest published status of a named workload."""
+        return self._controller.inspect(name)
 
-    def start(self):
-        """
-        Start all registered agents in the topological order of their dependencies.
+    def _require_admissions(self) -> None:
+        if self._monitor_thread is None or self._controller.closed.is_set():
+            raise RuntimeError("Workload admissions are not open")
 
-        Delegates to WorkerPoolScheduler for agent startup.
-        """
-
-        self.start_time = time.time()
-
-        self.validate_dependencies()
-        self._ensure_monitor()
-
-        # Get topologically sorted agent order (dependencies first)
-        agent_names = {agent.name for agent in self.memory.agents}
-        ordered_agents = self.dependency_graph.topological_sort(agent_names)
-
-        # Start agents via worker pool scheduler
-        for agent_name in ordered_agents:
-            self.worker_pool.start_agent(agent_name)
-
-    def stop(self):
-        """
-        Terminates all registered agents and ends a running `join()`.
-
-        Cancels queued starts and delegates running-agent stops to
-        AgentLifecycleManager through WorkerPoolScheduler.
-
-        Notes:
-            The worker pool stops accepting new starts, so this is a one-way
-            transition. The shutdown flag ends the `join()` loop in either
-            run mode so it can apply the shutdown timeout.
-
-            This method only requests termination. Use `shutdown()` to wait for
-            the agents and release the orchestrator's own resources, or let
-            `join()` do it when its loop exits.
-        """
-        self._shutdown_requested = True
-        self.worker_pool.stop_all()
+    def stop(self) -> None:
+        """Close admission and request cooperative stop for admitted attempts."""
+        self._controller.close()
 
     def shutdown(self, timeout: float | None = None) -> List[str]:
         """
@@ -637,11 +588,12 @@ class Orchestrator(BaseClass):
         Returns:
             List[str]: Names of the agents still alive when the call returns.
         """
-        self._shutdown_requested = True
+        # Claim teardown before closing admissions wakes a concurrent joiner.
         # A callback running during teardown can also request shutdown.
         if self._shutdown_lock.acquire(blocking=False):
             try:
                 if not self._shutdown_completed:
+                    self.stop()
                     self._shutdown(timeout)
                     self._shutdown_completed = True
             finally:
@@ -663,8 +615,11 @@ class Orchestrator(BaseClass):
             timeout = self.config.agent_stop_timeout
 
         try:
-            survivors = self.worker_pool.shutdown_all(timeout=timeout)
-            self._poll_runtime()
+            survivors = self.lifecycle_manager.shutdown_all(
+                timeout=timeout, request_stop=False
+            )
+            if not survivors:
+                self._controller.drained.wait()
             if survivors:
                 self.logger.critical(
                     f"Agents still alive after shutdown: {', '.join(survivors)}"
@@ -687,7 +642,7 @@ class Orchestrator(BaseClass):
             # answer. Even if the steps above raised: a call left waiting would
             # keep its `invoke` worker, a non-daemon thread, and with it the
             # process alive until the capability timeout.
-            with self._observation_lock:
+            with self._history_lock:
                 self._monitor_closing.set()
             self.capability_broker.close()
 
@@ -716,71 +671,27 @@ class Orchestrator(BaseClass):
         except Exception as error:
             self.logger.error(f"Failed to close the agent message channel: {error}")
 
+    def _arm_auto_exit(self) -> None:
+        if self.config.run_mode is RunMode.STOP_ON_EMPTY:
+            self._controller.arm()
+
     def join(self) -> None:
-        """
-        Check the status of all agents and wait for them to complete.
-
-        Notes:
-            In `RunMode.STOP_ON_EMPTY`, the loop ends when the worker pool is
-            empty or shutdown is requested. In `RunMode.DAEMON`, it waits for
-            a shutdown request even after all agents have finished. Either
-            mode accepts `stop()` or the CLI `shutdown` command.
-
-            The runtime monitor reports physical termination and dispatches
-            queued work even when no caller is waiting in this method.
-
-            Once the loop exits, every agent is stopped and joined within
-            `agent_stop_timeout` before channel handlers and plugins are shut
-            down. A process agent that ignores the cooperative stop request is
-            force-terminated; a thread agent that ignores it cannot be, so it
-            is quarantined and reported.
-        """
-
-        all_finished: bool = False
-
-        while self._should_continue_running(all_finished):
-            all_finished = self.worker_pool.all_finished
-            time.sleep(self.config.check_interval)
-
+        """Arm automatic exit in STOP_ON_EMPTY and wait for engine shutdown."""
+        if self._monitor_thread is None and not self._controller.closed.is_set():
+            self.start()
+        self._arm_auto_exit()
+        self._controller.closed.wait()
         self.shutdown()
 
-        self.logger.debug(f"elapsed: {time.time() - self.start_time}")
-
-    def _ensure_monitor(self) -> None:
-        with self._monitor_start_lock:
-            if self._monitor_thread is None:
-                self._monitor_thread = Thread(
-                    target=self._monitor_runtime,
-                    name=f"RuntimeMonitor:{self.name}",
-                    daemon=True,
-                )
-                self._monitor_thread.start()
-
     def _monitor_runtime(self) -> None:
-        check_interval = min(self.config.check_interval, 0.05)
         while True:
-            self._poll_runtime()
-            if self._monitor_closing.is_set() and self.worker_pool.all_finished:
-                return
-            time.sleep(check_interval)
-
-    def _poll_runtime(self) -> None:
-        with self._observation_lock:
+            for key in self.lifecycle_manager.monitor.expired_starts():
+                self._controller.startup_expired(key)
             for terminal in self.lifecycle_manager.monitor.scan():
-                self._consume_terminal(terminal)
-            self.worker_pool.dispatch_waiting()
-
-    def _consume_terminal(self, terminal: TerminalAttempt) -> None:
-        with self._observation_lock:
-            attempt = self.worker_pool.attempt_for(terminal.key)
-            if attempt is None:
+                self._controller.terminal(terminal)
+            if self._monitor_closing.is_set() and self.worker_pool.occupied_count == 0:
                 return
-            try:
-                self.lifecycle_manager.mark_terminated(attempt.agent_name, terminal.key)
-                if not self._monitor_closing.is_set():
-                    self._publish_terminal(attempt.agent_name, terminal)
-            finally:
-                self.worker_pool.release(terminal.key)
+            time.sleep(min(self.config.check_interval, 0.05))
 
     def _publish_terminal(self, agent_name: str, terminal: TerminalAttempt) -> None:
         data: dict[str, object] = {
@@ -800,37 +711,6 @@ class Orchestrator(BaseClass):
                 history_data=data,
             )
         self.message_router.notify_agent_terminated(agent_name, terminal.key, data)
-
-    def _should_continue_running(self, all_finished: bool) -> bool:
-        """Decide whether the main join loop should continue based on run_mode.
-
-        Notes:
-            - DAEMON: keep running until shutdown requested.
-            - STOP_ON_EMPTY: stop when all agents have finished or shutdown
-              is requested.
-        """
-        return not self._shutdown_requested and (
-            self.config.run_mode == RunMode.DAEMON or not all_finished
-        )
-
-    def simple_join(self) -> None:
-        """
-        Wait for initialized runtimes without shutting down the orchestrator.
-
-        The background monitor remains responsible for queued starts. Use
-        :meth:`join` to wait for the whole worker pool and shut it down.
-        """
-        for agent in self.memory.agents:
-            self.lifecycle_manager.join_agent(agent.name)
-        self.logger.info("All processes or threads have terminated.")
-
-        self.logger.debug(f"elapsed: {time.time() - self.start_time}")
-
-    def report(self):
-        """Report the status of all agents."""
-        self.logger.info(f"Reporting {len(self.memory.agents)} agents status.")
-        for agent in self.memory.agents:
-            self.logger.info(agent.status())
 
     def _info(self):
         self.logger.debug(f"Config: check_interval={self.config.check_interval}")

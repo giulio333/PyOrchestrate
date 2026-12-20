@@ -1,3 +1,4 @@
+from PyOrchestrate import AgentTemplate, JobSpec
 from PyOrchestrate.core.orchestrator import Orchestrator
 from PyOrchestrate.core.agent import PeriodicProcessAgent, LoopingProcessAgent
 from PyOrchestrate.core.plugins.com import ZeroMQReqRep, SocketType
@@ -59,11 +60,9 @@ if __name__ == "__main__":
     orchestrator = Orchestrator()
 
     # register agents
-    orchestrator.register_agent(RequestAgent, "RequestAgent")
-    orchestrator.register_agent(ReplyAgent, "ReplyAgent")
-
-    # start agent
     orchestrator.start()
+    orchestrator.apply(JobSpec("RequestAgent", AgentTemplate(RequestAgent)))
+    orchestrator.apply(JobSpec("ReplyAgent", AgentTemplate(ReplyAgent)))
 
     # wait for agent to complete
     orchestrator.join()

@@ -1,3 +1,4 @@
+from PyOrchestrate import AgentTemplate, JobSpec
 from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.agent.periodic_agent import PeriodicProcessAgent
 
@@ -40,17 +41,13 @@ if __name__ == "__main__":
     orchestrator = Orchestrator(config=config)
 
     # register agents
-    orchestrator.register_agent(FileWriter, "FileWriter1")
+    orchestrator.start()
+    orchestrator.apply(JobSpec("FileWriter1", AgentTemplate(FileWriter)))
 
     custom_config = FileWriter.Config(execution_interval=2)
-    orchestrator.register_agent(
-        FileWriter,
-        "FileWriter2",
-        custom_config=custom_config,
+    orchestrator.apply(
+        JobSpec("FileWriter2", AgentTemplate(FileWriter, config=custom_config))
     )
-
-    # start agent
-    orchestrator.start()
 
     # wait for agent to complete
     orchestrator.join()

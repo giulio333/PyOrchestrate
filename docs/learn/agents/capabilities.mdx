@@ -28,6 +28,7 @@ import time
 
 from PyOrchestrate.core.agent import LoopingThreadAgent, PeriodicThreadAgent
 from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate import AgentTemplate, DeploymentSpec
 from PyOrchestrate.core.orchestrator import Orchestrator
 
 
@@ -108,8 +109,9 @@ class Valve(LoopingThreadAgent):
 
 
 orchestrator = Orchestrator(name="garden")
-orchestrator.register_agent(Sensors, "sensors")
-orchestrator.register_agent(Valve, "valve")
+orchestrator.start()
+orchestrator.apply(DeploymentSpec("sensors", AgentTemplate(Sensors), 1))
+orchestrator.apply(DeploymentSpec("valve", AgentTemplate(Valve), 1))
 ```
 
 The decorator takes three settings — see the [API reference](/api/capabilities) for the full signature:
@@ -127,7 +129,7 @@ The rest follows from the method:
 - capabilities are inherited: a subclass that redeclares one replaces it, and a subclass that overrides it without `@capability` removes it;
 - an agent class without capabilities gets no request queue and no extra thread.
 
-The declaration is checked when the agent is registered. `register_agent` raises a `TypeError` naming the class, the method and the reason when a capability:
+The declaration is checked by `apply()`, which raises a `ValueError` naming the class, the method and the reason when a capability:
 
 - is not a plain `def` method (an `async def` is refused);
 - takes `*args`, `**kwargs` or a positional-only parameter;
@@ -212,7 +214,7 @@ At most `capability_max_pending` calls (default `4`) may wait for one agent at o
 
 ## Stopping During a Call
 
-**Stopping one agent** — `pyorchestrate stop`, or the MCP `stop_agent` tool — waits for the call in progress: the agent stops taking requests, lets the running call finish and answer its caller, and only then tears down. Requests still in its queue are not run; their callers get `502`. The stop takes longer, at most until the running call's deadline, but a side effect is not left half done.
+**Stopping an attempt** by scaling down its Deployment or cancelling its Job drains the call in progress: the agent stops taking requests, lets the running call finish and answer its caller, and only then tears down. Requests still in its queue are not run; their callers get `502`. The stop takes longer, at most until the running call's deadline, but a side effect is not left half done.
 
 **Shutting down the orchestrator** is bounded by `agent_stop_timeout`. The calls still waiting when the agents have been stopped fail with `503`, and so does every call that arrives afterwards. A thread agent still busy with a call past `agent_stop_timeout` is quarantined and finishes the call on its own, after its caller has received `503`. A process agent still alive by then is force-terminated, so its call does not finish.
 

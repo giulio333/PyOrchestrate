@@ -102,15 +102,15 @@ class Config(Orchestrator.Config):
 To run the example follow the usual steps found in other examples:
 
 1. Create an instance of `MyOrchestrator`.
-2. Register one or more agents with `orchestrator.register_agent(...)`.
-3. Call `orchestrator.start()` and then `orchestrator.join()` to wait for termination.
+2. Start the engine and apply the workload.
+3. Call `orchestrator.join()` to wait for termination.
 
 Concretely, the bottom of the full example performs these steps:
 
 ```python
 orchestrator = MyOrchestrator()
-orchestrator.register_agent(CriticalAgent, "CriticalAgent")
 orchestrator.start()
+orchestrator.apply(JobSpec("CriticalAgent", AgentTemplate(CriticalAgent)))
 orchestrator.join()
 ```
 
@@ -128,7 +128,9 @@ This example shows how to use the heartbeat plugin to send periodic
 heartbeat messages to the orchestrator for monitoring purposes.
 """
 
+from PyOrchestrate import AgentTemplate, JobSpec
 from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
+from PyOrchestrate import AgentTemplate, JobSpec
 from PyOrchestrate.core.orchestrator.orchestrator import OrchestratorPlugin
 from PyOrchestrate.core.agent import PeriodicProcessAgent
 from PyOrchestrate.core.plugins.heartbeat import (
@@ -185,10 +187,8 @@ if __name__ == "__main__":
 	# Create orchestrator with heartbeat plugin
 	orchestrator = MyOrchestrator()
 
-	# Register heartbeat agent
-	orchestrator.register_agent(CriticalAgent, "CriticalAgent")
-
 	orchestrator.start()
+	orchestrator.apply(JobSpec("CriticalAgent", AgentTemplate(CriticalAgent)))
 	orchestrator.join()
 
 ```

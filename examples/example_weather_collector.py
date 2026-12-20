@@ -4,6 +4,7 @@ import time
 import os
 import logging
 from multiprocessing import set_start_method
+from PyOrchestrate import AgentTemplate, JobSpec
 from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.agent.periodic_agent import PeriodicProcessAgent
 from PyOrchestrate.core.base.exceptions import RecoverableException
@@ -104,12 +105,13 @@ if __name__ == "__main__":
     orchestrator.register_event(OrchestratorEvent.AGENT_STARTED, on_agent_started)
     orchestrator.register_event(OrchestratorEvent.AGENT_TERMINATED, on_agent_stopped)
 
-    orchestrator.register_agent(WeatherCollector, "WeatherCollector1")
-    orchestrator.register_agent(
-        WeatherCollector,
-        "WeatherCollector2",
-        custom_config=WeatherCollector.Config(limit=5),
+    orchestrator.start()
+    orchestrator.apply(JobSpec("WeatherCollector1", AgentTemplate(WeatherCollector)))
+    orchestrator.apply(
+        JobSpec(
+            "WeatherCollector2",
+            AgentTemplate(WeatherCollector, config=WeatherCollector.Config(limit=5)),
+        )
     )
 
-    orchestrator.start()
     orchestrator.join()

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Dict, List, Any, Optional
 
 from PyOrchestrate import __version__
-from PyOrchestrate.client import OrchestratorUnavailable, request
+from PyOrchestrate.client import WORKLOAD_COMMANDS, OrchestratorUnavailable, request
 
 
 class CLIConstants:
@@ -51,11 +51,10 @@ if __name__ == "__main__":
     )
     orchestrator = Orchestrator(config=config)
 
-    # Register Agents
-    # orchestrator.register_agent(YouAgent, "YourAgentName")
-
-    # Start Orchestrator
     orchestrator.start()
+    # Declare a maintained workload after starting the engine.
+    # from PyOrchestrate import AgentTemplate, DeploymentSpec
+    # orchestrator.apply(DeploymentSpec("worker", AgentTemplate(YourAgent), 1))
 
     # Wait for the shutdown command.
     orchestrator.join()
@@ -230,7 +229,7 @@ class OrchestratorCommand(BaseCommand):
             "Is the orchestrator running with command interface enabled?"
         )
 
-    def _prepare_command_args(self, args: argparse.Namespace) -> List[str]:
+    def _prepare_command_args(self, args: argparse.Namespace) -> List[Any]:
         """Prepare command arguments based on the command type."""
         if not hasattr(args, "command") or not args.command:
             return []
@@ -396,9 +395,10 @@ class ArgumentParser:
         orchestrator_commands = [
             ("ps", "List all agents and their status"),
             ("status", "Get orchestrator or agent status"),
-            ("dependencies", "Show agent dependencies"),
-            ("start", "Start a specific agent"),
-            ("stop", "Stop a specific agent"),
+            ("workloads", "List workloads"),
+            ("workload-status", "Inspect a workload"),
+            ("scale", "Set a Deployment replica target"),
+            ("cancel", "Cancel a Job"),
             ("commands", "List allowed commands for this orchestrator"),
             ("shutdown", "Shutdown the orchestrator gracefully"),
             ("history", "Get event history with optional filtering"),
@@ -415,7 +415,11 @@ class ArgumentParser:
                 help=f"ZeroMQ address (default: {CLIConstants.DEFAULT_ZMQ_ADDRESS})",
             )
 
-            if cmd_name in ["status", "stop", "start", "capabilities"]:
+            if cmd_name in {"workload-status", "scale", "cancel"}:
+                cmd_parser.add_argument("workload_name")
+                if cmd_name == "scale":
+                    cmd_parser.add_argument("replicas", type=int)
+            elif cmd_name in ["status", "capabilities"]:
                 cmd_parser.add_argument("agent_name", nargs="?", help="Agent name")
             elif cmd_name == "invoke":
                 ArgumentParser._add_invoke_arguments(cmd_parser)
@@ -513,7 +517,13 @@ class ArgumentParser:
             # This is an orchestrator command
             command_name = args.command
 
-            if command_name == "invoke":
+            if command_name in WORKLOAD_COMMANDS:
+                args.command = [WORKLOAD_COMMANDS[command_name]]
+                if hasattr(args, "workload_name"):
+                    args.command.append(args.workload_name)
+                if hasattr(args, "replicas"):
+                    args.command.append(args.replicas)
+            elif command_name == "invoke":
                 args.command = [
                     command_name,
                     args.agent_name,
@@ -619,11 +629,9 @@ class OutputFormatter:
             return OutputFormatter._format_agent_list(data)
         elif command == "status":
             return OutputFormatter._format_status(data)
-        elif command == "dependencies":
-            return OutputFormatter._format_dependencies(data)
         elif command == "commands":
             return OutputFormatter._format_allowed_commands(data)
-        elif command in ["start", "stop", "shutdown"]:
+        elif command == "shutdown":
             return OutputFormatter._format_operation(data)
         elif command == "history":
             return OutputFormatter._format_history(data)
@@ -746,20 +754,6 @@ class OutputFormatter:
                 output.append(f"ZeroMQ Address: {data['command_zmq_address']}")
 
         return "\n".join(output)
-
-    @staticmethod
-    def _format_dependencies(data: Dict[str, Any]) -> str:
-        """Format dependencies output."""
-        deps = data.get("dependencies", {})
-
-        if deps:
-            output = ["Agent Dependencies:"]
-            for agent, deps_list in deps.items():
-                if deps_list:
-                    output.append(f"  {agent} -> {', '.join(deps_list)}")
-            return "\n".join(output)
-        else:
-            return "No dependencies configured"
 
     @staticmethod
     def _format_allowed_commands(data: Dict[str, Any]) -> str:

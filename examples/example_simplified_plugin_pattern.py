@@ -5,6 +5,7 @@ This example shows how the improved BaseClassPlugin eliminates the need
 for explicit __init__ implementations when defining custom Plugin classes.
 """
 
+from PyOrchestrate import AgentTemplate, JobSpec
 from PyOrchestrate.core.orchestrator import Orchestrator
 from PyOrchestrate.core.agent import PeriodicProcessAgent
 from PyOrchestrate.core.plugins.com import ZeroMQPubSub, SocketType
@@ -81,19 +82,13 @@ if __name__ == "__main__":
     orchestrator = Orchestrator()
 
     # Register agents with default plugin configurations
-    orchestrator.register_agent(Publisher, "Publisher")
-    orchestrator.register_agent(Subscriber, "Subscriber")
+    orchestrator.start()
+    orchestrator.apply(JobSpec("Publisher", AgentTemplate(Publisher)))
+    orchestrator.apply(JobSpec("Subscriber", AgentTemplate(Subscriber)))
 
     # You could also override plugins at registration time:
     # custom_plugin = ZeroMQPubSub("tcp://*:5558", SocketType.PUB)
-    # orchestrator.register_agent(
-    #     Publisher,
-    #     "CustomPublisher",
-    #     custom_config=Publisher.Config(),
-    #     custom_plugin=Publisher.Plugin(zmq=custom_plugin)
-    # )
 
-    orchestrator.start()
     orchestrator.join()
 
     print()

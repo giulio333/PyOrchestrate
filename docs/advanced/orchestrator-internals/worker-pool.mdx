@@ -1,92 +1,18 @@
 ---
-title: WorkerPoolScheduler
-description: Worker slot accounting and FIFO startup dispatch.
+title: "Worker Pool"
+description: "Track occupied slots by exact attempt identity."
 ---
 
-# WorkerPoolScheduler
+The worker pool maintains a ledger of reservations keyed by
+`AttemptKey(instance_id, generation)`. The workload controller requests a
+slot before dispatching a launcher and releases the exact reservation when
+the runtime monitor confirms that the attempt has settled and physically
+exited. Releasing a slot has no scheduling side effects.
 
-The worker pool admits up to `max_workers` attempts at a time. It keeps waiting
-starts in FIFO order. The [lifecycle manager](/advanced/orchestrator-internals/lifecycle-manager)
-runs the launch and stop operations. The
-[runtime monitor](/advanced/orchestrator-internals/runtime-monitor) observes
-physical exit.
+A duplicate terminal observation cannot release a replacement's slot.
+Stopping attempts and surviving threads retain their reservations until they
+settle, including when a shutdown budget has expired.
 
-## Slot accounting
-
-An admitted attempt holds one ledger entry keyed by its `AttemptKey`, the
-instance ID and generation together. A startup in progress and a live agent
-that failed startup both hold a slot. A queued name has no reservation.
-
-- `try_reserve(key)` accepts a new key if admissions are open and capacity
-  remains. It rejects duplicate keys.
-- `release(key)` removes that exact reservation, returns false for a missing
-  key, and starts no work.
-- `occupied_count` includes every reservation. `all_finished` also requires a
-  fully drained FIFO.
-
-```mermaid
-flowchart LR
-    Q["Waiting name"] -->|Admission| S["Slot keyed by AttemptKey"]
-    S --> L["Launch in progress"]
-    L --> R["Acknowledged runtime"]
-    L --> H["Blocked launch or live failure"]
-    R --> T["Physical exit observed"]
-    H --> T
-    L --> A["Abandoned launch settled"]
-    T --> F["Release the exact slot"]
-    A --> F
-```
-
-## Start or queue
-
-`start_agent()` validates the name, prepares an attempt under the scheduler
-lock, and launches it outside the lock. When slots are full or older intents are
-already waiting, the request joins the FIFO. Repeated requests for a queued
-name share that queue entry. A second request for an admitted name is rejected.
-
-Startup returns `STARTED` after the runtime acknowledges entry into its run
-method. `QUEUED`, `CANCELLED`, `FAILED_CLEAN` and `FAILED_LIVE` describe the
-other scheduler results. A launch still blocked at its deadline returns
-`FAILED_LIVE` and keeps its reservation until it settles. Acknowledgement can
-precede readiness.
-
-## Termination flow
-
-The monitor produces one terminal observation for a settled attempt whose
-runtime exited, or whose launch was conclusively abandoned. The orchestrator:
-
-1. Marks the exact attempt as finished.
-2. Publishes the terminal result to history while event delivery is open.
-3. Releases its reservation.
-4. Dispatches queued starts while admissions are open and slots are available.
-
-Dispatch is separate from slot release. A stale observation has no reservation
-to release and cannot affect a replacement. The monitor advances the queue even
-if the caller never enters `join()`.
-
-## Stopping and shutdown
-
-Stopping a queued name removes its intent. Stopping an admitted attempt records
-a stop against its exact key. Shutdown closes admissions, clears the FIFO and
-gives admitted attempts a shared stop budget. A surviving thread or unfinished
-launch keeps its slot beyond that deadline. Local observation can release it
-later, after routing and history publication have closed.
-
-## Monitoring
-
-`get_stats()` reports starting, running, quarantined and queued counts and
-lists the names in each reported startup phase. The running count includes
-quarantined starts that timed out or remain alive after startup failure. Use
-`capacity_used` or `occupied_count` to decide whether there is
-room for another admission, since a reservation can outlive startup failure.
-The limit defaults to five slots and applies equally to threads and processes.
-
-## Dependencies and dynamic starts
-
-`Orchestrator.start()` submits registered agents in topological order.
-[Dependencies](/advanced/orchestrator-internals/dependency-graph) order starts
-and can share available slots without waiting for readiness. Following startup,
-submit dynamically registered agents through `worker_pool.start_agent()` to
-include them in capacity accounting.
-
-See the [generated API reference](/api/orchestrator).
+The workload controller owns pending starts and decides which attempts are
+admitted or stopped. See the [API reference](/api/orchestrator) and the
+[runtime monitor](/advanced/orchestrator-internals/runtime-monitor).

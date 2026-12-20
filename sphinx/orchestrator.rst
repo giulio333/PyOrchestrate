@@ -11,10 +11,25 @@ PyOrchestrate.core.orchestrator.lifecycle_manager
 
 .. automodule:: PyOrchestrate.core.orchestrator.lifecycle_manager
 
-PyOrchestrate.core.orchestrator.dependency_graph
-------------------------------------------------
+PyOrchestrate.core.workloads.spec
+---------------------------------
 
-.. automodule:: PyOrchestrate.core.orchestrator.dependency_graph
+.. automodule:: PyOrchestrate.core.workloads.spec
+
+PyOrchestrate.core.workloads.state
+-----------------------------------
+
+.. automodule:: PyOrchestrate.core.workloads.state
+
+PyOrchestrate.core.workloads.controller
+---------------------------------------
+
+.. automodule:: PyOrchestrate.core.workloads.controller
+
+PyOrchestrate.core.workloads.reconcile
+--------------------------------------
+
+.. automodule:: PyOrchestrate.core.workloads.reconcile
 
 PyOrchestrate.core.orchestrator.worker_pool
 -------------------------------------------

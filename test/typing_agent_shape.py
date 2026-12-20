@@ -4,7 +4,7 @@ The annotations are shipped (`py.typed`), so the shape every page of the
 documentation teaches -- an inner `Config` re-declared as `config: Config`, an
 inner `Plugin` re-declared as `plugin: Plugin` -- has to type-check in a user's
 project, including where the framework takes an agent class: `AgentEntry`,
-`OMemory.register_agent` and the lifecycle manager all expect
+`OMemory.add_agent` and the lifecycle manager all expect
 `type[AgentProtocol]`.
 
 Every hook calls `super()` first, as the conventions require: an abstract hook
@@ -25,6 +25,7 @@ from PyOrchestrate.core.agent import (
     PoolThreadAgent,
 )
 from PyOrchestrate.core.agent.base_agent import AgentPlugin
+from PyOrchestrate import WorkloadSpec
 from PyOrchestrate.core.orchestrator.memory import AgentEntry
 
 
@@ -88,7 +89,7 @@ class ThreadJob(BaseThreadAgent):
 
 class Pool(PoolProcessAgent):
     class Config(PoolProcessAgent.Config):
-        agents_entry: list[AgentEntry] = []
+        workloads: list[WorkloadSpec] = []
 
     config: Config
 

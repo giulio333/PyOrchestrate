@@ -18,6 +18,7 @@ import multiprocessing
 import threading
 from unittest.mock import patch
 
+from PyOrchestrate import AgentTemplate, JobSpec
 from PyOrchestrate.core.agent.base_agent import (
     BaseAgent,
     BaseProcessAgent,
@@ -75,7 +76,7 @@ class TestAgentInstantiationFlow(unittest.TestCase):
         )
 
         # Register agent with custom config
-        agent_entry = orchestrator.register_agent(
+        agent_entry = orchestrator.lifecycle_manager.register_agent(
             self.SimpleTestAgent, "test_agent", custom_config=custom_config
         )
 
@@ -104,7 +105,9 @@ class TestAgentInstantiationFlow(unittest.TestCase):
         )
 
         # Register agent WITHOUT custom config
-        agent_entry = orchestrator.register_agent(self.SimpleTestAgent, "test_agent")
+        agent_entry = orchestrator.lifecycle_manager.register_agent(
+            self.SimpleTestAgent, "test_agent"
+        )
 
         # Config should be None in AgentEntry until initialization
         self.assertIsNone(agent_entry.config)
@@ -129,7 +132,7 @@ class TestAgentInstantiationFlow(unittest.TestCase):
         )
 
         # Register agent with custom plugin
-        agent_entry = orchestrator.register_agent(
+        agent_entry = orchestrator.lifecycle_manager.register_agent(
             self.SimpleTestAgent, "test_agent", custom_plugin=custom_plugin
         )
 
@@ -154,7 +157,9 @@ class TestAgentInstantiationFlow(unittest.TestCase):
         )
 
         # Case 1: No custom control events (will be None until agent initialization)
-        agent_entry1 = orchestrator.register_agent(self.SimpleTestAgent, "test_agent1")
+        agent_entry1 = orchestrator.lifecycle_manager.register_agent(
+            self.SimpleTestAgent, "test_agent1", msg_channel=orchestrator.msg_channel
+        )
 
         # Control events are None in AgentEntry until initialization
         self.assertIsNone(agent_entry1.control_events)
@@ -175,7 +180,7 @@ class TestAgentInstantiationFlow(unittest.TestCase):
             stop_event=multiprocessing.Event(),
         )
 
-        agent_entry2 = orchestrator.register_agent(
+        agent_entry2 = orchestrator.lifecycle_manager.register_agent(
             self.SimpleTestAgent, "test_agent2", control_events=custom_control_events
         )
 
@@ -196,7 +201,9 @@ class TestAgentInstantiationFlow(unittest.TestCase):
         )
 
         # Case 1: No custom state events (will be None until agent initialization)
-        agent_entry1 = orchestrator.register_agent(self.SimpleTestAgent, "test_agent1")
+        agent_entry1 = orchestrator.lifecycle_manager.register_agent(
+            self.SimpleTestAgent, "test_agent1", msg_channel=orchestrator.msg_channel
+        )
 
         # State events are None in AgentEntry until initialization
         self.assertIsNone(agent_entry1.state_events)
@@ -217,7 +224,7 @@ class TestAgentInstantiationFlow(unittest.TestCase):
             close_event=multiprocessing.Event(),
         )
 
-        agent_entry2 = orchestrator.register_agent(
+        agent_entry2 = orchestrator.lifecycle_manager.register_agent(
             self.SimpleTestAgent, "test_agent2", state_events=custom_state_events
         )
 
@@ -238,7 +245,9 @@ class TestAgentInstantiationFlow(unittest.TestCase):
         )
 
         # Case 1: No custom msg_channel (orchestrator's channel should be used)
-        agent_entry1 = orchestrator.register_agent(self.SimpleTestAgent, "test_agent1")
+        agent_entry1 = orchestrator.lifecycle_manager.register_agent(
+            self.SimpleTestAgent, "test_agent1", msg_channel=orchestrator.msg_channel
+        )
 
         agent_entry1._initialize_instance()
 
@@ -251,7 +260,7 @@ class TestAgentInstantiationFlow(unittest.TestCase):
         # Case 2: Custom msg_channel
         custom_msg_channel = MessageChannel("process")
 
-        agent_entry2 = orchestrator.register_agent(
+        agent_entry2 = orchestrator.lifecycle_manager.register_agent(
             self.SimpleTestAgent, "test_agent2", msg_channel=custom_msg_channel
         )
 
@@ -269,7 +278,7 @@ class TestAgentInstantiationFlow(unittest.TestCase):
         )
 
         # Register agent with additional kwargs
-        agent_entry = orchestrator.register_agent(
+        agent_entry = orchestrator.lifecycle_manager.register_agent(
             self.SimpleTestAgent,
             "test_agent",
             custom_attr="custom_value",
@@ -301,7 +310,9 @@ class TestAgentInstantiationFlow(unittest.TestCase):
 
         agent_name = "MySpecialAgent"
 
-        agent_entry = orchestrator.register_agent(self.SimpleTestAgent, agent_name)
+        agent_entry = orchestrator.lifecycle_manager.register_agent(
+            self.SimpleTestAgent, agent_name
+        )
 
         # Verify name in AgentEntry
         self.assertEqual(agent_entry.name, agent_name)
@@ -320,7 +331,9 @@ class TestAgentInstantiationFlow(unittest.TestCase):
             config=Orchestrator.Config(enable_command_interface=False)
         )
 
-        agent_entry = orchestrator.register_agent(self.SimpleTestAgent, "test_agent")
+        agent_entry = orchestrator.lifecycle_manager.register_agent(
+            self.SimpleTestAgent, "test_agent"
+        )
 
         agent_entry._initialize_instance()
 
@@ -343,7 +356,9 @@ class TestAgentInstantiationFlow(unittest.TestCase):
             config=Orchestrator.Config(enable_command_interface=False)
         )
 
-        agent_entry = orchestrator.register_agent(SimpleThreadAgent, "test_agent")
+        agent_entry = orchestrator.lifecycle_manager.register_agent(
+            SimpleThreadAgent, "test_agent"
+        )
 
         agent_entry._initialize_instance()
 
@@ -390,7 +405,7 @@ class TestAgentInstantiationFlow(unittest.TestCase):
         )
 
         # Register agent with all custom parameters
-        agent_entry = orchestrator.register_agent(
+        agent_entry = orchestrator.lifecycle_manager.register_agent(
             self.SimpleTestAgent,
             "integration_test_agent",
             custom_config=custom_config,
@@ -575,8 +590,8 @@ class TestDocumentedAgentPatterns(unittest.TestCase):
                 executed.set()
 
         orchestrator = self._orchestrator("documented")
-        orchestrator.register_agent(Documented, "documented")
         orchestrator.start()
+        orchestrator.apply(JobSpec("documented", AgentTemplate(Documented)))
         orchestrator.join()
 
         self.assertTrue(executed.is_set())
@@ -595,8 +610,8 @@ class TestDocumentedAgentPatterns(unittest.TestCase):
 
         orchestrator = self._orchestrator("broken")
         # Registration succeeds: the agent is only constructed when started.
-        orchestrator.register_agent(Broken, "broken")
         orchestrator.start()
+        orchestrator.apply(JobSpec("broken", AgentTemplate(Broken)))
         orchestrator.join()
 
         self.assertFalse(executed.is_set())
@@ -677,8 +692,14 @@ class TestRunFlavourGuard(unittest.TestCase):
             config=Orchestrator.Config(enable_command_interface=False)
         )
 
-        with self.assertRaises(TypeError):
-            orchestrator.register_agent(self.Flavourless, "flavourless")
+        orchestrator.start()
+        try:
+            with self.assertRaises(ValueError):
+                orchestrator.apply(
+                    JobSpec("flavourless", AgentTemplate(self.Flavourless))
+                )
+        finally:
+            orchestrator.shutdown()
 
     def test_a_process_or_thread_flavour_still_registers(self):
         """The guard must not stand in the way of a usable agent."""

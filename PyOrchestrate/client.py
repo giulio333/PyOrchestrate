@@ -10,6 +10,13 @@ from typing import Any, Dict, List, Optional
 
 from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
 
+WORKLOAD_COMMANDS = {
+    "workloads": "list_workloads",
+    "workload-status": "workload_status",
+    "scale": "scale_workload",
+    "cancel": "cancel_job",
+}
+
 
 class OrchestratorUnavailable(Exception):
     """The orchestrator could not be reached.

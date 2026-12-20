@@ -34,7 +34,7 @@ The orchestrator must have its command interface enabled. See [CLI Configuration
 | Option | Default | Description |
 |---|---|---|
 | `--address` | `tcp://127.0.0.1:5555` | ZeroMQ address of the orchestrator command interface |
-| `--allow-control` | disabled | Also expose `start_agent`, `stop_agent` and the capabilities declared with side effects |
+| `--allow-control` | disabled | Also expose `scale_workload`, `cancel_job` and the capabilities declared with side effects |
 | `--timeout` | `5.0` | Seconds each tool call waits for the orchestrator; must be positive. A capability tool may wait longer, see [Capability Tools](#capability-tools) |
 
 ## Configure a Client
@@ -84,17 +84,18 @@ Leave out `--allow-control` for a server that cannot start or stop agents nor ca
 |---|---|---|
 | `list_agents` | `ps` | Registered agents with their type, state and configuration |
 | `agent_status` | `status` | One agent's status, or the orchestrator's when no name is given |
-| `dependencies` | `dependencies` | Each agent with the agents it depends on |
+| `list_workloads` | `list_workloads` | Accepted Deployments and Jobs |
+| `workload_status` | `workload_status` | Snapshot for a named workload |
 | `stats` | `stats` | CPU, memory, threads and uptime per agent |
 | `history` | `history` | Most recent events, filtered by agent or event name; `last` from 1 to 1000 |
 | `history_stats` | `history-stats` | Number of events of each type, optionally for one agent |
 | `list_capabilities` | `capabilities` | The capabilities of each agent, or of one, with the agent's state and readiness |
-| `start_agent` | `start` | Start a registered agent; only with `--allow-control` |
-| `stop_agent` | `stop` | Ask a running agent to stop; only with `--allow-control` |
+| `scale_workload` | `scale_workload` | Set a Deployment target with `--allow-control` |
+| `cancel_job` | `cancel_job` | Cancel a Job with `--allow-control` |
 
 The tools return the `data` object of the response documented in [Runtime Commands](/cli/runtime-commands). A command error — an unknown agent, a denied command — comes back to the model as a tool error carrying the orchestrator's code and message, for example `404: Agent ghost not found`.
 
-`start_agent` and `stop_agent` are marked as not read-only, so MCP clients ask you before calling them. `shutdown` is never exposed.
+`scale_workload` and `cancel_job` are marked as not read-only, so MCP clients ask you before calling them. `shutdown` is never exposed.
 
 Besides these, every capability an agent declares is a tool of its own, described below.
 
@@ -103,7 +104,7 @@ Besides these, every capability an agent declares is a tool of its own, describe
 </Note>
 
 <Note>
-Stopping is asynchronous. The orchestrator tracks the attempt until the [runtime monitor](/advanced/orchestrator-internals/runtime-monitor) observes physical exit. While the slot remains held, `start_agent` returns `409: Agent ... is already started`.
+Stopping is asynchronous. The orchestrator tracks the attempt until the [runtime monitor](/advanced/orchestrator-internals/runtime-monitor) observes physical exit. The slot remains held during that interval.
 </Note>
 
 ## Capability Tools
@@ -123,7 +124,7 @@ MCP clients usually read the tool list once, when they connect. An agent registe
 
 ## Permissions
 
-`--allow-control` only decides which tools are listed: the control tools and the capabilities with side effects. What is permitted is still decided by the orchestrator's `allowed_commands`, the same setting that applies to the CLI and the web interface: with the `production` preset, for example, `start_agent` and `stop_agent` are listed but every call returns `403: Command 'start' is not allowed`. See [Command Permissions](/cli/configuration#command-permissions).
+`--allow-control` only decides which tools are listed: the control tools and the capabilities with side effects. What is permitted is still decided by the orchestrator's `allowed_commands`, the same setting that applies to the CLI and the web interface: with the `production` preset, for example, `scale_workload` and `cancel_job` are listed but every call returns `403: Command 'scale_workload' is not allowed`. See [Command Permissions](/cli/configuration#command-permissions).
 
 The same holds for the capabilities with side effects: `--allow-control` lists them, but calling one also needs `invoke-control` in `allowed_commands`. The `production` and `read_only` presets allow `invoke` without `invoke-control`, so there such a tool answers `403`; the default, `allowed_commands=None`, allows both. See [Capabilities — Permissions](/learn/agents/capabilities#permissions).
 

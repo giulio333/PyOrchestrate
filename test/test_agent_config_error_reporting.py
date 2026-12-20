@@ -10,9 +10,9 @@ import time
 
 import pytest
 
+from PyOrchestrate import AgentTemplate, JobSpec
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
-from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from PyOrchestrate.core.utilities.validation import ValidationResult, ValidationSeverity
 
 
@@ -66,31 +66,9 @@ def wait_for(predicate, timeout: float = 5.0):
     return False
 
 
-def test_config_error_is_recorded_in_event_history(orchestrator):
-    orchestrator.register_agent(MisconfiguredWorker, "misconfigured")
+def test_invalid_config_is_rejected_before_admission(orchestrator):
     orchestrator.start()
-
-    def error_recorded():
-        return orchestrator.event_bus.get_history(event_type="agent_error")
-
-    assert wait_for(error_recorded), "no agent_error reached the event store"
-
-    records = orchestrator.event_bus.get_history(event_type="agent_error")
-    assert len(records) == 1
-    assert records[0].agent == "misconfigured"
-    assert records[0].severity == "ERROR"
-    assert "threshold" in records[0].data["error_message"]
-
-
-def test_config_error_invokes_the_registered_callback(orchestrator):
-    seen = []
-    orchestrator.register_event(
-        OrchestratorEvent.AGENT_ERROR,
-        lambda agent_name, error_message: seen.append((agent_name, error_message)),
-    )
-    orchestrator.register_agent(MisconfiguredWorker, "misconfigured")
-    orchestrator.start()
-
-    assert wait_for(lambda: seen), "AGENT_ERROR callback was never invoked"
-    assert seen[0][0] == "misconfigured"
-    assert "threshold" in seen[0][1]
+    with pytest.raises(ValueError, match="threshold"):
+        orchestrator.apply(JobSpec("misconfigured", AgentTemplate(MisconfiguredWorker)))
+    assert not orchestrator.workloads()
+    assert orchestrator.worker_pool.occupied_count == 0

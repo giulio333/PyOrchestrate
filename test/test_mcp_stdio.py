@@ -14,6 +14,7 @@ from mcp import ClientSession  # noqa: E402
 from mcp.client.stdio import StdioServerParameters, stdio_client  # noqa: E402
 
 from PyOrchestrate import __version__  # noqa: E402
+from PyOrchestrate import AgentTemplate, DeploymentSpec
 from PyOrchestrate.core.agent import LoopingThreadAgent  # noqa: E402
 from PyOrchestrate.core.capabilities import capability  # noqa: E402
 from PyOrchestrate.core.orchestrator.orchestrator import (  # noqa: E402
@@ -28,7 +29,8 @@ READ_TOOLS = {
     "list_agents",
     "agent_status",
     "history",
-    "dependencies",
+    "list_workloads",
+    "workload_status",
     "stats",
     "history_stats",
     "list_capabilities",
@@ -51,8 +53,8 @@ def orchestrator():
         ),
         name="mcp_stdio_orchestrator",
     )
-    result.register_agent(Worker, "worker")
     result.start()
+    result.apply(DeploymentSpec("worker", AgentTemplate(Worker), 1))
     joiner = threading.Thread(target=result.join, daemon=True)
     joiner.start()
     yield result
@@ -108,7 +110,7 @@ def test_stdio_process_with_running_orchestrator(orchestrator):
         ["--address", ADDRESS, "--allow-control"], scenario
     )
 
-    assert names == READ_TOOLS | {"start_agent", "stop_agent"}
+    assert names == READ_TOOLS | {"scale_workload", "cancel_job"}
     assert result.is_error is False
     assert "worker" in result.content[0].text
 
@@ -153,8 +155,8 @@ def capability_orchestrator():
         ),
         name="mcp_stdio_capability_orchestrator",
     )
-    result.register_agent(Sensors, "sensors")
     result.start()
+    result.apply(DeploymentSpec("sensors", AgentTemplate(Sensors), 1))
     joiner = threading.Thread(target=result.join, daemon=True)
     joiner.start()
     deadline = time.monotonic() + 10

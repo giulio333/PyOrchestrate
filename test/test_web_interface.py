@@ -127,3 +127,30 @@ def test_a_command_error_is_returned_as_a_payload_not_as_a_status_code(orchestra
     assert payload["status"] == "error"
     assert payload["code"] == 404
     assert payload["error"] == "Agent ghost not found"
+
+
+def test_web_scale_updates_the_shared_workload_snapshot(orchestrator):
+    from fastapi.testclient import TestClient
+
+    from PyOrchestrate import AgentTemplate, DeploymentSpec
+    from test.test_workload_lifecycle import Finite
+
+    orchestrator.start()
+    orchestrator.apply(DeploymentSpec("app", AgentTemplate(Finite), 0))
+    with TestClient(create_app(WebServerConfig(socket_path=ZMQ_ADDRESS))) as reader:
+        assert (
+            reader.post("/api/workloads/app/scale", json={"replicas": 1}).status_code
+            == 403
+        )
+    with TestClient(
+        create_app(WebServerConfig(socket_path=ZMQ_ADDRESS, allow_control=True))
+    ) as writer:
+        response = writer.post("/api/workloads/app/scale", json={"replicas": 1})
+        assert response.status_code == 200
+        assert response.json()["data"]["desired_replicas"] == 1
+        assert writer.get("/api/workloads/absent").status_code == 404
+        assert (
+            writer.post("/api/workloads/app/scale", json={"replicas": True}).status_code
+            == 400
+        )
+    assert orchestrator.workload("app").desired_replicas == 1

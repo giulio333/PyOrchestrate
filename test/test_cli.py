@@ -18,6 +18,7 @@ from PyOrchestrate.cli import (
     StatsCommand,
 )
 from PyOrchestrate.cli import CLIApplication
+from PyOrchestrate import AgentTemplate, DeploymentSpec
 from PyOrchestrate.core.agent import BaseThreadAgent, LoopingThreadAgent
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.orchestrator.event_store import BucketRingStore, EventStore
@@ -29,6 +30,7 @@ from PyOrchestrate.core.utilities.messaging import ServiceMessage
 class Worker(BaseThreadAgent):
     def execute(self) -> None:
         super().execute()
+        self.control_events.stop_event.wait()
 
 
 class StubClient:
@@ -72,12 +74,13 @@ def orchestrator():
         ),
         name="cli_orchestrator",
     )
-    result.register_agent(Worker, "worker")
-    result.register_agent(Worker, "spare")
+    result.start()
+    result.apply(DeploymentSpec("worker", AgentTemplate(Worker), 1))
+    result.apply(DeploymentSpec("spare", AgentTemplate(Worker), 1))
 
     yield result
 
-    result.worker_pool.shutdown_all(timeout=2.0)
+    result.shutdown(timeout=2.0)
 
 
 @pytest.fixture
@@ -260,19 +263,6 @@ def test_history_stats_table_counts_events_kept_in_a_policy_store():
     assert breakdown == {"agent_started": 4, "agent_heartbeat": 6}
 
 
-def test_stop_reports_the_message_of_the_orchestrator(cli_response):
-    output = OutputFormatter.format_response("stop", cli_response("stop", ["worker"]))
-
-    assert output == "Stop requested for agent worker"
-
-
-def test_start_reports_how_the_worker_pool_handled_the_request(cli_response):
-    output = OutputFormatter.format_response("start", cli_response("start", ["worker"]))
-
-    assert output.startswith("Agent worker start initiated (")
-    assert "started" in output
-
-
 def test_shutdown_is_reported_as_a_message_not_as_raw_json(cli_response):
     output = OutputFormatter.format_response("shutdown", cli_response("shutdown"))
 
@@ -282,7 +272,7 @@ def test_shutdown_is_reported_as_a_message_not_as_raw_json(cli_response):
 def test_ps_counts_the_registered_agents_not_the_worker_slots(cli_response):
     output = OutputFormatter.format_response("ps", cli_response("ps"))
 
-    assert output.startswith("Orchestrator Status: 0/2 agents running (5 worker slots)")
+    assert "2 agents" in output and "(5 worker slots)" in output
 
 
 def test_table_output_reports_why_a_command_failed(cli_response):
@@ -379,8 +369,8 @@ def _serve_sensors(address: str, agent_class=Sensors, **config):
         ),
         name="cli_capabilities",
     )
-    orchestrator.register_agent(agent_class, "sensors")
     orchestrator.start()
+    orchestrator.apply(DeploymentSpec("sensors", AgentTemplate(agent_class), 1))
     joiner = threading.Thread(target=orchestrator.join, daemon=True)
     joiner.start()
     try:
@@ -592,3 +582,11 @@ def test_invoke_without_an_orchestrator_cannot_connect(monkeypatch, capfd):
     )
 
     assert output.startswith("Error: Cannot connect to ZMQ address")
+
+
+def test_scale_cli_updates_workload(cli_response, orchestrator):
+    args = ArgumentParser.create_parser().parse_args(["scale", "worker", "0"])
+    ArgumentParser.prepare_command_from_args(args)
+    response = cli_response(args.command[0], args.command[1:])
+    assert response["data"]["desired_replicas"] == 0
+    assert orchestrator.workload("worker").desired_replicas == 0

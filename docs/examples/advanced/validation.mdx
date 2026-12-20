@@ -86,7 +86,7 @@ This agent has a simple configuration with two parameters:
 Once we have our agent with custom validation, we can use the Orchestrator to manage multiple instances:
 
 ```python
-from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
 
 def run_validation_example():
     """
@@ -96,30 +96,15 @@ def run_validation_example():
     # Create an orchestrator
     orchestrator = Orchestrator()
     
-    # Register an agent that will fail validation (ERROR)
-    orchestrator.register_agent(
-        SimpleAgent,
-        "simple_agent_error",
-        SimpleAgent.Config(threshold=150, debug=True),
-    )
-    
-    # Register an agent that will have warnings but run (WARNING)
-    orchestrator.register_agent(
-        SimpleAgent,
-        "simple_agent_warning",
-        SimpleAgent.Config(threshold=10, debug=True),
-    )
-    
-    # Register an agent with valid configuration (OK)
-    orchestrator.register_agent(
-        SimpleAgent,
-        "simple_agent_ok",
-        SimpleAgent.Config(threshold=10, debug=False),
-    )
-    
-    # Start all three agents: validation runs inside each agent, after start
     orchestrator.start()
-    
+    try:
+        invalid = SimpleAgent.Config(threshold=150, debug=True)
+        orchestrator.apply(JobSpec("invalid", AgentTemplate(SimpleAgent, invalid)))
+    except ValueError as error:
+        print(error)
+
+    valid = SimpleAgent.Config(threshold=10, debug=False)
+    orchestrator.apply(JobSpec("validated", AgentTemplate(SimpleAgent, valid)))
     # Wait for all agents to complete
     orchestrator.join()
 
@@ -159,7 +144,7 @@ from PyOrchestrate.core.utilities.validation import (
     ValidationPolicy,
 )
 from PyOrchestrate.core.agent.base_agent import BaseProcessAgent, ServiceMessage
-from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
 
 
 class SimpleAgent(BaseProcessAgent):
@@ -204,20 +189,13 @@ class SimpleAgent(BaseProcessAgent):
 if __name__ == "__main__":
 
     orchestrator = Orchestrator()
-    orchestrator.register_agent(
-        SimpleAgent,
-        "simple_agent_error",
-        SimpleAgent.Config(threshold=150, debug=True),
-    )
-    orchestrator.register_agent(
-        SimpleAgent,
-        "simple_agent_warning",
-        SimpleAgent.Config(threshold=10, debug=True),
-    )
-    orchestrator.register_agent(
-        SimpleAgent,
-        "simple_agent_ok",
-        SimpleAgent.Config(threshold=10, debug=False),
-    )
     orchestrator.start()
+    try:
+        invalid = SimpleAgent.Config(threshold=150, debug=True)
+        orchestrator.apply(JobSpec("invalid", AgentTemplate(SimpleAgent, invalid)))
+    except ValueError as error:
+        print(error)
+
+    valid = SimpleAgent.Config(threshold=10, debug=False)
+    orchestrator.apply(JobSpec("validated", AgentTemplate(SimpleAgent, valid)))
     orchestrator.join()

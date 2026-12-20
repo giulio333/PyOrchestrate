@@ -12,6 +12,7 @@ import time
 
 import pytest
 
+from PyOrchestrate import AgentTemplate, DeploymentSpec
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.utilities.command_handler import (
@@ -20,11 +21,13 @@ from PyOrchestrate.core.utilities.command_handler import (
 )
 from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
+from test.test_workload_lifecycle import wait_for
 
 
 class Worker(BaseThreadAgent):
     def execute(self) -> None:
         super().execute()
+        self.control_events.stop_event.wait()
 
 
 @pytest.fixture
@@ -36,40 +39,14 @@ def handler():
         ),
         name="command_orchestrator",
     )
-    orchestrator.register_agent(Worker, "consumer")
-    orchestrator.register_agent(Worker, "producer")
-    orchestrator.add_dependency("consumer", ["producer"])
-    return CommandHandler(orchestrator)
-
-
-def test_dependencies_command_reads_the_dependency_graph(handler):
-    result = handler.execute_command("dependencies", [])
-
-    assert result == {"dependencies": {"consumer": ["producer"]}}
-
-
-def test_dependencies_command_still_omits_independent_agents_after_start(handler):
-    """Starting the orchestrator used to add `"producer": []` to the payload."""
-    handler.orchestrator.start()
-
-    result = handler.execute_command("dependencies", [])
-
-    assert result == {"dependencies": {"consumer": ["producer"]}}
-
-
-def test_agent_status_reports_dependencies_and_lifecycle_state(handler):
-    result = handler.execute_command("status", ["consumer"])
-
-    assert result["name"] == "consumer"
-    assert result["dependencies"] == ["producer"]
-    assert result["lifecycle_state"] == "registered"
-    assert result["alive"] is False
-
-
-def test_agent_status_reports_no_dependencies_for_an_independent_agent(handler):
-    result = handler.execute_command("status", ["producer"])
-
-    assert result["dependencies"] == []
+    orchestrator.start()
+    orchestrator.apply(DeploymentSpec("consumer", AgentTemplate(Worker), 1))
+    orchestrator.apply(DeploymentSpec("producer", AgentTemplate(Worker), 1))
+    try:
+        wait_for(lambda: all(item.active == 1 for item in orchestrator.workloads()))
+        yield CommandHandler(orchestrator)
+    finally:
+        orchestrator.shutdown()
 
 
 def test_agent_status_reports_an_unknown_agent_as_not_found(handler):
@@ -81,23 +58,13 @@ def test_agent_status_reports_an_unknown_agent_as_not_found(handler):
     assert str(error.value) == "Agent ghost not found"
 
 
-def test_every_agent_command_reports_an_unknown_agent_with_the_same_code(handler):
-    codes = {}
-    for command in ("status", "start", "stop"):
-        with pytest.raises(CommandException) as error:
-            handler.execute_command(command, ["ghost"])
-        codes[command] = error.value.code
-
-    assert codes == {"status": 404, "start": 404, "stop": 404}
-
-
 def test_ps_reports_lifecycle_state_for_registered_agents(handler):
     result = handler.execute_command("ps", [])
 
     states = {
         agent["agent_name"]: agent["lifecycle_state"] for agent in result["agents"]
     }
-    assert states == {"consumer": "registered", "producer": "registered"}
+    assert states == {"consumer": "running", "producer": "running"}
 
 
 def test_stats_reuses_the_same_process_handle_across_calls(handler):
@@ -174,7 +141,7 @@ def test_stats_reports_no_measurements_for_a_process_agent_that_never_started():
         ),
         name="stats_orchestrator",
     )
-    entry = orchestrator.register_agent(Idle, "idle")
+    entry = orchestrator.lifecycle_manager.register_agent(Idle, "idle")
     entry._initialize_instance()
 
     assert entry.is_initialized

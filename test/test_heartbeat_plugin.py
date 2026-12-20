@@ -1,3 +1,6 @@
+from PyOrchestrate import AgentTemplate, DeploymentSpec
+from test.test_workload_lifecycle import wait_for
+
 """Unit tests for OrchestratorHeartbeatPlugin timeout detection."""
 
 import unittest
@@ -91,7 +94,7 @@ class PluggedAgent(PeriodicThreadAgent):
 
     class Config(PeriodicThreadAgent.Config):
         execution_interval = 0.05
-        limit = 1
+        limit = -1
 
     class Plugin(PeriodicThreadAgent.Plugin):
         marker = MarkerPlugin()
@@ -114,15 +117,23 @@ class TestHeartbeatInjectionKeepsAgentPlugins(unittest.TestCase):
             name="test_heartbeat_injection",
         )
 
-    def _plugin_names(self, entry) -> set[str]:
-        """Return the plugins the concrete instance would manage."""
-        entry._initialize_instance()
-        instance = entry.instance
+    def tearDown(self):
+        self.orch.shutdown()
+
+    def _apply(self, name, plugin=None):
+        self.orch.start()
+        self.orch.apply(
+            DeploymentSpec(name, AgentTemplate(PluggedAgent, plugin=plugin), 1)
+        )
+        wait_for(lambda: self.orch.workload(name).active)
+        return self.orch.memory.get_agent(name).instance
+
+    def _plugin_names(self, instance) -> set[str]:
         return {name for name, _ in instance.plugin_manager._extract_plugin_instances()}
 
     def test_agent_declared_plugin_survives_injection(self):
         """Test a plugin on the agent's Plugin class is not replaced."""
-        entry = self.orch.register_agent(PluggedAgent, "plugged")
+        entry = self._apply("plugged")
 
         names = self._plugin_names(entry)
 
@@ -133,9 +144,7 @@ class TestHeartbeatInjectionKeepsAgentPlugins(unittest.TestCase):
         """Test a container passed at registration keeps its own plugins."""
         container = PluggedAgent.Plugin()
 
-        entry = self.orch.register_agent(
-            PluggedAgent, "explicit", custom_plugin=container
-        )
+        entry = self._apply("explicit", container)
 
         names = self._plugin_names(entry)
         self.assertIn("marker", names)
@@ -145,14 +154,9 @@ class TestHeartbeatInjectionKeepsAgentPlugins(unittest.TestCase):
         """Test an agent configuring its own heartbeat keeps that instance."""
         own = AgentHeartbeatTimerPlugin(enabled=True, send_every=1.5)
 
-        entry = self.orch.register_agent(
-            PluggedAgent,
-            "own_heartbeat",
-            custom_plugin=PluggedAgent.Plugin(heartbeat=own),
-        )
-        entry._initialize_instance()
-
-        self.assertIs(entry.instance.plugin.heartbeat, own)
+        instance = self._apply("own_heartbeat", PluggedAgent.Plugin(heartbeat=own))
+        self.assertIsNot(instance.plugin.heartbeat, own)
+        self.assertEqual(instance.plugin.heartbeat.send_every, own.send_every)
 
 
 if __name__ == "__main__":

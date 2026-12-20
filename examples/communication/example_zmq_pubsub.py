@@ -1,3 +1,4 @@
+from PyOrchestrate import AgentTemplate, JobSpec
 from PyOrchestrate.core.orchestrator import Orchestrator
 from PyOrchestrate.core.agent import PeriodicProcessAgent, LoopingProcessAgent
 from PyOrchestrate.core.plugins.com import ZeroMQPubSub, SocketType
@@ -52,11 +53,9 @@ if __name__ == "__main__":
     orchestrator = Orchestrator()
 
     # register agents
-    orchestrator.register_agent(Publisher, "Publisher")
-    orchestrator.register_agent(Subscriber, "Subscriber")
-
-    # start agent
     orchestrator.start()
+    orchestrator.apply(JobSpec("Publisher", AgentTemplate(Publisher)))
+    orchestrator.apply(JobSpec("Subscriber", AgentTemplate(Subscriber)))
 
     # wait for agent to complete
     orchestrator.join()

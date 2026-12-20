@@ -1,7 +1,8 @@
 import multiprocessing
 import zmq
 
-from PyOrchestrate.core.orchestrator import Orchestrator, AgentEntry
+from PyOrchestrate import AgentTemplate, JobSpec
+from PyOrchestrate.core.orchestrator import Orchestrator
 from PyOrchestrate.core.plugins import ZeroMQPubSub
 from PyOrchestrate.core.agent.periodic_agent import PeriodicProcessAgent
 
@@ -19,8 +20,7 @@ class FileSendAgent(PeriodicProcessAgent):
         chunk_size: int = 1024
         # Execution interval in seconds
         execution_interval = 0.2
-        # If 'limit' is 0, runs indefinitely (used here to send the file in chunks)
-        limit = 0
+        limit = -1
 
     config: Config
 
@@ -55,6 +55,8 @@ class FileSendAgent(PeriodicProcessAgent):
             # Send a special message to signal the end of transfer
             self.socket.send("FILE_COMPLETE".encode())
             self.finished = True
+            self._execution_completed = True
+            self.stop()
 
     def on_close(self):
         self.logger.warning("FileSendAgent terminated.")
@@ -76,7 +78,7 @@ class FileReceiveAgent(PeriodicProcessAgent):
         # Path where to save the received file
         output_file: str = "file_received.dat"
         execution_interval = 0.2
-        limit = 0  # run indefinitely
+        limit = -1
 
     config: Config
 
@@ -108,11 +110,15 @@ class FileReceiveAgent(PeriodicProcessAgent):
             if isinstance(message, bytes) and message == b"FILE_COMPLETE":
                 self.logger.info("Received file complete signal.")
                 self.file.close()
+                self._execution_completed = True
+                self.stop()
             # If STOP is received, close the file (optional)
             elif isinstance(message, bytes) and message == b"STOP":
                 self.logger.info("Received STOP signal.")
                 if not self.file.closed:
                     self.file.close()
+                self._execution_completed = True
+                self.stop()
             else:
                 # Received a data chunk
                 if isinstance(message, str):
@@ -137,16 +143,12 @@ if __name__ == "__main__":
     multiprocessing.set_start_method("spawn")
 
     # Orchestrator initialization
-    orchestrator = Orchestrator()
+    orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
 
-    # Registering agents
-    send_agent: AgentEntry = orchestrator.register_agent(FileSendAgent, "FileSendAgent")
-    receive_agent: AgentEntry = orchestrator.register_agent(
-        FileReceiveAgent, "FileReceiveAgent"
-    )
-
-    # Starting agents
+    # Apply workloads.
     orchestrator.start()
+    orchestrator.apply(JobSpec("FileSendAgent", AgentTemplate(FileSendAgent)))
+    orchestrator.apply(JobSpec("FileReceiveAgent", AgentTemplate(FileReceiveAgent)))
 
     # Waiting for agents to terminate
     orchestrator.join()

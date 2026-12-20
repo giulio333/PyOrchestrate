@@ -12,10 +12,6 @@ from PyOrchestrate.core.orchestrator.lifecycle_manager import (
     LifecycleStartStatus,
 )
 from PyOrchestrate.core.orchestrator.memory import AgentLifecycleState, OMemory
-from PyOrchestrate.core.orchestrator.worker_pool import (
-    WorkerPoolScheduler,
-    WorkerStartStatus,
-)
 
 
 class StubConfig:
@@ -286,36 +282,6 @@ def test_start_transition_and_cancellation_reset_are_atomic(manager):
     assert not startup.is_alive()
     assert results[0].status is LifecycleStartStatus.CANCELLED
     assert entry.state is AgentLifecycleState.TERMINATED
-
-
-def test_pool_stop_cancels_attempt_reserved_before_blocking_startup(manager):
-    entry = manager.register_agent(StubAgent, "reserved")
-    scheduler = WorkerPoolScheduler(1, manager, MagicMock())
-    entered = threading.Event()
-    release = threading.Event()
-    original_start_reserved = scheduler._start_reserved_agent
-    results = []
-
-    def delayed_start_reserved(*args):
-        entered.set()
-        assert release.wait(timeout=1)
-        return original_start_reserved(*args)
-
-    scheduler._start_reserved_agent = delayed_start_reserved
-    startup = threading.Thread(
-        target=lambda: results.append(scheduler.start_agent("reserved"))
-    )
-    startup.start()
-    assert entered.wait(timeout=1)
-
-    scheduler.stop_agent("reserved")
-    release.set()
-    startup.join(timeout=1)
-
-    assert not startup.is_alive()
-    assert results[0].status is WorkerStartStatus.CANCELLED
-    assert entry.state is AgentLifecycleState.TERMINATED
-    assert not entry.is_alive()
 
 
 def test_cancelling_started_instance_requests_stop_once(manager):

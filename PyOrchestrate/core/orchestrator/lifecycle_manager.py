@@ -103,6 +103,29 @@ class AgentLifecycleManager:
             self.on_prepared(agent_name, attempt.key)
         return attempt
 
+    def launch(self, attempt: AgentStartAttempt, inputs, observe) -> None:
+        """Run input copying, construction and startup outside the controller."""
+
+        def run():
+            try:
+                entry = self.get_agent(attempt.agent_name)
+                try:
+                    entry.config, entry.plugin = inputs()
+                except BaseException as error:
+                    self.abandon_start(attempt, error)
+                    return
+                if self.execute_start(attempt.agent_name, attempt).started:
+                    observe(attempt.key, active=True)
+            except BaseException as error:
+                self.logger.error(f"Startup of '{attempt.agent_name}' raised: {error}")
+
+        try:
+            threading.Thread(
+                target=run, name=f"Launch:{attempt.agent_name}", daemon=True
+            ).start()
+        except BaseException as error:
+            self.abandon_start(attempt, error)
+
     def execute_start(
         self,
         agent_name: str,
@@ -341,8 +364,6 @@ class AgentLifecycleManager:
         if self.on_stop_requested is not None:
             self.on_stop_requested(agent_name, attempt.key)
 
-        if not agent.is_alive(attempt):
-            return
         if background:
             threading.Thread(
                 target=self._stop_instance,
@@ -355,7 +376,8 @@ class AgentLifecycleManager:
 
     def _stop_instance(self, agent: AgentEntry, attempt: AgentStartAttempt) -> None:
         try:
-            agent._stop_instance(attempt)
+            if agent.is_alive(attempt):
+                agent._stop_instance(attempt)
         except Exception as error:
             self.logger.error(f"Failed to stop '{agent.name}': {error}")
         # Never strand the cooperative stop event if a stop hook raises.
@@ -374,7 +396,9 @@ class AgentLifecycleManager:
         if errors:
             raise ExceptionGroup("Failed to stop one or more agents", errors)
 
-    def shutdown_all(self, timeout: float | None = None) -> list[str]:
+    def shutdown_all(
+        self, timeout: float | None = None, *, request_stop: bool = True
+    ) -> list[str]:
         """Stop every agent, wait for termination, and escalate on survivors.
 
         Unlike :meth:`stop_all`, which only requests cooperative termination,
@@ -389,10 +413,11 @@ class AgentLifecycleManager:
             list[str]: Names of the agents that are still alive afterwards.
         """
         deadline = None if timeout is None else time.monotonic() + timeout
-        try:
-            self.stop_all(background=True)
-        except ExceptionGroup:
-            pass
+        if request_stop:
+            try:
+                self.stop_all(background=True)
+            except ExceptionGroup:
+                pass
 
         survivors: list[str] = []
         for agent in self.memory.agents:
@@ -417,7 +442,7 @@ class AgentLifecycleManager:
                 self.logger.error(f"Failed to join '{agent.name}': {error}")
         if agent.is_alive(attempt) and not self._escalate_shutdown(agent):
             return False
-        self.mark_terminated(agent.name, attempt.key)
+        self._mark_entry_terminated(agent, attempt.key)
         return True
 
     def _escalate_shutdown(self, agent: AgentEntry) -> bool:
@@ -473,7 +498,12 @@ class AgentLifecycleManager:
 
     def mark_terminated(self, agent_name: str, key: AttemptKey | None = None) -> None:
         """Record physical exit only for the exact current attempt."""
-        agent = self.get_agent(agent_name)
+        agent = self.memory.get_agent(agent_name)
+        if agent is not None:
+            self._mark_entry_terminated(agent, key)
+
+    @staticmethod
+    def _mark_entry_terminated(agent: AgentEntry, key: AttemptKey | None) -> None:
         with agent._state_lock:
             if key is not None and agent.current_attempt_key != key:
                 return

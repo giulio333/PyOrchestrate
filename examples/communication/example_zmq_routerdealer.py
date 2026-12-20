@@ -24,6 +24,7 @@ Dynamic Plugin Configuration:
 """
 
 import time
+from PyOrchestrate import AgentTemplate, JobSpec
 from PyOrchestrate.core.orchestrator import Orchestrator
 from PyOrchestrate.core.agent import PeriodicProcessAgent, LoopingProcessAgent
 from PyOrchestrate.core.plugins.com import ZeroMQRouterDealer, SocketType
@@ -139,21 +140,23 @@ if __name__ == "__main__":
     orchestrator = Orchestrator()
 
     # Register router agent (server)
-    orchestrator.register_agent(RouterAgent, "RouterAgent")
+    orchestrator.start()
+    orchestrator.apply(JobSpec("RouterAgent", AgentTemplate(RouterAgent)))
 
     # Register multiple dealer agents (clients)
     for dealer_id in ["dealer1", "dealer2", "dealer3"]:
-        orchestrator.register_agent(
-            DealerAgent,
-            f"DealerAgent_{dealer_id}",
-            custom_config=DealerAgent.Config(
-                dealer_id=dealer_id,
-                execution_interval=0.3 + (int(dealer_id[-1]) * 0.1),  # Stagger timing
-            ),
+        orchestrator.apply(
+            JobSpec(
+                f"DealerAgent_{dealer_id}",
+                AgentTemplate(
+                    DealerAgent,
+                    config=DealerAgent.Config(
+                        dealer_id=dealer_id,
+                        execution_interval=0.3 + int(dealer_id[-1]) * 0.1,
+                    ),
+                ),
+            )
         )
-
-    # Start all agents
-    orchestrator.start()
 
     # Wait for agents to complete
     orchestrator.join()

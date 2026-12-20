@@ -4,7 +4,7 @@ title: Web Interface
 
 # PyOrchestrate Web Interface
 
-The web interface is a read-only FastAPI layer for browser-based monitoring. It uses the same ZeroMQ command interface as the CLI and renders responses as HTML or JSON.
+The web interface provides browser-based monitoring and optional workload control. It uses the same ZeroMQ command interface as the CLI and renders responses as HTML or JSON.
 
 ## Start the Server
 
@@ -20,6 +20,7 @@ Default settings:
 | `--port` | `8000` | HTTP server port |
 | `--socket` | `tcp://127.0.0.1:5555` | Orchestrator ZeroMQ address |
 | `--enable-auth` | disabled | Require bearer-token authentication |
+| `--allow-control` | disabled | Permit workload scale and cancel requests |
 | `--auth-token` | none | Token required when authentication is enabled |
 
 The option is named `--socket` for compatibility, but it expects a ZeroMQ TCP address.
@@ -69,7 +70,10 @@ Bearer tokens are not encrypted by HTTP. Keep the server on loopback or place it
 | `GET` | `/api/orchestrator/status` | Read orchestrator status |
 | `GET` | `/api/agents` | List registered agents |
 | `GET` | `/api/agents/{agent_name}` | Read one agent's status |
-| `GET` | `/api/orchestrator/dependencies` | Read agent dependencies |
+| `GET` | `/api/workloads` | List workload snapshots |
+| `GET` | `/api/workloads/{name}` | Inspect one workload |
+| `POST` | `/api/workloads/{name}/scale` | Set a Deployment target with `{"replicas": 0}` |
+| `POST` | `/api/workloads/{name}/cancel` | Cancel a Job |
 | `GET` | `/api/orchestrator/stats` | Read agent and orchestrator statistics |
 | `GET` | `/api/history` | Read event history |
 | `GET` | `/api/history/stats` | Read aggregated event statistics |
@@ -77,7 +81,7 @@ Bearer tokens are not encrypted by HTTP. Keep the server on loopback or place it
 
 The interface does not expose agent start, stop, restart, or shutdown endpoints. To let an AI application inspect or control the orchestrator, see the [MCP server](/cli/mcp-server).
 
-`/api/agents/{agent_name}` and `/api/orchestrator/dependencies` delegate to the same runtime handlers as the CLI, so they return the payloads documented in [Runtime Commands](/cli/runtime-commands).
+`/api/agents/{agent_name}` and the workload endpoints delegate to the same runtime handlers as the CLI, so they return the payloads documented in [Runtime Commands](/cli/runtime-commands).
 
 ## HTML and JSON
 
@@ -206,3 +210,6 @@ curl \
   -H "Authorization: Bearer replace-with-a-secret-token" \
   http://127.0.0.1:8000/api/health
 ```
+
+Workload writes require `--allow-control` on the web server and the corresponding
+command in the engine permissions. They use the configured web authentication.

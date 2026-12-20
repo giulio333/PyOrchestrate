@@ -1,17 +1,11 @@
-"""Readiness barrier between two process agents.
-
-The dependency graph orders the start requests: `database` is submitted before
-`api`. It does not wait for the database to become usable — `api` is started a
-few milliseconds later, while the database is still loading — so the API waits
-for it explicitly, on an event both agents received at registration.
-
-Run it with:
-
-    python examples/example_readiness_barrier.py
-"""
+"""Use an application-level readiness marker between two process Jobs."""
 
 import multiprocessing
 import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from PyOrchestrate import AgentTemplate, JobSpec
 
 from PyOrchestrate.core.agent.periodic_agent import PeriodicProcessAgent
 from PyOrchestrate.core.orchestrator import Orchestrator
@@ -22,6 +16,7 @@ class Database(PeriodicProcessAgent):
 
     class Config(PeriodicProcessAgent.Config):
         execution_interval = 0.5
+        marker: Path
         limit = 4
 
     config: Config
@@ -33,7 +28,7 @@ class Database(PeriodicProcessAgent):
         time.sleep(2)  # whatever makes the agent slow to become usable
 
         # Releases every agent waiting on the barrier.
-        self.database_ready.set()
+        self.config.marker.touch()
         self.logger.info("ready, other agents may proceed")
 
     def runner(self):
@@ -45,6 +40,7 @@ class Api(PeriodicProcessAgent):
 
     class Config(PeriodicProcessAgent.Config):
         execution_interval = 0.5
+        marker: Path
         limit = 3
 
     config: Config
@@ -55,8 +51,12 @@ class Api(PeriodicProcessAgent):
         # Blocking here is safe: the orchestrator waits for `start_event`, which
         # is set before setup() runs, so agent_start_timeout does not apply.
         self.logger.info("waiting for the database")
-        if not self.database_ready.wait(timeout=30):
-            raise RuntimeError("database did not become ready")
+        deadline = time.monotonic() + 30
+        while not self.config.marker.exists():
+            if self.control_events.stop_event.wait(0.1):
+                return
+            if time.monotonic() >= deadline:
+                raise RuntimeError("database did not become ready")
 
         self.logger.info("database is ready, starting to serve")
 
@@ -65,21 +65,15 @@ class Api(PeriodicProcessAgent):
 
 
 if __name__ == "__main__":
-    # multiprocessing.Event, because both agents are process agents: a
-    # threading.Event cannot be pickled into them and the start fails with
-    # "cannot pickle '_thread.lock' object".
-    database_ready = multiprocessing.Event()
-
-    orchestrator = Orchestrator(
-        config=Orchestrator.Config(enable_command_interface=False)
-    )
-
-    # The keyword argument reaches each agent as `self.database_ready`.
-    orchestrator.register_agent(Database, "database", database_ready=database_ready)
-    orchestrator.register_agent(Api, "api", database_ready=database_ready)
-
-    # Orders the start requests; the barrier above is what makes the API wait.
-    orchestrator.add_dependency("api", ["database"])
-
-    orchestrator.start()
-    orchestrator.join()
+    multiprocessing.set_start_method("spawn")
+    with TemporaryDirectory() as directory:
+        marker = Path(directory) / "database-ready"
+        engine = Orchestrator(
+            Orchestrator.Config(enable_command_interface=False, max_workers=2)
+        )
+        engine.start()
+        engine.apply(
+            JobSpec("database", AgentTemplate(Database, Database.Config(marker=marker)))
+        )
+        engine.apply(JobSpec("api", AgentTemplate(Api, Api.Config(marker=marker))))
+        engine.join()

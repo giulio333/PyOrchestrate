@@ -4,6 +4,7 @@ Simple example of custom validation and usage of Orchestrator.
 """
 
 from typing import List
+from PyOrchestrate import AgentTemplate, JobSpec
 from PyOrchestrate.core.utilities.validation import (
     ValidationResult,
     ValidationSeverity,
@@ -55,20 +56,32 @@ class SimpleAgent(BaseProcessAgent):
 if __name__ == "__main__":
 
     orchestrator = Orchestrator()
-    orchestrator.register_agent(
-        SimpleAgent,
-        "simple_agent_error",
-        SimpleAgent.Config(threshold=150, debug=True),
-    )
-    orchestrator.register_agent(
-        SimpleAgent,
-        "simple_agent_warning",
-        SimpleAgent.Config(threshold=10, debug=True),
-    )
-    orchestrator.register_agent(
-        SimpleAgent,
-        "simple_agent_ok",
-        SimpleAgent.Config(threshold=10, debug=False),
-    )
     orchestrator.start()
+    try:
+        orchestrator.apply(
+            JobSpec(
+                "simple_agent_error",
+                AgentTemplate(
+                    SimpleAgent, config=SimpleAgent.Config(threshold=150, debug=True)
+                ),
+            )
+        )
+    except ValueError as error:
+        print(error)
+    orchestrator.apply(
+        JobSpec(
+            "simple_agent_warning",
+            AgentTemplate(
+                SimpleAgent, config=SimpleAgent.Config(threshold=10, debug=True)
+            ),
+        )
+    )
+    orchestrator.apply(
+        JobSpec(
+            "simple_agent_ok",
+            AgentTemplate(
+                SimpleAgent, config=SimpleAgent.Config(threshold=10, debug=False)
+            ),
+        )
+    )
     orchestrator.join()

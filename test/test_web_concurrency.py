@@ -102,7 +102,7 @@ def test_all_monitoring_routes_can_wait_without_blocking_health(
         "/api/orchestrator/status",
         "/api/agents",
         "/api/agents/ghost",
-        "/api/orchestrator/dependencies",
+        "/api/workloads",
         "/api/orchestrator/stats",
         "/api/history?agent=Worker&last=2&after_seq=1&event_type=AGENT_ERROR",
         "/api/history/stats?agent=Worker",
@@ -136,7 +136,7 @@ def test_all_monitoring_routes_can_wait_without_blocking_health(
     assert set(by_command) == {
         "status",
         "ps",
-        "dependencies",
+        "list_workloads",
         "stats",
         "history",
         "history-stats",
