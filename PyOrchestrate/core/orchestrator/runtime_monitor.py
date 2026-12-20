@@ -143,6 +143,8 @@ class RuntimeAttempt:
 class RuntimeMonitor:
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._scan_lock = threading.Lock()
+        self._reported_expiry: set[AttemptKey] = set()
         self._attempts: dict[AttemptKey, RuntimeAttempt] = {}
 
     def track(self, attempt: RuntimeAttempt) -> None:
@@ -153,13 +155,28 @@ class RuntimeMonitor:
         with self._lock:
             return self._attempts.get(key)
 
+    def expired_starts(self) -> tuple[AttemptKey, ...]:
+        """Report each elapsed startup budget once while launch is unsettled."""
+        with self._lock:
+            expired = tuple(
+                key
+                for key, attempt in self._attempts.items()
+                if key not in self._reported_expiry and attempt.expired
+            )
+            self._reported_expiry.update(expired)
+            return expired
+
     def scan(self) -> tuple[TerminalAttempt, ...]:
         """Return each settled, physically exited attempt once."""
         finished = []
-        with self._lock:
-            for attempt in tuple(self._attempts.values()):
+        with self._scan_lock:
+            with self._lock:
+                attempts = tuple(self._attempts.values())
+            for attempt in attempts:
                 terminal = attempt.observe_exit()
                 if terminal is not None:
-                    del self._attempts[attempt.key]
+                    with self._lock:
+                        del self._attempts[attempt.key]
+                        self._reported_expiry.discard(attempt.key)
                     finished.append(terminal)
         return tuple(finished)

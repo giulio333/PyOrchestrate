@@ -1,138 +1,20 @@
 ---
-title: Orchestrator Internals
+title: "Orchestrator Internals"
+description: "How the engine converts workload intent into observed runtime attempts."
 ---
 
-# Orchestrator Internals
+| Component | Responsibility |
+| --- | --- |
+| Workload controller | Serialize operations, keep desired state, order eligible starts and govern retries |
+| [Worker pool](/advanced/orchestrator-internals/worker-pool) | Reserve and release slots by attempt key |
+| [Lifecycle manager](/advanced/orchestrator-internals/lifecycle-manager) | Construct, start and stop attempts |
+| [Runtime monitor](/advanced/orchestrator-internals/runtime-monitor) | Verify physical exit and emit one terminal observation per attempt |
+| [Message router](/advanced/orchestrator-internals/message-router) | Route readiness, capability replies and agent messages |
+| [Event bus](/advanced/orchestrator-internals/event-bus) | Record bounded diagnostics and invoke event callbacks |
+| [Command interface](/advanced/orchestrator-internals/command-interface) | Route CLI, web and MCP requests through the same command boundary |
 
-`Orchestrator` composes a small set of managers around shared agent metadata. These pages describe the current implementation; most application code should use the public `Orchestrator` methods instead of calling the managers directly.
-
-## Components
-
-| Component | Current responsibility |
-|---|---|
-| [DependencyGraph](/advanced/orchestrator-internals/dependency-graph) | Validates dependencies and computes a topological **start order** |
-| [AgentLifecycleManager](/advanced/orchestrator-internals/lifecycle-manager) | Registers agent entries and starts or stops their thread/process instances |
-| [WorkerPoolScheduler](/advanced/orchestrator-internals/worker-pool) | Limits concurrent agents and queues starts above `max_workers` |
-| [RuntimeMonitor](/advanced/orchestrator-internals/runtime-monitor) | Reports physical exit and the outcome of an exact attempt |
-| [OrchestratorEventBus](/advanced/orchestrator-internals/event-bus) | Provides callback registration plus an `EventStore` |
-| [MessageRouter](/advanced/orchestrator-internals/message-router) | Converts agent `STATUS` messages into orchestrator lifecycle callbacks |
-| [CommandInterface](/advanced/orchestrator-internals/command-interface) | Serves runtime CLI/web commands over ZeroMQ |
-
-The managers share an `OMemory` instance whose `agents` attribute is a list of `AgentEntry` objects.
-
-## Startup flow
-
-1. `Orchestrator.start()` asks `DependencyGraph` for a valid start order.
-2. `WorkerPoolScheduler` starts up to `max_workers` entries and queues the rest.
-3. While reserving a slot, `WorkerPoolScheduler` asks `AgentLifecycleManager` to prepare a numbered startup attempt.
-4. Outside the scheduler lock, the lifecycle manager creates and starts that attempt, then waits for its `start_event` with timeout and cancellation protection.
-5. The agent later sends generation-tagged `STATUS` messages such as `agent_ready`.
-6. `MessageRouter` rejects stale generations and translates supported messages into `OrchestratorEvent` callbacks.
-
-<Warning title="Start order is not readiness">
-A dependency is started before its dependent, but the scheduler does not wait for the dependency's `ready_event`. Independent agents also have no guaranteed relative order.
-</Warning>
-
-## Message and event flow
-
-```mermaid
-flowchart LR
-    A["Agent thread or process"] -->|"ServiceMessage (STATUS)"| C["MessageChannel (process queue)"]
-    C --> R["MessageRouter"]
-    R --> B["OrchestratorEventBus"]
-    B --> M["EventManager"]
-    B --> S["EventStore"]
-    M --> K["Registered callbacks"]
-```
-
-The router receives the `OrchestratorEventBus`, so every routed lifecycle event both triggers the registered callbacks and is appended to the event history, alongside the events emitted directly through `orchestrator.event_bus.emit(...)` such as `agent_registered`.
-
-## Control and notification are separate paths
-
-Lifecycle control does not travel through the agent `STATUS` queue. The parent
-process calls the worker pool and lifecycle manager directly, while shared
-`threading.Event` or `multiprocessing.Event` objects carry acknowledgements and
-cooperative stop signals. `ServiceMessage` objects are asynchronous
-notifications for the router and registered callbacks.
-
-| Signal | Direction | Transport | Current purpose |
-|---|---|---|---|
-| `start_event` | Agent to lifecycle manager | Shared event | Acknowledge that `BaseAgent.run()` has started |
-| `ready_event` | Agent to application | Shared event | Report that `setup()` completed |
-| `close_event` | Agent to parent | Shared event | Report that the agent lifecycle reached its final block |
-| `stop_event` | Parent to agent | Shared event | Request cooperative termination |
-| `agent_started` | Agent to router | `STATUS` message on the process queue | Emit the started callback |
-| `agent_ready` | Agent to router | `STATUS` message on the process queue | Emit the ready callback |
-| `agent_close` | Agent to router | `STATUS` message on the process queue | Withdraw readiness for the exact attempt |
-| Terminal observation | Monitor to orchestrator | Parent-side record | Publish the result and release the attempt's slot |
-| CLI/web command | External client to orchestrator | ZeroMQ `COMMAND` message | Invoke `CommandHandler` operations |
-
-The beginning of an agent run therefore uses two signals:
-
-```python
-self._handle_start()                 # queues STATUS / agent_started
-self.state_events.start_event.set()  # releases the lifecycle startup wait
-```
-
-The process queue is asynchronous. `AgentLifecycleManager` waits for
-`start_event`; it does not wait for `MessageRouter` to dispatch the corresponding
-callback. The same distinction applies to `agent_ready`/`ready_event` and
-`agent_close`/`close_event`.
-
-Stopping also follows the direct control path:
-
-```text
-WorkerPoolScheduler.stop_agent()
-    -> AgentLifecycleManager.request_stop(attempt_key)
-    -> AgentEntry._stop_instance()
-    -> BaseAgent.stop()
-    -> stop_event.set()
-```
-
-For a managed attempt, the [runtime monitor](/advanced/orchestrator-internals/runtime-monitor) confirms exit before the orchestrator
-publishes the terminal result and releases the slot. The examples below use
-`join()` to wait for completion and shut down the orchestrator.
-
-## Minimal public setup
-
-```python
-from PyOrchestrate.core.orchestrator import Orchestrator
-
-orchestrator = Orchestrator(
-    config=Orchestrator.Config(
-        max_workers=5,
-        enable_command_interface=False,
-    )
-)
-
-orchestrator.register_agent(MyAgent, "worker")
-orchestrator.start()
-orchestrator.join()
-```
-
-The default `max_workers` is `5`. The command interface is enabled by default and binds to `tcp://127.0.0.1:5555`, so it answers local CLI and web clients and nobody else; disable it when runtime CLI/web control is not needed, and bind it to `tcp://*:5555` only when remote clients must reach it — it authenticates nobody.
-
-## Dependencies
-
-```python
-orchestrator.register_agent(DatabaseAgent, "db")
-orchestrator.register_agent(APIAgent, "api")
-orchestrator.add_dependency("api", ["db"])
-
-orchestrator.start()
-orchestrator.join()
-```
-
-This guarantees that the start attempt for `db` occurs before the start attempt for `api`. It does not guarantee that `db` has signalled readiness before `api` starts.
-
-## Runtime inspection
-
-When `enable_command_interface=True`, the CLI and web client communicate with `CommandInterface` through a second `MessageChannel`, using ZeroMQ ROUTER/DEALER sockets. See [Runtime Commands](/cli/runtime-commands) for the supported surface and current limitations.
-
-## Source reference
-
-- `PyOrchestrate/core/orchestrator/orchestrator.py`
-- `PyOrchestrate/core/orchestrator/memory.py`
-- `PyOrchestrate/core/orchestrator/*_manager.py`
-- `PyOrchestrate/core/orchestrator/message_router.py`
-- `PyOrchestrate/core/orchestrator/command_interface.py`
+Only the controller decides when to admit a pending instance or revoke it.
+Construction and launch run off the controller thread. Readiness can arrive
+before launch settles, and a capability endpoint becomes selectable once the
+attempt is both active and ready. Logical close withdraws readiness. Physical
+exit releases capacity and drives the workload result or retry.

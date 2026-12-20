@@ -1,15 +1,11 @@
-"""End-to-end tests for the orchestrator shutdown path.
-
-The CLI 'shutdown' command only sets `_shutdown_requested`. These tests run real
-agents to verify that leaving the join() loop actually terminates them before
-channels and plugins are torn down.
-"""
-
 import os
 import threading
 import time
 
 import pytest
+
+from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec
+from PyOrchestrate.core.attempt import OutcomeKind
 
 from PyOrchestrate.core.agent import (
     BaseProcessAgent,
@@ -39,24 +35,23 @@ class StubbornProcessWorker(BaseProcessAgent):
 
 
 class ExitingProcessWorker(BaseProcessAgent):
-    def __init__(self, *, exit_code: int, wait_for_stop: bool = False, **kwargs):
-        super().__init__(**kwargs)
-        self.exit_code = exit_code
-        self.wait_for_stop = wait_for_stop
+    class Config(BaseProcessAgent.Config):
+        exit_code = 0
+        wait_for_stop = False
+
+    config: Config
 
     def execute(self) -> None:
-        if self.wait_for_stop:
+        if self.config.wait_for_stop:
             self.control_events.stop_event.wait()
-        if self.exit_code:
-            os._exit(self.exit_code)
+        if self.config.exit_code:
+            os._exit(self.config.exit_code)
 
 
 class BlockingThreadWorker(BaseThreadAgent):
     """Wait for the test to release this worker, regardless of stop requests."""
 
-    def __init__(self, *, release_worker: threading.Event, **kwargs):
-        super().__init__(**kwargs)
-        self.release_worker = release_worker
+    release_worker = threading.Event()
 
     def execute(self) -> None:
         self.release_worker.wait(timeout=10)
@@ -77,6 +72,14 @@ def orchestrator():
     result.shutdown(timeout=2.0)
 
 
+def deploy(engine, agent, name, config=None):
+    engine.start()
+    engine.apply(DeploymentSpec(name, AgentTemplate(agent, config), 1))
+    entry = engine.memory.get_agent(name)
+    wait_until(lambda: engine.workload(name).active == 1)
+    return entry
+
+
 def request_shutdown_when_alive(orchestrator, entry) -> threading.Thread:
     """Set the shutdown flag exactly like the CLI handler does, once running."""
 
@@ -84,7 +87,7 @@ def request_shutdown_when_alive(orchestrator, entry) -> threading.Thread:
         deadline = time.monotonic() + 5
         while not entry.is_alive() and time.monotonic() < deadline:
             time.sleep(0.01)
-        orchestrator._shutdown_requested = True
+        orchestrator.stop()
 
     thread = threading.Thread(target=run)
     thread.start()
@@ -92,8 +95,7 @@ def request_shutdown_when_alive(orchestrator, entry) -> threading.Thread:
 
 
 def test_daemon_shutdown_terminates_cooperative_agent(orchestrator):
-    entry = orchestrator.register_agent(CooperativeWorker, "cooperative")
-    orchestrator.start()
+    entry = deploy(orchestrator, CooperativeWorker, "cooperative")
     requester = request_shutdown_when_alive(orchestrator, entry)
 
     orchestrator.join()
@@ -101,13 +103,12 @@ def test_daemon_shutdown_terminates_cooperative_agent(orchestrator):
 
     assert not entry.is_alive()
     assert entry.state is AgentLifecycleState.TERMINATED
-    assert orchestrator.worker_pool.all_finished
+    assert orchestrator.worker_pool.occupied_count == 0
 
 
 def test_daemon_shutdown_force_terminates_stubborn_process_agent(orchestrator):
     orchestrator.config.agent_stop_timeout = 0.5
-    entry = orchestrator.register_agent(StubbornProcessWorker, "stubborn")
-    orchestrator.start()
+    entry = deploy(orchestrator, StubbornProcessWorker, "stubborn")
     requester = request_shutdown_when_alive(orchestrator, entry)
 
     orchestrator.join()
@@ -120,9 +121,7 @@ def test_daemon_shutdown_force_terminates_stubborn_process_agent(orchestrator):
 def test_process_exit_releases_slot_and_reports_error(orchestrator):
     orchestrator.config.run_mode = RunMode.STOP_ON_EMPTY
     orchestrator.worker_pool.max_workers = 1
-    entry = orchestrator.register_agent(ExitingProcessWorker, "crashed", exit_code=7)
-    queued = orchestrator.register_agent(ExitingProcessWorker, "queued", exit_code=0)
-    orchestrator.add_dependency("queued", ["crashed"])
+
     terminated = []
     orchestrator.register_event(
         OrchestratorEvent.AGENT_TERMINATED,
@@ -130,11 +129,19 @@ def test_process_exit_releases_slot_and_reports_error(orchestrator):
     )
 
     orchestrator.start()
+    orchestrator.apply(
+        JobSpec(
+            "crashed",
+            AgentTemplate(
+                ExitingProcessWorker, ExitingProcessWorker.Config(exit_code=7)
+            ),
+        )
+    )
+    orchestrator.apply(JobSpec("queued", AgentTemplate(ExitingProcessWorker)))
     orchestrator.join()
-
-    assert entry.instance.exitcode == 7
-    assert queued.instance.exitcode == 0
-    assert orchestrator.worker_pool.all_finished
+    assert orchestrator.workload("crashed").result is OutcomeKind.FAILED
+    assert orchestrator.workload("queued").result is OutcomeKind.SUCCEEDED
+    assert orchestrator.worker_pool.occupied_count == 0
     errors = orchestrator.event_bus.get_history(
         agent_name="crashed", event_type=OrchestratorEvent.AGENT_ERROR.value
     )
@@ -148,41 +155,16 @@ def test_process_exit_releases_slot_and_reports_error(orchestrator):
     )
 
 
-def test_late_close_does_not_duplicate_termination_after_reaping(orchestrator):
-    entry = orchestrator.register_agent(ExitingProcessWorker, "worker", exit_code=7)
-    for generation_id in (1, 2):
-        assert orchestrator.worker_pool.start_agent("worker").started
-        entry.instance.join(timeout=5)
-        assert not entry.is_alive()
-        wait_until(lambda: not orchestrator.worker_pool.tracks_agent("worker"))
-        orchestrator.message_router.route_agent_message(
-            ServiceMessage.create_status(
-                sender="worker",
-                status="success",
-                event_name=AgentEvent.AGENT_CLOSE.value,
-                generation_id=generation_id,
-            )
-        )
-        assert (
-            len(
-                orchestrator.event_bus.get_history(
-                    agent_name="worker",
-                    event_type=OrchestratorEvent.AGENT_TERMINATED.value,
-                )
-            )
-            == generation_id
-        )
-    orchestrator.shutdown()
-
-
 @pytest.mark.parametrize("exit_code", [0, 7])
 def test_requested_process_stop_reports_termination_without_error(
     orchestrator, exit_code
 ):
-    entry = orchestrator.register_agent(
-        ExitingProcessWorker, "stopped", exit_code=exit_code, wait_for_stop=True
+    entry = deploy(
+        orchestrator,
+        ExitingProcessWorker,
+        "stopped",
+        ExitingProcessWorker.Config(exit_code=exit_code, wait_for_stop=True),
     )
-    orchestrator.start()
     assert orchestrator.shutdown() == []
 
     assert entry.instance.exitcode == exit_code
@@ -202,8 +184,7 @@ def test_requested_process_stop_reports_termination_without_error(
 
 def test_stop_ends_a_daemon_join(orchestrator):
     """RunMode.DAEMON documents stop() as a way out; it used to hang forever."""
-    entry = orchestrator.register_agent(CooperativeWorker, "stopped")
-    orchestrator.start()
+    entry = deploy(orchestrator, CooperativeWorker, "stopped")
 
     joined = threading.Thread(target=orchestrator.join)
     joined.start()
@@ -219,11 +200,9 @@ def test_stop_ends_a_daemon_join(orchestrator):
 def test_stop_ends_stop_on_empty_join_with_a_live_worker(orchestrator):
     orchestrator.config.run_mode = RunMode.STOP_ON_EMPTY
     orchestrator.config.agent_stop_timeout = 0.05
-    release_worker = threading.Event()
-    entry = orchestrator.register_agent(
-        BlockingThreadWorker, "blocked", release_worker=release_worker
-    )
-    orchestrator.start()
+    release_worker = BlockingThreadWorker.release_worker
+    release_worker.clear()
+    entry = deploy(orchestrator, BlockingThreadWorker, "blocked")
     joined = threading.Thread(target=orchestrator.join)
     joined.start()
     try:
@@ -240,11 +219,9 @@ def test_stop_ends_stop_on_empty_join_with_a_live_worker(orchestrator):
 
 
 def test_repeated_shutdown_reports_live_workers(orchestrator):
-    release_worker = threading.Event()
-    entry = orchestrator.register_agent(
-        BlockingThreadWorker, "blocked", release_worker=release_worker
-    )
-    orchestrator.start()
+    release_worker = BlockingThreadWorker.release_worker
+    release_worker.clear()
+    entry = deploy(orchestrator, BlockingThreadWorker, "blocked")
     try:
         assert orchestrator.shutdown(timeout=0.05) == ["blocked"]
         assert orchestrator.shutdown(timeout=0.05) == ["blocked"]
@@ -255,11 +232,9 @@ def test_repeated_shutdown_reports_live_workers(orchestrator):
 
 
 def test_quarantined_thread_can_finish_after_shutdown(orchestrator):
-    release_worker = threading.Event()
-    entry = orchestrator.register_agent(
-        BlockingThreadWorker, "blocked", release_worker=release_worker
-    )
-    orchestrator.start()
+    release_worker = BlockingThreadWorker.release_worker
+    release_worker.clear()
+    entry = deploy(orchestrator, BlockingThreadWorker, "blocked")
     try:
         assert orchestrator.shutdown(timeout=0.05) == ["blocked"]
     finally:
@@ -270,7 +245,7 @@ def test_quarantined_thread_can_finish_after_shutdown(orchestrator):
 
 def test_join_without_start_does_not_raise(orchestrator):
     """start_time is set at construction, so the closing log line has one."""
-    orchestrator._shutdown_requested = True
+    orchestrator.stop()
 
     orchestrator.join()
 
@@ -283,8 +258,7 @@ def test_shutdown_releases_the_orchestrator_resources(orchestrator):
         OrchestratorEvent.AGENT_STARTED, lambda agent_name: None
     )
     before = {thread.name for thread in threading.enumerate()}
-    entry = orchestrator.register_agent(CooperativeWorker, "released")
-    orchestrator.start()
+    entry = deploy(orchestrator, CooperativeWorker, "released")
     orchestrator.stop()
 
     orchestrator.shutdown()
@@ -301,15 +275,14 @@ def test_shutdown_releases_the_orchestrator_resources(orchestrator):
 
 def test_shutdown_is_idempotent(orchestrator):
     """PoolAgent.on_close() and join() can both reach it for one orchestrator."""
-    orchestrator.register_agent(CooperativeWorker, "twice")
-    orchestrator.start()
+    deploy(orchestrator, CooperativeWorker, "twice")
 
     assert orchestrator.shutdown() == []
     assert orchestrator.shutdown() == []
 
 
 def test_cli_shutdown_command_terminates_agents(orchestrator):
-    entry = orchestrator.register_agent(CooperativeWorker, "cli-stopped")
+    entry = deploy(orchestrator, CooperativeWorker, "cli-stopped")
     handler = CommandHandler(orchestrator)
     orchestrator.start()
 
@@ -334,43 +307,13 @@ def wait_until(predicate, timeout=5.0):
     assert predicate()
 
 
-def test_queue_progresses_without_join(orchestrator):
-    started = []
-
-    class First(BaseThreadAgent):
-        def execute(self):
-            started.append("first")
-            assert self.release.wait(3)
-
-    class Second(BaseThreadAgent):
-        def execute(self):
-            started.append("second")
-
-    release = threading.Event()
-    orchestrator.worker_pool.max_workers = 1
-    orchestrator.register_agent(First, "first", release=release)
-    orchestrator.register_agent(Second, "second")
-    orchestrator.add_dependency("second", ["first"])
-    orchestrator.start()
-    try:
-        assert orchestrator.worker_pool.is_queued("second")
-        release.set()
-        wait_until(lambda: orchestrator.worker_pool.all_finished, timeout=2)
-        assert started == ["first", "second"]
-    finally:
-        release.set()
-        orchestrator.shutdown()
-
-
 def test_terminal_event_and_slot_release_are_once_per_key(orchestrator):
     from PyOrchestrate.core.attempt import AttemptOutcome, OutcomeKind
     from PyOrchestrate.core.orchestrator.runtime_monitor import TerminalAttempt
 
-    release = threading.Event()
-    entry = orchestrator.register_agent(
-        BlockingThreadWorker, "worker", release_worker=release
-    )
-    orchestrator.start()
+    release = BlockingThreadWorker.release_worker
+    release.clear()
+    entry = deploy(orchestrator, BlockingThreadWorker, "worker")
     try:
         entry.instance._handle_stop()
         close_message = ServiceMessage.create_status(
@@ -381,13 +324,13 @@ def test_terminal_event_and_slot_release_are_once_per_key(orchestrator):
         )
         close_message.payload["attempt_key"] = entry.current_attempt_key
         orchestrator.message_router.route_agent_message(close_message)
-        assert orchestrator.worker_pool.tracks_agent("worker")
+        assert orchestrator.worker_pool.occupied_count == 1
         assert not orchestrator.event_bus.get_history(
             agent_name="worker", event_type=OrchestratorEvent.AGENT_TERMINATED.value
         )
         release.set()
-        wait_until(lambda: orchestrator.worker_pool.all_finished)
-        orchestrator._consume_terminal(
+        wait_until(lambda: orchestrator.worker_pool.occupied_count == 0)
+        orchestrator._controller.terminal(
             TerminalAttempt(
                 entry.current_attempt_key, AttemptOutcome(OutcomeKind.SUCCEEDED)
             )
@@ -414,14 +357,14 @@ def test_late_event_cannot_release_replacement_slot(orchestrator):
             gate = release_first if self.generation_id == 1 else release_next
             assert gate.wait(5)
 
-    entry = orchestrator.register_agent(ReplacementThread, "worker")
-    orchestrator.start()
+    entry = deploy(orchestrator, ReplacementThread, "worker")
     old_key = entry.current_attempt_key
     try:
         release_first.set()
-        wait_until(lambda: orchestrator.worker_pool.all_finished)
-        assert orchestrator.worker_pool.start_agent("worker").started
-        orchestrator._consume_terminal(
+        wait_until(lambda: orchestrator.workload("worker").attempts_started == 2)
+        entry = orchestrator.memory.get_agent("worker")
+        wait_until(entry.is_alive)
+        orchestrator._controller.terminal(
             TerminalAttempt(old_key, AttemptOutcome(OutcomeKind.SUCCEEDED))
         )
         assert entry.current_attempt_key != old_key
@@ -434,11 +377,9 @@ def test_late_event_cannot_release_replacement_slot(orchestrator):
 
 
 def test_blocking_thread_retains_slot_until_exit_after_shutdown(orchestrator):
-    release = threading.Event()
-    entry = orchestrator.register_agent(
-        BlockingThreadWorker, "blocked", release_worker=release
-    )
-    orchestrator.start()
+    release = BlockingThreadWorker.release_worker
+    release.clear()
+    entry = deploy(orchestrator, BlockingThreadWorker, "blocked")
     try:
         assert orchestrator.shutdown(timeout=0.05) == ["blocked"]
         assert orchestrator.worker_pool.occupied_count == 1
@@ -446,7 +387,7 @@ def test_blocking_thread_retains_slot_until_exit_after_shutdown(orchestrator):
         release.set()
         entry.instance.join(timeout=3)
     wait_until(lambda: orchestrator.worker_pool.occupied_count == 0)
-    assert orchestrator.worker_pool.all_finished
+    assert orchestrator.worker_pool.occupied_count == 0
 
 
 def test_blocked_constructor_is_reported_and_cannot_launch_after_shutdown(orchestrator):
@@ -463,10 +404,15 @@ def test_blocked_constructor_is_reported_and_cannot_launch_after_shutdown(orches
 
     orchestrator.config.agent_start_timeout = 0.1
     orchestrator.worker_pool.max_workers = 1
-    orchestrator.register_agent(SlowConstructor, "constructor")
     orchestrator.start()
+    orchestrator.apply(JobSpec("constructor", AgentTemplate(SlowConstructor)))
     try:
         assert entered.wait(1)
+        wait_until(
+            lambda: "startup budget expired"
+            in (orchestrator.workload("constructor").reason or "")
+        )
+
         assert orchestrator.worker_pool.occupied_count == 1
         assert orchestrator.shutdown(timeout=0.05) == ["constructor"]
         assert orchestrator.worker_pool.occupied_count == 1
@@ -486,59 +432,23 @@ def test_failed_launch_after_restart_keeps_terminal_history(orchestrator):
         def execute(self):
             pass
 
-    orchestrator.register_agent(FailsOnSecondStart, "worker")
     orchestrator.start()
-    wait_until(lambda: orchestrator.worker_pool.all_finished)
-    orchestrator.worker_pool.start_agent("worker")
-    wait_until(lambda: orchestrator.worker_pool.all_finished)
+    orchestrator.apply(DeploymentSpec("worker", AgentTemplate(FailsOnSecondStart), 1))
+    wait_until(
+        lambda: orchestrator.workload("worker").attempts_started == 2
+        and orchestrator.worker_pool.occupied_count == 0
+    )
+    orchestrator.scale("worker", 0)
     history = orchestrator.event_bus.get_history(
         agent_name="worker", event_type=OrchestratorEvent.AGENT_TERMINATED.value
     )
     assert [record.data["outcome"] for record in history] == ["succeeded", "failed"]
 
 
-def test_old_stop_hook_cannot_stop_replacement(orchestrator):
-    first_stop_entered, release_hook, first_exit, second_exit = (
-        threading.Event() for _ in range(4)
-    )
-
-    class Worker(BaseThreadAgent):
-        def execute(self):
-            gate = first_exit if self.generation_id == 1 else second_exit
-            gate.wait(5)
-
-        def on_stop(self):
-            if self.generation_id == 1:
-                first_stop_entered.set()
-                release_hook.wait(5)
-
-    entry = orchestrator.register_agent(Worker, "worker")
-    orchestrator.start()
-    first = entry.instance
-    try:
-        orchestrator.worker_pool.stop_agent("worker")
-        assert first_stop_entered.wait(2)
-        first_exit.set()
-        wait_until(lambda: orchestrator.worker_pool.all_finished)
-        assert orchestrator.worker_pool.start_agent("worker").started
-        second = entry.instance
-        assert first._attempt_key is not None
-        orchestrator.lifecycle_manager.request_stop(first._attempt_key)
-        release_hook.set()
-        assert first.control_events.stop_event.wait(2)
-        assert not second.control_events.stop_event.is_set()
-    finally:
-        release_hook.set()
-        first_exit.set()
-        second_exit.set()
-
-
 def test_daemon_launcher_does_not_make_agent_daemon(orchestrator):
-    release = threading.Event()
-    entry = orchestrator.register_agent(
-        BlockingThreadWorker, "worker", release_worker=release
-    )
-    orchestrator.start()
+    release = BlockingThreadWorker.release_worker
+    release.clear()
+    entry = deploy(orchestrator, BlockingThreadWorker, "worker")
     try:
         assert entry.is_alive()
         assert not entry.instance.daemon

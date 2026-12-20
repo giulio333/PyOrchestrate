@@ -66,11 +66,14 @@ All **built-in attribute** are well documented. For example, see [LoopingAgent C
 Having a `Config` object is great, but how do you make sure its values are correct?  
 That’s where **validation** comes in.  
 
-The Orchestrator validates its configuration during `Orchestrator(...)` construction. An Agent validates inside `BaseAgent.run()`, after its thread/process has been started but before plugin initialization, `setup()` and `execute()`.
+The orchestrator validates its own configuration during construction. When
+you apply a workload, it also validates the template configuration before
+accepting the spec. A blocking validation error raises `ValueError` and
+leaves any accepted workload unchanged.
 
-If something looks wrong, validation can **stop the component's normal execution** or just **warn** you, depending on the validation policy.
-
-A blocking validation error fails the managed attempt. The orchestrator reports it after the runtime exits. The message reaches the event history (`pyorchestrate history --type agent_error`) and triggers the callbacks registered for `OrchestratorEvent.AGENT_ERROR`, carrying the validation message as `error_message`. See [Event Bus](/advanced/orchestrator-internals/event-bus).
+An agent validates again inside its runtime, before plugin initialization,
+`setup()` and `execute()`. If this runtime validation fails, the attempt
+reports a failure through [event history](/advanced/orchestrator-internals/event-bus).
 
 ### Custom Validation
 

@@ -155,7 +155,7 @@ class TestCommunicationPluginExample(unittest.TestCase):
             def execute(self):
                 super().execute()
 
-        entry = _orchestrator().register_agent(MyAgent, "my_agent")
+        entry = _orchestrator().lifecycle_manager.register_agent(MyAgent, "my_agent")
         entry._initialize_instance()
 
         self.assertIsInstance(entry.instance, MyAgent)
@@ -172,7 +172,7 @@ class TestCommunicationPluginExample(unittest.TestCase):
             def execute(self):
                 super().execute()
 
-        entry = _orchestrator().register_agent(MyAgent, "my_agent")
+        entry = _orchestrator().lifecycle_manager.register_agent(MyAgent, "my_agent")
 
         with self.assertRaises(TypeError):
             entry._initialize_instance()

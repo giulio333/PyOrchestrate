@@ -1,6 +1,5 @@
 import unittest
 from unittest.mock import MagicMock
-from unittest.mock import patch
 
 from PyOrchestrate.core.orchestrator.orchestrator import (
     Orchestrator,
@@ -37,63 +36,6 @@ class TestOrchestrator(unittest.TestCase):
             side_effect=self.orch.event_bus.event_manager.emit
         )
         self.orch.memory.add_agent = MagicMock(side_effect=self.orch.memory.add_agent)
-
-    def test_register_agent(self):
-        """
-        Test the registration of a new agent in the orchestrator.
-
-        This test verifies that:
-        - The agent is correctly registered with the given name and parameters
-        - The agent entry contains the expected configuration
-        - Control events are properly initialized and set to ready state
-        - The agent instance is not created during registration
-        """
-        entry = self.orch.register_agent(
-            agent_class=DummyAgent,
-            name="agent1",
-            custom_config=None,
-            custom_plugin=None,
-            control_events=None,
-            state_events=None,
-            event_manager=None,
-            extra_param="value",
-        )
-        self.assertEqual(entry.name, "agent1")
-        self.assertEqual(entry.kwargs["extra_param"], "value")
-
-        # A registered entry has no instance until a startup attempt builds one.
-        # RuntimeError, not AssertionError: python -O strips assertions.
-        with self.assertRaises(RuntimeError):
-            entry.instance
-
-    def test_register_agent_duplicate_name(self):
-        """
-        Test the behavior when attempting to register an agent with a name that already exists.
-
-        This test verifies that:
-        - The orchestrator raises a ValueError when trying to register an agent with a duplicate name
-        - The first agent registration succeeds
-        - The second agent registration with the same name fails
-        """
-        self.orch.register_agent(
-            agent_class=DummyAgent,
-            name="agent1",
-            custom_config=None,
-            custom_plugin=None,
-            control_events=None,
-            state_events=None,
-            event_manager=None,
-        )
-        with self.assertRaises(ValueError):
-            self.orch.register_agent(
-                agent_class=DummyAgent,
-                name="agent1",
-                custom_config=None,
-                custom_plugin=None,
-                control_events=None,
-                state_events=None,
-                event_manager=None,
-            )
 
     def test_handle_agent_message_events(self):
         """
@@ -163,22 +105,6 @@ class TestOrchestrator(unittest.TestCase):
         self.assertEqual(record.event_name, OrchestratorEvent.AGENT_ERROR.value)
         self.assertEqual(record.severity, "ERROR")
         self.assertEqual(record.data["error_message"], "boom")
-
-    def test_join_does_not_release_slot_while_generation_is_starting(self):
-        entry = self.orch.register_agent(DummyAgent, "starting-agent")
-        entry._initialize_instance()
-        self.orch.worker_pool = MagicMock()
-        self.orch.worker_pool.is_starting.return_value = True
-        self.orch.worker_pool.all_finished = True
-        self.orch._shutdown_channel_handlers = MagicMock()
-        self.orch.plugin_manager.finalize_plugins = MagicMock()
-        self.orch.start_time = 0
-
-        with patch("PyOrchestrate.core.orchestrator.orchestrator.time.sleep") as sleep:
-            self.orch.join()
-
-        sleep.assert_called_once_with(self.orch.config.check_interval)
-        self.orch.worker_pool.on_agent_terminated.assert_not_called()
 
     # def test_start_call(self):
     #     """

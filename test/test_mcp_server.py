@@ -11,6 +11,7 @@ pytest.importorskip("mcp")
 
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
+from PyOrchestrate import AgentTemplate, DeploymentSpec
 from PyOrchestrate.core.agent import LoopingThreadAgent  # noqa: E402
 from PyOrchestrate.core.capabilities import capability  # noqa: E402
 from PyOrchestrate.core.orchestrator.orchestrator import (  # noqa: E402
@@ -26,7 +27,8 @@ READ_TOOLS = {
     "list_agents",
     "agent_status",
     "history",
-    "dependencies",
+    "list_workloads",
+    "workload_status",
     "stats",
     "history_stats",
     "list_capabilities",
@@ -49,10 +51,9 @@ def make_orchestrator(address: str, **config) -> Orchestrator:
         ),
         name="mcp_orchestrator",
     )
-    result.register_agent(Worker, "worker")
-    result.register_agent(Worker, "helper")
-    result.add_dependency("worker", ["helper"])
     result.start()
+    result.apply(DeploymentSpec("worker", AgentTemplate(Worker), 1))
+    result.apply(DeploymentSpec("helper", AgentTemplate(Worker), 1))
     return result
 
 
@@ -127,7 +128,7 @@ def test_history_filters_by_agent(orchestrator):
 
 
 PROD_ADDRESS = "tcp://127.0.0.1:5672"
-CONTROL_TOOLS = {"start_agent", "stop_agent"}
+CONTROL_TOOLS = {"scale_workload", "cancel_job"}
 
 
 @pytest.fixture
@@ -164,7 +165,7 @@ def test_control_denied_by_orchestrator_is_tool_error(production_orchestrator):
     server = create_server(PROD_ADDRESS, allow_control=True)
 
     with pytest.raises(ToolError, match="403"):
-        call(server, "stop_agent", {"name": "worker"})
+        call(server, "cancel_job", {"name": "worker"})
 
 
 def test_unreachable_orchestrator_is_tool_error():
@@ -180,28 +181,26 @@ def test_shutdown_is_never_exposed(orchestrator):
         assert not any("shutdown" in name for name in names)
 
 
-def test_stop_then_start_agent(orchestrator):
-    server = create_server(ADDRESS, allow_control=True)
-    wait_until(lambda: status(server, "worker")["alive"], timeout=5)
-
-    call(server, "stop_agent", {"name": "worker"})
-    # Stopping is asynchronous: the worker pool keeps tracking the agent until
-    # the loop in `join()` reaps it, and `start` answers 409 until then.
+def test_scale_is_visible_to_a_read_only_client(orchestrator):
+    control = create_server(ADDRESS, allow_control=True)
+    reader = create_server(ADDRESS)
+    assert (
+        call(control, "scale_workload", {"name": "worker", "replicas": 0})[
+            "desired_replicas"
+        ]
+        == 0
+    )
+    assert call(reader, "workload_status", {"name": "worker"})["desired_replicas"] == 0
+    assert (
+        call(control, "scale_workload", {"name": "worker", "replicas": 1})[
+            "desired_replicas"
+        ]
+        == 1
+    )
     wait_until(
-        lambda: not status(server, "worker")["alive"]
-        and not status(server, "worker")["started"],
+        lambda: call(reader, "workload_status", {"name": "worker"})["active"] == 1,
         timeout=5,
     )
-
-    call(server, "start_agent", {"name": "worker"})
-    wait_until(lambda: status(server, "worker")["alive"], timeout=5)
-
-
-def test_start_unknown_agent_is_tool_error(orchestrator):
-    server = create_server(ADDRESS, allow_control=True)
-
-    with pytest.raises(ToolError, match="ghost"):
-        call(server, "start_agent", {"name": "ghost"})
 
 
 @pytest.mark.parametrize("timeout", [0, -1])
@@ -214,13 +213,7 @@ def test_stop_unknown_agent_is_tool_error(orchestrator):
     server = create_server(ADDRESS, allow_control=True)
 
     with pytest.raises(ToolError, match="ghost"):
-        call(server, "stop_agent", {"name": "ghost"})
-
-
-def test_dependencies_lists_declared_dependencies(orchestrator):
-    result = call(create_server(ADDRESS), "dependencies", {})
-
-    assert result["dependencies"]["worker"] == ["helper"]
+        call(server, "cancel_job", {"name": "ghost"})
 
 
 def test_stats_reports_each_agent(orchestrator):
@@ -300,9 +293,9 @@ def make_capability_orchestrator(address: str, agents: dict) -> Orchestrator:
         ),
         name="mcp_capability_orchestrator",
     )
-    for name, agent_class in agents.items():
-        result.register_agent(agent_class, name)
     result.start()
+    for name, agent_class in agents.items():
+        result.apply(DeploymentSpec(name, AgentTemplate(agent_class), 1))
     return result
 
 
@@ -416,3 +409,11 @@ def test_colliding_tool_names_are_skipped(
 
     assert names.count("my_agent__echo") == 1
     assert any("my_agent__echo" in record.getMessage() for record in caplog.records)
+
+
+@pytest.mark.parametrize("replicas", [True, "1"])
+def test_mcp_rejects_non_integer_replica_counts(orchestrator, replicas):
+    server = create_server(ADDRESS, allow_control=True)
+    with pytest.raises(ToolError):
+        call(server, "scale_workload", {"name": "worker", "replicas": replicas})
+    assert orchestrator.workload("worker").desired_replicas == 1

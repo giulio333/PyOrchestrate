@@ -11,7 +11,8 @@ import unittest
 
 from PyOrchestrate.core.agent.looping_agent import LoopingThreadAgent
 from PyOrchestrate.core.agent.pool_agent import PoolThreadAgent
-from PyOrchestrate.core.orchestrator.memory import AgentEntry
+from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec
+from PyOrchestrate.core.attempt import OutcomeKind
 from PyOrchestrate.core.orchestrator.orchestrator import OrchestratorConfig
 from PyOrchestrate.core.utilities.validation import ValidationSeverity
 
@@ -55,7 +56,7 @@ class TestPoolAgentConfig(unittest.TestCase):
 
     def test_invalid_orchestrator_config_is_reported(self):
         config = PoolThreadAgent.Config(
-            agents_entry=[AgentEntry(ChildAgent, "child")],
+            workloads=[JobSpec("child", AgentTemplate(ChildAgent))],
             orchestrator_config="tcp://*:5556",  # type: ignore[arg-type]
         )
 
@@ -70,7 +71,7 @@ class TestPoolAgentConfig(unittest.TestCase):
 
     def test_valid_orchestrator_config_is_not_reported(self):
         config = PoolThreadAgent.Config(
-            agents_entry=[AgentEntry(ChildAgent, "child")],
+            workloads=[JobSpec("child", AgentTemplate(ChildAgent))],
             orchestrator_config=OrchestratorConfig(enable_command_interface=False),
         )
 
@@ -125,49 +126,12 @@ class TestPoolAgentSetup(unittest.TestCase):
         for index in range(2):
             pool = self.make_pool(
                 f"pool{index}",
-                agents_entry=[
-                    AgentEntry(
-                        ChildAgent,
-                        f"child{index}",
-                        control_events=make_control_events(),
-                        state_events=make_state_events(),
-                    )
-                ],
+                workloads=[JobSpec(f"child{index}", AgentTemplate(ChildAgent))],
             )
             pool.setup()
 
             self.assertIsNone(pool.orchestrator.command_interface)
-            self.assertEqual(len(pool.orchestrator.memory.agents), 1)
-
-    def test_entry_fields_reach_their_own_register_agent_parameters(self):
-        """Passed positionally, plugin and events landed on the wrong parameters."""
-        config = ChildAgent.Config(limit=1)
-        plugin = ChildAgent.Plugin()
-        control_events = make_control_events()
-        state_events = make_state_events()
-
-        pool = self.make_pool(
-            "pool",
-            agents_entry=[
-                AgentEntry(
-                    ChildAgent,
-                    "child",
-                    config=config,
-                    plugin=plugin,
-                    control_events=control_events,
-                    state_events=state_events,
-                    custom_kwarg="custom_value",
-                )
-            ],
-        )
-        pool.setup()
-
-        registered = pool.orchestrator.memory.agents[0]
-        self.assertIs(registered.config, config)
-        self.assertIs(registered.plugin, plugin)
-        self.assertIs(registered.control_events, control_events)
-        self.assertIs(registered.state_events, state_events)
-        self.assertEqual(registered.kwargs["custom_kwarg"], "custom_value")
+            self.assertEqual(len(pool.orchestrator.workloads()), 1)
 
     def test_pool_without_agents_registers_nothing(self):
         pool = self.make_pool("pool")
@@ -187,12 +151,14 @@ class TestPoolAgentTeardown(unittest.TestCase):
     """Covers what happens to the inner orchestrator when the pool closes."""
 
     def make_pool(self, names: list[str], limit: int) -> PoolThreadAgent:
-        entries = [AgentEntry(LongLivedChild, name) for name in names]
+        entries = [
+            DeploymentSpec(name, AgentTemplate(LongLivedChild), 1) for name in names
+        ]
 
         class Pool(PoolThreadAgent):
             class Config(PoolThreadAgent.Config):
                 execution_interval = 0.05
-                agents_entry = entries
+                workloads = entries
 
             config: Config
 
@@ -222,15 +188,15 @@ class TestPoolAgentTeardown(unittest.TestCase):
 
         pool.on_close()  # no inner orchestrator was ever built
 
-    def test_queued_agents_start_when_a_slot_is_released(self):
+    def test_pool_agent_children_use_engine_quiescence(self):
         """Test a pool larger than max_workers does not strand its queue."""
         names = [f"w{index}" for index in range(2)]
-        entries = [AgentEntry(ChildAgent, name) for name in names]
+        entries = [JobSpec(name, AgentTemplate(ChildAgent)) for name in names]
 
         class Pool(PoolThreadAgent):
             class Config(PoolThreadAgent.Config):
                 execution_interval = 0.05
-                agents_entry = entries
+                workloads = entries
                 orchestrator_config = OrchestratorConfig(
                     enable_command_interface=False,
                     max_workers=1,
@@ -243,13 +209,11 @@ class TestPoolAgentTeardown(unittest.TestCase):
         pool.join(timeout=20)
 
         self.assertFalse(pool.is_alive())
-        started = {
-            entry.name
-            for entry in pool.orchestrator.memory.agents
-            if entry.is_initialized
-        }
-        self.assertEqual(started, set(names))
-        self.assertEqual(pool.orchestrator.worker_pool.queue_size, 0)
+        snapshots = pool.orchestrator.workloads()
+        self.assertEqual({item.name for item in snapshots}, set(names))
+        self.assertTrue(all(item.result is OutcomeKind.SUCCEEDED for item in snapshots))
+        self.assertTrue(all(item.attempts_started == 1 for item in snapshots))
+        self.assertEqual(pool.orchestrator.worker_pool.occupied_count, 0)
 
 
 if __name__ == "__main__":

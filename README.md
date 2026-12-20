@@ -61,7 +61,7 @@ an `Orchestrator`. Here is a `FileWriter` that logs a message every second and
 stops after five cycles ([`examples/example_periodic_agent.py`](examples/example_periodic_agent.py)):
 
 ``` python
-from PyOrchestrate.core.orchestrator import Orchestrator
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
 from PyOrchestrate.core.agent.periodic_agent import PeriodicProcessAgent
 
 
@@ -89,16 +89,10 @@ class FileWriter(PeriodicProcessAgent):
 if __name__ == "__main__":
     orchestrator = Orchestrator()
 
-    # register agents
-    orchestrator.register_agent(FileWriter, "FileWriter")
-    orchestrator.register_agent(
-        FileWriter,
-        "FileWriter2",
-        custom_config=FileWriter.Config(execution_interval=0.2, directory="/tmp2"),
-    )
-
-    # start agent
     orchestrator.start()
+    orchestrator.apply(JobSpec("FileWriter", AgentTemplate(FileWriter)))
+    custom = FileWriter.Config(execution_interval=0.2, directory="/tmp2")
+    orchestrator.apply(JobSpec("FileWriter2", AgentTemplate(FileWriter, custom)))
 
     # wait for agent to complete
     orchestrator.join()
@@ -134,7 +128,7 @@ CPU-bound, isolated work, a thread for I/O-bound work that shares memory.
 
 Every type drives your hook from a `@final` method you must not override —
 `LoopingAgent.execute`, `PeriodicAgent.cycle`, `PoolAgent.runner` — so
-implement the one named in the table. A `PoolAgent` registers its children in
+implement the one named in the table. A `PoolAgent` applies its child workloads in
 `setup` and can observe each supervision pass through `pre_runner` and
 `post_runner`.
 
@@ -219,8 +213,9 @@ with an empty agent list. Runtime commands use ZeroMQ.
 | --- | --- |
 | `ps` | list all agents and their status |
 | `status` | orchestrator or single-agent status |
-| `dependencies` | show the declared agent dependencies |
-| `start` / `stop` | drive a single agent |
+| `workloads` | list Deployments and Jobs |
+| `workload-status NAME` | inspect one workload |
+| `scale NAME REPLICAS` / `cancel NAME` | set a Deployment target or cancel a Job |
 | `history` / `history-stats` | event history and aggregated statistics |
 | `stats` | live resource usage, like `docker stats` |
 | `commands` | list the commands this orchestrator allows |

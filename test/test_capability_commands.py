@@ -8,6 +8,7 @@ from typing import Any, Callable, Iterator
 import pytest
 
 from PyOrchestrate.client import request
+from PyOrchestrate import AgentTemplate, DeploymentSpec
 from PyOrchestrate.core.agent import LoopingThreadAgent
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
@@ -68,10 +69,10 @@ def serving(allowed_commands: Any = None) -> Iterator[tuple[Orchestrator, str]]:
         ),
         name="commands_orchestrator",
     )
-    orchestrator.register_agent(Sensors, "sensors")
-    orchestrator.register_agent(Valve, "valve")
-    orchestrator.register_agent(Plain, "plain")
     orchestrator.start()
+    orchestrator.apply(DeploymentSpec("sensors", AgentTemplate(Sensors), 1))
+    orchestrator.apply(DeploymentSpec("valve", AgentTemplate(Valve), 1))
+    orchestrator.apply(DeploymentSpec("plain", AgentTemplate(Plain), 1))
     joiner = threading.Thread(target=orchestrator.join, daemon=True)
     joiner.start()
     try:

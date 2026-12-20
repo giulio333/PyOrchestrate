@@ -23,7 +23,7 @@ from mcp.types import (
     Tool,
     ToolAnnotations,
 )
-from pydantic import Field
+from pydantic import Field, StrictInt
 
 from PyOrchestrate import __version__
 from PyOrchestrate.client import OrchestratorUnavailable, request
@@ -191,7 +191,7 @@ def create_server(
     """Build an MCP server exposing the orchestrator at ``address``.
 
     The read-only tools, ``list_capabilities`` included, are always
-    registered; ``start_agent`` and ``stop_agent`` only with
+    registered; ``scale_workload`` and ``cancel_job`` only with
     ``allow_control``, and ``shutdown`` never. The orchestrator's
     ``allowed_commands`` still decide what is permitted: a command it denies
     comes back as a tool error. The orchestrator is not contacted here: it may
@@ -208,7 +208,7 @@ def create_server(
 
     Args:
         address: ZeroMQ address of the orchestrator command interface.
-        allow_control: Also register the tools that start and stop agents,
+        allow_control: Also register the tools that scale Deployments and cancel Jobs,
             and list the capabilities with side effects.
         timeout: Seconds each tool call waits for the orchestrator; a
             capability tool may wait longer, as described above.
@@ -267,10 +267,15 @@ def create_server(
         """Return the number of events of each type, optionally for one agent."""
         return send("history-stats", [json.dumps({"agent": agent} if agent else {})])
 
-    @server.tool(name="dependencies", annotations=_READ_ONLY)
-    def dependencies() -> Dict[str, Any]:
-        """Return the declared dependencies: each agent with the agents it depends on."""
-        return send("dependencies")
+    @server.tool(name="list_workloads", annotations=_READ_ONLY)
+    def list_workloads() -> Dict[str, Any]:
+        """List the accepted Deployments and Jobs."""
+        return send("list_workloads")
+
+    @server.tool(name="workload_status", annotations=_READ_ONLY)
+    def workload_status(name: str) -> Dict[str, Any]:
+        """Return a workload's desired and observed state."""
+        return send("workload_status", [name])
 
     @server.tool(name="stats", annotations=_READ_ONLY)
     def stats() -> Dict[str, Any]:
@@ -284,14 +289,14 @@ def create_server(
 
     if allow_control:
 
-        @server.tool(name="start_agent", annotations=_CONTROL)
-        def start_agent(name: str) -> Dict[str, Any]:
-            """Start a registered agent that is not running."""
-            return send("start", [name])
+        @server.tool(name="scale_workload", annotations=_CONTROL)
+        def scale_workload(name: str, replicas: StrictInt) -> Dict[str, Any]:
+            """Set a Deployment replica target."""
+            return send("scale_workload", [name, replicas])
 
-        @server.tool(name="stop_agent", annotations=_CONTROL)
-        def stop_agent(name: str) -> Dict[str, Any]:
-            """Ask a running agent to stop."""
-            return send("stop", [name])
+        @server.tool(name="cancel_job", annotations=_CONTROL)
+        def cancel_job(name: str) -> Dict[str, Any]:
+            """Cancel a Job."""
+            return send("cancel_job", [name])
 
     return server

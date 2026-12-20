@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Breaking:** Start the engine before applying `DeploymentSpec` or `JobSpec`
+  with an `AgentTemplate`. The workload controller replaces per-agent
+  registration, startup ordering, and individual start/stop commands.
+  Use `workloads`, `workload-status`, `scale`, and `cancel` to operate workloads.
+  `PoolAgent.Config.workloads` declares the inner engine's Jobs and Deployments.
+
 ### Changed
 
 - The runtime monitor now reclaims worker slots and advances the startup queue

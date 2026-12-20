@@ -51,14 +51,14 @@ each running in its own process or thread. Its internals live in
 
 | Component | Role |
 | --- | --- |
-| `DependencyGraph` | declared inter-agent dependencies and their start order |
+| `WorkloadController` | desired state, admission order, and retries |
 | `AgentLifecycleManager` | start, stop and restart of the individual agent |
-| `WorkerPoolScheduler` | the worker slots the agents actually run in |
+| `WorkerPoolScheduler` | exact-key worker slot reservations |
 | `OrchestratorEventBus` + `EventStore` | emission and history of the events |
 | `MessageRouter` | inbound agent messages routed onto the bus |
 | `CommandInterface` | the ZeroMQ endpoint the CLI and the web interface talk to |
 | `PluginManager` | orchestrator-level plugins |
-| `OMemory` | registry of the agent entries, their groups and lifecycle state |
+| `OMemory` | runtime entries and their lifecycle state |
 
 Agents live in `PyOrchestrate/core/agent/`, each in a `Process` and a `Thread`
 flavour: `BaseAgent` (`setup` / `execute` / `on_stop`), `LoopingAgent`
@@ -96,7 +96,7 @@ Conventions that silently break things when ignored:
   `uv run mypy` must stay clean, and it is a required check in CI.
 
 The CLI (`pyorchestrate`, `PyOrchestrate/cli.py`) exposes `create`, `ps`,
-`status`, `dependencies`, `start`, `stop`, `commands`, `shutdown`, `history`,
+`status`, `workloads`, `workload-status`, `scale`, `cancel`, `commands`, `shutdown`, `history`,
 `history-stats` and `stats`, all speaking to `CommandInterface` over ZeroMQ.
 `pyorchestrate-web` serves the FastAPI interface in
 `PyOrchestrate/web_interface/`.

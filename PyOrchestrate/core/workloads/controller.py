@@ -1,0 +1,363 @@
+"""Serial workload ownership and admission."""
+
+from collections.abc import Callable
+from concurrent.futures import Future
+from dataclasses import replace
+from itertools import count
+from logging import getLogger
+from queue import Empty, Queue
+from threading import Event, Lock, Thread
+from time import monotonic
+from uuid import UUID, uuid4
+
+from PyOrchestrate.core.attempt import AttemptKey, AttemptOutcome, OutcomeKind
+from PyOrchestrate.core.orchestrator.runtime_monitor import TerminalAttempt
+from PyOrchestrate.core.orchestrator.worker_pool import WorkerPoolScheduler
+from PyOrchestrate.core.workloads.reconcile import reconcile, settle
+from PyOrchestrate.core.workloads.spec import DeploymentSpec, JobSpec, PreparedSpec
+from PyOrchestrate.core.workloads.state import Instance, WorkloadSnapshot, WorkloadState
+
+logger = getLogger(__name__)
+
+
+class WorkloadTypeError(ValueError):
+    """The operation does not apply to the existing workload type."""
+
+
+class WorkloadController:
+    def __init__(
+        self,
+        pool: WorkerPoolScheduler,
+        launch: Callable[[PreparedSpec, str, AttemptKey], None],
+        stop: Callable[[str, AttemptKey], None],
+        retire: Callable[[str, TerminalAttempt], None],
+        clock: Callable[[], float] = monotonic,
+    ):
+        self.pool = pool
+        self._launch = launch
+        self._stop = stop
+        self._retire = retire
+        self._clock = clock
+        self._states: dict[str, WorkloadState] = {}
+        self._attempts: dict[AttemptKey, tuple[WorkloadState, Instance]] = {}
+        self._waiting: dict[UUID, tuple[WorkloadState, Instance]] = {}
+        self._inbox: Queue[Callable[[], None]] = Queue()
+        self._gate = Lock()
+        self._thread: Thread | None = None
+        self._admissions = count(1)
+        self._intents = count(1)
+        self._closing = False
+        self._armed = False
+        self._deadline: float | None = None
+        self.closed = Event()
+        self.drained = Event()
+        self.drained.set()
+        self.snapshots: tuple[WorkloadSnapshot, ...] = ()
+
+    def start(self) -> None:
+        with self._gate:
+            if self._thread is not None:
+                return
+            if self.closed.is_set():
+                raise RuntimeError("Workload admissions are closed")
+            self._thread = Thread(
+                target=self._run, name="WorkloadController", daemon=True
+            )
+            self._thread.start()
+
+    def _submit(
+        self, operation: Callable[[], None], name: str | None = None
+    ) -> WorkloadSnapshot | None:
+        future: Future[WorkloadSnapshot | None] = Future()
+
+        def run():
+            try:
+                if self.closed.is_set():
+                    raise RuntimeError("Workload admissions are closed")
+                operation()
+                self._advance()
+                future.set_result(self.inspect(name) if name is not None else None)
+            except Exception as error:
+                future.set_exception(error)
+
+        with self._gate:
+            if self._thread is None:
+                raise RuntimeError("Orchestrator has not started")
+            if self.closed.is_set():
+                raise RuntimeError("Workload admissions are closed")
+            self._inbox.put(run)
+        return future.result()
+
+    def _run(self) -> None:
+        while True:
+            if self.closed.is_set() and not self._attempts:
+                with self._gate:
+                    if self._inbox.empty():
+                        return
+            try:
+                timeout = (
+                    None
+                    if self._deadline is None
+                    else max(0, self._deadline - self._clock())
+                )
+                task = self._inbox.get(timeout=timeout)
+            except Empty:
+                self._advance()
+            else:
+                task()
+
+    def inspect(self, name: str) -> WorkloadSnapshot:
+        for snapshot in self.snapshots:
+            if snapshot.name == name:
+                return snapshot
+        raise KeyError(name)
+
+    def apply(self, prepared: PreparedSpec) -> WorkloadSnapshot:
+        spec = prepared.spec
+
+        def apply():
+            state = self._states.get(spec.name)
+            if state is None:
+                self._states[spec.name] = WorkloadState(prepared)
+            else:
+                previous = state.prepared.spec
+                if (
+                    type(previous) is not type(spec)
+                    or state.prepared.template_key != prepared.template_key
+                    or (
+                        isinstance(previous, JobSpec)
+                        and isinstance(spec, JobSpec)
+                        and previous.max_attempts != spec.max_attempts
+                    )
+                ):
+                    raise ValueError(f"Conflicting workload spec for {spec.name!r}")
+                state.prepared = prepared
+
+        result = self._submit(apply, spec.name)
+        assert result is not None
+        return result
+
+    def scale(self, name: str, replicas: int) -> WorkloadSnapshot:
+        def scale():
+            state = self._states[name]
+            spec = state.prepared.spec
+            if not isinstance(spec, DeploymentSpec):
+                raise WorkloadTypeError(f"{name!r} is not a Deployment")
+            state.prepared = replace(
+                state.prepared, spec=replace(spec, replicas=replicas)
+            )
+
+        result = self._submit(scale, name)
+        assert result is not None
+        return result
+
+    def cancel(self, name: str) -> WorkloadSnapshot:
+        def cancel():
+            state = self._states[name]
+            if not isinstance(state.prepared.spec, JobSpec):
+                raise WorkloadTypeError(f"{name!r} is not a Job")
+            if state.result is None:
+                state.cancelled = True
+                if all(item.key is None for item in state.instances.values()):
+                    state.result = OutcomeKind.CANCELLED
+
+        result = self._submit(cancel, name)
+        assert result is not None
+        return result
+
+    def arm(self) -> None:
+        if not self.closed.is_set():
+            try:
+                self._submit(lambda: setattr(self, "_armed", True))
+            except RuntimeError:
+                if not self.closed.is_set():
+                    raise
+
+    def close(self) -> None:
+        with self._gate:
+            if self._thread is None:
+                self.closed.set()
+                return
+        try:
+            self._submit(self._close)
+        except RuntimeError:
+            if not self.closed.is_set():
+                raise
+
+    def _close(self) -> None:
+        self._closing = True
+        for state in self._states.values():
+            state.cancelled = True
+            if isinstance(state.prepared.spec, JobSpec) and state.result is None:
+                if all(item.key is None for item in state.instances.values()):
+                    state.result = OutcomeKind.CANCELLED
+
+    def observe(
+        self, key: AttemptKey, *, active: bool = False, ready: bool | None = None
+    ) -> None:
+        def observe():
+            current = self._attempts.get(key)
+            if current is not None and not current[1].stopping:
+                instance = current[1]
+                instance.active |= active
+                if ready is not None:
+                    instance.ready = ready
+
+        self._post(observe)
+
+    def startup_expired(self, key: AttemptKey) -> None:
+        def expired():
+            if current := self._attempts.get(key):
+                current[1].startup_expired = True
+
+        self._post(expired)
+
+    def wake(self) -> None:
+        """Wake reconciliation after an injected clock changes."""
+        self._post(lambda: None)
+
+    def terminal(self, terminal: TerminalAttempt) -> None:
+        self._post(lambda: self._consume(terminal))
+
+    def _post(self, operation: Callable[[], None]) -> None:
+        def run():
+            try:
+                operation()
+            except Exception:
+                logger.exception("Could not process workload observation")
+            self._advance()
+
+        self._inbox.put(run)
+
+    def _consume(self, terminal: TerminalAttempt) -> None:
+        current = self._attempts.pop(terminal.key, None)
+        if current is None:
+            return
+        state, instance = current
+        try:
+            self._retire(instance.name, terminal)
+        except Exception:
+            logger.exception("Could not retire workload attempt %s", terminal.key)
+        finally:
+            self.pool.release(terminal.key)
+        was_stopping = instance.stopping
+        instance.intent_order = next(self._intents)
+        settle(
+            state,
+            instance,
+            terminal.outcome.kind,
+            terminal.outcome.reason,
+            self._clock(),
+        )
+        if was_stopping or state.target == 0:
+            del state.instances[instance.id]
+
+    def _advance(self) -> None:
+        now = self._clock()
+        self._deadline = min(
+            (
+                deadline
+                for state in self._states.values()
+                if (deadline := self._reconcile(state, now)) is not None
+            ),
+            default=None,
+        )
+        if not self._closing:
+            self._admit()
+            if (
+                self._armed
+                and not self._attempts
+                and not any(state.target for state in self._states.values())
+            ):
+                self._close()
+        self.snapshots = tuple(
+            self._snapshot(state, now) for state in self._states.values()
+        )
+        if self._closing:
+            with self._gate:
+                self.closed.set()
+        if not self._attempts:
+            self.drained.set()
+
+    def _reconcile(self, state: WorkloadState, now: float) -> float | None:
+        decision = reconcile(state, now)
+        for instance_id in decision.revoke:
+            self._waiting.pop(instance_id, None)
+            del state.instances[instance_id]
+        for key in decision.stop:
+            _, instance = self._attempts[key]
+            instance.stopping = True
+            self._stop(instance.name, key)
+        for _ in range(decision.create):
+            instance_id = uuid4()
+            name = state.prepared.spec.name
+            if state.instances or any(
+                item.name == name
+                for other in self._states.values()
+                for item in other.instances.values()
+            ):
+                name = f"{name}-{instance_id.hex}"
+            state.instances[instance_id] = Instance(
+                instance_id, name, intent_order=next(self._intents)
+            )
+        for item in state.instances.values():
+            if (
+                item.key is None
+                and item.eligible_at <= now
+                and item.id not in self._waiting
+            ):
+                item.intent_order = next(self._intents)
+                self._waiting[item.id] = (state, item)
+        return decision.deadline
+
+    def _admit(self) -> None:
+        while self._waiting:
+            instance_id = next(iter(self._waiting))
+            state, instance = self._waiting[instance_id]
+            key = AttemptKey(instance_id, instance.generation + 1)
+            if not self.pool.try_reserve(key):
+                return
+            self.drained.clear()
+            del self._waiting[instance_id]
+            instance.admission_order = next(self._admissions)
+            instance.generation = key.generation
+            instance.key = key
+            state.attempts_started += 1
+            self._attempts[key] = (state, instance)
+            try:
+                self._launch(state.prepared, instance.name, key)
+            except Exception as error:
+                self.terminal(TerminalAttempt(key, AttemptOutcome.failure(error)))
+
+    def _snapshot(self, state: WorkloadState, now: float) -> WorkloadSnapshot:
+        instances = tuple(state.instances.values())
+        spec = state.prepared.spec
+        return WorkloadSnapshot(
+            spec.name,
+            state.id,
+            "deployment" if isinstance(spec, DeploymentSpec) else "job",
+            spec.replicas if isinstance(spec, DeploymentSpec) else None,
+            sum(item.key is None for item in instances),
+            sum(
+                item.key is not None and not item.active and not item.stopping
+                for item in instances
+            ),
+            sum(item.active and not item.stopping for item in instances),
+            sum(item.ready and item.active and not item.stopping for item in instances),
+            sum(item.stopping for item in instances),
+            state.result,
+            state.attempts_started,
+            min(
+                (
+                    item.eligible_at - now
+                    for item in instances
+                    if item.key is None and item.eligible_at > now
+                ),
+                default=None,
+            ),
+            (
+                "startup budget expired; waiting for launch to settle"
+                if any(item.startup_expired for item in instances)
+                else state.reason
+            ),
+        )

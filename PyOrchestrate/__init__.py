@@ -18,3 +18,44 @@ except PackageNotFoundError:  # pragma: no cover - source checkout only
     __version__ = "0.0.0.dev0"
 
 __all__ = ["__version__"]
+
+
+# Keep initial package loading independent of the runtime and command adapters.
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from PyOrchestrate.core.orchestrator.orchestrator import (
+        Orchestrator as Orchestrator,
+        RunMode as RunMode,
+    )
+    from PyOrchestrate.core.workloads.spec import (
+        AgentTemplate as AgentTemplate,
+        DeploymentSpec as DeploymentSpec,
+        JobSpec as JobSpec,
+        WorkloadSpec as WorkloadSpec,
+    )
+    from PyOrchestrate.core.workloads.state import WorkloadSnapshot as WorkloadSnapshot
+
+__all__ += [
+    "Orchestrator",
+    "RunMode",
+    "AgentTemplate",
+    "DeploymentSpec",
+    "JobSpec",
+    "WorkloadSpec",
+    "WorkloadSnapshot",
+]
+
+
+def __getattr__(name: str):
+    from importlib import import_module
+
+    if name in {"Orchestrator", "RunMode"}:
+        return getattr(
+            import_module("PyOrchestrate.core.orchestrator.orchestrator"), name
+        )
+    if name in {"AgentTemplate", "DeploymentSpec", "JobSpec", "WorkloadSpec"}:
+        return getattr(import_module("PyOrchestrate.core.workloads.spec"), name)
+    if name == "WorkloadSnapshot":
+        return getattr(import_module("PyOrchestrate.core.workloads.state"), name)
+    raise AttributeError(name)

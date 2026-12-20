@@ -15,7 +15,7 @@ import atexit
 import threading
 import weakref
 from datetime import datetime
-from typing import Callable, Dict, List, Optional
+from typing import Callable, List, Optional
 from concurrent.futures import ThreadPoolExecutor
 
 # Thread-safe logger configuration
@@ -98,7 +98,7 @@ class EventManager:
         Args:
             max_workers (int): Maximum number of worker threads in the thread pool.
         """
-        self._listeners: Dict[Enum, List[Callable]] = {}
+        self._listeners: dict[Enum, List[Callable]] = {}
         self._shutdown: bool = False
         self._max_workers: int = max_workers
         self._executor: Optional[ThreadPoolExecutor] = None
@@ -180,91 +180,39 @@ class EventManager:
         if not listeners:
             return
 
-        # Create default data only if needed by at least one callback
-        default_data = self._create_default_data_if_needed(listeners)
-
+        now = datetime.now()
+        defaults = {
+            "event_date": now.date().isoformat(),
+            "event_time": now.time().isoformat(),
+        }
         for callback in listeners:
-            # Filter parameters based on function signature
-            sig = inspect.signature(callback)
-
-            # Check if callback accepts **kwargs (variable keyword arguments)
-            accepts_var_kwargs = any(
-                p.kind == p.VAR_KEYWORD for p in sig.parameters.values()
-            )
-
-            if accepts_var_kwargs:
-                # If callback accepts **kwargs, pass all kwargs
-                filtered_kwargs = kwargs.copy()
-            else:
-                # Otherwise, filter kwargs based on parameter names
-                filtered_kwargs = {
-                    k: v for k, v in kwargs.items() if k in sig.parameters
-                }
-
-            # Add default data only if the callback accepts these parameters
-            for key, value in default_data.items():
-                if accepts_var_kwargs or key in sig.parameters:
-                    filtered_kwargs[key] = value
-
-            # Execute callback asynchronously
-            if self._executor is not None:  # Safety check
+            with self._executor_lock:
+                if self._shutdown or self._executor is None:
+                    return
                 self._executor.submit(
-                    self._execute_callback, callback, args, filtered_kwargs
+                    self._execute_callback, callback, args, kwargs, defaults
                 )
 
-    def _create_default_data_if_needed(
-        self, listeners: List[Callable]
-    ) -> Dict[str, str]:
-        """
-        Creates default data only if at least one callback needs it.
-
-        Args:
-            listeners: List of callback functions to check.
-
-        Returns:
-            Dictionary with default data if needed, empty dictionary otherwise.
-        """
-        default_keys = {"event_date", "event_time"}
-
-        # Check if any listener needs default data
-        needs_default_data = False
-        for callback in listeners:
-            sig = inspect.signature(callback)
-
-            # Check if callback accepts **kwargs or explicitly named default parameters
-            accepts_var_kwargs = any(
-                p.kind == p.VAR_KEYWORD for p in sig.parameters.values()
-            )
-            has_default_params = any(key in sig.parameters for key in default_keys)
-
-            if accepts_var_kwargs or has_default_params:
-                needs_default_data = True
-                break
-
-        if not needs_default_data:
-            return {}
-
-        # Create default data only when needed
-        return {
-            "event_date": datetime.now().date().isoformat(),
-            "event_time": datetime.now().time().isoformat(),
-        }
-
-    def _execute_callback(self, callback: Callable, args, kwargs):
-        """
-        Executes the callback safely, catching any exceptions.
-
-        Args:
-            callback (Callable): The callback to execute.
-            args (tuple): Positional arguments.
-            kwargs (dict): Keyword arguments.
-        """
+    def _execute_callback(self, callback: Callable, args, kwargs, defaults):
+        """Inspect and invoke the listener in its executor thread."""
         try:
-            callback(*args, **kwargs)
-        except Exception as e:
-            logger.exception(
-                "Error executing callback %s: %s", callback.__name__, str(e)
+            try:
+                parameters = inspect.signature(callback).parameters
+            except (TypeError, ValueError):
+                callback(*args, **kwargs)
+                return
+            accepts_var_kwargs = any(
+                parameter.kind == parameter.VAR_KEYWORD
+                for parameter in parameters.values()
             )
+            filtered = {
+                name: value
+                for name, value in (kwargs | defaults).items()
+                if accepts_var_kwargs or name in parameters
+            }
+            callback(*args, **filtered)
+        except Exception as error:
+            logger.exception("Error executing callback %r: %s", callback, error)
 
     def shutdown(self, wait: bool = True):
         """
@@ -273,11 +221,10 @@ class EventManager:
         Args:
             wait (bool): If True, waits for all running tasks to complete.
         """
-        if self._shutdown:
-            return
-
-        self._shutdown = True
-
-        if self._executor is not None:
-            self._executor.shutdown(wait=wait)
-            self._executor = None
+        with self._executor_lock:
+            if self._shutdown:
+                return
+            self._shutdown = True
+            executor, self._executor = self._executor, None
+        if executor is not None:
+            executor.shutdown(wait=wait)

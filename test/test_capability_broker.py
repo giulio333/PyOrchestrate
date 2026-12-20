@@ -8,6 +8,7 @@ from typing import Any, Callable, Iterator
 
 import pytest
 
+from PyOrchestrate import AgentTemplate, DeploymentSpec
 from PyOrchestrate.core.agent import LoopingProcessAgent, LoopingThreadAgent
 from PyOrchestrate.core.capabilities import CapabilityError, capability
 from PyOrchestrate.core.orchestrator.memory import AgentLifecycleState
@@ -104,9 +105,9 @@ def running(agents: dict[str, type], **config: Any) -> Iterator[Orchestrator]:
         ),
         name="broker_orchestrator",
     )
-    for name, agent_class in agents.items():
-        orchestrator.register_agent(agent_class, name)
     orchestrator.start()
+    for name, agent_class in agents.items():
+        orchestrator.apply(DeploymentSpec(name, AgentTemplate(agent_class), 1))
     joiner = threading.Thread(target=orchestrator.join, daemon=True)
     joiner.start()
     try:
@@ -226,8 +227,8 @@ def test_method_exception_is_500_with_type_and_message(orch):
 
 def test_stopped_agent_is_409_then_works_after_start(orch):
     broker = orch.capability_broker
-    orch.worker_pool.stop_agent("sensors")
-    wait_for(lambda: not orch.worker_pool.is_started("sensors"))
+    orch.scale("sensors", 0)
+    wait_for(lambda: not orch.workload("sensors").active)
 
     code = code_of(
         lambda: broker.invoke("sensors", "current", {}, allow_side_effects=False)
@@ -235,7 +236,8 @@ def test_stopped_agent_is_409_then_works_after_start(orch):
     assert code == 409
     assert broker.is_ready("sensors") is False
 
-    orch.worker_pool.start_agent("sensors")
+    wait_for(lambda: orch.workload("sensors").stopping == 0)
+    orch.scale("sensors", 1)
     wait_for(lambda: broker.is_ready("sensors"))
 
     result = broker.invoke("sensors", "current", {}, allow_side_effects=False)
@@ -365,17 +367,18 @@ def test_process_agent_capability(proc_orch):
 
 def test_restart_drops_old_answers_and_fails_queued_calls(orch):
     broker = orch.capability_broker
-    old_generation = orch.memory.get_agent("slow").generation_id
+    old_key = orch.memory.get_agent("slow").current_attempt_key
     late = Call(orch, "slow", "wait", {"seconds": 2.0}, timeout=0.5)
     wait_for(Slow.started.is_set)
     queued = Call(orch, "slow", "generation", {})
     assert late.join().error.code == 504
 
-    orch.worker_pool.stop_agent("slow")
+    orch.scale("slow", 0)
 
     assert queued.join().error.code == 502
-    wait_for(lambda: not orch.worker_pool.is_started("slow"))
-    orch.worker_pool.start_agent("slow")
+    wait_for(lambda: not orch.workload("slow").active)
+    wait_for(lambda: orch.workload("slow").stopping == 0)
+    orch.scale("slow", 1)
     wait_for(lambda: broker.is_ready("slow"))
     # The old generation's call is still running; its answer comes later.
     wait_for(Slow.finished.is_set)
@@ -383,7 +386,8 @@ def test_restart_drops_old_answers_and_fails_queued_calls(orch):
 
     generation = broker.invoke("slow", "generation", {}, allow_side_effects=False)
 
-    assert generation == old_generation + 1
+    assert generation == 1
+    assert orch.memory.get_agent("slow").current_attempt_key != old_key
     assert pending(orch) == 0
 
 
@@ -398,8 +402,7 @@ def test_process_dead_with_queued_requests_restarts_and_shuts_down(proc_orch):
 
     assert [call.join().error.code for call in calls] == [502, 502, 502]
 
-    wait_for(lambda: not proc_orch.worker_pool.is_started("proc"))
-    proc_orch.worker_pool.start_agent("proc")
+    wait_for(lambda: not proc_orch.workload("proc").active)
     wait_for(lambda: broker.is_ready("proc"))
     assert broker.invoke("proc", "echo", {"value": "y"}, allow_side_effects=False)
     channel = proc_orch.memory.get_agent("proc").capability_channel
@@ -418,12 +421,11 @@ def test_stop_during_a_call_longer_than_agent_stop_timeout():
         call = Call(orchestrator, "slow", "wait", {"seconds": 3.0})
         wait_for(Slow.started.is_set)
 
-        orchestrator.worker_pool.stop_agent("slow")
+        orchestrator.scale("slow", 0)
 
         assert call.join().result == "done"
-        wait_for(lambda: not orchestrator.worker_pool.is_started("slow"))
-        entry = orchestrator.memory.get_agent("slow")
-        assert entry.state is AgentLifecycleState.TERMINATED
+        wait_for(lambda: orchestrator.workload("slow").stopping == 0)
+        assert orchestrator.memory.get_agent("slow") is None
 
 
 def test_shutdown_during_a_call_longer_than_agent_stop_timeout():

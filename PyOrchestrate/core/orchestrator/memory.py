@@ -623,48 +623,12 @@ class AgentEntry:
         return f"<AgentEntry: {self.name}>"
 
 
-class Group:
-    """
-    A group of agents.
-    """
-
-    def __init__(self, name: str):
-        self.name = name
-        self.agent_names: List[str] = []
-
-    def add_agent(self, agent_name: str) -> None:
-        """
-        Adds an agent (identified by its name) to the group.
-        """
-        if agent_name not in self.agent_names:
-            self.agent_names.append(agent_name)
-
-    def remove_agent(self, agent_name: str) -> None:
-        """
-        Removes an agent from the group.
-        """
-        if agent_name in self.agent_names:
-            self.agent_names.remove(agent_name)
-
-
 class OMemory:
-    """
-    OMemory is a class that stores agents and groups of agents.
-
-    Agents are stored as `AgentEntry` objects, which contain some metadata and the agent instance.
-
-    Attributes:
-        _agents (Dict[str, AgentEntry]): Map from agent name to `AgentEntry` object.
-        _groups (Dict[str, Group]): Map from group name to `Group` object.
-        _agents_history (Dict[str, List[Dict[str, Any]]]): Map from agent name to a list of recorded events.
-
-    """
+    """Track currently admitted runtime entries for lifecycle and routing."""
 
     def __init__(self) -> None:
         # Map from agent name to its `AgentEntry` object
         self._agents: Dict[str, AgentEntry] = {}
-        # Map from group name to its `Group` object
-        self._groups: Dict[str, Group] = {}
         # Map from agent name to a list of timestamped events
         self._agents_history: Dict[str, List[Dict[str, Any]]] = {}
 
@@ -741,54 +705,9 @@ class OMemory:
 
         return entry
 
-    def create_group(self, group_name: str) -> None:
-        """
-        Creates an empty group, unless it already exists.
-        """
-        if group_name not in self._groups:
-            self._groups[group_name] = Group(group_name)
-
-    def add_agent_to_group(self, agent_name: str, group_name: str) -> None:
-        """
-        Adds an existing agent to the given group, when the group exists.
-        """
-        if agent_name in self._agents and group_name in self._groups:
-            group = self._groups[group_name]
-            group.add_agent(agent_name)
-
-    def remove_agent_from_group(self, agent_name: str, group_name: str) -> None:
-        """
-        Removes an agent from the given group, when the group exists.
-        """
-        if group_name in self._groups:
-            group = self._groups[group_name]
-            group.remove_agent(agent_name)
-
-    def get_group(self, group_name: str) -> Optional[Group]:
-        """
-        Returns the `Group` object, when it exists.
-        """
-        return self._groups.get(group_name)
-
-    def get_group_agents(self, group_name: str) -> List[AgentProtocol]:
-        """
-        Returns the list of agent instances belonging to the group.
-
-        Notes:
-            Only agents that have been started have an instance. A member that
-            is merely registered, or still waiting in the worker queue, is
-            skipped: reading `entry.instance` for it used to raise instead of
-            returning the group's running agents.
-        """
-        group = self._groups.get(group_name)
-        if not group:
-            return []
-        instances: List[AgentProtocol] = []
-        for agent_name in group.agent_names:
-            entry = self._agents.get(agent_name)
-            if entry is not None and entry.is_initialized:
-                instances.append(entry.instance)
-        return instances
+    def remove_agent(self, name: str) -> None:
+        self._agents.pop(name, None)
+        self._agents_history.pop(name, None)
 
     def get_agent_stats(
         self, agent_name: str
@@ -857,4 +776,4 @@ class OMemory:
         self._agents_history[agent_name].append(event)
 
     def __str__(self):
-        return f"<OrchestratorMemory: {len(self._agents)} agents, {len(self._groups)} groups.>"
+        return f"<OrchestratorMemory: {len(self._agents)} agents.>"

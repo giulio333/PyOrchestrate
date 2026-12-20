@@ -62,9 +62,9 @@ The handler recognizes:
 |---|---|
 | `ps` | List registered agents |
 | `status` | Read orchestrator or agent status |
-| `dependencies` | Read the dependency mapping |
-| `start` | Start a registered agent |
-| `stop` | Stop a registered agent |
+| `list_workloads`, `workload_status` | Read workload snapshots |
+| `scale_workload` | Set a Deployment target |
+| `cancel_job` | Cancel a Job |
 | `commands` | Inspect effective permissions |
 | `stats` | Read resource statistics |
 | `history` | Read event history |
@@ -83,7 +83,7 @@ Every command but `invoke` is executed and answered in the socket thread, in arr
 2. a worker passes the call to the orchestrator's `CapabilityBroker`, which queues it to the agent and waits for the answer, the deadline or the end of the agent;
 3. the worker queues the reply, and the socket thread sends it to that client after its next poll, every 50 ms at most — the socket is only ever used from its own thread.
 
-So a slow capability does not hold up `ps`, `stop` or any other command. The call's deadline counts from the arrival time taken in step 1: a request that waited for a free worker past its deadline is answered `504` and never sent to the agent.
+So a slow capability does not hold up `ps`, `scale_workload` or any other command. The call's deadline counts from the arrival time taken in step 1: a request that waited for a free worker past its deadline is answered `504` and never sent to the agent.
 
 When the interface stops, the pool takes no more work, requests not started yet are cancelled, and replies not sent by then are discarded. The orchestrator fails the calls still waiting before it stops the interface, so no worker is left waiting on an agent.
 
@@ -97,27 +97,16 @@ CLI or web client
     -> ZeroMQ COMMAND ServiceMessage
     -> CommandInterface
     -> CommandHandler
-    -> WorkerPoolScheduler
-    -> AgentLifecycleManager
+    -> Orchestrator API
+    -> Workload controller
 ```
 
-`start` calls `worker_pool.start_agent()`, preserving capacity reservation and
-FIFO queueing. `stop` calls `worker_pool.stop_agent()`, which removes a queued
-request when necessary and then delegates lifecycle cancellation or the
-cooperative stop request. The orchestrator does not send a `COMMAND`
-`ServiceMessage` to the agent for these operations.
+The `scale_workload` and `cancel_job` operations acknowledge accepted intent.
+The controller revokes pending starts and records stop requests for admitted
+attempts. A stop request keeps the slot reserved until the observed exit.
 
-`shutdown` touches no agent directly either: it only sets
-`orchestrator._shutdown_requested` and replies immediately. That flag makes
-`Orchestrator.join()` leave its loop, and the shutdown of the agents happens
-there, through
-[`worker_pool.shutdown_all()`](/advanced/orchestrator-internals/worker-pool),
-before this very command interface is stopped.
-
-The `dependencies` handler and the agent-specific `status AGENT_NAME` path read
-`orchestrator.dependency_graph.dependencies`, the same mapping used to compute
-the startup order. See [Runtime Commands](/cli/runtime-commands) for the
-response payloads.
+`shutdown` closes admissions and wakes any caller in `join()` to finish
+teardown. See [Runtime Commands](/cli/runtime-commands) for response payloads.
 
 ## Permission Presets
 
@@ -130,7 +119,8 @@ Allows operational inspection, and the capabilities without side effects:
 ```text
 capabilities
 commands
-dependencies
+list_workloads
+workload_status
 history
 history-stats
 invoke

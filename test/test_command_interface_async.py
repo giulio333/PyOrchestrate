@@ -12,6 +12,7 @@ from typing import Any, Callable, Iterator
 import pytest
 
 from PyOrchestrate.client import OrchestratorUnavailable, request
+from PyOrchestrate import AgentTemplate, DeploymentSpec
 from PyOrchestrate.core.agent import LoopingThreadAgent
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
@@ -71,9 +72,9 @@ def serving(**config: Any) -> Iterator[tuple[Orchestrator, str]]:
         ),
         name="async_commands_orchestrator",
     )
-    orchestrator.register_agent(Slow, "slow")
-    orchestrator.register_agent(Sensors, "sensors")
     orchestrator.start()
+    orchestrator.apply(DeploymentSpec("slow", AgentTemplate(Slow), 1))
+    orchestrator.apply(DeploymentSpec("sensors", AgentTemplate(Sensors), 1))
     joiner = threading.Thread(target=orchestrator.join, daemon=True)
     joiner.start()
     try:
@@ -141,7 +142,7 @@ def test_stop_of_the_busy_agent_is_accepted_during_its_call(orch):
     time.sleep(0.2)
 
     started = time.monotonic()
-    response = send(orch, "stop", ["slow"])
+    response = send(orch, "scale_workload", ["slow", 0])
     elapsed = time.monotonic() - started
 
     assert response["status"] == "success"
@@ -217,6 +218,8 @@ def test_a_call_that_waited_for_a_worker_past_its_deadline_never_starts():
 SHUTDOWN_SCRIPT = """
 import time
 
+from PyOrchestrate import AgentTemplate, DeploymentSpec
+
 from PyOrchestrate.core.agent import LoopingProcessAgent
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
@@ -244,8 +247,8 @@ if __name__ == "__main__":
         ),
         name="shutdown_orchestrator",
     )
-    orchestrator.register_agent(Slow, "slow")
     orchestrator.start()
+    orchestrator.apply(DeploymentSpec("slow", AgentTemplate(Slow), 1))
     orchestrator.join()
 """
 

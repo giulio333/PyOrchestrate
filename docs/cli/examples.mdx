@@ -65,32 +65,19 @@ pyorchestrate status
 pyorchestrate status Worker
 
 # Show the dependency graph
-pyorchestrate dependencies
+pyorchestrate workloads
 ```
 
-## Control Agents
-
-The relevant commands must be allowed by the orchestrator configuration:
+## Control Workloads
 
 ```bash
-pyorchestrate start Worker
-pyorchestrate stop Worker
+pyorchestrate workload-status worker
+pyorchestrate scale worker 0
+pyorchestrate cancel report
 ```
 
-For an operationally read-only deployment:
-
-```python
-config = Orchestrator.Config(
-    command_zmq_address="tcp://127.0.0.1:5555",
-    allowed_commands="monitoring",
-)
-```
-
-Inspect the effective policy:
-
-```bash
-pyorchestrate commands
-```
+Scale sets the desired replica count for a Deployment. Cancel records intent
+for a Job. Status shows the resulting snapshot while attempts finish stopping.
 
 ## Query Event History
 
@@ -125,37 +112,17 @@ From the repository root, run the demo:
 uv run python examples/cli/example_crash_recovery.py
 ```
 
-The producer publishes a sample every second. The process worker reads the
-latest sample and deliberately exits with code 7 when it reaches sample 3.
-The producer continues running while the worker is down.
-
-After the crash message appears, use a second terminal in the repository root:
+The Deployment maintains one process. Its first attempt deliberately exits
+with code 7. After backoff, the controller starts a replacement.
 
 ```bash
-uv run pyorchestrate history --agent Worker --type agent_error --format json
-uv run pyorchestrate ps
-```
-
-Check for an `agent_error` event with `exit_code` set to `"7"` and a stopped
-worker. If the event has not appeared yet, wait for the runtime monitor to
-observe the exit and query the history again. Start a new instance of the
-registered worker:
-
-```bash
-uv run pyorchestrate start Worker
-```
-
-In the first terminal, look for a new worker PID processing samples. The worker
-reads the latest sample, so it can skip samples published while it was down.
-Stop the demo from the second terminal:
-
-```bash
+uv run pyorchestrate history --agent worker --type agent_error --format json
+uv run pyorchestrate workload-status worker
 uv run pyorchestrate shutdown
 ```
 
-The first terminal prints `Shutdown complete: both agents stopped.` and exits.
-If port 5555 is in use, pass `--port 5556` to the demo and
-`--socket tcp://127.0.0.1:5556` to each CLI command.
+The history shows exit code 7. Workload status shows a second attempt after
+the replacement is admitted.
 
 ## Monitor Resource Usage
 
@@ -169,29 +136,8 @@ Press `Ctrl+C` to stop the monitor.
 
 ## JSON Automation
 
-Successful JSON output contains command data at the root:
-
 ```bash
-STATUS=$(pyorchestrate status --format json)
-
-echo "$STATUS" | jq '.running_agents'
-echo "$STATUS" | jq '.total_agents'
-```
-
-List stopped agents:
-
-```bash
-pyorchestrate ps --format json |
-  jq -r '.agents[] | select(.alive == false) | .agent_name'
-```
-
-Restart registered agents that are not alive:
-
-```bash
-for agent in $(pyorchestrate ps --format json |
-  jq -r '.agents[] | select(.alive == false) | .agent_name'); do
-  pyorchestrate start "$agent"
-done
+pyorchestrate workloads --format json | jq '.data.workloads'
 ```
 
 ## Health Check

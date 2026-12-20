@@ -1,141 +1,19 @@
 ---
-title: Orchestrator
+title: "Base Orchestrator"
+description: "Configure engine lifetime, capacity, and operational access."
 ---
 
-# Orchestrator
+Configure `Orchestrator.Config` before starting the engine. `max_workers`
+limits occupied thread and process attempts. `agent_start_timeout` covers
+construction and startup acknowledgement, and `agent_stop_timeout` sets the
+cooperative wait for shutdown.
 
-`Orchestrator` is the built-in coordinator for agent registration, dependency validation, worker scheduling, event history, inter-agent message routing, and external runtime commands.
+With `RunMode.STOP_ON_EMPTY`, calling `join()` arms automatic exit after all
+accepted workload work has settled. Use `RunMode.DAEMON` for a service that
+should continue accepting workloads while idle.
 
-There is no public `BaseOrchestrator` class in the current package. Customize behavior by configuring or subclassing `Orchestrator`.
+The command interface listens on loopback by default. Configure
+`allowed_commands` to restrict remote operations, or set
+`enable_command_interface=False` for an engine managed entirely from Python.
 
-## Lifecycle
-
-```mermaid
-sequenceDiagram
-    participant App
-    participant Orchestrator
-    participant Workers as Worker Pool
-    participant Router as Message Router
-    participant CLI as CLI / Web Client
-    participant Commands as Command Interface
-
-    App->>Orchestrator: Orchestrator(config=...)
-    Orchestrator->>Router: start()
-    Orchestrator->>Commands: bind ZeroMQ ROUTER
-    App->>Orchestrator: register_agent(...)
-    App->>Orchestrator: start()
-    Orchestrator->>Workers: start agents up to max_workers
-    CLI->>Commands: runtime command
-    Commands->>Orchestrator: inspect or control
-
-    alt Work is complete in STOP_ON_EMPTY
-        Orchestrator->>Orchestrator: stop when work is complete
-    else Explicit stop in either mode
-        App->>Orchestrator: stop()
-        Note over CLI,Commands: CLI shutdown also requests a stop
-    end
-
-    Orchestrator->>Workers: shutdown_all(agent_stop_timeout)
-    Workers-->>Orchestrator: names of any surviving agents
-    Orchestrator->>Router: stop()
-    Orchestrator->>Commands: stop()
-```
-
-The orchestrator requests a stop and gives agents time to exit before shutting
-down the router, command interface, and plugins. When `agent_stop_timeout`
-expires, it attempts to terminate surviving process agents and quarantines
-any agents still alive. `shutdown()` reports their names and any launches
-still blocked in construction or startup. These attempts hold their worker
-slots until they finish. After the router closes, the [runtime monitor](/advanced/orchestrator-internals/runtime-monitor)
-can still release those slots locally.
-
-## Configuration
-
-| Attribute | Default | Description |
-|---|---|---|
-| `check_interval` | `1` | Interval in seconds at which `join()` checks for completion |
-| `max_workers` | `5` | Maximum number of occupied worker slots, including pending launches and surviving runtimes |
-| `agent_start_timeout` | `30.0` | Startup budget for agent construction, launch, and the `start_event` acknowledgement |
-| `agent_stop_timeout` | `10.0` | Budget shared by all agents while shutdown waits for them to terminate |
-| `enable_command_interface` | `True` | Enable external runtime commands |
-| `command_zmq_address` | `"tcp://127.0.0.1:5555"` | ZeroMQ ROUTER bind address, loopback-only by default |
-| `allowed_commands` | `None` | Preset, explicit set, or all commands |
-| `run_mode` | `RunMode.STOP_ON_EMPTY` | Orchestrator lifecycle policy |
-| `history_max_events` | `5000` | Event history capacity |
-| `history_payload_bytes` | `256` | Maximum stored event payload size |
-| `capability_max_pending` | `4` | [Capability](/learn/agents/capabilities) calls one agent may have waiting at once; one more is refused with `429` |
-| `command_invoke_workers` | `8` | Worker threads the command interface uses to serve `invoke` |
-
-```python
-from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
-
-config = Orchestrator.Config(
-    max_workers=2,
-    command_zmq_address="tcp://127.0.0.1:5555",
-    run_mode=RunMode.DAEMON,
-)
-
-orchestrator = Orchestrator(
-    config=config,
-    name="MyOrchestrator",
-)
-```
-
-See [Config and Validation](/learn/config_and_validation) for the shared configuration model.
-
-## Main Components
-
-### Agent Memory
-
-`OMemory` stores registered agent entries and groups.
-
-### Dependency Graph
-
-`DependencyGraph` validates agent dependencies and determines which agents can start.
-
-### Worker Pool
-
-`WorkerPoolScheduler` enforces `max_workers` and queues agents when no execution slot is available.
-
-### Event Bus and Store
-
-`OrchestratorEventBus` combines event dispatch with bounded event history. Every event emitted through it reaches both the registered callbacks and `EventStore`.
-
-### Message Router
-
-`MessageRouter` consumes agent messages and forwards lifecycle information to the event bus, which dispatches the callbacks and records the event in history.
-
-### Command Interface
-
-When enabled, `CommandInterface` binds a ZeroMQ ROUTER socket and serves CLI or web monitoring clients.
-
-## Register and Run Agents
-
-```python
-orchestrator.register_agent(Worker, "Worker1")
-orchestrator.register_agent(Worker, "Worker2")
-
-orchestrator.start()
-orchestrator.join()
-```
-
-For a continuously available orchestrator, use `RunMode.DAEMON` and request shutdown through the CLI:
-
-```bash
-pyorchestrate shutdown
-```
-
-## Subclassing
-
-Subclass `Orchestrator` when configuration alone is insufficient:
-
-```python
-from PyOrchestrate.core.orchestrator import Orchestrator
-
-
-class MyOrchestrator(Orchestrator):
-    class Config(Orchestrator.Config):
-        max_workers = 2
-```
-
-Prefer passing an `Orchestrator.Config` instance when only values need to change.
+See [workload lifecycle](/learn/orchestrator/index) and the [API reference](/api/orchestrator).

@@ -1,7 +1,7 @@
 """
 HTTP Server for PyOrchestrate Web Interface
 
-Provides a REST API that exposes orchestrator data in read-only mode.
+Provides a REST API for orchestrator monitoring and optional workload control.
 Communicates with the orchestrator via ZeroMQ using the same
 protocol as the CLI. Blocking command requests run in FastAPI worker threads
 so the event loop remains available for health checks and other requests.
@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import HTMLResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import uvicorn
 
 from PyOrchestrate import __version__
@@ -29,8 +29,13 @@ class WebServerConfig(BaseModel):
     port: int = 8000
     socket_path: str = CLIConstants.DEFAULT_ZMQ_ADDRESS
     enable_auth: bool = False
+    allow_control: bool = False
     auth_token: Optional[str] = None
     cors_origins: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+
+class ScaleRequest(BaseModel):
+    replicas: Any = Field(description="Nonnegative integer replica target.")
 
 
 class OrchestratorClient:
@@ -40,7 +45,7 @@ class OrchestratorClient:
         self.zmq_address = socket_path
 
     def send_command(
-        self, command: str, args: Optional[List[str]] = None
+        self, command: str, args: Optional[List[Any]] = None
     ) -> Dict[str, Any]:
         """Send a command to the orchestrator and return the response.
 
@@ -520,7 +525,7 @@ def create_html_response(
             <a href="/api/orchestrator/status" class="{'current' if endpoint == 'status' else ''}">📊 Status</a>
             <a href="/api/agents" class="{'current' if endpoint == 'agents' else ''}">🤖 Agents</a>
             <a href="/api/orchestrator/stats" class="{'current' if endpoint == 'stats' else ''}">📈 Stats</a>
-            <a href="/api/orchestrator/dependencies" class="{'current' if endpoint == 'dependencies' else ''}">🔗 Dependencies</a>
+            <a href="/api/workloads" class="{'current' if endpoint == 'workloads' else ''}">Workloads</a>
             <a href="/api/history" class="{'current' if endpoint == 'history' else ''}">📜 History</a>
             <a href="/docs" target="_blank">📚 API Docs</a>
         </div>
@@ -855,7 +860,7 @@ class PyOrchestrateWebServer:
             CORSMiddleware,
             allow_origins=self.config.cors_origins,
             allow_credentials=True,
-            allow_methods=["GET"],  # Only read operations
+            allow_methods=["GET", "POST"] if self.config.allow_control else ["GET"],
             allow_headers=["*"],
         )
 
@@ -974,25 +979,63 @@ class PyOrchestrateWebServer:
                     f"Agent: {agent_name}", response, f"/api/agents/{agent_name}"
                 )
 
-        @self.app.get("/api/orchestrator/dependencies")
-        def get_dependencies(
+        def workload_response(command: str, args: list, *, write: bool = False):
+            if write and not self.config.allow_control:
+                raise HTTPException(
+                    status_code=403, detail="Workload control is disabled"
+                )
+            response = self.orchestrator_client.send_command(command, args)
+            http_status = (
+                200
+                if response.get("status") == "success"
+                else response.get("code", 500)
+            )
+            return JSONResponse(response, status_code=http_status)
+
+        @self.app.get("/api/workloads")
+        def list_workloads(
             request: Request,
             format: Optional[str] = None,
             token: Optional[str] = (
                 Depends(auth_dependency) if auth_dependency else None
             ),
         ):
-            """Get agent dependencies."""
-            response = self.orchestrator_client.send_command("dependencies")
-
             if format == "json" or "application/json" in request.headers.get(
                 "accept", ""
             ):
-                return create_json_response(response)
-            else:
-                return create_html_response(
-                    "Dependencies", response, "/api/orchestrator/dependencies"
-                )
+                return workload_response("list_workloads", [])
+            response = self.orchestrator_client.send_command("list_workloads")
+            return create_html_response("Workloads", response, "/api/workloads")
+
+        @self.app.get("/api/workloads/{name}")
+        def workload_status(
+            name: str,
+            token: Optional[str] = (
+                Depends(auth_dependency) if auth_dependency else None
+            ),
+        ):
+            return workload_response("workload_status", [name])
+
+        @self.app.post("/api/workloads/{name}/scale")
+        def scale_workload(
+            name: str,
+            body: ScaleRequest,
+            token: Optional[str] = (
+                Depends(auth_dependency) if auth_dependency else None
+            ),
+        ):
+            return workload_response(
+                "scale_workload", [name, body.replicas], write=True
+            )
+
+        @self.app.post("/api/workloads/{name}/cancel")
+        def cancel_job(
+            name: str,
+            token: Optional[str] = (
+                Depends(auth_dependency) if auth_dependency else None
+            ),
+        ):
+            return workload_response("cancel_job", [name], write=True)
 
         @self.app.get("/api/orchestrator/stats")
         def get_stats(
@@ -1111,6 +1154,9 @@ def main():
 
     parser = argparse.ArgumentParser(description="PyOrchestrate Web Interface")
     parser.add_argument("--host", default="127.0.0.1", help="Host to bind to")
+    parser.add_argument(
+        "--allow-control", action="store_true", help="Allow workload mutations"
+    )
     parser.add_argument("--port", type=int, default=8000, help="Port to bind to")
     parser.add_argument(
         "--socket",
@@ -1130,6 +1176,7 @@ def main():
         parser.error("--auth-token is required when --enable-auth is used")
 
     config = WebServerConfig(
+        allow_control=args.allow_control,
         host=args.host,
         port=args.port,
         socket_path=args.socket,

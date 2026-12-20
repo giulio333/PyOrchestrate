@@ -1,5 +1,6 @@
 """Generation-aware routing of agent messages to orchestrator events."""
 
+from collections.abc import Callable
 import threading
 from typing import TYPE_CHECKING, Optional, Set
 
@@ -38,6 +39,8 @@ class MessageRouter:
         self._channel_handler: Optional["ChannelHandler"] = None
         self.capability_broker: Optional["CapabilityBroker"] = None
         """Receives readiness, terminations and capability answers, if set."""
+
+    on_readiness: Callable[[AttemptKey, bool], None] | None = None
 
     def start(self) -> None:
         from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
@@ -78,13 +81,19 @@ class MessageRouter:
                 if record[0] != agent_name
             }
 
+    def retire_generation(self, agent_name: str, key: AttemptKey) -> None:
+        with self._generation_lock:
+            if self._active_generations.get(agent_name) == key:
+                del self._active_generations[agent_name]
+            self._terminated_generations.discard((agent_name, key))
+
     def _accepts(self, agent_name: str, generation_id: Generation) -> bool:
         with self._generation_lock:
             active = self._active_generations.get(agent_name)
             if active is None:
                 # Preserve compatibility for external/legacy producers until
                 # the lifecycle manager has activated a generation.
-                return True
+                return not isinstance(generation_id, AttemptKey)
             return generation_id == active
 
     def route_agent_message(self, msg: ServiceMessage) -> None:
@@ -107,6 +116,8 @@ class MessageRouter:
             if isinstance(generation_id, AttemptKey):
                 if self.capability_broker is not None:
                     self.capability_broker.agent_stopping(msg.sender, generation_id)
+                if self.on_readiness is not None:
+                    self.on_readiness(generation_id, False)
             else:
                 self.notify_agent_terminated(msg.sender, generation_id)
         elif event == AgentEvent.AGENT_START.value:
@@ -122,6 +133,8 @@ class MessageRouter:
                     )
                 ):
                     return
+                if self.on_readiness is not None:
+                    self.on_readiness(generation_id, True)
             self.event_bus.emit(OrchestratorEvent.AGENT_READY, agent_name=msg.sender)
         elif event == AgentEvent.CAPABILITY_RESULT.value:
             if self.capability_broker is not None:

@@ -67,7 +67,7 @@ pyorchestrate status --socket tcp://192.0.2.10:5555
 ```
 
 <Warning title="No transport authentication">
-The command interface does not add authentication or encryption to ZeroMQ. Any client that reaches the port can run every command in `allowed_commands` — `shutdown`, `stop` and `start` included — read the agent configurations `ps` returns, and through `invoke` call every capability the agents declare, those with side effects too when `invoke-control` is allowed. Do not expose it to an untrusted network: prefer the default loopback binding, and back a wider one with firewall rules, a private network and restrictive command permissions. The orchestrator logs a warning at startup whenever the address it binds is reachable from other hosts.
+The command interface does not add authentication or encryption to ZeroMQ. Any client that reaches the port can run every command in `allowed_commands` — `shutdown`, `scale_workload` and `cancel_job` included — read the agent configurations `ps` returns, and through `invoke` call every capability the agents declare, those with side effects too when `invoke-control` is allowed. Do not expose it to an untrusted network: prefer the default loopback binding, and back a wider one with firewall rules, a private network and restrictive command permissions. The orchestrator logs a warning at startup whenever the address it binds is reachable from other hosts.
 </Warning>
 
 ## Command Permissions
@@ -78,7 +78,7 @@ The permissions are enforced by the orchestrator on every request, whichever cli
 
 | Preset | Intended use |
 |---|---|
-| `"production"` | Read-only operational commands, including dependencies and history, and calls to capabilities without side effects |
+| `"production"` | Read-only operational commands, including workloads and history, and calls to capabilities without side effects |
 | `"development"` | Every command, and calls to capabilities with side effects |
 | `"read_only"` | The same as `"production"` |
 | `"monitoring"` | Status, statistics, history, command inspection and the list of capabilities, without calling them |
@@ -104,16 +104,17 @@ The available command names are:
 ```text
 capabilities
 commands
-dependencies
+list_workloads
+workload_status
 history
 history-stats
 invoke
 ps
 shutdown
-start
+scale_workload
 stats
 status
-stop
+cancel_job
 ```
 
 The set also accepts `invoke-control`, which is a permission rather than a command: together with `invoke` it allows calling the capabilities declared with side effects. `None` includes it. See [Capabilities — Permissions](/learn/agents/capabilities#permissions).

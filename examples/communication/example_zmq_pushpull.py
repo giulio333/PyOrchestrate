@@ -14,6 +14,7 @@ Run multiple instances of this script with --worker to create multiple workers.
 
 import time
 
+from PyOrchestrate import AgentTemplate, JobSpec
 from PyOrchestrate.core.plugins.com import ZeroMQPushPull, SocketType
 from PyOrchestrate.core.orchestrator import Orchestrator
 from PyOrchestrate.core.agent import PeriodicProcessAgent, LoopingProcessAgent
@@ -95,20 +96,22 @@ if __name__ == "__main__":
     orchestrator = Orchestrator()
 
     # Register push agent (producer)
-    orchestrator.register_agent(PushAgent, "PushAgent")
+    orchestrator.start()
+    orchestrator.apply(JobSpec("PushAgent", AgentTemplate(PushAgent)))
 
     # Register multiple pull agents (workers)
     for worker_id in range(1, 4):  # Create 3 workers
-        orchestrator.register_agent(
-            PullAgent,
-            f"PullAgent_{worker_id}",
-            custom_config=PullAgent.Config(
-                worker_id=worker_id, processing_weight=worker_id
-            ),
+        orchestrator.apply(
+            JobSpec(
+                f"PullAgent_{worker_id}",
+                AgentTemplate(
+                    PullAgent,
+                    config=PullAgent.Config(
+                        worker_id=worker_id, processing_weight=worker_id
+                    ),
+                ),
+            )
         )
-
-    # Start all agents
-    orchestrator.start()
 
     # Wait for agents to complete
     orchestrator.join()

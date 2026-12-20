@@ -9,6 +9,10 @@ core Orchestrator functionality.
 import json
 import time
 from datetime import datetime
+from dataclasses import asdict
+from PyOrchestrate.core.workloads.controller import WorkloadTypeError
+from PyOrchestrate.core.workloads.state import WorkloadSnapshot
+from PyOrchestrate.core.orchestrator.memory import AgentLifecycleState
 from typing import TYPE_CHECKING, Any, Dict, List, Set
 
 from PyOrchestrate.core.capabilities import CapabilityError
@@ -30,10 +34,11 @@ class CommandPermissions:
     # All available commands
     ALL_COMMANDS = {
         "ps",
-        "start",
-        "stop",
+        "scale_workload",
+        "cancel_job",
         "status",
-        "dependencies",
+        "list_workloads",
+        "workload_status",
         "stats",
         "history",
         "history-stats",
@@ -50,7 +55,8 @@ class CommandPermissions:
     PRODUCTION = {
         "ps",
         "status",
-        "dependencies",
+        "list_workloads",
+        "workload_status",
         "stats",
         "history",
         "history-stats",
@@ -64,7 +70,8 @@ class CommandPermissions:
     READ_ONLY = {
         "ps",
         "status",
-        "dependencies",
+        "list_workloads",
+        "workload_status",
         "stats",
         "history",
         "history-stats",
@@ -74,6 +81,8 @@ class CommandPermissions:
     }
 
     MONITORING = {
+        "list_workloads",
+        "workload_status",
         "ps",
         "status",
         "stats",
@@ -237,22 +246,19 @@ class CommandHandler:
 
         if command in ["ps"]:
             return self._cmd_list_agents()
-        elif command == "start" and args:
-            return self._cmd_start_agent(
-                args[0],
-            )
-        elif command == "stop" and args:
-            return self._cmd_stop_agent(
-                args[0],
-            )
+        elif command in {
+            "list_workloads",
+            "workload_status",
+            "scale_workload",
+            "cancel_job",
+        }:
+            return self._cmd_workload(command, args)
         elif command == "status" and args:
             return self._cmd_agent_status(
                 args[0],
             )
         elif command == "status":
             return self._cmd_orchestrator_status()
-        elif command == "dependencies":
-            return self._cmd_show_dependencies()
         elif command == "stats":
             return self._cmd_stats()
         elif command == "history":
@@ -355,78 +361,57 @@ class CommandHandler:
                         ),
                         "alive": agent.is_alive(),
                         "lifecycle_state": agent.state.value,
-                        "started": self.orchestrator.worker_pool.is_started(agent.name),
-                        "in_queue": self.orchestrator.worker_pool.is_queued(agent.name),
+                        "started": agent.state is AgentLifecycleState.RUNNING,
+                        "in_queue": False,
                     }
                 )
 
             return {
                 "agents": agents_info,
-                "running_count": self.orchestrator.worker_pool.running_count,
+                "running_count": sum(
+                    item.active for item in self.orchestrator.workloads()
+                ),
                 "max_workers": self.orchestrator.config.max_workers,
-                "waiting_count": self.orchestrator.worker_pool.queue_size,
+                "waiting_count": sum(
+                    item.queued for item in self.orchestrator.workloads()
+                ),
             }
 
         except Exception as e:
             raise CommandException(f"Failed to list agents: {str(e)}", code=500)
 
-    def _cmd_start_agent(self, agent_name: str) -> dict:
-        """Start a specific agent."""
-        try:
-            if self.orchestrator.worker_pool.tracks_agent(agent_name):
-                raise CommandException(
-                    message=f"Agent {agent_name} is already started",
-                    code=409,
-                )
+    @staticmethod
+    def _workload_data(snapshot: WorkloadSnapshot) -> dict:
+        data = asdict(snapshot)
+        data["workload_id"] = str(snapshot.workload_id)
+        data["result"] = snapshot.result.value if snapshot.result is not None else None
+        return data
 
-            if agent_name not in [
-                agent.name for agent in self.orchestrator.memory.agents
-            ]:
-                raise CommandException(
-                    message=f"Agent {agent_name} is not registered",
-                    code=404,
-                )
-
-            # Start the agent using existing logic
-            result = self.orchestrator.worker_pool.start_agent(agent_name)
+    def _cmd_workload(self, command: str, args: list) -> dict:
+        engine = self.orchestrator
+        if command == "list_workloads":
+            if args:
+                raise CommandException("list_workloads takes no arguments", 400)
             return {
-                "message": f"Agent {agent_name} start initiated",
-                "status": result.status.value,
-                "reason": result.reason,
+                "workloads": [self._workload_data(item) for item in engine.workloads()]
             }
-
-        except CommandException:
-            raise
-        except Exception as e:
-            raise CommandException(
-                f"Failed to start agent {agent_name}: {str(e)}", code=500
-            )
-
-    def _cmd_stop_agent(
-        self,
-        agent_name: str,
-    ) -> dict:
-        """Request the stop of a specific agent."""
+        count = 2 if command == "scale_workload" else 1
+        if len(args) != count or not isinstance(args[0], str) or not args[0].strip():
+            raise CommandException(f"Invalid arguments for {command}", 400)
         try:
-            agent = self.orchestrator.memory.get_agent(agent_name)
-            if not agent:
-                raise CommandException(
-                    message=f"Agent {agent_name} not found",
-                    code=404,
-                )
-
-            self.orchestrator.worker_pool.stop_agent(agent_name)
-
-            return {
-                "message": f"Stop requested for agent {agent_name}",
-            }
-
-        except CommandException:
-            raise
-        except Exception as e:
-            raise CommandException(
-                f"Failed to stop agent {agent_name}: {str(e)}", code=500
-            )
+            if command == "scale_workload":
+                status = engine.scale(args[0], args[1])
+            elif command == "cancel_job":
+                status = engine.cancel(args[0])
+            else:
+                status = engine.workload(args[0])
+        except KeyError as error:
+            raise CommandException(f"Unknown workload {args[0]!r}", 404) from error
+        except (WorkloadTypeError, RuntimeError) as error:
+            raise CommandException(str(error), 409) from error
+        except ValueError as error:
+            raise CommandException(str(error), 400) from error
+        return self._workload_data(status)
 
     def _cmd_agent_status(
         self,
@@ -442,11 +427,8 @@ class CommandHandler:
                 "name": agent.name,
                 "alive": agent.is_alive(),
                 "lifecycle_state": agent.state.value,
-                "started": self.orchestrator.worker_pool.is_started(agent.name),
-                "in_queue": self.orchestrator.worker_pool.is_queued(agent.name),
-                "dependencies": list(
-                    self.orchestrator.dependency_graph.dependencies.get(agent.name, [])
-                ),
+                "started": agent.state is AgentLifecycleState.RUNNING,
+                "in_queue": False,
             }
 
         except CommandException:
@@ -467,9 +449,13 @@ class CommandHandler:
         try:
             return {
                 "total_agents": len(self.orchestrator.memory.agents),
-                "running_agents": self.orchestrator.worker_pool.running_count,
+                "running_agents": sum(
+                    item.active for item in self.orchestrator.workloads()
+                ),
                 "max_workers": self.orchestrator.config.max_workers,
-                "waiting_agents": self.orchestrator.worker_pool.queue_size,
+                "waiting_agents": sum(
+                    item.queued for item in self.orchestrator.workloads()
+                ),
                 "command_interface_enabled": self.orchestrator.config.enable_command_interface,
                 "command_zmq_address": (
                     self.orchestrator.config.command_zmq_address
@@ -482,22 +468,6 @@ class CommandHandler:
             raise CommandException(
                 f"Failed to get orchestrator status: {str(e)}", code=500
             )
-
-    def _cmd_show_dependencies(
-        self,
-    ) -> dict:
-        """Show agent dependencies."""
-        try:
-            return {
-                "dependencies": {
-                    name: list(depends_on)
-                    for name, depends_on in (
-                        self.orchestrator.dependency_graph.dependencies.items()
-                    )
-                },
-            }
-        except Exception as e:
-            raise CommandException(f"Failed to show dependencies: {str(e)}", code=500)
 
     def _cmd_stats(
         self,
@@ -520,8 +490,8 @@ class CommandHandler:
                     "name": agent.name,
                     "alive": agent.is_alive(),
                     "lifecycle_state": agent.state.value,
-                    "started": self.orchestrator.worker_pool.is_started(agent.name),
-                    "in_queue": self.orchestrator.worker_pool.is_queued(agent.name),
+                    "started": agent.state is AgentLifecycleState.RUNNING,
+                    "in_queue": False,
                     "pid": pid,
                     "uptime": self._get_agent_uptime(agent),
                 }
@@ -569,9 +539,13 @@ class CommandHandler:
             return {
                 "timestamp": datetime.now().isoformat(),
                 "orchestrator": {
-                    "running_agents": self.orchestrator.worker_pool.running_count,
+                    "running_agents": sum(
+                        item.active for item in self.orchestrator.workloads()
+                    ),
                     "max_workers": self.orchestrator.config.max_workers,
-                    "waiting_agents": self.orchestrator.worker_pool.queue_size,
+                    "waiting_agents": sum(
+                        item.queued for item in self.orchestrator.workloads()
+                    ),
                 },
                 "agents": agents_stats,
             }
@@ -743,7 +717,7 @@ class CommandHandler:
             self.logger.info("Shutdown command received via CLI")
 
             # Signal the orchestrator to shutdown
-            self.orchestrator._shutdown_requested = True
+            self.orchestrator.stop()
 
             return {
                 "message": "Orchestrator shutdown initiated",

@@ -7,6 +7,7 @@ from typing import Any, Callable, Optional
 
 import pytest
 
+from PyOrchestrate import AgentTemplate, DeploymentSpec
 from PyOrchestrate.core.agent import LoopingProcessAgent, LoopingThreadAgent
 from PyOrchestrate.core.capabilities import capability, capability_request
 from PyOrchestrate.core.orchestrator.memory import AgentEntry
@@ -333,13 +334,13 @@ def orchestrator():
 
 def test_register_agent_rejects_a_bad_declaration(orchestrator):
     with pytest.raises(TypeError) as caught:
-        orchestrator.register_agent(_AnyTyped, "x")
+        orchestrator.lifecycle_manager.register_agent(_AnyTyped, "x")
 
     assert "_AnyTyped.bad" in str(caught.value)
 
 
 def test_entry_exposes_the_capabilities_of_its_class(orchestrator):
-    entry = orchestrator.register_agent(Echo, "echo")
+    entry = orchestrator.lifecycle_manager.register_agent(Echo, "echo")
 
     assert set(entry.capabilities) == {
         "echo",
@@ -383,8 +384,9 @@ def test_a_process_generation_queue_is_discarded_on_the_next_one():
 
 
 def test_orchestrated_agent_receives_its_generation_queue(orchestrator):
-    entry = orchestrator.register_agent(Echo, "orchestrated")
     orchestrator.start()
+    orchestrator.apply(DeploymentSpec("orchestrated", AgentTemplate(Echo), 1))
+    entry = orchestrator.memory.get_agent("orchestrated")
     assert entry.state_events.ready_event.wait(timeout=5)
 
     assert entry.capability_channel is not None
@@ -395,8 +397,9 @@ def test_orchestrated_agent_receives_its_generation_queue(orchestrator):
 
 
 def test_agent_without_capabilities_gets_no_channel(orchestrator):
-    entry = orchestrator.register_agent(Plain, "plain")
     orchestrator.start()
+    orchestrator.apply(DeploymentSpec("plain", AgentTemplate(Plain), 1))
+    entry = orchestrator.memory.get_agent("plain")
     assert entry.state_events.ready_event.wait(timeout=5)
 
     assert entry.capabilities == {}
@@ -407,8 +410,9 @@ def test_agent_without_capabilities_gets_no_channel(orchestrator):
 
 
 def test_agent_with_explicit_init_without_kwargs_still_starts(orchestrator):
-    entry = orchestrator.register_agent(ExplicitInit, "explicit")
     orchestrator.start()
+    orchestrator.apply(DeploymentSpec("explicit", AgentTemplate(ExplicitInit), 1))
+    entry = orchestrator.memory.get_agent("explicit")
 
     assert entry.state_events.ready_event.wait(timeout=5)
     assert entry.is_alive()
