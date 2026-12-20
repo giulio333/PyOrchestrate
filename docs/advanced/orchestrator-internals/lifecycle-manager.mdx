@@ -18,14 +18,14 @@ manager is useful mainly for framework integration and testing.
 | Responsibility | Current behavior |
 |---|---|
 | Registration | Stores an `AgentEntry` in `OMemory` and rejects duplicate names |
-| Startup preparation | Allocates an immutable generation attempt and enters `STARTING` without blocking |
+| Startup preparation | Allocates an attempt key and enters `STARTING` |
 | Instantiation | Creates an instance only for the currently active attempt |
 | Startup execution | Creates and starts the prepared attempt, then waits for its `start_event` |
 | Startup outcome | Returns a typed `LifecycleStartResult`, distinguishing clean failure from a still-live failure |
 | Timeout handling | Requests stop, joins briefly, force-terminates a process when possible, and quarantines an instance that remains alive |
 | Individual stop | Is idempotent and also handles entries that have not been initialized |
 | Bulk stop | Attempts every registered entry and reports collected failures afterward |
-| Shutdown | Stops, joins within a shared budget, escalates, and reports the agents still alive |
+| Shutdown | Stops, waits within a shared budget, escalates, and reports surviving runtimes and unsettled launches |
 | Lookup | Returns one entry by name or the complete entry list |
 
 Concurrency limiting and queuing belong to
@@ -82,7 +82,7 @@ An entry stores:
 - extra constructor keyword arguments;
 - the current agent `instance`, after initialization;
 - its parent-process `AgentLifecycleState`;
-- the monotonically increasing `generation_id`;
+- the instance ID and monotonically increasing generation, which form the `AttemptKey`;
 - the active startup attempt and the generation owning the current instance.
 
 The tracked states are:
@@ -117,7 +117,7 @@ flowchart TD
     RUN --> WAIT["Wait for entry.state_events.start_event"]
 ```
 
-Accessing `entry.instance` before initialization raises an assertion error.
+Accessing `entry.instance` before initialization raises `RuntimeError`.
 
 ## Startup and Timeout
 
@@ -136,12 +136,16 @@ events and to the default events created by the concrete instance:
 the private instance initializer synchronizes the entry with those event
 containers before startup.
 
-The worker pool uses the split internal path: `prepare_start()` runs while the
-slot reservation is protected by the scheduler lock, and `execute_start()` runs
-after that lock is released. A stop arriving after reservation therefore
-cancels the exact prepared generation instead of being lost before `STARTING`.
+The worker pool prepares the attempt during slot reservation. A launcher
+constructs the agent off the scheduler lock. It commits the launch in a short
+entry critical section, then calls `start()` outside the lock. A stop recorded
+before commitment prevents the launch. After commitment, the launcher honors
+that stop when the start call returns. Startup settlement is published last,
+after acknowledgement or failure handling.
 
-Consequently, a successful return never means that `setup()` has completed.
+`agent_start_timeout` covers construction, launch, and the wait for
+`start_event`. A blocked constructor can outlast the deadline and retains its
+reservation until it returns. Acknowledgement can precede `setup()` completion.
 
 Wait explicitly when readiness matters:
 
@@ -189,17 +193,11 @@ Request a stop for every registered agent:
 orchestrator.stop()
 ```
 
-These application-level paths preserve the worker queue before delegating to
-the lifecycle manager. Framework integrations can call
-`lifecycle_manager.stop_agent()` directly only when scheduler accounting is
-handled separately.
-
-For a running entry the lifecycle manager sends the cooperative stop request
-through the lifecycle-owned instance operation. Stop ownership is claimed once
-per generation, so startup cleanup can still join or escalate without invoking
-`BaseAgent.stop()` and application `on_stop()` a second time. Calling stop again
-is harmless. Stopping a registered but not yet initialized entry transitions it
-directly to `TERMINATED`.
+The pool cancels a queued intent locally. For an admitted attempt,
+`request_stop(key)` records a stop only when the key still names that attempt.
+The manager claims the stop hook once. A replacement keeps its own stop and
+state events, so the prior attempt's stop hook cannot set the new stop signal.
+Setup and execute gates can remain shared across attempts.
 
 Normal stop requests do not join or force-terminate an agent; use
 `Orchestrator.join()` for the normal orchestrator lifecycle, whose shutdown
@@ -244,7 +242,7 @@ survivors = orchestrator.worker_pool.shutdown_all(timeout=10.0)
   </Step>
   <Step title="Record the outcome">
     Entries that terminated become `TERMINATED`; the returned list names the
-    agents that are still alive.
+    agents still alive and launches that have yet to settle.
   </Step>
 </Steps>
 
@@ -258,7 +256,7 @@ to `10.0` seconds.
 
 <Warning>
   `BaseAgent.stop()` invokes application `on_stop()` in the *caller's* thread —
-  on this path the orchestrator's, not the agent's own. For a process agent that
+  on this path an orchestrator-owned stop worker, outside the agent runtime. For a process agent that
   is a different *process*, so the hook runs against a copy and anything it
   changes on `self` is invisible to the agent that is actually running. Put
   cleanup that must run inside the agent in `on_close()`, or have the agent react
@@ -293,16 +291,10 @@ complete teardown, and the same one `join()` performs when its loop exits:
 Calling it twice is a no-op, so a driver that also runs `join()` cannot tear the
 same orchestrator down twice.
 
-An orchestrator that nothing drives with `join()` has one more obligation:
-reclaiming the worker slots of agents that have finished, which is what starts
-whatever is waiting in the queue. `join()` does it on every tick; anything else
-has to call it:
-
-```python
-orchestrator.reap_terminated_agents()
-```
-
-This is how `PoolAgent` supervises its inner orchestrator from `runner()`.
+The [runtime monitor](/advanced/orchestrator-internals/runtime-monitor)
+observes exits even when the application never enters `join()`. A surviving
+runtime or unfinished launch still holds its slot after shutdown returns.
+The local monitor reclaims that slot once the attempt settles and exits.
 
 ## Dynamic Starts
 
@@ -315,11 +307,11 @@ orchestrator.worker_pool.start_agent("worker-2")
 ```
 
 Calling `lifecycle_manager.start_agent()` directly bypasses the worker count,
-queue, and `_started_agents` tracking used by `Orchestrator.join()` and the CLI.
+and FIFO admission used by the orchestrator and the CLI.
 
-Before every fresh start, the lifecycle manager activates the entry's new
-`generation_id` in `MessageRouter`. Late messages from older instances with the
-same name are rejected.
+When preparing a start, the lifecycle manager activates the new `AttemptKey`
+in the router. Late messages from earlier attempts under the same name are
+ignored.
 
 `AgentEntry` does not expose public start, stop, join, initialize, or restart
 operations. `restart_agent()` goes through the same timeout, hook, transition,
@@ -337,7 +329,7 @@ generation. Application-level restarts should still enter through
 2. initialize plugins;
 3. run `setup()` and `execute()`;
 4. call `on_close()`;
-5. finalize plugins.
+5. finalize plugins and publish the logical outcome.
 
 ## Current Public Methods
 
@@ -347,6 +339,7 @@ prepare_start(agent_name) -> AgentStartAttempt
 execute_start(agent_name, attempt) -> LifecycleStartResult
 start_agent(agent_name) -> LifecycleStartResult
 restart_agent(agent_name) -> LifecycleStartResult
+request_stop(key) -> None
 stop_agent(agent_name) -> None
 stop_all() -> None
 shutdown_all(timeout=None) -> list[str]

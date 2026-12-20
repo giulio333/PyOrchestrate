@@ -78,7 +78,7 @@ This code demonstrates how to:
 
 1. Wait for the agent to start (`start_event`) - the agent has begun initialization
 2. Wait for the agent to be ready (`ready_event`) - the agent has completed setup and is executing its main function
-3. Wait for the agent to close (`close_event`) - the agent has terminated its execution
+3. Wait for `close_event` to see that lifecycle cleanup finished. The runtime monitor confirms physical exit separately.
 
 These state events work for both process-based and thread-based agents, making them a powerful tool for coordinating operations in complex applications.
 

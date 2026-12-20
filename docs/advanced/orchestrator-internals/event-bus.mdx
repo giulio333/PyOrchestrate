@@ -126,13 +126,17 @@ agent lifecycle messages trigger the registered callbacks *and* are recorded.
 The history therefore contains:
 
 - `register_agent()`, which calls `event_bus.emit()` directly;
-- the messages routed from the agents: started, ready, terminated, error, and
-  heartbeat;
+- start, ready, heartbeat and application errors routed from agent messages;
+- terminal results and managed attempt failures published by the orchestrator
+  after the monitor observes a physical exit or a settled abandoned launch;
 - orchestrator records such as `INIT` and `SHUTDOWN`, explicit event-bus
   emissions, and command-interface error records.
 
-Filtering by a lifecycle event name therefore returns the same events the
-callbacks received. The store remains a bounded ring buffer: with more than
+Terminal history includes `data.instance_id`, `data.generation_id` and
+`data.outcome` (`succeeded`, `failed`, `cancelled`, or `unconfirmed`).
+`data.reason` and `data.exit_code` are included when available. Those fields
+are stored as history metadata. A termination callback receives `agent_name`.
+A managed failure callback also receives `error_message`. The store remains a bounded ring buffer: with more than
 `history_max_events` records, the oldest are dropped.
 
 ## CLI History

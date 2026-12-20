@@ -181,7 +181,7 @@ Anything else — `Any`, a union other than `T | None`, a `dict` with non-`str` 
 
 ## When Capabilities Are Served
 
-An agent serves its capabilities **while it runs**: from the end of `setup()` until `execute()` returns. For a `LoopingAgent` or a `PeriodicAgent` that is until it is stopped; a `BaseAgent` whose `execute()` returns stops serving then, even if the orchestrator has not reaped it yet.
+An agent serves its capabilities **while it runs**: from the end of `setup()` until `execute()` returns. For a `LoopingAgent` or a `PeriodicAgent` that is until it is stopped; a `BaseAgent` whose `execute()` returns stops serving then, while the runtime may still be completing cleanup.
 
 - The agent starts serving before it reports itself ready, so a ready agent answers at once, and the state its `setup()` prepares already exists.
 - A call to an agent that is not running, or not ready yet, is refused with `409`. `pyorchestrate capabilities` shows both the state and the readiness of each agent.

@@ -108,6 +108,10 @@ sequenceDiagram
     Agent->>StateEvents: close_event.set()
 ```
 
+A finite limit counts attempted iterations. A `NonRecoverableException` in
+`runner()` fails the attempt. A cooperative stop before the limit records
+cancellation. See the [runtime monitor](/advanced/orchestrator-internals/runtime-monitor).
+
 ## Configuration
 
 The `PeriodicAgent` class defines its own configuration object via the `Config` class.

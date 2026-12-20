@@ -12,6 +12,8 @@ from PyOrchestrate.core.agent import LoopingProcessAgent, LoopingThreadAgent
 from PyOrchestrate.core.capabilities import CapabilityError, capability
 from PyOrchestrate.core.orchestrator.memory import AgentLifecycleState
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
+from PyOrchestrate.core.utilities.event import AgentEvent
+from PyOrchestrate.core.utilities.messaging import ServiceMessage
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
 
 
@@ -488,3 +490,41 @@ def test_config_rejects_non_positive_capability_limits(field):
                 run_mode=RunMode.DAEMON, enable_command_interface=False, **{field: 0}
             )
         )
+
+
+def test_logical_close_withdraws_readiness_and_preserves_pending_reply():
+    entered, release = threading.Event(), threading.Event()
+
+    class HeldSensor(Sensors):
+        @capability(description="Wait until the test releases this request.")
+        def held(self) -> str:
+            entered.set()
+            assert release.wait(5)
+            return "finished"
+
+    with running({"sensor": HeldSensor}) as orchestrator:
+        broker = orchestrator.capability_broker
+        entry = orchestrator.memory.get_agent("sensor")
+        call = Call(orchestrator, "sensor", "held", {})
+        try:
+            assert entered.wait(1)
+            for event in (AgentEvent.AGENT_CLOSE, AgentEvent.AGENT_READY):
+                message = ServiceMessage.create_status(
+                    sender="sensor", status="success", event_name=event.value
+                )
+                message.payload["attempt_key"] = entry.current_attempt_key
+                orchestrator.message_router.route_agent_message(message)
+
+            assert entry.is_alive()
+            assert not broker.is_ready("sensor")
+            assert (
+                code_of(
+                    lambda: broker.invoke(
+                        "sensor", "current", {}, allow_side_effects=False
+                    )
+                )
+                == 409
+            )
+        finally:
+            release.set()
+        assert call.join().result == "finished"

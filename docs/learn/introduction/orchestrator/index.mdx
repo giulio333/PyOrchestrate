@@ -68,7 +68,11 @@ This section describes how execution proceeds; final liveness depends solely on 
 
 3. **Monitor running Agents**  
 
-   The Orchestrator tracks started Agents. When one finishes, it frees its worker slot and attempts to start one queued Agent. The first close message or observed exit triggers the `AGENT_TERMINATED` callback for that generation.
+   The [runtime monitor](/advanced/orchestrator-internals/runtime-monitor) tracks every admitted attempt. It releases the worker
+   slot after a failed launch has settled or the runtime has exited, then
+   advances queued starts. This also happens when the application calls
+   `start()` without waiting in `join()`. The `AGENT_TERMINATED` callback fires
+   once for that observed exit.
 
 4. **Graceful termination vs. daemon behavior**  
 
@@ -86,9 +90,11 @@ If the limit is reached, additional Agents are treated as **queued Agents**: the
 
 ### A Simpler Way to Wait
 
-`simple_join()` directly calls `join()` on every registered `AgentEntry`. It does not run the worker-pool monitoring loop, react to `RunMode`, start queued agents, stop channel handlers, record orchestrator shutdown, or finalize orchestrator plugins.
+`simple_join()` waits for the current initialized runtimes. The background
+monitor still handles capacity and queued launches. This method can return
+before the entire queue has finished and leaves the orchestrator running.
 
-Use the normal `orchestrator.join()` path for orchestrated applications. Reserve `simple_join()` for low-level cases where every entry has already been started and the missing cleanup/scheduling behavior is intentional.
+Use `orchestrator.join()` to wait for the full queue and shut down the orchestrator in `STOP_ON_EMPTY` mode.
 
 ## Events and Monitoring
 

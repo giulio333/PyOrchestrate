@@ -1,9 +1,13 @@
 import datetime
+import multiprocessing
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from uuid import UUID, uuid4
 from enum import Enum
 from typing import Dict, List, Literal, Optional, Type, Any
 
+from PyOrchestrate.core.attempt import AttemptKey
+from PyOrchestrate.core.orchestrator.runtime_monitor import RuntimeAttempt
 from PyOrchestrate.core.agent import BaseAgent, AgentProtocol
 from PyOrchestrate.core.base import BaseClass
 from PyOrchestrate.core.capabilities import CapabilitySpec, collect_capabilities
@@ -82,6 +86,18 @@ class AgentStartAttempt:
 
     agent_name: str
     generation_id: int
+    instance_id: UUID = field(default_factory=uuid4)
+    deadline: float = float("inf")
+    runtime: RuntimeAttempt = field(init=False, compare=False, repr=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self, "runtime", RuntimeAttempt(self.key, self.agent_name, self.deadline)
+        )
+
+    @property
+    def key(self) -> AttemptKey:
+        return AttemptKey(self.instance_id, self.generation_id)
 
 
 class AgentEntry:
@@ -139,6 +155,7 @@ class AgentEntry:
         self._state = AgentLifecycleState.REGISTERED
         self._state_lock = threading.RLock()
         self._start_cancel_requested = threading.Event()
+        self.instance_id = uuid4()
         self._generation_id = 0
         self._active_start_attempt: AgentStartAttempt | None = None
         self._stop_requested_generation_id: int | None = None
@@ -172,7 +189,7 @@ class AgentEntry:
                 )
             self._state = state
 
-    def _prepare_start(self) -> AgentStartAttempt:
+    def _prepare_start(self, deadline: float = float("inf")) -> AgentStartAttempt:
         """Allocate and enter one startup attempt atomically."""
         with self._state_lock:
             allowed = {
@@ -194,7 +211,9 @@ class AgentEntry:
                 )
 
             self._generation_id += 1
-            attempt = AgentStartAttempt(self.name, self._generation_id)
+            attempt = AgentStartAttempt(
+                self.name, self._generation_id, self.instance_id, deadline
+            )
             # A dead previous generation is no longer the instance owned by
             # this attempt. Constructor failures must therefore leave no
             # current instance to clean up.
@@ -233,11 +252,16 @@ class AgentEntry:
 
     def _request_stop(
         self,
+        key: AttemptKey | None = None,
     ) -> tuple[AgentLifecycleState, AgentStartAttempt | None]:
         """Atomically cancel the current attempt and enter a stop state."""
         with self._state_lock:
             previous = self._state
             attempt = self._active_start_attempt
+            if key is not None and (attempt is None or attempt.key != key):
+                return previous, None
+            if attempt is not None:
+                attempt.runtime.stop_requested.set()
             if previous is AgentLifecycleState.REGISTERED:
                 self._state = AgentLifecycleState.TERMINATED
             elif previous is AgentLifecycleState.STARTING:
@@ -254,6 +278,16 @@ class AgentEntry:
         with self._state_lock:
             self._validate_attempt_unlocked(attempt)
             return self._start_cancel_requested.is_set()
+
+    @property
+    def current_attempt(self) -> AgentStartAttempt | None:
+        with self._state_lock:
+            return self._active_start_attempt
+
+    @property
+    def current_attempt_key(self) -> AttemptKey | None:
+        attempt = self.current_attempt
+        return attempt.key if attempt is not None else None
 
     @property
     def generation_id(self) -> int:
@@ -332,6 +366,7 @@ class AgentEntry:
                 if (
                     self._state is not AgentLifecycleState.STARTING
                     or self._start_cancel_requested.is_set()
+                    or resolved.runtime.expired
                 ):
                     return False
             if (
@@ -342,9 +377,14 @@ class AgentEntry:
                     f"Agent '{self.name}' attempt {resolved.generation_id} "
                     "has no matching instance."
                 )
-            self._instance.start()
-            self._record_event("start")
-            return True
+            instance = self._instance
+            resolved.runtime.committed = True
+        try:
+            instance.start()
+        finally:
+            resolved.runtime.close_parent_writer()
+        self._record_event("start")
+        return True
 
     def _stop_instance(self, attempt: AgentStartAttempt | None = None) -> bool:
         """Claim and request stop at most once for one generation."""
@@ -364,6 +404,14 @@ class AgentEntry:
         instance.stop()
         self._record_event("stop")
         return True
+
+    def _signal_stop(self, attempt: AgentStartAttempt) -> None:
+        with self._state_lock:
+            if (
+                self._active_start_attempt == attempt
+                and self.control_events is not None
+            ):
+                self.control_events.stop_event.set()
 
     def _join_instance(
         self,
@@ -467,7 +515,9 @@ class AgentEntry:
                         f"Cannot initialize agent '{self.name}' while it is alive."
                     )
                 self._generation_id += 1
-                attempt = AgentStartAttempt(self.name, self._generation_id)
+                attempt = AgentStartAttempt(
+                    self.name, self._generation_id, self.instance_id
+                )
                 self._instance = None
                 self._instance_generation_id = None
                 self._active_start_attempt = attempt
@@ -486,6 +536,21 @@ class AgentEntry:
             params["plugin"] = self.plugin
             params["control_events"] = self.control_events
             params["state_events"] = self.state_events
+            if lifecycle_owned and attempt.generation_id > 1:
+                params["state_events"] = None
+                if self.control_events is not None:
+                    event_type = (
+                        threading.Event
+                        if _queue_flavour(self.agent_class) == "thread"
+                        else multiprocessing.Event
+                    )
+                    # Setup and execute gates may be shared by design. Stop
+                    # belongs to this attempt even if the old hook is still running.
+                    params["control_events"] = BaseAgent.ControlEvents(
+                        self.control_events.setup_event,
+                        self.control_events.execute_event,
+                        event_type(),
+                    )
             params.update(self.kwargs)
             # Lifecycle identity is owned by the entry and cannot be
             # overridden through registration kwargs.
@@ -511,6 +576,13 @@ class AgentEntry:
         # Agent constructors may perform user-defined, blocking work. Keep that
         # work outside the entry lock so a concurrent stop can cancel startup.
         instance = self.agent_class(**params)
+        if lifecycle_owned:
+            attempt.runtime.handle = instance
+            if isinstance(instance, BaseAgent):
+                instance._outcome_writer = attempt.runtime.open_outcome(
+                    process=instance.a_type == "process"
+                )
+                instance._attempt_key = attempt.key
 
         with self._state_lock:
             self._validate_attempt_unlocked(attempt)

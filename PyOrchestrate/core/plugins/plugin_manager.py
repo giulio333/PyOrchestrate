@@ -137,21 +137,27 @@ class PluginManager:
             except Exception as e:
                 self._log_error(f"Failed to initialize plugin '{name}': {e}")
 
-    def finalize_plugins(self):
+    def finalize_plugins(self, *, raise_errors: bool = False) -> None:
         """
         Finalize all plugins using the cached plugin instances.
 
-        Calls the finalize method on each plugin that has it.
+        Calls every finalizer. With raise_errors, propagate the first failure
+        after the remaining plugins have had a chance to clean up.
         """
         # If plugins were never initialized, nothing to finalize
         if self._plugin_instances is None:
             return
 
+        first_error: Exception | None = None
         for name, plugin_instance in self._plugin_instances:
             try:
                 plugin_instance.finalize()
             except Exception as e:
                 self._log_error(f"Failed to finalize plugin '{name}': {e}")
+                if first_error is None:
+                    first_error = e
+        if raise_errors and first_error is not None:
+            raise first_error
 
     def get_plugin(self, plugin_name: str) -> PluginProtocol | None:
         """

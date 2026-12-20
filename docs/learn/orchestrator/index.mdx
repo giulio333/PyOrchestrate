@@ -84,11 +84,15 @@ Available events are stored in the `OrchestratorEvent` class:
 | `AGENT_REGISTERED`      | `event_date`, `event_time`, `agent_name` | Emitted when an agent is registered.      |
 | `AGENT_STARTED`         | `event_date`, `event_time`, `agent_name` | Emitted when an agent starts.             |
 | `AGENT_READY`           | `event_date`, `event_time`, `agent_name` | Emitted when an agent is ready.           |
-| `AGENT_TERMINATED`      | `event_date`, `event_time`, `agent_name` | Emitted once per agent generation when an agent closes or the orchestrator observes its exit. |
-| `AGENT_ERROR`           | `event_date`, `event_time`, `agent_name`, `error_message`, optional `exit_code` | Emitted when an agent reports an error or a process exits unexpectedly with a nonzero code. |
+| `AGENT_TERMINATED`      | `event_date`, `event_time`, `agent_name` | Emitted once when the monitor observes that the attempt has exited or an admitted launch has settled without starting. |
+| `AGENT_ERROR`           | `event_date`, `event_time`, `agent_name`, `error_message` | Emitted for a reported agent error or a failed attempt. |
 | `AGENT_HEARTBEAT`       | `event_date`, `event_time`, `agent_name` | Emitted when an agent sends a heartbeat. |
 
-Agent events routed from `MessageChannel` trigger the registered callbacks and are recorded in `EventStore`, so they appear in the CLI history.
+Routed agent events and terminations observed by the [runtime monitor](/advanced/orchestrator-internals/runtime-monitor) appear in CLI history.
+Termination records include the instance ID, generation and outcome:
+`succeeded`, `failed`, `cancelled` or `unconfirmed`. A process exit code is
+included when available. `unconfirmed` means the runtime exited without
+reporting a result, even if its process exit code was zero.
 
 ### Message Channels
 

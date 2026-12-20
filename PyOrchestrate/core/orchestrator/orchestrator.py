@@ -1,9 +1,11 @@
 import time
-from threading import Lock
+from threading import Event, Lock, RLock, Thread
 from typing import List, Optional, TypeAlias
 from enum import Enum
 
-from PyOrchestrate.core.agent.base_agent import BaseAgent, BaseProcessAgent
+from PyOrchestrate.core.agent.base_agent import BaseAgent
+from PyOrchestrate.core.attempt import OutcomeKind
+from PyOrchestrate.core.orchestrator.runtime_monitor import TerminalAttempt
 from PyOrchestrate.core.orchestrator.memory import OMemory, AgentEntry
 from PyOrchestrate.core.orchestrator.dependency_graph import DependencyGraph
 from PyOrchestrate.core.orchestrator.lifecycle_manager import AgentLifecycleManager
@@ -60,7 +62,7 @@ class OrchestratorConfig(BaseClass.Config):
     Attributes:
         check_interval (float): The interval to check the agents. Defaults to 1.
         max_workers (int): The maximum number of workers that can run concurrently. Defaults to 5.
-        agent_start_timeout (float): Maximum time in seconds to wait for an agent to start. Defaults to 30.0.
+        agent_start_timeout (float): Startup budget in seconds, including construction and acknowledgement. Defaults to 30.0.
         agent_stop_timeout (float): Maximum time in seconds to wait for agents to terminate during shutdown. Defaults to 10.0.
         enable_command_interface (bool): Enable external command interface via ZeroMQ over TCP. Defaults to True.
         command_zmq_address (str): ZeroMQ address for external commands. Defaults to
@@ -81,7 +83,7 @@ class OrchestratorConfig(BaseClass.Config):
     max_workers: int = 5
     """The maximum number of workers that can run concurrently."""
     agent_start_timeout: float = 30.0
-    """Maximum time in seconds to wait for an agent to start. Defaults to 30.0."""
+    """Startup budget in seconds, including construction and acknowledgement. Defaults to 30.0."""
     agent_stop_timeout: float = 10.0
     """Maximum time in seconds to wait for agents to terminate during shutdown."""
     enable_command_interface: bool = True
@@ -359,18 +361,23 @@ class Orchestrator(BaseClass):
             self.memory, self.config, self.logger
         )
 
+        self._monitor_thread: Thread | None = None
+        self._monitor_start_lock = Lock()
+        self._observation_lock = RLock()
+        self._monitor_closing = Event()
+
         self.worker_pool = WorkerPoolScheduler(
             self.config.max_workers,
             self.lifecycle_manager,
             self.logger,
-            on_termination=self._report_agent_exit,
+            on_admission=self._ensure_monitor,
         )
 
         # Message router for agent message handling (manages its own ChannelHandler)
         self.message_router = MessageRouter(
             self.event_bus, self.msg_channel, self.logger
         )
-        self.lifecycle_manager.before_start = self.message_router.activate_generation
+        self.lifecycle_manager.on_prepared = self.message_router.activate_generation
 
         self.capability_broker = CapabilityBroker(
             self.memory,
@@ -380,6 +387,7 @@ class Orchestrator(BaseClass):
         )
         """Sends capability calls to the agents and waits for their answers."""
         self.message_router.capability_broker = self.capability_broker
+        self.lifecycle_manager.on_stop_requested = self.capability_broker.agent_stopping
 
         # Initialize plugin manager for centralized plugin management
         self.plugin_manager = PluginManager(self.plugin)
@@ -575,6 +583,7 @@ class Orchestrator(BaseClass):
         self.start_time = time.time()
 
         self.validate_dependencies()
+        self._ensure_monitor()
 
         # Get topologically sorted agent order (dependencies first)
         agent_names = {agent.name for agent in self.memory.agents}
@@ -614,8 +623,9 @@ class Orchestrator(BaseClass):
         Notes:
             Agents are stopped and joined before resource teardown. A process
             agent that ignores the cooperative stop is force-terminated; a
-            thread agent that survives is quarantined and reported. Agents can
-            finish after the message channel closes.
+            surviving thread or unfinished launch is quarantined or reported
+            and retains its slot until it settles. A local monitor can finish
+            cleanup after the message channels close.
 
             Repeated or concurrent calls report which agents are currently
             alive without running teardown again.
@@ -634,11 +644,17 @@ class Orchestrator(BaseClass):
                 if not self._shutdown_completed:
                     self._shutdown(timeout)
                     self._shutdown_completed = True
-                else:
-                    self.reap_terminated_agents()
             finally:
                 self._shutdown_lock.release()
-        return [agent.name for agent in self.memory.agents if agent.is_alive()]
+        return [
+            agent.name
+            for agent in self.memory.agents
+            if agent.is_alive()
+            or (
+                (attempt := agent.current_attempt) is not None
+                and not attempt.runtime.settled.is_set()
+            )
+        ]
 
     def _shutdown(self, timeout: float | None) -> None:
         self.logger.info("Orchestrator is shutting down...")
@@ -648,6 +664,7 @@ class Orchestrator(BaseClass):
 
         try:
             survivors = self.worker_pool.shutdown_all(timeout=timeout)
+            self._poll_runtime()
             if survivors:
                 self.logger.critical(
                     f"Agents still alive after shutdown: {', '.join(survivors)}"
@@ -670,6 +687,8 @@ class Orchestrator(BaseClass):
             # answer. Even if the steps above raised: a call left waiting would
             # keep its `invoke` worker, a non-daemon thread, and with it the
             # process alive until the capability timeout.
+            with self._observation_lock:
+                self._monitor_closing.set()
             self.capability_broker.close()
 
         # Stop all channel handlers
@@ -707,9 +726,8 @@ class Orchestrator(BaseClass):
             a shutdown request even after all agents have finished. Either
             mode accepts `stop()` or the CLI `shutdown` command.
 
-            - When agent is terminated, it emits an `OrchestratorEvent.AGENT_TERMINATED` event.
-
-            Uses WorkerPoolScheduler to manage agent termination and queue.
+            The runtime monitor reports physical termination and dispatches
+            queued work even when no caller is waiting in this method.
 
             Once the loop exits, every agent is stopped and joined within
             `agent_stop_timeout` before channel handlers and plugins are shut
@@ -721,61 +739,67 @@ class Orchestrator(BaseClass):
         all_finished: bool = False
 
         while self._should_continue_running(all_finished):
-            self.reap_terminated_agents()
-
-            # Check if all agents finished via worker pool
             all_finished = self.worker_pool.all_finished
-
             time.sleep(self.config.check_interval)
 
         self.shutdown()
 
         self.logger.debug(f"elapsed: {time.time() - self.start_time}")
 
-    def reap_terminated_agents(self) -> None:
-        """
-        Release the worker slot of every agent that has finished.
-
-        One pass of what the `join()` loop does on each tick: an agent that is
-        no longer alive gives its slot back to the scheduler, which starts the
-        next queued agent. Termination is reported once per generation, and
-        an unexpected nonzero process exit also emits `AGENT_ERROR`.
-
-        Notes:
-            A driver other than `join()` has to call this itself. `PoolAgent`
-            does it from `runner()`: without it, nothing released the inner
-            scheduler's slots, so a pool holding more agents than `max_workers`
-            never started the ones left in the queue.
-        """
-        for agent in self.memory.agents:
-            generation_id = agent.generation_id
-            # A prepared generation may already have an instance but not
-            # have called Thread/Process.start() yet. Startup owns the slot
-            # until it publishes its typed result.
-            if self.worker_pool.is_starting(agent.name):
-                continue
-
-            if not agent.is_initialized:
-                continue
-
-            if not agent.is_alive() and self.worker_pool.tracks_agent(agent.name):
-                self.worker_pool.on_agent_terminated(agent.name, generation_id)
-
-    def _report_agent_exit(self, agent: AgentEntry) -> None:
-        if agent.is_initialized and not agent.stop_requested:
-            instance = agent.instance
-            if isinstance(instance, BaseProcessAgent) and instance.exitcode:
-                error = (
-                    f"Process exited unexpectedly with exit code {instance.exitcode}"
+    def _ensure_monitor(self) -> None:
+        with self._monitor_start_lock:
+            if self._monitor_thread is None:
+                self._monitor_thread = Thread(
+                    target=self._monitor_runtime,
+                    name=f"RuntimeMonitor:{self.name}",
+                    daemon=True,
                 )
-                self.logger.error(f"Agent '{agent.name}': {error}")
-                self.event_bus.emit(
-                    OrchestratorEvent.AGENT_ERROR,
-                    agent_name=agent.name,
-                    error_message=error,
-                    exit_code=instance.exitcode,
-                )
-        self.message_router.notify_agent_terminated(agent.name, agent.generation_id)
+                self._monitor_thread.start()
+
+    def _monitor_runtime(self) -> None:
+        check_interval = min(self.config.check_interval, 0.05)
+        while True:
+            self._poll_runtime()
+            if self._monitor_closing.is_set() and self.worker_pool.all_finished:
+                return
+            time.sleep(check_interval)
+
+    def _poll_runtime(self) -> None:
+        with self._observation_lock:
+            for terminal in self.lifecycle_manager.monitor.scan():
+                self._consume_terminal(terminal)
+            self.worker_pool.dispatch_waiting()
+
+    def _consume_terminal(self, terminal: TerminalAttempt) -> None:
+        with self._observation_lock:
+            attempt = self.worker_pool.attempt_for(terminal.key)
+            if attempt is None:
+                return
+            try:
+                self.lifecycle_manager.mark_terminated(attempt.agent_name, terminal.key)
+                if not self._monitor_closing.is_set():
+                    self._publish_terminal(attempt.agent_name, terminal)
+            finally:
+                self.worker_pool.release(terminal.key)
+
+    def _publish_terminal(self, agent_name: str, terminal: TerminalAttempt) -> None:
+        data: dict[str, object] = {
+            "instance_id": terminal.key.instance_id,
+            "generation_id": terminal.key.generation,
+            "outcome": terminal.outcome.kind.value,
+        }
+        if terminal.outcome.reason:
+            data["reason"] = terminal.outcome.reason
+        if terminal.exit_code is not None:
+            data["exit_code"] = terminal.exit_code
+        if terminal.outcome.kind is OutcomeKind.FAILED:
+            self.event_bus.emit(
+                OrchestratorEvent.AGENT_ERROR,
+                agent_name=agent_name,
+                error_message=terminal.outcome.reason or "Agent failed",
+                history_data=data,
+            )
+        self.message_router.notify_agent_terminated(agent_name, terminal.key, data)
 
     def _should_continue_running(self, all_finished: bool) -> bool:
         """Decide whether the main join loop should continue based on run_mode.
@@ -791,7 +815,10 @@ class Orchestrator(BaseClass):
 
     def simple_join(self) -> None:
         """
-        Simple join method to wait for all processes or threads to complete their execution.
+        Wait for initialized runtimes without shutting down the orchestrator.
+
+        The background monitor remains responsible for queued starts. Use
+        :meth:`join` to wait for the whole worker pool and shut it down.
         """
         for agent in self.memory.agents:
             self.lifecycle_manager.join_agent(agent.name)

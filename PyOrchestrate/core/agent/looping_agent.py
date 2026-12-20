@@ -5,7 +5,6 @@ import threading
 
 from PyOrchestrate.core.base.exceptions import (
     RecoverableException,
-    NonRecoverableException,
 )
 from PyOrchestrate.core.agent.base_agent import BaseAgent
 from PyOrchestrate.core.utilities.validation import ValidationResult, ValidationSeverity
@@ -141,6 +140,7 @@ class LoopingAgent(BaseAgent):
                 self.safe_cycle()
 
             if limit_reached:
+                self._execution_completed = True
                 self.logger.debug(f"Reached limit ({self.config.limit}).")
 
     @final
@@ -158,7 +158,7 @@ class LoopingAgent(BaseAgent):
             This method is a wrapper around the `cycle` method that catches exceptions and logs them.
             It is used to ensure that the agent continues running even if an exception is raised.
             If a `RecoverableException` is raised, it will be logged as an error and the agent will continue.
-            If a `NonRecoverableException` is raised, it will be logged as an error and the agent will stop
+            A `NonRecoverableException` propagates to the runtime and fails the attempt.
 
         Returns:
             None
@@ -167,9 +167,6 @@ class LoopingAgent(BaseAgent):
             self.cycle()
         except RecoverableException as e:
             self.logger.error(f"Recoverable error: {e}")
-        except NonRecoverableException as e:
-            self.logger.error(f"Non-recoverable error: {e}")
-            self.control_events.stop_event.set()
 
     @abstractmethod
     def cycle(self) -> None:
@@ -250,5 +247,5 @@ class LoopingThreadAgent(LoopingAgent, threading.Thread, ABC):
         Args:
             name (str): The agent's name. Defaults to None.
         """
-        threading.Thread.__init__(self, name=name)
+        threading.Thread.__init__(self, name=name, daemon=False)
         LoopingAgent.__init__(self, name=name, a_type="thread", **kwargs)

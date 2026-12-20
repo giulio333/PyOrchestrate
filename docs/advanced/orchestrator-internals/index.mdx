@@ -13,6 +13,7 @@ title: Orchestrator Internals
 | [DependencyGraph](/advanced/orchestrator-internals/dependency-graph) | Validates dependencies and computes a topological **start order** |
 | [AgentLifecycleManager](/advanced/orchestrator-internals/lifecycle-manager) | Registers agent entries and starts or stops their thread/process instances |
 | [WorkerPoolScheduler](/advanced/orchestrator-internals/worker-pool) | Limits concurrent agents and queues starts above `max_workers` |
+| [RuntimeMonitor](/advanced/orchestrator-internals/runtime-monitor) | Reports physical exit and the outcome of an exact attempt |
 | [OrchestratorEventBus](/advanced/orchestrator-internals/event-bus) | Provides callback registration plus an `EventStore` |
 | [MessageRouter](/advanced/orchestrator-internals/message-router) | Converts agent `STATUS` messages into orchestrator lifecycle callbacks |
 | [CommandInterface](/advanced/orchestrator-internals/command-interface) | Serves runtime CLI/web commands over ZeroMQ |
@@ -62,7 +63,8 @@ notifications for the router and registered callbacks.
 | `stop_event` | Parent to agent | Shared event | Request cooperative termination |
 | `agent_started` | Agent to router | `STATUS` message on the process queue | Emit the started callback |
 | `agent_ready` | Agent to router | `STATUS` message on the process queue | Emit the ready callback |
-| `agent_close` | Agent to router | `STATUS` message on the process queue | Emit the terminated callback and update router filtering |
+| `agent_close` | Agent to router | `STATUS` message on the process queue | Withdraw readiness for the exact attempt |
+| Terminal observation | Monitor to orchestrator | Parent-side record | Publish the result and release the attempt's slot |
 | CLI/web command | External client to orchestrator | ZeroMQ `COMMAND` message | Invoke `CommandHandler` operations |
 
 The beginning of an agent run therefore uses two signals:
@@ -81,15 +83,15 @@ Stopping also follows the direct control path:
 
 ```text
 WorkerPoolScheduler.stop_agent()
-    -> AgentLifecycleManager.stop_agent()
+    -> AgentLifecycleManager.request_stop(attempt_key)
     -> AgentEntry._stop_instance()
     -> BaseAgent.stop()
     -> stop_event.set()
 ```
 
-`agent_close` is a notification and does not release worker capacity.
-`Orchestrator.join()` releases the slot only after it observes that the current
-thread or process is no longer alive.
+For a managed attempt, the [runtime monitor](/advanced/orchestrator-internals/runtime-monitor) confirms exit before the orchestrator
+publishes the terminal result and releases the slot. The examples below use
+`join()` to wait for completion and shut down the orchestrator.
 
 ## Minimal public setup
 

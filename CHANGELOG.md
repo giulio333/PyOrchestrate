@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The runtime monitor now reclaims worker slots and advances the startup queue
+  even when the caller never enters `join()`. Thread and process attempts
+  report explicit outcomes, and a surviving runtime or unfinished launch
+  retains its reservation until it settles.
+- **Breaking:** The runtime monitor replaces manual `reap_terminated_agents()`
+  calls. For managed attempts, `AGENT_TERMINATED` now follows physical exit
+  or a conclusively abandoned launch. A nonrecoverable loop error or failed
+  cleanup is recorded as an attempt failure.
+
 - The CLI, the web interface and the MCP server send their commands through a
   single function, `PyOrchestrate.client.request`, instead of two copies of
   the same code in `cli.CommandClient` and `web_interface.server.OrchestratorClient`.
