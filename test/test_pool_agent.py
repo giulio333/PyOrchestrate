@@ -216,5 +216,11 @@ class TestPoolAgentTeardown(unittest.TestCase):
         self.assertEqual(pool.orchestrator.worker_pool.occupied_count, 0)
 
 
+def test_pool_preloads_local_maps_before_child_specs(tmp_path):
+    from test.test_template_revisions import run_spawn_scenario
+
+    run_spawn_scenario("pool_maps", tmp_path)
+
+
 if __name__ == "__main__":
     unittest.main()

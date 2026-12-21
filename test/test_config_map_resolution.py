@@ -9,7 +9,9 @@ from PyOrchestrate import AgentTemplate, ConfigMapRef, ConfigMapSpec, Deployment
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.utilities.validation import ValidationResult
 from PyOrchestrate.core.workloads.spec import prepare_spec
-from test.test_workload_lifecycle import engine as engine
+from test import test_workload_lifecycle
+
+engine = test_workload_lifecycle.engine
 
 
 class Worker(BaseThreadAgent):

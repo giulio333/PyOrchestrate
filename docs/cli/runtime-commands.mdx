@@ -199,7 +199,12 @@ pyorchestrate cancel report
 Each operation accepts `--socket` and `--format`. A successful scale or
 cancel returns the same snapshot as status, with the accepted target or
 cancellation and the current attempt counts. Attempts can continue stopping
-after the response. Apply workloads from Python.
+after the response. Apply workloads and publish ConfigMaps through Python.
+ConfigMaps hold non-sensitive values.
+
+Workload list and detail responses include `spec_version`, `template_revision`
+and an `instance_revisions` array of revision and instance counts, ordered
+by revision. These fields contain metadata only.
 
 The command names used on the transport and in permissions are
 `list_workloads`, `workload_status`, `scale_workload` and `cancel_job`.

@@ -4,6 +4,7 @@ import json
 import multiprocessing
 import sys
 from pathlib import Path
+from types import MappingProxyType
 
 from PyOrchestrate import (
     AgentTemplate,
@@ -13,7 +14,7 @@ from PyOrchestrate import (
     JobSpec,
     Orchestrator,
 )
-from PyOrchestrate.core.agent import BaseProcessAgent
+from PyOrchestrate.core.agent import BaseProcessAgent, PoolProcessAgent
 from PyOrchestrate.core.attempt import OutcomeKind
 from test.test_workload_lifecycle import wait_for
 
@@ -119,6 +120,76 @@ def deployment_retry(engine, path, now):
     engine.scale("app", 0)
 
 
+class SpawnPool(PoolProcessAgent):
+    class Config(PoolProcessAgent.Config):
+        config_maps = (ConfigMapSpec("defaults", MappingProxyType({"values": [3]})),)
+        execution_interval = 0.01
+        closed_marker: Path
+
+    def on_close(self):
+        super().on_close()
+        assert self.orchestrator._controller.closed.is_set()
+        assert not self.orchestrator.message_router.is_running()
+        self.config.closed_marker.touch()
+
+
+def pool_maps(engine, path, now):
+    engine.apply_config_map(ConfigMapSpec("defaults", {"values": [10]}))
+    inner_engine = Orchestrator.Config(enable_command_interface=False, max_workers=1)
+    outcomes = [
+        ("class-default", {}, [3], OutcomeKind.SUCCEEDED),
+        (
+            "constructor",
+            {
+                "config_maps": (
+                    ConfigMapSpec("defaults", MappingProxyType({"values": [4]})),
+                )
+            },
+            [4],
+            OutcomeKind.SUCCEEDED,
+        ),
+        (
+            "invalid",
+            {
+                "config_maps": (
+                    ConfigMapSpec("defaults", {"values": [3]}),
+                    ConfigMapSpec("bad", {"invalid key ": 0}),
+                )
+            },
+            None,
+            OutcomeKind.FAILED,
+        ),
+    ]
+    for name, options, value, expected in outcomes:
+        output = path.with_name(name)
+        closed = path.with_name(f"{name}-closed")
+        children = [JobSpec(child, template(output)) for child in ("first", "second")]
+        config = SpawnPool.Config(
+            workloads=children,
+            orchestrator_config=inner_engine,
+            closed_marker=closed,
+            **options,
+        )
+        engine.apply(JobSpec(name, AgentTemplate(SpawnPool, config)))
+        snapshot = wait_for(
+            lambda: engine.workload(name) if engine.workload(name).result else None
+        )
+        assert snapshot.result is expected, snapshot
+        assert closed.exists()
+        if value is None:
+            assert not output.exists()
+        else:
+            assert [row[:4] for row in records(output)] == [
+                ["first", 1, value, "spawn"],
+                ["second", 1, value, "spawn"],
+            ]
+
+    engine.apply(JobSpec("parent", template(path)))
+    wait_for(lambda: engine.workload("parent").result is OutcomeKind.SUCCEEDED)
+    assert records(path)[0][:4] == ["parent", 1, [10], "spawn"]
+    assert engine.config_map("defaults").version == 1
+
+
 def main(scenario, directory):
     multiprocessing.set_start_method("spawn")
     engine = Orchestrator(
@@ -128,14 +199,16 @@ def main(scenario, directory):
     engine._controller._clock = lambda: now[0]
     engine.start()
     try:
-        {"job_retry": job_retry, "deployment_retry": deployment_retry}[scenario](
-            engine, Path(directory) / "attempts", now
-        )
+        {
+            "job_retry": job_retry,
+            "deployment_retry": deployment_retry,
+            "pool_maps": pool_maps,
+        }[scenario](engine, Path(directory) / "attempts", now)
     finally:
         engine.shutdown()
 
 
 if __name__ == "__main__":
-    from test.workload_spawn_runner import main
+    from test.workload_spawn_runner import main as run_scenario
 
-    main(*sys.argv[1:])
+    run_scenario(*sys.argv[1:])

@@ -1,5 +1,5 @@
 import json
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Event, Thread, current_thread
 from types import MappingProxyType
 
@@ -7,7 +7,9 @@ import pytest
 
 from PyOrchestrate import ConfigMapSpec, Orchestrator
 from PyOrchestrate.core.workloads import controller
-from test.test_workload_lifecycle import engine as engine
+from test import test_workload_lifecycle
+
+engine = test_workload_lifecycle.engine
 
 
 def test_apply_config_map_owns_values_and_versions_content(engine):
@@ -103,7 +105,28 @@ def test_concurrent_map_writers_return_their_own_version(engine, monkeypatch):
     assert (first.version, first.keys) == (1, ("first",))
     assert (second.version, second.keys) == (2, ("second",))
     assert engine.config_map("settings") == second
-    engine._controller.close()
-    with pytest.raises(RuntimeError):
-        engine.apply_config_map(ConfigMapSpec("settings", {"third": 3}))
+
+    entered = Event()
+    release = Event()
+
+    def hold_inbox():
+        entered.set()
+        release.wait(5)
+
+    control = engine._controller
+    control._post(hold_inbox)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        try:
+            assert entered.wait(5)
+            closing = executor.submit(control.close)
+            test_workload_lifecycle.wait_for(lambda: control._inbox.qsize() == 1)
+            queued = executor.submit(
+                engine.apply_config_map, ConfigMapSpec("settings", {"third": 3})
+            )
+            test_workload_lifecycle.wait_for(lambda: control._inbox.qsize() == 2)
+        finally:
+            release.set()
+        closing.result(timeout=5)
+        with pytest.raises(RuntimeError, match="admissions are closed"):
+            queued.result(timeout=5)
     assert engine.config_map("settings") == second

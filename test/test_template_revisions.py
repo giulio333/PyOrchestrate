@@ -8,8 +8,10 @@ import pytest
 from PyOrchestrate import AgentTemplate, ConfigMapRef, ConfigMapSpec, DeploymentSpec
 from PyOrchestrate.core.agent import BaseThreadAgent
 from test.test_config_map_resolution import deployment
-from test.test_workload_lifecycle import engine as engine
+from test import test_workload_lifecycle
 from test.test_workload_lifecycle import wait_for
+
+engine = test_workload_lifecycle.engine
 
 
 def revision_counts(snapshot):

@@ -8,6 +8,7 @@ from PyOrchestrate.core.orchestrator.orchestrator import (
     Orchestrator,
     OrchestratorConfig,
 )
+from PyOrchestrate.core.workloads.config_map import ConfigMapSpec
 from PyOrchestrate.core.workloads.spec import WorkloadSpec
 from PyOrchestrate.core.utilities.validation import ValidationResult, ValidationSeverity
 
@@ -17,11 +18,13 @@ class PoolAgentConfig(PeriodicAgent.Config):
 
     workloads: list[WorkloadSpec] | None = None
     orchestrator_config: OrchestratorConfig | None = None
+    config_maps: tuple[ConfigMapSpec, ...] = ()
 
     def __init__(
         self,
         workloads: list[WorkloadSpec] | None = None,
         orchestrator_config: OrchestratorConfig | None = None,
+        config_maps: tuple[ConfigMapSpec, ...] | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -29,6 +32,8 @@ class PoolAgentConfig(PeriodicAgent.Config):
             self.workloads = workloads
         if orchestrator_config is not None:
             self.orchestrator_config = orchestrator_config
+        if config_maps is not None:
+            self.config_maps = config_maps
 
     def validate(self) -> List[ValidationResult]:
         """
@@ -86,8 +91,8 @@ class PoolAgent(PeriodicAgent):
         Set up the PoolAgent.
 
         Notes:
-            The inner engine applies the configured child workloads and arms
-            automatic exit in STOP_ON_EMPTY mode.
+            The inner engine publishes its ConfigMaps before applying child
+            workloads and arming automatic exit in STOP_ON_EMPTY mode.
 
             The inner orchestrator is built from ``config.orchestrator_config``. Without
             one, the command interface is disabled: its default address is the same the
@@ -107,6 +112,8 @@ class PoolAgent(PeriodicAgent):
         )
 
         self.orchestrator.start()
+        for config_map in self.config.config_maps:
+            self.orchestrator.apply_config_map(config_map)
         for spec in self.config.workloads or ():
             self.orchestrator.apply(spec)
         self.orchestrator._arm_auto_exit()
