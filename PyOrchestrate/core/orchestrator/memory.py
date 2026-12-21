@@ -163,6 +163,8 @@ class AgentEntry:
         # refused at registration rather than at its first call.
         self.capabilities: dict[str, CapabilitySpec] = collect_capabilities(agent_class)
         self._capability_channel: MessageChannel | None = None
+        self.service_replies: MessageChannel | None = None
+        self.workload_name: str | None = None
 
         self.control_events = control_events
         self.state_events = state_events
@@ -583,6 +585,11 @@ class AgentEntry:
                     process=instance.a_type == "process"
                 )
                 instance._attempt_key = attempt.key
+                if self.workload_name is not None:
+                    self.service_replies = MessageChannel(
+                        _queue_flavour(self.agent_class)
+                    )
+                    instance._service_replies = self.service_replies
 
         with self._state_lock:
             self._validate_attempt_unlocked(attempt)

@@ -11,6 +11,7 @@ from PyOrchestrate.core.workloads.config_map import (
     prepare_config_map,
 )
 from PyOrchestrate.core.workloads.controller import WorkloadController
+from PyOrchestrate.core.capabilities.service import ServiceSpec
 from PyOrchestrate.core.workloads.spec import (
     TemplateRevision,
     WorkloadSpec,
@@ -461,10 +462,13 @@ class Orchestrator(BaseClass):
         if self.command_interface:
             self.command_interface.stop(timeout=2.0)
 
-    def _launch(self, revision: TemplateRevision, name: str, key: AttemptKey) -> None:
+    def _launch(
+        self, revision: TemplateRevision, name: str, key: AttemptKey, workload: str
+    ) -> None:
         entry = self.lifecycle_manager.register_agent(
             revision.template.agent_class, name, msg_channel=self.msg_channel
         )
+        entry.workload_name = workload
         entry.instance_id = key.instance_id
         entry._generation_id = key.generation - 1
         attempt = self.lifecycle_manager.prepare_start(name)
@@ -499,13 +503,14 @@ class Orchestrator(BaseClass):
         except Exception as error:
             self.logger.error(f"Failed to record termination for '{name}': {error}")
         finally:
-            try:
-                if channel := entry.capability_channel:
-                    channel.discard()
-            except Exception as error:
-                self.logger.error(
-                    f"Failed to close capability channel for '{name}': {error}"
-                )
+            for channel in (entry.capability_channel, entry.service_replies):
+                if channel is not None:
+                    try:
+                        channel.discard()
+                    except Exception as error:
+                        self.logger.error(
+                            f"Failed to close a queue for '{name}': {error}"
+                        )
             self.message_router.retire_generation(name, terminal.key)
             self.memory.remove_agent(name)
 
@@ -548,6 +553,10 @@ class Orchestrator(BaseClass):
     def config_map(self, name: str) -> ConfigMapSnapshot:
         """Inspect a named ConfigMap without returning its values."""
         return self._controller.config_maps[name].snapshot
+
+    def apply_service(self, spec: ServiceSpec) -> ServiceSpec:
+        """Register or replace an internal Service mapping for future calls."""
+        return self.capability_broker.apply_service(spec)
 
     def apply(self, spec: WorkloadSpec) -> WorkloadSnapshot:
         """Accept workload intent and return its published status."""

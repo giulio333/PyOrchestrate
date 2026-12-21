@@ -6,7 +6,7 @@ import threading
 import multiprocessing
 import time
 from abc import ABC, abstractmethod
-from typing import final, Protocol, Literal, Optional, TypeAlias
+from typing import final, Protocol, Literal, Optional, TypeAlias, Any
 from enum import Enum
 from functools import partial
 
@@ -23,6 +23,8 @@ from PyOrchestrate.core.utilities.validation import ConfigValidationError
 from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
 from PyOrchestrate.core.capabilities.declaration import collect_capabilities
 from PyOrchestrate.core.capabilities.server import CapabilityServer
+from PyOrchestrate.core.capabilities.service import ServiceClient
+from PyOrchestrate.core.capabilities.errors import CapabilityError
 
 
 class AgentTerminationStatus(Enum):
@@ -277,8 +279,35 @@ class BaseAgent(BaseClass, ABC):
         """Plugin manager for managing plugins."""
         self.msg_channel = msg_channel or MessageChannel(self.a_type)
         """Message channel for service communication."""
+        self._service_replies: MessageChannel | None = None
+        self._service_client: ServiceClient | None = None
         self.capability_channel = capability_channel
         """Queue of capability requests for this generation, if any."""
+
+    def call_service(
+        self,
+        service: str,
+        capability: str,
+        args: dict[str, Any],
+        *,
+        timeout: float = 5.0,
+        allow_side_effects: bool = False,
+    ) -> Any:
+        """Invoke a capability by Service name and return its JSON-ready result.
+
+        The broker caps the caller's timeout at the capability's own limit.
+        A timeout may occur after execution started.
+        """
+        client = self._service_client
+        if client is None:
+            raise CapabilityError("Service calls require a running managed agent", 503)
+        return client.call(
+            service,
+            capability,
+            args,
+            timeout=timeout,
+            allow_side_effects=allow_side_effects,
+        )
 
     @final
     def run(self) -> None:
@@ -303,6 +332,8 @@ class BaseAgent(BaseClass, ABC):
         capability_server: CapabilityServer | None = None
         outcome = AttemptOutcome(OutcomeKind.SUCCEEDED)
         try:
+            if self._service_replies is not None:
+                self._service_client = ServiceClient(self, self._service_replies)
             self.setup_logger()
             self._handle_start()
             if self.state_events is not None:

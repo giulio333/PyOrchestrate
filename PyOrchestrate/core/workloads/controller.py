@@ -47,7 +47,7 @@ class WorkloadController:
     def __init__(
         self,
         pool: WorkerPoolScheduler,
-        launch: Callable[[TemplateRevision, str, AttemptKey], None],
+        launch: Callable[[TemplateRevision, str, AttemptKey, str], None],
         stop: Callable[[str, AttemptKey], None],
         retire: Callable[[str, TerminalAttempt], None],
         clock: Callable[[], float] = monotonic,
@@ -376,7 +376,9 @@ class WorkloadController:
             state.attempts_started += 1
             self._attempts[key] = (state, instance)
             try:
-                self._launch(instance.revision, instance.name, key)
+                self._launch(
+                    instance.revision, instance.name, key, state.prepared.spec.name
+                )
             except Exception as error:
                 self.terminal(TerminalAttempt(key, AttemptOutcome.failure(error)))
 

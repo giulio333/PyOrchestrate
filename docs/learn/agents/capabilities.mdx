@@ -5,9 +5,9 @@ description: Agent methods that the CLI, scripts and AI clients can call through
 
 # Capabilities
 
-A **capability** is an agent method that a client outside the agent can call while the agent runs. The agent keeps doing its own work in `execute`, `cycle` or `runner`; a capability is a second, on-demand entry point into it.
+A **capability** is an agent method that clients and other managed agents can call while the agent runs. The agent keeps doing its own work in `execute`, `cycle` or `runner`; a capability is a second, on-demand entry point into it.
 
-Capabilities are reached through the orchestrator's [command interface](/advanced/orchestrator-internals/command-interface), so every client of that interface can call them:
+External clients use the orchestrator's [command interface](/advanced/orchestrator-internals/command-interface):
 
 - the CLI, with [`pyorchestrate capabilities` and `pyorchestrate invoke`](/cli/runtime-commands#capabilities);
 - a script, through `PyOrchestrate.client.request`;
@@ -17,6 +17,52 @@ Capabilities are reached through the orchestrator's [command interface](/advance
 <img src="/images/capability-clients-dark.png" alt="Three ways to call capabilities: an AI application through MCP, a script through the Python client, and the CLI." className="hidden dark:block" />
 
 The running example on this page is [`examples/example_capabilities.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_capabilities.py): a garden with a `sensors` agent that measures soil moisture and a `valve` agent that waters a zone. Neither agent knows the other; a client — a person at the CLI or an AI model — combines them.
+
+## Calling a Service from an Agent
+
+A Service gives a workload a stable name for capability calls inside the same
+orchestrator. Register the mapping in Python. From an agent hook, call the
+capability with JSON-compatible arguments.
+
+```python
+from PyOrchestrate import ServiceSpec
+
+orchestrator.apply_service(ServiceSpec("reports", workload="report-workers"))
+
+# Inside a managed agent
+summary = self.call_service("reports", "summarize", {"title": "Weekly report"})
+```
+
+The Service can be registered before its workload. Reapplying the same name
+updates the target for future calls. The broker selects the first ready,
+compatible replica with capacity in instance-name order. A replica has one
+execution slot for Service admission. Direct calls can still queue, and
+queued direct work also makes that replica busy for Service routing.
+
+Each calling agent generation can have one Service call pending. The broker
+also applies the target's `capability_max_pending` reply limit. A timeout ends
+the caller's wait. The replica remains busy until it finishes, discards an
+expired queued request or exits. The broker never retries a forwarded call.
+A call that timed out may already have taken effect.
+
+| Code | Meaning |
+| --- | --- |
+| 400 | Invalid arguments or request |
+| 403 | The capability requires `allow_side_effects=True` |
+| 404 | Unknown Service or capability |
+| 409 | No replica is ready |
+| 429 | Compatible replicas are busy or the caller already has a pending Service call |
+| 500 | The capability failed |
+| 502 | The selected replica exited or its queue closed |
+| 503 | The orchestrator is shutting down or the caller is unmanaged |
+| 504 | The caller or capability deadline elapsed |
+
+Failures raise `CapabilityError`. The caller's default timeout is five
+seconds and the capability's own timeout caps the wait.
+
+The runnable example uses `enable_command_interface=False`. Run it with
+`uv run python examples/example_internal_service.py`.
+[View the internal Service example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_internal_service.py)
 
 ## Declaring a Capability
 

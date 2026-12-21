@@ -53,10 +53,15 @@ class MessageRouter:
             message_handler=self.route_agent_message,
             name="OrchestratorAgentMessageHandler",
             logger=self.logger,
-            poll_timeout=1.0,
+            poll_timeout=0.05,
+            after_poll=self._expire_services,
         )
         self._channel_handler.start()
         self.logger.debug("MessageRouter started")
+
+    def _expire_services(self) -> None:
+        if self.capability_broker is not None:
+            self.capability_broker.expire_services()
 
     def stop(self, timeout: float = 2.0) -> None:
         if self._channel_handler is None:
@@ -136,6 +141,13 @@ class MessageRouter:
                 if self.on_readiness is not None:
                     self.on_readiness(generation_id, True)
             self.event_bus.emit(OrchestratorEvent.AGENT_READY, agent_name=msg.sender)
+        elif event == AgentEvent.SERVICE_REQUEST.value:
+            if self.capability_broker is not None and isinstance(
+                generation_id, AttemptKey
+            ):
+                self.capability_broker.route_service(
+                    msg.sender, generation_id, msg.payload
+                )
         elif event == AgentEvent.CAPABILITY_RESULT.value:
             if self.capability_broker is not None:
                 self.capability_broker.resolve(msg.sender, msg.payload)
