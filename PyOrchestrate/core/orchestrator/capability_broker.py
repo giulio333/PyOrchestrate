@@ -244,16 +244,74 @@ class CapabilityBroker:
             for call in self._pending.values()
         ):
             raise CapabilityError("This agent already has a Service call pending", 429)
-        entry, key, channel, spec = self._select_service(
-            service, capability, args, consent
+        self._dispatch_service_unlocked(
+            service,
+            capability,
+            args,
+            allow_side_effects=consent,
+            deadline=reply.deadline,
+            service_reply=reply,
         )
-        deadline = min(reply.deadline, now + spec.timeout)
+
+    def invoke_service(
+        self,
+        service: str,
+        capability: str,
+        args: dict[str, Any],
+        *,
+        allow_side_effects: bool,
+        deadline: float,
+    ) -> Any:
+        """Invoke a Service from a trusted adapter using an absolute deadline."""
+        if not (
+            valid_name(service)
+            and valid_name(capability)
+            and isinstance(args, dict)
+            and all(isinstance(name, str) for name in args)
+            and type(allow_side_effects) is bool
+            and type(deadline) in (int, float)
+            and -float("inf") < deadline < float("inf")
+        ):
+            raise CapabilityError("Invalid Service request", 400)
+        with self._lock:
+            request_id, call = self._dispatch_service_unlocked(
+                service,
+                capability,
+                args,
+                allow_side_effects=allow_side_effects,
+                deadline=deadline,
+            )
+        return self._wait_for_result(request_id, call)
+
+    def _dispatch_service_unlocked(
+        self,
+        service: str,
+        capability: str,
+        args: dict[str, Any],
+        *,
+        allow_side_effects: bool,
+        deadline: float,
+        service_reply: _ServiceReply | None = None,
+    ) -> tuple[str, _PendingCall]:
+        if self._closed:
+            raise CapabilityError("orchestrator is shutting down", 503)
+        now = time.time()
+        if now >= deadline:
+            raise CapabilityError("Service call timed out before dispatch", 504)
+        if service_reply is None:
+            self._expire_services_unlocked(now)
+        entry, key, channel, spec = self._select_service(
+            service, capability, args, allow_side_effects
+        )
+        deadline = min(deadline, now + spec.timeout)
         if time.time() >= deadline:
             raise CapabilityError("Service call timed out before dispatch", 504)
         request_id = uuid.uuid4().hex
-        self._pending[request_id] = _PendingCall(entry.name, key, reply, deadline)
+        call = _PendingCall(entry.name, key, service_reply, deadline)
+        self._pending[request_id] = call
         self._executing[request_id] = key
         self._send_unlocked(channel, entry.name, request_id, spec, args, deadline)
+        return request_id, call
 
     def _select_service(
         self, service: str, capability: str, args: dict[str, Any], consent: bool
@@ -492,15 +550,26 @@ class CapabilityBroker:
         with self._lock:
             call, channel = self._register(agent_name, request_id, deadline)
             self._send_unlocked(channel, agent_name, request_id, spec, args, deadline)
-        if not call.done.wait(max(0.0, deadline - time.time())):
+        return self._wait_for_result(
+            request_id,
+            call,
+            timeout_message=(
+                f"Capability '{spec.name}' of '{agent_name}' timed out after {limit:g} s"
+            ),
+        )
+
+    def _wait_for_result(
+        self,
+        request_id: str,
+        call: _PendingCall,
+        *,
+        timeout_message: str = "Service call timed out",
+    ) -> Any:
+        if not call.done.wait(max(0.0, call.deadline - time.time())):
             with self._lock:
                 expired = self._pending.pop(request_id, None)
             if expired is not None:
-                raise CapabilityError(
-                    f"Capability '{spec.name}' of '{agent_name}' timed out "
-                    f"after {limit:g} s",
-                    504,
-                )
+                raise CapabilityError(timeout_message, 504)
             # resolve() won the race against the deadline.
             call.done.wait()
         if call.error is not None:

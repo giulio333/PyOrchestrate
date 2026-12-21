@@ -214,3 +214,113 @@ if __name__ == "__main__":
     from test.test_internal_service import run_spawn_scenario as run
 
     run(Path(sys.argv[1]))
+
+
+def test_broker_service_waiter_shares_execution_capacity(engine):
+    from concurrent.futures import ThreadPoolExecutor
+    from time import time
+
+    entered, release = Event(), Event()
+    requests, replies = Queue(), Queue()
+    executions = []
+
+    class Worker(BaseThreadAgent):
+        def execute(self):
+            super().execute()
+            self.control_events.stop_event.wait(15)
+
+        @capability(description="Count invocations")
+        def run_report(self, hold: bool = False) -> int:
+            executions.append(hold)
+            if hold:
+                entered.set()
+                assert release.wait(5)
+            return len(executions)
+
+    class Caller(BaseThreadAgent):
+        def execute(self):
+            super().execute()
+            while not self.control_events.stop_event.is_set():
+                try:
+                    hold = requests.get(timeout=0.05)
+                except Empty:
+                    continue
+                try:
+                    replies.put(
+                        self.call_service("reports", "run_report", {"hold": hold})
+                    )
+                except CapabilityError as error:
+                    replies.put(error.code)
+
+    engine.apply_service(ServiceSpec("reports", "worker"))
+    deploy(engine, "worker", Worker)
+    deploy(engine, "caller", Caller)
+    invoke = engine.capability_broker.invoke_service
+
+    def request(hold=False, budget=5):
+        return invoke(
+            "reports",
+            "run_report",
+            {"hold": hold},
+            allow_side_effects=False,
+            deadline=time() + budget,
+        )
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(request, True, 1.5)
+        try:
+            assert entered.wait(5)
+            requests.put(False)
+            assert replies.get(timeout=5) == 429
+            with pytest.raises(CapabilityError) as error:
+                pending.result(timeout=5)
+            assert error.value.code == 504
+            requests.put(False)
+            assert replies.get(timeout=5) == 429
+        finally:
+            release.set()
+    wait_for(lambda: not engine.capability_broker._executing)
+    assert executions == [True]
+    requests.put(False)
+    assert replies.get(timeout=5) == 2
+
+    entered.clear()
+    release.clear()
+    requests.put(True)
+    try:
+        assert entered.wait(5)
+        with pytest.raises(CapabilityError) as error:
+            request()
+        assert error.value.code == 429
+    finally:
+        release.set()
+    assert replies.get(timeout=5) == 3
+
+
+def test_broker_service_expired_deadline_does_not_dispatch(engine):
+    from time import time
+
+    executions = []
+
+    class Worker(BaseThreadAgent):
+        def execute(self):
+            super().execute()
+            self.control_events.stop_event.wait(15)
+
+        @capability(description="Identify worker")
+        def identify(self) -> str:
+            executions.append(self.name)
+            return self.name
+
+    engine.apply_service(ServiceSpec("reports", "worker"))
+    deploy(engine, "worker", Worker)
+    invoke = engine.capability_broker.invoke_service
+    with pytest.raises(CapabilityError) as error:
+        invoke("reports", "identify", {}, allow_side_effects=False, deadline=time() - 1)
+    assert error.value.code == 504
+    assert executions == []
+    assert (
+        invoke("reports", "identify", {}, allow_side_effects=False, deadline=time() + 5)
+        == "worker"
+    )
+    assert executions == ["worker"]

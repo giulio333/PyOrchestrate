@@ -58,6 +58,7 @@
               "learn/agents/index",
               "learn/orchestrator/index",
               "learn/agents/capabilities",
+              "learn/agents/gateway",
               "learn/config_and_validation"
             ]
           },
