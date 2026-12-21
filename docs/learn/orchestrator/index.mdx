@@ -3,78 +3,23 @@ title: "Orchestrator"
 description: "Declare and operate workloads on a shared pool of threads and processes."
 ---
 
-Start the engine, apply the initial workloads, and call `join()` to wait for
-shutdown. A Deployment maintains a replica target. A Job runs one attempt at a
-time and keeps its terminal result in memory.
+Start the orchestrator with `start()` and apply a workload that declares
+the work you want it to run.
 
-```python
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
-from PyOrchestrate.core.agent import BaseThreadAgent
-
-
-class Report(BaseThreadAgent):
-    def execute(self) -> None:
-        super().execute()
-        self.logger.info("Generating report")
-
-
-orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-orchestrator.start()
-orchestrator.apply(JobSpec("report", AgentTemplate(Report), max_attempts=2))
-orchestrator.join()
-assert orchestrator.workload("report").result is not None
-```
+- Use a [Job](/learn/orchestrator/jobs) for finite work with a terminal result.
+- Use a [Deployment](/learn/orchestrator/deployments) to maintain a replica target.
+- Use a [ConfigMap](/learn/orchestrator/config-maps) to bind shared configuration values to workload templates.
 
 `apply()`, `scale()` and `cancel()` acknowledge accepted intent and return
 a snapshot. Agent construction, startup, readiness and execution are
 asynchronous. Read the latest state with `workloads()` or `workload(name)`.
 
-- Apply a `DeploymentSpec` to change its target, effective template, or both.
-  Use `scale(name, replicas)` to change the target alone. A target of zero
-  revokes pending starts and records a stop request for admitted attempts.
-- Apply an identical `JobSpec` again to read the same Job, including its
-  terminal result. Use a new name to run a second Job. A Job retry executes
-  from the beginning unless the agent uses a checkpoint.
-- Each attempt receives independent configuration and plugin copies. Process
-  templates require importable classes and inputs that support spawn. Use the
-  main-module guard when starting an engine in a script that launches processes.
+Each attempt receives independent configuration and plugin copies. Process
+templates require importable classes and inputs that support spawn. Use the
+main-module guard when starting an engine in a script that launches processes.
 
-An accepted Job keeps its effective template and attempt limit, including
-after it reaches a terminal result. Use a new name to run a different Job.
 Workload names keep their original workload type. Accepted state lives for
-the lifetime of the orchestrator. Each boot runs the Jobs the application applies.
-
-## ConfigMaps
-
-Publish named, non-sensitive JSON values with
-`orchestrator.apply_config_map(ConfigMapSpec("defaults", {"batch": 4}))`.
-A map starts at version 1. Changing its data advances its version. Publishing
-identical data returns the current version. Use `orchestrator.config_map("defaults")`
-to inspect the name, version and available keys, including after shutdown.
-
-Bind a key to a public typed field on the agent's `Config` class with
-`AgentTemplate(MyAgent, config_refs={"batch_size": ConfigMapRef("defaults", "batch")})`.
-The binding overrides the inline value for that field. The engine resolves all
-references against one published map view and checks the resolved values before
-accepting the workload. If a referenced map changes during validation, reapply
-the workload to use the new values.
-
-## Template revisions
-
-Updating a ConfigMap publishes values for the next explicit apply. A
-Deployment apply that changes the effective template creates a new revision.
-Existing instances, including queued instances and instances waiting for a
-retry, keep their original revision and still count toward the target.
-New instances use the current revision. To restart all replicas on the current
-revision, scale to zero, wait for the workload's instances to drain, and
-scale back up.
-
-Each workload starts at `spec_version=1` and `template_revision=1`. A target
-change increments the spec version. A template change increments both numbers.
-Changing the target and template together increments the spec version once.
-Reapplying an equivalent template at the same target preserves both numbers.
-The snapshot also reports `instance_revisions` in revision order, including
-queued, starting, active, stopping and delayed-retry instances.
+the lifetime of the orchestrator.
 
 ## Capacity and shutdown
 

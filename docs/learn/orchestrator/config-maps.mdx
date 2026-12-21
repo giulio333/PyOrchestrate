@@ -1,0 +1,29 @@
+---
+title: "ConfigMaps"
+description: "Bind versioned JSON values to typed agent configuration."
+---
+
+Publish named, non-sensitive JSON values with
+`orchestrator.apply_config_map(ConfigMapSpec("defaults", {"batch": 4}))`.
+A map starts at version 1. Changing its data advances its version. Publishing
+identical data returns the current version. Use `orchestrator.config_map("defaults")`
+to inspect the name, version and available keys, including after shutdown.
+
+Bind a key to a public typed field on the agent's `Config` class with
+`AgentTemplate(MyAgent, config_refs={"batch_size": ConfigMapRef("defaults", "batch")})`.
+The binding overrides the inline value for that field. The engine resolves all
+references against one published map view and checks the resolved values before
+accepting the workload. If a referenced map changes during validation, reapply
+the workload to use the new values.
+
+Run the [ConfigMap example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_config_map.py)
+from the repository root to see one Job bind two typed fields to keys from
+the same map.
+
+```bash
+uv run python examples/example_config_map.py
+```
+
+Publishing a map makes its new values available on the next explicit workload
+apply. See [template revisions](/learn/orchestrator/deployments#template-revisions)
+for how a Deployment adopts those values.

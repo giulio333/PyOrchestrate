@@ -1,0 +1,40 @@
+---
+title: "Jobs"
+description: "Run finite work and inspect its terminal result."
+---
+
+A Job runs one attempt at a time until it succeeds, exhausts its attempt limit
+or is cancelled. This Job generates a report and allows up to two attempts.
+
+```python
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.core.attempt import OutcomeKind
+
+
+class Report(BaseThreadAgent):
+    def execute(self) -> None:
+        super().execute()
+        self.logger.info("Generating report")
+
+
+orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+orchestrator.start()
+orchestrator.apply(JobSpec("report", AgentTemplate(Report), max_attempts=2))
+orchestrator.join()
+assert orchestrator.workload("report").result is OutcomeKind.SUCCEEDED
+```
+
+With the default `STOP_ON_EMPTY` mode, `join()` waits for the Job and shuts
+down the orchestrator when all work has settled. Read the result after
+shutdown with `workload(name)`. If the Job fails, its snapshot includes a
+`reason`, and [event history](/advanced/orchestrator-internals/event-bus)
+records the attempt events.
+
+Apply the same effective Job spec again to retrieve the existing Job,
+including its terminal result. Use a new name to run a second Job. A retry
+executes from the beginning unless the agent uses a checkpoint.
+
+Use `orchestrator.cancel("report")` to cancel an active Job. Cancellation
+returns a snapshot of accepted intent while the attempt finishes stopping.
+For work that should stay active, use a [Deployment](/learn/orchestrator/deployments).

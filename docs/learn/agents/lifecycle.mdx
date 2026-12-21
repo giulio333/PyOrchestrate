@@ -1,0 +1,45 @@
+---
+title: "Agent lifecycle"
+description: "Understand initialization, readiness, cooperative stop, and cleanup."
+---
+
+Each workload attempt validates its configuration, initializes its plugins,
+and calls `setup()`. Once setup completes, it reports readiness and enters
+`execute()`. Looping and periodic agents call `cycle()` or `runner()` from
+their built-in execution loop.
+
+<img src="/learn/introduction/agents/lifecycle_l.svg" alt="" className="block dark:hidden" />
+<img src="/learn/introduction/agents/lifecycle_d.svg" alt="" className="hidden dark:block" />
+
+## Lifecycle hooks
+
+- Use `setup()` to acquire resources or initialize state. Call
+  `super().setup()` before your initialization logic.
+- Implement the work in the hook for your [agent type](/learn/agents/types).
+  When implementing `BaseThreadAgent.execute()` or
+  `BaseProcessAgent.execute()`, call `super().execute()` to honor the execution
+  gate.
+- Use `on_close()` to release resources at the end of the attempt. Cleanup
+  also runs after setup or execution fails, so handle partial initialization.
+
+The orchestrator requests cooperative stop when you cancel a Job, scale down
+a Deployment, or shut down the engine. Built-in loops check for stop between
+iterations. Custom long-running execution code should check
+`self.control_events.stop_event.is_set()` and return when it is safe to do so.
+
+<img src="/learn/introduction/agents/events_l.svg" alt="" className="block dark:hidden" />
+<img src="/learn/introduction/agents/events_d.svg" alt="" className="hidden dark:block" />
+
+## State events
+
+`start_event` marks entry into the runtime, `ready_event` marks completed
+setup, and `close_event` is set after cleanup. For a managed workload, use
+`orchestrator.workload(name)` to read readiness and terminal results. The
+orchestrator retains the worker slot until it observes that the thread or
+process has exited.
+
+## Control events
+
+`setup_event` and `execute_event` allow their respective phases to proceed.
+`stop_event` signals a cooperative stop. For a managed agent, the framework
+drives these events through the [workload lifecycle](/learn/orchestrator/index).

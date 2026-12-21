@@ -11,7 +11,18 @@ logic while the framework handles complexities like process and thread managemen
 This README is a tour of the framework. The documentation site covers every
 class, option and command in depth, and the
 [API Reference](https://pyorchestrate.mintlify.app/api/agent) is generated from
-the docstrings, so it never drifts from the code.
+the project's docstrings.
+
+### Preview the documentation locally
+
+From the repository root, with Node.js 20.17 or newer, run:
+
+```bash
+cd docs
+npx mint dev
+```
+
+Open [localhost:3000](http://localhost:3000). See [Contributing](CONTRIBUTING.md#documentation) for link checks and API reference generation.
 
 ## Features
 
@@ -37,8 +48,8 @@ cd PyOrchestrate
 pip install .
 ```
 
-This also installs the `pyorchestrate` CLI. The web interface is an optional
-extra, since `fastapi`, `uvicorn` and `pydantic` are only needed by it:
+This also installs the `pyorchestrate` CLI. Install the `web` extra for the
+monitoring interface and the embedded HTTP gateway:
 
 ``` bash
 pip install ".[web]"

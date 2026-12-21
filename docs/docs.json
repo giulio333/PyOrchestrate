@@ -26,8 +26,8 @@
   },
   "favicon": "/images/favicon.ico",
   "logo": {
-    "light": "/images/logo.png",
-    "dark": "/images/logo-dark.png"
+    "light": "/images/pyorchestrate-logo-original.png",
+    "dark": "/images/pyorchestrate-logo-original.png"
   },
   "navbar": {
     "links": [
@@ -56,7 +56,12 @@
             "group": "Getting Started",
             "pages": [
               "learn/agents/index",
+              "learn/agents/types",
+              "learn/agents/lifecycle",
               "learn/orchestrator/index",
+              "learn/orchestrator/jobs",
+              "learn/orchestrator/deployments",
+              "learn/orchestrator/config-maps",
               "learn/agents/capabilities",
               "learn/agents/gateway",
               "learn/config_and_validation"

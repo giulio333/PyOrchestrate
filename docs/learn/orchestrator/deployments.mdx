@@ -1,0 +1,61 @@
+---
+title: "Deployments"
+description: "Maintain a replica target and update agent templates."
+---
+
+A Deployment keeps a desired number of replicas of an agent template.
+This example starts two thread replicas, waits for them to become ready,
+then scales the Deployment to zero.
+
+```python
+from time import monotonic, sleep
+
+from PyOrchestrate import AgentTemplate, DeploymentSpec, Orchestrator
+from PyOrchestrate.core.agent import LoopingThreadAgent
+
+
+class Worker(LoopingThreadAgent):
+    def cycle(self) -> None:
+        super().cycle()
+        sleep(0.1)
+
+
+orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+orchestrator.start()
+
+try:
+    orchestrator.apply(DeploymentSpec("workers", AgentTemplate(Worker), replicas=2))
+
+    deadline = monotonic() + 5
+    while orchestrator.workload("workers").ready < 2:
+        if monotonic() >= deadline:
+            raise TimeoutError("Workers did not become ready")
+        sleep(0.05)
+
+    orchestrator.scale("workers", 0)
+    orchestrator.join()
+finally:
+    orchestrator.shutdown()
+```
+
+`apply()` sets the target and template. Use `scale(name, replicas)` to
+change the target alone. Scaling to zero revokes pending starts and requests
+cooperative stop for admitted attempts. Use `RunMode.DAEMON` if the engine
+should stay available for later scale requests while idle.
+
+## Template revisions
+
+Updating a [ConfigMap](/learn/orchestrator/config-maps) publishes values for the next explicit apply. A
+Deployment apply that changes the effective template creates a new revision.
+Existing instances, including queued instances and instances waiting for a
+retry, keep their original revision and still count toward the target.
+New instances use the current revision. To restart all replicas on the current
+revision, scale to zero, wait for the workload's instances to drain, and
+scale back up.
+
+Each workload starts at `spec_version=1` and `template_revision=1`. A target
+change increments the spec version. A template change increments both numbers.
+Changing the target and template together increments the spec version once.
+Reapplying an equivalent template at the same target preserves both numbers.
+The snapshot also reports `instance_revisions` in revision order, including
+queued, starting, active, stopping and delayed-retry instances.

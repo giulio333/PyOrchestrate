@@ -89,8 +89,7 @@ When the interface stops, the pool takes no more work, requests not started yet 
 
 ## Lifecycle command routing
 
-Runtime start and stop commands enter through the scheduler rather than calling
-the concrete agent directly:
+Workload commands reach the controller through the orchestrator API:
 
 ```text
 CLI or web client

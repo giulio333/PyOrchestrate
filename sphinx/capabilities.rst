@@ -15,3 +15,9 @@ PyOrchestrate.core.capabilities.schema
 --------------------------------------
 
 .. automodule:: PyOrchestrate.core.capabilities.schema
+
+PyOrchestrate.core.capabilities.service
+---------------------------------------
+
+.. automodule:: PyOrchestrate.core.capabilities.service
+   :members: ServiceSpec

@@ -1,0 +1,40 @@
+---
+title: "Agent types and execution"
+description: "Choose an agent class and decide whether it runs in a thread or process."
+---
+
+Choose the built-in agent that matches the work you need to run.
+
+| Agent | When to use it | Where your code goes |
+| --- | --- | --- |
+| [Base](/learn/agents/built-in-agents/baseagent) | A single operation or a custom execution loop | Implement `execute()` |
+| [Looping](/learn/agents/built-in-agents/loopingagent) | Repeated work, such as consuming a queue | Implement `cycle()` |
+| [Periodic](/learn/agents/built-in-agents/periodicagent) | Work on a timer, with an optional iteration limit | Implement `runner()` |
+| [Pool](/learn/agents/built-in-agents/poolagent) | Jobs and Deployments managed by an inner orchestrator | Supply workloads in the pool configuration |
+
+```mermaid
+graph TD
+    BaseAgent --> LoopingAgent
+    LoopingAgent --> PeriodicAgent
+    PeriodicAgent --> PoolAgent
+```
+
+## Thread or process
+
+- Choose a **thread** for tasks that spend much of their time waiting on I/O
+  or need to share in-memory Python objects. Synchronize shared mutable state
+  when several threads can access it.
+- Choose a **process** for work that needs its own memory space or to run
+  CPU-bound Python code in parallel. Define the agent class in an importable
+  module, use inputs that support multiprocessing spawn, and start the
+  orchestrator inside an `if __name__ == "__main__":` guard when running a script.
+
+```mermaid
+graph TD
+    LoopingAgent --> LoopingThreadAgent
+    LoopingAgent --> LoopingProcessAgent
+```
+
+Use a concrete execution class such as `LoopingThreadAgent` or
+`LoopingProcessAgent`. The shared classes define behavior, and the concrete
+classes supply the thread or process runtime.

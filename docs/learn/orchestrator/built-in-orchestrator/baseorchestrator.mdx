@@ -14,6 +14,7 @@ should continue accepting workloads while idle.
 
 The command interface listens on loopback by default. Configure
 `allowed_commands` to restrict remote operations, or set
-`enable_command_interface=False` for an engine managed entirely from Python.
+`enable_command_interface=False` to disable ZeroMQ command access. Configure `gateway` to enable the
+[HTTP listener for Service capabilities](/learn/agents/gateway).
 
 See [workload lifecycle](/learn/orchestrator/index) and the [API reference](/api/orchestrator).

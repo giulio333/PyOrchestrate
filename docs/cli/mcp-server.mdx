@@ -4,7 +4,7 @@ title: MCP Server
 
 # PyOrchestrate MCP Server
 
-`pyorchestrate-mcp` exposes a running orchestrator to AI applications that speak the [Model Context Protocol](https://modelcontextprotocol.io) — Claude Desktop, Claude Code, Codex and other MCP clients. The model can then list the agents, read their state, statistics and event history, call the [capabilities](/learn/agents/capabilities) the agents declare and, when you allow it, start and stop them.
+`pyorchestrate-mcp` exposes a running orchestrator to AI applications that speak the [Model Context Protocol](https://modelcontextprotocol.io) — Claude Desktop, Claude Code, Codex and other MCP clients. The model can then list the agents, read their state, statistics and event history, call the [capabilities](/learn/agents/capabilities) the agents declare and, with `--allow-control`, scale Deployments and cancel Jobs.
 
 It is a thin adapter, like the [web interface](/cli/web-interface): every tool call becomes a command sent to the orchestrator's ZeroMQ [command interface](/advanced/orchestrator-internals/command-interface), and the orchestrator decides what is permitted.
 
@@ -76,7 +76,7 @@ Use the absolute path of the command when the client does not inherit your shell
   </Tab>
 </Tabs>
 
-Leave out `--allow-control` for a server that cannot start or stop agents nor call capabilities with side effects.
+Enable `--allow-control` to expose Deployment scaling, Job cancellation, and capabilities with side effects.
 
 ## Tools
 
@@ -119,7 +119,7 @@ Each [capability](/learn/agents/capabilities) becomes a tool named `<agent>__<ca
 The server asks the orchestrator for its capabilities every time the client lists the tools. If the orchestrator does not answer, or refuses the `capabilities` command, only the fixed tools are listed and a warning is written on stderr.
 
 <Note>
-MCP clients usually read the tool list once, when they connect. An agent registered later, or an orchestrator started after the client, shows up as tools only after the client reconnects to the server.
+MCP clients usually read the tool list once, when they connect. Reconnect the client to discover tools for replicas that appeared after it first read the tool list.
 </Note>
 
 ## Permissions

@@ -34,8 +34,9 @@ and 64 levels of JSON objects and arrays, including the outer request object.
 ## Configure Routes
 
 Pass a `GatewayConfig` to `Orchestrator.Config` to enable the HTTP listener.
-The orchestrator opens the configured address during `start()` and stops
-it during shutdown. The default bind address is `127.0.0.1:8001`.
+The orchestrator opens the configured address during `start()`. Calling
+`stop()` requests listener shutdown, and `shutdown()` waits for it to exit.
+The default bind address is `127.0.0.1:8001`.
 
 ```python
 from PyOrchestrate import GatewayConfig, Orchestrator, RouteSpec, RunMode, ServiceSpec
@@ -124,9 +125,10 @@ Errors return a stable code in `{"error":{"code":"..."}}`.
 | 503 | `service_unavailable` | The broker has closed |
 | 504 | `deadline_exceeded` | The request ran out of time |
 
-The gateway budget is five seconds by default. A capability's own timeout can
-shorten the wait. After a timeout, the selected replica may still be running
-the capability and remains occupied until it finishes or exits. The gateway
+Set `timeout` on `GatewayConfig` to change the default five-second budget.
+A capability's own timeout can shorten the wait. After a timeout, the selected
+replica may still be running the capability and remains occupied until it
+finishes or exits. The gateway
 submits each request once. Before retrying, consider whether the original call
 may already have taken effect.
 

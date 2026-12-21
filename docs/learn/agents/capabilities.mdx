@@ -263,7 +263,7 @@ At most `capability_max_pending` calls (default `4`) may wait for one agent at o
 
 ## Stopping During a Call
 
-**Stopping an attempt** by scaling down its Deployment or cancelling its Job drains the call in progress: the agent stops taking requests, lets the running call finish and answer its caller, and only then tears down. Requests still in its queue are not run; their callers get `502`. The stop takes longer, at most until the running call's deadline, but a side effect is not left half done.
+**Stopping an attempt** by scaling down its Deployment or cancelling its Job stops admission of new calls. Queued requests are discarded and their callers get `502`. The agent waits for the running call up to its deadline, with a short margin to send the reply. If the call is still running, agent teardown can proceed and the caller may already have received `504`. A side effect can still be in progress at that point.
 
 **Shutting down the orchestrator** is bounded by `agent_stop_timeout`. The calls still waiting when the agents have been stopped fail with `503`, and so does every call that arrives afterwards. A thread agent still busy with a call past `agent_stop_timeout` is quarantined and finishes the call on its own, after its caller has received `503`. A process agent still alive by then is force-terminated, so its call does not finish.
 
