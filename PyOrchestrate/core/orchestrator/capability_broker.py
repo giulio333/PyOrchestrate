@@ -15,7 +15,13 @@ from PyOrchestrate.core.capabilities import (
     CapabilitySpec,
     capability_request,
 )
-from PyOrchestrate.core.orchestrator.memory import AgentLifecycleState
+from PyOrchestrate.core.capabilities.service import (
+    ServiceSpec,
+    valid_name,
+    MAX_SERVICE_TIMEOUT,
+)
+from PyOrchestrate.core.orchestrator.memory import AgentLifecycleState, AgentEntry
+from PyOrchestrate.core.utilities.messaging import ServiceMessage
 
 if TYPE_CHECKING:
     from loguru import Logger
@@ -27,17 +33,47 @@ if TYPE_CHECKING:
 __all__ = ["CapabilityBroker"]
 
 
+@dataclass(frozen=True)
+class _ServiceReply:
+    caller: AttemptKey
+    channel: MessageChannel
+    request_id: str
+    deadline: float
+
+    def send(self, result: Any = None, error: CapabilityError | None = None) -> None:
+        if time.time() >= self.deadline:
+            return
+        response = ServiceMessage.create_command_response(
+            "orchestrator",
+            "error" if error else "success",
+            code=error.code if error else 0,
+            error=str(error) if error else None,
+            data={"result": result},
+            request_id=self.request_id,
+        )
+        try:
+            self.channel.send("", response)
+        except (OSError, ValueError):
+            # The caller generation has already retired.
+            pass
+
+
 @dataclass
 class _PendingCall:
     """One request sent to an agent and not answered yet."""
 
     agent_name: str
     key: AttemptKey
+    service_reply: _ServiceReply | None = None
+    deadline: float = float("inf")
     done: threading.Event = field(default_factory=threading.Event)
     result: Any = None
     error: CapabilityError | None = None
 
     def finish(self, result: Any = None, error: CapabilityError | None = None) -> None:
+        if self.service_reply is not None:
+            self.service_reply.send(result, error)
+            return
         self.result = result
         self.error = error
         self.done.set()
@@ -83,6 +119,9 @@ class CapabilityBroker:
         self._ready: dict[str, AttemptKey] = {}
         self._stopping: set[AttemptKey] = set()
         self._pending: dict[str, _PendingCall] = {}
+        # A caller deadline can end the wait while the replica is still busy.
+        self._executing: dict[str, AttemptKey] = {}
+        self._services: dict[str, ServiceSpec] = {}
         self._closed = False
 
     def invoke(
@@ -134,6 +173,139 @@ class CapabilityBroker:
             raise
         finally:
             self._audit(agent_name, capability, spec, args, outcome, started)
+
+    def apply_service(self, spec: ServiceSpec) -> ServiceSpec:
+        if not isinstance(spec, ServiceSpec) or not (
+            valid_name(spec.name) and valid_name(spec.workload)
+        ):
+            raise ValueError("Expected a ServiceSpec with a valid name and workload")
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("Service registration is closed")
+            self._services[spec.name] = spec
+        return spec
+
+    def route_service(
+        self, sender: str, key: AttemptKey, payload: dict[str, Any]
+    ) -> None:
+        """Admit an agent request without waiting on the selected replica."""
+        with self._lock:
+            entry = self.memory.get_agent(sender)
+            if (
+                entry is None
+                or entry.current_attempt_key != key
+                or entry.service_replies is None
+            ):
+                return
+            request_id = payload.get("request_id")
+            if not isinstance(request_id, str) or not request_id:
+                return
+            deadline = payload.get("deadline")
+            now = time.time()
+            if (
+                not isinstance(deadline, (int, float))
+                or isinstance(deadline, bool)
+                or not deadline <= now + MAX_SERVICE_TIMEOUT
+            ):
+                reply = _ServiceReply(key, entry.service_replies, request_id, now + 1)
+                reply.send(error=CapabilityError("Invalid Service deadline", 400))
+                return
+            if deadline <= now:
+                return
+            reply = _ServiceReply(key, entry.service_replies, request_id, deadline)
+            try:
+                self._admit_service(payload, reply, now)
+            except CapabilityError as error:
+                reply.send(error=error)
+
+    def _admit_service(
+        self, payload: dict[str, Any], reply: _ServiceReply, now: float
+    ) -> None:
+        if self._closed:
+            raise CapabilityError("orchestrator is shutting down", 503)
+        service, capability = payload.get("service"), payload.get("capability")
+        consent, arguments = payload.get("allow_side_effects"), payload.get("arguments")
+        if not (
+            valid_name(service)
+            and valid_name(capability)
+            and isinstance(consent, bool)
+            and isinstance(arguments, str)
+        ):
+            raise CapabilityError("Invalid Service request", 400)
+        try:
+            args = json.loads(arguments)
+        except (ValueError, RecursionError) as error:
+            raise CapabilityError("Invalid Service arguments", 400) from error
+        if not isinstance(args, dict):
+            raise CapabilityError("Expected capability arguments by name", 400)
+        self._expire_services_unlocked(now)
+        if any(
+            call.service_reply and call.service_reply.caller == reply.caller
+            for call in self._pending.values()
+        ):
+            raise CapabilityError("This agent already has a Service call pending", 429)
+        entry, key, channel, spec = self._select_service(
+            service, capability, args, consent
+        )
+        deadline = min(reply.deadline, now + spec.timeout)
+        if time.time() >= deadline:
+            raise CapabilityError("Service call timed out before dispatch", 504)
+        request_id = uuid.uuid4().hex
+        self._pending[request_id] = _PendingCall(entry.name, key, reply, deadline)
+        self._executing[request_id] = key
+        self._send_unlocked(channel, entry.name, request_id, spec, args, deadline)
+
+    def _select_service(
+        self, service: str, capability: str, args: dict[str, Any], consent: bool
+    ) -> tuple[AgentEntry, AttemptKey, MessageChannel, CapabilitySpec]:
+        mapping = self._services.get(service)
+        if mapping is None:
+            raise CapabilityError(f"Unknown Service '{service}'", 404)
+        saturated = False
+        incompatible = None
+        for entry in sorted(self.memory.agents, key=lambda entry: entry.name):
+            if entry.workload_name != mapping.workload:
+                continue
+            key = self._ready.get(entry.name)
+            if (
+                key is None
+                or entry.current_attempt_key != key
+                or entry.state is not AgentLifecycleState.RUNNING
+            ):
+                continue
+            try:
+                spec = self._check_entry(entry, capability, args, consent)
+            except CapabilityError as error:
+                incompatible = error
+                continue
+            channel = entry.capability_channel
+            if channel is None or entry.current_attempt_key != key:
+                continue
+            if (
+                key in self._executing.values()
+                or self._waiting(key) >= self.max_pending
+            ):
+                saturated = True
+                continue
+            return entry, key, channel, spec
+        if saturated:
+            raise CapabilityError(f"Service '{service}' has no free replica", 429)
+        if incompatible is not None:
+            raise incompatible
+        raise CapabilityError(f"Service '{service}' has no ready replica", 409)
+
+    def expire_services(self) -> None:
+        """Release reply capacity independently of execution capacity."""
+        with self._lock:
+            self._expire_services_unlocked(time.time())
+
+    def _expire_services_unlocked(self, now: float) -> None:
+        expired = [
+            request_id
+            for request_id, call in self._pending.items()
+            if call.service_reply is not None and call.deadline <= now
+        ]
+        self._fail_unlocked(expired, "Service call timed out", 504)
 
     def is_ready(self, agent_name: str) -> bool:
         """Tell whether the agent's current generation can take calls.
@@ -202,6 +374,12 @@ class CapabilityBroker:
                 if call.key == key
             ]
             self._fail_unlocked(ended, "agent terminated during the call", 502)
+            for request_id, attempt in list(self._executing.items()):
+                if attempt == key:
+                    del self._executing[request_id]
+            for request_id, call in list(self._pending.items()):
+                if call.service_reply is not None and call.service_reply.caller == key:
+                    del self._pending[request_id]
 
     def resolve(self, agent_name: str, payload: dict[str, Any]) -> None:
         """Hand an agent's answer to the call waiting for it.
@@ -213,25 +391,21 @@ class CapabilityBroker:
             payload: The ``capability_result`` payload.
         """
         request_id = str(payload.get("request_id"))
+        key = payload.get("attempt_key")
         with self._lock:
+            if key is not None and self._executing.get(request_id) == key:
+                del self._executing[request_id]
             call = self._pending.get(request_id)
-            if (
-                call is None
-                or call.agent_name != agent_name
-                or call.key != payload.get("attempt_key")
-            ):
-                self.logger.debug(
-                    f"Dropped capability answer {request_id} from '{agent_name}': "
-                    "no call is waiting for it."
-                )
+            if call is None or call.agent_name != agent_name or call.key != key:
                 return
             del self._pending[request_id]
-        # Key on `ok`: a success reply also carries an empty `error`.
-        if payload.get("ok") is True:
-            call.finish(result=payload.get("result"))
-        else:
-            message = f"{payload.get('error_type')}: {payload.get('error')}"
-            call.finish(error=CapabilityError(message, 500))
+            if payload.get("expired") or time.time() >= call.deadline:
+                call.finish(error=CapabilityError("Capability call timed out", 504))
+            elif payload.get("ok") is True:
+                call.finish(result=payload.get("result"))
+            else:
+                message = f"{payload.get('error_type')}: {payload.get('error')}"
+                call.finish(error=CapabilityError(message, 500))
 
     def close(self) -> None:
         """Fail every waiting call with 503 and refuse the next ones.
@@ -243,21 +417,21 @@ class CapabilityBroker:
         with self._lock:
             self._closed = True
             self._ready.clear()
+            self._executing.clear()
             self._stopping.clear()
             self._fail_unlocked(
                 list(self._pending), "orchestrator is shutting down", 503
             )
         for entry in self.memory.agents:
-            channel = entry.capability_channel
-            if channel is None:
-                continue
-            try:
-                channel.discard()
-            except Exception as error:
-                self.logger.error(
-                    f"Failed to discard the capability queue of '{entry.name}': "
-                    f"{error}"
-                )
+            for channel in (entry.capability_channel, entry.service_replies):
+                if channel is None:
+                    continue
+                try:
+                    channel.discard()
+                except Exception as error:
+                    self.logger.error(
+                        f"Failed to discard a capability queue of '{entry.name}': {error}"
+                    )
 
     def _check(
         self,
@@ -272,10 +446,19 @@ class CapabilityBroker:
         entry = self.memory.get_agent(agent_name)
         if entry is None:
             raise CapabilityError(f"Unknown agent '{agent_name}'", 404)
+        return self._check_entry(entry, capability, args, allow_side_effects)
+
+    def _check_entry(
+        self,
+        entry: AgentEntry,
+        capability: str,
+        args: dict[str, Any],
+        allow_side_effects: bool,
+    ) -> CapabilitySpec:
         spec = entry.capabilities.get(capability)
         if spec is None:
             raise CapabilityError(
-                f"Agent '{agent_name}' has no capability '{capability}'", 404
+                f"Agent '{entry.name}' has no capability '{capability}'", 404
             )
         if spec.side_effects and not allow_side_effects:
             raise CapabilityError(
@@ -306,15 +489,9 @@ class CapabilityBroker:
                 504,
             )
         request_id = uuid.uuid4().hex
-        call, channel = self._register(agent_name, request_id)
-        try:
-            channel.send(
-                agent_name, capability_request(request_id, spec.name, args, deadline)
-            )
-        except (OSError, ValueError) as error:
-            # The queue was discarded by a new generation in the meantime.
-            with self._lock:
-                self._fail_unlocked([request_id], f"agent queue closed: {error}", 502)
+        with self._lock:
+            call, channel = self._register(agent_name, request_id, deadline)
+            self._send_unlocked(channel, agent_name, request_id, spec, args, deadline)
         if not call.done.wait(max(0.0, deadline - time.time())):
             with self._lock:
                 expired = self._pending.pop(request_id, None)
@@ -330,35 +507,48 @@ class CapabilityBroker:
             raise call.error
         return call.result
 
-    def _register(
-        self, agent_name: str, request_id: str
-    ) -> tuple[_PendingCall, MessageChannel]:
-        """Check readiness and the cap, and register the call, atomically."""
-        entry = self.memory.get_agent(agent_name)
-        assert entry is not None
-        key = entry.current_attempt_key
-        channel = entry.capability_channel
-        with self._lock:
-            if self._closed:
-                raise CapabilityError("orchestrator is shutting down", 503)
-            ready = (
-                key is not None
-                and self._ready.get(agent_name) == key
-                and entry.state is AgentLifecycleState.RUNNING
-                # Re-read: a restart between the two reads above changed both.
-                and entry.current_attempt_key == key
+    def _send_unlocked(self, channel, agent_name, request_id, spec, args, deadline):
+        try:
+            channel.send(
+                agent_name,
+                capability_request(
+                    request_id, spec.name, args, deadline, acknowledge_expiry=True
+                ),
             )
-            if not ready or channel is None or key is None:
-                raise CapabilityError(
-                    f"Agent '{agent_name}' is not running or not ready", 409
-                )
-            waiting = sum(1 for call in self._pending.values() if call.key == key)
-            if waiting >= self.max_pending:
-                raise CapabilityError(
-                    f"Agent '{agent_name}' already has {waiting} calls waiting", 429
-                )
-            call = _PendingCall(agent_name, key)
-            self._pending[request_id] = call
+        except (OSError, ValueError) as error:
+            self._executing.pop(request_id, None)
+            self._fail_unlocked([request_id], f"agent queue closed: {error}", 502)
+
+    def _waiting(self, key: AttemptKey) -> int:
+        return sum(call.key == key for call in self._pending.values())
+
+    def _register(
+        self, agent_name: str, request_id: str, deadline: float
+    ) -> tuple[_PendingCall, MessageChannel]:
+        """Register a direct call under the broker lock."""
+        if self._closed:
+            raise CapabilityError("orchestrator is shutting down", 503)
+        entry = self.memory.get_agent(agent_name)
+        key = self._ready.get(agent_name)
+        channel = entry.capability_channel if entry is not None else None
+        if (
+            entry is None
+            or key is None
+            or channel is None
+            or entry.state is not AgentLifecycleState.RUNNING
+            or entry.current_attempt_key != key
+        ):
+            raise CapabilityError(
+                f"Agent '{agent_name}' is not running or not ready", 409
+            )
+        waiting = self._waiting(key)
+        if waiting >= self.max_pending:
+            raise CapabilityError(
+                f"Agent '{agent_name}' already has {waiting} calls waiting", 429
+            )
+        call = _PendingCall(agent_name, key, deadline=deadline)
+        self._pending[request_id] = call
+        self._executing[request_id] = key
         return call, channel
 
     def _fail_unlocked(self, request_ids: list[str], message: str, code: int) -> None:

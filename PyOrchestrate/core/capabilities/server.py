@@ -27,7 +27,12 @@ _IDLE_JOIN = 0.5
 
 
 def capability_request(
-    request_id: str, capability: str, args: dict[str, Any], deadline: float
+    request_id: str,
+    capability: str,
+    args: dict[str, Any],
+    deadline: float,
+    *,
+    acknowledge_expiry: bool = False,
 ) -> ServiceMessage:
     """Build the message that asks an agent to run one of its capabilities.
 
@@ -37,6 +42,8 @@ def capability_request(
         args: Arguments by name, as decoded from JSON.
         deadline: Absolute ``time.time()`` after which the request must not
             be executed any more.
+        acknowledge_expiry: Report an expired queued request so the broker can
+            release its execution reservation.
 
     Returns:
         A ``COMMAND`` message from ``"orchestrator"``.
@@ -49,6 +56,7 @@ def capability_request(
             "capability": capability,
             "args": args,
             "deadline": deadline,
+            "acknowledge_expiry": acknowledge_expiry,
         },
         timestamp=datetime.now(),
     )
@@ -134,6 +142,10 @@ class CapabilityServer:
                         f"[{self._agent.name}] Dropped expired capability request "
                         f"{msg.payload.get('request_id')}."
                     )
+                    if msg.payload.get("acknowledge_expiry"):
+                        self._reply(
+                            msg.payload.get("request_id"), ok=False, expired=True
+                        )
                     continue
                 self._busy_until = deadline
             try:

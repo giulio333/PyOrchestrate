@@ -24,6 +24,7 @@ __all__ = ["__version__"]
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from PyOrchestrate.core.capabilities.service import ServiceSpec as ServiceSpec
     from PyOrchestrate.core.workloads.config_map import (
         ConfigMapRef as ConfigMapRef,
         ConfigMapSnapshot as ConfigMapSnapshot,
@@ -46,6 +47,7 @@ if TYPE_CHECKING:
     )
 
 __all__ += [
+    "ServiceSpec",
     "ConfigMapRef",
     "ConfigMapSnapshot",
     "ConfigMapSpec",
@@ -64,6 +66,8 @@ __all__ += [
 def __getattr__(name: str):
     from importlib import import_module
 
+    if name == "ServiceSpec":
+        return getattr(import_module("PyOrchestrate.core.capabilities.service"), name)
     if name in {"ConfigMapRef", "ConfigMapSnapshot", "ConfigMapSpec", "ConfigValue"}:
         return getattr(import_module("PyOrchestrate.core.workloads.config_map"), name)
     if name in {"Orchestrator", "RunMode"}:

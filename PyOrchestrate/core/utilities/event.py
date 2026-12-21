@@ -25,6 +25,8 @@ class AgentEvent(Enum):
     Enum of events that an agent can emit.
     """
 
+    SERVICE_REQUEST = "service_request"
+
     AGENT_READY = "agent_ready"
     """Event emitted when the agent is ready to execute. Take no arguments."""
     AGENT_START = "agent_started"
