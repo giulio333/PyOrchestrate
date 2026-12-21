@@ -27,6 +27,11 @@ config = PoolThreadAgent.Config(
 )
 ```
 
+Set `config_maps=(ConfigMapSpec("defaults", {"batch": 4}),)` to seed
+the inner engine before applying the child workloads. Each pool owns its
+own maps, so a child resolves references against its pool even if the
+parent orchestrator has a map with the same name.
+
 The inner controller arms automatic exit after all child specs have been
 applied. With one inner slot, the second Job waits for the first attempt to
 exit. In `DAEMON` mode the inner engine stays open until the pool closes.

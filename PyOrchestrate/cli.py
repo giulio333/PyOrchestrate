@@ -396,7 +396,7 @@ class ArgumentParser:
             ("ps", "List all agents and their status"),
             ("status", "Get orchestrator or agent status"),
             ("workloads", "List workloads"),
-            ("workload-status", "Inspect a workload"),
+            ("workload-status", "Inspect workload status and template revisions"),
             ("scale", "Set a Deployment replica target"),
             ("cancel", "Cancel a Job"),
             ("commands", "List allowed commands for this orchestrator"),

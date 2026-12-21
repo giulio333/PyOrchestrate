@@ -1,12 +1,18 @@
+import json
 import time
 from threading import Event, Lock, Thread
 from typing import List, Optional, TypeAlias
 from enum import Enum
 
 from PyOrchestrate.core.attempt import AttemptKey
+from PyOrchestrate.core.workloads.config_map import (
+    ConfigMapSnapshot,
+    ConfigMapSpec,
+    prepare_config_map,
+)
 from PyOrchestrate.core.workloads.controller import WorkloadController
 from PyOrchestrate.core.workloads.spec import (
-    PreparedSpec,
+    TemplateRevision,
     WorkloadSpec,
     prepare_spec,
     validate_count,
@@ -455,20 +461,20 @@ class Orchestrator(BaseClass):
         if self.command_interface:
             self.command_interface.stop(timeout=2.0)
 
-    def _launch(self, prepared: PreparedSpec, name: str, key: AttemptKey) -> None:
+    def _launch(self, revision: TemplateRevision, name: str, key: AttemptKey) -> None:
         entry = self.lifecycle_manager.register_agent(
-            prepared.spec.template.agent_class, name, msg_channel=self.msg_channel
+            revision.template.agent_class, name, msg_channel=self.msg_channel
         )
         entry.instance_id = key.instance_id
         entry._generation_id = key.generation - 1
         attempt = self.lifecycle_manager.prepare_start(name)
 
         def inputs():
-            config, plugin = prepared.copy_inputs()
+            config, plugin = revision.copy_inputs()
             heartbeat = self.plugin_manager.get_plugin("heartbeat")
             if isinstance(heartbeat, OrchestratorHeartbeatPlugin):
                 plugin = heartbeat.inject_agent_heartbeat_plugin(
-                    plugin, prepared.spec.template.agent_class
+                    plugin, revision.template.agent_class
                 )
             return config, plugin
 
@@ -532,10 +538,22 @@ class Orchestrator(BaseClass):
                 )
                 self._monitor_thread.start()
 
+    def apply_config_map(self, spec: ConfigMapSpec) -> ConfigMapSnapshot:
+        """Publish non-sensitive configuration and return its committed metadata."""
+        self._require_admissions()
+        prepared = prepare_config_map(spec)
+        keys = tuple(json.loads(prepared.canonical_json))
+        return self._controller.apply_config_map(prepared, keys)
+
+    def config_map(self, name: str) -> ConfigMapSnapshot:
+        """Inspect a named ConfigMap without returning its values."""
+        return self._controller.config_maps[name].snapshot
+
     def apply(self, spec: WorkloadSpec) -> WorkloadSnapshot:
         """Accept workload intent and return its published status."""
         self._require_admissions()
-        return self._controller.apply(prepare_spec(spec))
+        prepared = prepare_spec(spec, config_maps=self._controller.config_maps)
+        return self._controller.apply(prepared)
 
     def scale(self, name: str, replicas: int) -> WorkloadSnapshot:
         """Set a Deployment target and record any required stop requests."""

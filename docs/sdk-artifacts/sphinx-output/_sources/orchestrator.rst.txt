@@ -11,6 +11,11 @@ PyOrchestrate.core.orchestrator.lifecycle_manager
 
 .. automodule:: PyOrchestrate.core.orchestrator.lifecycle_manager
 
+PyOrchestrate.core.workloads.config_map
+---------------------------------------
+
+.. automodule:: PyOrchestrate.core.workloads.config_map
+
 PyOrchestrate.core.workloads.spec
 ---------------------------------
 

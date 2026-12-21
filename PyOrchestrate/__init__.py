@@ -24,6 +24,12 @@ __all__ = ["__version__"]
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from PyOrchestrate.core.workloads.config_map import (
+        ConfigMapRef as ConfigMapRef,
+        ConfigMapSnapshot as ConfigMapSnapshot,
+        ConfigMapSpec as ConfigMapSpec,
+        ConfigValue as ConfigValue,
+    )
     from PyOrchestrate.core.orchestrator.orchestrator import (
         Orchestrator as Orchestrator,
         RunMode as RunMode,
@@ -34,9 +40,16 @@ if TYPE_CHECKING:
         JobSpec as JobSpec,
         WorkloadSpec as WorkloadSpec,
     )
-    from PyOrchestrate.core.workloads.state import WorkloadSnapshot as WorkloadSnapshot
+    from PyOrchestrate.core.workloads.state import (
+        RevisionCount as RevisionCount,
+        WorkloadSnapshot as WorkloadSnapshot,
+    )
 
 __all__ += [
+    "ConfigMapRef",
+    "ConfigMapSnapshot",
+    "ConfigMapSpec",
+    "ConfigValue",
     "Orchestrator",
     "RunMode",
     "AgentTemplate",
@@ -44,18 +57,21 @@ __all__ += [
     "JobSpec",
     "WorkloadSpec",
     "WorkloadSnapshot",
+    "RevisionCount",
 ]
 
 
 def __getattr__(name: str):
     from importlib import import_module
 
+    if name in {"ConfigMapRef", "ConfigMapSnapshot", "ConfigMapSpec", "ConfigValue"}:
+        return getattr(import_module("PyOrchestrate.core.workloads.config_map"), name)
     if name in {"Orchestrator", "RunMode"}:
         return getattr(
             import_module("PyOrchestrate.core.orchestrator.orchestrator"), name
         )
     if name in {"AgentTemplate", "DeploymentSpec", "JobSpec", "WorkloadSpec"}:
         return getattr(import_module("PyOrchestrate.core.workloads.spec"), name)
-    if name == "WorkloadSnapshot":
+    if name in {"WorkloadSnapshot", "RevisionCount"}:
         return getattr(import_module("PyOrchestrate.core.workloads.state"), name)
     raise AttributeError(name)

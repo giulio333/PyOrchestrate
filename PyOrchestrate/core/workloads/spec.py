@@ -1,5 +1,6 @@
 """Declarative workload inputs and validation at the application boundary."""
 
+from collections.abc import Mapping
 import inspect
 import math
 import pickle
@@ -9,7 +10,8 @@ from copy import deepcopy
 from dataclasses import dataclass, fields, is_dataclass, replace
 from enum import Enum
 from pathlib import PurePath
-from typing import TypeAlias
+from types import UnionType
+from typing import Any, Literal, TypeAlias, Union, get_args, get_origin, get_type_hints
 
 from PyOrchestrate.core.agent.base_agent import (
     AgentProtocol,
@@ -18,6 +20,12 @@ from PyOrchestrate.core.agent.base_agent import (
 from PyOrchestrate.core.capabilities import collect_capabilities
 from PyOrchestrate.core.base.base import BaseClass, _is_setting
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
+from PyOrchestrate.core.workloads.config_map import (
+    AcceptedConfigMap,
+    ConfigMapRef,
+    ConfigValue,
+    resolve_map_value,
+)
 
 
 @dataclass(frozen=True)
@@ -27,6 +35,11 @@ class AgentTemplate:
     agent_class: type[AgentProtocol]
     config: BaseClass.Config | None = None
     plugin: BaseClass.Plugin | None = None
+    config_refs: Mapping[str, ConfigMapRef] | None = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.config_refs, Mapping):
+            object.__setattr__(self, "config_refs", dict(self.config_refs))
 
 
 @dataclass(frozen=True)
@@ -54,11 +67,23 @@ WorkloadSpec: TypeAlias = DeploymentSpec | JobSpec
 class PreparedSpec:
     spec: WorkloadSpec
     template_key: tuple[object, ...]
+    config_map_versions: tuple[tuple[str, int], ...] = ()
+
+    def revision(self, number: int) -> "TemplateRevision":
+        return TemplateRevision(number, self.spec.template, self.template_key)
+
+
+@dataclass(frozen=True)
+class TemplateRevision:
+    """Privately owned launch inputs pinned to a workload instance."""
+
+    number: int
+    template: AgentTemplate
+    template_key: tuple[object, ...]
 
     def copy_inputs(self) -> tuple[BaseClass.Config, BaseClass.Plugin]:
-        template = self.spec.template
-        assert template.config is not None and template.plugin is not None
-        return deepcopy((template.config, template.plugin))
+        assert self.template.config is not None and self.template.plugin is not None
+        return deepcopy((self.template.config, self.template.plugin))
 
 
 def validate_count(field: str, value: int, minimum: int) -> None:
@@ -66,7 +91,7 @@ def validate_count(field: str, value: int, minimum: int) -> None:
         raise ValueError(f"{field} must be an integer >= {minimum}")
 
 
-def _settings(value):
+def _settings(value, excluded: frozenset[str] = frozenset()):
     keys = {
         key
         for cls in type(value).__mro__
@@ -75,7 +100,7 @@ def _settings(value):
     }
     keys.update(k for k in vars(value) if k != "_custom_attr")
     keys.update(value._custom_attr)
-    return {key: getattr(value, key) for key in keys}
+    return {key: getattr(value, key) for key in keys if key not in excluded}
 
 
 def _key(value, field: str):
@@ -115,14 +140,16 @@ def _check_pickle(value, field: str) -> None:
         raise ValueError(f"{field} must support spawn: {error}") from error
 
 
-def _materialize_defaults(value, seen: set[int]) -> None:
+def _materialize_defaults(
+    value, seen: set[int], excluded: frozenset[str] = frozenset()
+) -> None:
     if id(value) in seen or isinstance(value, (type, Enum, PurePath)):
         return
     seen.add(id(value))
     if isinstance(value, (BaseClass.Config, BaseClass.Plugin)):
         attributes = vars(value)
         overrides = value._custom_attr
-        for key, setting in _settings(value).items():
+        for key, setting in _settings(value, excluded).items():
             if key not in attributes and key not in overrides:
                 setting = deepcopy(setting)
                 attributes[key] = setting
@@ -141,7 +168,7 @@ def _materialize_defaults(value, seen: set[int]) -> None:
         _materialize_defaults(getattr(value, "__dict__", None), seen)
 
 
-def _prepare_input(value, expected, field: str, process: bool):
+def _prepare_input(value, expected, field: str, excluded: frozenset[str] = frozenset()):
     try:
         if value is None:
             value = expected()
@@ -149,17 +176,143 @@ def _prepare_input(value, expected, field: str, process: bool):
             raise ValueError(f"{field} must be a {expected.__qualname__}")
         owned = deepcopy(value)
         # Materialize class defaults so mutable settings belong to each copy.
-        _materialize_defaults(owned, set())
-        if process:
-            _check_pickle(owned, field)
-        return owned, _key(owned, field)
+        _materialize_defaults(owned, set(), excluded)
+        return owned
     except ValueError:
         raise
     except Exception as error:
         raise ValueError(f"{field} cannot be prepared: {error}") from error
 
 
-def prepare_spec(spec: WorkloadSpec) -> PreparedSpec:
+_JSON_SCALARS = (type(None), bool, int, float, str)
+
+
+def _supports_binding(annotation: Any) -> bool:
+    if annotation is Any or annotation in _JSON_SCALARS:
+        return True
+    origin, args = get_origin(annotation), get_args(annotation)
+    if origin is Literal:
+        return bool(args) and all(type(value) in _JSON_SCALARS for value in args)
+    if origin in (Union, UnionType):
+        return all(_supports_binding(item) for item in args)
+    if origin is list and len(args) == 1:
+        return _supports_binding(args[0])
+    if origin is dict and len(args) == 2 and args[0] is str:
+        return _supports_binding(args[1])
+    return False
+
+
+def _matches_binding(value: Any, annotation: Any) -> bool:
+    if annotation is Any:
+        return True
+    if annotation in _JSON_SCALARS:
+        return type(value) is annotation
+    origin, args = get_origin(annotation), get_args(annotation)
+    if origin is Literal:
+        return any(type(value) is type(item) and value == item for item in args)
+    if origin in (Union, UnionType):
+        return any(_matches_binding(value, item) for item in args)
+    if origin is list:
+        return type(value) is list and all(
+            _matches_binding(item, args[0]) for item in value
+        )
+    if origin is dict:
+        return type(value) is dict and all(
+            type(key) is str and _matches_binding(item, args[1])
+            for key, item in value.items()
+        )
+    return False
+
+
+@dataclass(frozen=True)
+class _Binding:
+    field: str
+    source: str
+    annotation: Any
+    value: ConfigValue
+
+    def check(self, value: Any) -> None:
+        if not _matches_binding(value, self.annotation):
+            raise ValueError(f"{self.source}: expected {self.annotation}")
+
+
+def _resolve_bindings(
+    config_type: type[BaseClass.Config],
+    refs: Mapping[str, ConfigMapRef] | None,
+    maps: Mapping[str, AcceptedConfigMap],
+) -> tuple[list[_Binding], tuple[tuple[str, int], ...]]:
+    if refs is None:
+        return [], ()
+    if not isinstance(refs, Mapping):
+        raise ValueError("config_refs must be a mapping")
+    bindings: list[_Binding] = []
+    versions: dict[str, int] = {}
+    decoded: dict[str, dict[str, ConfigValue]] = {}
+    hints: dict[str, Any] | None = None
+    for field, ref in refs.items():
+        if type(field) is not str or not field.isidentifier() or field.startswith("_"):
+            raise ValueError(f"config_refs target {field!r} must be a public field")
+        if not isinstance(ref, ConfigMapRef):
+            raise ValueError(f"config.{field}: expected a ConfigMapRef")
+        source = f"config.{field} from ConfigMap {ref.name!r} key {ref.key!r}"
+        if hints is None:
+            try:
+                hints = get_type_hints(config_type, include_extras=True)
+            except Exception as error:
+                raise ValueError(
+                    f"{source}: cannot resolve config annotations: {error}"
+                ) from error
+        default = inspect.getattr_static(config_type, field, None)
+        if field not in hints or hasattr(type(default), "__get__"):
+            raise ValueError(f"{source}: target must be a declared instance field")
+        annotation = hints[field]
+        if not _supports_binding(annotation):
+            raise ValueError(f"{source}: unsupported annotation {annotation}")
+        value, version = resolve_map_value(maps, decoded, ref, source)
+        binding = _Binding(field, source, annotation, value)
+        binding.check(value)
+        bindings.append(binding)
+        versions[ref.name] = version
+    return bindings, tuple(sorted(versions.items()))
+
+
+def _prepare_template(
+    template: AgentTemplate,
+    cls: type[BaseAgent],
+    maps: Mapping[str, AcceptedConfigMap],
+    process: bool,
+) -> tuple[AgentTemplate, tuple[object, ...], tuple[tuple[str, int], ...]]:
+    bindings, versions = _resolve_bindings(cls.Config, template.config_refs, maps)
+    config = _prepare_input(
+        template.config,
+        cls.Config,
+        "config",
+        frozenset(item.field for item in bindings),
+    )
+    plugin = _prepare_input(template.plugin, cls.Plugin, "plugin")
+    for item in bindings:
+        config._custom_attr.pop(item.field, None)
+        setattr(config, item.field, deepcopy(item.value))
+    try:
+        config._validate()
+    except ConfigValidationError as error:
+        sources = ", ".join(item.source for item in bindings)
+        context = f" ({sources})" if sources else ""
+        raise ValueError(f"config{context}: {error}") from error
+    except Warning:
+        pass
+    for item in bindings:
+        item.check(getattr(config, item.field))
+    if process:
+        _check_pickle(config, "config")
+        _check_pickle(plugin, "plugin")
+    key = (cls, _key(config, "config"), _key(plugin, "plugin"))
+    return AgentTemplate(cls, config, plugin), key, versions
+
+
+def prepare_spec(
+    spec: WorkloadSpec, *, config_maps: Mapping[str, AcceptedConfigMap] | None = None
+) -> PreparedSpec:
     """Validate a workload and take independent ownership of its template."""
     if not isinstance(spec, (DeploymentSpec, JobSpec)):
         raise ValueError("spec must be a DeploymentSpec or JobSpec")
@@ -190,19 +343,7 @@ def prepare_spec(spec: WorkloadSpec) -> PreparedSpec:
     process = issubclass(cls, BaseProcess)
     if process:
         _check_pickle(cls, "agent_class")
-    config, config_key = _prepare_input(
-        spec.template.config, cls.Config, "config", process
+    template, key, versions = _prepare_template(
+        spec.template, cls, config_maps or {}, process
     )
-    plugin, plugin_key = _prepare_input(
-        spec.template.plugin, cls.Plugin, "plugin", process
-    )
-    try:
-        config._validate()
-    except ConfigValidationError as error:
-        raise ValueError(f"config: {error}") from error
-    except Warning:
-        pass
-    return PreparedSpec(
-        replace(spec, template=AgentTemplate(cls, config, plugin)),
-        (cls, config_key, plugin_key),
-    )
+    return PreparedSpec(replace(spec, template=template), key, versions)

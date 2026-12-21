@@ -1,6 +1,7 @@
 """Serial workload ownership and admission."""
 
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future
 from dataclasses import replace
 from itertools import count
@@ -8,16 +9,34 @@ from logging import getLogger
 from queue import Empty, Queue
 from threading import Event, Lock, Thread
 from time import monotonic
+from types import MappingProxyType
+from typing import TypeVar
 from uuid import UUID, uuid4
 
 from PyOrchestrate.core.attempt import AttemptKey, AttemptOutcome, OutcomeKind
 from PyOrchestrate.core.orchestrator.runtime_monitor import TerminalAttempt
 from PyOrchestrate.core.orchestrator.worker_pool import WorkerPoolScheduler
+from PyOrchestrate.core.workloads.config_map import (
+    AcceptedConfigMap,
+    ConfigMapSnapshot,
+    PreparedConfigMap,
+)
 from PyOrchestrate.core.workloads.reconcile import reconcile, settle
-from PyOrchestrate.core.workloads.spec import DeploymentSpec, JobSpec, PreparedSpec
-from PyOrchestrate.core.workloads.state import Instance, WorkloadSnapshot, WorkloadState
+from PyOrchestrate.core.workloads.spec import (
+    DeploymentSpec,
+    JobSpec,
+    PreparedSpec,
+    TemplateRevision,
+)
+from PyOrchestrate.core.workloads.state import (
+    Instance,
+    RevisionCount,
+    WorkloadSnapshot,
+    WorkloadState,
+)
 
 logger = getLogger(__name__)
+_Result = TypeVar("_Result")
 
 
 class WorkloadTypeError(ValueError):
@@ -28,7 +47,7 @@ class WorkloadController:
     def __init__(
         self,
         pool: WorkerPoolScheduler,
-        launch: Callable[[PreparedSpec, str, AttemptKey], None],
+        launch: Callable[[TemplateRevision, str, AttemptKey], None],
         stop: Callable[[str, AttemptKey], None],
         retire: Callable[[str, TerminalAttempt], None],
         clock: Callable[[], float] = monotonic,
@@ -53,6 +72,7 @@ class WorkloadController:
         self.drained = Event()
         self.drained.set()
         self.snapshots: tuple[WorkloadSnapshot, ...] = ()
+        self.config_maps: Mapping[str, AcceptedConfigMap] = MappingProxyType({})
 
     def start(self) -> None:
         with self._gate:
@@ -65,18 +85,14 @@ class WorkloadController:
             )
             self._thread.start()
 
-    def _submit(
-        self, operation: Callable[[], None], name: str | None = None
-    ) -> WorkloadSnapshot | None:
-        future: Future[WorkloadSnapshot | None] = Future()
+    def _submit(self, operation: Callable[[], _Result]) -> _Result:
+        future: Future[_Result] = Future()
 
         def run():
             try:
                 if self.closed.is_set():
                     raise RuntimeError("Workload admissions are closed")
-                operation()
-                self._advance()
-                future.set_result(self.inspect(name) if name is not None else None)
+                future.set_result(operation())
             except Exception as error:
                 future.set_exception(error)
 
@@ -87,6 +103,35 @@ class WorkloadController:
                 raise RuntimeError("Workload admissions are closed")
             self._inbox.put(run)
         return future.result()
+
+    def _submit_workload(
+        self, operation: Callable[[], None], name: str | None = None
+    ) -> WorkloadSnapshot | None:
+        def reconcile_operation():
+            operation()
+            self._advance()
+            return self.inspect(name) if name is not None else None
+
+        return self._submit(reconcile_operation)
+
+    def apply_config_map(
+        self, prepared: PreparedConfigMap, keys: tuple[str, ...]
+    ) -> ConfigMapSnapshot:
+        def publish():
+            name = prepared.name
+            previous = self.config_maps.get(name)
+            if previous is None or previous.prepared != prepared:
+                version = 1 if previous is None else previous.snapshot.version + 1
+                snapshot = ConfigMapSnapshot(name, version, keys)
+                self.config_maps = MappingProxyType(
+                    {**self.config_maps, name: AcceptedConfigMap(prepared, snapshot)}
+                )
+            else:
+                snapshot = previous.snapshot
+            self._advance()
+            return snapshot
+
+        return self._submit(publish)
 
     def _run(self) -> None:
         while True:
@@ -116,24 +161,30 @@ class WorkloadController:
         spec = prepared.spec
 
         def apply():
+            for name, version in prepared.config_map_versions:
+                if self.config_maps[name].snapshot.version != version:
+                    raise ValueError(
+                        f"ConfigMap {name!r} changed during validation; reapply the workload"
+                    )
             state = self._states.get(spec.name)
             if state is None:
                 self._states[spec.name] = WorkloadState(prepared)
-            else:
-                previous = state.prepared.spec
-                if (
-                    type(previous) is not type(spec)
-                    or state.prepared.template_key != prepared.template_key
-                    or (
-                        isinstance(previous, JobSpec)
-                        and isinstance(spec, JobSpec)
-                        and previous.max_attempts != spec.max_attempts
-                    )
-                ):
-                    raise ValueError(f"Conflicting workload spec for {spec.name!r}")
-                state.prepared = prepared
+                return
+            previous = state.prepared.spec
+            if isinstance(previous, DeploymentSpec) and isinstance(
+                spec, DeploymentSpec
+            ):
+                state.update_deployment(prepared)
+                return
+            if (
+                not isinstance(previous, JobSpec)
+                or not isinstance(spec, JobSpec)
+                or state.revision.template_key != prepared.template_key
+                or previous.max_attempts != spec.max_attempts
+            ):
+                raise ValueError(f"Conflicting workload spec for {spec.name!r}")
 
-        result = self._submit(apply, spec.name)
+        result = self._submit_workload(apply, spec.name)
         assert result is not None
         return result
 
@@ -143,11 +194,11 @@ class WorkloadController:
             spec = state.prepared.spec
             if not isinstance(spec, DeploymentSpec):
                 raise WorkloadTypeError(f"{name!r} is not a Deployment")
-            state.prepared = replace(
-                state.prepared, spec=replace(spec, replicas=replicas)
+            state.update_deployment(
+                replace(state.prepared, spec=replace(spec, replicas=replicas))
             )
 
-        result = self._submit(scale, name)
+        result = self._submit_workload(scale, name)
         assert result is not None
         return result
 
@@ -161,14 +212,14 @@ class WorkloadController:
                 if all(item.key is None for item in state.instances.values()):
                     state.result = OutcomeKind.CANCELLED
 
-        result = self._submit(cancel, name)
+        result = self._submit_workload(cancel, name)
         assert result is not None
         return result
 
     def arm(self) -> None:
         if not self.closed.is_set():
             try:
-                self._submit(lambda: setattr(self, "_armed", True))
+                self._submit_workload(lambda: setattr(self, "_armed", True))
             except RuntimeError:
                 if not self.closed.is_set():
                     raise
@@ -179,7 +230,7 @@ class WorkloadController:
                 self.closed.set()
                 return
         try:
-            self._submit(self._close)
+            self._submit_workload(self._close)
         except RuntimeError:
             if not self.closed.is_set():
                 raise
@@ -298,7 +349,7 @@ class WorkloadController:
             ):
                 name = f"{name}-{instance_id.hex}"
             state.instances[instance_id] = Instance(
-                instance_id, name, intent_order=next(self._intents)
+                instance_id, name, state.revision, intent_order=next(self._intents)
             )
         for item in state.instances.values():
             if (
@@ -325,13 +376,14 @@ class WorkloadController:
             state.attempts_started += 1
             self._attempts[key] = (state, instance)
             try:
-                self._launch(state.prepared, instance.name, key)
+                self._launch(instance.revision, instance.name, key)
             except Exception as error:
                 self.terminal(TerminalAttempt(key, AttemptOutcome.failure(error)))
 
     def _snapshot(self, state: WorkloadState, now: float) -> WorkloadSnapshot:
         instances = tuple(state.instances.values())
         spec = state.prepared.spec
+        counts = Counter(item.revision.number for item in instances)
         return WorkloadSnapshot(
             spec.name,
             state.id,
@@ -360,4 +412,7 @@ class WorkloadController:
                 if any(item.startup_expired for item in instances)
                 else state.reason
             ),
+            state.spec_version,
+            state.revision.number,
+            tuple(RevisionCount(number, counts[number]) for number in sorted(counts)),
         )

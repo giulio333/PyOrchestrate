@@ -274,7 +274,7 @@ def create_server(
 
     @server.tool(name="workload_status", annotations=_READ_ONLY)
     def workload_status(name: str) -> Dict[str, Any]:
-        """Return a workload's desired and observed state."""
+        """Return a workload's desired state, execution status and template revisions."""
         return send("workload_status", [name])
 
     @server.tool(name="stats", annotations=_READ_ONLY)

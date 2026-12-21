@@ -61,6 +61,15 @@ Both are treated the same way by the framework, which means you can freely mix t
 All **built-in attribute** are well documented. For example, see [LoopingAgent Configuration](/learn/agents/built-in-agents/loopingagent#configuration):
 </Tip>
 
+## ConfigMap bindings
+
+A workload template can bind a named ConfigMap key to a public annotated
+instance field on the agent's `Config`. Bindings override inline values for
+their fields before the engine runs `Config.validate()`. Supported annotations
+include JSON scalar types, `Any`, unions, `Literal`, `list[T]` and `dict[str, T]`.
+Scalar types match exactly. For example, binding `true` to an `int` field
+fails validation. See [ConfigMaps](/learn/orchestrator/index#configmaps).
+
 ## Validation
 
 Having a `Config` object is great, but how do you make sure its values are correct?  

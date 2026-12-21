@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Use `workloads`, `workload-status`, `scale`, and `cancel` to operate workloads.
   `PoolAgent.Config.workloads` declares the inner engine's Jobs and Deployments.
 
+### Added
+
+- Python ConfigMap operations publish versioned, in-memory configuration for non-sensitive values.
+
+- Deployments accept new template revisions while existing instances and retries keep their pinned inputs. Workload snapshots expose the spec version, current revision and per-revision instance counts.
+
+- PoolAgent can seed local ConfigMaps before applying child workloads. Workload reads expose revision metadata through the CLI, web and MCP adapters.
+
 ### Changed
 
 - The runtime monitor now reclaims worker slots and advances the startup queue
