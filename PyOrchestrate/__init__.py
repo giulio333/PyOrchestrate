@@ -45,9 +45,16 @@ if TYPE_CHECKING:
         RevisionCount as RevisionCount,
         WorkloadSnapshot as WorkloadSnapshot,
     )
+    from PyOrchestrate.web_interface.gateway_routes import (
+        GatewayConfig as GatewayConfig,
+        RouteSpec as RouteSpec,
+    )
+
 
 __all__ += [
     "ServiceSpec",
+    "GatewayConfig",
+    "RouteSpec",
     "ConfigMapRef",
     "ConfigMapSnapshot",
     "ConfigMapSpec",
@@ -66,6 +73,10 @@ __all__ += [
 def __getattr__(name: str):
     from importlib import import_module
 
+    if name in {"GatewayConfig", "RouteSpec"}:
+        return getattr(
+            import_module("PyOrchestrate.web_interface.gateway_routes"), name
+        )
     if name == "ServiceSpec":
         return getattr(import_module("PyOrchestrate.core.capabilities.service"), name)
     if name in {"ConfigMapRef", "ConfigMapSnapshot", "ConfigMapSpec", "ConfigValue"}:

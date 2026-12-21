@@ -464,6 +464,58 @@ def test_gateway_replica_exit_is_not_replayed(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_orchestrator_owns_gateway_listener():
+    from PyOrchestrate import GatewayConfig, Orchestrator
+
+    orchestrator = Orchestrator(
+        Orchestrator.Config(
+            enable_command_interface=False,
+            gateway=GatewayConfig(routes=(path_route("identity"),), port=0),
+        )
+    )
+    try:
+        assert orchestrator.gateway_address is None
+        orchestrator.apply_service(ServiceSpec("reports", "worker"))
+        orchestrator.start()
+        host, port = orchestrator.gateway_address
+        assert host == "127.0.0.1" and port > 0
+        orchestrator.start()
+        assert orchestrator.gateway_address == (host, port)
+        error_response(invoke(port), 409, "no_ready_replica")
+        deploy(orchestrator, "worker", Worker)
+        assert invoke(port)[0] == 200
+        orchestrator.stop()
+        orchestrator.join()
+        assert orchestrator.gateway_address is None
+        with pytest.raises(OSError):
+            socket.create_connection((host, port), timeout=1)
+    finally:
+        orchestrator.shutdown()
+
+
+def test_gateway_bind_failure_can_retry_start():
+    from PyOrchestrate import GatewayConfig, Orchestrator
+
+    with socket.create_server(("127.0.0.1", 0)) as busy:
+        host, port = busy.getsockname()
+        orchestrator = Orchestrator(
+            Orchestrator.Config(
+                enable_command_interface=False,
+                gateway=GatewayConfig(routes=(path_route("identity"),), port=port),
+            )
+        )
+        try:
+            with pytest.raises(OSError):
+                orchestrator.start()
+            assert orchestrator.gateway_address is None
+            busy.close()
+            orchestrator.start()
+            assert orchestrator.gateway_address == (host, port)
+            error_response(invoke(port), 404, "target_not_found")
+        finally:
+            orchestrator.shutdown()
+
+
 if __name__ == "__main__":
     from test.test_http_gateway import run_exit_scenario as run
 

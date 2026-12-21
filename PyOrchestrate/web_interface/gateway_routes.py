@@ -23,6 +23,27 @@ class RouteSpec:
     side_effect_capabilities: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True, kw_only=True)
+class GatewayConfig:
+    """Enable an orchestrator-owned HTTP listener for the configured Routes."""
+
+    routes: tuple[RouteSpec, ...]
+    host: str = "127.0.0.1"
+    port: int = 8001
+    timeout: float = 5.0
+    auth_token_env: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.routes, tuple):
+            raise ValueError("Gateway routes must be a tuple of RouteSpec values")
+        if not valid_name(self.host):
+            raise ValueError("Invalid gateway bind host")
+        if type(self.port) is not int or not 0 <= self.port <= 65535:
+            raise ValueError("Invalid gateway bind port")
+        if self.auth_token_env is not None and not valid_name(self.auth_token_env):
+            raise ValueError("Invalid gateway token environment variable name")
+
+
 def _normalize_hostname(value: str) -> str:
     name = value.removesuffix(".")
     if len(name) > 253 or not _HOSTNAME.fullmatch(name):

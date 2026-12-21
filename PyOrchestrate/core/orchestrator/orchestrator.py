@@ -1,7 +1,7 @@
 import json
 import time
 from threading import Event, Lock, Thread
-from typing import List, Optional, TypeAlias
+from typing import TYPE_CHECKING, List, Optional, TypeAlias
 from enum import Enum
 
 from PyOrchestrate.core.attempt import AttemptKey
@@ -42,6 +42,11 @@ from PyOrchestrate.core.plugins.heartbeat import (
     OrchestratorHeartbeatPlugin,
 )
 
+from PyOrchestrate.web_interface.gateway_routes import GatewayConfig
+
+if TYPE_CHECKING:
+    from PyOrchestrate.web_interface.gateway_server import GatewayServer
+
 
 class RunMode(Enum):
     """
@@ -81,6 +86,7 @@ class OrchestratorConfig(BaseClass.Config):
         enable_command_interface (bool): Enable external command interface via ZeroMQ over TCP. Defaults to True.
         command_zmq_address (str): ZeroMQ address for external commands. Defaults to
             ``"tcp://127.0.0.1:5555"``, which is reachable from this machine only.
+        gateway (GatewayConfig | None): Optional HTTP gateway listener and Routes. Defaults to None.
         logger (LoggerConfig): Logger configuration.
         run_mode (RunMode): Required lifecycle policy. Defaults to RunMode.STOP_ON_EMPTY.
         history_max_events (int): Maximum number of events to store in history (ring buffer size). Defaults to 5000.
@@ -124,6 +130,9 @@ class OrchestratorConfig(BaseClass.Config):
     command_invoke_workers: int = 8
     """Worker threads the command interface uses to serve ``invoke`` commands."""
 
+    gateway: GatewayConfig | None = None
+    """Optional embedded HTTP gateway. None keeps the listener disabled."""
+
     def __init__(
         self,
         check_interval: float | None = None,
@@ -138,6 +147,7 @@ class OrchestratorConfig(BaseClass.Config):
         history_payload_bytes: int | None = None,
         capability_max_pending: int | None = None,
         command_invoke_workers: int | None = None,
+        gateway: GatewayConfig | None = None,
         **kwargs,
     ):
         """
@@ -160,6 +170,7 @@ class OrchestratorConfig(BaseClass.Config):
                 waiting for an answer at once. Defaults to None, which keeps 4.
             command_invoke_workers (int | None, optional): Worker threads serving ``invoke``
                 commands. Defaults to None, which keeps 8.
+            gateway (GatewayConfig | None, optional): Embedded HTTP listener and Routes.
         """
         super().__init__(**kwargs)
 
@@ -198,6 +209,9 @@ class OrchestratorConfig(BaseClass.Config):
 
         if command_invoke_workers is not None:
             self.command_invoke_workers = command_invoke_workers
+
+        if gateway is not None:
+            self.gateway = gateway
 
     def validate(self) -> List[ValidationResult]:
         results = super().validate()
@@ -372,6 +386,7 @@ class Orchestrator(BaseClass):
         )
         self.worker_pool = WorkerPoolScheduler(self.config.max_workers)
         self._start_lock = Lock()
+        self._gateway: GatewayServer | None = None
         self._monitor_closing = Event()
         self._history_lock = Lock()
         self._monitor_thread: Thread | None = None
@@ -531,17 +546,52 @@ class Orchestrator(BaseClass):
         self.logger.debug(f"Event callback registered for event type: {event_type}")
 
     def start(self) -> None:
-        """Activate workload reconciliation. Repeated starts are idempotent."""
+        """Activate workload reconciliation and the configured HTTP gateway."""
         with self._start_lock:
-            self._controller.start()
-            if self._monitor_thread is None:
+            if self._monitor_thread is not None:
+                return
+            if self._controller.closed.is_set():
+                raise RuntimeError("Workload admissions are closed")
+            self._gateway = self._start_gateway()
+            try:
+                self._controller.start()
                 self.start_time = time.time()
-                self._monitor_thread = Thread(
+                monitor = Thread(
                     target=self._monitor_runtime,
                     name=f"RuntimeMonitor:{self.name}",
                     daemon=True,
                 )
-                self._monitor_thread.start()
+                monitor.start()
+                self._monitor_thread = monitor
+            except BaseException:
+                if self._gateway is not None:
+                    self._gateway.request_stop()
+                    self._gateway.join()
+                    self._gateway = None
+                raise
+
+    def _start_gateway(self) -> "GatewayServer | None":
+        config = self.config.gateway
+        if config is None:
+            return None
+        if not isinstance(config, GatewayConfig):
+            raise ValueError("gateway must be a GatewayConfig")
+        try:
+            from PyOrchestrate.web_interface.gateway_server import GatewayServer
+        except ModuleNotFoundError as error:
+            if error.name not in {"fastapi", "starlette", "uvicorn"}:
+                raise
+            raise RuntimeError("The HTTP gateway requires the 'web' extra") from error
+        gateway = GatewayServer(self, config)
+        gateway.start()
+        self.logger.info(f"HTTP gateway listening on {gateway.address}")
+        return gateway
+
+    @property
+    def gateway_address(self) -> tuple[str, int] | None:
+        """Return the listener's bound address while the server is running."""
+        gateway = self._gateway
+        return gateway.address if gateway is not None else None
 
     def apply_config_map(self, spec: ConfigMapSpec) -> ConfigMapSnapshot:
         """Publish non-sensitive configuration and return its committed metadata."""
@@ -588,7 +638,10 @@ class Orchestrator(BaseClass):
 
     def stop(self) -> None:
         """Close admission and request cooperative stop for admitted attempts."""
-        self._controller.close()
+        with self._start_lock:
+            if self._gateway is not None:
+                self._gateway.request_stop()
+            self._controller.close()
 
     def shutdown(self, timeout: float | None = None) -> List[str]:
         """
@@ -671,7 +724,11 @@ class Orchestrator(BaseClass):
             # process alive until the capability timeout.
             with self._history_lock:
                 self._monitor_closing.set()
-            self.capability_broker.close()
+            try:
+                self.capability_broker.close()
+            finally:
+                if self._gateway is not None and not self._gateway.join():
+                    self.logger.warning("HTTP gateway did not stop in time")
 
         # Stop all channel handlers
         self._shutdown_channel_handlers()

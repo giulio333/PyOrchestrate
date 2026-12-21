@@ -2,12 +2,17 @@
 
 from time import monotonic, sleep
 
-import uvicorn
-
-from PyOrchestrate import AgentTemplate, DeploymentSpec, Orchestrator, ServiceSpec
+from PyOrchestrate import (
+    AgentTemplate,
+    DeploymentSpec,
+    GatewayConfig,
+    Orchestrator,
+    RouteSpec,
+    RunMode,
+    ServiceSpec,
+)
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.capabilities import capability
-from PyOrchestrate.web_interface.gateway import RouteSpec, create_gateway_app
 
 
 class ReportWorker(BaseThreadAgent):
@@ -22,11 +27,22 @@ class ReportWorker(BaseThreadAgent):
 
 def main() -> None:
     orchestrator = Orchestrator(
-        Orchestrator.Config(enable_command_interface=False, max_workers=1)
+        Orchestrator.Config(
+            enable_command_interface=False,
+            max_workers=1,
+            run_mode=RunMode.DAEMON,
+            gateway=GatewayConfig(
+                routes=(
+                    RouteSpec(
+                        service="reports", path="/reports", capabilities=("summarize",)
+                    ),
+                ),
+            ),
+        )
     )
     orchestrator.apply_service(ServiceSpec("reports", "report-workers"))
-    orchestrator.start()
     try:
+        orchestrator.start()
         orchestrator.apply(
             DeploymentSpec("report-workers", AgentTemplate(ReportWorker), 1)
         )
@@ -35,16 +51,10 @@ def main() -> None:
             if monotonic() >= deadline:
                 raise TimeoutError("Report worker did not become ready")
             sleep(0.01)
-
-        app = create_gateway_app(
-            orchestrator,
-            [
-                RouteSpec(
-                    service="reports", path="/reports", capabilities=("summarize",)
-                )
-            ],
-        )
-        uvicorn.run(app, host="127.0.0.1", port=8001, workers=1)
+        print("Reports Service ready at http://127.0.0.1:8001/reports", flush=True)
+        orchestrator.join()
+    except KeyboardInterrupt:
+        pass
     finally:
         orchestrator.shutdown()
 

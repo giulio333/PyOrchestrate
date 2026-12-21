@@ -33,27 +33,36 @@ and 64 levels of JSON objects and arrays, including the outer request object.
 
 ## Configure Routes
 
-Register a Service mapping with `apply_service`. Pass Routes when constructing
-the gateway app and run it with one ASGI worker in the orchestrator process.
-Start and stop the orchestrator from your application.
+Pass a `GatewayConfig` to `Orchestrator.Config` to enable the HTTP listener.
+The orchestrator opens the configured address during `start()` and stops
+it during shutdown. The default bind address is `127.0.0.1:8001`.
 
 ```python
-from PyOrchestrate import ServiceSpec
-from PyOrchestrate.web_interface.gateway import RouteSpec, create_gateway_app
+from PyOrchestrate import GatewayConfig, Orchestrator, RouteSpec, RunMode, ServiceSpec
 
-orchestrator.apply_service(ServiceSpec("reports", "report-workers"))
-gateway = create_gateway_app(
-    orchestrator,
-    [
-        RouteSpec(service="reports", path="/reports", capabilities=("summarize",)),
-        RouteSpec(
-            service="reports",
-            hostname="reports.example.com",
-            capabilities=("summarize",),
+orchestrator = Orchestrator(
+    Orchestrator.Config(
+        run_mode=RunMode.DAEMON,
+        gateway=GatewayConfig(
+            routes=(
+                RouteSpec(service="reports", path="/reports", capabilities=("summarize",)),
+                RouteSpec(
+                    service="reports",
+                    hostname="reports.example.com",
+                    capabilities=("summarize",),
+                ),
+            ),
         ),
-    ],
+    )
 )
+orchestrator.apply_service(ServiceSpec("reports", "report-workers"))
+orchestrator.start()
 ```
+
+Set `host` and `port` on `GatewayConfig` to choose another bind address. With
+`port=0`, the OS chooses a free port, available from
+`orchestrator.gateway_address` after startup. Use daemon mode with `join()`
+when the listener should stay up while workloads scale to zero.
 
 Each Route uses one selector. Path Routes match exact, case-sensitive paths.
 Hostname Routes match `POST /` using the request's `Host`, ignoring case,
@@ -62,8 +71,10 @@ a path Route at `/`. Preserve `Host` when proxying hostname Routes. To try the
 hostname configuration locally, send the same JSON request to
 `http://127.0.0.1:8001/` with `Host: reports.example.com`.
 
-Create a new gateway app to change Routes. Reapplying a Service mapping or
-replacing replicas takes effect on subsequent requests at the same address.
+Routes are loaded at startup. Reapplying a Service mapping or replacing
+replicas takes effect on subsequent requests at the same address.
+Applications that already own an ASGI server can still use
+`create_gateway_app` from `PyOrchestrate.web_interface.gateway`.
 
 ## Control access
 
@@ -72,23 +83,21 @@ be called without credentials when the gateway has no configured bearer token.
 If you configure a token, clients send it on every request to a configured Route.
 
 To expose a capability declared with `side_effects=True`, include its name in
-both `capabilities` and `side_effect_capabilities` and supply a token from your
-runtime secret configuration. Use HTTPS at the public edge.
+both `capabilities` and `side_effect_capabilities`. Set `auth_token_env`
+to the name of the environment variable containing the token. Use HTTPS at
+the public edge.
 
 ```python
-import os
-
-gateway = create_gateway_app(
-    orchestrator,
-    [
+config = GatewayConfig(
+    routes=(
         RouteSpec(
             service="reports",
             path="/reports",
             capabilities=("summarize", "publish"),
             side_effect_capabilities=("publish",),
         ),
-    ],
-    auth_token=os.environ["REPORTS_GATEWAY_TOKEN"],
+    ),
+    auth_token_env="REPORTS_GATEWAY_TOKEN",
 )
 ```
 
