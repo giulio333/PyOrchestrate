@@ -1,0 +1,443 @@
+"""Exercise the gateway over loopback HTTP with real workload replicas."""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import dataclass
+from http.client import HTTPConnection
+import json
+import multiprocessing
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+from threading import Event, Thread
+
+import pytest
+import uvicorn
+
+from PyOrchestrate import AgentTemplate, DeploymentSpec, ServiceSpec
+from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
+from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.web_interface.gateway import RouteSpec, create_gateway_app
+from test.test_internal_service import running_engine
+from test.test_workload_lifecycle import wait_for
+
+TOKEN = "test-gateway-secret"
+
+
+@pytest.fixture
+def engine():
+    with running_engine() as orchestrator:
+        yield orchestrator
+
+
+@contextmanager
+def serve(app):
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(app, lifespan="off", log_level="error"))
+        thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        try:
+            wait_for(lambda: server.started)
+            yield port
+        finally:
+            server.should_exit = True
+            thread.join(8)
+            assert not thread.is_alive()
+
+
+def send(port, path, body=b"", *, method="POST", host="localhost", headers=()):
+    connection = HTTPConnection("127.0.0.1", port, timeout=8)
+    try:
+        connection.putrequest(method, path, skip_host=True)
+        connection.putheader("Host", host)
+        connection.putheader("Content-Length", str(len(body)))
+        for key, value in headers:
+            connection.putheader(key, value)
+        connection.endheaders(body)
+        response = connection.getresponse()
+        return response.status, json.loads(response.read()), response.headers
+    finally:
+        connection.close()
+
+
+def invoke(port, path="/reports", name="identity", args=None, *, token=None, **options):
+    headers = [("Content-Type", "application/json")]
+    if token is not None:
+        headers.append(("Authorization", f"Bearer {token}"))
+    body = json.dumps({"capability": name, "arguments": args or {}}).encode()
+    return send(port, path, body, headers=headers, **options)
+
+
+def error_response(response, status, code):
+    assert response[:2] == (status, {"error": {"code": code}})
+
+
+def deploy(engine, name, agent, config=None):
+    engine.apply(DeploymentSpec(name, AgentTemplate(agent, config), 1))
+    wait_for(lambda: engine.capability_broker.is_ready(name))
+
+
+def path_route(*names, path="/reports", effects=()):
+    return RouteSpec(
+        service="reports",
+        path=path,
+        capabilities=names,
+        side_effect_capabilities=effects,
+    )
+
+
+class Worker(BaseThreadAgent):
+    def execute(self):
+        super().execute()
+        self.control_events.stop_event.wait(30)
+
+    @capability(description="Identify the attempt")
+    def identity(self) -> str:
+        return str(self._attempt_key)
+
+    @capability(description="Raise an application exception")
+    def broken(self) -> str:
+        raise RuntimeError("private-detail")
+
+
+@pytest.mark.parametrize(
+    "routes, options",
+    [
+        ([RouteSpec(service="reports", capabilities=("identity",))], {}),
+        (
+            [
+                RouteSpec(
+                    service="reports",
+                    capabilities=("identity",),
+                    path="/a",
+                    hostname="a",
+                )
+            ],
+            {},
+        ),
+        (
+            [
+                RouteSpec(
+                    service="reports", capabilities=("identity",), hostname="example:80"
+                )
+            ],
+            {},
+        ),
+        ([path_route("identity", path="/a/../b")], {}),
+        ([path_route("identity", path="/a/")], {}),
+        ([path_route()], {}),
+        ([path_route("identity", "identity")], {}),
+        ([path_route("identity", effects=("different",))], {"auth_token": TOKEN}),
+        ([path_route("identity", effects=("identity",))], {}),
+        ([path_route("identity")], {"timeout": float("inf")}),
+        ([path_route("identity")], {"auth_token": "whitespace bad"}),
+        ([path_route("identity")], {"auth_token": ""}),
+        (
+            [
+                RouteSpec(
+                    service="reports",
+                    capabilities=("identity",),
+                    hostname="Reports.Example.",
+                ),
+                RouteSpec(
+                    service="reports",
+                    capabilities=("identity",),
+                    hostname="reports.example",
+                ),
+            ],
+            {},
+        ),
+    ],
+)
+def test_route_registration_rejects_invalid_config(engine, routes, options):
+    with pytest.raises(ValueError):
+        create_gateway_app(engine, routes, **options)
+
+
+def test_route_registration_and_matching(engine):
+    engine.apply_service(ServiceSpec("reports", "path-worker"))
+    engine.apply_service(ServiceSpec("host-service", "host-worker"))
+    deploy(engine, "path-worker", Worker)
+    deploy(engine, "host-worker", Worker)
+    host_route = RouteSpec(
+        service="host-service", hostname="Reports.Example.", capabilities=("identity",)
+    )
+    routes = [path_route("identity", path="/"), path_route("identity"), host_route]
+    with serve(create_gateway_app(engine, routes)) as port:
+        status, host, _ = invoke(port, "/", host="REPORTS.example:1234")
+        assert status == 200
+        status, path, _ = invoke(port, "/", host="other.example")
+        assert status == 200 and path != host
+        assert invoke(port, "/reports?x=1")[:2] == (200, path)
+        for missing in ("/unknown", "/reports/", "/%72eports", "/REPORTS"):
+            error_response(invoke(port, missing), 404, "route_not_found")
+        for value in ("invalid..example", "example:99999"):
+            error_response(invoke(port, host=value), 400, "invalid_request")
+        error_response(
+            send(port, "/reports", headers=[("Host", "other")]), 400, "invalid_request"
+        )
+        response = send(port, "/reports", method="GET")
+        error_response(response, 405, "method_not_allowed")
+        assert response[2]["Allow"] == "POST"
+
+    with serve(create_gateway_app(engine, [host_route])) as port:
+        error_response(
+            send(port, "/", headers=[("X-Forwarded-Host", "reports.example")]),
+            404,
+            "route_not_found",
+        )
+
+
+@dataclass
+class Report:
+    title: str
+
+
+def test_gateway_validate_arguments_and_hide_internal_capabilities(engine):
+    executions = []
+
+    class Reports(Worker):
+        @capability(description="Summarize a report")
+        def summarize(self, title: str) -> str:
+            executions.append(title)
+            return f"{title} summarized"
+
+        @capability(description="Preview a report")
+        def preview(self, report: Report) -> str:
+            executions.append(report.title)
+            return report.title
+
+    engine.apply_service(ServiceSpec("reports", "worker"))
+    deploy(engine, "worker", Reports)
+    with serve(
+        create_gateway_app(engine, [path_route("summarize", "preview", "missing")])
+    ) as port:
+        assert invoke(port, name="summarize", args={"title": "Weekly report"})[:2] == (
+            200,
+            {"result": "Weekly report summarized"},
+        )
+        for name, args in (
+            ("summarize", {"title": 42}),
+            ("summarize", {}),
+            ("preview", {"report": {"title": "Weekly report", "extra": True}}),
+        ):
+            error_response(invoke(port, name=name, args=args), 400, "invalid_request")
+        json_header = [("Content-Type", "application/json")]
+        for arguments in (
+            b'{ "title": "\xff" }',
+            b'{ "title": "a", "title": "b" }',
+            b'{ "title": 1e309 }',
+            b'{ "title": NaN }',
+            b'{},"allow_side_effects":true',
+            b"[]",
+        ):
+            body = b'{"capability":"summarize","arguments":' + arguments + b"}"
+            error_response(
+                send(port, "/reports", body, headers=json_header),
+                400,
+                "invalid_request",
+            )
+        error_response(
+            send(port, "/reports", b" " * 65537, headers=json_header),
+            413,
+            "body_too_large",
+        )
+        error_response(send(port, "/reports", b"{}"), 415, "unsupported_media_type")
+        for name in ("identity", "missing"):
+            error_response(invoke(port, name=name), 404, "target_not_found")
+    assert executions == ["Weekly report"]
+
+
+def test_gateway_side_effects_require_route_grant_and_bearer(engine):
+    executions = []
+
+    class Read(Worker):
+        @capability(description="Read a report")
+        def report(self) -> str:
+            return "read"
+
+    class Write(Worker):
+        @capability(description="Publish a report", side_effects=True)
+        def report(self) -> str:
+            executions.append("write")
+            return "published"
+
+    engine.apply_service(ServiceSpec("reports", "read"))
+    deploy(engine, "read", Read)
+    deploy(engine, "write", Write)
+    routes = [
+        path_route("report"),
+        path_route("report", path="/", effects=("report",)),
+        RouteSpec(
+            service="reports", hostname="readonly.example", capabilities=("report",)
+        ),
+    ]
+    with serve(create_gateway_app(engine, routes, auth_token=TOKEN)) as port:
+        for token in (None, "invalid"):
+            response = invoke(port, name="report", token=token)
+            error_response(response, 401, "unauthorized")
+            assert response[2]["WWW-Authenticate"] == "Bearer"
+        duplicate = [("Authorization", f"Bearer {TOKEN}")] * 2
+        error_response(send(port, "/reports", headers=duplicate), 401, "unauthorized")
+        assert invoke(port, name="report", token=TOKEN)[:2] == (200, {"result": "read"})
+        engine.apply_service(ServiceSpec("reports", "write"))
+        error_response(invoke(port, name="report", token=TOKEN), 403, "forbidden")
+        error_response(
+            invoke(port, "/", name="report", token=TOKEN, host="readonly.example"),
+            403,
+            "forbidden",
+        )
+        forged = b'{"capability":"report","arguments":{},"allow_side_effects":true}'
+        error_response(
+            send(
+                port,
+                "/reports",
+                forged,
+                headers=[
+                    ("Content-Type", "application/json"),
+                    ("Authorization", f"Bearer {TOKEN}"),
+                ],
+            ),
+            400,
+            "invalid_request",
+        )
+        assert executions == []
+        assert invoke(port, "/", name="report", token=TOKEN)[:2] == (
+            200,
+            {"result": "published"},
+        )
+    with serve(create_gateway_app(engine, [path_route("report")])) as port:
+        error_response(invoke(port, name="report", token=TOKEN), 403, "forbidden")
+    assert executions == ["write"]
+
+
+def test_gateway_service_errors_and_replica_replacement(engine):
+    with serve(create_gateway_app(engine, [path_route("identity", "broken")])) as port:
+        error_response(invoke(port), 404, "target_not_found")
+        engine.apply_service(ServiceSpec("reports", "worker"))
+        error_response(invoke(port), 409, "no_ready_replica")
+        deploy(engine, "worker", Worker)
+        status, first, _ = invoke(port)
+        assert status == 200
+        error_response(invoke(port, name="broken"), 500, "invocation_failed")
+        engine.scale("worker", 0)
+        wait_for(lambda: engine.memory.get_agent("worker") is None)
+        error_response(invoke(port), 409, "no_ready_replica")
+        engine.scale("worker", 1)
+        wait_for(lambda: engine.capability_broker.is_ready("worker"))
+        status, replacement, _ = invoke(port)
+        assert status == 200 and replacement != first
+        engine.capability_broker.close()
+        error_response(invoke(port), 503, "service_unavailable")
+
+
+@pytest.mark.parametrize("capability_timeout, gateway_timeout", [(1.5, 5), (5, 1.5)])
+def test_gateway_timeout_keeps_execution_reserved_and_drops_late_reply(
+    engine, capability_timeout, gateway_timeout
+):
+    entered = {"first": Event(), "second": Event()}
+    release = {"first": Event(), "second": Event()}
+    executions = []
+
+    class Held(Worker):
+        @capability(description="Hold a report", timeout=capability_timeout)
+        def hold(self, name: str) -> str:
+            executions.append(name)
+            entered[name].set()
+            assert release[name].wait(8)
+            return name
+
+        @capability(description="Hold a second report", timeout=8)
+        def hold_next(self, name: str) -> str:
+            return self.hold(name)
+
+    engine.apply_service(ServiceSpec("reports", "worker"))
+    deploy(engine, "worker", Held)
+    routes = [path_route("hold", "identity", "hold_next")]
+    with serve(create_gateway_app(engine, routes, timeout=gateway_timeout)) as port:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            try:
+                pending = pool.submit(invoke, port, name="hold", args={"name": "first"})
+                assert entered["first"].wait(5)
+                error_response(pending.result(6), 504, "deadline_exceeded")
+                error_response(invoke(port), 429, "replicas_busy")
+                engine.scale("worker", 2)
+                wait_for(lambda: engine.workload("worker").ready == 2)
+                second = pool.submit(
+                    invoke, port, name="hold_next", args={"name": "second"}
+                )
+                assert entered["second"].wait(5)
+                release["first"].set()
+                wait_for(lambda: len(engine.capability_broker._executing) == 1)
+                assert not second.done()
+                release["second"].set()
+                assert second.result(5)[:2] == (200, {"result": "second"})
+            finally:
+                for event in release.values():
+                    event.set()
+    assert executions == ["first", "second"]
+
+
+class CrashWorker(BaseProcessAgent):
+    class Config(BaseProcessAgent.Config):
+        directory: Path
+
+    def execute(self):
+        super().execute()
+        self.control_events.stop_event.wait(30)
+
+    @capability(description="Identify spawned attempt")
+    def identity(self) -> str:
+        assert multiprocessing.get_start_method() == "spawn"
+        return str(self._attempt_key)
+
+    @capability(description="Exit during invocation", timeout=7)
+    def crash(self) -> str:
+        with (self.config.directory / "invoked").open("a") as stream:
+            stream.write("crash\n")
+        wait_for((self.config.directory / "release").exists)
+        os._exit(7)
+
+
+def run_exit_scenario(directory):
+    multiprocessing.set_start_method("spawn")
+    with running_engine() as engine:
+        engine.apply_service(ServiceSpec("reports", "worker"))
+        deploy(engine, "worker", CrashWorker, CrashWorker.Config(directory=directory))
+        with serve(
+            create_gateway_app(engine, [path_route("identity", "crash")])
+        ) as port:
+            status, first, _ = invoke(port)
+            assert status == 200
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = pool.submit(invoke, port, name="crash")
+                wait_for((directory / "invoked").exists)
+                (directory / "release").touch()
+                error_response(pending.result(8), 502, "replica_lost")
+
+            def replacement_ready():
+                status, result, _ = invoke(port)
+                return status == 200 and result != first
+
+            wait_for(replacement_ready)
+            assert (directory / "invoked").read_text() == "crash\n"
+
+
+def test_gateway_replica_exit_is_not_replayed(tmp_path):
+    result = subprocess.run(
+        [sys.executable, "-m", "test.test_http_gateway", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        timeout=35,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+if __name__ == "__main__":
+    from test.test_http_gateway import run_exit_scenario as run
+
+    run(Path(sys.argv[1]))
