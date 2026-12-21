@@ -569,10 +569,7 @@ class CapabilityBroker:
             with self._lock:
                 expired = self._pending.pop(request_id, None)
             if expired is not None:
-                raise CapabilityError(
-                    f"Capability call to '{call.agent_name}' timed out",
-                    504,
-                )
+                raise CapabilityError(timeout_message, 504)
             # resolve() won the race against the deadline.
             call.done.wait()
         if call.error is not None:

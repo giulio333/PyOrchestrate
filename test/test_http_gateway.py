@@ -252,6 +252,33 @@ def test_gateway_validate_arguments_and_hide_internal_capabilities(engine):
     assert executions == ["Weekly report"]
 
 
+def test_gateway_limits_json_container_depth_before_dispatch(engine):
+    executions = []
+
+    class Reports(Worker):
+        @capability(description="Count report sections")
+        def count(self, sections: list) -> int:
+            executions.append(self.name)
+            return len(sections)
+
+    engine.apply_service(ServiceSpec("reports", "worker"))
+    deploy(engine, "worker", Reports)
+    nested = [0]
+    for _ in range(61):
+        nested = [nested]
+    with serve(create_gateway_app(engine, [path_route("count")])) as port:
+        assert invoke(port, name="count", args={"sections": nested})[:2] == (
+            200,
+            {"result": 1},
+        )
+        error_response(
+            invoke(port, name="count", args={"sections": [nested]}),
+            400,
+            "invalid_request",
+        )
+    assert executions == ["worker"]
+
+
 def test_gateway_side_effects_require_route_grant_and_bearer(engine):
     executions = []
 

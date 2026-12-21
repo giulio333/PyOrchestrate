@@ -248,14 +248,14 @@ def test_slow_call_is_504_and_late_answer_does_not_leak(orch):
     broker = orch.capability_broker
     started = time.monotonic()
 
-    code = code_of(
-        lambda: broker.invoke(
+    with pytest.raises(CapabilityError) as error:
+        broker.invoke(
             "slow", "wait", {"seconds": 2.0}, allow_side_effects=False, timeout=0.5
         )
-    )
     elapsed = time.monotonic() - started
 
-    assert code == 504
+    assert error.value.code == 504
+    assert str(error.value) == "Capability 'wait' of 'slow' timed out after 0.5 s"
     assert elapsed < 1.5
     # Queued behind the late call: a leaked late answer would be "done".
     generation = broker.invoke("slow", "generation", {}, allow_side_effects=False)

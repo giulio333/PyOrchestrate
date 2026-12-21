@@ -28,7 +28,8 @@ curl --fail-with-body --max-time 10 -sS http://127.0.0.1:8001/reports \
 
 Use `POST` with a UTF-8 JSON object containing `capability` and `arguments`.
 Use an empty object for a capability that takes no arguments. Argument names
-and types follow the capability declaration. The request body limit is 64 KiB.
+and types follow the capability declaration. The gateway accepts up to 64 KiB
+and 64 levels of JSON objects and arrays, including the outer request object.
 
 ## Configure Routes
 

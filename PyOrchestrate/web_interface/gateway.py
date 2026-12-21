@@ -26,6 +26,7 @@ from PyOrchestrate.web_interface.gateway_routes import (
 __all__ = ["RouteSpec", "create_gateway_app"]
 
 _BODY_LIMIT = 64 * 1024
+_JSON_DEPTH_LIMIT = 64
 _ERROR_NAMES = {
     400: "invalid_request",
     401: "unauthorized",
@@ -93,6 +94,18 @@ def _check_json_content_type(request: Request) -> None:
             raise HTTPException(415)
 
 
+def _check_json_depth(value: dict[str, Any]) -> None:
+    stack: list[tuple[Any, int]] = [(value, 1)]
+    while stack:
+        item, depth = stack.pop()
+        if not isinstance(item, (dict, list)):
+            continue
+        if depth > _JSON_DEPTH_LIMIT:
+            raise HTTPException(400)
+        children = item.values() if isinstance(item, dict) else item
+        stack.extend((child, depth + 1) for child in children)
+
+
 async def _read_invocation(request: Request) -> tuple[str, dict[str, Any]]:
     _check_json_content_type(request)
     body = bytearray()
@@ -116,6 +129,7 @@ async def _read_invocation(request: Request) -> tuple[str, dict[str, Any]]:
         and isinstance(payload["arguments"], dict)
     ):
         raise HTTPException(400)
+    _check_json_depth(payload)
     return payload["capability"], payload["arguments"]
 
 
