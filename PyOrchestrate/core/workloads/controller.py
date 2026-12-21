@@ -120,13 +120,15 @@ class WorkloadController:
         def publish():
             name = prepared.name
             previous = self.config_maps.get(name)
-            if previous is not None and previous.prepared == prepared:
-                return previous.snapshot
-            version = 1 if previous is None else previous.snapshot.version + 1
-            snapshot = ConfigMapSnapshot(name, version, keys)
-            self.config_maps = MappingProxyType(
-                {**self.config_maps, name: AcceptedConfigMap(prepared, snapshot)}
-            )
+            if previous is None or previous.prepared != prepared:
+                version = 1 if previous is None else previous.snapshot.version + 1
+                snapshot = ConfigMapSnapshot(name, version, keys)
+                self.config_maps = MappingProxyType(
+                    {**self.config_maps, name: AcceptedConfigMap(prepared, snapshot)}
+                )
+            else:
+                snapshot = previous.snapshot
+            self._advance()
             return snapshot
 
         return self._submit(publish)

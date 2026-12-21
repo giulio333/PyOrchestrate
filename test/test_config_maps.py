@@ -130,3 +130,41 @@ def test_concurrent_map_writers_return_their_own_version(engine, monkeypatch):
         with pytest.raises(RuntimeError, match="admissions are closed"):
             queued.result(timeout=5)
     assert engine.config_map("settings") == second
+
+
+@pytest.mark.parametrize("data", [{"key": 1}, {"key": 2}])
+def test_config_map_turn_services_due_retry_with_more_input_queued(engine, data):
+    from PyOrchestrate import AgentTemplate, JobSpec
+
+    control = engine._controller
+    now = [100.0]
+    control._clock = lambda: now[0]
+    engine.apply_config_map(ConfigMapSpec("settings", {"key": 1}))
+    engine.apply(JobSpec("retry", AgentTemplate(test_workload_lifecycle.Failing), 2))
+    test_workload_lifecycle.wait_for(
+        lambda: engine.workload("retry").next_retry_delay is not None
+    )
+
+    entered, first_release, tail_release = Event(), Event(), Event()
+
+    def hold_first():
+        entered.set()
+        first_release.wait(5)
+
+    # Raw inbox entries let the test hold the queue open without reconciling.
+    control._inbox.put(hold_first)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        try:
+            assert entered.wait(5)
+            write = executor.submit(
+                engine.apply_config_map, ConfigMapSpec("settings", data)
+            )
+            test_workload_lifecycle.wait_for(lambda: control._inbox.qsize() == 1)
+            control._inbox.put(lambda: tail_release.wait(5))
+            now[0] += 2
+            first_release.set()
+            write.result(timeout=5)
+            assert engine.workload("retry").attempts_started == 2
+        finally:
+            first_release.set()
+            tail_release.set()
