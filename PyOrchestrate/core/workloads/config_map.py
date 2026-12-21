@@ -96,3 +96,21 @@ def prepare_config_map(spec: ConfigMapSpec) -> PreparedConfigMap:
     except RecursionError as error:
         raise ValueError("data is nested too deeply") from error
     return PreparedConfigMap(spec.name, payload)
+
+
+def resolve_map_value(
+    maps: Mapping[str, AcceptedConfigMap],
+    decoded: dict[str, dict[str, ConfigValue]],
+    ref: ConfigMapRef,
+    source: str,
+) -> tuple[ConfigValue, int]:
+    validate_label(ref.name, f"{source} name")
+    validate_label(ref.key, f"{source} key")
+    if (accepted := maps.get(ref.name)) is None:
+        raise ValueError(f"{source}: ConfigMap does not exist")
+    if ref.name not in decoded:
+        decoded[ref.name] = json.loads(accepted.prepared.canonical_json)
+    data = decoded[ref.name]
+    if ref.key not in data:
+        raise ValueError(f"{source}: key does not exist")
+    return data[ref.key], accepted.snapshot.version

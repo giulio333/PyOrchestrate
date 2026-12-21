@@ -552,7 +552,8 @@ class Orchestrator(BaseClass):
     def apply(self, spec: WorkloadSpec) -> WorkloadSnapshot:
         """Accept workload intent and return its published status."""
         self._require_admissions()
-        return self._controller.apply(prepare_spec(spec))
+        prepared = prepare_spec(spec, config_maps=self._controller.config_maps)
+        return self._controller.apply(prepared)
 
     def scale(self, name: str, replicas: int) -> WorkloadSnapshot:
         """Set a Deployment target and record any required stop requests."""

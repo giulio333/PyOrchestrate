@@ -52,6 +52,13 @@ A map starts at version 1. Changing its data advances its version. Publishing
 identical data returns the current version. Use `orchestrator.config_map("defaults")`
 to inspect the name, version and available keys, including after shutdown.
 
+Bind a key to a public typed field on the agent's `Config` class with
+`AgentTemplate(MyAgent, config_refs={"batch_size": ConfigMapRef("defaults", "batch")})`.
+The binding overrides the inline value for that field. The engine resolves all
+references against one published map view and checks the resolved values before
+accepting the workload. If a referenced map changes during validation, reapply
+the workload to use the new values.
+
 ## Capacity and shutdown
 
 Each admitted attempt holds one worker slot through construction and until

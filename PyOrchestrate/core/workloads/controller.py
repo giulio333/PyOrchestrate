@@ -148,6 +148,11 @@ class WorkloadController:
         spec = prepared.spec
 
         def apply():
+            for name, version in prepared.config_map_versions:
+                if self.config_maps[name].snapshot.version != version:
+                    raise ValueError(
+                        f"ConfigMap {name!r} changed during validation; reapply the workload"
+                    )
             state = self._states.get(spec.name)
             if state is None:
                 self._states[spec.name] = WorkloadState(prepared)
