@@ -95,7 +95,7 @@ Leave out `--allow-control` for a server that cannot start or stop agents nor ca
 
 The tools return the `data` object of the response documented in [Runtime Commands](/cli/runtime-commands). A command error — an unknown agent, a denied command — comes back to the model as a tool error carrying the orchestrator's code and message, for example `404: Agent ghost not found`.
 
-`scale_workload` and `cancel_job` are marked as not read-only, so MCP clients ask you before calling them. `shutdown` is never exposed.
+`scale_workload` and `cancel_job` are marked as not read-only. Whether you are asked to confirm a call depends on the client and its settings. `shutdown` is never exposed.
 
 Besides these, every capability an agent declares is a tool of its own, described below.
 
@@ -112,7 +112,7 @@ Stopping is asynchronous. The orchestrator tracks the attempt until the [runtime
 Each [capability](/learn/agents/capabilities) becomes a tool named `<agent>__<capability>` — for the [garden example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_capabilities.py), `sensors__moisture` and `valve__open`. The tool's description is the capability's `description`, and its input schema is the schema generated from the method's annotations. Calling it sends `invoke` to the orchestrator and returns the capability's result as JSON text.
 
 - **Names.** Every character outside `[A-Za-z0-9_-]` becomes `_`. A name longer than 64 characters, or one already taken — by a fixed tool or by an earlier capability — is skipped, with a warning on stderr.
-- **Side effects.** A capability declared with `side_effects=True` is listed only with `--allow-control`, and marked as destructive, so MCP clients ask you before calling it. The others are marked read-only.
+- **Side effects.** A capability declared with `side_effects=True` is listed only with `--allow-control`, and marked as destructive. Whether a call requires your confirmation depends on the client and its settings. The others are marked read-only.
 - **Waiting.** A capability tool waits for the longer of `--timeout` and the capability's own `timeout` plus five seconds, so the orchestrator's `504` arrives before the server gives up.
 - **Errors.** A refused or failed call comes back as a tool error with the code and the message listed in [Capabilities — Errors](/learn/agents/capabilities#errors), for example `409: Agent 'valve' is not running or not ready`. `list_capabilities` tells the model which agents are ready.
 
