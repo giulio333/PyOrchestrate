@@ -1,0 +1,123 @@
+---
+title: "HTTP gateway"
+description: "Expose selected Service capabilities at stable HTTP addresses."
+---
+
+The gateway maps an HTTP hostname or path to a named [Service](/learn/agents/capabilities).
+The Service broker selects a ready replica that supports the capability and
+has capacity to run it. You can replace a replica without changing its HTTP
+address. Agents can use `call_service` with the gateway stopped.
+
+## Call a capability
+
+Install the `web` extra and run the [gateway example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_http_gateway.py).
+
+```bash
+uv run --extra web python examples/example_http_gateway.py
+```
+
+```bash
+curl --fail-with-body --max-time 10 -sS http://127.0.0.1:8001/reports \
+  -H 'Content-Type: application/json' \
+  --data '{"capability":"summarize","arguments":{"title":"Weekly report"}}'
+```
+
+```json
+{"result":"Weekly report summarized"}
+```
+
+Use `POST` with a UTF-8 JSON object containing `capability` and `arguments`.
+Use an empty object for a capability that takes no arguments. Argument names
+and types follow the capability declaration. The request body limit is 64 KiB.
+
+## Configure Routes
+
+Register a Service mapping with `apply_service`. Pass Routes when constructing
+the gateway app and run it with one ASGI worker in the orchestrator process.
+Start and stop the orchestrator from your application.
+
+```python
+from PyOrchestrate import ServiceSpec
+from PyOrchestrate.web_interface.gateway import RouteSpec, create_gateway_app
+
+orchestrator.apply_service(ServiceSpec("reports", "report-workers"))
+gateway = create_gateway_app(
+    orchestrator,
+    [
+        RouteSpec(service="reports", path="/reports", capabilities=("summarize",)),
+        RouteSpec(
+            service="reports",
+            hostname="reports.example.com",
+            capabilities=("summarize",),
+        ),
+    ],
+)
+```
+
+Each Route uses one selector. Path Routes match exact, case-sensitive paths.
+Hostname Routes match `POST /` using the request's `Host`, ignoring case,
+an optional final dot and the port. A matching hostname takes precedence over
+a path Route at `/`. Preserve `Host` when proxying hostname Routes. To try the
+hostname configuration locally, send the same JSON request to
+`http://127.0.0.1:8001/` with `Host: reports.example.com`.
+
+Create a new gateway app to change Routes. Reapplying a Service mapping or
+replacing replicas takes effect on subsequent requests at the same address.
+
+## Control access
+
+Each Route exposes only the names in `capabilities`. Read-only capabilities can
+be called without credentials when the gateway has no configured bearer token.
+If you configure a token, clients send it on every request to a configured Route.
+
+To expose a capability declared with `side_effects=True`, include its name in
+both `capabilities` and `side_effect_capabilities` and supply a token from your
+runtime secret configuration. Use HTTPS at the public edge.
+
+```python
+import os
+
+gateway = create_gateway_app(
+    orchestrator,
+    [
+        RouteSpec(
+            service="reports",
+            path="/reports",
+            capabilities=("summarize", "publish"),
+            side_effect_capabilities=("publish",),
+        ),
+    ],
+    auth_token=os.environ["REPORTS_GATEWAY_TOKEN"],
+)
+```
+
+Clients send `Authorization: Bearer <token>`. The gateway checks the selected
+replica's capability declaration on every invocation, so a replacement that
+introduces a side effect also needs an explicit grant.
+
+## Errors and deadlines
+
+Errors return a stable code in `{"error":{"code":"..."}}`.
+
+| HTTP | Code | Meaning |
+| --- | --- | --- |
+| 400 | `invalid_request` | Invalid Host, JSON, or capability arguments |
+| 401 | `unauthorized` | Bearer authentication failed |
+| 403 | `forbidden` | The Route does not permit the capability's side effects |
+| 404 | `route_not_found` / `target_not_found` | The Route, Service, or exposed capability was not found |
+| 405 | `method_not_allowed` | The gateway accepts POST |
+| 409 | `no_ready_replica` | The Service has no ready replica |
+| 413 / 415 | `body_too_large` / `unsupported_media_type` | Body too large or unsupported content type |
+| 429 | `replicas_busy` | Compatible replicas have no free capacity |
+| 500 | `invocation_failed` | Capability failed or returned an invalid result |
+| 502 | `replica_lost` | The selected replica exited or its queue closed |
+| 503 | `service_unavailable` | The broker has closed |
+| 504 | `deadline_exceeded` | The request ran out of time |
+
+The gateway budget is five seconds by default. A capability's own timeout can
+shorten the wait. After a timeout, the selected replica may still be running
+the capability and remains occupied until it finishes or exits. The gateway
+submits each request once. Before retrying, consider whether the original call
+may already have taken effect.
+
+To run the Service without HTTP, use the [internal Service example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_internal_service.py).
