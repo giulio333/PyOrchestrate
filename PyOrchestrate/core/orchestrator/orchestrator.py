@@ -1,9 +1,15 @@
+import json
 import time
 from threading import Event, Lock, Thread
 from typing import List, Optional, TypeAlias
 from enum import Enum
 
 from PyOrchestrate.core.attempt import AttemptKey
+from PyOrchestrate.core.workloads.config_map import (
+    ConfigMapSnapshot,
+    ConfigMapSpec,
+    prepare_config_map,
+)
 from PyOrchestrate.core.workloads.controller import WorkloadController
 from PyOrchestrate.core.workloads.spec import (
     PreparedSpec,
@@ -531,6 +537,17 @@ class Orchestrator(BaseClass):
                     daemon=True,
                 )
                 self._monitor_thread.start()
+
+    def apply_config_map(self, spec: ConfigMapSpec) -> ConfigMapSnapshot:
+        """Publish non-sensitive configuration and return its committed metadata."""
+        self._require_admissions()
+        prepared = prepare_config_map(spec)
+        keys = tuple(json.loads(prepared.canonical_json))
+        return self._controller.apply_config_map(prepared, keys)
+
+    def config_map(self, name: str) -> ConfigMapSnapshot:
+        """Inspect a named ConfigMap without returning its values."""
+        return self._controller.config_maps[name].snapshot
 
     def apply(self, spec: WorkloadSpec) -> WorkloadSnapshot:
         """Accept workload intent and return its published status."""

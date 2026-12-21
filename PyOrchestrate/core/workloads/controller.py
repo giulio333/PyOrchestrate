@@ -1,6 +1,6 @@
 """Serial workload ownership and admission."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future
 from dataclasses import replace
 from itertools import count
@@ -8,16 +8,24 @@ from logging import getLogger
 from queue import Empty, Queue
 from threading import Event, Lock, Thread
 from time import monotonic
+from types import MappingProxyType
+from typing import TypeVar
 from uuid import UUID, uuid4
 
 from PyOrchestrate.core.attempt import AttemptKey, AttemptOutcome, OutcomeKind
 from PyOrchestrate.core.orchestrator.runtime_monitor import TerminalAttempt
 from PyOrchestrate.core.orchestrator.worker_pool import WorkerPoolScheduler
+from PyOrchestrate.core.workloads.config_map import (
+    AcceptedConfigMap,
+    ConfigMapSnapshot,
+    PreparedConfigMap,
+)
 from PyOrchestrate.core.workloads.reconcile import reconcile, settle
 from PyOrchestrate.core.workloads.spec import DeploymentSpec, JobSpec, PreparedSpec
 from PyOrchestrate.core.workloads.state import Instance, WorkloadSnapshot, WorkloadState
 
 logger = getLogger(__name__)
+_Result = TypeVar("_Result")
 
 
 class WorkloadTypeError(ValueError):
@@ -53,6 +61,7 @@ class WorkloadController:
         self.drained = Event()
         self.drained.set()
         self.snapshots: tuple[WorkloadSnapshot, ...] = ()
+        self.config_maps: Mapping[str, AcceptedConfigMap] = MappingProxyType({})
 
     def start(self) -> None:
         with self._gate:
@@ -65,18 +74,14 @@ class WorkloadController:
             )
             self._thread.start()
 
-    def _submit(
-        self, operation: Callable[[], None], name: str | None = None
-    ) -> WorkloadSnapshot | None:
-        future: Future[WorkloadSnapshot | None] = Future()
+    def _submit(self, operation: Callable[[], _Result]) -> _Result:
+        future: Future[_Result] = Future()
 
         def run():
             try:
                 if self.closed.is_set():
                     raise RuntimeError("Workload admissions are closed")
-                operation()
-                self._advance()
-                future.set_result(self.inspect(name) if name is not None else None)
+                future.set_result(operation())
             except Exception as error:
                 future.set_exception(error)
 
@@ -87,6 +92,33 @@ class WorkloadController:
                 raise RuntimeError("Workload admissions are closed")
             self._inbox.put(run)
         return future.result()
+
+    def _submit_workload(
+        self, operation: Callable[[], None], name: str | None = None
+    ) -> WorkloadSnapshot | None:
+        def reconcile_operation():
+            operation()
+            self._advance()
+            return self.inspect(name) if name is not None else None
+
+        return self._submit(reconcile_operation)
+
+    def apply_config_map(
+        self, prepared: PreparedConfigMap, keys: tuple[str, ...]
+    ) -> ConfigMapSnapshot:
+        def publish():
+            name = prepared.name
+            previous = self.config_maps.get(name)
+            if previous is not None and previous.prepared == prepared:
+                return previous.snapshot
+            version = 1 if previous is None else previous.snapshot.version + 1
+            snapshot = ConfigMapSnapshot(name, version, keys)
+            self.config_maps = MappingProxyType(
+                {**self.config_maps, name: AcceptedConfigMap(prepared, snapshot)}
+            )
+            return snapshot
+
+        return self._submit(publish)
 
     def _run(self) -> None:
         while True:
@@ -133,7 +165,7 @@ class WorkloadController:
                     raise ValueError(f"Conflicting workload spec for {spec.name!r}")
                 state.prepared = prepared
 
-        result = self._submit(apply, spec.name)
+        result = self._submit_workload(apply, spec.name)
         assert result is not None
         return result
 
@@ -147,7 +179,7 @@ class WorkloadController:
                 state.prepared, spec=replace(spec, replicas=replicas)
             )
 
-        result = self._submit(scale, name)
+        result = self._submit_workload(scale, name)
         assert result is not None
         return result
 
@@ -161,14 +193,14 @@ class WorkloadController:
                 if all(item.key is None for item in state.instances.values()):
                     state.result = OutcomeKind.CANCELLED
 
-        result = self._submit(cancel, name)
+        result = self._submit_workload(cancel, name)
         assert result is not None
         return result
 
     def arm(self) -> None:
         if not self.closed.is_set():
             try:
-                self._submit(lambda: setattr(self, "_armed", True))
+                self._submit_workload(lambda: setattr(self, "_armed", True))
             except RuntimeError:
                 if not self.closed.is_set():
                     raise
@@ -179,7 +211,7 @@ class WorkloadController:
                 self.closed.set()
                 return
         try:
-            self._submit(self._close)
+            self._submit_workload(self._close)
         except RuntimeError:
             if not self.closed.is_set():
                 raise

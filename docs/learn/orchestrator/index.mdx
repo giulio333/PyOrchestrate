@@ -44,6 +44,14 @@ attempt limit of an accepted Job under the same name is rejected. Accepted
 state lives for the lifetime of the orchestrator. Each new boot runs the Jobs
 that the application applies, so take care when rerunning work with side effects.
 
+## ConfigMaps
+
+Publish named, non-sensitive JSON values with
+`orchestrator.apply_config_map(ConfigMapSpec("defaults", {"batch": 4}))`.
+A map starts at version 1. Changing its data advances its version. Publishing
+identical data returns the current version. Use `orchestrator.config_map("defaults")`
+to inspect the name, version and available keys, including after shutdown.
+
 ## Capacity and shutdown
 
 Each admitted attempt holds one worker slot through construction and until
