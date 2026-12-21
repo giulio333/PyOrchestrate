@@ -137,7 +137,7 @@ Press `Ctrl+C` to stop the monitor.
 ## JSON Automation
 
 ```bash
-pyorchestrate workloads --format json | jq '.data.workloads'
+pyorchestrate workloads --format json | jq '.workloads'
 ```
 
 ## Health Check
@@ -149,17 +149,21 @@ set -u
 
 ZMQ_ADDRESS="tcp://127.0.0.1:5555"
 
-STATUS=$(pyorchestrate status \
-  --socket "$ZMQ_ADDRESS" \
-  --format json)
+if ! STATUS=$(pyorchestrate status --socket "$ZMQ_ADDRESS" --format json) ||
+   ! SUMMARY=$(jq -er '
+     select((.running_agents | type) == "number" and
+            (.total_agents | type) == "number")
+     | "Orchestrator reachable: \(.running_agents)/\(.total_agents) agents running"
+   ' <<< "$STATUS" 2>/dev/null); then
+  echo "Health check failed: no valid status from $ZMQ_ADDRESS" >&2
+  exit 1
+fi
 
-RUNNING=$(echo "$STATUS" | jq -r '.running_agents')
-TOTAL=$(echo "$STATUS" | jq -r '.total_agents')
-
-echo "Orchestrator reachable: $RUNNING/$TOTAL agents running"
+echo "$SUMMARY"
 ```
 
-The current CLI prints connection failures as text. If a script needs strict failure detection, validate that the result parses as JSON before consuming it.
+The CLI can print connection failures as text. This check also rejects JSON
+responses that do not contain both numeric agent counts.
 
 ## Read-Only Web Monitoring
 
