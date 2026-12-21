@@ -69,10 +69,21 @@ class PreparedSpec:
     template_key: tuple[object, ...]
     config_map_versions: tuple[tuple[str, int], ...] = ()
 
+    def revision(self, number: int) -> "TemplateRevision":
+        return TemplateRevision(number, self.spec.template, self.template_key)
+
+
+@dataclass(frozen=True)
+class TemplateRevision:
+    """Privately owned launch inputs pinned to a workload instance."""
+
+    number: int
+    template: AgentTemplate
+    template_key: tuple[object, ...]
+
     def copy_inputs(self) -> tuple[BaseClass.Config, BaseClass.Plugin]:
-        template = self.spec.template
-        assert template.config is not None and template.plugin is not None
-        return deepcopy((template.config, template.plugin))
+        assert self.template.config is not None and self.template.plugin is not None
+        return deepcopy((self.template.config, self.template.plugin))
 
 
 def validate_count(field: str, value: int, minimum: int) -> None:

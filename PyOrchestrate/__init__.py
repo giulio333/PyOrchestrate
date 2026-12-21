@@ -40,7 +40,10 @@ if TYPE_CHECKING:
         JobSpec as JobSpec,
         WorkloadSpec as WorkloadSpec,
     )
-    from PyOrchestrate.core.workloads.state import WorkloadSnapshot as WorkloadSnapshot
+    from PyOrchestrate.core.workloads.state import (
+        RevisionCount as RevisionCount,
+        WorkloadSnapshot as WorkloadSnapshot,
+    )
 
 __all__ += [
     "ConfigMapRef",
@@ -54,6 +57,7 @@ __all__ += [
     "JobSpec",
     "WorkloadSpec",
     "WorkloadSnapshot",
+    "RevisionCount",
 ]
 
 
@@ -68,6 +72,6 @@ def __getattr__(name: str):
         )
     if name in {"AgentTemplate", "DeploymentSpec", "JobSpec", "WorkloadSpec"}:
         return getattr(import_module("PyOrchestrate.core.workloads.spec"), name)
-    if name == "WorkloadSnapshot":
+    if name in {"WorkloadSnapshot", "RevisionCount"}:
         return getattr(import_module("PyOrchestrate.core.workloads.state"), name)
     raise AttributeError(name)

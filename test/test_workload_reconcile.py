@@ -23,7 +23,7 @@ def deployment(target):
 def test_target_three_accounts_for_two_admitted_and_one_waiting_once():
     state = deployment(3)
     for index in range(3):
-        instance = Instance(uuid4(), str(index))
+        instance = Instance(uuid4(), str(index), state.revision)
         if index < 2:
             instance.key = AttemptKey(instance.id, 1)
         state.instances[instance.id] = instance
@@ -33,7 +33,9 @@ def test_target_three_accounts_for_two_admitted_and_one_waiting_once():
 
 def test_scale_down_revokes_pending_before_stopping_newest_attempt():
     state = deployment(1)
-    first, second, queued = (Instance(uuid4(), str(i)) for i in range(3))
+    first, second, queued = (
+        Instance(uuid4(), str(i), state.revision) for i in range(3)
+    )
     for instance in (first, second):
         instance.key = AttemptKey(instance.id, 1)
     state.instances = {item.id: item for item in (first, second, queued)}
@@ -44,7 +46,7 @@ def test_scale_down_revokes_pending_before_stopping_newest_attempt():
 
 def test_deployment_clean_exit_delays_replacement():
     state = deployment(1)
-    instance = Instance(uuid4(), "worker", failure_streak=3)
+    instance = Instance(uuid4(), "worker", state.revision, failure_streak=3)
     state.instances[instance.id] = instance
     settle(state, instance, OutcomeKind.SUCCEEDED, None, 10)
     assert instance.failure_streak == 0
@@ -61,7 +63,7 @@ def test_failure_backoff_has_cap_and_clean_exit_resets_streak():
 def test_job_outcomes_and_retry_budget(kind, budget):
     state = WorkloadState(prepare_spec(JobSpec("job", AgentTemplate(Worker), budget)))
     state.attempts_started = 1
-    instance = Instance(uuid4(), "worker")
+    instance = Instance(uuid4(), "worker", state.revision)
     settle(state, instance, kind, None, 0)
     if kind in (OutcomeKind.FAILED, OutcomeKind.UNCONFIRMED) and budget == 2:
         assert state.result is None
@@ -77,7 +79,7 @@ def test_job_outcomes_and_retry_budget(kind, budget):
 
 def test_scale_down_revokes_most_recent_pending_intent_after_retry():
     state = deployment(1)
-    first = Instance(uuid4(), "retried", intent_order=3)
-    second = Instance(uuid4(), "already-queued", intent_order=2)
+    first = Instance(uuid4(), "retried", state.revision, intent_order=3)
+    second = Instance(uuid4(), "already-queued", state.revision, intent_order=2)
     state.instances = {item.id: item for item in (first, second)}
     assert reconcile(state, 0).revoke == (first.id,)

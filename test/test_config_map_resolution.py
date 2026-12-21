@@ -52,12 +52,12 @@ def test_reference_overrides_only_its_typed_field(engine):
     assert prepared.spec.template.config_refs is None
     assert (inline.limit, inline.delay, inline.queues) == (2, 0.5, [])
     assert template.template.config_refs == refs
-    first, _ = prepared.copy_inputs()
+    first, _ = prepared.revision(1).copy_inputs()
     assert (first.limit, first.delay) == (4, 0.5)
     first.limit = 9
     first.queues[0]["one"].append(3)
     assert first.limit == 9
-    second, _ = prepared.copy_inputs()
+    second, _ = prepared.revision(1).copy_inputs()
     assert (second.limit, second.queues) == (4, values["queues"])
 
 

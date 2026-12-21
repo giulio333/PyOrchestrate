@@ -4,6 +4,19 @@ from dataclasses import dataclass, field
 from uuid import UUID, uuid4
 
 from PyOrchestrate.core.attempt import AttemptKey, OutcomeKind
+from PyOrchestrate.core.workloads.spec import (
+    DeploymentSpec,
+    PreparedSpec,
+    TemplateRevision,
+)
+
+
+@dataclass(frozen=True)
+class RevisionCount:
+    """Number of existing workload instances pinned to a template revision."""
+
+    revision: int
+    instances: int
 
 
 @dataclass(frozen=True)
@@ -23,15 +36,16 @@ class WorkloadSnapshot:
     attempts_started: int
     next_retry_delay: float | None
     reason: str | None
-
-
-from PyOrchestrate.core.workloads.spec import DeploymentSpec, PreparedSpec
+    spec_version: int
+    template_revision: int
+    instance_revisions: tuple[RevisionCount, ...]
 
 
 @dataclass
 class Instance:
     id: UUID
     name: str
+    revision: TemplateRevision
     generation: int = 0
     key: AttemptKey | None = None
     active: bool = False
@@ -47,12 +61,29 @@ class Instance:
 @dataclass
 class WorkloadState:
     prepared: PreparedSpec
+    revision: TemplateRevision = field(init=False)
+    spec_version: int = field(default=1, init=False)
     id: UUID = field(default_factory=uuid4)
     instances: dict[UUID, Instance] = field(default_factory=dict)
     attempts_started: int = 0
     cancelled: bool = False
     result: OutcomeKind | None = None
     reason: str | None = None
+
+    def __post_init__(self) -> None:
+        self.revision = self.prepared.revision(1)
+
+    def update_deployment(self, prepared: PreparedSpec) -> None:
+        previous, current = self.prepared.spec, prepared.spec
+        assert isinstance(previous, DeploymentSpec) and isinstance(
+            current, DeploymentSpec
+        )
+        changed = prepared.template_key != self.revision.template_key
+        if changed:
+            self.revision = prepared.revision(self.revision.number + 1)
+        if changed or previous.replicas != current.replicas:
+            self.spec_version += 1
+            self.prepared = prepared
 
     @property
     def target(self) -> int:

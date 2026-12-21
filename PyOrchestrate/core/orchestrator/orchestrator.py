@@ -12,7 +12,7 @@ from PyOrchestrate.core.workloads.config_map import (
 )
 from PyOrchestrate.core.workloads.controller import WorkloadController
 from PyOrchestrate.core.workloads.spec import (
-    PreparedSpec,
+    TemplateRevision,
     WorkloadSpec,
     prepare_spec,
     validate_count,
@@ -461,20 +461,20 @@ class Orchestrator(BaseClass):
         if self.command_interface:
             self.command_interface.stop(timeout=2.0)
 
-    def _launch(self, prepared: PreparedSpec, name: str, key: AttemptKey) -> None:
+    def _launch(self, revision: TemplateRevision, name: str, key: AttemptKey) -> None:
         entry = self.lifecycle_manager.register_agent(
-            prepared.spec.template.agent_class, name, msg_channel=self.msg_channel
+            revision.template.agent_class, name, msg_channel=self.msg_channel
         )
         entry.instance_id = key.instance_id
         entry._generation_id = key.generation - 1
         attempt = self.lifecycle_manager.prepare_start(name)
 
         def inputs():
-            config, plugin = prepared.copy_inputs()
+            config, plugin = revision.copy_inputs()
             heartbeat = self.plugin_manager.get_plugin("heartbeat")
             if isinstance(heartbeat, OrchestratorHeartbeatPlugin):
                 plugin = heartbeat.inject_agent_heartbeat_plugin(
-                    plugin, prepared.spec.template.agent_class
+                    plugin, revision.template.agent_class
                 )
             return config, plugin
 

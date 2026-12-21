@@ -50,9 +50,9 @@ def test_prepare_spec_owns_nested_config():
     config = Worker.Config(values=[[1]])
     prepared = prepare_spec(JobSpec("job", AgentTemplate(Worker, config)))
     config.values[0].append(2)
-    first, _ = prepared.copy_inputs()
+    first, _ = prepared.revision(1).copy_inputs()
     first.values[0].append(3)
-    second, _ = prepared.copy_inputs()
+    second, _ = prepared.revision(1).copy_inputs()
     assert second.values == [[1]]
 
 
@@ -78,8 +78,8 @@ def test_nested_config_class_defaults_are_owned():
     config = Worker.Config(nested=Nested())
     prepared = prepare_spec(JobSpec("job", AgentTemplate(Worker, config)))
     config.nested.items.append(1)
-    first, _ = prepared.copy_inputs()
+    first, _ = prepared.revision(1).copy_inputs()
     assert first.nested.items == []
     first.nested.items.append(2)
-    second, _ = prepared.copy_inputs()
+    second, _ = prepared.revision(1).copy_inputs()
     assert second.nested.items == []

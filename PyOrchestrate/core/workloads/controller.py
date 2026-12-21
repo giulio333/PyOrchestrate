@@ -1,5 +1,6 @@
 """Serial workload ownership and admission."""
 
+from collections import Counter
 from collections.abc import Callable, Mapping
 from concurrent.futures import Future
 from dataclasses import replace
@@ -21,8 +22,18 @@ from PyOrchestrate.core.workloads.config_map import (
     PreparedConfigMap,
 )
 from PyOrchestrate.core.workloads.reconcile import reconcile, settle
-from PyOrchestrate.core.workloads.spec import DeploymentSpec, JobSpec, PreparedSpec
-from PyOrchestrate.core.workloads.state import Instance, WorkloadSnapshot, WorkloadState
+from PyOrchestrate.core.workloads.spec import (
+    DeploymentSpec,
+    JobSpec,
+    PreparedSpec,
+    TemplateRevision,
+)
+from PyOrchestrate.core.workloads.state import (
+    Instance,
+    RevisionCount,
+    WorkloadSnapshot,
+    WorkloadState,
+)
 
 logger = getLogger(__name__)
 _Result = TypeVar("_Result")
@@ -36,7 +47,7 @@ class WorkloadController:
     def __init__(
         self,
         pool: WorkerPoolScheduler,
-        launch: Callable[[PreparedSpec, str, AttemptKey], None],
+        launch: Callable[[TemplateRevision, str, AttemptKey], None],
         stop: Callable[[str, AttemptKey], None],
         retire: Callable[[str, TerminalAttempt], None],
         clock: Callable[[], float] = monotonic,
@@ -156,19 +167,20 @@ class WorkloadController:
             state = self._states.get(spec.name)
             if state is None:
                 self._states[spec.name] = WorkloadState(prepared)
-            else:
-                previous = state.prepared.spec
-                if (
-                    type(previous) is not type(spec)
-                    or state.prepared.template_key != prepared.template_key
-                    or (
-                        isinstance(previous, JobSpec)
-                        and isinstance(spec, JobSpec)
-                        and previous.max_attempts != spec.max_attempts
-                    )
-                ):
-                    raise ValueError(f"Conflicting workload spec for {spec.name!r}")
-                state.prepared = prepared
+                return
+            previous = state.prepared.spec
+            if isinstance(previous, DeploymentSpec) and isinstance(
+                spec, DeploymentSpec
+            ):
+                state.update_deployment(prepared)
+                return
+            if (
+                not isinstance(previous, JobSpec)
+                or not isinstance(spec, JobSpec)
+                or state.revision.template_key != prepared.template_key
+                or previous.max_attempts != spec.max_attempts
+            ):
+                raise ValueError(f"Conflicting workload spec for {spec.name!r}")
 
         result = self._submit_workload(apply, spec.name)
         assert result is not None
@@ -180,8 +192,8 @@ class WorkloadController:
             spec = state.prepared.spec
             if not isinstance(spec, DeploymentSpec):
                 raise WorkloadTypeError(f"{name!r} is not a Deployment")
-            state.prepared = replace(
-                state.prepared, spec=replace(spec, replicas=replicas)
+            state.update_deployment(
+                replace(state.prepared, spec=replace(spec, replicas=replicas))
             )
 
         result = self._submit_workload(scale, name)
@@ -335,7 +347,7 @@ class WorkloadController:
             ):
                 name = f"{name}-{instance_id.hex}"
             state.instances[instance_id] = Instance(
-                instance_id, name, intent_order=next(self._intents)
+                instance_id, name, state.revision, intent_order=next(self._intents)
             )
         for item in state.instances.values():
             if (
@@ -362,13 +374,14 @@ class WorkloadController:
             state.attempts_started += 1
             self._attempts[key] = (state, instance)
             try:
-                self._launch(state.prepared, instance.name, key)
+                self._launch(instance.revision, instance.name, key)
             except Exception as error:
                 self.terminal(TerminalAttempt(key, AttemptOutcome.failure(error)))
 
     def _snapshot(self, state: WorkloadState, now: float) -> WorkloadSnapshot:
         instances = tuple(state.instances.values())
         spec = state.prepared.spec
+        counts = Counter(item.revision.number for item in instances)
         return WorkloadSnapshot(
             spec.name,
             state.id,
@@ -397,4 +410,7 @@ class WorkloadController:
                 if any(item.startup_expired for item in instances)
                 else state.reason
             ),
+            state.spec_version,
+            state.revision.number,
+            tuple(RevisionCount(number, counts[number]) for number in sorted(counts)),
         )
