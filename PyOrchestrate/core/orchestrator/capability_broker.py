@@ -185,6 +185,10 @@ class CapabilityBroker:
             self._services[spec.name] = spec
         return spec
 
+    def remove_service(self, name: str) -> None:
+        with self._lock:
+            del self._services[name]
+
     def route_service(
         self, sender: str, key: AttemptKey, payload: dict[str, Any]
     ) -> None:

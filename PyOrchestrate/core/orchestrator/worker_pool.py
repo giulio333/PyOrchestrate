@@ -18,6 +18,11 @@ class WorkerPoolScheduler:
         with self._lock:
             return len(self._slots)
 
+    def resize(self, max_workers: int) -> None:
+        """Change the capacity; slots already reserved are kept until released."""
+        with self._lock:
+            self.max_workers = max_workers
+
     def try_reserve(self, key: AttemptKey) -> bool:
         with self._lock:
             if key in self._slots or len(self._slots) >= self.max_workers:

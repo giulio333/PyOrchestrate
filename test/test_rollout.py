@@ -1,15 +1,27 @@
 """Changes to a running engine: rollouts, removals and capacity."""
 
 from collections.abc import Iterator
+from queue import Queue
+from threading import Event
 import time
 
 import pytest
 
-from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, Orchestrator
+from PyOrchestrate import (
+    AgentTemplate,
+    ConfigMapRef,
+    ConfigMapSpec,
+    DeploymentSpec,
+    JobSpec,
+    Orchestrator,
+    ServiceSpec,
+)
 from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.core.capabilities import CapabilityError
 from PyOrchestrate.core.workloads.controller import WorkloadTypeError
+from PyOrchestrate.core.workloads.spec import prepare_spec
 from PyOrchestrate.core.workloads.state import RevisionCount
-from test.test_workload_lifecycle import wait_for
+from test.test_workload_lifecycle import Failing, wait_for
 
 
 class Server(BaseThreadAgent):
@@ -117,3 +129,133 @@ def test_rollout_applies_to_existing_deployments_only(engine):
     engine.apply(JobSpec("job", AgentTemplate(Server)))
     with pytest.raises(WorkloadTypeError):
         engine.rollout("job")
+
+
+def test_removed_workload_stops_and_disappears(engine):
+    deploy(engine, servers())
+    engine.remove("app")
+    wait_for(lambda: engine.workloads() == ())
+    assert engine.memory.agents == []
+    assert engine.worker_pool.occupied_count == 0
+
+
+def test_removal_drops_queued_replicas_and_leaves_other_workloads(engine):
+    deploy(engine, servers(name="other"))
+    engine.apply(servers())
+    engine.remove("app")
+    assert [item.name for item in engine.workloads()] == ["other"]
+    assert engine.workload("other").ready == 3
+
+
+class Slow(Server):
+    """Keeps running after a stop request, until it is released."""
+
+    release = Event()
+
+    def on_stop(self):
+        super().on_stop()
+        assert self.release.wait(10)
+
+
+def test_name_is_reserved_while_a_workload_drains(engine):
+    Slow.release.clear()
+    spec = DeploymentSpec("app", AgentTemplate(Slow), 1)
+    deploy(engine, spec)
+    try:
+        engine.remove("app")
+        engine.remove("app")
+        for change in (
+            lambda: engine.apply(servers()),
+            lambda: engine.scale("app", 2),
+            lambda: engine.rollout("app"),
+        ):
+            with pytest.raises(ValueError, match="is being removed"):
+                change()
+        assert engine.workload("app").stopping == 1
+    finally:
+        Slow.release.set()
+    wait_for(lambda: engine.workloads() == ())
+    deploy(engine, servers())
+    assert engine.workload("app").template_revision == 1
+
+
+def test_removed_job_does_not_retry(engine):
+    engine.apply(JobSpec("job", AgentTemplate(Failing), 5))
+    wait_for(lambda: engine.workload("job").next_retry_delay is not None)
+    engine.remove("job")
+    assert engine.workloads() == ()
+
+
+def test_removing_unknown_resources_raises_key_error(engine):
+    for remove in (engine.remove, engine.remove_service, engine.remove_config_map):
+        with pytest.raises(KeyError):
+            remove("missing")
+
+
+def test_removed_service_no_longer_routes_calls(engine):
+    deploy(engine, servers(1))
+    engine.apply_service(ServiceSpec("service", "app"))
+    engine.remove_service("service")
+    with pytest.raises(CapabilityError) as error:
+        engine.capability_broker.invoke_service(
+            "service", "any", {}, allow_side_effects=False, deadline=time.time() + 1
+        )
+    assert error.value.code == 404
+
+
+def test_removed_config_map_leaves_running_replicas_alone(engine):
+    engine.apply_config_map(ConfigMapSpec("settings", {"value": 7}))
+    template = AgentTemplate(
+        Server, config_refs={"value": ConfigMapRef("settings", "value")}
+    )
+    deploy(engine, DeploymentSpec("app", template, 1))
+    prepared = prepare_spec(
+        DeploymentSpec("late", template, 1),
+        config_maps=engine._controller.config_maps,
+    )
+    engine.remove_config_map("settings")
+    with pytest.raises(KeyError):
+        engine.config_map("settings")
+    assert engine.workload("app").ready == 1
+    # Removed between the validation of a workload and its admission.
+    with pytest.raises(ValueError, match="changed during validation"):
+        engine._controller.apply(prepared)
+
+
+def test_resize_admits_queued_replicas(engine):
+    engine.resize(1)
+    engine.apply(servers())
+    wait_for(lambda: engine.workload("app").ready == 1)
+    assert engine.workload("app").queued == 2
+    engine.resize(3)
+    wait_for(lambda: engine.workload("app").ready == 3)
+    assert engine.config.max_workers == 3
+
+
+def test_shrinking_never_stops_running_agents(engine):
+    gates = Queue()
+
+    class Gated(BaseThreadAgent):
+        def execute(self):
+            super().execute()
+            gate = Event()
+            gates.put(gate)
+            while not (gate.is_set() or self.control_events.stop_event.is_set()):
+                gate.wait(0.01)
+
+    deploy(engine, DeploymentSpec("app", AgentTemplate(Gated), 3))
+    engine.resize(1)
+    time.sleep(0.3)
+    assert engine.workload("app").ready == 3
+    gates.get(timeout=5).set()  # one replica ends by itself
+    wait_for(lambda: engine.workload("app").queued == 1)
+    time.sleep(0.6)  # past the 0.25 s before a restart
+    assert engine.workload("app").active == 2
+    assert engine.workload("app").attempts_started == 3
+
+
+@pytest.mark.parametrize("value", [0, -1, True, 1.5])
+def test_resize_rejects_invalid_capacity(engine, value):
+    with pytest.raises(ValueError, match="max_workers"):
+        engine.resize(value)
+    assert engine.config.max_workers == 3

@@ -69,6 +69,7 @@ class WorkloadState:
     instances: dict[UUID, Instance] = field(default_factory=dict)
     attempts_started: int = 0
     cancelled: bool = False
+    removing: bool = False
     result: OutcomeKind | None = None
     reason: str | None = None
 
@@ -90,6 +91,6 @@ class WorkloadState:
     @property
     def target(self) -> int:
         spec = self.prepared.spec
-        if self.cancelled or self.result is not None:
+        if self.cancelled or self.removing or self.result is not None:
             return 0
         return spec.replicas if isinstance(spec, DeploymentSpec) else 1

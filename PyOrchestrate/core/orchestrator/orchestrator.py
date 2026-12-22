@@ -652,6 +652,59 @@ class Orchestrator(BaseClass):
         """Cancel a Job unless it already has a terminal result."""
         return self._controller.cancel(name)
 
+    def remove(self, name: str) -> None:
+        """Stop a workload and forget it.
+
+        Returns once the removal is accepted. The workload stays in
+        ``workloads()``, and its name stays reserved, until its last instance has
+        stopped: meanwhile ``apply``, ``scale`` and ``rollout`` raise
+        ``ValueError``. Services pointing at it are kept.
+
+        Args:
+            name: The Deployment or Job.
+
+        Raises:
+            KeyError: If no workload has this name.
+            RuntimeError: If the orchestrator is not running.
+        """
+        self._require_admissions()
+        self._controller.remove(name)
+
+    def remove_service(self, name: str) -> None:
+        """Forget a Service; calls already dispatched still get their answer.
+
+        Raises:
+            KeyError: If no Service has this name.
+        """
+        self.capability_broker.remove_service(name)
+
+    def remove_config_map(self, name: str) -> None:
+        """Forget a ConfigMap; workloads keep the values they already resolved.
+
+        Raises:
+            KeyError: If no ConfigMap has this name.
+            RuntimeError: If the orchestrator is not running.
+        """
+        self._require_admissions()
+        self._controller.remove_config_map(name)
+
+    def resize(self, max_workers: int) -> None:
+        """Change how many agents can run at once.
+
+        More slots admit queued agents at once. Fewer slots never stop a running
+        agent: none starts until enough of them have ended.
+
+        Args:
+            max_workers: The new capacity, at least 1.
+
+        Raises:
+            ValueError: If ``max_workers`` is not a positive integer.
+        """
+        validate_count("max_workers", max_workers, 1)
+        self.worker_pool.resize(max_workers)
+        self.config.max_workers = max_workers
+        self._controller.wake()
+
     def workloads(self) -> tuple[WorkloadSnapshot, ...]:
         """Return the latest published workload snapshots."""
         return self._controller.snapshots

@@ -162,11 +162,14 @@ class WorkloadController:
 
         def apply():
             for name, version in prepared.config_map_versions:
-                if self.config_maps[name].snapshot.version != version:
+                accepted = self.config_maps.get(name)
+                if accepted is None or accepted.snapshot.version != version:
                     raise ValueError(
                         f"ConfigMap {name!r} changed during validation; reapply the workload"
                     )
             state = self._states.get(spec.name)
+            if state is not None:
+                self._refuse_removing(state)
             if state is None:
                 self._states[spec.name] = WorkloadState(prepared)
                 return
@@ -190,10 +193,30 @@ class WorkloadController:
 
     def _deployment(self, name: str) -> tuple[WorkloadState, DeploymentSpec]:
         state = self._states[name]
+        self._refuse_removing(state)
         spec = state.prepared.spec
         if not isinstance(spec, DeploymentSpec):
             raise WorkloadTypeError(f"{name!r} is not a Deployment")
         return state, spec
+
+    @staticmethod
+    def _refuse_removing(state: WorkloadState) -> None:
+        if state.removing:
+            raise ValueError(f"Workload {state.prepared.spec.name!r} is being removed")
+
+    def remove(self, name: str) -> None:
+        def remove():
+            self._states[name].removing = True
+
+        self._submit_workload(remove)
+
+    def remove_config_map(self, name: str) -> None:
+        def remove():
+            maps = dict(self.config_maps)
+            del maps[name]
+            self.config_maps = MappingProxyType(maps)
+
+        self._submit(remove)
 
     def rollout(self, name: str) -> WorkloadSnapshot:
         def rollout():
@@ -326,6 +349,11 @@ class WorkloadController:
             ),
             default=None,
         )
+        self._states = {
+            name: state
+            for name, state in self._states.items()
+            if state.instances or not state.removing
+        }
         if not self._closing:
             self._admit()
             if (
