@@ -188,12 +188,25 @@ class WorkloadController:
         assert result is not None
         return result
 
+    def _deployment(self, name: str) -> tuple[WorkloadState, DeploymentSpec]:
+        state = self._states[name]
+        spec = state.prepared.spec
+        if not isinstance(spec, DeploymentSpec):
+            raise WorkloadTypeError(f"{name!r} is not a Deployment")
+        return state, spec
+
+    def rollout(self, name: str) -> WorkloadSnapshot:
+        def rollout():
+            state, _ = self._deployment(name)
+            state.minimum_revision = state.revision.number
+
+        result = self._submit_workload(rollout, name)
+        assert result is not None
+        return result
+
     def scale(self, name: str, replicas: int) -> WorkloadSnapshot:
         def scale():
-            state = self._states[name]
-            spec = state.prepared.spec
-            if not isinstance(spec, DeploymentSpec):
-                raise WorkloadTypeError(f"{name!r} is not a Deployment")
+            state, spec = self._deployment(name)
             state.update_deployment(
                 replace(state.prepared, spec=replace(spec, replicas=replicas))
             )

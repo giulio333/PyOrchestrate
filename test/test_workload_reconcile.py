@@ -1,3 +1,4 @@
+from dataclasses import replace
 from uuid import uuid4
 
 import pytest
@@ -83,3 +84,95 @@ def test_scale_down_revokes_most_recent_pending_intent_after_retry():
     second = Instance(uuid4(), "already-queued", state.revision, intent_order=2)
     state.instances = {item.id: item for item in (first, second)}
     assert reconcile(state, 0).revoke == (first.id,)
+
+
+def rolling(target, *instances, minimum=2):
+    """A Deployment rolling onto revision 2; each instance is (revision, state)."""
+    state = deployment(target)
+    old = state.revision
+    state.revision = current = replace(old, number=2)
+    state.minimum_revision = minimum
+    made = []
+    for order, (number, status) in enumerate(instances, 1):
+        item = Instance(uuid4(), str(order), old if number == 1 else current)
+        item.admission_order = item.intent_order = order
+        if status != "queued":
+            item.key = AttemptKey(item.id, 1)
+            item.active = status in ("ready", "stopping", "unready")
+            item.ready = status in ("ready", "early", "stopping")
+            item.stopping = status == "stopping"
+        state.instances[item.id] = item
+        made.append(item)
+    return state, made
+
+
+def test_rollout_revokes_superseded_instances_without_an_attempt():
+    state, (queued, retrying, current) = rolling(
+        3, (1, "queued"), (1, "queued"), (2, "queued")
+    )
+    retrying.eligible_at = 50
+    decision = reconcile(state, 0)
+    assert set(decision.revoke) == {queued.id, retrying.id}
+    assert decision.create == 2
+    assert decision.deadline is None
+    assert current.id not in decision.revoke
+
+
+def test_rollout_stops_every_superseded_instance_that_is_not_ready():
+    # "early" is ready before its launch is acknowledged: not serving yet.
+    state, (first, second, _) = rolling(3, (1, "unready"), (1, "early"), (2, "unready"))
+    decision = reconcile(state, 0)
+    assert set(decision.stop) == {first.key, second.key}
+    assert decision.create == 2
+
+
+def test_rollout_stops_the_oldest_ready_instance_alone():
+    state, (first, _, _) = rolling(3, (1, "ready"), (1, "ready"), (1, "ready"))
+    decision = reconcile(state, 0)
+    assert decision.stop == (first.key,)
+    assert decision.create == 1
+
+
+@pytest.mark.parametrize("blocker", ["queued", "early", "unready"])
+def test_rollout_waits_for_the_replacement_to_be_ready(blocker):
+    state, _ = rolling(3, (1, "ready"), (1, "ready"), (2, blocker))
+    decision = reconcile(state, 0)
+    assert (decision.stop, decision.revoke, decision.create) == ((), (), 0)
+
+
+@pytest.mark.parametrize("revision", [1, 2])
+def test_rollout_waits_for_a_stopping_instance(revision):
+    state, _ = rolling(
+        3, (1, "ready"), (1, "ready"), (2, "ready"), (revision, "stopping")
+    )
+    assert reconcile(state, 0).stop == ()
+
+
+def test_rollout_waits_for_missing_replicas_and_for_those_it_just_replaced():
+    missing, _ = rolling(3, (1, "ready"), (1, "ready"))
+    assert (reconcile(missing, 0).stop, reconcile(missing, 0).create) == ((), 1)
+    state, (_, _, unready) = rolling(3, (1, "ready"), (1, "ready"), (1, "unready"))
+    assert reconcile(state, 0).stop == (unready.key,)
+
+
+def test_rollout_and_scale_down_never_stop_an_instance_twice():
+    state, items = rolling(1, (1, "ready"), (1, "ready"), (1, "ready"))
+    decision = reconcile(state, 0)
+    assert decision.stop == (items[0].key, items[2].key)
+    assert decision.create == 0
+
+
+def test_shutdown_stops_everything_during_a_rollout():
+    state, items = rolling(3, (1, "ready"), (1, "ready"), (2, "unready"))
+    state.cancelled = True
+    decision = reconcile(state, 0)
+    assert set(decision.stop) == {item.key for item in items}
+    assert decision.create == 0
+
+
+def test_older_revisions_are_kept_until_a_rollout_is_requested():
+    state, _ = rolling(
+        4, (1, "ready"), (1, "unready"), (1, "queued"), (2, "ready"), minimum=1
+    )
+    decision = reconcile(state, 0)
+    assert (decision.stop, decision.revoke, decision.create) == ((), (), 0)

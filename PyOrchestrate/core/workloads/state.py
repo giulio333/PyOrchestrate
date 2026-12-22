@@ -63,6 +63,8 @@ class WorkloadState:
     prepared: PreparedSpec
     revision: TemplateRevision = field(init=False)
     spec_version: int = field(default=1, init=False)
+    minimum_revision: int = field(default=1, init=False)
+    """Instances of an older revision are superseded: a rollout replaces them."""
     id: UUID = field(default_factory=uuid4)
     instances: dict[UUID, Instance] = field(default_factory=dict)
     attempts_started: int = 0

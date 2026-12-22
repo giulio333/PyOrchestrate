@@ -620,6 +620,34 @@ class Orchestrator(BaseClass):
         validate_count("replicas", replicas, 0)
         return self._controller.scale(name, replicas)
 
+    def rollout(self, name: str) -> WorkloadSnapshot:
+        """Replace the replicas of a Deployment still on an older revision.
+
+        ``apply`` pins running replicas to the revision they started with; this
+        moves them to the current one. A ready replica is stopped only while all
+        the others are ready, so at most one is missing at a time, and with a
+        single replica there is a short interruption. When the current revision
+        does not become ready the rollout waits, keeping the remaining replicas:
+        apply a working template and roll out again.
+
+        Every replica needs a worker slot. With more replicas than slots, the
+        queued ones are never ready and the rollout does not progress.
+
+        Args:
+            name: The Deployment.
+
+        Returns:
+            The status right after the request; replacement continues in the
+            background.
+
+        Raises:
+            KeyError: If no workload has this name.
+            WorkloadTypeError: If the workload is a Job.
+            RuntimeError: If the orchestrator is not running.
+        """
+        self._require_admissions()
+        return self._controller.rollout(name)
+
     def cancel(self, name: str) -> WorkloadSnapshot:
         """Cancel a Job unless it already has a terminal result."""
         return self._controller.cancel(name)

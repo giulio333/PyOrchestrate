@@ -20,14 +20,43 @@ def retry_delay(failure_streak: int) -> float:
     return float(min(30, 2 ** min(5, max(0, failure_streak - 1))))
 
 
+def _superseded(
+    workload: WorkloadState, running: list[Instance]
+) -> tuple[list[Instance], list[Instance]]:
+    """Split running instances into those a rollout stops now and those it keeps."""
+    minimum = workload.minimum_revision
+    old = [item for item in running if item.revision.number < minimum]
+    unready = [item for item in old if not (item.ready and item.active)]
+    if unready:
+        return unready, [item for item in running if item not in unready]
+    complete = len(workload.instances) >= workload.target and all(
+        item.key is not None and item.ready and item.active and not item.stopping
+        for item in workload.instances.values()
+    )
+    if not old or not complete:
+        return [], running
+    oldest = min(old, key=lambda item: item.admission_order)
+    return [oldest], [item for item in running if item is not oldest]
+
+
 def reconcile(workload: WorkloadState, now: float) -> ReconcileDecision:
+    """Decide the next step toward the target and, in a rollout, the revision.
+
+    A rollout stops one ready instance at a time and waits until every other
+    one is ready. Superseded instances that are not serving are replaced at once.
+    """
     pending = []
-    admitted = []
+    replaced = []
+    running = []
     for instance in workload.instances.values():
-        if instance.key is None:
+        if instance.key is not None:
+            if not instance.stopping:
+                running.append(instance)
+        elif instance.revision.number < workload.minimum_revision:
+            replaced.append(instance)
+        else:
             pending.append(instance)
-        elif not instance.stopping:
-            admitted.append(instance)
+    superseded, admitted = _superseded(workload, running)
     count = len(pending) + len(admitted)
     excess = max(0, count - workload.target)
     pending.sort(key=lambda item: item.intent_order)
@@ -44,8 +73,8 @@ def reconcile(workload: WorkloadState, now: float) -> ReconcileDecision:
     )
     return ReconcileDecision(
         max(0, workload.target - count),
-        tuple(item.id for item in revoked),
-        tuple(item.key for item in stopped if item.key is not None),
+        tuple(item.id for item in (*replaced, *revoked)),
+        tuple(item.key for item in (*superseded, *stopped) if item.key is not None),
         deadline,
     )
 
