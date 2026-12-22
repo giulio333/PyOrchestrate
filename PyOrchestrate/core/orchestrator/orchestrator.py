@@ -1,3 +1,4 @@
+from dataclasses import replace
 import json
 import time
 from threading import Event, Lock, Thread
@@ -42,7 +43,7 @@ from PyOrchestrate.core.plugins.heartbeat import (
     OrchestratorHeartbeatPlugin,
 )
 
-from PyOrchestrate.web_interface.gateway_routes import GatewayConfig
+from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
 
 if TYPE_CHECKING:
     from PyOrchestrate.web_interface.gateway_server import GatewayServer
@@ -592,6 +593,27 @@ class Orchestrator(BaseClass):
         """Return the listener's bound address while the server is running."""
         gateway = self._gateway
         return gateway.address if gateway is not None else None
+
+    def replace_routes(self, routes: tuple[RouteSpec, ...]) -> None:
+        """Replace every Route of the running HTTP gateway.
+
+        The next request uses the new Routes; the listener keeps its address and
+        its token. Rejected Routes leave the previous ones serving.
+
+        Args:
+            routes: The complete new set.
+
+        Raises:
+            ValueError: If the Routes are invalid, or one grants side effects and
+                the gateway has no bearer token.
+            RuntimeError: If the orchestrator has no running gateway.
+        """
+        gateway, config = self._gateway, self.config.gateway
+        if gateway is None or config is None:
+            raise RuntimeError("The orchestrator has no running HTTP gateway")
+        updated = replace(config, routes=routes)
+        gateway.replace_routes(routes)
+        self.config.gateway = updated
 
     def apply_config_map(self, spec: ConfigMapSpec) -> ConfigMapSnapshot:
         """Publish non-sensitive configuration and return its committed metadata."""

@@ -148,6 +148,14 @@ def _request_route(request: Request, table: RouteTable) -> RouteSpec | None:
     return table.match(host, raw_path)
 
 
+def replace_routes(app: FastAPI, routes: Iterable[RouteSpec]) -> None:
+    """Swap the Routes of a gateway app; a rejected set leaves the old ones."""
+    table = RouteTable(routes)
+    if table.requires_token and not app.state.has_token:
+        raise ValueError("A Route with side-effect grants requires a bearer token")
+    app.state.routes = table
+
+
 def create_gateway_app(
     orchestrator: Orchestrator,
     routes: Iterable[RouteSpec],
@@ -158,7 +166,6 @@ def create_gateway_app(
     """Build a gateway for a caller-owned orchestrator in this process."""
     if not valid_timeout(timeout):
         raise ValueError("Invalid gateway timeout")
-    table = RouteTable(routes)
     if auth_token is not None and (
         not isinstance(auth_token, str)
         or not auth_token
@@ -167,12 +174,12 @@ def create_gateway_app(
         or any(char.isspace() for char in auth_token)
     ):
         raise ValueError("Invalid gateway bearer token")
-    if auth_token is None and table.requires_token:
-        raise ValueError("A Route with side-effect grants requires a bearer token")
     token = auth_token.encode("ascii") if auth_token is not None else None
     app = FastAPI(
         docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False
     )
+    app.state.has_token = token is not None
+    replace_routes(app, routes)
 
     @app.exception_handler(HTTPException)
     async def http_error(_: Request, error: HTTPException) -> JSONResponse:
@@ -181,7 +188,7 @@ def create_gateway_app(
     @app.post("/{route_path:path}")
     async def invoke(request: Request) -> JSONResponse:
         deadline = time() + timeout
-        route = _request_route(request, table)
+        route = _request_route(request, app.state.routes)
         if route is None:
             return _error(404, name="route_not_found")
         authenticated = token is not None and _matches_bearer(request, token)
