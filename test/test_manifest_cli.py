@@ -25,8 +25,6 @@ EXAMPLE_AGENTS = "examples.example_http_gateway"
 
 AGENTS_MODULE = """
 from abc import abstractmethod
-import multiprocessing
-import time
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent, LoopingThreadAgent
 
 
@@ -34,13 +32,6 @@ class Worker(BaseProcessAgent):
     def execute(self):
         super().execute()
         self.control_events.stop_event.wait()
-
-
-class Stubborn(BaseProcessAgent):
-    def execute(self):
-        super().execute()
-        while True:
-            time.sleep(1)
 
 
 class Base(BaseThreadAgent):
@@ -54,10 +45,24 @@ class NotAnAgent:
 
 NAMED = {"stable-name": Worker}
 WRONG = {"stable-name": NotAnAgent}
-FORKED = {"Worker": Stubborn}
+"""
+
+# Imported only by a CLI subprocess: the start method is global to a process.
+FORKED_MODULE = """
+import multiprocessing
+import time
+from PyOrchestrate.core.agent import BaseProcessAgent
+
 if "fork" in multiprocessing.get_all_start_methods():
     # Linux's default before Python 3.14: children inherit the signal handlers.
     multiprocessing.set_start_method("fork", force=True)
+
+
+class Worker(BaseProcessAgent):
+    def execute(self):
+        super().execute()
+        while True:
+            time.sleep(1)
 """
 
 WORKER = """
@@ -170,6 +175,7 @@ def agents_dir(tmp_path: Path) -> Path:
     folder = tmp_path / "app"
     folder.mkdir()
     (folder / "manifest_agents.py").write_text(AGENTS_MODULE)
+    (folder / "forked_agents.py").write_text(FORKED_MODULE)
     (folder / "empty_agents.py").write_text("from manifest_agents import Worker\n")
     (folder / "app.yaml").write_text(WORKER)
     return folder
@@ -188,7 +194,7 @@ def test_module_exposes_its_own_concrete_agents(tmp_path, clean_imports):
     folder = agents_dir(tmp_path)
 
     agents = load_agents("manifest_agents", app_dir=folder)
-    assert list(agents) == ["Worker", "Stubborn"]
+    assert list(agents) == ["Worker"]
     named = load_agents("manifest_agents:NAMED", app_dir=folder)
     assert dict(named) == {"stable-name": agents["Worker"]}
 
@@ -315,7 +321,7 @@ def test_forked_agent_that_ignores_the_stop_is_still_terminated(tmp_path):
     folder = agents_dir(tmp_path)
     port = free_port()
     with running(
-        *("-f", "app.yaml", "--agents", "manifest_agents:FORKED"),
+        *("-f", "app.yaml", "--agents", "forked_agents"),
         *("--command-port", str(port)),
         cwd=folder,
     ) as process:
