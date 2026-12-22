@@ -9,7 +9,13 @@ from PyOrchestrate import ConfigMapRef, ConfigMapSpec, RouteSpec, ServiceSpec
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.utilities.validation import ValidationResult
-from PyOrchestrate.manifest.compiler import compile_manifest
+from PyOrchestrate.core.workloads.config_map import (
+    AcceptedConfigMap,
+    ConfigMapSnapshot,
+    prepare_config_map,
+)
+from PyOrchestrate.core.workloads.spec import prepare_spec
+from PyOrchestrate.manifest.compiler import CommandsConfig, compile_manifest
 from PyOrchestrate.manifest.yaml_loader import ManifestError
 
 SENTINEL = "sentinel-value"
@@ -53,7 +59,7 @@ DOCUMENT: dict[str, Any] = {
         "report-workers": {
             "agent": "ReportWorker",
             "replicas": 2,
-            "configRefs": {"suffix": {"name": "report-settings", "key": "suffix"}},
+            "configRefs": {"suffix": {"configMap": "report-settings"}},
         }
     },
     "services": {"reports": {"workload": "report-workers"}},
@@ -65,6 +71,7 @@ DOCUMENT: dict[str, Any] = {
     },
 }
 MISSING = object()
+WORKERS = ("deployments", "report-workers")
 
 
 def changed(*path_and_value: Any) -> dict[str, Any]:
@@ -85,9 +92,22 @@ def bound(field: str, value: Any) -> dict[str, Any]:
     """The document with ``field`` of the Config bound to ``value``."""
     document = changed("configMaps", "report-settings", {"value": value})
     document["deployments"]["report-workers"]["configRefs"] = {
-        field: {"name": "report-settings", "key": "value"}
+        field: {"configMap": "report-settings", "key": "value"}
     }
     return document
+
+
+def inline(field: str, value: Any) -> dict[str, Any]:
+    """The document with ``field`` of the Config set in the Deployment."""
+    document = changed(*WORKERS, "config", {field: value})
+    del document["deployments"]["report-workers"]["configRefs"]
+    return document
+
+
+def accepted(key: str, value: Any) -> dict[str, AcceptedConfigMap]:
+    name = "report-settings"
+    prepared = prepare_config_map(ConfigMapSpec(name, {key: value}))
+    return {name: AcceptedConfigMap(prepared, ConfigMapSnapshot(name, 1, (key,)))}
 
 
 def error_of(document: Any) -> str:
@@ -136,7 +156,6 @@ def test_optional_sections_have_defaults():
     )
 
 
-WORKERS = ("deployments", "report-workers")
 ROUTE = ("gateway", "routes", 0)
 OTHER = {"agent": "ReportWorker", "replicas": 0}
 
@@ -166,7 +185,7 @@ OTHER = {"agent": "ReportWorker", "replicas": 0}
             changed(
                 "deployments",
                 "second",
-                {**OTHER, "configRefs": {"suffix": {"name": "absent", "key": "x"}}},
+                {**OTHER, "configRefs": {"suffix": {"configMap": "absent"}}},
             ),
             "deployments.second",
         ),
@@ -174,6 +193,22 @@ OTHER = {"agent": "ReportWorker", "replicas": 0}
             changed(*WORKERS, "configRefs", {"suffix": "report-settings"}),
             "deployments.report-workers.configRefs.suffix",
         ),
+        (
+            changed(*WORKERS, "configRefs", {"suffix": {"key": "suffix"}}),
+            "deployments.report-workers.configRefs.suffix.configMap",
+        ),
+        (
+            changed(*WORKERS, "config", {"suffix": "x"}),
+            "deployments.report-workers.configRefs.suffix",
+        ),
+        (changed(*WORKERS, "config", None), "deployments.report-workers.config"),
+        (inline("absent", SENTINEL), "config.absent"),
+        (inline("_custom_attr", SENTINEL), "_custom_attr"),
+        (inline("suffix", 5), "config.suffix"),
+        (inline("timeout", SENTINEL), "config.timeout"),
+        (inline("timeout", float("inf")), "deployments.report-workers.config"),
+        (inline("checked", SENTINEL), "checked"),
+        (inline("raising", SENTINEL), "deployments.report-workers"),
         (bound("absent", "x"), "deployments.report-workers"),
         (bound("suffix", 5), "deployments.report-workers"),
         (bound("timeout", SENTINEL), "deployments.report-workers"),
@@ -202,6 +237,36 @@ def test_rejects_invalid_resources(document, where):
     assert SENTINEL not in message
 
 
+def test_inline_config_sets_the_fields_of_one_deployment():
+    document = changed(*WORKERS, "config", {"timeout": 5.0, "checked": "ok"})
+    document["deployments"]["second"] = OTHER
+
+    first, second = compile_manifest(document, AGENTS).deployments
+
+    assert isinstance(first.template.config, ReportWorker.Config)
+    assert first.template.config.timeout == 5.0
+    prepared = prepare_spec(first, config_maps=accepted("suffix", "shared"))
+    config, _ = prepared.revision(1).copy_inputs()
+    assert isinstance(config, ReportWorker.Config)
+    assert (config.timeout, config.suffix) == (5.0, "shared")
+    assert second.template.config is None
+    assert ReportWorker.Config.timeout == 1.0
+
+
+def test_config_ref_key_defaults_to_the_field():
+    document = changed("configMaps", "report-settings", {"suffix": "a", "other": "b"})
+
+    def key() -> str:
+        (deployment,) = compile_manifest(document, AGENTS).deployments
+        assert deployment.template.config_refs is not None
+        return deployment.template.config_refs["suffix"].key
+
+    assert key() == "suffix"
+    refs = document["deployments"]["report-workers"]["configRefs"]
+    refs["suffix"]["key"] = "other"
+    assert key() == "other"
+
+
 def test_rejects_replicas_over_capacity():
     document = changed("orchestrator", MISSING)
     document["deployments"]["report-workers"]["replicas"] = 4
@@ -227,6 +292,7 @@ def test_integer_for_float_suggests_decimal():
     assert "timeout" in message and "decimal" in message
     assert "decimal" not in error_of(bound("suffix", 5))
     compile_manifest(bound("timeout", 5.0), AGENTS)
+    assert "decimal" in error_of(inline("timeout", 5))
 
 
 @pytest.mark.parametrize("field", ["checked", "raising"])
@@ -237,3 +303,31 @@ def test_config_validator_message_is_redacted(field):
     assert SENTINEL not in message
     if field == "checked":
         assert "checked" in message
+
+
+def test_command_interface_is_off_unless_the_manifest_asks_for_it():
+    assert compile_manifest(DOCUMENT, AGENTS).commands is None
+
+    for value, expected in (
+        ({}, CommandsConfig(5555, "production")),
+        ({"port": 6000}, CommandsConfig(6000, "production")),
+        ({"allow": "development"}, CommandsConfig(5555, "development")),
+    ):
+        document = changed("orchestrator", "commands", value)
+        assert compile_manifest(document, AGENTS).commands == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "where"),
+    [
+        (None, "orchestrator.commands"),
+        ({"port": 0}, "orchestrator.commands.port"),
+        ({"port": 65536}, "orchestrator.commands.port"),
+        ({"port": True}, "orchestrator.commands.port"),
+        ({"allow": "everything"}, "orchestrator.commands.allow"),
+        ({"allow": ["ps"]}, "orchestrator.commands.allow"),
+        ({"host": "0.0.0.0"}, "orchestrator.commands.host"),
+    ],
+)
+def test_rejects_invalid_commands(value, where):
+    assert where in error_of(changed("orchestrator", "commands", value))

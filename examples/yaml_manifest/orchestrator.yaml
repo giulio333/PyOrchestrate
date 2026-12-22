@@ -1,30 +1,48 @@
 version: 1
 
 orchestrator:
-  maxWorkers: 1
+  maxWorkers: 3
+  # Lets the pyorchestrate CLI inspect and change it while it runs.
+  commands:
+    port: 5555
+    allow: development
 
+# Values shared by several Deployments.
 configMaps:
-  disk-settings:
-    path: /
-    checkEverySeconds: 5.0
-    minFreePercent: 10.0
+  disk-defaults:
+    min_free_percent: 10.0
 
 deployments:
-  disk-monitor:
+  system-disk:
     agent: DiskMonitor
     replicas: 1
+    config:
+      path: /
+      execution_interval: 5.0
     configRefs:
-      path: {name: disk-settings, key: path}
-      execution_interval: {name: disk-settings, key: checkEverySeconds}
-      min_free_percent: {name: disk-settings, key: minFreePercent}
+      min_free_percent: {configMap: disk-defaults}
+
+  temp-disk:
+    agent: DiskMonitor
+    replicas: 1
+    config:
+      path: /tmp
+      execution_interval: 30.0
+    configRefs:
+      min_free_percent: {configMap: disk-defaults}
 
 services:
-  disk:
-    workload: disk-monitor
+  system-disk:
+    workload: system-disk
+  temp-disk:
+    workload: temp-disk
 
 gateway:
   port: 8001
   routes:
-    - path: /disk
-      service: disk
+    - path: /disk/system
+      service: system-disk
+      capabilities: [status]
+    - path: /disk/temp
+      service: temp-disk
       capabilities: [status]

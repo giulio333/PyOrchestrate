@@ -552,7 +552,7 @@ class ArgumentParser:
                     type=ArgumentParser._port,
                     help=(
                         "Port on 127.0.0.1 for CLI and web clients to inspect the "
-                        "orchestrator (default: no command interface)"
+                        "orchestrator (default: what the manifest says)"
                     ),
                 )
 

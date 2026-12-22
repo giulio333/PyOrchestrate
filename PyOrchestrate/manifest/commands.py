@@ -3,6 +3,7 @@
 import argparse
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import replace
 from importlib import import_module
 import inspect
 import multiprocessing
@@ -12,12 +13,15 @@ from pathlib import Path
 import signal
 import sys
 from threading import Thread
-import time
 from typing import NoReturn
 
 from PyOrchestrate.core.agent.base_agent import AgentProtocol, BaseAgent
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
-from PyOrchestrate.manifest.compiler import CompiledManifest, compile_manifest
+from PyOrchestrate.manifest.compiler import (
+    CommandsConfig,
+    CompiledManifest,
+    compile_manifest,
+)
 from PyOrchestrate.manifest.yaml_loader import ManifestError, load_manifest
 
 _STOP_POLL = 0.2
@@ -147,7 +151,7 @@ def _admit(
 def run_manifest(
     manifest: CompiledManifest, *, command_port: int | None = None
 ) -> None:
-    """Run a manifest until SIGINT or SIGTERM, then stop the agents.
+    """Run a manifest until a signal or a ``shutdown`` command, then stop the agents.
 
     Call it from the main thread, the only one that can handle signals.
     ``Manifest started`` on stdout means the resources were admitted, not that
@@ -155,29 +159,34 @@ def run_manifest(
 
     Args:
         manifest: The validated specs.
-        command_port: Port on ``127.0.0.1`` for the command interface, limited
-            to the ``production`` commands. None leaves it disabled.
+        command_port: Port on ``127.0.0.1`` for the command interface, in place
+            of the manifest's. None keeps what the manifest says: without a
+            ``commands`` section the interface is disabled.
 
     Raises:
         SurvivingAgentsError: If agents are still alive after the shutdown.
     """
+    commands = manifest.commands
+    if command_port is not None:
+        commands = replace(commands or CommandsConfig(), port=command_port)
     with _stop_signals() as stopping:
         orchestrator = Orchestrator(
             Orchestrator.Config(
                 run_mode=RunMode.DAEMON,
                 max_workers=manifest.max_workers,
                 gateway=manifest.gateway,
-                enable_command_interface=command_port is not None,
-                command_zmq_address=f"tcp://127.0.0.1:{command_port or 0}",
-                allowed_commands="production",
+                enable_command_interface=commands is not None,
+                command_zmq_address=f"tcp://127.0.0.1:{commands.port if commands else 0}",
+                allowed_commands=commands.allow if commands else None,
             )
         )
         try:
             _admit(orchestrator, manifest, stopping)
-            # Not an Event: setting one from a signal handler can deadlock with
-            # the wait it interrupts.
-            while not stopping():
-                time.sleep(_STOP_POLL)
+            # The signal sets a flag, not an Event: that can deadlock with the
+            # wait it interrupts. The engine closes on a remote shutdown.
+            closed = orchestrator._controller.closed
+            while not stopping() and not closed.wait(_STOP_POLL):
+                pass
         finally:
             survivors = orchestrator.shutdown()
         if survivors:
