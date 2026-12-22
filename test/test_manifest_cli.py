@@ -406,3 +406,32 @@ def test_surviving_agent_makes_run_exit_with_an_error(tmp_path):
         wait_ready(port, "workers", 1)
         process.send_signal(signal.SIGTERM)
         assert process.wait(25) == 1
+
+
+def test_manifest_decides_which_commands_are_allowed(tmp_path):
+    folder = agents_dir(tmp_path)
+    port, other = free_port(), free_port()
+    manifest = folder / "app.yaml"
+    manifest.write_text(
+        WORKER + f"orchestrator: {{commands: {{port: {port}, allow: development}}}}\n"
+    )
+    args = ("-f", "app.yaml", "--agents", "manifest_agents")
+    with running(*args, cwd=folder) as process:
+        assert first_line(process) == "Manifest started"
+        wait_ready(port, "workers", 1)
+        socket_args = ("--socket", f"tcp://127.0.0.1:{port}")
+        run_cli("scale", "workers", "2", *socket_args)
+        wait_ready(port, "workers", 2)
+        # A remote shutdown ends the foreground process too.
+        run_cli("shutdown", *socket_args)
+        assert process.wait(20) == 0
+
+    manifest.write_text(WORKER + f"orchestrator: {{commands: {{port: {port}}}}}\n")
+    with running(*args, "--command-port", str(other), cwd=folder) as process:
+        assert first_line(process) == "Manifest started"
+        wait_ready(other, "workers", 1)
+        assert_bindable(port)
+        denied = run_cli(
+            "scale", "workers", "2", "--socket", f"tcp://127.0.0.1:{other}"
+        )
+        assert "not allowed" in denied.stdout

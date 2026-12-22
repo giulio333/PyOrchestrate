@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `pyorchestrate validate` and `pyorchestrate run` check and run a YAML manifest
   declaring ConfigMaps, Deployments, Services and gateway Routes. `--agents`
-  names the Python module that defines the agent classes. The new `manifest`
+  names the Python module that defines the agent classes, and the manifest's
+  `orchestrator.commands` opens the command interface. The new `manifest`
   extra (`pip install "PyOrchestrate[manifest]"`) installs PyYAML. See
   [Run from a YAML manifest](https://pyorchestrate.mintlify.app/cli/configuration#run-from-a-yaml-manifest).
 

@@ -39,5 +39,14 @@ Use `/disk/temp` for the other disk.
 Deployments. Change it to `100.0` and start again: every disk now counts as low,
 so both log a warning. The Python stays the same.
 
+The `commands` section opens the port the CLI connects to. From another terminal,
+list the agents, add a replica and stop everything:
+
+```bash
+uv run pyorchestrate ps
+uv run pyorchestrate scale system-disk 2
+uv run pyorchestrate shutdown
+```
+
 See [Run from a YAML manifest](https://pyorchestrate.mintlify.app/cli/configuration#run-from-a-yaml-manifest)
 for every field and option.

@@ -8,6 +8,7 @@ from PyOrchestrate.core.agent.base_agent import AgentProtocol
 from PyOrchestrate.core.capabilities import collect_capabilities
 from PyOrchestrate.core.capabilities.service import ServiceSpec
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator
+from PyOrchestrate.core.utilities.command_handler import CommandPermissions
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
 from PyOrchestrate.core.workloads.config_map import (
     AcceptedConfigMap,
@@ -35,6 +36,15 @@ _ENGINE = "PyOrchestrate.core.workloads."
 
 
 @dataclass(frozen=True)
+class CommandsConfig:
+    """The command interface of a manifest, on ``127.0.0.1``."""
+
+    port: int = 5555
+    allow: str = "production"
+    """Preset of the commands clients may run."""
+
+
+@dataclass(frozen=True)
 class CompiledManifest:
     """Validated specs, in the form the Python SDK takes them."""
 
@@ -43,6 +53,7 @@ class CompiledManifest:
     services: tuple[ServiceSpec, ...]
     max_workers: int
     gateway: GatewayConfig | None
+    commands: CommandsConfig | None = None
 
 
 def _fields(
@@ -92,6 +103,20 @@ def _items(value: object, path: str) -> list[object]:
     if not isinstance(value, list) or not value:
         raise ManifestError(f"{path}: must be a nonempty list")
     return value
+
+
+def _commands(value: object) -> CommandsConfig:
+    path = "orchestrator.commands"
+    entry = _fields(value, path, optional=("port", "allow"))
+    port = _integer(entry.get("port", CommandsConfig.port), f"{path}.port", 1)
+    if port > 65535:
+        raise ManifestError(f"{path}.port: must be at most 65535")
+    allow = _string(entry.get("allow", CommandsConfig.allow), f"{path}.allow")
+    try:
+        CommandPermissions.get_preset(allow)
+    except ValueError as error:
+        raise ManifestError(f"{path}.allow: {error}") from error
+    return CommandsConfig(port, allow)
 
 
 def _describe(error: Exception) -> str:
@@ -273,13 +298,16 @@ def compile_manifest(
     if type(root["version"]) is not int or root["version"] != 1:
         raise ManifestError("version: must be the integer 1")
     settings = _fields(
-        root.get("orchestrator", {}), "orchestrator", optional=("maxWorkers",)
+        root.get("orchestrator", {}),
+        "orchestrator",
+        optional=("maxWorkers", "commands"),
     )
     max_workers = _integer(
         settings.get("maxWorkers", Orchestrator.Config.max_workers),
         "orchestrator.maxWorkers",
         1,
     )
+    commands = _commands(settings["commands"]) if "commands" in settings else None
     maps = _config_maps(root.get("configMaps", {}))
     accepted = {name: item for name, (_, item) in maps.items()}
     deployments = {
@@ -305,4 +333,5 @@ def compile_manifest(
         tuple(services.values()),
         max_workers,
         gateway,
+        commands,
     )

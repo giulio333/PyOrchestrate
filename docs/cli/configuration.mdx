@@ -51,7 +51,11 @@ classes: the manifest names them, and `--agents` says which module defines them.
 version: 1
 
 orchestrator:
-  maxWorkers: 2
+  maxWorkers: 3
+  # Lets the pyorchestrate CLI inspect and change it while it runs.
+  commands:
+    port: 5555
+    allow: development
 
 # Values shared by several Deployments.
 configMaps:
@@ -117,7 +121,7 @@ pyorchestrate run -f orchestrator.yaml --agents agents
 | `--agents MODULE` | Python module to import, written as in an `import` statement: `my_agents` for `my_agents.py`. The manifest can name the concrete agent classes defined in it, not the ones it imports |
 | `--agents MODULE:ATTRIBUTE` | A mapping of names to agent classes in that module, for names that survive a class rename or agents spread over several modules |
 | `--app-dir` | Directory `MODULE` is imported from. Defaults to the current one |
-| `--command-port` | `run` only. Opens the command interface on `127.0.0.1` at this port, with the `"production"` permissions. Without it there is no command interface |
+| `--command-port` | `run` only. Port of the command interface, in place of the one in the manifest. It also opens the interface when the manifest has no `commands` section |
 
 Both commands import the module, so it must not start the application at import
 time, and both run the agents' `Config` validators.
@@ -128,16 +132,16 @@ module and `2` for wrong command-line usage. Free ports and the `web` extra are
 only checked by `run`.
 
 `run` makes the same checks, then keeps an orchestrator in the foreground until
-Ctrl+C or `SIGTERM`. `Manifest started` means that the resources were admitted:
-replicas may still be starting, and the gateway answers `409` until one is
-ready. Use `--command-port` to follow them from another terminal:
+Ctrl+C, `SIGTERM` or an allowed `shutdown` command. `Manifest started` means that
+the resources were admitted: replicas may still be starting, and the gateway
+answers `409` until one is ready. With a `commands` section you can follow them from another terminal:
 
 ```bash
-pyorchestrate run -f orchestrator.yaml --agents agents --command-port 5555
 pyorchestrate workload-status system-disk
 ```
 
-The file is read once. Stop and run it again to apply a change.
+The file is read once. Stop and run it again to apply a change. Changes made with
+commands such as `scale` last until then: they are not written to the file.
 
 ### Manifest Fields
 
@@ -145,6 +149,9 @@ The file is read once. Stop and run it again to apply a change.
 |---|---|
 | `version` | Required, the integer `1` |
 | `orchestrator.maxWorkers` | Worker slots, `5` by default. The replicas of all Deployments must fit |
+| `orchestrator.commands` | Opens the [command interface](#command-permissions) on `127.0.0.1` for the CLI, the web interface and the MCP server. Without this section it is closed |
+| `orchestrator.commands.port` | `5555` by default, the port the CLI connects to |
+| `orchestrator.commands.allow` | Permission preset, `production` by default. `development` also allows `scale`, `cancel`, `shutdown` and capabilities with side effects |
 | `configMaps.NAME` | JSON-compatible settings by key, to share between Deployments. Keep secrets out of it |
 | `deployments.NAME` | Required, at least one. `agent` and `replicas` are required |
 | `deployments.NAME.config` | Values for the fields of the agent's `Config`, by field name. Other fields keep the class default |

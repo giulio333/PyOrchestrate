@@ -15,7 +15,7 @@ from PyOrchestrate.core.workloads.config_map import (
     prepare_config_map,
 )
 from PyOrchestrate.core.workloads.spec import prepare_spec
-from PyOrchestrate.manifest.compiler import compile_manifest
+from PyOrchestrate.manifest.compiler import CommandsConfig, compile_manifest
 from PyOrchestrate.manifest.yaml_loader import ManifestError
 
 SENTINEL = "sentinel-value"
@@ -303,3 +303,31 @@ def test_config_validator_message_is_redacted(field):
     assert SENTINEL not in message
     if field == "checked":
         assert "checked" in message
+
+
+def test_command_interface_is_off_unless_the_manifest_asks_for_it():
+    assert compile_manifest(DOCUMENT, AGENTS).commands is None
+
+    for value, expected in (
+        ({}, CommandsConfig(5555, "production")),
+        ({"port": 6000}, CommandsConfig(6000, "production")),
+        ({"allow": "development"}, CommandsConfig(5555, "development")),
+    ):
+        document = changed("orchestrator", "commands", value)
+        assert compile_manifest(document, AGENTS).commands == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "where"),
+    [
+        (None, "orchestrator.commands"),
+        ({"port": 0}, "orchestrator.commands.port"),
+        ({"port": 65536}, "orchestrator.commands.port"),
+        ({"port": True}, "orchestrator.commands.port"),
+        ({"allow": "everything"}, "orchestrator.commands.allow"),
+        ({"allow": ["ps"]}, "orchestrator.commands.allow"),
+        ({"host": "0.0.0.0"}, "orchestrator.commands.host"),
+    ],
+)
+def test_rejects_invalid_commands(value, where):
+    assert where in error_of(changed("orchestrator", "commands", value))

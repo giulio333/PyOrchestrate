@@ -1,7 +1,11 @@
 version: 1
 
 orchestrator:
-  maxWorkers: 2
+  maxWorkers: 3
+  # Lets the pyorchestrate CLI inspect and change it while it runs.
+  commands:
+    port: 5555
+    allow: development
 
 # Values shared by several Deployments.
 configMaps:
