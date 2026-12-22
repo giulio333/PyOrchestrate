@@ -22,6 +22,7 @@ from PyOrchestrate.manifest.compiler import (
     CompiledManifest,
     compile_manifest,
 )
+from PyOrchestrate.manifest.runtime import ManifestRuntime
 from PyOrchestrate.manifest.yaml_loader import ManifestError, load_manifest
 
 _STOP_POLL = 0.2
@@ -130,7 +131,10 @@ def _sigint_blocked() -> Iterator[None]:
 
 
 def _admit(
-    orchestrator: Orchestrator, manifest: CompiledManifest, stopping: Callable[[], bool]
+    orchestrator: Orchestrator,
+    manifest: CompiledManifest,
+    agents: Mapping[str, type[AgentProtocol]],
+    stopping: Callable[[], bool],
 ) -> None:
     """Start the engine and hand it every resource, unless a stop arrives."""
     for service in manifest.services:
@@ -143,13 +147,17 @@ def _admit(
         if stopping():
             return
         orchestrator.apply(deployment)
+    orchestrator.manifest_runtime = ManifestRuntime(orchestrator, manifest, agents)
     address = orchestrator.gateway_address
     suffix = f" (gateway: http://{address[0]}:{address[1]})" if address else ""
     print(f"Manifest started{suffix}", flush=True)
 
 
 def run_manifest(
-    manifest: CompiledManifest, *, command_port: int | None = None
+    manifest: CompiledManifest,
+    agents: Mapping[str, type[AgentProtocol]],
+    *,
+    command_port: int | None = None,
 ) -> None:
     """Run a manifest until a signal or a ``shutdown`` command, then stop the agents.
 
@@ -159,6 +167,7 @@ def run_manifest(
 
     Args:
         manifest: The validated specs.
+        agents: The agent classes a manifest applied later may name.
         command_port: Port on ``127.0.0.1`` for the command interface, in place
             of the manifest's. None keeps what the manifest says: without a
             ``commands`` section the interface is disabled.
@@ -181,7 +190,7 @@ def run_manifest(
             )
         )
         try:
-            _admit(orchestrator, manifest, stopping)
+            _admit(orchestrator, manifest, agents, stopping)
             # The signal sets a flag, not an Event: that can deadlock with the
             # wait it interrupts. The engine closes on a remote shutdown.
             closed = orchestrator._controller.closed
@@ -220,7 +229,7 @@ def execute(args: argparse.Namespace) -> int:
         if args.command == "validate":
             print("Manifest valid")
         else:
-            run_manifest(manifest, command_port=args.command_port)
+            run_manifest(manifest, agents, command_port=args.command_port)
     except SurvivingAgentsError as error:
         print(f"Error: {error}", file=sys.stderr)
         _abandon_agents()

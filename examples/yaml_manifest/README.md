@@ -36,11 +36,18 @@ curl -sS http://127.0.0.1:8001/disk/system -H 'Content-Type: application/json' \
 Use `/disk/temp` for the other disk.
 
 `min_free_percent` is the warning threshold, written once and used by both
-Deployments. Change it to `100.0` and start again: every disk now counts as low,
-so both log a warning. The Python stays the same.
+Deployments. Change it to `100.0` and apply the file from another terminal, without
+stopping anything:
 
-The `commands` section opens the port the CLI connects to. From another terminal,
-list the agents, add a replica and stop everything:
+```bash
+uv run --extra manifest pyorchestrate apply -f orchestrator.yaml --wait 30
+```
+
+Both agents are replaced, every disk now counts as low, and `/disk/system` answers
+`"low":true`. The Python stays the same. Add `--dry-run` to see the changes first.
+
+The `commands` section opens the port the CLI connects to, and `allow: development`
+lets it make changes. List the agents, add a replica and stop everything:
 
 ```bash
 uv run pyorchestrate ps

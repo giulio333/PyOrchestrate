@@ -1,7 +1,7 @@
 Manifest
 ========
 
-YAML manifests behind ``pyorchestrate validate`` and ``pyorchestrate run``.
+YAML manifests behind ``pyorchestrate validate``, ``run`` and ``apply``.
 Reading a file requires the ``manifest`` extra:
 ``pip install "PyOrchestrate[manifest]"``.
 
@@ -19,3 +19,13 @@ PyOrchestrate.manifest.commands
 -------------------------------
 
 .. automodule:: PyOrchestrate.manifest.commands
+
+PyOrchestrate.manifest.runtime
+------------------------------
+
+.. automodule:: PyOrchestrate.manifest.runtime
+
+PyOrchestrate.manifest.apply_command
+------------------------------------
+
+.. automodule:: PyOrchestrate.manifest.apply_command

@@ -1,13 +1,48 @@
 """Bounded reading of a YAML manifest into plain data."""
 
+import json
 from pathlib import Path
 
 MAX_BYTES = 256 * 1024
 """Largest manifest accepted, in bytes."""
 
+MAX_DEPTH = 32
+"""Deepest nesting of mappings and sequences accepted."""
+
 
 class ManifestError(ValueError):
     """A manifest, or the module providing its agents, cannot be used."""
+
+
+def check_document(document: object) -> dict[str, object]:
+    """Apply the limits of a manifest file to one received as JSON data.
+
+    Args:
+        document: The decoded document.
+
+    Returns:
+        The same document.
+
+    Raises:
+        ManifestError: If it is not a mapping, is nested too deeply, or takes
+            more than 256 KiB as compact UTF-8 JSON.
+    """
+    if not isinstance(document, dict):
+        raise ManifestError("the document must be a mapping")
+    stack: list[tuple[object, int]] = [(document, 1)]
+    while stack:
+        item, depth = stack.pop()
+        if not isinstance(item, (dict, list)):
+            continue
+        if depth > MAX_DEPTH:
+            raise ManifestError(f"nested deeper than {MAX_DEPTH} levels")
+        children = item.values() if isinstance(item, dict) else item
+        stack.extend((child, depth + 1) for child in children)
+    text = json.dumps(document, ensure_ascii=False, separators=(",", ":"))
+    # A lone surrogate is valid in JSON but has no UTF-8 form.
+    if len(text.encode("utf-8", "surrogatepass")) > MAX_BYTES:
+        raise ManifestError(f"larger than {MAX_BYTES} bytes")
+    return document
 
 
 def load_manifest(path: Path) -> dict[str, object]:

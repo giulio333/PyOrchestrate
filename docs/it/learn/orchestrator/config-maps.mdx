@@ -27,4 +27,9 @@ uv run python examples/example_config_map.py
 
 La pubblicazione di una mappa rende disponibili i nuovi valori alla successiva
 applicazione esplicita del workload. Consulta le [revisioni del template](/it/learn/orchestrator/deployments#revisioni-del-template)
-per sapere come un Deployment adotta questi valori.
+per sapere come un Deployment adotta questi valori e il
+[rollout](/it/learn/orchestrator/deployments#distribuire-una-revisione) per applicarli
+alle repliche in esecuzione.
+
+`orchestrator.remove_config_map("defaults")` dimentica una mappa. I workload mantengono
+i valori già risolti.

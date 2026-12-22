@@ -36,6 +36,7 @@ class CommandPermissions:
         "ps",
         "scale_workload",
         "cancel_job",
+        "apply_manifest",
         "status",
         "list_workloads",
         "workload_status",
@@ -253,6 +254,8 @@ class CommandHandler:
             "cancel_job",
         }:
             return self._cmd_workload(command, args)
+        elif command == "apply_manifest":
+            return self._cmd_apply_manifest(args)
         elif command == "status" and args:
             return self._cmd_agent_status(
                 args[0],
@@ -413,6 +416,42 @@ class CommandHandler:
         except ValueError as error:
             raise CommandException(str(error), 400) from error
         return self._workload_data(status)
+
+    def _cmd_apply_manifest(self, args: list) -> dict:
+        """Apply a manifest document, sent as data together with its options."""
+        # Imported here: the manifest package builds on the orchestrator.
+        from PyOrchestrate.manifest.runtime import ManifestApplyError, ManifestConflict
+        from PyOrchestrate.manifest.yaml_loader import ManifestError, check_document
+
+        if len(args) != 2 or not isinstance(args[1], dict):
+            raise CommandException("apply_manifest takes a document and options", 400)
+        options: Dict[str, Any] = {
+            "dry_run": False,
+            "prune": False,
+            "expected_generation": None,
+        }
+        if unknown := args[1].keys() - options.keys():
+            raise CommandException(f"Unknown options: {sorted(unknown)}", 400)
+        options.update(args[1])
+        for name in ("dry_run", "prune"):
+            if not isinstance(options[name], bool):
+                raise CommandException(f"{name} must be a boolean", 400)
+        if type(options["expected_generation"]) not in (int, type(None)):
+            raise CommandException("expected_generation must be an integer", 400)
+        try:
+            document = check_document(args[0])
+            runtime = self.orchestrator.manifest_runtime
+            if runtime is None:
+                raise ManifestConflict(
+                    "the orchestrator was not started from a manifest"
+                )
+            result = asdict(runtime.apply(document, **options))
+            return {**result, "changes": list(result["changes"])}
+        except ManifestError as error:
+            code = 409 if isinstance(error, ManifestConflict) else 400
+            raise CommandException(str(error), code) from error
+        except ManifestApplyError as error:
+            raise CommandException(str(error), 500) from error
 
     def _cmd_agent_status(
         self,

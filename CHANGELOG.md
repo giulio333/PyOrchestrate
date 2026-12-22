@@ -22,6 +22,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   extra (`pip install "PyOrchestrate[manifest]"`) installs PyYAML. See
   [Run from a YAML manifest](https://pyorchestrate.mintlify.app/cli/configuration#run-from-a-yaml-manifest).
 
+- `pyorchestrate apply` applies a changed manifest to the orchestrator that `run`
+  started, without a restart: `--dry-run` shows the changes, `--prune` allows
+  removals, `--wait` waits for the replicas and `--if-generation` refuses to
+  overwrite someone else's change. It sends the new `apply_manifest` command,
+  which only the `development` preset and `allowed_commands=None` allow. See
+  [Apply Changes](https://pyorchestrate.mintlify.app/cli/configuration#apply-changes).
+
+- `Orchestrator.rollout()` moves the running replicas of a Deployment to its
+  current template revision, one at a time. `remove()`, `remove_service()` and
+  `remove_config_map()` forget resources, `resize()` changes the worker slots and
+  `replace_routes()` the gateway Routes while the engine runs. `apply()` still
+  leaves existing replicas on their revision.
+
 - Python ConfigMap operations publish versioned, in-memory configuration for non-sensitive values.
 
 - Deployments accept new template revisions while existing instances and retries keep their pinned inputs. Workload snapshots expose the spec version, current revision and per-revision instance counts.

@@ -46,6 +46,7 @@ from PyOrchestrate.core.plugins.heartbeat import (
 from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
 
 if TYPE_CHECKING:
+    from PyOrchestrate.manifest.runtime import ManifestRuntime
     from PyOrchestrate.web_interface.gateway_server import GatewayServer
 
 
@@ -421,6 +422,9 @@ class Orchestrator(BaseClass):
 
         # Initialize orchestrator plugins
         self.plugin_manager.initialize_plugins()
+
+        self.manifest_runtime: "ManifestRuntime | None" = None
+        """Applies manifests; set by ``pyorchestrate run``, None from the SDK."""
 
         # Command interface for external CLI commands
         self.command_interface: Optional[CommandInterface] = None

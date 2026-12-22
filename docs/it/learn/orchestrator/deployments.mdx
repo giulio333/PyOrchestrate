@@ -40,6 +40,29 @@ finally:
 
 ## Revisioni del template
 
-L'aggiornamento di una [ConfigMap](/it/learn/orchestrator/config-maps) pubblica i valori per la successiva applicazione esplicita. Un `apply` del Deployment che modifica il template effettivo crea una nuova revisione. Le istanze esistenti, comprese quelle in coda o in attesa di retry, mantengono la revisione originale e continuano a contare rispetto al numero desiderato. Le nuove istanze usano la revisione corrente. Per riavviare tutte le repliche con la revisione corrente, riduci il numero a zero, attendi la conclusione delle istanze del workload e aumenta nuovamente il numero di repliche.
+L'aggiornamento di una [ConfigMap](/it/learn/orchestrator/config-maps) pubblica i valori per la successiva applicazione esplicita. Un `apply` del Deployment che modifica il template effettivo crea una nuova revisione. Le istanze esistenti, comprese quelle in coda o in attesa di retry, mantengono la revisione originale e continuano a contare rispetto al numero desiderato. Le nuove istanze usano la revisione corrente. Per portare alla revisione corrente anche quelle esistenti, richiedi un rollout.
 
 Ogni workload parte con `spec_version=1` e `template_revision=1`. Una modifica al numero desiderato incrementa la versione della specifica. Una modifica al template incrementa entrambi i numeri. Modificare insieme numero e template incrementa la versione della specifica una sola volta. Riapplicare un template equivalente con lo stesso numero di repliche mantiene invariati entrambi. Lo snapshot riporta anche `instance_revisions` in ordine di revisione, comprese le istanze in coda, in avvio, attive, in arresto e in attesa di retry.
+
+## Distribuire una revisione
+
+`rollout(name)` sostituisce le istanze rimaste a una revisione precedente:
+
+```python
+orchestrator.apply(DeploymentSpec("workers", updated_template, replicas=3))
+orchestrator.rollout("workers")
+```
+
+Ferma una replica pronta alla volta e, prima di passare alla successiva, attende che tutte le altre siano pronte. Con una sola replica c'è una breve interruzione. Le istanze non pronte vengono sostituite subito.
+
+Se la nuova revisione non diventa pronta, il rollout attende e le altre repliche continuano a servire con quella vecchia. Per tornare indietro, applica il template precedente e chiama di nuovo `rollout()`. Ogni replica richiede uno slot worker: una replica in coda non è pronta, quindi blocca il rollout.
+
+## Rimuovere un workload
+
+`remove(name)` ferma un workload e lo dimentica. Il workload resta in `workloads()`, e il suo nome non è riutilizzabile, finché non si è fermata l'ultima istanza. `remove_service(name)` e `remove_config_map(name)` fanno lo stesso per un Service e una ConfigMap, con effetto immediato.
+
+## Cambiare la capacità
+
+`resize(max_workers)` cambia quanti agent possono essere in esecuzione insieme. Con più slot le repliche in coda vengono ammesse subito. Con meno slot nessun agent attivo viene fermato: non ne partono altri finché non ne è terminato un numero sufficiente.
+
+Un [manifest YAML](/cli/configuration#apply-changes) (in inglese) applicato a un orchestrator in esecuzione usa queste operazioni. Gli errori che sollevano sono descritti nel [riferimento di Orchestrator](/api/orchestrator).

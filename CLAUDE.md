@@ -99,7 +99,8 @@ The CLI (`pyorchestrate`, `PyOrchestrate/cli.py`) exposes `create`, `ps`,
 `status`, `workloads`, `workload-status`, `scale`, `cancel`, `commands`, `shutdown`, `history`,
 `history-stats` and `stats`, all speaking to `CommandInterface` over ZeroMQ.
 `validate` and `run` are local: they compile a YAML manifest into the public
-specs (`PyOrchestrate/manifest/`) and run it in the foreground.
+specs (`PyOrchestrate/manifest/`) and run it in the foreground. `apply` sends a
+changed manifest to that process, where `ManifestRuntime` applies the difference.
 `pyorchestrate-web` serves the FastAPI interface in
 `PyOrchestrate/web_interface/`.
 
