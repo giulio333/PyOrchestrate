@@ -199,10 +199,10 @@ def wait_ready(port: int, workload: str, count: int) -> dict:
 
 def example_copy(tmp_path: Path, gateway_port: int) -> Path:
     text = EXAMPLE.read_text()
-    assert "port: 8001" in text and "minFreePercent: 10.0" in text
+    assert "port: 8001" in text and "min_free_percent: 10.0" in text
     text = text.replace("port: 8001", f"port: {gateway_port}")
     path = tmp_path / "app.yaml"
-    path.write_text(text.replace("minFreePercent: 10.0", "minFreePercent: 100.0"))
+    path.write_text(text.replace("min_free_percent: 10.0", "min_free_percent: 100.0"))
     return path
 
 
@@ -317,23 +317,25 @@ def test_example_manifest_starts_gateway_and_shuts_down(tmp_path):
         prefix = "Manifest started (gateway: http://127.0.0.1:"
         assert line.startswith(prefix)
         gateway_port = int(line.removeprefix(prefix).removesuffix(")"))
-        wait_ready(port, "disk-monitor", 1)
+        wait_ready(port, "system-disk", 1)
+        wait_ready(port, "temp-disk", 1)
 
         status = run_cli(
-            *("workload-status", "disk-monitor", "--format", "json"),
+            *("workload-status", "system-disk", "--format", "json"),
             *("--socket", f"tcp://127.0.0.1:{port}"),
         )
         assert json.loads(status.stdout)["desired_replicas"] == 1
 
-        call = urllib.request.Request(
-            f"http://127.0.0.1:{gateway_port}/disk",
-            json.dumps({"capability": "status", "arguments": {}}).encode(),
-            {"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(call, timeout=10) as response:
-            reading = json.load(response)["result"]
-        # The threshold comes from the manifest: the class default is 10.
-        assert reading["path"] == "/" and reading["low"] is True
+        for route, path in (("system", "/"), ("temp", "/tmp")):
+            call = urllib.request.Request(
+                f"http://127.0.0.1:{gateway_port}/disk/{route}",
+                json.dumps({"capability": "status", "arguments": {}}).encode(),
+                {"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(call, timeout=10) as response:
+                reading = json.load(response)["result"]
+            # The path is set in each Deployment, the threshold in the ConfigMap.
+            assert reading["path"] == path and reading["low"] is True
 
         process.send_signal(signal.SIGTERM)
         assert process.wait(20) == 0
