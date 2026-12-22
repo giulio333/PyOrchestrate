@@ -23,108 +23,76 @@ class TestZeroMQPubSub(unittest.TestCase):
             plugin = ZeroMQPubSub("tcp://127.0.0.1:5555", zmq.REQ)
             plugin.initialize()
 
-    def test_pub_sub_send_receive(self):
-        address = "tcp://127.0.0.1:5556"
+    def _connected_pair(self, topic=b""):
+        """Return a PUB and a SUB connected to it.
 
-        # Initialize the subscriber first.
-        sub = ZeroMQPubSub(address, zmq.SUB, subscribe_topic=b"")
-        sub.initialize()
-        # Sleep to allow the subscription to register.
-        time.sleep(1)
-
-        # Now initialize the publisher.
-        pub = ZeroMQPubSub(address, zmq.PUB)
+        The publisher binds first, on a port the system picks. A subscriber
+        that connects before the publisher exists can reach some other socket
+        on that port, and ZeroMQ never reconnects after an incompatible peer.
+        """
+        pub = ZeroMQPubSub("tcp://127.0.0.1:*", zmq.PUB)
+        self.addCleanup(pub.finalize)
         pub.initialize()
-        # Additional sleep to ensure that the connection is established.
-        time.sleep(1)
 
+        sub = ZeroMQPubSub(pub.socket.last_endpoint.decode(), zmq.SUB, topic)
+        self.addCleanup(sub.finalize)
+        sub.initialize()
+        return pub, sub
+
+    def _receive(self, sub, send):
+        """Call `send` until `sub` gets a message, and return that message.
+
+        PUB drops what it sends before the subscription arrives, so a single
+        send followed by a blocking recv() can wait forever.
+        """
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            send()
+            if sub.socket.poll(timeout=100):
+                return sub.recv(blocking=False)
+        self.fail("the subscriber never received the message")
+
+    def test_pub_sub_send_receive(self):
+        pub, sub = self._connected_pair()
         message = b"Hello, ZeroMQ!"
-        pub.send(message)
-        # Sleep to allow the message to propagate.
-        time.sleep(1)
-        received_message: bytes = sub.recv()
-        self.assertEqual(received_message, message)
 
-        # Finalize both plugins.
-        pub.finalize()
-        sub.finalize()
+        self.assertEqual(self._receive(sub, lambda: pub.send(message)), message)
 
     def test_pub_sub_subscribe_topic(self):
-        address = "tcp://127.0.0.1:5557"
-        topic = b"test"
-
-        # Initialize the subscriber with a specific topic.
-        sub = ZeroMQPubSub(address, zmq.SUB, topic)
-        sub.initialize()
-
-        time.sleep(1)
-
-        pub = ZeroMQPubSub(address, zmq.PUB)
-        pub.initialize()
-
-        time.sleep(1)
-
+        pub, sub = self._connected_pair(topic=b"test")
         message = b"Hello, ZeroMQ with topic!"
-        pub.send(message, topic=topic)
 
-        time.sleep(1)
-        received_message: bytes = sub.recv()
-        self.assertEqual(received_message, message)
+        def send():
+            pub.send(b"filtered out", topic=b"other")
+            pub.send(message, topic=b"test")
 
-        self.assertTrue(received_message.startswith(b"Hello"))
-
-        pub.finalize()
-        sub.finalize()
+        self.assertEqual(self._receive(sub, send), message)
 
     def test_send_matches_the_base_class_signature(self):
         # A caller holding a ZeroMQSocketPlugin reference passes blocking
         # second; on this subclass that used to land in the topic parameter.
-        address = "tcp://127.0.0.1:5710"
-
-        sub = ZeroMQPubSub(address, zmq.SUB, subscribe_topic=b"")
-        sub.initialize()
-        time.sleep(1)
-
-        pub: ZeroMQSocketPlugin = ZeroMQPubSub(address, zmq.PUB)
-        pub.initialize()
-        time.sleep(1)
-
+        publisher, sub = self._connected_pair()
+        pub: ZeroMQSocketPlugin = publisher
         message = b"sent through the base signature"
-        self.assertIsNone(pub.send(message, False))
 
-        time.sleep(1)
-        self.assertEqual(sub.recv(), message)
-
-        pub.finalize()
-        sub.finalize()
+        self.assertEqual(self._receive(sub, lambda: pub.send(message, False)), message)
 
     def test_topic_is_keyword_only_with_a_deprecated_positional_form(self):
         # The 0.3.0 call send(message, topic) keeps working and warns,
         # rather than silently reading the topic as the blocking flag.
-        address = "tcp://127.0.0.1:5711"
         topic = b"legacy"
-
-        sub = ZeroMQPubSub(address, zmq.SUB, topic)
-        sub.initialize()
-        time.sleep(1)
-
-        pub = ZeroMQPubSub(address, zmq.PUB)
-        pub.initialize()
-        time.sleep(1)
-
+        pub, sub = self._connected_pair(topic=topic)
         message = b"Hello from the deprecated call"
-        with self.assertWarns(DeprecationWarning):
-            pub.send(message, topic)
 
-        time.sleep(1)
-        self.assertEqual(sub.recv(), message)
+        def send():
+            with self.assertWarns(DeprecationWarning):
+                pub.send(message, topic)
+
+        self.assertEqual(self._receive(sub, send), message)
 
         # The third positional argument the old signature accepted is gone.
         with self.assertRaises(TypeError):
             pub.send(message, topic, False)
-
-        pub.finalize()
-        sub.finalize()
 
 
 class TestZeroMQRouterDealer(unittest.TestCase):
