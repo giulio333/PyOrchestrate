@@ -75,6 +75,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `finalize()` on a ZeroMQ plugin blocked forever when a message was still
+  queued for a peer that had gone away, so the agent could not stop. Queued
+  messages now get one second to leave and are then dropped. If a slow peer
+  needs longer, set `zmq.LINGER` with `setsockopt()`. See
+  [Messages still queued at shutdown](https://pyorchestrate.mintlify.app/learn/agents/plugins/communication-plugins#messages-still-queued-at-shutdown).
 - Stopping or scaling down a process agent that had just been killed (`SIGKILL`,
   out of memory, a signal to the whole process group) could block the
   orchestrator for good, `shutdown()` included. Process agents now receive

@@ -110,6 +110,10 @@ package = true
 
 [tool.pytest.ini_options]
 testpaths = ["test"]
+# A test still running after this many seconds is hung: print the stack of
+# every thread and end the run, so the CI log names the blocking call.
+faulthandler_timeout = 180
+faulthandler_exit_on_timeout = true
 
 # Spell out black's defaults: CI checks formatting instead of rewriting it, so
 # the style must be fixed here rather than depend on the black version

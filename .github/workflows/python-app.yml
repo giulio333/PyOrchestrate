@@ -19,6 +19,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # A normal run takes 3 to 6 minutes. Without a limit a hung test holds the
+    # runner, and the required checks, for GitHub's default of 6 hours.
+    timeout-minutes: 20
     strategy:
       matrix:
         # 3.13 is the development version (.python-version) and the one the
