@@ -1,0 +1,291 @@
+"""Translate manifest data into the specs the orchestrator already accepts."""
+
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass
+
+from PyOrchestrate.core.agent.base_agent import AgentProtocol
+from PyOrchestrate.core.capabilities import collect_capabilities
+from PyOrchestrate.core.capabilities.service import ServiceSpec
+from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator
+from PyOrchestrate.core.utilities.validation import ConfigValidationError
+from PyOrchestrate.core.workloads.config_map import (
+    AcceptedConfigMap,
+    ConfigMapRef,
+    ConfigMapSnapshot,
+    ConfigMapSpec,
+    prepare_config_map,
+    validate_label,
+)
+from PyOrchestrate.core.workloads.spec import (
+    AgentTemplate,
+    DeploymentSpec,
+    prepare_spec,
+)
+from PyOrchestrate.manifest.yaml_loader import ManifestError
+from PyOrchestrate.web_interface.gateway_routes import (
+    GatewayConfig,
+    RouteSpec,
+    RouteTable,
+)
+
+_ENGINE = "PyOrchestrate.core.workloads."
+
+
+@dataclass(frozen=True)
+class CompiledManifest:
+    """Validated specs, in the form the Python SDK takes them."""
+
+    config_maps: tuple[ConfigMapSpec, ...]
+    deployments: tuple[DeploymentSpec, ...]
+    services: tuple[ServiceSpec, ...]
+    max_workers: int
+    gateway: GatewayConfig | None
+
+
+def _fields(
+    value: object,
+    path: str,
+    required: Collection[str] = (),
+    optional: Collection[str] = (),
+) -> Mapping[str, object]:
+    """Check a mapping with a fixed set of keys."""
+    if not isinstance(value, Mapping):
+        raise ManifestError(f"{path or 'manifest'}: must be a mapping")
+    prefix = f"{path}." if path else ""
+    for key in value:
+        if key not in required and key not in optional:
+            raise ManifestError(f"{prefix}{key}: unknown field")
+    for key in required:
+        if key not in value:
+            raise ManifestError(f"{prefix}{key}: required field is missing")
+    return value
+
+
+def _resources(value: object, path: str) -> Mapping[str, object]:
+    """Check a mapping keyed by resource names."""
+    if not isinstance(value, Mapping):
+        raise ManifestError(f"{path}: must be a mapping")
+    for name in value:
+        try:
+            validate_label(name, "name")
+        except ValueError as error:
+            raise ManifestError(f"{path}.{name}: {error}") from error
+    return value
+
+
+def _integer(value: object, path: str, minimum: int) -> int:
+    if type(value) is not int or value < minimum:
+        raise ManifestError(f"{path}: must be an integer >= {minimum}")
+    return value
+
+
+def _string(value: object, path: str) -> str:
+    if not isinstance(value, str):
+        raise ManifestError(f"{path}: must be a string")
+    return value
+
+
+def _items(value: object, path: str) -> list[object]:
+    if not isinstance(value, list) or not value:
+        raise ManifestError(f"{path}: must be a nonempty list")
+    return value
+
+
+def _describe(error: Exception) -> str:
+    """Explain a rejected template without repeating a configuration value.
+
+    The engine's own messages name fields and types only. A Config validator
+    is user code, and its text may quote the value it refused.
+    """
+    if isinstance(error.__cause__, ConfigValidationError):
+        fields = ", ".join(str(r.field) for r in error.__cause__.results)
+        return f"Config validation failed for: {fields}"
+    trace = error.__traceback__
+    while trace is not None and trace.tb_next is not None:
+        trace = trace.tb_next
+    origin = trace.tb_frame.f_globals.get("__name__", "") if trace else ""
+    if isinstance(error, ValueError) and origin.startswith(_ENGINE):
+        return str(error)
+    return f"Config validation raised {type(error).__name__}"
+
+
+def _config_maps(value: object) -> dict[str, tuple[ConfigMapSpec, AcceptedConfigMap]]:
+    maps = {}
+    for name, data in _resources(value, "configMaps").items():
+        path = f"configMaps.{name}"
+        if not isinstance(data, Mapping):
+            raise ManifestError(f"{path}: must be a mapping")
+        spec = ConfigMapSpec(name, data)
+        try:
+            prepared = prepare_config_map(spec)
+        except ValueError as error:
+            raise ManifestError(f"{path}: {error}") from error
+        snapshot = ConfigMapSnapshot(name, 1, tuple(data))
+        maps[name] = spec, AcceptedConfigMap(prepared, snapshot)
+    return maps
+
+
+def _config_refs(value: object, path: str) -> dict[str, ConfigMapRef]:
+    refs = {}
+    for field, ref in _resources(value, path).items():
+        entry = _fields(ref, f"{path}.{field}", ("name", "key"))
+        refs[field] = ConfigMapRef(
+            _string(entry["name"], f"{path}.{field}.name"),
+            _string(entry["key"], f"{path}.{field}.key"),
+        )
+    return refs
+
+
+def _deployment(
+    name: str,
+    value: object,
+    agents: Mapping[str, type[AgentProtocol]],
+    maps: Mapping[str, AcceptedConfigMap],
+) -> DeploymentSpec:
+    path = f"deployments.{name}"
+    entry = _fields(value, path, ("agent", "replicas"), ("configRefs",))
+    agent = _string(entry["agent"], f"{path}.agent")
+    if agent not in agents:
+        known = ", ".join(sorted(agents))
+        raise ManifestError(f"{path}.agent: unknown agent {agent!r} (known: {known})")
+    refs = _config_refs(entry.get("configRefs", {}), f"{path}.configRefs")
+    spec = DeploymentSpec(
+        name,
+        AgentTemplate(agents[agent], config_refs=refs or None),
+        _integer(entry["replicas"], f"{path}.replicas", 0),
+    )
+    try:
+        prepare_spec(spec, config_maps=maps)
+    except Exception as error:
+        raise ManifestError(f"{path}: {_describe(error)}") from error
+    return spec
+
+
+def _services(
+    value: object, deployments: Mapping[str, DeploymentSpec]
+) -> dict[str, ServiceSpec]:
+    services = {}
+    for name, item in _resources(value, "services").items():
+        path = f"services.{name}"
+        entry = _fields(item, path, ("workload",))
+        workload = _string(entry["workload"], f"{path}.workload")
+        if workload not in deployments:
+            raise ManifestError(f"{path}.workload: no Deployment named {workload!r}")
+        services[name] = ServiceSpec(name, workload)
+    return services
+
+
+def _route(
+    value: object,
+    path: str,
+    services: Mapping[str, ServiceSpec],
+    deployments: Mapping[str, DeploymentSpec],
+) -> RouteSpec:
+    entry = _fields(value, path, ("path", "service", "capabilities"))
+    service = _string(entry["service"], f"{path}.service")
+    if service not in services:
+        raise ManifestError(f"{path}.service: no Service named {service!r}")
+    where = f"{path}.capabilities"
+    names = tuple(_string(item, where) for item in _items(entry["capabilities"], where))
+    template = deployments[services[service].workload].template
+    declared = collect_capabilities(template.agent_class)
+    for name in names:
+        if name not in declared:
+            raise ManifestError(f"{where}: {name!r} is not declared by the agent")
+        if declared[name].side_effects:
+            raise ManifestError(f"{where}: {name!r} has side effects")
+    route = RouteSpec(
+        service=service,
+        path=_string(entry["path"], f"{path}.path"),
+        capabilities=names,
+    )
+    try:
+        RouteTable((route,))
+    except ValueError as error:
+        raise ManifestError(f"{path}: {error}") from error
+    return route
+
+
+def _gateway(
+    value: object,
+    services: Mapping[str, ServiceSpec],
+    deployments: Mapping[str, DeploymentSpec],
+) -> GatewayConfig:
+    entry = _fields(value, "gateway", ("routes",), ("port",))
+    routes: dict[str | None, RouteSpec] = {}
+    for index, item in enumerate(_items(entry["routes"], "gateway.routes")):
+        path = f"gateway.routes[{index}]"
+        route = _route(item, path, services, deployments)
+        if route.path in routes:
+            raise ManifestError(f"{path}.path: duplicate path {route.path!r}")
+        routes[route.path] = route
+    port = _integer(entry.get("port", GatewayConfig.port), "gateway.port", 0)
+    try:
+        return GatewayConfig(routes=tuple(routes.values()), port=port)
+    except ValueError as error:
+        raise ManifestError(f"gateway.port: {error}") from error
+
+
+def compile_manifest(
+    document: Mapping[str, object], agents: Mapping[str, type[AgentProtocol]]
+) -> CompiledManifest:
+    """Validate a version 1 manifest and build the specs it describes.
+
+    Every resource is checked before anything is returned, with the validators
+    the orchestrator applies at admission. No agent, orchestrator or listener
+    is created, but the agents' Config validators do run.
+
+    Args:
+        document: The manifest as plain data, such as the result of
+            ``load_manifest``.
+        agents: The agent classes the manifest may name.
+
+    Returns:
+        The specs, ready to be applied to an orchestrator.
+
+    Raises:
+        ManifestError: At the first invalid resource. The message starts with
+            its path in the document and leaves configuration values out.
+    """
+    root = _fields(
+        document,
+        "",
+        ("version", "deployments"),
+        ("orchestrator", "configMaps", "services", "gateway"),
+    )
+    if type(root["version"]) is not int or root["version"] != 1:
+        raise ManifestError("version: must be the integer 1")
+    settings = _fields(
+        root.get("orchestrator", {}), "orchestrator", optional=("maxWorkers",)
+    )
+    max_workers = _integer(
+        settings.get("maxWorkers", Orchestrator.Config.max_workers),
+        "orchestrator.maxWorkers",
+        1,
+    )
+    maps = _config_maps(root.get("configMaps", {}))
+    accepted = {name: item for name, (_, item) in maps.items()}
+    deployments = {
+        name: _deployment(name, value, agents, accepted)
+        for name, value in _resources(root["deployments"], "deployments").items()
+    }
+    if not deployments:
+        raise ManifestError("deployments: at least one Deployment is required")
+    replicas = sum(spec.replicas for spec in deployments.values())
+    if replicas > max_workers:
+        # The extra replicas would wait for a worker slot that never frees up.
+        raise ManifestError(
+            f"deployments: {replicas} replicas in total exceed "
+            f"orchestrator.maxWorkers ({max_workers})"
+        )
+    services = _services(root.get("services", {}), deployments)
+    gateway = (
+        _gateway(root["gateway"], services, deployments) if "gateway" in root else None
+    )
+    return CompiledManifest(
+        tuple(spec for spec, _ in maps.values()),
+        tuple(deployments.values()),
+        tuple(services.values()),
+        max_workers,
+        gateway,
+    )

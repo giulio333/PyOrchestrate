@@ -1,0 +1,239 @@
+"""Compilation of manifest data into the orchestrator's own specs."""
+
+from copy import deepcopy
+from typing import Any
+
+import pytest
+
+from PyOrchestrate import ConfigMapRef, ConfigMapSpec, RouteSpec, ServiceSpec
+from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.core.utilities.validation import ValidationResult
+from PyOrchestrate.manifest.compiler import compile_manifest
+from PyOrchestrate.manifest.yaml_loader import ManifestError
+
+SENTINEL = "sentinel-value"
+
+
+class ReportWorker(BaseThreadAgent):
+    class Config(BaseThreadAgent.Config):
+        suffix: str = "summarized"
+        timeout: float = 1.0
+        checked: str = "ok"
+        raising: str = "ok"
+
+        def validate(self):
+            if self.raising != "ok":
+                raise ValueError(f"cannot use {self.raising}")
+            if self.checked != "ok":
+                return [ValidationResult("checked", f"cannot use {self.checked}")]
+            return []
+
+    config: Config
+
+    def execute(self):
+        super().execute()
+
+    @capability(description="Summarize a report")
+    def summarize(self, title: str) -> str:
+        return f"{title} {self.config.suffix}"
+
+    @capability(description="Delete a report", side_effects=True)
+    def delete(self, title: str) -> str:
+        return title
+
+
+AGENTS = {"ReportWorker": ReportWorker}
+
+DOCUMENT: dict[str, Any] = {
+    "version": 1,
+    "orchestrator": {"maxWorkers": 2},
+    "configMaps": {"report-settings": {"suffix": "summarized"}},
+    "deployments": {
+        "report-workers": {
+            "agent": "ReportWorker",
+            "replicas": 2,
+            "configRefs": {"suffix": {"name": "report-settings", "key": "suffix"}},
+        }
+    },
+    "services": {"reports": {"workload": "report-workers"}},
+    "gateway": {
+        "port": 8001,
+        "routes": [
+            {"path": "/reports", "service": "reports", "capabilities": ["summarize"]}
+        ],
+    },
+}
+MISSING = object()
+
+
+def changed(*path_and_value: Any) -> dict[str, Any]:
+    """Copy the document with one value set, or removed when MISSING."""
+    *path, last, value = path_and_value
+    document = deepcopy(DOCUMENT)
+    target: Any = document
+    for step in path:
+        target = target[step]
+    if value is MISSING:
+        del target[last]
+    else:
+        target[last] = value
+    return document
+
+
+def bound(field: str, value: Any) -> dict[str, Any]:
+    """The document with ``field`` of the Config bound to ``value``."""
+    document = changed("configMaps", "report-settings", {"value": value})
+    document["deployments"]["report-workers"]["configRefs"] = {
+        field: {"name": "report-settings", "key": "value"}
+    }
+    return document
+
+
+def error_of(document: Any) -> str:
+    with pytest.raises(ManifestError) as caught:
+        compile_manifest(document, AGENTS)
+    return str(caught.value)
+
+
+def test_compiles_report_resources():
+    manifest = compile_manifest(DOCUMENT, AGENTS)
+
+    (deployment,) = manifest.deployments
+    assert deployment.name == "report-workers"
+    assert deployment.replicas == 2
+    assert deployment.template.agent_class is ReportWorker
+    assert deployment.template.config_refs == {
+        "suffix": ConfigMapRef("report-settings", "suffix")
+    }
+    assert manifest.max_workers == 2
+    assert manifest.config_maps == (
+        ConfigMapSpec("report-settings", {"suffix": "summarized"}),
+    )
+    assert manifest.services == (ServiceSpec("reports", "report-workers"),)
+    assert manifest.gateway is not None
+    assert (manifest.gateway.host, manifest.gateway.port) == ("127.0.0.1", 8001)
+    assert manifest.gateway.routes == (
+        RouteSpec(service="reports", path="/reports", capabilities=("summarize",)),
+    )
+
+
+def test_optional_sections_have_defaults():
+    manifest = compile_manifest(
+        {
+            "version": 1,
+            "deployments": {"app": {"agent": "ReportWorker", "replicas": 0}},
+        },
+        AGENTS,
+    )
+
+    assert manifest.config_maps == manifest.services == ()
+    assert manifest.gateway is None
+    assert manifest.max_workers == 5
+    assert (
+        compile_manifest(changed("gateway", "port", MISSING), AGENTS).gateway
+        == compile_manifest(DOCUMENT, AGENTS).gateway
+    )
+
+
+WORKERS = ("deployments", "report-workers")
+ROUTE = ("gateway", "routes", 0)
+OTHER = {"agent": "ReportWorker", "replicas": 0}
+
+
+@pytest.mark.parametrize(
+    ("document", "where"),
+    [
+        ([], "manifest"),
+        (changed("version", True), "version"),
+        (changed("version", 2), "version"),
+        (changed("version", MISSING), "version"),
+        (changed("jobs", {}), "jobs"),
+        (changed("deployments", {}), "deployments"),
+        (changed("deployments", None), "deployments"),
+        (changed("configMaps", None), "configMaps"),
+        (changed("deployments", " app", OTHER), "deployments"),
+        (changed(*WORKERS, "replicas", True), "deployments.report-workers.replicas"),
+        (changed(*WORKERS, "replicas", -1), "deployments.report-workers.replicas"),
+        (changed(*WORKERS, "replicas", MISSING), "deployments.report-workers.replicas"),
+        (changed(*WORKERS, "image", "x"), "deployments.report-workers.image"),
+        (
+            changed(*WORKERS, "agent", "untrusted.module:Worker"),
+            "deployments.report-workers.agent",
+        ),
+        (changed(*WORKERS, "agent", ["a"]), "deployments.report-workers.agent"),
+        (
+            changed(
+                "deployments",
+                "second",
+                {**OTHER, "configRefs": {"suffix": {"name": "absent", "key": "x"}}},
+            ),
+            "deployments.second",
+        ),
+        (
+            changed(*WORKERS, "configRefs", {"suffix": "report-settings"}),
+            "deployments.report-workers.configRefs.suffix",
+        ),
+        (bound("absent", "x"), "deployments.report-workers"),
+        (bound("suffix", 5), "deployments.report-workers"),
+        (bound("timeout", SENTINEL), "deployments.report-workers"),
+        (bound("suffix", float("inf")), "configMaps.report-settings"),
+        (changed("services", "reports", "workload", "absent"), "services.reports"),
+        (changed("gateway", "port", 70000), "gateway.port"),
+        (changed("gateway", "port", True), "gateway.port"),
+        (changed("gateway", "host", "0.0.0.0"), "gateway.host"),
+        (changed("gateway", "routes", []), "gateway.routes"),
+        (changed("gateway", "routes", DOCUMENT["gateway"]["routes"] * 2), "routes[1]"),
+        (changed(*ROUTE, "path", "reports"), "gateway.routes[0]"),
+        (changed(*ROUTE, "path", 5), "gateway.routes[0].path"),
+        (changed(*ROUTE, "service", "absent"), "gateway.routes[0].service"),
+        (changed(*ROUTE, "service", ["a"]), "gateway.routes[0].service"),
+        (changed(*ROUTE, "capabilities", []), "gateway.routes[0]"),
+        (changed(*ROUTE, "capabilities", "summarize"), "routes[0].capabilities"),
+        (changed(*ROUTE, "capabilities", ["absent"]), "routes[0].capabilities"),
+        (changed(*ROUTE, "capabilities", ["delete"]), "routes[0].capabilities"),
+        (changed(*ROUTE, "capabilities", [["a"]]), "routes[0].capabilities"),
+    ],
+)
+def test_rejects_invalid_resources(document, where):
+    message = error_of(document)
+
+    assert where in message
+    assert SENTINEL not in message
+
+
+def test_rejects_replicas_over_capacity():
+    document = changed("orchestrator", MISSING)
+    document["deployments"]["report-workers"]["replicas"] = 4
+    document["deployments"]["second"] = {**OTHER, "replicas": 4}
+
+    message = error_of(document)
+    assert "8" in message and "5" in message and "orchestrator.maxWorkers" in message
+
+    document["orchestrator"] = {"maxWorkers": 8}
+    assert compile_manifest(document, AGENTS).max_workers == 8
+
+
+@pytest.mark.parametrize("value", [0, True, "2", None])
+def test_rejects_invalid_max_workers(value):
+    message = error_of(changed("orchestrator", "maxWorkers", value))
+
+    assert "orchestrator.maxWorkers" in message
+
+
+def test_integer_for_float_suggests_decimal():
+    message = error_of(bound("timeout", 5))
+
+    assert "timeout" in message and "decimal" in message
+    assert "decimal" not in error_of(bound("suffix", 5))
+    compile_manifest(bound("timeout", 5.0), AGENTS)
+
+
+@pytest.mark.parametrize("field", ["checked", "raising"])
+def test_config_validator_message_is_redacted(field):
+    message = error_of(bound(field, SENTINEL))
+
+    assert "deployments.report-workers" in message
+    assert SENTINEL not in message
+    if field == "checked":
+        assert "checked" in message
