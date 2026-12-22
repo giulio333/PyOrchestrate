@@ -21,6 +21,7 @@ from PyOrchestrate.core.utilities.event import AgentEvent
 from PyOrchestrate.core.plugins.plugin_manager import PluginManager
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
 from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
+from PyOrchestrate.core.utilities.process_event import ProcessEvent
 from PyOrchestrate.core.capabilities.declaration import collect_capabilities
 from PyOrchestrate.core.capabilities.server import CapabilityServer
 from PyOrchestrate.core.capabilities.service import ServiceClient
@@ -226,9 +227,7 @@ class BaseAgent(BaseClass, ABC):
         self.termination_status = AgentTerminationStatus.SUCCESS
         """Agent termination status."""
 
-        EventType = (
-            multiprocessing.Event if self.a_type == "process" else threading.Event
-        )
+        EventType = ProcessEvent if self.a_type == "process" else threading.Event
 
         self._validate_agent_class()
 

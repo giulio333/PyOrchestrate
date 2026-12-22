@@ -43,3 +43,7 @@ process has exited.
 `setup_event` and `execute_event` allow their respective phases to proceed.
 `stop_event` signals a cooperative stop. For a managed agent, the framework
 drives these events through the [workload lifecycle](/learn/orchestrator/index).
+
+Thread agents receive `threading.Event` objects. Process agents receive
+[`ProcessEvent`](/api/utilities) objects, which have the same methods and stay
+usable by the orchestrator when the agent's process is killed.

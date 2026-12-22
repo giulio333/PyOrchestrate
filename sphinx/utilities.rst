@@ -16,6 +16,11 @@ PyOrchestrate.core.utilities.messaging
 
 .. automodule:: PyOrchestrate.core.utilities.messaging
 
+PyOrchestrate.core.utilities.process_event
+------------------------------------------
+
+.. automodule:: PyOrchestrate.core.utilities.process_event
+
 PyOrchestrate.core.utilities.command_handler
 --------------------------------------------
 

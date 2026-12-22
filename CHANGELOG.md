@@ -75,6 +75,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Stopping or scaling down a process agent that had just been killed (`SIGKILL`,
+  out of memory, a signal to the whole process group) could block the
+  orchestrator for good, `shutdown()` included. Process agents now receive
+  their events as
+  [`ProcessEvent`](https://pyorchestrate.mintlify.app/api/utilities), which has
+  the methods of `multiprocessing.Event` but never waits for a dead process.
 - `cli.CommandClient.send_command()` never closed its ZeroMQ channel, so every
   command left a context and a socket open for the life of the process. It
   now closes it before returning.

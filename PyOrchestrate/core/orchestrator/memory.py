@@ -1,5 +1,4 @@
 import datetime
-import multiprocessing
 import threading
 from dataclasses import dataclass, field
 from uuid import UUID, uuid4
@@ -12,6 +11,7 @@ from PyOrchestrate.core.agent import BaseAgent, AgentProtocol
 from PyOrchestrate.core.base import BaseClass
 from PyOrchestrate.core.capabilities import CapabilitySpec, collect_capabilities
 from PyOrchestrate.core.utilities.messaging import MessageChannel
+from PyOrchestrate.core.utilities.process_event import ProcessEvent
 
 # The orchestrator drives an agent through these three: `start()` when a worker
 # slot opens, `is_alive()` on every reap pass and `join()` on teardown. None of
@@ -544,7 +544,7 @@ class AgentEntry:
                     event_type = (
                         threading.Event
                         if _queue_flavour(self.agent_class) == "thread"
-                        else multiprocessing.Event
+                        else ProcessEvent
                     )
                     # Setup and execute gates may be shared by design. Stop
                     # belongs to this attempt even if the old hook is still running.
