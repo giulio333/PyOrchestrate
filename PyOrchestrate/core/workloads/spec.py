@@ -239,6 +239,47 @@ class _Binding:
             raise ValueError(f"{self.source}: expected {self.annotation}{hint}")
 
 
+def _bindable_annotation(
+    config_type: type[BaseClass.Config], field: str, source: str
+) -> Any:
+    """Return the annotation of a Config field that plain data may set."""
+    try:
+        hints = get_type_hints(config_type, include_extras=True)
+    except Exception as error:
+        raise ValueError(
+            f"{source}: cannot resolve config annotations: {error}"
+        ) from error
+    default = inspect.getattr_static(config_type, field, None)
+    if field not in hints or hasattr(type(default), "__get__"):
+        raise ValueError(f"{source}: target must be a declared instance field")
+    if not _supports_binding(hints[field]):
+        raise ValueError(f"{source}: unsupported annotation {hints[field]}")
+    return hints[field]
+
+
+def _check_target(field: object, section: str) -> None:
+    if type(field) is not str or not field.isidentifier() or field.startswith("_"):
+        raise ValueError(f"{section} target {field!r} must be a public field")
+
+
+def config_from_values(
+    agent_class: type[AgentProtocol], values: Mapping[str, ConfigValue]
+) -> BaseClass.Config:
+    """Build an agent's Config from data, with the type rules of ConfigMap values."""
+    if not isinstance(agent_class, type) or not issubclass(agent_class, BaseAgent):
+        raise ValueError("agent_class must be a concrete thread or process agent")
+    config_type = agent_class.Config
+    config = config_type()
+    for field, value in values.items():
+        _check_target(field, "config")
+        source = f"config.{field}"
+        annotation = _bindable_annotation(config_type, field, source)
+        _Binding(field, source, annotation, value).check(value)
+        config._custom_attr.pop(field, None)
+        setattr(config, field, deepcopy(value))
+    return config
+
+
 def _resolve_bindings(
     config_type: type[BaseClass.Config],
     refs: Mapping[str, ConfigMapRef] | None,
@@ -251,26 +292,12 @@ def _resolve_bindings(
     bindings: list[_Binding] = []
     versions: dict[str, int] = {}
     decoded: dict[str, dict[str, ConfigValue]] = {}
-    hints: dict[str, Any] | None = None
     for field, ref in refs.items():
-        if type(field) is not str or not field.isidentifier() or field.startswith("_"):
-            raise ValueError(f"config_refs target {field!r} must be a public field")
+        _check_target(field, "config_refs")
         if not isinstance(ref, ConfigMapRef):
             raise ValueError(f"config.{field}: expected a ConfigMapRef")
         source = f"config.{field} from ConfigMap {ref.name!r} key {ref.key!r}"
-        if hints is None:
-            try:
-                hints = get_type_hints(config_type, include_extras=True)
-            except Exception as error:
-                raise ValueError(
-                    f"{source}: cannot resolve config annotations: {error}"
-                ) from error
-        default = inspect.getattr_static(config_type, field, None)
-        if field not in hints or hasattr(type(default), "__get__"):
-            raise ValueError(f"{source}: target must be a declared instance field")
-        annotation = hints[field]
-        if not _supports_binding(annotation):
-            raise ValueError(f"{source}: unsupported annotation {annotation}")
+        annotation = _bindable_annotation(config_type, field, source)
         value, version = resolve_map_value(maps, decoded, ref, source)
         binding = _Binding(field, source, annotation, value)
         binding.check(value)

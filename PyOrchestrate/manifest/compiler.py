@@ -2,6 +2,7 @@
 
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from PyOrchestrate.core.agent.base_agent import AgentProtocol
 from PyOrchestrate.core.capabilities import collect_capabilities
@@ -13,12 +14,14 @@ from PyOrchestrate.core.workloads.config_map import (
     ConfigMapRef,
     ConfigMapSnapshot,
     ConfigMapSpec,
+    ConfigValue,
     prepare_config_map,
     validate_label,
 )
 from PyOrchestrate.core.workloads.spec import (
     AgentTemplate,
     DeploymentSpec,
+    config_from_values,
     prepare_spec,
 )
 from PyOrchestrate.manifest.yaml_loader import ManifestError
@@ -125,13 +128,23 @@ def _config_maps(value: object) -> dict[str, tuple[ConfigMapSpec, AcceptedConfig
     return maps
 
 
+def _config_values(value: object, path: str) -> dict[str, ConfigValue]:
+    """Check that the settings written in a Deployment are finite JSON data."""
+    values: dict[str, Any] = dict(_resources(value, path))
+    try:
+        prepare_config_map(ConfigMapSpec("config", values))
+    except ValueError as error:
+        raise ManifestError(f"{path}: {error}") from error
+    return values
+
+
 def _config_refs(value: object, path: str) -> dict[str, ConfigMapRef]:
     refs = {}
     for field, ref in _resources(value, path).items():
-        entry = _fields(ref, f"{path}.{field}", ("name", "key"))
+        entry = _fields(ref, f"{path}.{field}", ("configMap",), ("key",))
         refs[field] = ConfigMapRef(
-            _string(entry["name"], f"{path}.{field}.name"),
-            _string(entry["key"], f"{path}.{field}.key"),
+            _string(entry["configMap"], f"{path}.{field}.configMap"),
+            _string(entry.get("key", field), f"{path}.{field}.key"),
         )
     return refs
 
@@ -143,18 +156,22 @@ def _deployment(
     maps: Mapping[str, AcceptedConfigMap],
 ) -> DeploymentSpec:
     path = f"deployments.{name}"
-    entry = _fields(value, path, ("agent", "replicas"), ("configRefs",))
+    entry = _fields(value, path, ("agent", "replicas"), ("config", "configRefs"))
     agent = _string(entry["agent"], f"{path}.agent")
     if agent not in agents:
         known = ", ".join(sorted(agents))
         raise ManifestError(f"{path}.agent: unknown agent {agent!r} (known: {known})")
+    values = _config_values(entry.get("config", {}), f"{path}.config")
     refs = _config_refs(entry.get("configRefs", {}), f"{path}.configRefs")
-    spec = DeploymentSpec(
-        name,
-        AgentTemplate(agents[agent], config_refs=refs or None),
-        _integer(entry["replicas"], f"{path}.replicas", 0),
-    )
+    for field in refs:
+        if field in values:
+            raise ManifestError(f"{path}.configRefs.{field}: already set in config")
+    replicas = _integer(entry["replicas"], f"{path}.replicas", 0)
+    agent_class = agents[agent]
     try:
+        config = config_from_values(agent_class, values) if values else None
+        template = AgentTemplate(agent_class, config, config_refs=refs or None)
+        spec = DeploymentSpec(name, template, replicas)
         prepare_spec(spec, config_maps=maps)
     except Exception as error:
         raise ManifestError(f"{path}: {_describe(error)}") from error

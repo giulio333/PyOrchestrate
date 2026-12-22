@@ -1,10 +1,14 @@
 # YAML manifest
 
 An agent checks the free space of a disk every few seconds, logs a warning when
-it is low, and answers over HTTP with the latest reading.
+it is low, and answers over HTTP with the latest reading. Two Deployments run it,
+one for `/` and one for `/tmp`.
 
 - `agents.py` says **how** the check works.
-- `orchestrator.yaml` says **which** disk, how often, and the warning threshold.
+- `orchestrator.yaml` says **which** disks, how often, and the warning threshold.
+
+In `orchestrator.yaml`, `config` holds the settings of one Deployment, and
+`configRefs` takes from a ConfigMap the ones that are shared.
 
 Run these from this directory. Check the file:
 
@@ -21,7 +25,7 @@ uv run --extra manifest --extra web pyorchestrate run -f orchestrator.yaml --age
 It keeps running, so ask for the latest reading from another terminal:
 
 ```bash
-curl -sS http://127.0.0.1:8001/disk -H 'Content-Type: application/json' \
+curl -sS http://127.0.0.1:8001/disk/system -H 'Content-Type: application/json' \
   --data '{"capability":"status","arguments":{}}'
 ```
 
@@ -29,8 +33,11 @@ curl -sS http://127.0.0.1:8001/disk -H 'Content-Type: application/json' \
 {"result":{"path":"/","free_percent":42.5,"low":false}}
 ```
 
-Set `minFreePercent` to `100.0` in `orchestrator.yaml` and start it again: the
-warning appears in the log and `low` becomes `true`, with no change to the Python.
+Use `/disk/temp` for the other disk.
+
+`min_free_percent` is the warning threshold, written once and used by both
+Deployments. Change it to `100.0` and start again: every disk now counts as low,
+so both log a warning. The Python stays the same.
 
 See [Run from a YAML manifest](https://pyorchestrate.mintlify.app/cli/configuration#run-from-a-yaml-manifest)
 for every field and option.

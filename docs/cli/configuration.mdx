@@ -51,32 +51,46 @@ classes: the manifest names them, and `--agents` says which module defines them.
 version: 1
 
 orchestrator:
-  maxWorkers: 1
+  maxWorkers: 2
 
+# Values shared by several Deployments.
 configMaps:
-  disk-settings:
-    path: /
-    checkEverySeconds: 5.0
-    minFreePercent: 10.0
+  disk-defaults:
+    min_free_percent: 10.0
 
 deployments:
-  disk-monitor:
+  system-disk:
     agent: DiskMonitor
     replicas: 1
+    config:
+      path: /
+      execution_interval: 5.0
     configRefs:
-      path: {name: disk-settings, key: path}
-      execution_interval: {name: disk-settings, key: checkEverySeconds}
-      min_free_percent: {name: disk-settings, key: minFreePercent}
+      min_free_percent: {configMap: disk-defaults}
+
+  temp-disk:
+    agent: DiskMonitor
+    replicas: 1
+    config:
+      path: /tmp
+      execution_interval: 30.0
+    configRefs:
+      min_free_percent: {configMap: disk-defaults}
 
 services:
-  disk:
-    workload: disk-monitor
+  system-disk:
+    workload: system-disk
+  temp-disk:
+    workload: temp-disk
 
 gateway:
   port: 8001
   routes:
-    - path: /disk
-      service: disk
+    - path: /disk/system
+      service: system-disk
+      capabilities: [status]
+    - path: /disk/temp
+      service: temp-disk
       capabilities: [status]
 ```
 
@@ -88,7 +102,7 @@ pip install "PyOrchestrate[manifest,web]"
 
 Check the file, then run it. These commands use the
 [YAML manifest example](https://github.com/giulio333/PyOrchestrate/tree/main/examples/yaml_manifest),
-whose agent checks the free space of a disk. The directory holds
+whose agent checks the free space of two disks. The directory holds
 `orchestrator.yaml` and `agents.py`:
 
 ```bash
@@ -120,7 +134,7 @@ ready. Use `--command-port` to follow them from another terminal:
 
 ```bash
 pyorchestrate run -f orchestrator.yaml --agents agents --command-port 5555
-pyorchestrate workload-status disk-monitor
+pyorchestrate workload-status system-disk
 ```
 
 The file is read once. Stop and run it again to apply a change.
@@ -131,8 +145,10 @@ The file is read once. Stop and run it again to apply a change.
 |---|---|
 | `version` | Required, the integer `1` |
 | `orchestrator.maxWorkers` | Worker slots, `5` by default. The replicas of all Deployments must fit |
-| `configMaps.NAME` | JSON-compatible settings by key. Keep secrets out of it |
-| `deployments.NAME` | Required, at least one. `agent` and `replicas` are required; `configRefs` binds a field of the agent's `Config` to a ConfigMap key |
+| `configMaps.NAME` | JSON-compatible settings by key, to share between Deployments. Keep secrets out of it |
+| `deployments.NAME` | Required, at least one. `agent` and `replicas` are required |
+| `deployments.NAME.config` | Values for the fields of the agent's `Config`, by field name. Other fields keep the class default |
+| `deployments.NAME.configRefs` | Fields that take their value from a ConfigMap: `FIELD: {configMap: NAME}`. The key is the field name; add `key: KEY` when it differs. A field cannot be in `config` too |
 | `services.NAME.workload` | The Deployment behind the Service |
 | `gateway.port` | HTTP port on `127.0.0.1`, `8001` by default; `0` picks a free one |
 | `gateway.routes` | Each Route requires `path`, `service` and `capabilities`. Capabilities with side effects cannot be exposed from a manifest |
