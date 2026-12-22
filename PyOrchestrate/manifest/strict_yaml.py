@@ -95,10 +95,15 @@ def parse_mapping(text: str) -> dict[str, object]:
         loader = _StrictLoader(text)
         node = loader.get_single_node()
         root = _build(loader, node) if node is not None else None
+    except StrictYAMLError:
+        raise
     except yaml.MarkedYAMLError as error:
         problem = error.problem or "invalid YAML"
+        if "tag handle" in problem:  # PyYAML quotes the handle, part of the value
+            problem = "explicit tags are not allowed"
         raise StrictYAMLError(problem, error.problem_mark) from error
-    except yaml.YAMLError as error:
+    except (yaml.YAMLError, ValueError, OverflowError) as error:
+        # PyYAML lets chr() fail on an escape beyond the Unicode range.
         raise StrictYAMLError("invalid YAML") from error
     if not isinstance(root, dict):
         raise StrictYAMLError("the document must be a mapping")

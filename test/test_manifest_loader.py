@@ -59,6 +59,7 @@ def test_scalars_are_not_reinterpreted(tmp_path):
         pytest.param("a: [1\n", id="syntax"),
         pytest.param(b"a: \xff\n", id="invalid-utf8"),
         pytest.param("a: " + "9" * 5000 + "\n", id="huge-integer"),
+        pytest.param('a: "\\UFFFFFFFF"\n', id="escape-out-of-range"),
         pytest.param("a: b\n#" + "x" * 262144, id="oversized"),
         pytest.param("a: " + "[" * 32 + "]" * 32, id="33-levels"),
         pytest.param("a: " + "[" * 100_000, id="deep-nesting"),
@@ -88,6 +89,16 @@ def test_syntax_error_gives_position_without_quoting_the_source(tmp_path):
 
     assert "line" in str(caught.value)
     assert "sentinel-value" not in str(caught.value)
+
+
+def test_tag_error_does_not_quote_the_value(tmp_path):
+    path = write(tmp_path, "password: !s3cret!pw\n")
+
+    with pytest.raises(ManifestError) as caught:
+        load_manifest(path)
+
+    assert "line 1" in str(caught.value)
+    assert "s3cret" not in str(caught.value)
 
 
 def test_missing_file_is_a_manifest_error(tmp_path):

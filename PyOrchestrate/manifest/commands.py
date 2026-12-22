@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from importlib import import_module
 import inspect
+import multiprocessing
 from multiprocessing.process import BaseProcess
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import signal
 import sys
 from threading import Thread
 import time
+from typing import NoReturn
 
 from PyOrchestrate.core.agent.base_agent import AgentProtocol, BaseAgent
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
@@ -19,6 +21,10 @@ from PyOrchestrate.manifest.compiler import CompiledManifest, compile_manifest
 from PyOrchestrate.manifest.yaml_loader import ManifestError, load_manifest
 
 _STOP_POLL = 0.2
+
+
+class SurvivingAgentsError(RuntimeError):
+    """Agents were still alive when the shutdown ended."""
 
 
 def _is_agent(value: object) -> bool:
@@ -50,7 +56,7 @@ def load_agents(reference: str, *, app_dir: Path) -> Mapping[str, type[AgentProt
     sys.path.insert(0, str(app_dir.resolve()))
     try:
         module = import_module(name)
-    except Exception as error:
+    except (Exception, SystemExit) as error:
         raise ManifestError(
             f"{where}: cannot import {name!r}: {type(error).__name__}: {error}"
         ) from error
@@ -85,8 +91,10 @@ def _stop_signals() -> Iterator[Callable[[], bool]]:
         if os.getpid() != owner:
             # A forked agent inherits this handler. It must still die when the
             # engine terminates it.
-            signal.signal(signum, signal.SIG_DFL)
-            os.kill(os.getpid(), signum)
+            if signum == signal.SIGTERM:
+                signal.signal(signum, signal.SIG_DFL)
+                os.kill(os.getpid(), signum)
+            return
         received = True
 
     signals = (signal.SIGINT, signal.SIGTERM)
@@ -98,13 +106,33 @@ def _stop_signals() -> Iterator[Callable[[], bool]]:
             signal.signal(signum, handler)
 
 
+@contextmanager
+def _sigint_blocked() -> Iterator[None]:
+    """Block SIGINT in the threads started meanwhile, and in their children.
+
+    Ctrl+C reaches every process in the terminal's foreground group. An agent
+    killed by it skips ``on_stop``, and one waiting on its stop event leaves the
+    event locked, so the engine hangs setting it. Agents are launched by the
+    engine's threads and inherit their mask: only this process gets the signal.
+    """
+    if not hasattr(signal, "pthread_sigmask"):  # Windows
+        yield
+        return
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+
 def _admit(
     orchestrator: Orchestrator, manifest: CompiledManifest, stopping: Callable[[], bool]
 ) -> None:
     """Start the engine and hand it every resource, unless a stop arrives."""
     for service in manifest.services:
         orchestrator.apply_service(service)
-    orchestrator.start()
+    with _sigint_blocked():
+        orchestrator.start()
     for config_map in manifest.config_maps:
         orchestrator.apply_config_map(config_map)
     for deployment in manifest.deployments:
@@ -131,7 +159,7 @@ def run_manifest(
             to the ``production`` commands. None leaves it disabled.
 
     Raises:
-        RuntimeError: If agents are still alive after the shutdown.
+        SurvivingAgentsError: If agents are still alive after the shutdown.
     """
     with _stop_signals() as stopping:
         orchestrator = Orchestrator(
@@ -153,11 +181,26 @@ def run_manifest(
         finally:
             survivors = orchestrator.shutdown()
         if survivors:
-            raise RuntimeError(f"Agents still alive: {', '.join(survivors)}")
+            raise SurvivingAgentsError(f"Agents still alive: {', '.join(survivors)}")
+
+
+def _abandon_agents() -> NoReturn:
+    """Exit with status 1 without waiting for agents that did not stop.
+
+    The interpreter would otherwise join their threads and processes forever.
+    """
+    for child in multiprocessing.active_children():
+        child.kill()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(1)
 
 
 def execute(args: argparse.Namespace) -> int:
-    """Carry out ``validate`` or ``run`` and return the exit status."""
+    """Carry out ``validate`` or ``run`` and return the exit status.
+
+    When agents survive the shutdown of ``run`` it ends the process itself.
+    """
     try:
         document = load_manifest(args.file)
         agents = load_agents(args.agents, app_dir=args.app_dir)
@@ -169,6 +212,9 @@ def execute(args: argparse.Namespace) -> int:
             print("Manifest valid")
         else:
             run_manifest(manifest, command_port=args.command_port)
+    except SurvivingAgentsError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        _abandon_agents()
     except Exception as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1

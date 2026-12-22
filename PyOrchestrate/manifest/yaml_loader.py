@@ -26,7 +26,7 @@ def load_manifest(path: Path) -> dict[str, object]:
     Raises:
         ManifestError: If the file cannot be read or breaks a rule above, or
             when the ``manifest`` extra is not installed. The message names the
-            file and never quotes its content.
+            file and may quote a duplicate key, never a value.
     """
     try:
         # Imported here so the rest of the package works without the extra.
