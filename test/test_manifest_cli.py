@@ -1,8 +1,9 @@
 """`pyorchestrate validate` and `run`, as real processes on real ports."""
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import signal
@@ -64,6 +65,37 @@ class Worker(BaseProcessAgent):
         while True:
             time.sleep(1)
 """
+COOPERATIVE_MODULE = """
+import multiprocessing
+import os
+from pathlib import Path
+from PyOrchestrate.core.agent import BaseProcessAgent
+
+multiprocessing.set_start_method(os.environ["START_METHOD"], force=True)
+
+
+class Worker(BaseProcessAgent):
+    def execute(self):
+        super().execute()
+        self.control_events.stop_event.wait()
+
+    def on_stop(self):
+        super().on_stop()
+        Path("stopped").touch()
+"""
+
+STUCK_MODULE = """
+import time
+from PyOrchestrate.core.agent import BaseThreadAgent
+
+
+class Worker(BaseThreadAgent):
+    def execute(self):
+        super().execute()
+        while True:
+            time.sleep(1)
+"""
+
 
 WORKER = """
 version: 1
@@ -104,6 +136,7 @@ def running(*args: str, cwd: Path = ROOT) -> Iterator[subprocess.Popen[str]]:
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
+        start_new_session=True,
     )
     try:
         yield process
@@ -115,6 +148,8 @@ def running(*args: str, cwd: Path = ROOT) -> Iterator[subprocess.Popen[str]]:
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+        with suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)  # agents left by a failure
         assert process.stdout is not None
         process.stdout.close()
 
@@ -162,12 +197,12 @@ def wait_ready(port: int, workload: str, count: int) -> dict:
     raise AssertionError(f"{workload} did not reach {count} ready replicas")
 
 
-def example_copy(tmp_path: Path, gateway_port: int, extra: str = "") -> Path:
+def example_copy(tmp_path: Path, gateway_port: int) -> Path:
     text = EXAMPLE.read_text()
-    assert "port: 8001" in text and "suffix: summarized" in text
+    assert "port: 8001" in text and "minFreePercent: 10.0" in text
     text = text.replace("port: 8001", f"port: {gateway_port}")
     path = tmp_path / "app.yaml"
-    path.write_text(text.replace("suffix: summarized", "suffix: reviewed") + extra)
+    path.write_text(text.replace("minFreePercent: 10.0", "minFreePercent: 100.0"))
     return path
 
 
@@ -176,6 +211,9 @@ def agents_dir(tmp_path: Path) -> Path:
     folder.mkdir()
     (folder / "manifest_agents.py").write_text(AGENTS_MODULE)
     (folder / "forked_agents.py").write_text(FORKED_MODULE)
+    (folder / "cooperative_agents.py").write_text(COOPERATIVE_MODULE)
+    (folder / "stuck_agents.py").write_text(STUCK_MODULE)
+    (folder / "exiting_agents.py").write_text("import sys; sys.exit(0)")
     (folder / "empty_agents.py").write_text("from manifest_agents import Worker\n")
     (folder / "app.yaml").write_text(WORKER)
     return folder
@@ -202,6 +240,7 @@ def test_module_exposes_its_own_concrete_agents(tmp_path, clean_imports):
 @pytest.mark.parametrize(
     "reference",
     [
+        "exiting_agents",
         *("absent_module", "empty_agents", "manifest_agents:ABSENT"),
         *("manifest_agents:Worker", "manifest_agents:WRONG", "", ":NAMED", ".x"),
         "manifest_agents:",
@@ -225,7 +264,7 @@ def test_validate_and_run_reject_before_startup(tmp_path):
         broken.write_text(
             text.replace(
                 "services:",
-                "  second: {agent: ReportWorker, replicas: -1}\nservices:",
+                "  second: {agent: DiskMonitor, replicas: -1}\nservices:",
                 1,
             )
         )
@@ -268,7 +307,7 @@ def test_agents_are_loaded_from_app_dir(tmp_path):
         assert process.wait(20) == 0
 
 
-def test_report_manifest_starts_gateway_and_shuts_down(tmp_path):
+def test_example_manifest_starts_gateway_and_shuts_down(tmp_path):
     port = free_port()
     with running(
         *("-f", str(example_copy(tmp_path, 0)), *EXAMPLE_AGENTS),
@@ -278,23 +317,23 @@ def test_report_manifest_starts_gateway_and_shuts_down(tmp_path):
         prefix = "Manifest started (gateway: http://127.0.0.1:"
         assert line.startswith(prefix)
         gateway_port = int(line.removeprefix(prefix).removesuffix(")"))
-        wait_ready(port, "report-workers", 2)
+        wait_ready(port, "disk-monitor", 1)
 
         status = run_cli(
-            *("workload-status", "report-workers", "--format", "json"),
+            *("workload-status", "disk-monitor", "--format", "json"),
             *("--socket", f"tcp://127.0.0.1:{port}"),
         )
-        assert json.loads(status.stdout)["desired_replicas"] == 2
+        assert json.loads(status.stdout)["desired_replicas"] == 1
 
         call = urllib.request.Request(
-            f"http://127.0.0.1:{gateway_port}/reports",
-            json.dumps(
-                {"capability": "summarize", "arguments": {"title": "Weekly report"}}
-            ).encode(),
+            f"http://127.0.0.1:{gateway_port}/disk",
+            json.dumps({"capability": "status", "arguments": {}}).encode(),
             {"Content-Type": "application/json"},
         )
         with urllib.request.urlopen(call, timeout=10) as response:
-            assert json.load(response) == {"result": "Weekly report reviewed"}
+            reading = json.load(response)["result"]
+        # The threshold comes from the manifest: the class default is 10.
+        assert reading["path"] == "/" and reading["low"] is True
 
         process.send_signal(signal.SIGTERM)
         assert process.wait(20) == 0
@@ -330,3 +369,38 @@ def test_forked_agent_that_ignores_the_stop_is_still_terminated(tmp_path):
         process.send_signal(signal.SIGTERM)
         # Past the 10 s cooperative wait, the engine sends SIGTERM to the agent.
         assert process.wait(30) == 0
+
+
+@pytest.mark.parametrize("method", ["spawn", "fork"])
+def test_ctrl_c_in_a_terminal_lets_process_agents_stop(tmp_path, monkeypatch, method):
+    if method not in multiprocessing.get_all_start_methods():
+        pytest.skip(f"{method} is not available")
+    monkeypatch.setenv("START_METHOD", method)
+    folder = agents_dir(tmp_path)
+    port = free_port()
+    with running(
+        *("-f", "app.yaml", "--agents", "cooperative_agents"),
+        *("--command-port", str(port)),
+        cwd=folder,
+    ) as process:
+        assert first_line(process) == "Manifest started"
+        wait_ready(port, "workers", 1)
+        time.sleep(1)  # Let the agent reach the wait on its stop event.
+        # A terminal signals the whole foreground group, agents included.
+        os.killpg(process.pid, signal.SIGINT)
+        assert process.wait(20) == 0
+    assert (folder / "stopped").exists()
+
+
+def test_surviving_agent_makes_run_exit_with_an_error(tmp_path):
+    folder = agents_dir(tmp_path)
+    port = free_port()
+    with running(
+        *("-f", "app.yaml", "--agents", "stuck_agents"),
+        *("--command-port", str(port)),
+        cwd=folder,
+    ) as process:
+        assert first_line(process) == "Manifest started"
+        wait_ready(port, "workers", 1)
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(25) == 1

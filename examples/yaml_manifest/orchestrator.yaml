@@ -1,26 +1,30 @@
 version: 1
 
 orchestrator:
-  maxWorkers: 2
+  maxWorkers: 1
 
 configMaps:
-  report-settings:
-    suffix: summarized
+  disk-settings:
+    path: /
+    checkEverySeconds: 5.0
+    minFreePercent: 10.0
 
 deployments:
-  report-workers:
-    agent: ReportWorker
-    replicas: 2
+  disk-monitor:
+    agent: DiskMonitor
+    replicas: 1
     configRefs:
-      suffix: {name: report-settings, key: suffix}
+      path: {name: disk-settings, key: path}
+      execution_interval: {name: disk-settings, key: checkEverySeconds}
+      min_free_percent: {name: disk-settings, key: minFreePercent}
 
 services:
-  reports:
-    workload: report-workers
+  disk:
+    workload: disk-monitor
 
 gateway:
   port: 8001
   routes:
-    - path: /reports
-      service: reports
-      capabilities: [summarize]
+    - path: /disk
+      service: disk
+      capabilities: [status]

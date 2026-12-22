@@ -51,29 +51,33 @@ classes: the manifest names them, and `--agents` says which module defines them.
 version: 1
 
 orchestrator:
-  maxWorkers: 2
+  maxWorkers: 1
 
 configMaps:
-  report-settings:
-    suffix: summarized
+  disk-settings:
+    path: /
+    checkEverySeconds: 5.0
+    minFreePercent: 10.0
 
 deployments:
-  report-workers:
-    agent: ReportWorker
-    replicas: 2
+  disk-monitor:
+    agent: DiskMonitor
+    replicas: 1
     configRefs:
-      suffix: {name: report-settings, key: suffix}
+      path: {name: disk-settings, key: path}
+      execution_interval: {name: disk-settings, key: checkEverySeconds}
+      min_free_percent: {name: disk-settings, key: minFreePercent}
 
 services:
-  reports:
-    workload: report-workers
+  disk:
+    workload: disk-monitor
 
 gateway:
   port: 8001
   routes:
-    - path: /reports
-      service: reports
-      capabilities: [summarize]
+    - path: /disk
+      service: disk
+      capabilities: [status]
 ```
 
 Install the `manifest` extra, plus `web` when the file has a `gateway`:
@@ -84,7 +88,8 @@ pip install "PyOrchestrate[manifest,web]"
 
 Check the file, then run it. These commands use the
 [YAML manifest example](https://github.com/giulio333/PyOrchestrate/tree/main/examples/yaml_manifest),
-a directory with `orchestrator.yaml` and the agents in `agents.py`:
+whose agent checks the free space of a disk. The directory holds
+`orchestrator.yaml` and `agents.py`:
 
 ```bash
 cd examples/yaml_manifest
@@ -115,7 +120,7 @@ ready. Use `--command-port` to follow them from another terminal:
 
 ```bash
 pyorchestrate run -f orchestrator.yaml --agents agents --command-port 5555
-pyorchestrate workload-status report-workers
+pyorchestrate workload-status disk-monitor
 ```
 
 The file is read once. Stop and run it again to apply a change.
