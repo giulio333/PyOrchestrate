@@ -41,6 +41,105 @@ The CLI client connects to `tcp://127.0.0.1:5555` by default. Its `--socket` opt
 pyorchestrate status --socket tcp://127.0.0.1:5555
 ```
 
+## Run From a YAML Manifest
+
+A manifest describes the resources an orchestrator runs, so changing replicas,
+settings or routes does not require editing Python. The agents stay Python
+classes: the manifest names them, and `--agents` says which module defines them.
+
+```yaml
+version: 1
+
+orchestrator:
+  maxWorkers: 2
+
+configMaps:
+  report-settings:
+    suffix: summarized
+
+deployments:
+  report-workers:
+    agent: ReportWorker
+    replicas: 2
+    configRefs:
+      suffix: {name: report-settings, key: suffix}
+
+services:
+  reports:
+    workload: report-workers
+
+gateway:
+  port: 8001
+  routes:
+    - path: /reports
+      service: reports
+      capabilities: [summarize]
+```
+
+Install the `manifest` extra, plus `web` when the file has a `gateway`:
+
+```bash
+pip install "PyOrchestrate[manifest,web]"
+```
+
+Check the file, then run it. These commands use the
+[example manifest](https://github.com/giulio333/PyOrchestrate/blob/main/examples/report-orchestrator.yaml)
+from a source checkout:
+
+```bash
+pyorchestrate validate -f examples/report-orchestrator.yaml --agents examples.example_http_gateway
+pyorchestrate run -f examples/report-orchestrator.yaml --agents examples.example_http_gateway
+```
+
+| Option | Description |
+|---|---|
+| `-f`, `--file` | The manifest |
+| `--agents MODULE` | Python module to import, written as in an `import` statement: `my_agents` for `my_agents.py`. The manifest can name the concrete agent classes defined in it, not the ones it imports |
+| `--agents MODULE:ATTRIBUTE` | A mapping of names to agent classes in that module, for names that survive a class rename or agents spread over several modules |
+| `--app-dir` | Directory `MODULE` is imported from. Defaults to the current one |
+| `--command-port` | `run` only. Opens the command interface on `127.0.0.1` at this port, with the `"production"` permissions. Without it there is no command interface |
+
+Both commands import the module, so it must not start the application at import
+time, and both run the agents' `Config` validators.
+
+`validate` checks the whole file without starting agents or opening ports. It
+exits with `0` for a valid file, `1` for an error in the file or the agents
+module and `2` for wrong command-line usage. Free ports and the `web` extra are
+only checked by `run`.
+
+`run` makes the same checks, then keeps an orchestrator in the foreground until
+Ctrl+C or `SIGTERM`. `Manifest started` means that the resources were admitted:
+replicas may still be starting, and the gateway answers `409` until one is
+ready. Use `--command-port` to follow them from another terminal:
+
+```bash
+pyorchestrate run -f examples/report-orchestrator.yaml --agents examples.example_http_gateway --command-port 5555
+pyorchestrate workload-status report-workers
+```
+
+The file is read once. Stop and run it again to apply a change.
+
+### Manifest Fields
+
+| Field | Description |
+|---|---|
+| `version` | Required, the integer `1` |
+| `orchestrator.maxWorkers` | Worker slots, `5` by default. The replicas of all Deployments must fit |
+| `configMaps.NAME` | JSON-compatible settings by key. Keep secrets out of it |
+| `deployments.NAME` | Required, at least one. `agent` and `replicas` are required; `configRefs` binds a field of the agent's `Config` to a ConfigMap key |
+| `services.NAME.workload` | The Deployment behind the Service |
+| `gateway.port` | HTTP port on `127.0.0.1`, `8001` by default; `0` picks a free one |
+| `gateway.routes` | Each Route requires `path`, `service` and `capabilities`. Capabilities with side effects cannot be exposed from a manifest |
+
+Unknown fields are rejected. The file is a single UTF-8 document of at most
+256 KiB and 32 nested levels, without anchors, aliases, merge keys or tags.
+
+<Note>
+Only `true`, `false`, `null` and JSON numbers are typed when unquoted. Anything
+else is a string, including `no`, `on`, `012` and `2026-12-22`. A `float` field
+needs a decimal: write `5.0`, not `5`.
+</Note>
+
 ## Bind and Connect Addresses
 
 The default binds the loopback interface, which is what local CLI and web

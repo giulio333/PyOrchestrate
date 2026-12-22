@@ -26,6 +26,9 @@ curl --fail-with-body --max-time 10 -sS http://127.0.0.1:8001/reports \
 {"result":"Weekly report summarized"}
 ```
 
+The same agent can also be started from a YAML file that declares the Service and
+the Route. See [Run from a YAML manifest](/cli/configuration#run-from-a-yaml-manifest).
+
 Use `POST` with a UTF-8 JSON object containing `capability` and `arguments`.
 Use an empty object for a capability that takes no arguments. Argument names
 and types follow the capability declaration. The gateway accepts up to 64 KiB

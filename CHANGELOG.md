@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `pyorchestrate validate` and `pyorchestrate run` check and run a YAML manifest
+  declaring ConfigMaps, Deployments, Services and gateway Routes. `--agents`
+  names the Python module that defines the agent classes. The new `manifest`
+  extra (`pip install "PyOrchestrate[manifest]"`) installs PyYAML. See
+  [Run from a YAML manifest](https://pyorchestrate.mintlify.app/cli/configuration#run-from-a-yaml-manifest).
+
 - Python ConfigMap operations publish versioned, in-memory configuration for non-sensitive values.
 
 - Deployments accept new template revisions while existing instances and retries keep their pinned inputs. Workload snapshots expose the spec version, current revision and per-revision instance counts.

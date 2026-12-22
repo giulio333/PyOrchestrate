@@ -98,6 +98,8 @@ Conventions that silently break things when ignored:
 The CLI (`pyorchestrate`, `PyOrchestrate/cli.py`) exposes `create`, `ps`,
 `status`, `workloads`, `workload-status`, `scale`, `cancel`, `commands`, `shutdown`, `history`,
 `history-stats` and `stats`, all speaking to `CommandInterface` over ZeroMQ.
+`validate` and `run` are local: they compile a YAML manifest into the public
+specs (`PyOrchestrate/manifest/`) and run it in the foreground.
 `pyorchestrate-web` serves the FastAPI interface in
 `PyOrchestrate/web_interface/`.
 
@@ -175,7 +177,9 @@ at zero warnings.
 - **Extra `web`**: `fastapi`, `uvicorn`, `pydantic`, used solely by
   `PyOrchestrate/web_interface/`. Without the extra the web interface is not
   importable: if you add a test or a module touching it, remember CI installs
-  `pip install -e ".[web]"`.
+  `pip install -e ".[web,mcp,manifest]"`.
+- **Extra `manifest`**: `pyyaml`, used solely by `PyOrchestrate/manifest/` and
+  imported only when a file is read.
 - **Group `dev`** (`[dependency-groups]`, PEP 735): pytest, black, flake8,
   mypy, pylint, coverage, sphinx. `uv` installs it by default, so `uv run pytest`
   needs no flags. It replaced `requirements-dev.txt`.

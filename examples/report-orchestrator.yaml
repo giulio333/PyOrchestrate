@@ -1,0 +1,26 @@
+version: 1
+
+orchestrator:
+  maxWorkers: 2
+
+configMaps:
+  report-settings:
+    suffix: summarized
+
+deployments:
+  report-workers:
+    agent: ReportWorker
+    replicas: 2
+    configRefs:
+      suffix: {name: report-settings, key: suffix}
+
+services:
+  reports:
+    workload: report-workers
+
+gateway:
+  port: 8001
+  routes:
+    - path: /reports
+      service: reports
+      capabilities: [summarize]

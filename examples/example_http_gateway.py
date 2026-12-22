@@ -1,4 +1,14 @@
-"""Expose a Service on localhost. Run with uv run --extra web python."""
+"""Expose a Service on localhost.
+
+Run it from Python:
+
+    uv run --extra web python examples/example_http_gateway.py
+
+or let a manifest describe the same resources around the same agent:
+
+    uv run --extra manifest --extra web pyorchestrate run \\
+        -f examples/report-orchestrator.yaml --agents examples.example_http_gateway
+"""
 
 from time import monotonic, sleep
 
@@ -16,13 +26,18 @@ from PyOrchestrate.core.capabilities import capability
 
 
 class ReportWorker(BaseThreadAgent):
+    class Config(BaseThreadAgent.Config):
+        suffix: str = "summarized"
+
+    config: Config
+
     def execute(self):
         super().execute()
         self.control_events.stop_event.wait()
 
     @capability(description="Summarize a report")
     def summarize(self, title: str) -> str:
-        return f"{title} summarized"
+        return f"{title} {self.config.suffix}"
 
 
 def main() -> None:

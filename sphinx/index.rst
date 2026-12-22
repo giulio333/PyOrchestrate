@@ -14,6 +14,7 @@ in the sources.
    utilities
    base
    cli
+   manifest
    client
    web
    mcp
