@@ -379,6 +379,9 @@ class ArgumentParser:
         # Stats command
         ArgumentParser._add_stats_command(subparsers)
 
+        # Manifest commands
+        ArgumentParser._add_manifest_commands(subparsers)
+
         return parser
 
     @staticmethod
@@ -511,6 +514,49 @@ class ArgumentParser:
         )
 
     @staticmethod
+    def _port(text: str) -> int:
+        """Parse ``--command-port``: a TCP port other than the ephemeral 0."""
+        if not (text.isascii() and text.isdecimal() and 1 <= int(text) <= 65535):
+            raise argparse.ArgumentTypeError("must be a port between 1 and 65535")
+        return int(text)
+
+    @staticmethod
+    def _add_manifest_commands(subparsers) -> None:
+        """Add ``validate`` and ``run``, which act on a local YAML manifest."""
+        for name, summary in (
+            ("validate", "Check a YAML manifest without starting anything"),
+            ("run", "Run the orchestrator a YAML manifest describes"),
+        ):
+            parser = subparsers.add_parser(name, help=summary)
+            parser.add_argument(
+                "-f", "--file", type=Path, required=True, help="Manifest to read"
+            )
+            parser.add_argument(
+                "--agents",
+                required=True,
+                metavar="MODULE[:ATTRIBUTE]",
+                help=(
+                    "Python module defining the agent classes the manifest names, "
+                    "or a mapping of names to classes inside it"
+                ),
+            )
+            parser.add_argument(
+                "--app-dir",
+                type=Path,
+                default=Path("."),
+                help="Directory to import MODULE from (default: the current one)",
+            )
+            if name == "run":
+                parser.add_argument(
+                    "--command-port",
+                    type=ArgumentParser._port,
+                    help=(
+                        "Port on 127.0.0.1 for CLI and web clients to inspect the "
+                        "orchestrator (default: no command interface)"
+                    ),
+                )
+
+    @staticmethod
     def prepare_command_from_args(args: argparse.Namespace) -> None:
         """Prepare command list from parsed arguments."""
         if hasattr(args, "socket"):
@@ -562,6 +608,12 @@ class CLIApplication:
         if not hasattr(args, "command") or args.command is None:
             self.parser.print_help()
             return
+
+        if args.command in {"validate", "run"}:
+            # Imported here: these are the only commands that load the engine.
+            from PyOrchestrate.manifest.commands import execute
+
+            sys.exit(execute(args))
 
         try:
             # Prepare command arguments

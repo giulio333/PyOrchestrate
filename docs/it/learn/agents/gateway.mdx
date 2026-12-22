@@ -26,6 +26,9 @@ curl --fail-with-body --max-time 10 -sS http://127.0.0.1:8001/reports \
 {"result":"Weekly report summarized"}
 ```
 
+In alternativa, un file YAML può dichiarare il Service e la Route. Vedi
+[Run from a YAML manifest](/cli/configuration#run-from-a-yaml-manifest) (in inglese).
+
 Usa `POST` con un oggetto JSON UTF-8 contenente `capability` e `arguments`.
 Per una capability senza argomenti usa un oggetto vuoto. Nomi e tipi degli argomenti
 seguono la dichiarazione della capability. Il gateway accetta richieste fino a 64 KiB

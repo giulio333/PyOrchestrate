@@ -1,0 +1,30 @@
+version: 1
+
+orchestrator:
+  maxWorkers: 1
+
+configMaps:
+  disk-settings:
+    path: /
+    checkEverySeconds: 5.0
+    minFreePercent: 10.0
+
+deployments:
+  disk-monitor:
+    agent: DiskMonitor
+    replicas: 1
+    configRefs:
+      path: {name: disk-settings, key: path}
+      execution_interval: {name: disk-settings, key: checkEverySeconds}
+      min_free_percent: {name: disk-settings, key: minFreePercent}
+
+services:
+  disk:
+    workload: disk-monitor
+
+gateway:
+  port: 8001
+  routes:
+    - path: /disk
+      service: disk
+      capabilities: [status]

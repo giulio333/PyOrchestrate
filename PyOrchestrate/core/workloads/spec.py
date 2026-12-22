@@ -233,7 +233,10 @@ class _Binding:
 
     def check(self, value: Any) -> None:
         if not _matches_binding(value, self.annotation):
-            raise ValueError(f"{self.source}: expected {self.annotation}")
+            hint = ""
+            if type(value) is int and _matches_binding(0.0, self.annotation):
+                hint = ": write the integer as a decimal, such as 5.0"
+            raise ValueError(f"{self.source}: expected {self.annotation}{hint}")
 
 
 def _resolve_bindings(

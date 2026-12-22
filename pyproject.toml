@@ -60,6 +60,12 @@ web = [
 mcp = [
     "mcp>=2.4.0",
 ]
+# Used solely by `pyorchestrate validate` and `pyorchestrate run`
+# (PyOrchestrate/manifest/), which read a YAML manifest.
+# Install with `pip install PyOrchestrate[manifest]` or `uv sync --extra manifest`.
+manifest = [
+    "pyyaml>=6.0.2",
+]
 
 [project.urls]
 Homepage = "https://github.com/giulio333/PyOrchestrate"

@@ -57,10 +57,11 @@ jobs:
           # how every code sample is escaped: left floating, each release of
           # it rewrote the artifact without a docstring change.
           pip install sphinx==8.1.3 pygments==2.21.0
-          # `[web,mcp]`: autodoc imports the modules it documents, and the
-          # reference includes web_interface.server, which needs fastapi, and
-          # the MCP server, which needs the MCP SDK.
-          pip install -e ".[web,mcp]"
+          # `[web,mcp,manifest]`: autodoc imports the modules it documents, and
+          # the reference includes web_interface.server, which needs fastapi,
+          # the MCP server, which needs the MCP SDK, and the manifest reader,
+          # which needs PyYAML.
+          pip install -e ".[web,mcp,manifest]"
 
       - name: Build API reference artifact
         run: ./scripts/build_api_reference.sh
