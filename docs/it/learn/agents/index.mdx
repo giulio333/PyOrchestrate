@@ -1,0 +1,34 @@
+---
+title: Agent
+description: Definisci un agent e collegalo a un workload.
+---
+
+Definisci un agent estendendo una classe di agent basata su thread o processo. Questo agent scrive un messaggio di log ogni mezzo secondo e termina dopo tre esecuzioni.
+
+<img src="/learn/agents/assets/example_1_l.svg" alt="" className="block dark:hidden" />
+<img src="/learn/agents/assets/example_1_d.svg" alt="" className="hidden dark:block" />
+
+```python
+from PyOrchestrate.core.agent import PeriodicThreadAgent
+
+
+class Collector(PeriodicThreadAgent):
+    class Config(PeriodicThreadAgent.Config):
+        limit: int = 3
+        execution_interval: float = 0.5
+
+    config: Config
+
+    def runner(self) -> None:
+        super().runner()
+        self.logger.info("Collecting a measurement")
+```
+
+<img src="/learn/agents/assets/overview_l.svg" alt="" className="block dark:hidden" />
+<img src="/learn/agents/assets/overview_d.svg" alt="" className="hidden dark:block" />
+
+Approfondisci:
+
+- [Tipi di agent ed esecuzione](/it/learn/agents/types): quando usare agent base, looping, periodic o pool e come scegliere tra thread e processi.
+- [Ciclo di vita degli agent](/it/learn/agents/lifecycle): setup, readiness, arresto, pulizia ed eventi di un tentativo in esecuzione.
+- [Configurazione e validazione](/it/learn/config_and_validation): come dichiarare impostazioni tipizzate e validarle prima dell'esecuzione.

@@ -1,0 +1,90 @@
+---
+title: Plugin ZeroMQReqRep
+---
+
+# Plugin ZeroMQReqRep
+
+## Introduzione al pattern Request-Reply
+
+Nel pattern **Request-Reply (ReqRep)** un client (requester) invia una richiesta a un server (replier) e attende una risposta. È utile nella comunicazione sincrona quando il client ha bisogno della risposta del server per proseguire.
+
+## Installazione
+
+Per usare ZeroMQReqRep serve la libreria `pyzmq`, installabile con pip:
+
+```bash
+pip install pyzmq
+```
+
+## Utilizzo
+
+Puoi creare un **requester** o un **replier** con `ZeroMQReqRep` e usarlo per inviare e ricevere messaggi.
+
+### Esempio di requester
+
+```python
+from PyOrchestrate.core.agent import BaseProcessAgent
+from PyOrchestrate.core.plugins import ZeroMQReqRep, SocketType
+import zmq
+
+class RequesterAgent(BaseProcessAgent):
+
+    class Plugin(BaseProcessAgent.Plugin):
+        zmq = ZeroMQReqRep("tcp://localhost:5555", SocketType.REQ)
+
+    plugin: Plugin
+
+    def execute(self):
+        super().execute()
+        self.plugin.zmq.send("Hello, Server!".encode())
+        reply = self.plugin.zmq.recv()
+        self.logger.info(f"Received reply: {reply.decode()}")
+```
+
+### Esempio di replier
+
+```python
+from PyOrchestrate.core.agent import PeriodicProcessAgent
+from PyOrchestrate.core.plugins import ZeroMQReqRep, SocketType
+import zmq
+
+class ReplierAgent(PeriodicProcessAgent):
+
+    class Plugin(PeriodicProcessAgent.Plugin):
+        zmq = ZeroMQReqRep("tcp://localhost:5555", SocketType.REP)
+
+    plugin: Plugin
+
+    def runner(self):
+        message = self.plugin.zmq.recv()
+        self.logger.info(f"Received message: {message.decode()}")
+        self.plugin.zmq.send("Hello, Client!".encode())
+```
+
+## Gestione degli errori
+
+### Timeout della richiesta
+
+Il requester potrebbe non ricevere una risposta se il server è fermo o non risponde. Puoi impostare un timeout e riprovare se necessario.
+
+### Perdita di messaggi
+
+ZeroMQ non garantisce la consegna dei messaggi. Se un messaggio va perso, il requester potrebbe dover ripetere la richiesta. Un meccanismo di retry può contribuire all'affidabilità della comunicazione.
+
+### Verificare la corrispondenza tra richieste e risposte
+
+Per verificare che richieste e risposte corrispondano, puoi includere identificativi univoci nei messaggi e registrare i messaggi ricevuti con i relativi identificativi.
+
+## Vantaggi di ZeroMQ in PyOrchestrate
+
+ZeroMQ è una libreria di messaggistica asincrona ad alte prestazioni adatta ai sistemi distribuiti:
+
+- **Scalabilità:** gestisce efficientemente molte connessioni e molti messaggi.
+- **Flessibilità:** supporta vari pattern, tra cui ReqRep, publish-subscribe e push-pull.
+- **Facilità d'uso:** la sua API si integra facilmente con gli agent PyOrchestrate.
+
+## Risorse
+
+- [Documentazione ufficiale ZeroMQ](https://zeromq.org/documentation/)
+- [Documentazione PyZMQ](https://pyzmq.readthedocs.io/en/latest/)
+- [Guida ZeroMQ](http://zguide.zeromq.org/page:all)

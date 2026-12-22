@@ -1,0 +1,16 @@
+---
+title: "Cos'è un orchestrator?"
+description: "Esegui Job di durata limitata e mantieni attivi Deployment in un'applicazione Python."
+---
+
+Un orchestrator esegue gli agent nei rispettivi thread o processi, con un unico
+limite di capacità condiviso. Applica un Job per eseguire un lavoro di durata
+limitata. Applica un Deployment per mantenere attivo un servizio con il numero
+di repliche desiderato. Entrambi usano un template che specifica la classe
+dell'agent, la configurazione tipizzata e i plugin.
+
+Un controller riconcilia lo stato desiderato del workload con i tentativi
+osservati. Quando il runtime monitor conferma la terminazione di un tentativo,
+un altro può usare lo slot liberato. Consulta il [ciclo di vita dei workload](/it/learn/orchestrator/index)
+per alcuni esempi e la [guida agli agent](/it/learn/agents/index) per sapere
+come definire un agent.

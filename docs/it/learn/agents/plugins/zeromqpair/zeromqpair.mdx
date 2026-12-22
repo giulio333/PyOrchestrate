@@ -1,0 +1,117 @@
+---
+title: Plugin ZeroMQPair
+description: Usa ZeroMQPair per la comunicazione bidirezionale esclusiva tra due peer.
+---
+
+# Plugin ZeroMQPair
+
+## Introduzione al pattern Pair
+
+`PAIR` è il socket ZeroMQ più semplice: un canale esclusivo e bidirezionale tra **esattamente due** peer. Non ci sono instradamento, distribuzione a più destinatari o bilanciamento del carico: ciò che una parte invia viene ricevuto dall'altra, in ordine.
+
+Quando due componenti devono comunicare solo tra loro, `PAIR` evita i vincoli degli altri pattern: niente alternanza obbligatoria come `REQ`/`REP`, topic come `PUB`/`SUB` o frame di identità come `ROUTER`/`DEALER`.
+
+<Warning title="Due soli peer">
+Un socket `PAIR` accetta una sola connessione. Un secondo peer che si collega allo stesso indirizzo non riceve un errore, ma non scambia nulla di utile. Se servono più di due partecipanti, usa [PushPull](/it/learn/agents/plugins/zeromqpushpull/zeromqpushpull) o [RouterDealer](/it/learn/agents/plugins/zeromqrouterdealer/zeromqrouterdealer).
+</Warning>
+
+## Installazione
+
+Il plugin usa `pyzmq`, una dipendenza fondamentale di PyOrchestrate:
+
+```bash
+pip install pyzmq
+```
+
+## Utilizzo
+
+A differenza degli altri plugin ZeroMQ, `ZeroMQPair` permette di scegliere quale lato apre l'indirizzo tramite `bind`. Un peer deve passare `bind=True` (predefinito), l'altro `bind=False`.
+
+### Peer A: apre l'indirizzo
+
+```python
+from PyOrchestrate.core.agent import PeriodicProcessAgent
+from PyOrchestrate.core.plugins import ZeroMQPair
+
+
+class PairAgentA(PeriodicProcessAgent):
+
+    class Config(PeriodicProcessAgent.Config):
+        limit = 10
+        execution_interval = 1.0
+        counter: int = 1
+
+    class Plugin(PeriodicProcessAgent.Plugin):
+        zmq = ZeroMQPair("tcp://*:5555", bind=True)
+
+    config: Config
+    plugin: Plugin
+
+    def runner(self):
+        super().runner()
+
+        message = f"Hello from A - Message {self.config.counter}"
+        self.logger.info(f"Peer A sending: {message}")
+        self.plugin.zmq.send(message.encode())
+        self.config.counter += 1
+```
+
+### Peer B: si collega
+
+```python
+from PyOrchestrate.core.agent import PeriodicProcessAgent
+from PyOrchestrate.core.plugins import ZeroMQPair
+
+
+class PairAgentB(PeriodicProcessAgent):
+
+    class Plugin(PeriodicProcessAgent.Plugin):
+        zmq = ZeroMQPair("tcp://localhost:5555", bind=False)
+
+    plugin: Plugin
+
+    def runner(self):
+        super().runner()
+
+        message = self.plugin.zmq.recv()
+        self.logger.info(f"Peer B received: {message.decode()}")
+        self.plugin.zmq.send(b"ACK from B")
+```
+
+Per gli argomenti del costruttore, inclusi `hwm` e un `context` condiviso, consulta il [riferimento API](/api/plugins).
+
+## Gestione degli errori
+
+### Entrambi i peer aprono l'indirizzo
+
+Se entrambi passano `bind=True`, il secondo fallisce in `initialize()` con `zmq.error.ZMQError: Address already in use`. Decidi quale peer possiede l'indirizzo, di solito quello più longevo.
+
+### Lettura e scrittura nello stesso ciclo
+
+`PAIR` è bidirezionale: inviare e ricevere subito nello stesso `runner()` può sembrare naturale, ma una `recv()` bloccante ferma l'agent fino alla risposta del peer. Usa `blocking=False` e gestisci l'assenza di messaggi:
+
+```python
+import zmq
+
+self.plugin.zmq.send(b"ping")
+
+try:
+    response = self.plugin.zmq.recv(blocking=False)
+    self.logger.info(f"Received: {response.decode()}")
+except zmq.error.Again:
+    self.logger.debug("No response yet")
+```
+
+### Nessuna riconnessione automatica
+
+I socket `PAIR` non ripristinano una connessione interrotta come la maggior parte degli altri socket ZeroMQ. Se un peer termina, il canale rimane inattivo: riavvia entrambi i lati oppure scegli un altro pattern se i peer si collegano e scollegano spesso.
+
+## Esempio completo
+
+Una versione eseguibile con due peer che comunicano in entrambe le direzioni si trova in `examples/communication/example_zmq_pair.py`.
+
+## Risorse
+
+- [Documentazione ufficiale ZeroMQ](https://zeromq.org/documentation/)
+- [Documentazione PyZMQ](https://pyzmq.readthedocs.io/en/latest/)
+- [Guida ZeroMQ — combinazioni di socket](https://zguide.zeromq.org/docs/chapter2/)

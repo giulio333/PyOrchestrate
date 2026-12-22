@@ -1,0 +1,31 @@
+---
+title: Job
+description: Esegui attività finite e ispeziona il risultato finale.
+---
+
+Un Job esegue un tentativo alla volta finché non riesce, esaurisce il numero massimo di tentativi o viene annullato. Questo Job genera un report e permette fino a due tentativi.
+
+```python
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.core.attempt import OutcomeKind
+
+
+class Report(BaseThreadAgent):
+    def execute(self) -> None:
+        super().execute()
+        self.logger.info("Generating report")
+
+
+orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+orchestrator.start()
+orchestrator.apply(JobSpec("report", AgentTemplate(Report), max_attempts=2))
+orchestrator.join()
+assert orchestrator.workload("report").result is OutcomeKind.SUCCEEDED
+```
+
+Con la modalità predefinita `STOP_ON_EMPTY`, `join()` attende il Job e arresta l'orchestrator quando tutte le attività sono terminate. Dopo l'arresto, leggi il risultato con `workload(name)`. Se il Job fallisce, lo snapshot include un campo `reason` e la [cronologia degli eventi](/advanced/orchestrator-internals/event-bus) registra gli eventi dei tentativi.
+
+Applica nuovamente la stessa specifica effettiva per ottenere il Job esistente, incluso il risultato finale. Usa un nuovo nome per eseguire un secondo Job. Un retry riparte dall'inizio, a meno che l'agent non usi un checkpoint.
+
+Usa `orchestrator.cancel("report")` per annullare un Job attivo. L'annullamento restituisce uno snapshot della richiesta accettata mentre il tentativo completa l'arresto. Per un'attività che deve rimanere attiva, usa un [Deployment](/it/learn/orchestrator/deployments).

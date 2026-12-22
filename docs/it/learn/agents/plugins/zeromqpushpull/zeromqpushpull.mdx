@@ -1,0 +1,137 @@
+---
+title: Plugin ZeroMQPushPull
+description: Distribuisci attività tra worker con ZeroMQPushPull e il pattern Push-Pull di ZeroMQ.
+---
+
+# Plugin ZeroMQPushPull
+
+## Introduzione al pattern Push-Pull
+
+Il pattern **Push-Pull** costruisce una pipeline unidirezionale. Un socket `PUSH` distribuisce le attività ai socket `PULL` collegati e ZeroMQ gestisce il bilanciamento: ogni messaggio va a **un solo** worker, scelto in sequenza tra quelli in grado di accettarlo.
+
+La distinzione tra pattern è:
+
+| Pattern | Ogni messaggio raggiunge | Direzione |
+|---------|--------------------------|-----------|
+| [PubSub](/it/learn/agents/plugins/zeromqpubsub/zeromqpubsub) | ogni subscriber interessato | unidirezionale |
+| **PushPull** | esattamente un worker | unidirezionale |
+| [ReqRep](/it/learn/agents/plugins/zeromqreqrep/zeromqreqrep) | un peer, con risposta | richiesta e risposta |
+
+Usalo per distribuire il lavoro tra un pool di worker o concatenare fasi di elaborazione in una pipeline.
+
+## Installazione
+
+Il plugin usa `pyzmq`, una dipendenza fondamentale di PyOrchestrate: se hai installato il framework, è già disponibile.
+
+```bash
+pip install pyzmq
+```
+
+## Utilizzo
+
+Dichiara il plugin nella classe `Plugin` dell'agent: PyOrchestrate lo inizializza e finalizza nel ciclo di vita dell'agent.
+
+### Esempio di produttore (PUSH)
+
+```python
+from PyOrchestrate.core.agent import PeriodicProcessAgent
+from PyOrchestrate.core.plugins import ZeroMQPushPull, SocketType
+
+
+class PushAgent(PeriodicProcessAgent):
+
+    class Config(PeriodicProcessAgent.Config):
+        limit = 20
+        execution_interval = 0.1
+        counter: int = 1
+
+    class Plugin(PeriodicProcessAgent.Plugin):
+        zmq = ZeroMQPushPull("tcp://*:5555", SocketType.PUSH)
+
+    config: Config
+    plugin: Plugin
+
+    def runner(self):
+        super().runner()
+
+        task = f"Task {self.config.counter}"
+        self.logger.info(f"Pushing task: {task}")
+        self.plugin.zmq.send(task.encode())
+        self.config.counter += 1
+```
+
+### Esempio di worker (PULL)
+
+```python
+from PyOrchestrate.core.agent import LoopingProcessAgent
+from PyOrchestrate.core.plugins import ZeroMQPushPull, SocketType
+
+
+class PullAgent(LoopingProcessAgent):
+
+    class Plugin(LoopingProcessAgent.Plugin):
+        zmq = ZeroMQPushPull("tcp://localhost:5555", SocketType.PULL)
+
+    plugin: Plugin
+
+    def cycle(self):
+        super().cycle()
+
+        task = self.plugin.zmq.recv()
+        if task == b"END":
+            self.stop()
+            return
+
+        self.logger.info(f"Processing: {task.decode()}")
+```
+
+<Warning title="Il ruolo di chi apre e chi si collega è fisso">
+`initialize()` **non** offre una scelta: il socket `PUSH` apre sempre l'indirizzo e il socket `PULL` si collega sempre. Assegna al produttore un indirizzo su cui può ascoltare (`tcp://*:5555`) e ai worker un indirizzo raggiungibile (`tcp://localhost:5555`). Qualsiasi tipo di socket diverso da `PUSH` o `PULL` solleva `ValueError`.
+</Warning>
+
+Per gli argomenti del costruttore, inclusi il limite `hwm` e un `context` condiviso, consulta il [riferimento API](/api/plugins).
+
+## Gestione degli errori
+
+### Arrestare i worker
+
+Un socket `PULL` non sa quando il produttore ha finito: resta bloccato sulla successiva `recv()`. Invia un messaggio sentinella esplicito, **uno per ogni worker**, perché ogni messaggio è consumato da un solo worker:
+
+```python
+def on_close(self):
+    super().on_close()
+
+    for _ in range(self.config.num_workers):
+        self.plugin.zmq.send(b"END")
+```
+
+### Ricezioni non bloccanti
+
+Passa `blocking=False` per ritornare subito quando non ci sono attività in coda. La chiamata solleva `zmq.error.Again` invece di attendere: gestisci quindi l'eccezione.
+
+```python
+import zmq
+
+try:
+    task = self.plugin.zmq.recv(blocking=False)
+except zmq.error.Again:
+    return  # nothing to do this cycle
+```
+
+### Connessione tardiva
+
+Un worker che si collega dopo l'avvio del produttore perde le attività già distribuite ai worker collegati in quel momento. Avvia prima i worker o fai attendere il produttore prima del primo invio.
+
+### Controllo della pressione
+
+Senza un `hwm`, un produttore più veloce dei worker fa crescere la coda di invio fino a esaurire la memoria. Imposta il limite affinché `send()` si blocchi, o sollevi un'eccezione se non bloccante, quando la coda è piena.
+
+## Esempio completo
+
+Una versione eseguibile con più worker si trova in `examples/communication/example_zmq_pushpull.py`.
+
+## Risorse
+
+- [Documentazione ufficiale ZeroMQ](https://zeromq.org/documentation/)
+- [Documentazione PyZMQ](https://pyzmq.readthedocs.io/en/latest/)
+- [Guida ZeroMQ — Divide and Conquer](https://zguide.zeromq.org/docs/chapter1/#Divide-and-Conquer)

@@ -1,0 +1,336 @@
+---
+title: PeriodicAgent
+---
+
+# PeriodicAgent
+
+Il **PeriodicAgent** è un `LoopingAgent` che esegue la propria logica principale a intervalli regolari e definiti. È adatto a logiche da eseguire periodicamente con tempi precisi.
+
+Fornisce un meccanismo integrato che controlla automaticamente la frequenza di esecuzione e può compensare i ritardi.
+
+## Perché usare PeriodicAgent?
+
+PeriodicAgent offre un meccanismo **thread-safe** per attività ripetitive a intervalli regolari. Sia come processo sia come thread usa eventi di controllo per gestire l’esecuzione. Supporta cicli **finiti** e **infiniti**; il metodo `stop` consente di arrestarlo in sicurezza.
+
+## Utilizzo
+
+Puoi creare un `PeriodicAgent` personalizzato ereditando da `PeriodicProcessAgent` o `PeriodicThreadAgent`.
+
+| Metodo | Descrizione | Ridefinizione |
+|--------|-------------| ---------|
+| [runner](#runner) | Implementa la logica ripetuta dell’agent. | Obbligatoria :green_circle: |
+| [setup](#setup) | Esegue le operazioni di setup richieste dall’agent. | Facoltativa :orange_circle: |
+| [on_stop](#on-stop) | Implementa logica personalizzata alla richiesta esterna di arresto. | Facoltativa :orange_circle: |
+| [on_close](#on-close) | Implementa logica personalizzata durante la chiusura dell’agent. | Facoltativa :orange_circle: |
+
+<Tip title="Importante">
+Assicurati di chiamare il metodo della classe genitore **per ogni metodo ridefinito**.
+
+```python{3}
+class CustomAgent(PeriodicProcessAgent):
+    def setup(self):
+        super().setup()
+        # Custom setup logic
+```
+</Tip>
+
+## Ereditarietà
+
+Le classi `PeriodicProcessAgent` e `PeriodicThreadAgent` ereditano da `PeriodicAgent`.
+
+Questa è la struttura condivisa dalle due classi.
+
+```mermaid
+classDiagram
+    class LoopingAgent {
+    }
+
+    class PeriodicAgent {
+        +execute()
+        +setup()
+        +cycle()
+        +runner()
+        +timer: PeriodicTimer
+    }
+
+    class PeriodicProcessAgent {
+    }
+    class PeriodicThreadAgent {
+    }
+
+    LoopingAgent <|-- PeriodicAgent
+    PeriodicAgent <|-- PeriodicProcessAgent
+    PeriodicAgent <|-- PeriodicThreadAgent
+```
+
+Per approfondire consulta [LoopingAgent](/it/learn/agents/built-in-agents/loopingagent).
+
+## Diagramma di sequenza
+
+Il diagramma seguente illustra il ciclo di vita di `PeriodicAgent` dopo l’avvio.
+
+```mermaid
+sequenceDiagram
+    participant Agent as PeriodicAgent
+    participant Config as Config
+    participant StateEvents as StateEvents
+    participant ControlEvents as ControlEvents
+    participant MessageChannel as MessageChannel
+    participant Orchestrator as Orchestrator
+    participant Timer as PeriodicTimer
+
+    Agent->>MessageChannel: send(AGENT_START)
+    MessageChannel->>Orchestrator: forward message
+    Agent->>Config: validate_config()
+    Agent->>ControlEvents: setup_event.wait()
+    activate ControlEvents
+    ControlEvents-->>Agent: control event triggered
+    deactivate ControlEvents
+    Agent->>Agent: setup()
+    Agent->>Timer: initialize PeriodicTimer
+    Agent->>MessageChannel: send(AGENT_READY)
+    MessageChannel->>Orchestrator: forward message
+    Agent->>StateEvents: ready_event.set()
+    Agent->>ControlEvents: execute_event.wait()
+    activate ControlEvents
+    ControlEvents-->>Agent: control event triggered
+    deactivate ControlEvents
+    Agent->>Agent: execute()
+    loop
+        Agent->>Agent: cycle()
+        Agent->>Agent: runner()
+        Agent->>Timer: wait(stop_event)
+        Timer-->>Agent: interval elapsed or stop requested
+    end
+    Agent->>Agent: on_close()
+    Agent->>MessageChannel: send(AGENT_CLOSE)
+    MessageChannel->>Orchestrator: forward message
+    Agent->>StateEvents: close_event.set()
+```
+
+Un limite finito conta le iterazioni tentate. Una `NonRecoverableException` in `runner()` fa fallire il tentativo. Un arresto cooperativo prima del limite registra una cancellazione. Consulta il [runtime monitor](/advanced/orchestrator-internals/runtime-monitor).
+
+## Configurazione
+
+La classe `PeriodicAgent` definisce il proprio oggetto di configurazione tramite `Config`.
+
+| Attributo | Predefinito | Descrizione |
+|-----------|---------|-------------|
+| logger_config | `LoggerConfig()` | Definisce la configurazione del logger. |
+| validation_policy | `ValidationPolicy()` | Definisce la policy di validazione. |
+| limit | -1 | Il numero di cicli dell’agent. Il valore -1 indica un’esecuzione senza limite. |
+| execution_interval | 1.0 | L’intervallo in secondi tra due esecuzioni consecutive. |
+| delay_compensation | False | Compensa il ritardo di esecuzione per mantenere intervalli precisi. |
+
+Per approfondire, consulta la [configurazione e validazione](/it/learn/config_and_validation).
+
+## Caso d’uso
+
+Usa `PeriodicAgent` per eseguire ripetutamente un compito a intervalli regolari e precisi, concentrandoti sulla logica mentre la temporizzazione viene gestita automaticamente.
+
+## Metodi
+
+### run
+
+```python
+@final
+```
+
+Questo è il punto di ingresso degli agent: gestisce l’intero ciclo di vita e la logica di esecuzione a basso livello. Il metodo `run()` di PeriodicAgent ridefinisce quello di `threading.Thread` o `multiprocessing.Process`.
+
+Fornisce il metodo [execute](#execute), che la classe derivata può ridefinire per specificare la logica principale dell’agent.
+
+<Warning title="Non ridefinire">
+È marcato `@final` per impedirne la ridefinizione nelle classi derivate e mantenere coerente la logica principale degli agent.
+</Warning>
+
+### setup
+```python
+@template
+```
+
+Questo metodo viene chiamato prima dell’avvio dell’agent. Può essere ridefinito per eseguire le operazioni di setup necessarie.
+
+<Tip title="Eventi di controllo">
+Il metodo setup attende l’attivazione di `control_events.setup_event`, permettendo ai sistemi esterni di controllare l’inizio della fase di setup.
+</Tip>
+
+<Tip>
+Se lo ridefinisci, assicurati di chiamare il metodo della classe genitore.
+</Tip>
+
+### execute
+
+```python
+@final
+```
+
+Questo metodo viene chiamato da `run()` e gestisce il ciclo, chiamando [cycle](#cycle) a ogni iterazione fino al raggiungimento del `limit` configurato.
+
+<Warning title="Non ridefinire">
+È marcato `@final` e non può essere ridefinito nelle classi derivate. Implementa invece [runner](#runner).
+</Warning>
+
+### cycle
+
+```python
+@final
+```
+
+Questo metodo definisce il lavoro dell’agent a ogni iterazione. Chiama `runner()` e gestisce la temporizzazione tramite `PeriodicTimer`.
+
+<Warning title="Non ridefinire">
+È marcato `@final` e non può essere ridefinito nelle classi derivate. Implementa invece [runner](#runner).
+</Warning>
+
+### runner
+
+```python
+@abstractmethod
+```
+
+Questo metodo deve essere implementato nelle classi derivate per definire la logica eseguita periodicamente.
+
+<Tip>
+Questo è l’unico metodo che DEVI implementare creando un PeriodicAgent personalizzato.
+</Tip>
+
+### stop
+
+```python
+@final
+```
+
+Questo metodo viene chiamato dai sistemi esterni per arrestare l’agent. 
+
+Gli agent non si arrestano immediatamente: completano l’iterazione corrente del metodo `execute` prima di fermarsi.
+
+<Warning title="Non ridefinire">
+È marcato `@final` per impedirne la ridefinizione nelle classi derivate e mantenere coerente la logica principale degli agent.
+</Warning>
+
+<Tip>
+Per aggiungere logica personalizzata alla richiesta di arresto, ridefinisci [on_stop](#on-stop) nella classe derivata.
+</Tip>
+
+### on_stop
+
+```python
+@optional
+```
+
+Questo metodo viene chiamato quando viene richiesto l’arresto dell’agent. Può essere ridefinito per aggiungere logica personalizzata.
+
+<Warning title="Non viene eseguito all’interno dell’agent">
+`on_stop()` viene chiamato da chi invoca `stop()`; nel percorso gestito è l’orchestrator, quindi un **thread** diverso per un agent basato su thread e un **processo** diverso per un agent basato su processo. Nel secondo caso opera su una copia: chiudere una risorsa o impostare un attributo su `self` non ha effetto sull’agent effettivamente in esecuzione.
+
+Inserisci la pulizia che deve avvenire nell’agent in [on_close](#on-close), eseguito nel contesto dell’agent alla fine del suo ciclo di vita, oppure fai reagire l’agent a `control_events.stop_event`.
+</Warning>
+
+### on_close
+
+```python
+@optional
+```
+
+Questo metodo viene chiamato alla chiusura dell’agent. Può essere ridefinito per aggiungere logica personalizzata.
+
+## Attributi
+
+### Logger
+
+```python
+logger: Logger
+```
+
+L’oggetto logger dell’agent. I livelli disponibili sono `DEBUG`, `INFO`, `SUCCESS`, `WARNING`, `ERROR` e `CRITICAL`.
+
+### Eventi di stato
+
+```python
+state_events: PeriodicAgent.StateEvents
+```
+
+L’oggetto degli eventi di stato dell’agent.
+
+### Eventi di controllo
+
+```python
+control_events: PeriodicAgent.ControlEvents
+```
+
+L’oggetto degli eventi di controllo dell’agent.
+
+### Config
+
+```python
+config: PeriodicAgent.Config
+```
+
+L’oggetto di configurazione dell’agent.
+
+### Timer
+
+```python
+timer: PeriodicTimer
+```
+
+Il timer periodico che gestisce gli intervalli di esecuzione e la compensazione dei ritardi.
+
+## Esempio
+
+In questo esempio creiamo un agent personalizzato che monitora periodicamente l’uso della CPU.
+
+```python
+import psutil
+from PyOrchestrate.core.agent import PeriodicProcessAgent
+
+
+class CPUMonitorAgent(PeriodicProcessAgent):
+
+    class Config(PeriodicProcessAgent.Config):
+        execution_interval: float = 5.0  # Check every 5 seconds
+        delay_compensation: bool = True   # Compensate delays
+        cpu_threshold: float = 80.0       # CPU alarm threshold
+
+    config: Config
+
+    def setup(self):
+        """
+        Initialize CPU monitoring.
+        """
+        super().setup()
+        self.logger.info("CPUMonitorAgent initialized")
+        self.logger.info(f"CPU threshold: {self.config.cpu_threshold}%")
+        self.logger.info(f"Check interval: {self.config.execution_interval}s")
+
+    def runner(self):
+        """
+        Monitor CPU usage and generate alarms if necessary.
+        """
+        try:
+            cpu_percent = psutil.cpu_percent(interval=1)
+            self.logger.info(f"CPU usage: {cpu_percent}%")
+            
+            if cpu_percent > self.config.cpu_threshold:
+                self.logger.warning(
+                    f"High CPU usage detected: {cpu_percent}% "
+                    f"(threshold: {self.config.cpu_threshold}%)"
+                )
+            else:
+                self.logger.debug("CPU usage normal")
+                
+        except Exception as e:
+            self.logger.error(f"Error during CPU monitoring: {e}")
+
+    def on_close(self):
+        """
+        Log the agent's shutdown.
+        """
+        super().on_close()
+        self.logger.info("CPUMonitorAgent stopped.")
+```
+
+## Uso avanzato
+
+Per approfondire il funzionamento degli agent e i casi d’uso avanzati, consulta la **sezione avanzata**.

@@ -1,25 +1,50 @@
 ---
-title: "Orchestrator"
-description: "Declare and operate workloads on a shared pool of threads and processes."
+title: Orchestrator
+description: Start and manage the agents in your application.
 ---
 
-Start the orchestrator with `start()` and apply a workload that declares
-the work you want it to run.
+The orchestrator coordinates agents: it starts them, tracks their state, and manages their shutdown. To tell it what to do, define a **workload**. Use a [Job](/learn/orchestrator/jobs) for work that should finish, or a [Deployment](/learn/orchestrator/deployments) to keep one or more agents running.
 
-- Use a [Job](/learn/orchestrator/jobs) for finite work with a terminal result.
-- Use a [Deployment](/learn/orchestrator/deployments) to maintain a replica target.
-- Use a [ConfigMap](/learn/orchestrator/config-maps) to bind shared configuration values to workload templates.
+## Run a Job
 
-`apply()`, `scale()` and `cancel()` acknowledge accepted intent and return
-a snapshot. Agent construction, startup, readiness and execution are
-asynchronous. Read the latest state with `workloads()` or `workload(name)`.
+In this example, the orchestrator starts an agent that writes a message to the log. The Job is named `report`:
 
-Each attempt receives independent configuration and plugin copies. Process
-templates require importable classes and inputs that support spawn. Use the
-main-module guard when starting an engine in a script that launches processes.
+```python
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate.core.agent import BaseThreadAgent
 
-Workload names keep their original workload type. Accepted state lives for
-the lifetime of the orchestrator.
+class ReportAgent(BaseThreadAgent):
+    def execute(self) -> None:
+        super().execute()
+        self.logger.info("Generating report")
+
+orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+orchestrator.start()
+orchestrator.apply(JobSpec("report", AgentTemplate(ReportAgent)))
+orchestrator.join()
+print(orchestrator.workload("report").result)
+```
+
+`AgentTemplate` specifies which agent to use; `JobSpec` names the Job and describes its execution. `start()` starts the orchestrator and `apply()` submits the Job. With the default configuration, `join()` waits for the work to finish and shuts down the orchestrator. Finally, `workload("report").result` shows the Job result.
+
+## Manage workloads
+
+Read the state of one workload with `workload(name)`, or retrieve all workloads with `workloads()`. While the orchestrator is running, you can also request cancellation of a Job or change the number of Deployment replicas:
+
+```python
+orchestrator.cancel("report")       # Request cancellation of the Job
+orchestrator.scale("workers", 2)   # Request two Deployment replicas
+```
+
+These calls refer to workloads already applied to a running orchestrator. An accepted request does not mean the operation has finished: agents start and stop asynchronously. Use `workload(name)` to check the latest state.
+
+To share non-sensitive configuration values between agents, use a [ConfigMap](/learn/orchestrator/config-maps). The guide explains how to bind its values to a template.
+
+## Execution details
+
+Each attempt receives independent configuration and plugin copies. Agents running in separate processes require importable classes and inputs that support spawn; in scripts, start the orchestrator inside an `if __name__ == "__main__":` guard.
+
+Once assigned to a Job or Deployment, a name retains that type for the lifetime of the orchestrator. Accepted state remains available for the same period.
 
 ## Capacity and shutdown
 

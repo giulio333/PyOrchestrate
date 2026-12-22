@@ -1,0 +1,21 @@
+name: Documentation translations
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'scripts/check_doc_translations.py'
+      - '.github/workflows/docs-translations.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - 'scripts/check_doc_translations.py'
+      - '.github/workflows/docs-translations.yml'
+
+jobs:
+  check-translations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Report translations needing review
+        run: python3 scripts/check_doc_translations.py

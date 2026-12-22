@@ -1,0 +1,45 @@
+---
+title: Deployment
+description: Mantieni il numero desiderato di repliche e aggiorna i template degli agent.
+---
+
+Un Deployment mantiene il numero desiderato di repliche di un template di agent. Questo esempio avvia due repliche su thread, attende che siano pronte e poi riduce a zero le repliche del Deployment.
+
+```python
+from time import monotonic, sleep
+
+from PyOrchestrate import AgentTemplate, DeploymentSpec, Orchestrator
+from PyOrchestrate.core.agent import LoopingThreadAgent
+
+
+class Worker(LoopingThreadAgent):
+    def cycle(self) -> None:
+        super().cycle()
+        sleep(0.1)
+
+
+orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+orchestrator.start()
+
+try:
+    orchestrator.apply(DeploymentSpec("workers", AgentTemplate(Worker), replicas=2))
+
+    deadline = monotonic() + 5
+    while orchestrator.workload("workers").ready < 2:
+        if monotonic() >= deadline:
+            raise TimeoutError("Workers did not become ready")
+        sleep(0.05)
+
+    orchestrator.scale("workers", 0)
+    orchestrator.join()
+finally:
+    orchestrator.shutdown()
+```
+
+`apply()` imposta il numero desiderato e il template. Usa `scale(name, replicas)` per cambiare solo il numero di repliche. Riducendolo a zero, le partenze in sospeso vengono revocate e ai tentativi ammessi viene richiesto un arresto cooperativo. Usa `RunMode.DAEMON` se il motore deve rimanere disponibile per successive richieste di scaling anche quando è inattivo.
+
+## Revisioni del template
+
+L'aggiornamento di una [ConfigMap](/it/learn/orchestrator/config-maps) pubblica i valori per la successiva applicazione esplicita. Un `apply` del Deployment che modifica il template effettivo crea una nuova revisione. Le istanze esistenti, comprese quelle in coda o in attesa di retry, mantengono la revisione originale e continuano a contare rispetto al numero desiderato. Le nuove istanze usano la revisione corrente. Per riavviare tutte le repliche con la revisione corrente, riduci il numero a zero, attendi la conclusione delle istanze del workload e aumenta nuovamente il numero di repliche.
+
+Ogni workload parte con `spec_version=1` e `template_revision=1`. Una modifica al numero desiderato incrementa la versione della specifica. Una modifica al template incrementa entrambi i numeri. Modificare insieme numero e template incrementa la versione della specifica una sola volta. Riapplicare un template equivalente con lo stesso numero di repliche mantiene invariati entrambi. Lo snapshot riporta anche `instance_revisions` in ordine di revisione, comprese le istanze in coda, in avvio, attive, in arresto e in attesa di retry.

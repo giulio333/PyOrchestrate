@@ -1,0 +1,289 @@
+---
+title: LoopingAgent
+---
+
+# LoopingAgent
+
+Il **LoopingAgent** è un `BaseAgent` che ripete la propria logica principale fino all’arresto. È adatto a logiche personalizzate da eseguire continuamente.
+
+Non fornisce meccanismi di attesa: la classe derivata deve implementarli per controllare la frequenza del ciclo.
+
+## Perché usare LoopingAgent?
+
+LoopingAgent offre un meccanismo **thread-safe** per attività ripetitive. Sia come processo sia come thread usa eventi di controllo per gestire l’esecuzione. Supporta cicli **finiti** e **infiniti**; il metodo `stop` consente di arrestarlo in sicurezza.
+
+
+## Utilizzo
+
+Puoi creare un `LoopingAgent` personalizzato ereditando da `LoopingProcessAgent` o `LoopingThreadAgent`.
+
+| Metodo | Descrizione | Ridefinizione |
+|--------|-------------| ---------|
+| [cycle](#cycle) | Implementa la logica ripetuta dell’agent. | Obbligatoria :green_circle: |
+| [setup](#setup) | Esegue le operazioni di setup richieste dall’agent. | Facoltativa :orange_circle: |
+| [on_stop](#on-stop) | Implementa logica personalizzata alla richiesta esterna di arresto. | Facoltativa :orange_circle: |
+| [on_close](#on-close) | Implementa logica personalizzata durante la chiusura dell’agent. | Facoltativa :orange_circle: |
+
+<Tip title="Importante">
+Assicurati di chiamare il metodo della classe genitore **per ogni metodo ridefinito**.
+
+```python{3}
+class CustomAgent(LoopingProcessAgent):
+    def setup(self):
+        super().setup()
+        # Custom setup logic
+```
+</Tip>
+
+## Ereditarietà
+
+Le classi `LoopingProcessAgent` e `LoopingThreadAgent` ereditano da `LoopingAgent`.
+
+Questa è la struttura condivisa dalle due classi.
+
+```mermaid
+classDiagram
+    class BaseAgent {
+    }
+
+    class LoopingAgent {
+        +execute()
+        +setup()
+        +cycle()
+    }
+
+    class LoopingProcessAgent {
+    }
+    class LoopingThreadAgent {
+    }
+
+    BaseAgent <|-- LoopingAgent
+    LoopingAgent <|-- LoopingProcessAgent
+    LoopingAgent <|-- LoopingThreadAgent
+```
+
+Per approfondire consulta [BaseAgent](/it/learn/agents/built-in-agents/baseagent).
+
+## Diagramma di sequenza
+
+Il diagramma seguente illustra il ciclo di vita di `LoopingAgent` dopo l’avvio.
+
+```mermaid
+sequenceDiagram
+    participant Agent as LoopingAgent
+    participant Config as Config
+    participant StateEvents as StateEvents
+    participant ControlEvents as ControlEvents
+    participant MessageChannel as MessageChannel
+    participant Orchestrator as Orchestrator
+
+    Agent->>MessageChannel: send(AGENT_START)
+    MessageChannel->>Orchestrator: forward message
+    Agent->>Config: validate_config()
+    Agent->>ControlEvents: setup_event.wait()
+    activate ControlEvents
+    ControlEvents-->>Agent: control event triggered
+    deactivate ControlEvents
+    Agent->>Agent: setup()
+    Agent->>MessageChannel: send(AGENT_READY)
+    MessageChannel->>Orchestrator: forward message
+    Agent->>StateEvents: ready_event.set()
+    Agent->>ControlEvents: execute_event.wait()
+    activate ControlEvents
+    ControlEvents-->>Agent: control event triggered
+    deactivate ControlEvents
+    Agent->>Agent: execute()
+    loop
+        Agent-->Agent: cycle()
+    end
+    Agent->>Agent: on_close()
+    Agent->>MessageChannel: send(AGENT_CLOSE)
+    MessageChannel->>Orchestrator: forward message
+    Agent->>StateEvents: close_event.set()
+```
+
+Un limite finito conta i cicli tentati. Un errore recuperabile consuma un’iterazione e il ciclo continua. Una `NonRecoverableException` fa fallire il tentativo. Un arresto cooperativo prima del limite registra una cancellazione. Consulta il [runtime monitor](/advanced/orchestrator-internals/runtime-monitor).
+
+## Configurazione
+
+La classe `LoopingAgent` definisce il proprio oggetto di configurazione tramite `Config`.
+
+| Attributo | Predefinito | Descrizione |
+|-----------|---------|-------------|
+| logger_config | `LoggerConfig()` | Definisce la configurazione del logger. |
+| validation_policy | `ValidationPolicy()` | Definisce la policy di validazione. |
+| limit | -1 | Il numero di cicli dell’agent. Il valore -1 indica un’esecuzione senza limite. |
+
+
+Per approfondire, consulta la [configurazione e validazione](/it/learn/config_and_validation).
+
+## Caso d’uso
+
+Usa `LoopingAgent` per creare un agent che esegue ripetutamente un compito, concentrandoti sulla sua logica principale.
+
+## Metodi
+
+### run
+
+```python
+@final
+```
+
+Questo è il punto di ingresso degli agent: gestisce l’intero ciclo di vita e la logica di esecuzione a basso livello. Il metodo `run()` di LoopingAgent ridefinisce quello di `threading.Thread` o `multiprocessing.Process`.
+
+Fornisce il metodo [execute](/it/learn/agents/built-in-agents/baseagent#execute), che la classe derivata può ridefinire per specificare la logica principale dell’agent.
+
+<Warning title="Non ridefinire">
+È marcato `@final` per impedirne la ridefinizione nelle classi derivate e mantenere coerente la logica principale degli agent.
+</Warning>
+
+### setup
+```python
+@template
+```
+
+Questo metodo viene chiamato prima dell’avvio dell’agent. Può essere ridefinito per eseguire le operazioni di setup necessarie.
+
+<Tip title="Eventi di controllo">
+Il metodo setup attende l’attivazione di `control_events.setup_event`, permettendo ai sistemi esterni di controllare l’inizio della fase di setup.
+</Tip>
+
+<Tip>
+Se lo ridefinisci, assicurati di chiamare il metodo della classe genitore.
+</Tip>
+
+### cycle
+
+```python
+@abstractmethod
+```
+
+Questo metodo viene chiamato da `run()` per eseguire la logica principale dell’agent. La classe derivata deve ridefinirlo per definire il comportamento dell’agent.
+
+<Tip>
+Assicurati di chiamare il metodo della classe genitore.
+</Tip>
+
+### stop
+
+```python
+@final
+```
+
+Questo metodo viene chiamato dai sistemi esterni per arrestare l’agent. 
+
+Gli agent non si arrestano immediatamente: completano l’iterazione corrente del metodo `execute` prima di fermarsi.
+
+<Warning title="Non ridefinire">
+È marcato `@final` per impedirne la ridefinizione nelle classi derivate e mantenere coerente la logica principale degli agent.
+</Warning>
+
+<Tip>
+Per aggiungere logica personalizzata alla richiesta di arresto, ridefinisci [on_stop](#on-stop) nella classe derivata.
+</Tip>
+
+### on_stop
+
+```python
+@optional
+```
+
+Questo metodo viene chiamato quando viene richiesto l’arresto dell’agent. Può essere ridefinito per aggiungere logica personalizzata.
+
+<Warning title="Non viene eseguito all’interno dell’agent">
+`on_stop()` viene chiamato da chi invoca `stop()`; nel percorso gestito è l’orchestrator, quindi un **thread** diverso per un agent basato su thread e un **processo** diverso per un agent basato su processo. Nel secondo caso opera su una copia: chiudere una risorsa o impostare un attributo su `self` non ha effetto sull’agent effettivamente in esecuzione.
+
+Inserisci la pulizia che deve avvenire nell’agent in [on_close](#on-close), eseguito nel contesto dell’agent alla fine del suo ciclo di vita, oppure fai reagire l’agent a `control_events.stop_event`.
+</Warning>
+
+### on_close
+
+```python
+@optional
+```
+
+Questo metodo viene chiamato alla chiusura dell’agent. Può essere ridefinito per aggiungere logica personalizzata.
+
+## Attributi
+
+### Logger
+
+```python
+logger: Logger
+```
+
+L’oggetto logger dell’agent. I livelli disponibili sono `DEBUG`, `INFO`, `SUCCESS`, `WARNING`, `ERROR` e `CRITICAL`.
+
+### Eventi di stato
+
+```python
+state_events: LoopingAgent.StateEvents
+```
+
+L’oggetto degli eventi di stato dell’agent.
+
+### Eventi di controllo
+
+```python
+control_events: LoopingAgent.ControlEvents
+```
+
+L’oggetto degli eventi di controllo dell’agent.
+
+### Config
+
+```python
+config: LoopingAgent.Config
+```
+
+L’oggetto di configurazione dell’agent.
+
+## Esempio
+
+In questo esempio creiamo un agent personalizzato che cerca una parola chiave in un file di log.
+
+
+```python
+from PyOrchestrate.core.agent import LoopingProcessAgent
+
+class LogMonitorAgent(LoopingProcessAgent):
+
+    def setup(self):
+        """
+        Ensure the log file exists.
+        """
+        super().setup()
+
+        self.logger.info(f"Initializing LogMonitorAgent for file: {self.config.log_file}")
+        try:
+            with open(self.config.log_file, "r") as f:
+                self.logger.info("Log file found.")
+        except FileNotFoundError:
+            self.logger.error(f"Log file {self.config.log_file} does not exist.")
+            raise
+
+    def cycle(self):
+        """
+        Monitor the log file for the specified keyword.
+        """
+        super().cycle()
+
+        self.logger.info(f"Monitoring for keyword: '{self.config.keyword}'")
+        try:
+            with open(self.config.log_file, "r") as f:
+                for line in f:
+                    if self.config.keyword in line:
+                        self.logger.warning(f"Keyword found: {line.strip()}")
+        except Exception as e:
+            self.logger.error(f"Error reading the log file: {e}")
+
+    def on_stop(self):
+        """
+        Log the agent's shutdown.
+        """
+        self.logger.info("LogMonitorAgent stopped.")
+```
+
+## Uso avanzato
+
+Per approfondire il funzionamento degli agent e i casi d’uso avanzati, consulta la **sezione avanzata**.

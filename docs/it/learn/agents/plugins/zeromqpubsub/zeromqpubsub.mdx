@@ -1,0 +1,102 @@
+---
+title: Plugin ZeroMQPubSub
+description: Usa ZeroMQPubSub per la comunicazione tra agent con il pattern Publish-Subscribe di ZeroMQ.
+---
+
+# Plugin ZeroMQPubSub
+
+## Introduzione al pattern Publish-Subscribe
+
+Nel pattern **Publish-Subscribe (PubSub)** i mittenti (publisher) inviano messaggi a topic senza conoscere i destinatari. I destinatari (subscriber) dichiarano interesse per determinati topic e ricevono i messaggi corrispondenti. Il mittente e il destinatario sono così disaccoppiati, una soluzione adatta ai sistemi distribuiti con comunicazione asincrona.
+
+## Installazione
+
+Per usare ZeroMQPubSub serve la libreria `pyzmq`, installabile con pip:
+
+```bash
+pip install pyzmq
+```
+
+## Utilizzo
+
+Puoi creare un **publisher** o un **subscriber** con `ZeroMQPubSub` e usarlo per inviare o ricevere messaggi.
+
+### Esempio di publisher
+
+```python
+from PyOrchestrate.core.agent import BaseProcessAgent
+from PyOrchestrate.core.plugins import ZeroMQPubSub, SocketType
+import zmq
+
+class MyAgent(BaseProcessAgent):
+
+    class Plugin(BaseProcessAgent.Plugin):
+        zmq = ZeroMQPubSub("tcp://localhost:5555", SocketType.PUB)
+
+    plugin: Plugin
+
+    def execute(self):
+        super().execute()
+        self.plugin.zmq.send("Hello, World!".encode())
+```
+
+### Pubblicare su un topic
+
+Un publisher che omette `topic` invia sul topic vuoto, ricevuto da tutti i subscriber. Passalo per nome per pubblicare su un topic specifico:
+
+```python
+self.plugin.zmq.send("Hello, World!".encode(), topic=b"alerts")
+```
+
+`topic` può essere passato solo per nome, così `send(message, blocking)` ha lo stesso significato degli altri plugin. Consulta [`ZeroMQPubSub.send()`](/api/plugins) per la firma completa.
+
+<Warning>
+Passare il topic come secondo argomento posizionale, `send(message, b"alerts")`, secondo l'ordine della versione 0.3.0 e precedenti, funziona ancora e genera un `DeprecationWarning`. Non funzionerà più in una versione futura.
+</Warning>
+
+### Esempio di subscriber
+
+```python
+from PyOrchestrate.core.agent import PeriodicProcessAgent
+from PyOrchestrate.core.plugins import ZeroMQPubSub, SocketType
+import zmq
+
+class SubscriberAgent(PeriodicProcessAgent):
+
+    class Plugin(PeriodicProcessAgent.Plugin):
+        zmq = ZeroMQPubSub("tcp://localhost:5555", SocketType.SUB)
+
+    plugin: Plugin
+
+    def runner(self):
+        message = self.plugin.zmq.recv()
+        self.logger.info(f"Received message: {message.decode()}")
+```
+
+## Gestione degli errori
+
+### Ritardo di connessione del subscriber
+
+I subscriber ZeroMQ impiegano tempo per collegarsi al publisher. Se il publisher invia subito, i primi messaggi possono andare persi. Per ridurre il problema puoi introdurre un'attesa prima dell'invio.
+
+### Perdita di messaggi
+
+Per impostazione predefinita ZeroMQ non accoda i messaggi per subscriber tardivi: chi si collega dopo la pubblicazione non riceve i messaggi precedenti. Puoi ritardare la pubblicazione o usare architetture basate su code.
+
+### Verificare le sottoscrizioni ai topic
+
+Per verificare che i subscriber filtrino correttamente i messaggi in base ai prefissi dei topic, puoi registrare i messaggi ricevuti e i rispettivi topic.
+
+## Vantaggi di ZeroMQ in PyOrchestrate
+
+ZeroMQ è una libreria di messaggistica asincrona ad alte prestazioni adatta ai sistemi distribuiti:
+
+- **Scalabilità:** gestisce efficientemente molte connessioni e molti messaggi.
+- **Flessibilità:** supporta vari pattern, tra cui PubSub, request-reply e push-pull.
+- **Facilità d'uso:** la sua API si integra facilmente con gli agent PyOrchestrate.
+
+## Risorse
+
+- [Documentazione ufficiale ZeroMQ](https://zeromq.org/documentation/)
+- [Documentazione PyZMQ](https://pyzmq.readthedocs.io/en/latest/)
+- [Guida ZeroMQ](http://zguide.zeromq.org/page:all)

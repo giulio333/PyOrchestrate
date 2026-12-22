@@ -1,0 +1,30 @@
+---
+title: Ciclo di vita degli agent
+description: Inizializzazione, readiness, arresto cooperativo e pulizia delle risorse.
+---
+
+Ogni tentativo di un workload valida la configurazione, inizializza i plugin e chiama `setup()`. Al termine del setup segnala la propria readiness ed entra in `execute()`. Gli agent looping e periodic chiamano `cycle()` o `runner()` dal ciclo di esecuzione integrato.
+
+<img src="/learn/introduction/agents/lifecycle_l.svg" alt="" className="block dark:hidden" />
+<img src="/learn/introduction/agents/lifecycle_d.svg" alt="" className="hidden dark:block" />
+
+## Hook del ciclo di vita
+
+- Usa `setup()` per acquisire risorse o inizializzare lo stato. Chiama `super().setup()` prima della tua logica di inizializzazione.
+- Implementa l'attività nell'hook previsto dal [tipo di agent](/it/learn/agents/types). Quando implementi `BaseThreadAgent.execute()` o `BaseProcessAgent.execute()`, chiama `super().execute()` per rispettare il controllo di avvio dell'esecuzione.
+- Usa `on_close()` per rilasciare le risorse alla fine del tentativo. La pulizia viene eseguita anche se il setup o l'esecuzione falliscono: gestisci quindi anche un'inizializzazione parziale.
+
+L'orchestrator richiede un arresto cooperativo quando annulli un Job, riduci le repliche di un Deployment o arresti il motore. I cicli integrati controllano la richiesta tra un'iterazione e l'altra. Il codice personalizzato di lunga durata dovrebbe controllare `self.control_events.stop_event.is_set()` e terminare quando è possibile farlo in sicurezza.
+
+<img src="/learn/introduction/agents/events_l.svg" alt="" className="block dark:hidden" />
+<img src="/learn/introduction/agents/events_d.svg" alt="" className="hidden dark:block" />
+
+## Eventi di stato
+
+`start_event` segnala l'ingresso nel runtime, `ready_event` il completamento del setup e `close_event` viene impostato dopo la pulizia. Per un workload gestito, usa `orchestrator.workload(name)` per leggere readiness e risultati finali. L'orchestrator trattiene lo slot del worker finché non rileva la terminazione del thread o processo.
+
+## Eventi di controllo
+
+`setup_event` ed `execute_event` consentono l'avanzamento delle rispettive fasi. `stop_event` segnala un arresto cooperativo. Per un agent gestito, il framework controlla questi eventi attraverso il [ciclo di vita del workload](/it/learn/orchestrator/index).
+
+Gli agent thread ricevono oggetti `threading.Event`. Gli agent processo ricevono oggetti [`ProcessEvent`](/api/utilities), che hanno gli stessi metodi e restano utilizzabili dall'orchestrator anche quando il processo dell'agent viene terminato bruscamente.

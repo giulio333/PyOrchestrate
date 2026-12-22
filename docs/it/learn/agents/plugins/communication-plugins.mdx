@@ -1,0 +1,155 @@
+---
+title: Plugin di comunicazione
+---
+
+# Plugin di comunicazione
+
+I plugin di comunicazione di PyOrchestrate consentono agli agent di interagire con altri agent e sistemi esterni.
+
+## Usare i plugin: gestione automatica e manuale
+
+PyOrchestrate offre due modi principali per usare i plugin di comunicazione negli agent.
+
+### 1. Inizializzazione e finalizzazione automatiche (consigliate)
+
+Definendo i plugin nella classe interna `Plugin` dell'agent, PyOrchestrate ne gestisce automaticamente l'inizializzazione e la finalizzazione durante il ciclo di vita dell'agent. È l'approccio consigliato per la maggior parte dei casi.
+
+**Esempio:**
+
+```python
+from PyOrchestrate.core.agent import BaseProcessAgent
+from PyOrchestrate.core.plugins import ZeroMQPubSub
+import zmq
+
+class MyAgent(BaseProcessAgent):
+    class Plugin(BaseProcessAgent.Plugin):
+        zmq = ZeroMQPubSub("tcp://localhost:5555", zmq.PUB)
+
+    plugin: Plugin
+
+    def execute(self):
+        super().execute()
+        self.plugin.zmq.send("Hello, World!".encode())
+```
+
+---
+
+### 2. Inizializzazione e finalizzazione manuali
+
+Puoi anche istanziare i plugin direttamente nell'agent, fuori dalla classe `Plugin`. In questo caso devi inizializzarli e finalizzarli manualmente.
+
+**Esempio:**
+
+```python
+from PyOrchestrate.core.agent import BaseProcessAgent
+from PyOrchestrate.core.plugins import ZeroMQPubSub
+import zmq
+
+class MyAgent(BaseProcessAgent):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.zmq = ZeroMQPubSub("tcp://localhost:5555", zmq.PUB)
+        self.zmq.initialize()  # Manual initialization
+
+    def execute(self):
+        super().execute()
+        self.zmq.send("Hello, World!".encode())
+
+    def on_close(self):
+        super().on_close()
+        self.zmq.finalize()  # Manual finalization
+```
+
+**Note:**
+
+- Se ridefinisci `__init__`, mantieni `**kwargs` e inoltrali a `super()`. L'orchestrator costruisce l'agent quando lo *avvia*, passando `name`, `config`, `plugin`, `control_events`, `state_events` e `generation_id`. Con il solo `def __init__(self)`, `apply()` può riuscire e l'errore emerge solo all'avvio come messaggio di log `Failed to start agent 'my_agent': MyAgent.__init__() got an unexpected keyword argument 'name'`: l'agent non viene eseguito.
+- Chiama `initialize()` sul plugin prima di usarlo.
+- Chiama `finalize()` sul plugin durante la chiusura dell'agent.
+- La gestione delle risorse è tua responsabilità.
+- Entrambe le chiamate sono idempotenti: `initialize()` ritorna subito se il plugin è già inizializzato e `finalize()` non fa nulla se `initialize()` non è mai stato eseguito o è fallito.
+
+---
+
+<Tip>
+La gestione automatica tramite `Plugin` è consigliata nella maggior parte dei casi. Quella manuale è utile per configurazioni avanzate o personalizzate che richiedono più controllo sul ciclo di vita del plugin.
+</Tip>
+
+---
+
+## Funzionalità comuni ai plugin
+
+[PubSub](/it/learn/agents/plugins/zeromqpubsub/zeromqpubsub), [ReqRep](/it/learn/agents/plugins/zeromqreqrep/zeromqreqrep), [PushPull](/it/learn/agents/plugins/zeromqpushpull/zeromqpushpull), [RouterDealer](/it/learn/agents/plugins/zeromqrouterdealer/zeromqrouterdealer) e [Pair](/it/learn/agents/plugins/zeromqpair/zeromqpair) possiedono ciascuno esattamente un socket ZeroMQ ed ereditano il comportamento da `ZeroMQSocketPlugin`: la proprietà `socket`, che solleva un'eccezione fino all'esecuzione di `initialize()`; `send()` e `recv()` con il flag `blocking`; `setsockopt()`; e `finalize()`, che chiude il socket e termina il contesto creato dal plugin.
+
+Ogni plugin aggiunge il proprio comportamento specifico:
+
+| Plugin | Comportamento aggiuntivo |
+| --- | --- |
+| `ZeroMQPubSub` | Apre PUB / collega SUB e trasporta il topic in un frame separato: `send()` accetta `topic` solo per nome, `recv()` lo elimina |
+| `ZeroMQReqRep` | Collega REQ / apre REP |
+| `ZeroMQPushPull` | Apre PUSH / collega PULL e rifiuta la direzione non supportata dal socket |
+| `ZeroMQRouterDealer` | Apre ROUTER / collega DEALER e offre `send_multipart()` e `recv_multipart()` per il frame di identità |
+| `ZeroMQPair` | Apre o collega un socket PAIR secondo `bind` |
+
+[ZeroMQPoller](/it/learn/agents/plugins/zeromqpoller/zeromqpoller) non compare nella tabella perché non possiede un socket: osserva quelli esposti dagli altri plugin.
+
+Consulta [/api/plugins](/api/plugins) per le firme complete.
+
+## Condividere un contesto
+
+ZeroMQ prevede un solo `zmq.Context` per processo e ogni plugin socket ne accetta uno tramite l'argomento facoltativo `context`. Passa lo stesso contesto a tutti per condividerlo; se ometti l'argomento, ogni plugin ne crea uno proprio.
+
+La proprietà del contesto dipende dall'argomento e determina cosa rilascia `finalize()`:
+
+| Argomento `context` | Proprietario | Cosa fa `finalize()` |
+| --- | --- | --- |
+| omesso | il plugin | chiude il socket e termina il contesto |
+| un contesto passato da te | tu | chiude il socket e lascia attivo il contesto |
+
+[ZeroMQPoller](/it/learn/agents/plugins/zeromqpoller/zeromqpoller) accetta lo stesso argomento e può essere dichiarato accanto agli altri, ma non è nella tabella: non possiede socket né richiede un contesto proprio. Memorizza quello passato e non ne crea uno se ometti l'argomento, quindi `poller.context` vale `None`; in entrambi i casi non termina mai un contesto.
+
+```python
+import zmq
+from PyOrchestrate.core.plugins import ZeroMQPubSub, ZeroMQPushPull
+
+context = zmq.Context()
+
+publisher = ZeroMQPubSub("tcp://*:5556", zmq.PUB, context=context)
+results = ZeroMQPushPull("tcp://*:5557", zmq.PUSH, context=context)
+
+# ... initialize(), use, then finalize() both plugins ...
+
+context.term()  # yours to terminate, once every socket on it is closed
+```
+
+<Warning title="Termina il contesto condiviso per ultimo">
+`zmq.Context.term()` blocca finché tutti i socket del contesto non sono chiusi. Chiamalo una volta, dopo aver finalizzato tutti i plugin che lo usano: i plugin di una classe `Plugin` vengono finalizzati un attributo alla volta, quindi terminarlo prima attenderebbe i socket ancora posseduti dagli altri plugin.
+</Warning>
+
+## Creare un plugin socket
+
+ZeroMQ ha tipi di socket non inclusi in questo modulo. Crea una sottoclasse di `ZeroMQSocketPlugin` e implementa `initialize()`: è l'unico metodo astratto e il resto del comportamento descritto sopra è ereditato.
+
+```python
+import zmq
+from PyOrchestrate.core.plugins import ZeroMQSocketPlugin
+
+
+class ZeroMQXPubXSub(ZeroMQSocketPlugin):
+
+    def initialize(self):
+        if self._initialized:
+            return
+
+        self._socket = self.context.socket(zmq.XPUB)
+        self._socket.bind(self.address)
+
+        self._initialized = True
+```
+
+Il costruttore ereditato accetta `address`, un `context` facoltativo e un `hwm` facoltativo, e non crea socket. È quindi sicuro costruire il plugin in un processo genitore che eseguirà un fork: il socket viene creato solo quando viene eseguito `initialize()`.
+
+<Warning title="Esci subito se già inizializzato">
+Il plugin manager chiama `initialize()` automaticamente e il tuo codice può chiamarlo ancora. Senza il controllo `if self._initialized: return`, una seconda chiamata lascia il primo socket aperto.
+</Warning>
+
+Un plugin che non deve accedere al proprio agent non deve definire `set_owner()`: l'implementazione predefinita ignora il proprietario. Ridefiniscilo se vuoi conservarne il riferimento, come fa il [plugin heartbeat](/examples/advanced/heartbeat-plugin).

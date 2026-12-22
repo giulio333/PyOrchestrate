@@ -1,0 +1,371 @@
+---
+title: Capability
+description: Metodi degli agent che CLI, script e client AI possono chiamare tramite l'orchestrator mentre l'agent è in esecuzione.
+---
+
+# Capability
+
+Una **capability** è un metodo di un agent che client e altri agent gestiti possono chiamare mentre l'agent è in esecuzione. L'agent continua a svolgere il proprio lavoro in `execute`, `cycle` o `runner`; la capability è un secondo punto di accesso, utilizzabile su richiesta.
+
+I client esterni usano l'[interfaccia di comando](/advanced/orchestrator-internals/command-interface) dell'orchestrator:
+
+- la CLI, con [`pyorchestrate capabilities` e `pyorchestrate invoke`](/cli/runtime-commands#capabilities);
+- uno script, tramite `PyOrchestrate.client.request`;
+- un'applicazione AI, tramite il [server MCP](/cli/mcp-server), che trasforma ogni capability in un tool chiamato `<agent>__<capability>`.
+
+<img src="/images/capability-clients-light.png" alt="Tre modi per chiamare le capability: un'applicazione AI tramite MCP, uno script tramite il client Python e la CLI." className="block dark:hidden" />
+<img src="/images/capability-clients-dark.png" alt="Tre modi per chiamare le capability: un'applicazione AI tramite MCP, uno script tramite il client Python e la CLI." className="hidden dark:block" />
+
+L'esempio usato in questa pagina è [`examples/example_capabilities.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_capabilities.py): un giardino con un agent `sensors` che misura l'umidità del terreno e un agent `valve` che irriga una zona. I due agent non si conoscono; un client, una persona tramite CLI o un modello AI, li combina.
+
+## Chiamare un Service da un agent
+
+Un Service assegna a un workload un nome stabile per le chiamate alle capability all'interno dello stesso orchestrator. Registra l'associazione in Python. Da un hook dell'agent, chiama la capability con argomenti compatibili con JSON.
+
+```python
+from PyOrchestrate import ServiceSpec
+
+orchestrator.apply_service(ServiceSpec("reports", workload="report-workers"))
+
+# Inside a managed agent
+summary = self.call_service("reports", "summarize", {"title": "Weekly report"})
+```
+
+Il Service può essere registrato prima del suo workload. Applicare di nuovo lo stesso nome aggiorna la destinazione delle chiamate future. Il broker seleziona la prima replica pronta e compatibile con capacità disponibile, in ordine di nome dell'istanza. Una replica dispone di uno slot di esecuzione per l'ammissione delle chiamate al Service. Le chiamate dirette possono comunque essere messe in coda e anche il lavoro diretto in coda rende la replica occupata per l'instradamento del Service.
+
+Ogni generazione dell'agent chiamante può avere una sola chiamata a un Service in attesa. Il broker applica anche il limite `capability_max_pending` della destinazione per le risposte. Un timeout termina l'attesa del chiamante. La replica resta occupata finché non termina, scarta una richiesta in coda scaduta o esce. Il broker non riprova mai una chiamata inoltrata. Una chiamata scaduta potrebbe aver già avuto effetto.
+
+| Codice | Significato |
+| --- | --- |
+| 400 | Argomenti o richiesta non validi |
+| 403 | La capability richiede `allow_side_effects=True` |
+| 404 | Service o capability sconosciuti |
+| 409 | Nessuna replica è pronta |
+| 429 | Le repliche compatibili sono occupate o il chiamante ha già una chiamata a un Service in attesa |
+| 500 | La capability è fallita |
+| 502 | La replica selezionata è terminata o la sua coda è stata chiusa |
+| 503 | L'orchestrator si sta arrestando o il chiamante non è gestito |
+| 504 | Il tempo disponibile per il chiamante o la capability è scaduto |
+
+Gli errori sollevano `CapabilityError`. Il timeout predefinito del chiamante è di cinque secondi e il timeout della capability limita la durata dell'attesa.
+
+L'esempio eseguibile usa `enable_command_interface=False`. Avvialo con `uv run python examples/example_internal_service.py`.
+[Visualizza l'esempio di Service interno](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_internal_service.py)
+
+Usa il [gateway HTTP](/it/learn/agents/gateway) per esporre capability selezionate di un Service a un hostname o percorso.
+
+## Dichiarare una capability
+
+Decora un metodo con `@capability` e annota i parametri e il tipo restituito. Questo è il codice dell'esempio, senza la configurazione dell'orchestrator:
+
+```python
+import threading
+import time
+
+from PyOrchestrate.core.agent import LoopingThreadAgent, PeriodicThreadAgent
+from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate import AgentTemplate, DeploymentSpec
+from PyOrchestrate.core.orchestrator import Orchestrator
+
+
+class Garden:
+    """Simulated hardware: the soil moisture of each zone, in percent."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._moisture = {"A": 41.0, "B": 18.0}
+
+    def read(self) -> dict[str, float]:
+        with self._lock:
+            return dict(self._moisture)
+
+    def dry_out(self) -> None:
+        with self._lock:
+            for zone, value in self._moisture.items():
+                self._moisture[zone] = max(0.0, value - 0.1)
+
+    def water(self, zone: str) -> None:
+        with self._lock:
+            self._moisture[zone] = min(100.0, self._moisture[zone] + 2.0)
+
+
+GARDEN = Garden()
+
+
+class Sensors(PeriodicThreadAgent):
+    """Samples the garden once a second."""
+
+    class Config(PeriodicThreadAgent.Config):
+        execution_interval: float = 1.0
+
+    config: Config
+
+    def runner(self) -> None:
+        super().runner()
+        GARDEN.dry_out()
+
+    @capability(description="Current soil moisture per garden zone, in percent.")
+    def moisture(self) -> dict[str, float]:
+        # Runs in the agent's capability thread, concurrently with `runner`:
+        # `Garden` guards its state with a lock.
+        return GARDEN.read()
+
+
+class Valve(LoopingThreadAgent):
+    """Keeps the requested zones watered until their time runs out."""
+
+    def setup(self) -> None:
+        super().setup()
+        self._lock = threading.Lock()
+        self._open_until: dict[str, float] = {}
+
+    def cycle(self) -> None:
+        super().cycle()
+        now = time.time()
+        with self._lock:
+            zones = [zone for zone, until in self._open_until.items() if until > now]
+        for zone in zones:
+            GARDEN.water(zone)
+        time.sleep(0.5)
+
+    @capability(
+        description=(
+            "Opens the irrigation valve of a garden zone ('A' or 'B') for the "
+            "given number of seconds."
+        ),
+        side_effects=True,
+        timeout=5.0,
+    )
+    def open(self, zone: str, seconds: int) -> str:
+        if zone not in ("A", "B"):
+            raise ValueError(f"Unknown zone {zone!r}: use 'A' or 'B'")
+        with self._lock:
+            self._open_until[zone] = time.time() + seconds
+        return f"Valve of zone {zone} open for {seconds} s"
+
+
+orchestrator = Orchestrator(name="garden")
+orchestrator.start()
+orchestrator.apply(DeploymentSpec("sensors", AgentTemplate(Sensors), 1))
+orchestrator.apply(DeploymentSpec("valve", AgentTemplate(Valve), 1))
+```
+
+Il decoratore accetta tre impostazioni; consulta il [riferimento API](/api/capabilities) per la firma completa:
+
+| Impostazione | Predefinito | Significato |
+|---|---|---|
+| `description` | obbligatoria | Cosa fa la capability. È tutto ciò che un client, incluso un modello AI, sa su di essa; vedi [Scrivere le descrizioni](#scrivere-le-descrizioni) |
+| `side_effects` | `False` | Indica se la chiamata modifica lo stato anziché limitarsi a leggerlo. Determina il permesso necessario; vedi [Permessi](#permessi) |
+| `timeout` | `30.0` | Secondi di attesa del risultato da parte del chiamante; vedi [Timeout](#timeout) |
+
+Il resto deriva dal metodo:
+
+- il nome della capability è quello del metodo e gli argomenti sono passati per nome;
+- il decoratore restituisce il metodo invariato, quindi il codice dell'agent può continuare a chiamarlo come qualsiasi altro metodo;
+- le capability sono ereditate: una sottoclasse che ne rideclara una la sostituisce, mentre una sottoclasse che la ridefinisce senza `@capability` la rimuove;
+- una classe agent senza capability non riceve una coda di richieste né un thread aggiuntivo.
+
+La dichiarazione viene controllata da `apply()`, che solleva un `ValueError` con classe, metodo e motivo quando una capability:
+
+- non è un normale metodo `def` (un `async def` viene rifiutato);
+- accetta `*args`, `**kwargs` o un parametro esclusivamente posizionale;
+- non annota un parametro o il tipo restituito, oppure usa un tipo non supportato;
+- ha una `description` vuota o un `timeout` non positivo.
+
+## Tipi supportati
+
+Argomenti e risultati attraversano il confine tra processi come JSON, quindi i loro tipi devono essere rappresentabili in JSON. Gli stessi tipi sono accettati per i parametri e per il valore restituito:
+
+| Tipo Python | JSON |
+|---|---|
+| `str`, `int`, `float`, `bool`, `None` | stringa, intero, numero, booleano, null |
+| `list[T]` | array di `T` |
+| `dict[str, T]` | oggetto con valori di tipo `T` |
+| `list`, `dict` senza parametri | qualsiasi array o oggetto JSON |
+| `T \| None`, `Optional[T]` | `T` o null |
+| `Literal[...]` di valori `str`, `int` o `bool` | uno dei valori elencati |
+| `TypedDict`, dataclass | oggetto con i campi dichiarati, inclusi i tipi annidati |
+
+Da queste annotazioni l'orchestrator costruisce un JSON Schema per gli argomenti e uno per il risultato. Un parametro con valore predefinito è facoltativo nello schema.
+
+Gli argomenti vengono controllati rispetto allo schema prima che la richiesta raggiunga l'agent: un argomento sconosciuto o mancante, oppure un valore del tipo errato, viene rifiutato con `400` e un messaggio che indica il parametro (`seconds`, `point.x`). Un `int` è accettato dove è atteso un `float`; un `bool` non è accettato come `int`. Un parametro dataclass arriva al metodo già costruito dal suo oggetto JSON, e un risultato dataclass viene riconvertito in un oggetto JSON:
+
+```python
+from dataclasses import dataclass
+from typing import Literal
+
+from PyOrchestrate.core.agent import LoopingThreadAgent
+from PyOrchestrate.core.capabilities import capability
+
+
+@dataclass
+class Reading:
+    zone: str
+    moisture: float
+
+
+class Probe(LoopingThreadAgent):
+    def cycle(self) -> None:
+        super().cycle()
+
+    @capability(description="Reads the soil moisture of one zone, in percent.")
+    def read(self, zone: Literal["A", "B"], averaged: bool = False) -> Reading:
+        return Reading(zone=zone, moisture=42.0)
+```
+
+Anche il risultato viene controllato rispetto al tipo restituito dichiarato: un valore che non corrisponde al tipo, o che non è affatto JSON, viene restituito al chiamante come errore `500`.
+
+Qualsiasi altro tipo, come `Any`, una union diversa da `T | None`, un `dict` con chiavi diverse da `str`, una `tuple`, un `set` o un tipo ricorsivo, viene rifiutato alla registrazione.
+
+## Quando le capability sono disponibili
+
+Un agent risponde alle chiamate alle proprie capability **mentre è in esecuzione**: dalla fine di `setup()` fino al ritorno di `execute()`. Per un `LoopingAgent` o un `PeriodicAgent` questo avviene fino all'arresto; un `BaseAgent` il cui `execute()` termina smette allora di rispondere, mentre il runtime può ancora completare la pulizia delle risorse.
+
+- L'agent inizia a rispondere prima di segnalarsi come pronto, quindi un agent pronto risponde subito e lo stato preparato da `setup()` esiste già.
+- Una chiamata a un agent non in esecuzione o non ancora pronto viene rifiutata con `409`. `pyorchestrate capabilities` mostra sia lo stato sia la disponibilità di ogni agent.
+- Le capability di un agent arrestato restano elencate insieme al suo stato, così il client può capire perché una chiamata viene rifiutata.
+- Un riavvio crea una nuova generazione con una nuova coda: le richieste rimaste nella vecchia non vengono mai eseguite dalla nuova e i rispettivi chiamanti ricevono `502`.
+- Un `PoolAgent` espone le proprie capability; quelle degli agent che supervisiona non sono raggiungibili tramite l'orchestrator esterno.
+
+## Concorrenza
+
+<Warning title="Le capability vengono eseguite in concorrenza con il lavoro dell'agent">
+Un metodo di capability viene eseguito in un thread dedicato dell'agent (`<agent>-capabilities`), **contemporaneamente** a `execute`, `cycle` o `runner`. Qualsiasi stato condiviso deve essere protetto, ad esempio con un `threading.Lock`, come fanno `Garden` e `Valve` sopra, oppure con una struttura thread-safe come `queue.Queue`.
+</Warning>
+
+Le chiamate allo stesso agent vengono servite **una alla volta**, nell'ordine di arrivo: due capability dello stesso agent non vengono mai eseguite contemporaneamente tra loro, ma possono esserlo rispetto al ciclo dell'agent. Le chiamate ad agent diversi vengono eseguite in parallelo.
+
+Il thread si trova nello stesso ambiente dell'agent. In un agent basato su processo viene eseguito nel processo dell'agent e vede lo stato dell'agent, non quello dell'orchestrator. Nell'esempio `Sensors` e `Valve` condividono il giardino simulato tramite `GARDEN`, definito a livello di modulo: funziona solo perché entrambi sono agent basati su thread nel processo dell'orchestrator; due agent basati su processi avrebbero ciascuno la propria copia.
+
+## Timeout
+
+`timeout` è il tempo che il chiamante attende per il risultato, misurato **da quando l'orchestrator riceve la richiesta**. Un chiamante può chiedere meno tempo, con `pyorchestrate invoke --timeout` o con il quarto argomento del comando `invoke`, ma mai di più: il `timeout` della capability è il limite massimo.
+
+- Una richiesta la cui scadenza passa prima che l'agent inizi a eseguirla, perché ha atteso un worker dell'interfaccia di comando o un'altra chiamata allo stesso agent, viene scartata e **non viene mai eseguita**.
+- Una chiamata già iniziata **non viene mai interrotta**: prosegue fino al termine anche dopo che il chiamante ha smesso di attendere.
+
+Un `504` può quindi significare che la chiamata non è mai iniziata oppure che è iniziata e potrebbe essere ancora in esecuzione. Per una capability con effetti collaterali, leggi lo stato prima di riprovare, oppure rendi la capability idempotente.
+
+Al massimo `capability_max_pending` chiamate (valore predefinito `4`) possono attendere contemporaneamente per un agent; un'ulteriore chiamata viene subito rifiutata con `429`, così un agent bloccato non può occupare tutti i worker dell'interfaccia di comando. Una chiamata che ha ricevuto `504` smette di essere conteggiata, anche se l'agent la sta ancora eseguendo. Sia questo limite sia il numero di worker che servono `invoke`, `command_invoke_workers` (predefinito `8`), sono impostazioni di [`Orchestrator.Config`](/cli/configuration#command-interface-options).
+
+## Arresto durante una chiamata
+
+**L'arresto di un tentativo**, riducendo le repliche del suo Deployment o cancellando il suo Job, impedisce l'ammissione di nuove chiamate. Le richieste in coda vengono scartate e i chiamanti ricevono `502`. L'agent attende la chiamata in esecuzione fino alla sua scadenza, con un breve margine per inviare la risposta. Se la chiamata è ancora in corso, la chiusura dell'agent può proseguire e il chiamante potrebbe aver già ricevuto `504`. Un effetto collaterale potrebbe essere ancora in corso a quel punto.
+
+**L'arresto dell'orchestrator** è limitato da `agent_stop_timeout`. Le chiamate ancora in attesa quando gli agent sono stati arrestati falliscono con `503`, così come ogni chiamata successiva. Un agent basato su thread ancora impegnato in una chiamata oltre `agent_stop_timeout` viene messo in quarantena e termina la chiamata autonomamente, dopo che il chiamante ha ricevuto `503`. Un agent basato su processo ancora attivo a quel punto viene terminato forzatamente, quindi la sua chiamata non viene completata.
+
+## Permessi
+
+Due comandi e un permesso, tutti configurati tramite [`allowed_commands`](/cli/configuration#command-permissions):
+
+| Nome | Consente |
+|---|---|
+| `capabilities` | Elencare le capability con lo stato e la disponibilità di ogni agent |
+| `invoke` | Chiamare le capability dichiarate senza effetti collaterali |
+| `invoke-control` | Chiamare anche le capability dichiarate con `side_effects=True`. È un permesso, non un comando: ha effetto solo insieme a `invoke` |
+
+Una chiamata a una capability con effetti collaterali senza `invoke-control` viene rifiutata con `403`.
+
+| `allowed_commands` | `capabilities` | `invoke` | `invoke-control` |
+|---|---|---|---|
+| `None` (predefinito) | sì | sì | sì |
+| `"development"` | sì | sì | sì |
+| `"production"`, `"read_only"` | sì | sì | no |
+| `"monitoring"` | sì | no | no |
+
+Un insieme esplicito permette esattamente ciò che elenca, per esempio `{"ps", "capabilities", "invoke", "invoke-control"}`.
+
+Il server MCP aggiunge un secondo controllo per i client AI: elenca le capability con effetti collaterali solo se viene avviato con `--allow-control`. Un modello può chiamarne una solo se sia il server sia l'orchestrator lo consentono.
+
+## Chiamare le capability
+
+Dalla CLI, con l'esempio del giardino in esecuzione:
+
+```bash
+pyorchestrate capabilities
+pyorchestrate invoke sensors moisture
+pyorchestrate invoke valve open --args '{"zone": "B", "seconds": 5}'
+```
+
+```text
+AGENT    STATE    READY  CAPABILITY  SIDE EFFECTS  DESCRIPTION
+sensors  running  yes    moisture    no            Current soil moisture per garden zone, in percent.
+valve    running  yes    open        yes           Opens the irrigation valve of a garden zone ('A' or 'B') for the given number of seconds.
+```
+
+Consulta [Comandi di runtime](/cli/runtime-commands#capabilities) per le opzioni e i payload JSON.
+
+Da Python, invia il comando `invoke` con `PyOrchestrate.client.request`. I suoi argomenti sono l'agent, la capability, l'oggetto degli argomenti e, facoltativamente, un tempo disponibile in secondi:
+
+```python
+from PyOrchestrate.client import request
+
+response = request(
+    "tcp://127.0.0.1:5555",
+    "invoke",
+    ["valve", "open", {"zone": "B", "seconds": 5}],
+    sender="my-script",
+    timeout=10.0,
+)
+if response["status"] == "success":
+    print(response["data"]["result"])
+else:
+    print(response["code"], response["error"])
+```
+
+Attendi più a lungo del `timeout` della capability, come fa la CLI che attende cinque secondi in più, affinché il `504` dell'orchestrator arrivi prima del timeout del client.
+
+Da un'applicazione AI, registra il [server MCP](/cli/mcp-server); le capability del giardino appaiono come tool `sensors__moisture` e `valve__open`.
+
+## Errori
+
+Una chiamata rifiutata o fallita restituisce un codice e un messaggio di errore:
+
+| Codice | Significato |
+|---|---|
+| `400` | Gli argomenti non corrispondono allo schema; l'agent non li riceve |
+| `403` | `invoke` non è consentito, oppure la capability ha effetti collaterali e `invoke-control` non è consentito |
+| `404` | Agent sconosciuto, oppure l'agent non ha la capability richiesta |
+| `409` | L'agent non è in esecuzione o non è ancora pronto |
+| `429` | L'agent ha già `capability_max_pending` chiamate in attesa |
+| `500` | Il metodo ha sollevato un'eccezione (il messaggio è `<ExceptionType>: <message>`) oppure ha restituito un valore che non corrisponde al tipo dichiarato |
+| `502` | L'agent è terminato o è stato riavviato durante la chiamata |
+| `503` | L'orchestrator si sta arrestando |
+| `504` | Il tempo è scaduto: la chiamata non è mai iniziata, oppure è iniziata e potrebbe essere ancora in esecuzione |
+
+Un'eccezione sollevata dal metodo non arresta l'agent né il suo thread delle capability: la chiamata successiva viene servita normalmente.
+
+## Dati di grandi dimensioni
+
+Tutto ciò che una capability riceve e restituisce viaggia come JSON attraverso l'interfaccia di comando e la coda dell'agent, e i suoi argomenti vengono copiati nello storico degli eventi. Non passare immagini, registrazioni o file di grandi dimensioni: passa invece **percorsi locali**. Il server MCP, l'orchestrator e gli agent vengono eseguiti sulla stessa macchina, quindi un percorso scritto da uno di essi può essere letto dagli altri.
+
+## Scrivere le descrizioni
+
+Un modello AI decide se e come chiamare una capability basandosi solo su due elementi: la sua `description` e il suo JSON Schema. Lo schema contiene i nomi e i tipi dei parametri, ma non il testo che li descrive; la descrizione deve quindi spiegare il resto:
+
+- cosa fa la capability e cosa modifica quando ha effetti collaterali;
+- le unità dei numeri (`seconds`, `percent`) e i valori accettati da un parametro;
+- il significato del risultato.
+
+Preferisci `Literal["A", "B"]` a uno `str` controllato a runtime: i valori consentiti appaiono così nello schema come `enum` leggibile dal modello e un valore errato viene rifiutato con `400` prima della chiamata.
+
+Una descrizione ha un costo: il client MCP invia al modello la descrizione di ogni tool elencato a ogni richiesta. Mantieni ciascuna descrizione precisa e breve e dichiara come capability le operazioni di cui un client ha effettivamente bisogno.
+
+## Storico
+
+Ogni `invoke` che raggiunge il broker delle capability dell'orchestrator viene registrato nello [storico degli eventi](/cli/runtime-commands#history), con categoria `capability` e nome evento `CAPABILITY_INVOKED`. Il campo `data` contiene `capability`, `side_effects`, `outcome` (`ok` o il codice di errore), `duration_ms` e `args`, con ogni valore troncato a `history_payload_bytes`. Il risultato non viene registrato. Questo comprende le chiamate riuscite e fallite e quelle rifiutate dal broker (`400` per argomenti fuori schema, `403` per effetti collaterali, `404`, `409`, `429`, `503`); un `invoke` rifiutato prima di raggiungere il broker, perché il comando non è consentito o i suoi argomenti sono malformati, non lascia traccia.
+
+```bash
+pyorchestrate history --type CAPABILITY_INVOKED
+```
+
+## Limitazioni note
+
+- Una `BaseException` che non è una `Exception`, come `SystemExit` o `KeyboardInterrupt`, sollevata dentro una capability termina il thread delle capability dell'agent. Le chiamate successive a quell'agent ricevono `504` fino al suo riavvio.
+- Un programma che termina senza chiamare `orchestrator.shutdown()` attende le chiamate `invoke` ancora in corso, ciascuna per al massimo il `timeout` della relativa capability, prima che l'interprete termini.
+- I client MCP leggono normalmente l'elenco dei tool una sola volta, quando si collegano. Consulta [Server MCP](/cli/mcp-server#capability-tools).
+
+## Riferimento API
+
+- [Capability](/api/capabilities): `capability`, `CapabilitySpec`, `CapabilityError` e i tipi supportati
+- [Orchestrator](/api/orchestrator): `CapabilityBroker` e le impostazioni `capability_max_pending` e `command_invoke_workers`

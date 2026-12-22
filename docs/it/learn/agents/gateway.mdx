@@ -1,0 +1,139 @@
+---
+title: "Gateway HTTP"
+description: "Esponi capability selezionate di un Service a indirizzi HTTP stabili."
+---
+
+Il gateway associa un hostname o un percorso HTTP a un [Service](/it/learn/agents/capabilities)
+con nome. Il broker del Service seleziona una replica pronta che supporta la capability
+e ha capacità disponibile per eseguirla. Puoi sostituire una replica senza cambiare
+il suo indirizzo HTTP. Gli agent possono usare `call_service` anche a gateway fermo.
+
+## Chiamare una capability
+
+Installa l’extra `web` ed esegui l’[esempio del gateway](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_http_gateway.py).
+
+```bash
+uv run --extra web python examples/example_http_gateway.py
+```
+
+```bash
+curl --fail-with-body --max-time 10 -sS http://127.0.0.1:8001/reports \
+  -H 'Content-Type: application/json' \
+  --data '{"capability":"summarize","arguments":{"title":"Weekly report"}}'
+```
+
+```json
+{"result":"Weekly report summarized"}
+```
+
+Usa `POST` con un oggetto JSON UTF-8 contenente `capability` e `arguments`.
+Per una capability senza argomenti usa un oggetto vuoto. Nomi e tipi degli argomenti
+seguono la dichiarazione della capability. Il gateway accetta richieste fino a 64 KiB
+e 64 livelli di oggetti e array JSON, incluso l'oggetto esterno della richiesta.
+
+## Configurare le Route
+
+Passa un `GatewayConfig` a `Orchestrator.Config` per abilitare il listener HTTP.
+L'orchestrator apre l'indirizzo configurato durante `start()`. La chiamata a
+`stop()` richiede l'arresto del listener e `shutdown()` ne attende la terminazione.
+L'indirizzo predefinito è `127.0.0.1:8001`.
+
+```python
+from PyOrchestrate import GatewayConfig, Orchestrator, RouteSpec, RunMode, ServiceSpec
+
+orchestrator = Orchestrator(
+    Orchestrator.Config(
+        run_mode=RunMode.DAEMON,
+        gateway=GatewayConfig(
+            routes=(
+                RouteSpec(service="reports", path="/reports", capabilities=("summarize",)),
+                RouteSpec(
+                    service="reports",
+                    hostname="reports.example.com",
+                    capabilities=("summarize",),
+                ),
+            ),
+        ),
+    )
+)
+orchestrator.apply_service(ServiceSpec("reports", "report-workers"))
+orchestrator.start()
+```
+
+Imposta `host` e `port` su `GatewayConfig` per scegliere un altro indirizzo. Con
+`port=0`, il sistema operativo sceglie una porta libera, disponibile tramite
+`orchestrator.gateway_address` dopo l'avvio. Usa la modalità daemon con `join()`
+se il listener deve rimanere attivo mentre i workload scalano a zero.
+
+Ogni Route usa un selettore. Le Route basate sul percorso richiedono una
+corrispondenza esatta, distinguendo maiuscole e minuscole. Le Route basate
+sull'hostname corrispondono a `POST /` usando l'header `Host` della richiesta,
+senza distinguere maiuscole e minuscole e ignorando un eventuale punto finale e
+la porta. Un hostname corrispondente ha precedenza su una Route con percorso `/`.
+Mantieni `Host` quando usi un proxy per le Route basate sull'hostname. Per provare
+la configurazione in locale, invia la stessa richiesta JSON a
+`http://127.0.0.1:8001/` con `Host: reports.example.com`.
+
+Le Route vengono caricate all'avvio. Applicare nuovamente un'associazione a un
+Service o sostituire repliche ha effetto sulle richieste successive allo stesso
+indirizzo. Le applicazioni che dispongono già di un server ASGI possono comunque
+usare `create_gateway_app` da `PyOrchestrate.web_interface.gateway`.
+
+## Controllare l’accesso
+
+Ogni Route espone solo i nomi presenti in `capabilities`. Le capability di sola
+lettura possono essere chiamate senza credenziali quando il gateway non ha un
+bearer token configurato. Se configuri un token, i client lo inviano a ogni
+richiesta verso una Route configurata.
+
+Per esporre una capability dichiarata con `side_effects=True`, includi il suo
+nome sia in `capabilities` sia in `side_effect_capabilities`. Imposta
+`auth_token_env` sul nome della variabile d'ambiente che contiene il token. Usa
+HTTPS sul punto di accesso pubblico.
+
+```python
+config = GatewayConfig(
+    routes=(
+        RouteSpec(
+            service="reports",
+            path="/reports",
+            capabilities=("summarize", "publish"),
+            side_effect_capabilities=("publish",),
+        ),
+    ),
+    auth_token_env="REPORTS_GATEWAY_TOKEN",
+)
+```
+
+I client inviano `Authorization: Bearer <token>`. Il gateway controlla la
+dichiarazione della capability della replica selezionata a ogni invocazione:
+anche una sostituzione che introduce un effetto collaterale richiede quindi
+un'autorizzazione esplicita.
+
+## Errori e scadenze
+
+Gli errori restituiscono un codice stabile in `{"error":{"code":"..."}}`.
+
+| HTTP | Codice | Significato |
+| --- | --- | --- |
+| 400 | `invalid_request` | Host, JSON o argomenti della capability non validi |
+| 401 | `unauthorized` | Autenticazione bearer non riuscita |
+| 403 | `forbidden` | La Route non consente gli effetti collaterali della capability |
+| 404 | `route_not_found` / `target_not_found` | Route, Service o capability esposta non trovati |
+| 405 | `method_not_allowed` | Il gateway accetta POST |
+| 409 | `no_ready_replica` | Il Service non ha repliche pronte |
+| 413 / 415 | `body_too_large` / `unsupported_media_type` | Corpo troppo grande o tipo di contenuto non supportato |
+| 429 | `replicas_busy` | Le repliche compatibili non hanno capacità libera |
+| 500 | `invocation_failed` | La capability è fallita o ha restituito un risultato non valido |
+| 502 | `replica_lost` | La replica selezionata è terminata o la sua coda è stata chiusa |
+| 503 | `service_unavailable` | Il broker è stato chiuso |
+| 504 | `deadline_exceeded` | Il tempo disponibile per la richiesta è scaduto |
+
+Imposta `timeout` su `GatewayConfig` per modificare il limite predefinito di
+cinque secondi. Il timeout della capability può ridurre l'attesa. Dopo un timeout,
+la replica selezionata potrebbe ancora eseguire la capability e rimane occupata
+fino al suo completamento o alla sua uscita. Il gateway inoltra ogni richiesta
+una sola volta. Prima di riprovare, considera che la chiamata originale potrebbe
+aver già avuto effetto.
+
+Per eseguire il Service senza HTTP, usa l’[esempio di Service interno](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_internal_service.py).

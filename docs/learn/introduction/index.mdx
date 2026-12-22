@@ -3,30 +3,30 @@ title: "Introduction to PyOrchestrate"
 description: "Run finite jobs and long-lived workers as threads or processes in a Python application."
 ---
 
-PyOrchestrate runs and supervises work inside a Python application. A data
-pipeline might run a report once, collect measurements every minute, and keep
-two workers available to process incoming items. Each task has its own code
-and lifecycle. The orchestrator manages their execution and shared capacity.
+PyOrchestrate helps you build Python applications from independent agents.
+Each agent performs a task, while an orchestrator manages how and when those
+agents run. Agents can perform a task once, repeat it at regular intervals,
+or remain active and wait for work.
 
 <img src="/images/introduction-light.png" alt="" className="block dark:hidden" />
 <img src="/images/introduction-dark.png" alt="" className="hidden dark:block" />
 
 ## Agents and workloads
 
-An [agent](/learn/agents/index) is a Python class that implements a task. The
-built-in agent classes support one-off execution, continuous loops, and
-periodic runs. You choose whether the agent runs in a thread or a process.
+An [agent](/learn/agents/index) encapsulates an independent task and the logic
+needed to perform it. A **template** describes how to create the agent,
+specifying its Python class, configuration, and plugins. A **workload** tells
+the [orchestrator](/learn/orchestrator/index) how to run and manage the task.
 
-An agent template combines that class with its configuration and plugins.
-A workload tells the [orchestrator](/learn/orchestrator/index) how to run it.
+There are two workload types: **Job** and **Deployment**.
 
 <img src="/images/introduction-workloads-light.png" alt="Job and Deployment, the two workload types in PyOrchestrate." className="block dark:hidden" />
 <img src="/images/introduction-workloads-dark.png" alt="Job and Deployment, the two workload types in PyOrchestrate." className="hidden dark:block" />
 
-| Workload | Use it when | What the orchestrator does |
+| Workload | Example | What the orchestrator does |
 | --- | --- | --- |
-| [Job](/learn/orchestrator/jobs) | Work should finish, such as generating a report | Runs an attempt, retries within the configured limit, and records the terminal result |
-| [Deployment](/learn/orchestrator/deployments) | Workers should stay available, such as consumers of a queue | Maintains a target number of replicas and replaces replicas that exit |
+| [Job](/learn/orchestrator/jobs) | Generate a report | Runs an attempt, retries within the configured limit, and records the terminal result |
+| [Deployment](/learn/orchestrator/deployments) | Monitor the temperature | Maintains a target number of replicas and replaces replicas that exit |
 
 The orchestrator tracks attempts as they start, become ready, and exit. It
 admits work as slots become available and coordinates shutdown. You can inspect
@@ -34,16 +34,22 @@ a workload while it runs, scale a Deployment, or cancel a Job.
 
 ## Configuration and communication
 
-Agents declare typed settings in a [configuration class](/learn/config_and_validation).
-Use [ConfigMaps](/learn/orchestrator/config-maps) to share non-sensitive
-values across templates. [Communication plugins](/learn/agents/plugins/communication-plugins)
-provide messaging patterns such as publish/subscribe and request/reply.
+Each agent can have its own [configuration](/learn/config_and_validation),
+such as the maximum number of requests to handle per minute.
+[ConfigMaps](/learn/orchestrator/config-maps) let you share non-sensitive
+configuration values. Plugins add capabilities to agents, such as
+[communication with other components](/learn/agents/plugins/communication-plugins).
 
-Expose an agent method as a [capability](/learn/agents/capabilities) when
-another component needs to call it and receive a result. A named Service
-routes those calls to an available replica. The optional
-[HTTP gateway](/learn/agents/gateway) exposes selected Service capabilities
-at configured paths or hostnames.
+An agent can make some of its functions available to other components. For
+example, an agent that monitors the temperature could provide a function to
+read the current value. In PyOrchestrate, a function exposed this way is called
+a [capability](/learn/agents/capabilities).
+
+A **Service** gives a name to a group of agents performing the same task and
+directs requests to one that is available.
+
+The [HTTP gateway](/learn/agents/gateway) is optional and lets other
+applications call selected capabilities over HTTP.
 
 ## Operating a running application
 

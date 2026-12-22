@@ -1,0 +1,31 @@
+---
+title: "PoolAgent"
+description: "Supervisiona i workload figli tramite un orchestrator interno."
+---
+
+Un PoolAgent avvia un orchestrator interno e applica i Job e Deployment elencati in `Config.workloads`. Imposta `orchestrator_config` per scegliere la capacità interna e la modalità di esecuzione. Per impostazione predefinita l'interfaccia di comando interna è disabilitata e la modalità è `STOP_ON_EMPTY`.
+
+```python
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate.core.agent import PeriodicThreadAgent, PoolThreadAgent
+
+
+class Worker(PeriodicThreadAgent):
+    def runner(self) -> None:
+        self.logger.info("Running one child iteration")
+
+
+child = AgentTemplate(Worker, Worker.Config(limit=1))
+config = PoolThreadAgent.Config(
+    workloads=[JobSpec("first", child), JobSpec("second", child)],
+    orchestrator_config=Orchestrator.Config(
+        max_workers=1, enable_command_interface=False
+    ),
+)
+```
+
+Imposta `config_maps=(ConfigMapSpec("defaults", {"batch": 4}),)` per inizializzare il motore interno prima di applicare i workload figli. Ogni pool possiede le proprie mappe, quindi un figlio risolve i riferimenti rispetto al proprio pool anche se l'orchestrator genitore ha una mappa con lo stesso nome.
+
+Il controller interno abilita l'uscita automatica dopo l'applicazione di tutte le specifiche figlie. Con un solo slot interno, il secondo Job attende la terminazione del primo tentativo. In modalità `DAEMON` il motore interno rimane aperto fino alla chiusura del pool. Ridefinisci `pre_runner()` o `post_runner()` per eseguire lavoro insieme alla supervisione. Quando ridefinisci setup o pulizia, chiama gli hook della classe genitore.
+
+Consulta l'[API Agent](/api/agent) e la [guida al ciclo di vita dei workload](/it/learn/orchestrator/index).

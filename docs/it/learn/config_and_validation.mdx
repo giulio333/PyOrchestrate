@@ -1,0 +1,158 @@
+---
+title: Configurazione e validazione
+---
+
+# Configurazione e validazione
+
+<img src="/learn/config_l.svg" alt="alt text" className="block dark:hidden" />
+<img src="/learn/config_d.svg" alt="alt text" className="hidden dark:block" />
+
+Ogni agent e orchestrator in PyOrchestrate dispone di un **oggetto Config**,
+che definisce il comportamento del componente.
+
+Invece di scrivere i parametri direttamente nelle classi, `Config` offre un modo strutturato per:
+
+- Memorizzare gli **attributi integrati** (intervallo del ciclo, modalità di esecuzione e così via).
+- Aggiungere **attributi definiti dall'utente** (percorsi di output, soglie, valori personalizzati).
+- Validare i parametri prima dell'esecuzione (vedi [Validazione](#validazione)).  
+
+## Come funziona
+
+Una classe `Config` è sempre definita all'interno del proprio agent o orchestrator.
+
+- **Valori predefiniti:** gli attributi di classe definiscono i valori iniziali.
+- **Sostituzione nella classe:** puoi creare una sottoclasse e ridefinire i valori predefiniti.
+- **Sostituzione a runtime:** puoi passare i valori direttamente al costruttore.  
+
+```python
+class MyAgent(PeriodicProcessAgent):
+
+    class Config(PeriodicProcessAgent.Config):
+        # Overriding Built-in attribute, inherited from parent
+        limit = 5
+
+        # User-defined attribute
+        output_directory = "output"
+
+    config: Config
+
+# Override at runtime
+custom_config = MyAgent.Config(limit=10, output_directory="custom")
+```
+
+<Tip>
+La classe `Config` eredita dalla classe `Config` del rispettivo genitore. Puoi così personalizzare la configurazione mantenendo gli attributi integrati.
+</Tip>
+
+L'annotazione `config: Config` sotto la classe interna permette al type checker
+e all'editor di riconoscere su `self.config` gli attributi personalizzati invece
+di quelli della classe base. PyOrchestrate include il marcatore
+[PEP 561](https://peps.python.org/pep-0561/), quindi questo vale anche per una
+copia installata del pacchetto, non solo all'interno del repository.
+
+## Attributi integrati e definiti dall'utente
+
+- **Attributi integrati**: forniti dalla classe base, controllano il comportamento fondamentale.
+- **Attributi definiti dall'utente**: definiti da te per la tua logica personalizzata.
+
+Il framework li tratta allo stesso modo, quindi puoi combinarli liberamente.  
+
+<Tip>
+Gli **attributi integrati** sono documentati. Per esempio, consulta la [configurazione di LoopingAgent](/it/learn/agents/built-in-agents/loopingagent#configurazione):
+</Tip>
+
+## Associazioni ConfigMap
+
+Un template di workload può associare una chiave di una ConfigMap nominata a un
+campo pubblico di istanza annotato nella `Config` dell'agent. Le associazioni
+prevalgono sui valori specificati direttamente per quei campi prima che il motore
+esegua `Config.validate()`. Le annotazioni supportate includono i tipi scalari JSON,
+`Any`, union, `Literal`, `list[T]` e `dict[str, T]`. I tipi scalari devono
+corrispondere esattamente: per esempio, associare `true` a un campo `int` non supera
+la validazione. Consulta [ConfigMap](/it/learn/orchestrator/config-maps).
+
+## Validazione
+
+La **validazione** verifica che i valori della configurazione siano corretti.
+
+L'orchestrator valida la propria configurazione durante la costruzione. Quando
+applichi un workload, valida anche la configurazione del template prima di
+accettarne la specifica. Un errore di validazione bloccante solleva `ValueError`
+e lascia invariato qualsiasi workload già accettato.
+
+Un agent ripete la validazione nel proprio runtime, prima dell'inizializzazione
+dei plugin, di `setup()` e di `execute()`. Se questa validazione fallisce, il
+tentativo segnala un errore nello [storico degli eventi](/advanced/orchestrator-internals/event-bus).
+
+### Validazione personalizzata
+
+Ogni `Config` ha un metodo `validate` che puoi ridefinire per aggiungere
+**regole personalizzate** ai tuoi attributi.
+
+```python
+class Config(BaseClassConfig):
+    """Configuration with a single custom field and simple validation."""
+
+    threshold: int = 10
+
+    def validate(self):
+        results = super().validate()
+
+        # Raise ERROR if threshold is not between 0 and 30
+        if self.threshold < 0 or self.threshold > 30:
+            results.append(
+                ValidationResult(
+                    field="threshold",
+                    message="Threshold must be between 0 and 30.",
+                    severity=ValidationSeverity.ERROR,
+                )
+            )
+        return results
+```
+
+### Policy di validazione
+
+La validazione applica controlli predefiniti. Puoi ridefinire l'attributo
+`validation_policy` per decidere quanto debbano essere rigorosi.
+
+```python
+from PyOrchestrate.core.base import BaseClassConfig
+from PyOrchestrate.core.utilities.validation import ValidationPolicy
+
+class Config(BaseClassConfig):
+    threshold: int = 10
+    validation_policy = ValidationPolicy(
+        ignore_warnings=False,
+        ignore_errors=False
+    )
+```
+
+Questo ti permette di:
+- Ignorare gli avvisi, utile in fase di sviluppo.
+- Applicare rigorosamente gli errori, ideale in produzione.  
+
+---
+
+### Gravità della validazione
+
+Ogni problema è associato a un **livello di gravità**:
+
+| Gravità | Descrizione |
+| -------------- | :---------- |
+| `WARNING` | Il componente si avvia comunque, ma viene prodotto un messaggio di log. |
+| `ERROR` | L'esecuzione normale viene interrotta, a meno che la policy non ignori gli errori. |
+| `CRITICAL` | Controlli che non devono **mai** essere ignorati, riservati alle regole essenziali degli agent integrati. |
+
+---
+
+## Perché è importante
+
+La validazione assicura che il componente raggiunga setup ed esecuzione solo dopo
+che la sua configurazione ha superato la policy attiva.
+
+Aiuta a prevenire:
+- bug nascosti causati da errori di battitura nelle configurazioni;
+- errori a runtime difficili da interpretare;
+- avvio degli agent con valori predefiniti non sicuri.
+
+Consente così di individuare presto gli errori e mantenere prevedibile il sistema.
