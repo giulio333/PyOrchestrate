@@ -108,6 +108,7 @@ def runtime() -> Iterator[ManifestRuntime]:
         Orchestrator.Config(
             run_mode=RunMode.DAEMON,
             enable_command_interface=False,
+            min_ready_time=0.2,
             max_workers=manifest.max_workers,
             gateway=manifest.gateway,
         )

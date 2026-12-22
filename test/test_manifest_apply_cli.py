@@ -35,6 +35,7 @@ class Worker(BaseProcessAgent):
     class Config(BaseProcessAgent.Config):
         label: str = "one"
         broken: bool = False
+        crash_after: float = 0.0
 
     config: Config
 
@@ -45,6 +46,9 @@ class Worker(BaseProcessAgent):
 
     def execute(self):
         super().execute()
+        if self.config.crash_after:
+            time.sleep(self.config.crash_after)
+            raise RuntimeError("cannot run")
         self.control_events.stop_event.wait()
 
     def on_stop(self):
@@ -171,6 +175,15 @@ def test_wait_timeout_exits_1(tmp_path):
         # Nothing is undone; the previous file brings the replica back.
         app.write(1)
         assert app.apply("--wait", "30").returncode == 0
+
+
+def test_wait_does_not_accept_a_replica_that_crashes_once_started(tmp_path):
+    with started(tmp_path) as app:
+        app.write(1, crash_after=1.5)
+        result = app.apply("--wait", "8")
+        assert result.returncode == 1
+        assert "ready" not in result.stdout
+        assert "not ready after 8 s: workers (0/1 ready)" in result.stderr
 
 
 def test_wait_accepts_a_deployment_scaled_to_zero(tmp_path):

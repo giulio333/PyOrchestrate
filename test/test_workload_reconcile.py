@@ -101,6 +101,7 @@ def rolling(target, *instances, minimum=2):
             item.active = status in ("ready", "stopping", "unready")
             item.ready = status in ("ready", "early", "stopping")
             item.stopping = status == "stopping"
+            item.ready_since = 0.0 if status in ("ready", "stopping") else None
         state.instances[item.id] = item
         made.append(item)
     return state, made
@@ -146,6 +147,15 @@ def test_rollout_waits_for_a_stopping_instance(revision):
         3, (1, "ready"), (1, "ready"), (2, "ready"), (revision, "stopping")
     )
     assert reconcile(state, 0).stop == ()
+
+
+def test_rollout_waits_until_the_replacement_has_been_ready_for_long_enough():
+    state, (first, _, new) = rolling(3, (1, "ready"), (1, "ready"), (2, "ready"))
+    new.ready_since = 10.0
+    early = reconcile(state, 12.0, min_ready_time=3.0)
+    assert (early.stop, early.deadline) == ((), 13.0)
+    later = reconcile(state, 13.0, min_ready_time=3.0)
+    assert (later.stop, later.deadline) == ((first.key,), None)
 
 
 def test_rollout_waits_for_missing_replicas_and_for_those_it_just_replaced():

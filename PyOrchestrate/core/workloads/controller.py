@@ -50,12 +50,16 @@ class WorkloadController:
         launch: Callable[[TemplateRevision, str, AttemptKey, str], None],
         stop: Callable[[str, AttemptKey], None],
         retire: Callable[[str, TerminalAttempt], None],
+        terminate: Callable[[str, AttemptKey], None],
+        min_ready_time: float,
         clock: Callable[[], float] = monotonic,
     ):
         self.pool = pool
         self._launch = launch
         self._stop = stop
         self._retire = retire
+        self._terminate = terminate
+        self._min_ready_time = min_ready_time
         self._clock = clock
         self._states: dict[str, WorkloadState] = {}
         self._attempts: dict[AttemptKey, tuple[WorkloadState, Instance]] = {}
@@ -289,6 +293,10 @@ class WorkloadController:
                 instance.active |= active
                 if ready is not None:
                     instance.ready = ready
+                if not (instance.active and instance.ready):
+                    instance.ready_since = None
+                elif instance.ready_since is None:
+                    instance.ready_since = self._clock()
 
         self._post(observe)
 
@@ -372,7 +380,7 @@ class WorkloadController:
             self.drained.set()
 
     def _reconcile(self, state: WorkloadState, now: float) -> float | None:
-        decision = reconcile(state, now)
+        decision = reconcile(state, now, self._min_ready_time)
         for instance_id in decision.revoke:
             self._waiting.pop(instance_id, None)
             del state.instances[instance_id]
@@ -380,6 +388,17 @@ class WorkloadController:
             _, instance = self._attempts[key]
             instance.stopping = True
             self._stop(instance.name, key)
+        for item in state.instances.values():
+            replaced = item.revision.number < state.minimum_revision
+            if (
+                item.stopping
+                and item.key is not None
+                and not item.forced
+                and (replaced or state.removing)
+            ):
+                # Its slot or its name is awaited: an ignored stop must end.
+                item.forced = True
+                self._terminate(item.name, item.key)
         for _ in range(decision.create):
             instance_id = uuid4()
             name = state.prepared.spec.name
@@ -440,6 +459,11 @@ class WorkloadController:
             sum(item.active and not item.stopping for item in instances),
             sum(item.ready and item.active and not item.stopping for item in instances),
             sum(item.stopping for item in instances),
+            sum(
+                (available_at := item.available_at(self._min_ready_time)) is not None
+                and available_at <= now
+                for item in instances
+            ),
             state.result,
             state.attempts_started,
             min(

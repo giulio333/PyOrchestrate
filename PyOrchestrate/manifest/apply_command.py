@@ -63,7 +63,7 @@ def _format(result: dict) -> str:
 def _is_ready(status: dict) -> bool:
     return (
         status["stopping"] == 0
-        and status["ready"] == status["desired_replicas"]
+        and status["available"] == status["desired_replicas"]
         and all(
             item["revision"] == status["template_revision"]
             for item in status["instance_revisions"]
@@ -72,14 +72,14 @@ def _is_ready(status: dict) -> bool:
 
 
 def _wait(address: str, names: list[str], seconds: float) -> None:
-    """Return once every Deployment runs only ready replicas of its template."""
+    """Return once every Deployment runs only replicas of its template that stay ready."""
     deadline = monotonic() + seconds
     while True:
         waiting = []
         for name in names:
             status = _call(address, "workload_status", [name], _ANSWER_TIMEOUT)
             if not _is_ready(status):
-                ready = f"{status['ready']}/{status['desired_replicas']}"
+                ready = f"{status['available']}/{status['desired_replicas']}"
                 waiting.append(f"{name} ({ready} ready)")
         if not waiting:
             return

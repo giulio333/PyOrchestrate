@@ -32,6 +32,8 @@ class WorkloadSnapshot:
     active: int
     ready: int
     stopping: int
+    available: int
+    """Replicas that have been ready for at least ``Config.min_ready_time``."""
     result: OutcomeKind | None
     attempts_started: int
     next_retry_delay: float | None
@@ -56,6 +58,15 @@ class Instance:
     admission_order: int = 0
     intent_order: int = 0
     startup_expired: bool = False
+    ready_since: float | None = None
+    forced: bool = False
+    """Whether the stop is followed by a termination if it is ignored."""
+
+    def available_at(self, min_ready_time: float) -> float | None:
+        """Return when the instance has served long enough to be trusted."""
+        if self.ready_since is None or self.stopping:
+            return None
+        return self.ready_since + min_ready_time
 
 
 @dataclass

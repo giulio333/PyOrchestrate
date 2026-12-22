@@ -172,7 +172,7 @@ agents' **code** need a restart.
 | `--socket` | Address of the command interface, `tcp://127.0.0.1:5555` by default |
 | `--dry-run` | Show the changes without applying them |
 | `--prune` | Remove the resources that are no longer in the file. Without it, a file that removes something is refused and the resources are listed |
-| `--wait SECONDS` | Wait until every Deployment has all its replicas ready on the current settings. When the time is over it exits with `1` and undoes nothing |
+| `--wait SECONDS` | Wait until every Deployment has all its replicas on the current settings, ready for at least 3 seconds. When the time is over it exits with `1` and undoes nothing |
 | `--if-generation N` | Refuse the file if the orchestrator is not at generation `N`, because someone else applied another one. The generation starts from `1` and grows with every apply that changes something |
 | `--format` | `table` or `json` |
 
@@ -189,8 +189,13 @@ command-line usage.
 | `gateway.port`, `gateway` added or removed, `orchestrator.commands` | Need a restart: the whole file is refused and the fields are listed |
 
 The file is checked completely before anything changes. If new settings are valid
-but the agent fails to start with them, the rollout stops there and the other
-replicas keep running with the old ones. Apply the previous file to go back.
+but the agent fails within 3 seconds of becoming ready, the rollout stops there and
+the other replicas keep running with the old ones. Apply the previous file to go
+back. A failure that comes later is not noticed by the rollout.
+
+A replaced or removed process agent that ignores its stop is terminated after 10
+seconds. A thread agent cannot be: until it returns it keeps its worker slot and
+holds the rollout, so make it honor `control_events.stop_event`.
 
 If the orchestrator refuses a change halfway, for example because it is shutting
 down, the error lists what was already applied. Apply the file again to finish.

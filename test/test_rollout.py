@@ -16,7 +16,7 @@ from PyOrchestrate import (
     Orchestrator,
     ServiceSpec,
 )
-from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.capabilities import CapabilityError
 from PyOrchestrate.core.workloads.controller import WorkloadTypeError
 from PyOrchestrate.core.workloads.spec import prepare_spec
@@ -30,6 +30,7 @@ class Server(BaseThreadAgent):
     class Config(BaseThreadAgent.Config):
         value: int = 0
         broken: bool = False
+        crash: bool = False
 
     config: Config
 
@@ -40,13 +41,39 @@ class Server(BaseThreadAgent):
 
     def execute(self):
         super().execute()
+        if self.config.crash:
+            self.control_events.stop_event.wait(0.1)
+            raise RuntimeError("cannot run")
+        self.control_events.stop_event.wait(30)
+
+
+class HangingProcess(BaseProcessAgent):
+    """Serves, or never gets past its setup and ignores the stop."""
+
+    class Config(BaseProcessAgent.Config):
+        hang: bool = False
+
+    config: Config
+
+    def setup(self):
+        super().setup()
+        while self.config.hang:
+            time.sleep(1)
+
+    def execute(self):
+        super().execute()
         self.control_events.stop_event.wait(30)
 
 
 @pytest.fixture
 def engine() -> Iterator[Orchestrator]:
     orchestrator = Orchestrator(
-        Orchestrator.Config(enable_command_interface=False, max_workers=3)
+        Orchestrator.Config(
+            enable_command_interface=False,
+            max_workers=3,
+            agent_stop_timeout=2,
+            min_ready_time=0.3,
+        )
     )
     orchestrator.start()
     try:
@@ -112,6 +139,70 @@ def test_failed_revision_keeps_the_other_replicas(engine):
     engine.apply(servers())
     engine.rollout("app")
     wait_for(lambda: rolled_out(engine, 3))
+
+
+def test_revision_that_crashes_after_its_setup_keeps_the_other_replicas(engine):
+    deploy(engine, servers())
+    engine.apply(servers(crash=True))
+    engine.rollout("app")
+    deadline = time.monotonic() + 4
+    while time.monotonic() < deadline:
+        old = {
+            item.revision: item.instances
+            for item in engine.workload("app").instance_revisions
+        }
+        assert old[1] >= 2
+        time.sleep(0.005)
+    assert engine.workload("app").attempts_started >= 5  # it kept crashing
+    engine.apply(servers())
+    engine.rollout("app")
+    wait_for(lambda: rolled_out(engine, 3))
+
+
+def test_available_counts_only_replicas_ready_for_long_enough(engine):
+    engine.apply(servers(1, crash=True))
+    wait_for(lambda: engine.workload("app").ready == 1)
+    assert engine.workload("app").available == 0
+    wait_for(lambda: engine.workload("app").ready == 0)
+    engine.apply(servers(1))
+    engine.rollout("app")
+    wait_for(lambda: engine.workload("app").available == 1)
+
+
+def hanging(replicas, hang):
+    config = HangingProcess.Config(hang=hang)
+    return DeploymentSpec("app", AgentTemplate(HangingProcess, config), replicas)
+
+
+def test_rollout_terminates_a_process_that_does_not_stop(engine):
+    engine.resize(2)
+    deploy(engine, hanging(2, False))
+    engine.apply(hanging(2, True))
+    engine.rollout("app")
+    wait_for(
+        lambda: engine.workload("app").starting + engine.workload("app").active == 2
+    )
+    time.sleep(0.5)
+    engine.apply(hanging(2, False))
+    engine.rollout("app")
+    wait_for(lambda: rolled_out(engine, 3, replicas=2))
+
+
+@pytest.mark.parametrize("scale_first", [False, True])
+def test_remove_terminates_a_process_that_does_not_stop(engine, scale_first):
+    engine.apply(hanging(1, True))
+    wait_for(lambda: engine.workload("app").active == 1)
+    if scale_first:
+        engine.scale("app", 0)
+        wait_for(lambda: engine.workload("app").stopping == 1)
+    engine.remove("app")
+    wait_for(lambda: engine.workloads() == ())
+
+
+@pytest.mark.parametrize("value", [-1, float("nan"), float("inf")])
+def test_min_ready_time_must_be_a_finite_duration(value):
+    results = Orchestrator.Config(min_ready_time=value).validate()
+    assert [item.field for item in results] == ["min_ready_time"]
 
 
 def test_second_rollout_supersedes_the_first(engine):

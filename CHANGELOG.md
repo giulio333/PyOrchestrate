@@ -30,7 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Apply Changes](https://pyorchestrate.mintlify.app/cli/configuration#apply-changes).
 
 - `Orchestrator.rollout()` moves the running replicas of a Deployment to its
-  current template revision, one at a time. `remove()`, `remove_service()` and
+  current template revision, one at a time. A new replica must stay ready for
+  `Config.min_ready_time` (3 seconds) before the next one is replaced, and
+  snapshots count such replicas as `available`. A replaced or removed process
+  that ignores its stop is terminated after `agent_stop_timeout`. `remove()`, `remove_service()` and
   `remove_config_map()` forget resources, `resize()` changes the worker slots and
   `replace_routes()` the gateway Routes while the engine runs. `apply()` still
   leaves existing replicas on their revision.

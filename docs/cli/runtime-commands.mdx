@@ -203,7 +203,8 @@ cancellation and the current attempt counts. Attempts can continue stopping
 after the response. Apply workloads and publish ConfigMaps through Python or a [manifest](#apply).
 ConfigMaps hold non-sensitive values.
 
-Workload list and detail responses include `spec_version`, `template_revision`
+Workload list and detail responses include `available`, the replicas that have been
+ready for at least `min_ready_time`, `spec_version`, `template_revision`
 and an `instance_revisions` array of revision and instance counts, ordered
 by revision. These fields contain metadata only.
 
