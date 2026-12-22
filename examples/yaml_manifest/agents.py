@@ -1,19 +1,4 @@
-"""The agents of a YAML manifest: orchestrator.yaml decides how they run.
-
-From this directory:
-
-    uv run --extra manifest --extra web pyorchestrate validate \\
-        -f orchestrator.yaml --agents agents
-    uv run --extra manifest --extra web pyorchestrate run \\
-        -f orchestrator.yaml --agents agents
-
-Then, from another terminal:
-
-    curl -sS http://127.0.0.1:8001/reports -H 'Content-Type: application/json' \\
-        --data '{"capability":"summarize","arguments":{"title":"Weekly report"}}'
-
-Change ``suffix`` in orchestrator.yaml and run it again to get another answer.
-"""
+"""The agent that orchestrator.yaml runs. See README.md."""
 
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.capabilities import capability
