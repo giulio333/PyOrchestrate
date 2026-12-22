@@ -73,7 +73,9 @@ def test_workload_readers_publish_the_same_revision_metadata(tmp_path):
             )
             engine.apply_config_map(ConfigMapSpec("defaults", {"label": "first-value"}))
             engine.apply(DeploymentSpec("app", spec, 1))
-            wait_for(lambda: engine.workload("app").active == 1)
+            # Every reader below is compared with one snapshot, so the instance has
+            # to settle first: active precedes ready.
+            wait_for(lambda: engine.workload("app").ready == 1)
             engine.apply_config_map(
                 ConfigMapSpec("defaults", {"label": "second-value"})
             )

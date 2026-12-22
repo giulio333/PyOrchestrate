@@ -125,6 +125,23 @@ context.term()  # yours to terminate, once every socket on it is closed
 `zmq.Context.term()` blocca finché tutti i socket del contesto non sono chiusi. Chiamalo una volta, dopo aver finalizzato tutti i plugin che lo usano: i plugin di una classe `Plugin` vengono finalizzati un attributo alla volta, quindi terminarlo prima attenderebbe i socket ancora posseduti dagli altri plugin.
 </Warning>
 
+## Messaggi ancora in coda all'arresto
+
+`send()` consegna il messaggio a ZeroMQ e ritorna prima che raggiunga il peer. Quando viene eseguito `finalize()`, i messaggi ancora in coda hanno un secondo per partire, poi vengono scartati. Un agente il cui peer non c'è più può quindi sempre fermarsi.
+
+Imposta `zmq.LINGER` dopo `initialize()` per concedere un tempo diverso, in millisecondi:
+
+```python
+import zmq
+from PyOrchestrate.core.plugins import ZeroMQPushPull
+
+results = ZeroMQPushPull("tcp://*:5557", zmq.PUSH)
+results.initialize()
+results.setsockopt(zmq.LINGER, 5000)  # up to five seconds; 0 drops the queue at once
+```
+
+Il valore `-1`, che in ZeroMQ significa nessun limite, viene sostituito dal secondo predefinito. L'attesa rientra nell'`agent_stop_timeout` dell'orchestratore, 10 secondi per impostazione predefinita.
+
 ## Creare un plugin socket
 
 ZeroMQ ha tipi di socket non inclusi in questo modulo. Crea una sottoclasse di `ZeroMQSocketPlugin` e implementa `initialize()`: è l'unico metodo astratto e il resto del comportamento descritto sopra è ereditato.
