@@ -83,12 +83,13 @@ pip install "PyOrchestrate[manifest,web]"
 ```
 
 Check the file, then run it. These commands use the
-[example manifest](https://github.com/giulio333/PyOrchestrate/blob/main/examples/report-orchestrator.yaml)
-from a source checkout:
+[YAML manifest example](https://github.com/giulio333/PyOrchestrate/tree/main/examples/yaml_manifest),
+a directory with `orchestrator.yaml` and the agents in `agents.py`:
 
 ```bash
-pyorchestrate validate -f examples/report-orchestrator.yaml --agents examples.example_http_gateway
-pyorchestrate run -f examples/report-orchestrator.yaml --agents examples.example_http_gateway
+cd examples/yaml_manifest
+pyorchestrate validate -f orchestrator.yaml --agents agents
+pyorchestrate run -f orchestrator.yaml --agents agents
 ```
 
 | Option | Description |
@@ -113,7 +114,7 @@ replicas may still be starting, and the gateway answers `409` until one is
 ready. Use `--command-port` to follow them from another terminal:
 
 ```bash
-pyorchestrate run -f examples/report-orchestrator.yaml --agents examples.example_http_gateway --command-port 5555
+pyorchestrate run -f orchestrator.yaml --agents agents --command-port 5555
 pyorchestrate workload-status report-workers
 ```
 

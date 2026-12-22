@@ -20,8 +20,8 @@ from PyOrchestrate.manifest.commands import load_agents
 from PyOrchestrate.manifest.yaml_loader import ManifestError
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLE = ROOT / "examples" / "report-orchestrator.yaml"
-EXAMPLE_AGENTS = "examples.example_http_gateway"
+EXAMPLE = ROOT / "examples" / "yaml_manifest" / "orchestrator.yaml"
+EXAMPLE_AGENTS = ("--agents", "agents", "--app-dir", str(EXAMPLE.parent))
 
 AGENTS_MODULE = """
 from abc import abstractmethod
@@ -217,7 +217,7 @@ def test_unusable_agents_reference_is_a_manifest_error(
 def test_validate_and_run_reject_before_startup(tmp_path):
     with listener() as busy:
         valid = example_copy(tmp_path, busy)
-        checked = run_cli("validate", "-f", str(valid), "--agents", EXAMPLE_AGENTS)
+        checked = run_cli("validate", "-f", str(valid), *EXAMPLE_AGENTS)
         assert (checked.returncode, checked.stdout) == (0, "Manifest valid\n")
 
         text = valid.read_text()
@@ -230,7 +230,7 @@ def test_validate_and_run_reject_before_startup(tmp_path):
             )
         )
         for command in ("validate", "run"):
-            result = run_cli(command, "-f", str(broken), "--agents", EXAMPLE_AGENTS)
+            result = run_cli(command, "-f", str(broken), *EXAMPLE_AGENTS)
             assert result.returncode == 1
             assert result.stdout == ""
             assert str(broken) in result.stderr
@@ -240,7 +240,7 @@ def test_validate_and_run_reject_before_startup(tmp_path):
 @pytest.mark.parametrize("port", ["0", "65536", "x"])
 def test_command_port_out_of_range_is_a_usage_error(port):
     result = run_cli(
-        *("run", "-f", str(EXAMPLE), "--agents", EXAMPLE_AGENTS),
+        *("run", "-f", str(EXAMPLE), *EXAMPLE_AGENTS),
         *("--command-port", port),
     )
 
@@ -271,7 +271,7 @@ def test_agents_are_loaded_from_app_dir(tmp_path):
 def test_report_manifest_starts_gateway_and_shuts_down(tmp_path):
     port = free_port()
     with running(
-        *("-f", str(example_copy(tmp_path, 0)), "--agents", EXAMPLE_AGENTS),
+        *("-f", str(example_copy(tmp_path, 0)), *EXAMPLE_AGENTS),
         *("--command-port", str(port)),
     ) as process:
         line = first_line(process)
@@ -307,7 +307,7 @@ def test_gateway_bind_failure_releases_command_socket(tmp_path):
     with listener() as busy:
         result = run_cli(
             *("run", "-f", str(example_copy(tmp_path, busy))),
-            *("--agents", EXAMPLE_AGENTS, "--command-port", str(port)),
+            *(*EXAMPLE_AGENTS, "--command-port", str(port)),
         )
 
     assert result.returncode == 1
