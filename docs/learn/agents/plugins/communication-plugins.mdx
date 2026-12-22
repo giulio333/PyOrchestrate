@@ -130,6 +130,23 @@ context.term()  # yours to terminate, once every socket on it is closed
 `zmq.Context.term()` blocks until every socket in the context is closed. Call it once, after finalizing every plugin that uses it — the plugins of a `Plugin` class are finalized one attribute at a time, so terminating it earlier would wait on the sockets the remaining plugins still hold.
 </Warning>
 
+## Messages still queued at shutdown
+
+`send()` hands the message to ZeroMQ and returns before it reaches the peer. When `finalize()` runs, messages still in the queue get one second to leave, then they are dropped. An agent whose peer is gone can therefore always stop.
+
+Set `zmq.LINGER` after `initialize()` to allow a different time, in milliseconds:
+
+```python
+import zmq
+from PyOrchestrate.core.plugins import ZeroMQPushPull
+
+results = ZeroMQPushPull("tcp://*:5557", zmq.PUSH)
+results.initialize()
+results.setsockopt(zmq.LINGER, 5000)  # up to five seconds; 0 drops the queue at once
+```
+
+A value of `-1`, which means no limit in ZeroMQ, is replaced by the one-second default. The wait counts towards the orchestrator's `agent_stop_timeout`, 10 seconds by default.
+
 ## Writing your own socket plugin
 
 ZeroMQ has socket types this module does not wrap. Subclass `ZeroMQSocketPlugin` and implement `initialize()` — that is the only abstract method, and everything above comes with it:

@@ -452,6 +452,110 @@ class TestFinalizeWithoutInitialize(unittest.TestCase):
         self.assertFalse(plugin._initialized)
 
 
+class TestFinalizeWithUndeliveredMessage(unittest.TestCase):
+    """finalize() must return even when a queued message can never leave."""
+
+    def _finalize_within(self, plugin, timeout):
+        finalized = threading.Event()
+
+        def finalize():
+            plugin.finalize()
+            finalized.set()
+
+        started = time.monotonic()
+        # A daemon thread, so a regression fails the test instead of hanging it.
+        threading.Thread(target=finalize, daemon=True).start()
+        self.assertTrue(
+            finalized.wait(timeout=timeout),
+            "finalize() is still waiting for a message nobody will receive",
+        )
+        return time.monotonic() - started
+
+    def test_finalize_returns_when_the_peer_is_gone(self):
+        # ZeroMQ lingers forever by default, so terminating the context waited
+        # for the peer to come back. The CI job hung here for six hours when a
+        # peer closed before the message sent to it had left the queue.
+        address = "tcp://127.0.0.1:5610"
+        plugins = [
+            ZeroMQReqRep(address, SocketType.REQ),
+            ZeroMQRouterDealer(address, SocketType.DEALER),
+            ZeroMQPair(address, bind=False),
+        ]
+
+        for plugin in plugins:
+            with self.subTest(plugin=type(plugin).__name__):
+                plugin.initialize()
+                plugin.send(b"nobody is listening")
+
+                self._finalize_within(plugin, timeout=5)
+
+                self.assertTrue(plugin.context.closed)
+
+    def test_shared_context_terminates_after_finalize(self):
+        # The caller terminates a shared context, and must not inherit the wait.
+        context = zmq.Context()
+        plugin = ZeroMQPair("tcp://127.0.0.1:5611", bind=False, context=context)
+        plugin.initialize()
+        plugin.send(b"nobody is listening")
+        plugin.finalize()
+
+        worker = threading.Thread(target=context.term, daemon=True)
+        worker.start()
+        worker.join(timeout=5)
+
+        self.assertFalse(worker.is_alive(), "context.term() is still waiting")
+
+    def test_finalize_still_delivers_to_a_live_peer(self):
+        # Dropping the queue outright would end the hang too, and lose the last
+        # message of every agent that sends one right before stopping.
+        address = "tcp://127.0.0.1:5612"
+        receiver = ZeroMQPair(address)
+        receiver.initialize()
+        sender = ZeroMQPair(address, bind=False)
+        sender.initialize()
+
+        sender.send(b"last words")
+        sender.finalize()
+
+        self.assertTrue(receiver.socket.poll(timeout=5000), "message was dropped")
+        self.assertEqual(receiver.recv(blocking=False), b"last words")
+        receiver.finalize()
+
+    def test_finalize_honours_a_linger_set_by_the_caller(self):
+        plugin = ZeroMQPair("tcp://127.0.0.1:5613", bind=False)
+        plugin.initialize()
+        plugin.setsockopt(zmq.LINGER, 2000)
+        plugin.send(b"nobody is listening")
+
+        elapsed = self._finalize_within(plugin, timeout=6)
+
+        self.assertGreater(elapsed, 1.5)
+
+    def test_finalize_accepts_a_socket_the_caller_closed(self):
+        plugin = ZeroMQPair("tcp://127.0.0.1:5614")
+        plugin.initialize()
+        plugin.socket.close()
+
+        plugin.finalize()
+
+        self.assertTrue(plugin.context.closed)
+
+    def test_finalize_accepts_a_context_being_terminated(self):
+        # term() waits for the socket, and finalize() is what releases it.
+        context = zmq.Context()
+        plugin = ZeroMQPair("tcp://127.0.0.1:5615", context=context)
+        plugin.initialize()
+        worker = threading.Thread(target=context.term, daemon=True)
+        worker.start()
+        with self.assertRaises(zmq.ContextTerminated):
+            plugin.recv()
+
+        plugin.finalize()
+
+        worker.join(timeout=5)
+        self.assertFalse(worker.is_alive(), "context.term() is still waiting")
+
+
 class TestContextOwnership(unittest.TestCase):
     """finalize() terminates the context only when the plugin created it."""
 

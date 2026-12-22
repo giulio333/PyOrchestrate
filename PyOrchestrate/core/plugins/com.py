@@ -5,6 +5,10 @@ from abc import abstractmethod
 from enum import IntEnum
 from PyOrchestrate.core.plugins.plugin_protocols import PluginProtocol
 
+# How long finalize() lets undelivered messages leave the queue. ZeroMQ's own
+# default is to wait forever.
+_FINALIZE_LINGER_MS = 1000
+
 
 class SocketType(IntEnum):
     """
@@ -182,16 +186,34 @@ class ZeroMQSocketPlugin(PluginProtocol):
         on the sockets its siblings still held, and poisoned the context for
         them in the meantime.
 
+        Messages still queued get one second to reach the peer, then they are
+        dropped. ZeroMQ would otherwise wait for them forever, and an agent
+        whose peer is gone could never stop. Set `zmq.LINGER` with
+        `setsockopt()` to allow a different number of milliseconds; its default
+        of -1, no limit, is the value replaced here.
+
         Does nothing when `initialize()` never ran or failed, since `socket`
         would raise.
         """
         if not self._initialized:
             return
 
+        self._limit_linger()
         self.socket.close()
         if self._owns_context:
             self.context.term()
         self._initialized = False
+
+    def _limit_linger(self) -> None:
+        """Replaces an unlimited linger, unless the socket is already going away."""
+        if self.socket.closed:
+            return
+        try:
+            if self.socket.getsockopt(zmq.LINGER) == -1:
+                self.socket.setsockopt(zmq.LINGER, _FINALIZE_LINGER_MS)
+        except zmq.ContextTerminated:
+            # The owner is terminating the shared context: only close() is left.
+            pass
 
 
 class ZeroMQPubSub(ZeroMQSocketPlugin):
