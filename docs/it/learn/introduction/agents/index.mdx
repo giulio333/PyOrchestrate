@@ -1,0 +1,19 @@
+---
+title: "Cos'è un agent?"
+description: "Scopri come il codice di un agent diventa un workload in esecuzione."
+---
+
+Un agent è una classe Python che svolge un compito nella tua applicazione. Un
+agent per i report potrebbe generare un file e terminare. Un agent di raccolta
+potrebbe acquisire misurazioni a intervalli regolari. Un worker di coda potrebbe
+continuare a elaborare elementi finché non riceve una richiesta di arresto.
+
+Un template di agent associa la classe alla configurazione e ai plugin. Quando
+applichi un [Job](/it/learn/orchestrator/jobs) o un
+[Deployment](/it/learn/orchestrator/deployments), l'orchestrator usa il template
+per creare agent come thread o processi. Ogni tentativo in esecuzione ha un
+proprio ciclo di vita, dal setup e dalla disponibilità fino all'esecuzione e
+alla pulizia delle risorse.
+
+Inizia dalla [guida agli agent](/it/learn/agents/index) per definire un agent e
+scegliere come eseguirlo.

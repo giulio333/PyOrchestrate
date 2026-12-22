@@ -1,0 +1,12 @@
+---
+title: "Orchestrator di base"
+description: "Configura durata del motore, capacità e accesso operativo."
+---
+
+Configura `Orchestrator.Config` prima di avviare il motore. `max_workers` limita i tentativi su thread e processi che occupano uno slot. `agent_start_timeout` copre la costruzione e la conferma di avvio, mentre `agent_stop_timeout` stabilisce l'attesa per l'arresto cooperativo.
+
+Con `RunMode.STOP_ON_EMPTY`, chiamare `join()` abilita l'uscita automatica dopo che tutto il lavoro dei workload accettati si è concluso. Usa `RunMode.DAEMON` per un servizio che deve continuare ad accettare workload anche quando è inattivo.
+
+L'interfaccia di comando ascolta su loopback per impostazione predefinita. Configura `allowed_commands` per limitare le operazioni remote oppure imposta `enable_command_interface=False` per disabilitare l'accesso ai comandi ZeroMQ. Configura `gateway` per abilitare il [listener HTTP per le capability dei Service](/it/learn/agents/gateway).
+
+Consulta il [ciclo di vita dei workload](/it/learn/orchestrator/index) e il [riferimento API](/api/orchestrator).

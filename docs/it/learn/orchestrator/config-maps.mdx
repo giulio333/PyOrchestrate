@@ -1,0 +1,30 @@
+---
+title: "ConfigMap"
+description: "Associa valori JSON con versione alla configurazione tipizzata degli agent."
+---
+
+Pubblica valori JSON nominati e non sensibili con
+`orchestrator.apply_config_map(ConfigMapSpec("defaults", {"batch": 4}))`.
+Una mappa parte dalla versione 1; modificare i dati incrementa la versione.
+Pubblicare dati identici restituisce la versione corrente. Usa
+`orchestrator.config_map("defaults")` per consultare nome, versione e chiavi
+disponibili, anche dopo lo shutdown.
+
+Associa una chiave a un campo pubblico tipizzato della classe `Config` dell'agent con
+`AgentTemplate(MyAgent, config_refs={"batch_size": ConfigMapRef("defaults", "batch")})`.
+L'associazione prevale sul valore specificato direttamente per quel campo. Il motore
+risolve tutti i riferimenti rispetto a una singola vista delle mappe pubblicate e
+controlla i valori risolti prima di accettare il workload. Se una mappa referenziata
+cambia durante la validazione, applica nuovamente il workload per usare i nuovi valori.
+
+Esegui l'[esempio ConfigMap](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_config_map.py)
+dalla radice del repository per vedere un Job associare due campi tipizzati a chiavi
+della stessa mappa.
+
+```bash
+uv run python examples/example_config_map.py
+```
+
+La pubblicazione di una mappa rende disponibili i nuovi valori alla successiva
+applicazione esplicita del workload. Consulta le [revisioni del template](/it/learn/orchestrator/deployments#revisioni-del-template)
+per sapere come un Deployment adotta questi valori.

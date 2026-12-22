@@ -1,26 +1,76 @@
 ---
 title: Architecture
+description: How workload intent, runtime observation, and capability calls fit together.
 ---
 
-# Architecture
+PyOrchestrate runs inside a Python application. An orchestrator supervises
+agents running in threads or processes and provides interfaces for operating
+them. Its workload controller turns declared intent into runtime attempts;
+separate components observe execution and route messages and capability calls.
 
-The architecture of PyOrchestrate is designed to provide a flexible and efficient framework for building and managing agents. This section provides an overview of the key architectural components and their interactions.
+## From workload to running agent
 
-## Where to look
+1. The application starts an orchestrator and applies a [Job or Deployment](/learn/orchestrator/index)
+   containing an agent template. `apply()` returns a snapshot of accepted
+   intent; it does not wait for an agent to start or become ready.
+2. The workload controller reconciles that intent with its current instances.
+   A Job aims for a terminal result; a Deployment maintains its replica target.
+   Eligible instances wait for capacity in the shared worker pool.
+3. The controller reserves a slot for an attempt. The lifecycle manager
+   constructs and starts the agent outside the controller thread. An attempt
+   is identified by an instance ID and a generation, so a retry is distinct
+   from the previous execution of that instance.
+4. The message router receives agent messages, including readiness. The
+   runtime monitor observes launch settlement and physical exit. It reports
+   the terminal outcome; the controller then updates the workload, releases
+   the reservation and decides whether further work or a retry is needed.
 
-The architectural pieces are documented next to the code they describe, rather than duplicated here:
+Readiness and exit answer different questions: a ready agent can receive
+capability calls, while a stopping agent still occupies its worker slot until
+the runtime has exited and launch has settled. This prevents a replacement
+from consuming capacity that is still in use.
 
-<CardGroup cols={2}>
-  <Card title="Message Channel" icon="arrow-left-right" href="/advanced/utilities/message-channel">
-    The internal transport between orchestrator, agents, CLI and web interface: the two channel types, the envelope format and the message flows.
-  </Card>
-  <Card title="Orchestrator Internals" icon="layers" href="/advanced/orchestrator-internals/index">
-    Workload controller, lifecycle manager, worker pool, runtime monitor, event bus, message router and command interface.
-  </Card>
-  <Card title="Core Utilities" icon="wrench" href="/advanced/utilities/index">
-    Event manager, plugin manager and the other building blocks shared across the framework.
-  </Card>
-  <Card title="Agents" icon="box" href="/learn/agents/index">
-    The agent model, its lifecycle, and the built-in agents you inherit from.
-  </Card>
-</CardGroup>
+See [orchestrator internals](/advanced/orchestrator-internals/index), the
+[lifecycle manager](/advanced/orchestrator-internals/lifecycle-manager),
+[worker pool](/advanced/orchestrator-internals/worker-pool), and
+[runtime monitor](/advanced/orchestrator-internals/runtime-monitor) for the
+individual responsibilities and failure cases.
+
+## Configuration and revisions
+
+An `AgentTemplate` specifies the agent class, configuration and plugins.
+It can bind values from [ConfigMaps](/learn/orchestrator/config-maps). Applying
+a workload resolves those values into a template revision; changing a
+ConfigMap alone does not restart running instances. Instances retain their
+assigned revision, including while queued or waiting for a retry. See
+[Deployment template revisions](/learn/orchestrator/deployments#template-revisions)
+for how to move replicas to a new revision.
+
+## Calls and control
+
+A [capability](/learn/agents/capabilities) is an agent method exposed for
+on-demand calls. The capability broker validates and routes requests to agent
+attempts. A named Service maps to a workload and selects a ready, compatible
+replica with available capacity. Managed agents can call Services directly;
+the optional [HTTP gateway](/learn/agents/gateway) exposes selected Service
+capabilities through configured routes. The gateway and internal calls share
+Service admission, but internal calls do not require the gateway.
+
+The optional [command interface](/advanced/orchestrator-internals/command-interface)
+supports external control and direct capability calls. The CLI, web interface
+and MCP server use this boundary; the web interface and MCP server are
+separate adapters. Agent messages are handled by the
+[message router](/advanced/orchestrator-internals/message-router), while the
+[event bus](/advanced/orchestrator-internals/event-bus) records bounded
+history and dispatches callbacks. Communication plugins provide additional
+messaging patterns between application components.
+
+## Continue exploring
+
+- Start with the [introduction](/learn/introduction/index) and runnable
+  [Job](/learn/orchestrator/jobs) or [Deployment](/learn/orchestrator/deployments)
+  examples to build an application.
+- Read [orchestrator internals](/advanced/orchestrator-internals/index) for
+  ownership boundaries, then follow each component's page for details.
+- Read the [message channel](/advanced/utilities/message-channel) and
+  [core utilities](/advanced/utilities/index) for transport and shared building blocks.

@@ -1,0 +1,41 @@
+---
+title: Introduzione a PyOrchestrate
+description: Esegui job finiti e worker persistenti come thread o processi in un'applicazione Python.
+---
+
+PyOrchestrate ti aiuta a costruire applicazioni Python composte da agent indipendenti. Ogni agent svolge un'attività, mentre un orchestrator gestisce come e quando gli agent vengono eseguiti. Gli agent possono eseguire un compito una sola volta, ripeterlo a intervalli regolari o rimanere attivi in attesa di lavoro.
+
+<img src="/images/introduction-light.png" alt="" className="block dark:hidden" />
+<img src="/images/introduction-dark.png" alt="" className="hidden dark:block" />
+
+## Agent e workload
+
+Un [agent](/it/learn/agents/index) racchiude un'attività indipendente, con la logica necessaria per svolgerla. Un **template** descrive come creare l'agent, specificandone la classe Python, la configurazione e i plugin. Un **workload** indica all'[orchestrator](/it/learn/orchestrator/index) come eseguire e gestire l'attività.
+
+Esistono due tipi di workload: **Job** e **Deployment**.
+
+<img src="/images/introduction-workloads-light.png" alt="Job e Deployment, i due tipi di workload di PyOrchestrate." className="block dark:hidden" />
+<img src="/images/introduction-workloads-dark.png" alt="Job e Deployment, i due tipi di workload di PyOrchestrate." className="hidden dark:block" />
+
+| Workload | Esempio | Cosa fa l'orchestrator |
+| --- | --- | --- |
+| [Job](/it/learn/orchestrator/jobs) | Generare un report | Esegue un tentativo, riprova entro il limite configurato e registra il risultato finale |
+| [Deployment](/it/learn/orchestrator/deployments) | Monitorare la temperatura | Mantiene il numero desiderato di repliche e sostituisce quelle che terminano |
+
+L'orchestrator monitora avvio, disponibilità e terminazione dei tentativi, avvia i workload quando si liberano slot e coordina l'arresto. Puoi ispezionare un workload in esecuzione, scalare un Deployment o annullare un Job.
+
+## Configurazione e comunicazione
+
+Ogni agent può avere una propria [configurazione](/it/learn/config_and_validation), ad esempio il numero massimo di richieste da gestire al minuto. Le [ConfigMap](/it/learn/orchestrator/config-maps) permettono di condividere valori di configurazione non sensibili. I plugin aggiungono funzionalità agli agent, ad esempio la [comunicazione con altri componenti](/it/learn/agents/plugins/communication-plugins).
+
+Un agent può rendere disponibili alcune delle sue funzioni agli altri componenti. Per esempio, un agent che monitora la temperatura può offrire una funzione per leggere il valore corrente. In PyOrchestrate, una funzione esposta in questo modo si chiama [capability](/it/learn/agents/capabilities).
+
+Un **Service** dà un nome a un gruppo di agent che svolgono la stessa attività e indirizza le richieste a uno di quelli disponibili.
+
+Il [gateway HTTP](/it/learn/agents/gateway) è opzionale e permette di chiamare alcune capability tramite HTTP, ad esempio da un'altra applicazione.
+
+## Gestire un'applicazione in esecuzione
+
+Usa la [CLI](/cli/runtime-commands) per ispezionare workload e cronologia degli eventi, scalare Deployment o annullare Job. L'[interfaccia web](/cli/web-interface) permette il monitoraggio via browser e, se abilitato, il controllo dei workload. Il [server MCP](/cli/mcp-server) espone ispezione e chiamate alle capability ai client MCP, con controllo dei workload opzionale.
+
+Per iniziare, definisci un [agent](/it/learn/agents/index) ed eseguilo come [Job](/it/learn/orchestrator/jobs) o [Deployment](/it/learn/orchestrator/deployments).

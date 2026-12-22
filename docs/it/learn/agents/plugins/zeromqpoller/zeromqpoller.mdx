@@ -1,0 +1,150 @@
+---
+title: Plugin ZeroMQPoller
+description: Usa ZeroMQPoller per osservare contemporaneamente più socket ZeroMQ senza bloccarti su uno di essi.
+---
+
+# Plugin ZeroMQPoller
+
+## Perché usare un poller
+
+Ogni altro plugin ZeroMQ fornisce un socket. Quando un agent ne richiede due, per esempio un `SUB` per le notifiche e un `REP` per i comandi, una `recv()` bloccante sul primo ferma l'agent anche se il secondo ha un messaggio in attesa; controllarli entrambi ripetutamente con `blocking=False` consuma CPU.
+
+Con `ZeroMQPoller` registri i socket interessati e chiedi quali sono pronti. La chiamata attende fino a un evento o alla scadenza del timeout.
+
+<Info>
+Il poller non è un plugin di comunicazione: non invia né riceve. Osserva i socket posseduti dagli altri plugin ed è quindi usato insieme a essi.
+</Info>
+
+## Installazione
+
+Il plugin usa `pyzmq`, una dipendenza fondamentale di PyOrchestrate:
+
+```bash
+pip install pyzmq
+```
+
+## Utilizzo
+
+Il poller lavora con oggetti `zmq.Socket`, esposti dagli altri plugin tramite la proprietà `.socket`.
+
+<Warning title="Registra i socket in setup, non nella classe Plugin">
+Dichiarare il poller nella classe `Plugin` lo inizializza insieme all'agent, ma **non puoi registrare lì i socket**: `.socket` solleva `RuntimeError` finché il plugin proprietario non è inizializzato. Registrali in `setup()`, dopo aver chiamato `super().setup()`.
+</Warning>
+
+```python
+import zmq
+
+from PyOrchestrate.core.agent import LoopingProcessAgent
+from PyOrchestrate.core.plugins import (
+    ZeroMQPair,
+    ZeroMQPoller,
+    ZeroMQPubSub,
+    ZeroMQReqRep,
+    SocketType,
+)
+
+
+class PollingAgent(LoopingProcessAgent):
+
+    class Plugin(LoopingProcessAgent.Plugin):
+        sub_socket = ZeroMQPubSub(
+            "tcp://localhost:5555", SocketType.SUB, subscribe_topic=b""
+        )
+        rep_socket = ZeroMQReqRep("tcp://*:5556", SocketType.REP)
+        pair_socket = ZeroMQPair("tcp://*:5557", bind=True)
+        poller = ZeroMQPoller()
+
+    plugin: Plugin
+
+    def setup(self):
+        super().setup()
+
+        self.plugin.poller.register(self.plugin.sub_socket.socket, zmq.POLLIN)
+        self.plugin.poller.register(self.plugin.rep_socket.socket, zmq.POLLIN)
+        self.plugin.poller.register(self.plugin.pair_socket.socket, zmq.POLLIN)
+
+    def cycle(self):
+        super().cycle()
+
+        # Timeout in milliseconds: returns an empty list if nothing is ready
+        events = self.plugin.poller.poll(timeout=100)
+
+        for socket, event in events:
+            if event & zmq.POLLIN:
+                message = socket.recv(zmq.NOBLOCK)
+                self.logger.info(f"Received: {message!r}")
+```
+
+### Scegliere un timeout
+
+| `timeout` | Comportamento |
+|-----------|-----------|
+| `None` | Si blocca indefinitamente finché un socket non è pronto. |
+| `0` | Ritorna immediatamente, senza bloccare. |
+| *n* | Attende fino a *n* millisecondi. |
+
+<Tip>
+Nel ciclo di un agent preferisci un timeout finito a `None`. Una `poll()` bloccata ignora l'evento di arresto: l'agent si chiude solo all'arrivo del messaggio successivo, che potrebbe non arrivare mai. Un timeout breve mantiene reattivo il ciclo con un costo trascurabile.
+</Tip>
+
+### Flag
+
+`register()` accetta una maschera di bit, quindi un socket può essere osservato per entrambi i tipi di disponibilità:
+
+- `zmq.POLLIN`: il socket ha un messaggio da leggere.
+- `zmq.POLLOUT`: il socket può accettare un messaggio senza bloccare.
+- `zmq.POLLIN | zmq.POLLOUT`: una delle due condizioni.
+
+Anche gli eventi restituiti sono maschere di bit; per questo l'esempio li verifica con `&` invece di `==`.
+
+Per le firme esatte di `register`, `unregister` e `poll`, consulta il [riferimento API](/api/plugins).
+
+### L'argomento context
+
+Il costruttore accetta un `context` facoltativo, quindi il poller può essere dichiarato accanto ai plugin socket usando il loro contesto condiviso:
+
+```python
+import zmq
+from PyOrchestrate.core.plugins import ZeroMQPoller, ZeroMQPubSub, SocketType
+
+context = zmq.Context()
+
+sub_socket = ZeroMQPubSub("tcp://localhost:5555", SocketType.SUB, context=context)
+poller = ZeroMQPoller(context=context)
+```
+
+Il poller si limita a memorizzarlo. Un `zmq.Poller` non richiede un contesto: osserva socket che portano già quello dei rispettivi plugin. Se ometti l'argomento non ne crea uno e `poller.context` vale `None`; `finalize()` non termina mai un contesto passato. La terminazione del contesto condiviso [rimane tua responsabilità](/it/learn/agents/plugins/communication-plugins#condividere-un-contesto), dopo aver finalizzato tutti i plugin che lo usano.
+
+## Gestione degli errori
+
+### Lettura senza NOBLOCK
+
+`poll()` indica che un socket *era* pronto. Tra la risposta e `recv()`, un altro lettore potrebbe aver preso il messaggio. Passa sempre `zmq.NOBLOCK` quando leggi un socket controllato dal poller, così una race condition produce `zmq.error.Again` invece di un blocco permanente.
+
+### Registrare un socket non inizializzato
+
+Accedere a `.socket` prima dell'inizializzazione del plugin proprietario solleva:
+
+```
+RuntimeError: Socket not initialized. Did you forget to call initialize?
+```
+
+Lascia che l'agent inizializzi i plugin e registrali in `setup()`, oppure chiama esplicitamente `initialize()` su ciascuno se li gestisci manualmente.
+
+### Socket chiusi
+
+Rimuovi la registrazione di un socket prima di chiuderlo. Eseguire il polling di un socket chiuso ha comportamento indefinito e può compromettere l'intero ciclo:
+
+```python
+self.plugin.poller.unregister(self.plugin.sub_socket.socket)
+```
+
+## Esempio completo
+
+Una versione eseguibile che osserva tre tipi di socket si trova in `examples/communication/example_zmq_polling.py`.
+
+## Risorse
+
+- [Documentazione ufficiale ZeroMQ](https://zeromq.org/documentation/)
+- [Documentazione PyZMQ sul polling](https://pyzmq.readthedocs.io/en/latest/api/zmq.html#polling)
+- [Guida ZeroMQ — messaggi multipart e socket multipli](https://zguide.zeromq.org/docs/chapter2/)

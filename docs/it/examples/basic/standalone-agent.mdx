@@ -1,0 +1,130 @@
+---
+title: Agent standalone
+---
+
+# Agent standalone
+
+Questo esempio mostra come usare un agent PyOrchestrate in modalità standalone, senza un orchestrator.
+
+## Panoramica
+
+PyOrchestrate permette di usare gli agent in due modalità principali:
+1. Gestiti da un orchestrator (modalità orchestrata)
+2. Eseguiti autonomamente (modalità standalone)
+
+La modalità standalone è particolarmente utile quando:
+- Ti serve un solo agent per un’operazione specifica
+- Vuoi testare un agent prima di integrarlo in un sistema più complesso
+- Stai creando una piccola applicazione che non richiede un orchestrator completo
+
+## Implementazione dell’agent
+
+Creiamo un semplice agent periodico chiamato `SimpleCounterAgent`, che conta fino a un limite configurato:
+
+```python
+from PyOrchestrate.core.agent import PeriodicProcessAgent
+
+
+class SimpleCounterAgent(PeriodicProcessAgent):
+
+    class Config(PeriodicProcessAgent.Config):
+        # Maximum number to count to
+        limit: int = 10
+        # Interval between numbers in seconds
+        execution_interval: float = 0.5
+
+    config: Config
+
+    def setup(self) -> None:
+        """
+        Agent initialization: logs the setup information.
+        """
+        super().setup()
+
+        self.count = 0
+
+    def runner(self) -> None:
+        """
+        Counts up to the configured maximum number with regular intervals.
+        """
+        super().runner()
+
+        self.count += 1
+        self.logger.info(f"Count: {self.count} of {self.config.limit}")
+```
+
+Il metodo `runner` viene eseguito periodicamente secondo l’intervallo configurato, incrementando e registrando il valore del contatore.
+
+<Tip title="Configurazione">
+Gli agent PyOrchestrate usano una classe `Config` annidata per la configurazione. Quando estendi un agent, puoi sovrascrivere attributi integrati come `execution_interval` e `limit` nella tua classe `Config`. Questo mantiene la sicurezza dei tipi e consente la validazione dei parametri.
+</Tip>
+
+## Esecuzione in modalità standalone
+
+Per eseguire l’agent in modalità standalone, crea un file principale che lo avvia e lo gestisce:
+
+```python
+if __name__ == "__main__":
+    # Create and start the agent
+    agent = SimpleCounterAgent()
+    agent.start()
+    
+    # The join() method waits for the agent to complete
+    agent.join()
+    
+    print("Agent terminated.")
+```
+
+Questo codice mostra come:
+
+1. Creare un’istanza dell’agent
+2. Avviare l’agent con il metodo `start()`
+3. Attendere il completamento con il metodo `join()`
+
+## Esempio completo
+
+Ecco l’esempio completo, con l’agent e la funzione principale:
+
+```python
+from PyOrchestrate.core.agent import PeriodicProcessAgent
+
+
+class SimpleCounterAgent(PeriodicProcessAgent):
+
+    class Config(PeriodicProcessAgent.Config):
+        # Maximum number to count to
+        limit: int = 10
+        # Interval between numbers in seconds
+        execution_interval: float = 0.5
+
+    config: Config
+
+    def setup(self) -> None:
+        """
+        Agent initialization: logs the setup information.
+        """
+        super().setup()
+
+        self.count = 0
+
+    def runner(self) -> None:
+        """
+        Counts up to the configured maximum number with regular intervals.
+        """
+        super().runner()
+
+        self.count += 1
+        self.logger.info(f"Count: {self.count} of {self.config.limit}")
+
+if __name__ == "__main__":
+    # Create and start the agent
+    agent = SimpleCounterAgent()
+    agent.start()
+    
+    # The join() method waits for the agent to complete
+    agent.join()
+    
+    print("Agent terminated.")
+```
+
+L’agent viene eseguito autonomamente: `start()` avvia il suo processo e `join()` attende che raggiunga il `limit` configurato in `Config`. Non è necessario un orchestrator.

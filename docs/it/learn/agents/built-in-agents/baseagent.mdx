@@ -1,0 +1,325 @@
+---
+title: BaseAgent
+---
+
+# BaseAgent
+
+Il **BaseAgent** è la base di tutti gli altri agent di PyOrchestrate e fornisce la struttura per creare agent personalizzati.
+
+## Perché usare BaseAgent?
+
+Usalo come punto di partenza per creare agent con comportamento completamente personalizzato.
+
+## Utilizzo
+
+Puoi creare un agent personalizzato ereditando da `BaseProcessAgent` o `BaseThreadAgent`.
+
+| Metodo | Descrizione | Ridefinizione |
+|--------|-------------| ---------|
+| [execute](#execute) | Definisce la logica principale dell’agent. | Obbligatoria :green_circle: |
+| [setup](#setup) | Esegue le operazioni di setup richieste dall’agent. | Facoltativa :orange_circle: |
+| [on_stop](#on-stop) | Implementa logica personalizzata alla richiesta esterna di arresto. | Facoltativa :orange_circle: |
+| [on_close](#on-close) | Implementa logica personalizzata durante la chiusura dell’agent. | Facoltativa :orange_circle: |
+
+<Tip title="Importante">
+Assicurati di chiamare il metodo della classe genitore **per ogni metodo ridefinito**.
+
+```python{3}
+class CustomAgent(BaseProcessAgent):
+    def setup(self):
+        super().setup()
+        # Custom setup logic
+```
+</Tip>
+
+## Ereditarietà
+
+Le classi `BaseProcessAgent` e `BaseThreadAgent` ereditano da `BaseAgent`.
+
+Questa è la struttura condivisa dalle due classi.
+
+```mermaid
+classDiagram
+    class BaseClass {
+    }
+
+    class BaseAgent {
+        +run()
+        +setup()
+        +execute()
+        +stop()
+        +validate_config()
+        +on_stop()
+        +on_close()
+    }
+
+    class BaseProcessAgent {
+    }
+    class BaseThreadAgent {
+    }
+
+    BaseClass <|-- BaseAgent
+    BaseAgent <|-- BaseProcessAgent
+    BaseAgent <|-- BaseThreadAgent
+```
+
+Per approfondire, consulta `BaseClass`.
+
+## Diagramma di sequenza
+
+Il diagramma seguente illustra il ciclo di vita di `BaseAgent` dopo l’avvio.
+
+```mermaid
+sequenceDiagram
+    participant Agent as BaseAgent
+    participant Config as Config
+    participant StateEvents as StateEvents
+    participant ControlEvents as ControlEvents
+    participant MessageChannel as MessageChannel
+    participant Orchestrator as Orchestrator
+
+    Agent->>MessageChannel: send(AGENT_START)
+    MessageChannel->>Orchestrator: forward message
+    Agent->>Config: validate_config()
+    Agent->>ControlEvents: setup_event.wait()
+    activate ControlEvents
+    ControlEvents-->>Agent: control event triggered
+    deactivate ControlEvents
+    Agent->>Agent: setup()
+    Agent->>MessageChannel: send(AGENT_READY)
+    MessageChannel->>Orchestrator: forward message
+    Agent->>StateEvents: ready_event.set()
+    Agent->>ControlEvents: execute_event.wait()
+    activate ControlEvents
+    ControlEvents-->>Agent: control event triggered
+    deactivate ControlEvents
+    Agent->>Agent: execute()
+    Agent->>Agent: on_close()
+    Agent->>MessageChannel: send(AGENT_CLOSE)
+    MessageChannel->>Orchestrator: forward message
+    Agent->>StateEvents: close_event.set()
+```
+
+Un tentativo gestito segnala il successo al completamento dell’esecuzione e della pulizia. Un errore in una delle due fasi fa fallire il tentativo. Il monitor conferma che il thread o processo sia terminato prima che l’orchestrator liberi lo slot. Consulta il [runtime monitor](/advanced/orchestrator-internals/runtime-monitor).
+
+## Configurazione
+
+La classe `BaseAgent` definisce il proprio oggetto di configurazione tramite `Config`.
+
+| Attributo | Predefinito | Descrizione |
+|-----------|---------|-------------|
+| logger_config | `LoggerConfig()` | Definisce la configurazione del logger. |
+| validation_policy | `ValidationPolicy()` | Definisce la policy di validazione. |
+
+Per approfondire, consulta la [configurazione e validazione](/it/learn/config_and_validation).
+
+## Eventi di controllo
+
+La classe `BaseAgent` definisce il proprio oggetto degli eventi di controllo tramite `ControlEvents`.
+
+| Attributo | Descrizione |
+|-----------|-------------|
+| setup_event | Evento che avvia la fase di setup. |
+| execute_event | Evento che avvia la fase di esecuzione. |
+| stop_event | Evento che avvia la fase di arresto. |
+
+Per approfondire consulta gli [eventi di controllo](/it/learn/agents/lifecycle).
+
+## Eventi di stato
+
+La classe `BaseAgent` definisce il proprio oggetto degli eventi di stato tramite `StateEvents`.
+
+| Attributo | Descrizione |
+|-----------|-------------|
+| start_event | Evento impostato dopo l’inizio del metodo `run()` dell’agent. |
+| ready_event | Evento che segnala che l’agent è pronto per iniziare. |
+| close_event | Evento che segnala che l’agent si sta chiudendo. |
+
+Per approfondire consulta gli [eventi di stato](/it/learn/agents/lifecycle).
+
+## Caso d’uso
+
+Quando nessun agent predefinito soddisfa le tue esigenze, `BaseAgent` permette di implementare una logica personalizzata.
+
+## Metodi
+
+### run
+
+```python
+@final
+```
+
+Questo è il punto di ingresso degli agent: gestisce l’intero ciclo di vita e la logica di esecuzione a basso livello. Il metodo `run()` di BaseAgent ridefinisce quello di `threading.Thread` o `multiprocessing.Process`.
+
+Fornisce il metodo [execute](#execute), che la classe derivata può ridefinire per specificare la logica principale dell’agent.
+
+<Warning title="Non ridefinire">
+È marcato `@final` per impedirne la ridefinizione nelle classi derivate e mantenere coerente la logica principale degli agent.
+</Warning>
+
+### setup
+```python
+@template
+```
+
+Questo metodo viene chiamato prima dell’avvio dell’agent. Può essere ridefinito per eseguire le operazioni di setup necessarie.
+
+<Tip title="Eventi di controllo">
+Il metodo setup attende l’attivazione di `control_events.setup_event`, permettendo ai sistemi esterni di controllare l’inizio della fase di setup.
+</Tip>
+
+<Tip>
+Se lo ridefinisci, assicurati di chiamare il metodo della classe genitore.
+</Tip>
+
+### execute
+
+```python
+@abstractmethod
+```
+
+Questo metodo viene chiamato da `run()` per eseguire la logica principale dell’agent. La classe derivata deve ridefinirlo per definire il comportamento dell’agent.
+
+<Tip>
+Assicurati di chiamare il metodo della classe genitore.
+</Tip>
+
+### stop
+
+```python
+@final
+```
+
+Questo metodo viene chiamato dai sistemi esterni per arrestare l’agent. 
+
+Gli agent non si arrestano immediatamente: completano l’iterazione corrente del metodo `execute` prima di fermarsi.
+
+<Warning title="Non ridefinire">
+È marcato `@final` per impedirne la ridefinizione nelle classi derivate e mantenere coerente la logica principale degli agent.
+</Warning>
+
+<Tip>
+Per aggiungere logica personalizzata alla richiesta di arresto, ridefinisci [on_stop](#on-stop) nella classe derivata.
+</Tip>
+
+### on_stop
+
+```python
+@optional
+```
+
+Questo metodo viene chiamato quando viene richiesto l’arresto dell’agent. Può essere ridefinito per aggiungere logica personalizzata.
+
+<Warning title="Non viene eseguito all’interno dell’agent">
+`on_stop()` viene chiamato da chi invoca `stop()`; nel percorso gestito è l’orchestrator, quindi un **thread** diverso per un agent basato su thread e un **processo** diverso per un agent basato su processo. Nel secondo caso opera su una copia: chiudere una risorsa o impostare un attributo su `self` non ha effetto sull’agent effettivamente in esecuzione.
+
+Inserisci la pulizia che deve avvenire nell’agent in [on_close](#on-close), eseguito nel contesto dell’agent alla fine del suo ciclo di vita, oppure fai reagire l’agent a `control_events.stop_event`.
+</Warning>
+
+### on_close
+
+```python
+@optional
+```
+
+Questo metodo viene chiamato alla chiusura dell’agent. Può essere ridefinito per aggiungere logica personalizzata.
+
+## Attributi
+
+### Logger
+
+```python
+logger: Logger
+```
+
+L’oggetto logger dell’agent. I livelli disponibili sono `DEBUG`, `INFO`, `SUCCESS`, `WARNING`, `ERROR` e `CRITICAL`.
+
+### Eventi di stato
+
+```python
+state_events: BaseAgent.StateEvents
+```
+
+L’oggetto degli eventi di stato dell’agent.
+
+### Eventi di controllo
+
+```python
+control_events: BaseAgent.ControlEvents
+```
+
+L’oggetto degli eventi di controllo dell’agent.
+
+### Config
+
+```python
+config: BaseAgent.Config
+```
+
+L’oggetto di configurazione dell’agent.
+
+### Plugin
+
+```python
+plugin: Plugin
+```
+
+L’oggetto plugin dell’agent, utile per recuperare i plugin inizializzati dall’utente. L’agent inizializza e rilascia autonomamente le loro risorse all’avvio e alla chiusura.
+
+## Esempio
+
+In questo esempio creiamo un agent personalizzato che cerca una parola chiave in un file di log.
+
+
+```python
+import csv
+import os
+import random
+
+from PyOrchestrate.core.agent import BaseProcessAgent
+
+
+class TemperatureMonitorAgent(BaseProcessAgent):
+
+    class Config(BaseProcessAgent.Config):
+        data_file: str = "temperatures.csv"
+        threshold: float = 30.0
+
+    config: Config
+
+    def setup(self):
+        """
+        Ensure the CSV data file exists. If not, create it with sample data.
+        """
+        super().setup()
+
+        if not os.path.exists(self.config.data_file):
+            self.logger.warning("File not found. Creating an empty file.")
+            open(self.config.data_file, "w").close()
+            self.logger.info("Empty data file created.")
+        else:
+            self.logger.info("Data file found.")
+
+    def execute(self):
+        """
+        Monitor the CSV file for temperature values exceeding the threshold.
+        """
+        super().execute()
+
+        temp = random.uniform(20.0, 40.0)
+        with open(self.config.data_file, "a", newline="") as csvfile:
+            writer = csv.writer(csvfile)
+            writer.writerow([temp])
+        if temp > self.config.threshold:
+            self.logger.warning(f"High temperature detected: {temp}")
+
+    def on_close(self):
+        """
+        Log the agent's shutdown.
+        """
+        self.logger.info("TemperatureMonitorAgent stopped.")
+```
+
+## Uso avanzato
+
+Per approfondire il funzionamento degli agent e i casi d’uso avanzati, consulta la **sezione avanzata**.

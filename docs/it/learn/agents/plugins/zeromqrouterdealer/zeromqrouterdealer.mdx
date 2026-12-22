@@ -1,0 +1,125 @@
+---
+title: Plugin ZeroMQRouterDealer
+description: Usa ZeroMQRouterDealer per richieste e risposte asincrone con identificazione dei client.
+---
+
+# Plugin ZeroMQRouterDealer
+
+## Introduzione al pattern Router-Dealer
+
+`ROUTER` e `DEALER` sono le controparti asincrone di [`REQ`/`REP`](/it/learn/agents/plugins/zeromqreqrep/zeromqreqrep). Eliminano la rigida alternanza tra invio e ricezione: un `DEALER` può inviare più richieste senza attendere le risposte e un `ROUTER` può servire più client contemporaneamente, rispondendo anche in ordine diverso.
+
+Il meccanismo si basa sull'**identità**. Un `ROUTER` antepone a ogni messaggio in arrivo l'identità del mittente e usa lo stesso prefisso per instradare la risposta al client corretto. Per questo il lato ROUTER usa messaggi *multipart*.
+
+Usalo per creare un broker, un proxy o un server che deve tenere traccia delle richieste dei client.
+
+## Installazione
+
+Il plugin usa `pyzmq`, una dipendenza fondamentale di PyOrchestrate:
+
+```bash
+pip install pyzmq
+```
+
+## Utilizzo
+
+### Esempio di server (ROUTER)
+
+Il lato ROUTER deve usare `recv_multipart()` e `send_multipart()`: il primo frame è l'identità del client, il resto è il payload.
+
+```python
+from PyOrchestrate.core.agent import LoopingProcessAgent
+from PyOrchestrate.core.plugins import ZeroMQRouterDealer, SocketType
+
+
+class RouterAgent(LoopingProcessAgent):
+
+    class Plugin(LoopingProcessAgent.Plugin):
+        zmq = ZeroMQRouterDealer("tcp://*:5555", SocketType.ROUTER)
+
+    plugin: Plugin
+
+    def cycle(self):
+        super().cycle()
+
+        message_parts = self.plugin.zmq.recv_multipart()
+        client_identity = message_parts[0]
+        message = message_parts[1].decode()
+
+        self.logger.info(f"Router received from {client_identity.decode()}: {message}")
+
+        # The identity must be the first frame of the reply
+        self.plugin.zmq.send_multipart([client_identity, f"ACK: {message}".encode()])
+```
+
+### Esempio di client (DEALER)
+
+Il lato DEALER usa `send()` e `recv()` normali: ZeroMQ aggiunge e rimuove automaticamente il frame di identità.
+
+```python
+from PyOrchestrate.core.agent import PeriodicProcessAgent
+from PyOrchestrate.core.plugins import ZeroMQRouterDealer, SocketType
+
+
+class DealerAgent(PeriodicProcessAgent):
+
+    class Config(PeriodicProcessAgent.Config):
+        identity: bytes = b"dealer-1"
+
+    class Plugin(PeriodicProcessAgent.Plugin):
+        zmq = ZeroMQRouterDealer(
+            "tcp://localhost:5555", SocketType.DEALER, identity=b"dealer-1"
+        )
+
+    config: Config
+    plugin: Plugin
+
+    def runner(self):
+        super().runner()
+
+        self.plugin.zmq.send(b"Hello router")
+        self.logger.info(f"Reply: {self.plugin.zmq.recv().decode()}")
+```
+
+<Tip title="Imposta un'identità esplicita">
+`identity` è facoltativa: senza di essa ZeroMQ ne assegna una casuale, che funziona ma rende meno leggibili i log del router e impedisce di riconoscere un client dopo la riconnessione. Assegna a ogni dealer un'identità distinta e stabile.
+</Tip>
+
+<Warning title="Il ruolo di chi apre e chi si collega è fisso">
+Un socket `ROUTER` apre sempre l'indirizzo e un socket `DEALER` si collega sempre. Qualsiasi altro tipo solleva `ValueError`. `identity` viene applicata solo ai socket `DEALER`: passarla a un `ROUTER` non ha effetto.
+</Warning>
+
+Per la firma completa del costruttore e l'argomento `hwm`, consulta il [riferimento API](/api/plugins).
+
+## Gestione degli errori
+
+### Risposte scartate
+
+Un `ROUTER` scarta senza segnalazioni un messaggio indirizzato a un'identità sconosciuta: non viene sollevata alcuna eccezione. Se le risposte sembrano sparire, verifica di restituire il frame di identità **esatto** ricevuto e che il client sia ancora collegato.
+
+### Operazioni non bloccanti
+
+Sia `recv_multipart()` sia `recv()` accettano `blocking=False` e sollevano `zmq.error.Again` quando non c'è nulla di disponibile. In un `cycle()` continuo è generalmente la scelta adatta per mantenere l'agent reattivo all'evento di arresto:
+
+```python
+import zmq
+
+try:
+    parts = self.plugin.zmq.recv_multipart(blocking=False)
+except zmq.error.Again:
+    return
+```
+
+### Frame malformati
+
+`recv_multipart()` restituisce una lista la cui lunghezza dipende da ciò che il peer ha inviato. Verificala prima di accedere agli indici, senza dare per scontati due frame.
+
+## Esempio completo
+
+Una versione eseguibile con un router e più dealer si trova in `examples/communication/example_zmq_routerdealer.py`.
+
+## Risorse
+
+- [Documentazione ufficiale ZeroMQ](https://zeromq.org/documentation/)
+- [Documentazione PyZMQ](https://pyzmq.readthedocs.io/en/latest/)
+- [Guida ZeroMQ — request-reply avanzato](https://zguide.zeromq.org/docs/chapter3/)

@@ -38,164 +38,242 @@
     ]
   },
   "navigation": {
-    "tabs": [
+    "languages": [
       {
-        "tab": "Learn",
-        "groups": [
+        "language": "en",
+        "tabs": [
           {
-            "group": "Introduction",
-            "pages": [
-              "index",
-              "learn/introduction/index",
-              "learn/introduction/orchestrator/index",
-              "learn/introduction/agents/index",
-              "learn/introduction/orchestrator_api"
+            "tab": "Learn",
+            "groups": [
+              {
+                "group": "Introduction",
+                "pages": [
+                  "index",
+                  "learn/introduction/index",
+                  "learn/introduction/orchestrator/index",
+                  "learn/introduction/agents/index",
+                  "learn/introduction/orchestrator_api"
+                ]
+              },
+              {
+                "group": "Getting Started",
+                "pages": [
+                  "learn/agents/index",
+                  "learn/agents/types",
+                  "learn/agents/lifecycle",
+                  "learn/orchestrator/index",
+                  "learn/orchestrator/jobs",
+                  "learn/orchestrator/deployments",
+                  "learn/orchestrator/config-maps",
+                  "learn/agents/capabilities",
+                  "learn/agents/gateway",
+                  "learn/config_and_validation"
+                ]
+              },
+              {
+                "group": "Built-in Agents",
+                "pages": [
+                  "learn/agents/built-in-agents/baseagent",
+                  "learn/agents/built-in-agents/loopingagent",
+                  "learn/agents/built-in-agents/periodicagent",
+                  "learn/agents/built-in-agents/poolagent"
+                ]
+              },
+              {
+                "group": "Built-in Orchestrator",
+                "pages": [
+                  "learn/orchestrator/built-in-orchestrator/baseorchestrator"
+                ]
+              },
+              {
+                "group": "Plugins",
+                "pages": [
+                  "learn/agents/plugins/communication-plugins",
+                  "learn/agents/plugins/zeromqpubsub/zeromqpubsub",
+                  "learn/agents/plugins/zeromqreqrep/zeromqreqrep",
+                  "learn/agents/plugins/zeromqpushpull/zeromqpushpull",
+                  "learn/agents/plugins/zeromqrouterdealer/zeromqrouterdealer",
+                  "learn/agents/plugins/zeromqpair/zeromqpair",
+                  "learn/agents/plugins/zeromqpoller/zeromqpoller"
+                ]
+              }
             ]
           },
           {
-            "group": "Getting Started",
-            "pages": [
-              "learn/agents/index",
-              "learn/agents/types",
-              "learn/agents/lifecycle",
-              "learn/orchestrator/index",
-              "learn/orchestrator/jobs",
-              "learn/orchestrator/deployments",
-              "learn/orchestrator/config-maps",
-              "learn/agents/capabilities",
-              "learn/agents/gateway",
-              "learn/config_and_validation"
+            "tab": "CLI",
+            "groups": [
+              {
+                "group": "CLI Reference",
+                "pages": [
+                  "cli/index",
+                  "cli/runtime-commands",
+                  "cli/configuration",
+                  "cli/web-interface",
+                  "cli/mcp-server",
+                  "cli/examples"
+                ]
+              }
             ]
           },
           {
-            "group": "Built-in Agents",
-            "pages": [
-              "learn/agents/built-in-agents/baseagent",
-              "learn/agents/built-in-agents/loopingagent",
-              "learn/agents/built-in-agents/periodicagent",
-              "learn/agents/built-in-agents/poolagent"
+            "tab": "Examples",
+            "groups": [
+              {
+                "group": "Overview",
+                "pages": [
+                  "examples/index"
+                ]
+              },
+              {
+                "group": "Basic",
+                "pages": [
+                  "examples/basic/project-initialization",
+                  "examples/basic/standalone-agent"
+                ]
+              },
+              {
+                "group": "Advanced",
+                "pages": [
+                  "examples/advanced/heartbeat-plugin",
+                  "examples/advanced/multiple-agents",
+                  "examples/advanced/validation"
+                ]
+              },
+              {
+                "group": "Events",
+                "pages": [
+                  "examples/events/agent-state-events"
+                ]
+              }
             ]
           },
           {
-            "group": "Built-in Orchestrator",
-            "pages": [
-              "learn/orchestrator/built-in-orchestrator/baseorchestrator"
+            "tab": "Advanced",
+            "groups": [
+              {
+                "group": "Overview",
+                "pages": [
+                  "advanced/index"
+                ]
+              },
+              {
+                "group": "Orchestrator Internals",
+                "pages": [
+                  "advanced/orchestrator-internals/index",
+                  "advanced/orchestrator-internals/dependency-graph",
+                  "advanced/orchestrator-internals/lifecycle-manager",
+                  "advanced/orchestrator-internals/worker-pool",
+                  "advanced/orchestrator-internals/runtime-monitor",
+                  "advanced/orchestrator-internals/event-bus",
+                  "advanced/orchestrator-internals/message-router",
+                  "advanced/orchestrator-internals/command-interface"
+                ]
+              },
+              {
+                "group": "Core Utilities",
+                "pages": [
+                  "advanced/utilities/index",
+                  "advanced/utilities/event-manager",
+                  "advanced/utilities/plugin-manager",
+                  "advanced/utilities/message-channel"
+                ]
+              },
+              {
+                "group": "Architecture",
+                "pages": [
+                  "advanced/architecture/index"
+                ]
+              },
+              {
+                "group": "Built-in Agents",
+                "pages": [
+                  "advanced/built-in-agents/index"
+                ]
+              }
             ]
           },
           {
-            "group": "Plugins",
-            "pages": [
-              "learn/agents/plugins/communication-plugins",
-              "learn/agents/plugins/zeromqpubsub/zeromqpubsub",
-              "learn/agents/plugins/zeromqreqrep/zeromqreqrep",
-              "learn/agents/plugins/zeromqpushpull/zeromqpushpull",
-              "learn/agents/plugins/zeromqrouterdealer/zeromqrouterdealer",
-              "learn/agents/plugins/zeromqpair/zeromqpair",
-              "learn/agents/plugins/zeromqpoller/zeromqpoller"
-            ]
+            "tab": "API Reference",
+            "sdk": {
+              "format": "sphinx",
+              "source": "sdk-artifacts/sphinx-output",
+              "directory": "api"
+            }
           }
         ]
       },
       {
-        "tab": "CLI",
-        "groups": [
+        "language": "it",
+        "tabs": [
           {
-            "group": "CLI Reference",
-            "pages": [
-              "cli/index",
-              "cli/runtime-commands",
-              "cli/configuration",
-              "cli/web-interface",
-              "cli/mcp-server",
-              "cli/examples"
+            "tab": "Guide",
+            "groups": [
+              {
+                "group": "Introduzione",
+                "pages": [
+                  "it/index",
+                  "it/learn/introduction/index",
+                  "it/learn/introduction/orchestrator/index",
+                  "it/learn/introduction/agents/index",
+                  "it/learn/introduction/orchestrator_api"
+                ]
+              },
+              {
+                "group": "Primi passi",
+                "pages": [
+                  "it/learn/agents/index",
+                  "it/learn/agents/types",
+                  "it/learn/agents/lifecycle",
+                  "it/learn/orchestrator/index",
+                  "it/learn/orchestrator/jobs",
+                  "it/learn/orchestrator/deployments",
+                  "it/learn/orchestrator/config-maps",
+                  "it/learn/agents/capabilities",
+                  "it/learn/agents/gateway",
+                  "it/learn/config_and_validation"
+                ]
+              },
+              {
+                "group": "Agent integrati",
+                "pages": [
+                  "it/learn/agents/built-in-agents/baseagent",
+                  "it/learn/agents/built-in-agents/loopingagent",
+                  "it/learn/agents/built-in-agents/periodicagent",
+                  "it/learn/agents/built-in-agents/poolagent"
+                ]
+              },
+              {
+                "group": "Orchestrator integrato",
+                "pages": [
+                  "it/learn/orchestrator/built-in-orchestrator/baseorchestrator"
+                ]
+              },
+              {
+                "group": "Plugin",
+                "pages": [
+                  "it/learn/agents/plugins/communication-plugins",
+                  "it/learn/agents/plugins/zeromqpubsub/zeromqpubsub",
+                  "it/learn/agents/plugins/zeromqreqrep/zeromqreqrep",
+                  "it/learn/agents/plugins/zeromqpushpull/zeromqpushpull",
+                  "it/learn/agents/plugins/zeromqrouterdealer/zeromqrouterdealer",
+                  "it/learn/agents/plugins/zeromqpair/zeromqpair",
+                  "it/learn/agents/plugins/zeromqpoller/zeromqpoller"
+                ]
+              }
+            ]
+          },
+          {
+            "tab": "Esempi",
+            "groups": [
+              {
+                "group": "Esempi di base",
+                "pages": [
+                  "it/examples/basic/standalone-agent"
+                ]
+              }
             ]
           }
         ]
-      },
-      {
-        "tab": "Examples",
-        "groups": [
-          {
-            "group": "Overview",
-            "pages": [
-              "examples/index"
-            ]
-          },
-          {
-            "group": "Basic",
-            "pages": [
-              "examples/basic/project-initialization",
-              "examples/basic/standalone-agent"
-            ]
-          },
-          {
-            "group": "Advanced",
-            "pages": [
-              "examples/advanced/heartbeat-plugin",
-              "examples/advanced/multiple-agents",
-              "examples/advanced/validation"
-            ]
-          },
-          {
-            "group": "Events",
-            "pages": [
-              "examples/events/agent-state-events"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "Advanced",
-        "groups": [
-          {
-            "group": "Overview",
-            "pages": [
-              "advanced/index"
-            ]
-          },
-          {
-            "group": "Orchestrator Internals",
-            "pages": [
-              "advanced/orchestrator-internals/index",
-              "advanced/orchestrator-internals/dependency-graph",
-              "advanced/orchestrator-internals/lifecycle-manager",
-              "advanced/orchestrator-internals/worker-pool",
-              "advanced/orchestrator-internals/runtime-monitor",
-              "advanced/orchestrator-internals/event-bus",
-              "advanced/orchestrator-internals/message-router",
-              "advanced/orchestrator-internals/command-interface"
-            ]
-          },
-          {
-            "group": "Core Utilities",
-            "pages": [
-              "advanced/utilities/index",
-              "advanced/utilities/event-manager",
-              "advanced/utilities/plugin-manager",
-              "advanced/utilities/message-channel"
-            ]
-          },
-          {
-            "group": "Architecture",
-            "pages": [
-              "advanced/architecture/index"
-            ]
-          },
-          {
-            "group": "Built-in Agents",
-            "pages": [
-              "advanced/built-in-agents/index"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "API Reference",
-        "sdk": {
-          "format": "sphinx",
-          "source": "sdk-artifacts/sphinx-output",
-          "directory": "api"
-        }
       }
     ]
   },
