@@ -381,6 +381,7 @@ class ArgumentParser:
 
         # Manifest commands
         ArgumentParser._add_manifest_commands(subparsers)
+        ArgumentParser._add_apply_command(subparsers)
 
         return parser
 
@@ -557,6 +558,51 @@ class ArgumentParser:
                 )
 
     @staticmethod
+    def _generation(text: str) -> int:
+        """Parse ``--if-generation``: generations count from 1."""
+        if not (text.isascii() and text.isdecimal() and int(text) >= 1):
+            raise argparse.ArgumentTypeError("must be an integer greater than zero")
+        return int(text)
+
+    @staticmethod
+    def _add_apply_command(subparsers) -> None:
+        """Add ``apply``, which sends a manifest to the process of ``run``."""
+        parser = subparsers.add_parser(
+            "apply", help="Apply a changed YAML manifest to the running orchestrator"
+        )
+        parser.add_argument(
+            "-f", "--file", type=Path, required=True, help="Manifest to read"
+        )
+        parser.add_argument(
+            "--socket",
+            default=CLIConstants.DEFAULT_ZMQ_ADDRESS,
+            help=f"ZeroMQ address (default: {CLIConstants.DEFAULT_ZMQ_ADDRESS})",
+        )
+        parser.add_argument(
+            "--dry-run", action="store_true", help="Show the changes without applying"
+        )
+        parser.add_argument(
+            "--prune",
+            action="store_true",
+            help="Remove the resources that are no longer in the file",
+        )
+        parser.add_argument(
+            "--if-generation",
+            type=ArgumentParser._generation,
+            metavar="N",
+            help="Refuse if the orchestrator is not at generation N",
+        )
+        parser.add_argument(
+            "--wait",
+            type=ArgumentParser._positive_seconds,
+            metavar="SECONDS",
+            help="Wait until every Deployment is ready; exit 1 when the time is over",
+        )
+        parser.add_argument(
+            "--format", choices=["table", "json"], default="table", help="Output format"
+        )
+
+    @staticmethod
     def prepare_command_from_args(args: argparse.Namespace) -> None:
         """Prepare command list from parsed arguments."""
         if hasattr(args, "socket"):
@@ -614,6 +660,11 @@ class CLIApplication:
             from PyOrchestrate.manifest.commands import execute
 
             sys.exit(execute(args))
+
+        if args.command == "apply":
+            from PyOrchestrate.manifest.apply_command import execute_apply
+
+            sys.exit(execute_apply(args))
 
         try:
             # Prepare command arguments

@@ -98,7 +98,7 @@ The reason is always carried by `error`, and `code` classifies it:
 | `400` | The command or its arguments are invalid. For `invoke`, malformed arguments or arguments that do not match the capability's schema |
 | `403` | The command is not in `allowed_commands` — see [`commands`](#commands). For `invoke`, also a capability with side effects called without `invoke-control` |
 | `404` | The workload or instance is unknown, or the instance has no such capability for `invoke` |
-| `409` | The workload type is incompatible or admissions are closed. For `invoke`, the target is no longer ready |
+| `409` | The workload type is incompatible or admissions are closed. For `apply`, the manifest cannot be applied to this orchestrator as it is now. For `invoke`, the target is no longer ready |
 | `429` | The agent already has `capability_max_pending` capability calls waiting, for `invoke` |
 | `500` | The command failed unexpectedly; for `invoke`, the capability raised (`<ExceptionType>: <message>`) or returned a value that does not match its return type |
 | `502` | The agent ended or was restarted during an `invoke` |
@@ -106,7 +106,7 @@ The reason is always carried by `error`, and `code` classifies it:
 | `504` | The `invoke` deadline passed: the call never started, or started and may still be running |
 
 <Note>
-  The CLI prints the error and still exits with status `0`. When scripting,
+  Except for `apply`, the CLI prints the error and still exits with status `0`. When scripting,
   read `status` from the `--format json` payload rather than the exit status.
 </Note>
 
@@ -120,6 +120,7 @@ The reason is always carried by `error`, and `code` classifies it:
 | `workload-status` | Inspect one workload |
 | `scale` | Set a Deployment target |
 | `cancel` | Cancel a Job |
+| `apply` | Apply a changed YAML manifest |
 | `commands` | List commands allowed by the current orchestrator configuration |
 | `capabilities` | List the capabilities agents declare |
 | `invoke` | Call a capability of an agent and print its result |
@@ -199,15 +200,52 @@ pyorchestrate cancel report
 Each operation accepts `--socket` and `--format`. A successful scale or
 cancel returns the same snapshot as status, with the accepted target or
 cancellation and the current attempt counts. Attempts can continue stopping
-after the response. Apply workloads and publish ConfigMaps through Python.
+after the response. Apply workloads and publish ConfigMaps through Python or a [manifest](#apply).
 ConfigMaps hold non-sensitive values.
 
-Workload list and detail responses include `spec_version`, `template_revision`
+Workload list and detail responses include `available`, the replicas that have been
+ready for at least `min_ready_time`, `spec_version`, `template_revision`
 and an `instance_revisions` array of revision and instance counts, ordered
 by revision. These fields contain metadata only.
 
 The command names used on the transport and in permissions are
 `list_workloads`, `workload_status`, `scale_workload` and `cancel_job`.
+
+## `apply`
+
+Bring an orchestrator started by `pyorchestrate run` to the state a YAML manifest
+describes:
+
+```bash
+pyorchestrate apply -f FILE [--dry-run] [--prune] [--wait SECONDS]
+                    [--if-generation N] [--socket ZMQ_ADDRESS] [--format {table,json}]
+```
+
+See [Apply Changes](/cli/configuration#apply-changes) for the options and for what
+each field does. Unlike the other runtime commands it prints errors on stderr and
+exits with `1` when it fails.
+
+On the wire the command is `apply_manifest`, and its arguments are the manifest as
+JSON data and an object with the optional keys `dry_run`, `prune` and
+`expected_generation`. It answers with the changes:
+
+```json
+{
+  "generation": 2,
+  "changes": [
+    {
+      "kind": "deployment",
+      "name": "system-disk",
+      "action": "update",
+      "detail": "replicas 1 -> 2"
+    }
+  ],
+  "dry_run": false
+}
+```
+
+`action` is `create`, `update`, `rollout` or `delete`. The web interface and the
+MCP server do not offer this command.
 
 ## `commands`
 

@@ -50,12 +50,16 @@ class WorkloadController:
         launch: Callable[[TemplateRevision, str, AttemptKey, str], None],
         stop: Callable[[str, AttemptKey], None],
         retire: Callable[[str, TerminalAttempt], None],
+        terminate: Callable[[str, AttemptKey], None],
+        min_ready_time: float,
         clock: Callable[[], float] = monotonic,
     ):
         self.pool = pool
         self._launch = launch
         self._stop = stop
         self._retire = retire
+        self._terminate = terminate
+        self._min_ready_time = min_ready_time
         self._clock = clock
         self._states: dict[str, WorkloadState] = {}
         self._attempts: dict[AttemptKey, tuple[WorkloadState, Instance]] = {}
@@ -162,11 +166,14 @@ class WorkloadController:
 
         def apply():
             for name, version in prepared.config_map_versions:
-                if self.config_maps[name].snapshot.version != version:
+                accepted = self.config_maps.get(name)
+                if accepted is None or accepted.snapshot.version != version:
                     raise ValueError(
                         f"ConfigMap {name!r} changed during validation; reapply the workload"
                     )
             state = self._states.get(spec.name)
+            if state is not None:
+                self._refuse_removing(state)
             if state is None:
                 self._states[spec.name] = WorkloadState(prepared)
                 return
@@ -188,12 +195,45 @@ class WorkloadController:
         assert result is not None
         return result
 
+    def _deployment(self, name: str) -> tuple[WorkloadState, DeploymentSpec]:
+        state = self._states[name]
+        self._refuse_removing(state)
+        spec = state.prepared.spec
+        if not isinstance(spec, DeploymentSpec):
+            raise WorkloadTypeError(f"{name!r} is not a Deployment")
+        return state, spec
+
+    @staticmethod
+    def _refuse_removing(state: WorkloadState) -> None:
+        if state.removing:
+            raise ValueError(f"Workload {state.prepared.spec.name!r} is being removed")
+
+    def remove(self, name: str) -> None:
+        def remove():
+            self._states[name].removing = True
+
+        self._submit_workload(remove)
+
+    def remove_config_map(self, name: str) -> None:
+        def remove():
+            maps = dict(self.config_maps)
+            del maps[name]
+            self.config_maps = MappingProxyType(maps)
+
+        self._submit(remove)
+
+    def rollout(self, name: str) -> WorkloadSnapshot:
+        def rollout():
+            state, _ = self._deployment(name)
+            state.minimum_revision = state.revision.number
+
+        result = self._submit_workload(rollout, name)
+        assert result is not None
+        return result
+
     def scale(self, name: str, replicas: int) -> WorkloadSnapshot:
         def scale():
-            state = self._states[name]
-            spec = state.prepared.spec
-            if not isinstance(spec, DeploymentSpec):
-                raise WorkloadTypeError(f"{name!r} is not a Deployment")
+            state, spec = self._deployment(name)
             state.update_deployment(
                 replace(state.prepared, spec=replace(spec, replicas=replicas))
             )
@@ -253,6 +293,10 @@ class WorkloadController:
                 instance.active |= active
                 if ready is not None:
                     instance.ready = ready
+                if not (instance.active and instance.ready):
+                    instance.ready_since = None
+                elif instance.ready_since is None:
+                    instance.ready_since = self._clock()
 
         self._post(observe)
 
@@ -313,6 +357,11 @@ class WorkloadController:
             ),
             default=None,
         )
+        self._states = {
+            name: state
+            for name, state in self._states.items()
+            if state.instances or not state.removing
+        }
         if not self._closing:
             self._admit()
             if (
@@ -331,7 +380,7 @@ class WorkloadController:
             self.drained.set()
 
     def _reconcile(self, state: WorkloadState, now: float) -> float | None:
-        decision = reconcile(state, now)
+        decision = reconcile(state, now, self._min_ready_time)
         for instance_id in decision.revoke:
             self._waiting.pop(instance_id, None)
             del state.instances[instance_id]
@@ -339,6 +388,17 @@ class WorkloadController:
             _, instance = self._attempts[key]
             instance.stopping = True
             self._stop(instance.name, key)
+        for item in state.instances.values():
+            replaced = item.revision.number < state.minimum_revision
+            if (
+                item.stopping
+                and item.key is not None
+                and not item.forced
+                and (replaced or state.removing)
+            ):
+                # Its slot or its name is awaited: an ignored stop must end.
+                item.forced = True
+                self._terminate(item.name, item.key)
         for _ in range(decision.create):
             instance_id = uuid4()
             name = state.prepared.spec.name
@@ -399,6 +459,11 @@ class WorkloadController:
             sum(item.active and not item.stopping for item in instances),
             sum(item.ready and item.active and not item.stopping for item in instances),
             sum(item.stopping for item in instances),
+            sum(
+                (available_at := item.available_at(self._min_ready_time)) is not None
+                and available_at <= now
+                for item in instances
+            ),
             state.result,
             state.attempts_started,
             min(

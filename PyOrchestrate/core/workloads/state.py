@@ -32,6 +32,8 @@ class WorkloadSnapshot:
     active: int
     ready: int
     stopping: int
+    available: int
+    """Replicas that have been ready for at least ``Config.min_ready_time``."""
     result: OutcomeKind | None
     attempts_started: int
     next_retry_delay: float | None
@@ -56,6 +58,15 @@ class Instance:
     admission_order: int = 0
     intent_order: int = 0
     startup_expired: bool = False
+    ready_since: float | None = None
+    forced: bool = False
+    """Whether the stop is followed by a termination if it is ignored."""
+
+    def available_at(self, min_ready_time: float) -> float | None:
+        """Return when the instance has served long enough to be trusted."""
+        if self.ready_since is None or self.stopping:
+            return None
+        return self.ready_since + min_ready_time
 
 
 @dataclass
@@ -63,10 +74,13 @@ class WorkloadState:
     prepared: PreparedSpec
     revision: TemplateRevision = field(init=False)
     spec_version: int = field(default=1, init=False)
+    minimum_revision: int = field(default=1, init=False)
+    """Instances of an older revision are superseded: a rollout replaces them."""
     id: UUID = field(default_factory=uuid4)
     instances: dict[UUID, Instance] = field(default_factory=dict)
     attempts_started: int = 0
     cancelled: bool = False
+    removing: bool = False
     result: OutcomeKind | None = None
     reason: str | None = None
 
@@ -88,6 +102,6 @@ class WorkloadState:
     @property
     def target(self) -> int:
         spec = self.prepared.spec
-        if self.cancelled or self.result is not None:
+        if self.cancelled or self.removing or self.result is not None:
             return 0
         return spec.replicas if isinstance(spec, DeploymentSpec) else 1

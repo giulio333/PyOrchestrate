@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 
 import uvicorn
 
-from PyOrchestrate.web_interface.gateway import create_gateway_app
-from PyOrchestrate.web_interface.gateway_routes import GatewayConfig
+from PyOrchestrate.web_interface.gateway import create_gateway_app, replace_routes
+from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
 
 if TYPE_CHECKING:
     from PyOrchestrate import Orchestrator
@@ -22,12 +22,12 @@ class GatewayServer:
             token = environ.get(config.auth_token_env)
             if token is None:
                 raise ValueError("The configured gateway token variable is missing")
-        app = create_gateway_app(
+        self._app = create_gateway_app(
             orchestrator, config.routes, auth_token=token, timeout=config.timeout
         )
         self._server = uvicorn.Server(
             uvicorn.Config(
-                app,
+                self._app,
                 host=config.host,
                 port=config.port,
                 lifespan="off",
@@ -48,6 +48,9 @@ class GatewayServer:
         if self._server.started and not self._exited.is_set():
             return self._bound
         return None
+
+    def replace_routes(self, routes: tuple[RouteSpec, ...]) -> None:
+        replace_routes(self._app, routes)
 
     def start(self) -> None:
         config = self._server.config

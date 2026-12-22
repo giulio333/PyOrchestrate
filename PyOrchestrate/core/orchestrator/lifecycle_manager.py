@@ -374,6 +374,41 @@ class AgentLifecycleManager:
         else:
             self._stop_instance(agent, attempt)
 
+    def terminate_later(self, agent_name: str, key: AttemptKey) -> None:
+        """Terminate a process that ignores its stop for ``agent_stop_timeout``.
+
+        A thread cannot be terminated: it keeps its slot until it returns.
+        """
+        agent = self.get_agent(agent_name)
+        attempt = agent.current_attempt
+        if attempt is None or attempt.key != key:
+            return
+
+        def wait_and_terminate() -> None:
+            deadline = time.monotonic() + self.config.agent_stop_timeout
+            attempt.runtime.settled.wait(self.config.agent_stop_timeout)
+            while agent.is_alive(attempt) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            handle = attempt.runtime.handle
+            if handle is None or not agent.is_alive(attempt):
+                return
+            if handle.a_type != "process":
+                self.logger.error(
+                    f"Thread agent '{agent_name}' ignores its stop and keeps its slot"
+                )
+                return
+            self.logger.warning(
+                f"Force-terminating process agent '{agent_name}', which did not stop."
+            )
+            try:
+                getattr(handle, "terminate")()
+            except Exception as error:
+                self.logger.error(f"Failed to terminate '{agent_name}': {error}")
+
+        threading.Thread(
+            target=wait_and_terminate, name=f"Terminate:{agent_name}", daemon=True
+        ).start()
+
     def _stop_instance(self, agent: AgentEntry, attempt: AgentStartAttempt) -> None:
         try:
             if agent.is_alive(attempt):

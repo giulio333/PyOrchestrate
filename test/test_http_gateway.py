@@ -516,6 +516,71 @@ def test_gateway_bind_failure_can_retry_start():
             orchestrator.shutdown()
 
 
+@pytest.fixture
+def gateway(monkeypatch, request):
+    """An orchestrator with a gateway; parametrize with a token to require it."""
+    from PyOrchestrate import GatewayConfig, Orchestrator
+
+    token = getattr(request, "param", None)
+    if token is not None:
+        monkeypatch.setenv("TEST_GATEWAY_TOKEN", token)
+    orchestrator = Orchestrator(
+        Orchestrator.Config(
+            enable_command_interface=False,
+            gateway=GatewayConfig(
+                routes=(path_route("identity"),),
+                port=0,
+                auth_token_env="TEST_GATEWAY_TOKEN" if token else None,
+            ),
+        )
+    )
+    try:
+        orchestrator.apply_service(ServiceSpec("reports", "worker"))
+        orchestrator.start()
+        deploy(orchestrator, "worker", Worker)
+        yield orchestrator
+    finally:
+        orchestrator.shutdown()
+
+
+def test_routes_can_be_replaced_while_serving(gateway):
+    address = gateway.gateway_address
+    port = address[1]
+    assert invoke(port)[0] == 200
+    replacement = (path_route("identity", path="/latest"),)
+    gateway.replace_routes(replacement)
+    error_response(invoke(port), 404, "route_not_found")
+    assert invoke(port, "/latest")[0] == 200
+    assert gateway.gateway_address == address
+    assert gateway.config.gateway.routes == replacement
+
+
+def test_rejected_routes_leave_the_previous_ones_serving(gateway):
+    port = gateway.gateway_address[1]
+    effects = path_route("identity", effects=("identity",))
+    for routes, reason in (
+        ((path_route("identity"), path_route("broken")), "Duplicate"),
+        ((effects,), "bearer token"),
+        ([path_route("identity")], "tuple"),
+    ):
+        with pytest.raises(ValueError, match=reason):
+            gateway.replace_routes(routes)
+    assert invoke(port)[0] == 200
+
+
+@pytest.mark.parametrize("gateway", [TOKEN], indirect=True)
+def test_replaced_routes_keep_requiring_the_token(gateway):
+    port = gateway.gateway_address[1]
+    gateway.replace_routes((path_route("identity", effects=("identity",)),))
+    error_response(invoke(port), 401, "unauthorized")
+    assert invoke(port, token=TOKEN)[0] == 200
+
+
+def test_routes_cannot_be_replaced_without_a_gateway(engine):
+    with pytest.raises(RuntimeError, match="gateway"):
+        engine.replace_routes((path_route("identity"),))
+
+
 if __name__ == "__main__":
     from test.test_http_gateway import run_exit_scenario as run
 

@@ -4,8 +4,7 @@ import re
 
 import yaml
 
-MAX_DEPTH = 32
-"""Deepest nesting of mappings and sequences accepted."""
+from PyOrchestrate.manifest.yaml_loader import MAX_DEPTH
 
 _INTEGER = r"-?(?:0|[1-9][0-9]*)"
 _SCALARS = (

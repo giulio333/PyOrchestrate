@@ -74,8 +74,10 @@ a path Route at `/`. Preserve `Host` when proxying hostname Routes. To try the
 hostname configuration locally, send the same JSON request to
 `http://127.0.0.1:8001/` with `Host: reports.example.com`.
 
-Routes are loaded at startup. Reapplying a Service mapping or replacing
-replicas takes effect on subsequent requests at the same address.
+Call `orchestrator.replace_routes(routes)` to change the Routes of a running
+gateway: it takes the complete new set and keeps the address and the token.
+Reapplying a Service mapping, replacing its replicas or replacing Routes takes
+effect on subsequent requests.
 Applications that already own an ASGI server can still use
 `create_gateway_app` from `PyOrchestrate.web_interface.gateway`.
 

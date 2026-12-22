@@ -140,8 +140,65 @@ answers `409` until one is ready. With a `commands` section you can follow them 
 pyorchestrate workload-status system-disk
 ```
 
-The file is read once. Stop and run it again to apply a change. Changes made with
-commands such as `scale` last until then: they are not written to the file.
+Changes made with commands such as `scale` are not written to the file: they last
+until the next `apply` or restart.
+
+### Apply Changes
+
+Edit the file, then apply it to the running orchestrator from another terminal.
+The process of `run` keeps running, and only what differs changes:
+
+```bash
+pyorchestrate apply -f orchestrator.yaml --dry-run
+pyorchestrate apply -f orchestrator.yaml --wait 60
+```
+
+```text
+configMap   disk-defaults  update
+deployment  system-disk    rollout  config changed, replicas 1 -> 2
+deployment  temp-disk      rollout  config changed
+Manifest applied (generation 2)
+Every Deployment is ready
+```
+
+`apply` needs `orchestrator.commands` with `allow: development`; the default
+`production` preset refuses it. It does not take `--agents`: the running process
+checks the file with the agent classes it loaded at startup. Changes to the
+agents' **code** need a restart.
+
+| Option | Description |
+|---|---|
+| `-f`, `--file` | The complete manifest, not only the part that changed |
+| `--socket` | Address of the command interface, `tcp://127.0.0.1:5555` by default |
+| `--dry-run` | Show the changes without applying them |
+| `--prune` | Remove the resources that are no longer in the file. Without it, a file that removes something is refused and the resources are listed |
+| `--wait SECONDS` | Wait until every Deployment has all its replicas on the current settings, ready for at least 3 seconds. When the time is over it exits with `1` and undoes nothing |
+| `--if-generation N` | Refuse the file if the orchestrator is not at generation `N`, because someone else applied another one. The generation starts from `1` and grows with every apply that changes something |
+| `--format` | `table` or `json` |
+
+It exits with `0` when the file was applied, `1` for an error and `2` for wrong
+command-line usage.
+
+| Changed field | Effect |
+|---|---|
+| `configMaps` | New values. Only the Deployments whose settings change are rolled out |
+| `deployments.NAME.replicas` | Starts or stops replicas, and overrides an earlier `scale` |
+| `deployments.NAME.agent`, `config`, `configRefs` | [Rollout](/learn/orchestrator/deployments#roll-out-a-revision): the replicas are replaced one at a time. With a single replica there is a short interruption |
+| `services`, `gateway.routes` | Used from the next request |
+| `orchestrator.maxWorkers` | More slots are available at once. Fewer never stop a running agent |
+| `gateway.port`, `gateway` added or removed, `orchestrator.commands` | Need a restart: the whole file is refused and the fields are listed |
+
+The file is checked completely before anything changes. If new settings are valid
+but the agent fails within 3 seconds of becoming ready, the rollout stops there and
+the other replicas keep running with the old ones. Apply the previous file to go
+back. A failure that comes later is not noticed by the rollout.
+
+A replaced or removed process agent that ignores its stop is terminated after 10
+seconds. A thread agent cannot be: until it returns it keeps its worker slot and
+holds the rollout, so make it honor `control_events.stop_event`.
+
+If the orchestrator refuses a change halfway, for example because it is shutting
+down, the error lists what was already applied. Apply the file again to finish.
 
 ### Manifest Fields
 
@@ -151,7 +208,7 @@ commands such as `scale` last until then: they are not written to the file.
 | `orchestrator.maxWorkers` | Worker slots, `5` by default. The replicas of all Deployments must fit |
 | `orchestrator.commands` | Opens the [command interface](#command-permissions) on `127.0.0.1` for the CLI, the web interface and the MCP server. Without this section it is closed |
 | `orchestrator.commands.port` | `5555` by default, the port the CLI connects to |
-| `orchestrator.commands.allow` | Permission preset, `production` by default. `development` also allows `scale`, `cancel`, `shutdown` and capabilities with side effects |
+| `orchestrator.commands.allow` | Permission preset, `production` by default. `development` also allows [`apply`](#apply-changes), `scale`, `cancel`, `shutdown` and capabilities with side effects |
 | `configMaps.NAME` | JSON-compatible settings by key, to share between Deployments. Keep secrets out of it |
 | `deployments.NAME` | Required, at least one. `agent` and `replicas` are required |
 | `deployments.NAME.config` | Values for the fields of the agent's `Config`, by field name. Other fields keep the class default |
@@ -195,7 +252,7 @@ pyorchestrate status --socket tcp://192.0.2.10:5555
 ```
 
 <Warning title="No transport authentication">
-The command interface does not add authentication or encryption to ZeroMQ. Any client that reaches the port can run every command in `allowed_commands` — `shutdown`, `scale_workload` and `cancel_job` included — read the agent configurations `ps` returns, and through `invoke` call every capability the agents declare, those with side effects too when `invoke-control` is allowed. Do not expose it to an untrusted network: prefer the default loopback binding, and back a wider one with firewall rules, a private network and restrictive command permissions. The orchestrator logs a warning at startup whenever the address it binds is reachable from other hosts.
+The command interface does not add authentication or encryption to ZeroMQ. Any client that reaches the port can run every command in `allowed_commands` — `shutdown`, `apply_manifest`, `scale_workload` and `cancel_job` included — read the agent configurations `ps` returns, and through `invoke` call every capability the agents declare, those with side effects too when `invoke-control` is allowed. Do not expose it to an untrusted network: prefer the default loopback binding, and back a wider one with firewall rules, a private network and restrictive command permissions. The orchestrator logs a warning at startup whenever the address it binds is reachable from other hosts.
 </Warning>
 
 ## Command Permissions
@@ -230,6 +287,7 @@ config = Orchestrator.Config(
 The available command names are:
 
 ```text
+apply_manifest
 capabilities
 commands
 list_workloads

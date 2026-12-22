@@ -49,9 +49,8 @@ Updating a [ConfigMap](/learn/orchestrator/config-maps) publishes values for the
 Deployment apply that changes the effective template creates a new revision.
 Existing instances, including queued instances and instances waiting for a
 retry, keep their original revision and still count toward the target.
-New instances use the current revision. To restart all replicas on the current
-revision, scale to zero, wait for the workload's instances to drain, and
-scale back up.
+New instances use the current revision. To move the existing ones too, request a
+rollout.
 
 Each workload starts at `spec_version=1` and `template_revision=1`. A target
 change increments the spec version. A template change increments both numbers.
@@ -59,3 +58,45 @@ Changing the target and template together increments the spec version once.
 Reapplying an equivalent template at the same target preserves both numbers.
 The snapshot also reports `instance_revisions` in revision order, including
 queued, starting, active, stopping and delayed-retry instances.
+
+## Roll out a revision
+
+`rollout(name)` replaces the instances still on an older revision:
+
+```python
+orchestrator.apply(DeploymentSpec("workers", updated_template, replicas=3))
+orchestrator.rollout("workers")
+```
+
+It stops one ready replica at a time. Before the next one it waits until all the
+new replicas have been ready for `min_ready_time`, 3 seconds by default in
+`Orchestrator.Config`. With a single replica there is a short interruption.
+Instances that are not ready are replaced at once.
+
+An agent is ready when its `setup()` returns, so the wait also catches settings
+that make it fail right after. If the new revision does not stay ready, the
+rollout waits and the other replicas keep serving on the old one. A failure that
+comes later than `min_ready_time` is not noticed: raise it for agents that take
+longer to show a problem. The snapshot's `available` counts the replicas past it. Apply the previous template and call
+`rollout()` again to go back. Every replica needs a worker slot: a queued one
+is not ready, so it holds the rollout.
+
+A replaced process that ignores its stop for `agent_stop_timeout` is terminated.
+A thread cannot be: until it returns it keeps its slot and holds the rollout.
+The same applies to a removed workload.
+
+## Remove a workload
+
+`remove(name)` stops a workload and forgets it. It stays in `workloads()`, and its
+name cannot be reused, until its last instance has stopped. `remove_service(name)`
+and `remove_config_map(name)` do the same for a Service and a ConfigMap, at once.
+
+## Change the capacity
+
+`resize(max_workers)` changes how many agents can run at once. More slots admit
+queued replicas immediately. Fewer slots never stop a running agent: no other
+starts until enough of them have ended.
+
+A [YAML manifest](/cli/configuration#apply-changes) applied to a running
+orchestrator uses these operations. See the
+[Orchestrator reference](/api/orchestrator) for the errors they raise.

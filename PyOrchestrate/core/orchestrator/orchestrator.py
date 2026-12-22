@@ -1,4 +1,6 @@
+from dataclasses import replace
 import json
+import math
 import time
 from threading import Event, Lock, Thread
 from typing import TYPE_CHECKING, List, Optional, TypeAlias
@@ -42,9 +44,10 @@ from PyOrchestrate.core.plugins.heartbeat import (
     OrchestratorHeartbeatPlugin,
 )
 
-from PyOrchestrate.web_interface.gateway_routes import GatewayConfig
+from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
 
 if TYPE_CHECKING:
+    from PyOrchestrate.manifest.runtime import ManifestRuntime
     from PyOrchestrate.web_interface.gateway_server import GatewayServer
 
 
@@ -83,6 +86,7 @@ class OrchestratorConfig(BaseClass.Config):
         max_workers (int): The maximum number of workers that can run concurrently. Defaults to 5.
         agent_start_timeout (float): Startup budget in seconds, including construction and acknowledgement. Defaults to 30.0.
         agent_stop_timeout (float): Maximum time in seconds to wait for agents to terminate during shutdown. Defaults to 10.0.
+        min_ready_time (float): Seconds a replica must stay ready before a rollout replaces the next one. Defaults to 3.0.
         enable_command_interface (bool): Enable external command interface via ZeroMQ over TCP. Defaults to True.
         command_zmq_address (str): ZeroMQ address for external commands. Defaults to
             ``"tcp://127.0.0.1:5555"``, which is reachable from this machine only.
@@ -106,6 +110,12 @@ class OrchestratorConfig(BaseClass.Config):
     """Startup budget in seconds, including construction and acknowledgement. Defaults to 30.0."""
     agent_stop_timeout: float = 10.0
     """Maximum time in seconds to wait for agents to terminate during shutdown."""
+    min_ready_time: float = 3.0
+    """Seconds a replica must stay ready before a rollout replaces the next one.
+
+    An agent is ready once its ``setup`` returns. The wait catches settings that
+    make it fail right after, in ``execute``, ``cycle`` or ``runner``.
+    """
     enable_command_interface: bool = True
     """Enable external command interface via ZeroMQ."""
     command_zmq_address: str = "tcp://127.0.0.1:5555"
@@ -148,6 +158,7 @@ class OrchestratorConfig(BaseClass.Config):
         capability_max_pending: int | None = None,
         command_invoke_workers: int | None = None,
         gateway: GatewayConfig | None = None,
+        min_ready_time: float | None = None,
         **kwargs,
     ):
         """
@@ -171,6 +182,8 @@ class OrchestratorConfig(BaseClass.Config):
             command_invoke_workers (int | None, optional): Worker threads serving ``invoke``
                 commands. Defaults to None, which keeps 8.
             gateway (GatewayConfig | None, optional): Embedded HTTP listener and Routes.
+            min_ready_time (float | None, optional): Seconds a replica must stay ready before a
+                rollout replaces the next one. Defaults to None, which keeps 3.0.
         """
         super().__init__(**kwargs)
 
@@ -213,6 +226,9 @@ class OrchestratorConfig(BaseClass.Config):
         if gateway is not None:
             self.gateway = gateway
 
+        if min_ready_time is not None:
+            self.min_ready_time = min_ready_time
+
     def validate(self) -> List[ValidationResult]:
         results = super().validate()
 
@@ -248,6 +264,15 @@ class OrchestratorConfig(BaseClass.Config):
                 ValidationResult(
                     field="agent_stop_timeout",
                     message="agent_stop_timeout must be greater than 0.",
+                    severity=ValidationSeverity.ERROR,
+                )
+            )
+
+        if not 0 <= self.min_ready_time < math.inf:
+            results.append(
+                ValidationResult(
+                    field="min_ready_time",
+                    message="min_ready_time must be a finite number of at least 0.",
                     severity=ValidationSeverity.ERROR,
                 )
             )
@@ -391,7 +416,12 @@ class Orchestrator(BaseClass):
         self._history_lock = Lock()
         self._monitor_thread: Thread | None = None
         self._controller = WorkloadController(
-            self.worker_pool, self._launch, self._stop_attempt, self._retire
+            self.worker_pool,
+            self._launch,
+            self._stop_attempt,
+            self._retire,
+            self.lifecycle_manager.terminate_later,
+            self.config.min_ready_time,
         )
 
         # Message router for agent message handling (manages its own ChannelHandler)
@@ -420,6 +450,9 @@ class Orchestrator(BaseClass):
 
         # Initialize orchestrator plugins
         self.plugin_manager.initialize_plugins()
+
+        self.manifest_runtime: "ManifestRuntime | None" = None
+        """Applies manifests; set by ``pyorchestrate run``, None from the SDK."""
 
         # Command interface for external CLI commands
         self.command_interface: Optional[CommandInterface] = None
@@ -593,6 +626,27 @@ class Orchestrator(BaseClass):
         gateway = self._gateway
         return gateway.address if gateway is not None else None
 
+    def replace_routes(self, routes: tuple[RouteSpec, ...]) -> None:
+        """Replace every Route of the running HTTP gateway.
+
+        The next request uses the new Routes; the listener keeps its address and
+        its token. Rejected Routes leave the previous ones serving.
+
+        Args:
+            routes: The complete new set.
+
+        Raises:
+            ValueError: If the Routes are invalid, or one grants side effects and
+                the gateway has no bearer token.
+            RuntimeError: If the orchestrator has no running gateway.
+        """
+        gateway, config = self._gateway, self.config.gateway
+        if gateway is None or config is None:
+            raise RuntimeError("The orchestrator has no running HTTP gateway")
+        updated = replace(config, routes=routes)
+        gateway.replace_routes(routes)
+        self.config.gateway = updated
+
     def apply_config_map(self, spec: ConfigMapSpec) -> ConfigMapSnapshot:
         """Publish non-sensitive configuration and return its committed metadata."""
         self._require_admissions()
@@ -620,9 +674,97 @@ class Orchestrator(BaseClass):
         validate_count("replicas", replicas, 0)
         return self._controller.scale(name, replicas)
 
+    def rollout(self, name: str) -> WorkloadSnapshot:
+        """Replace the replicas of a Deployment still on an older revision.
+
+        ``apply`` pins running replicas to the revision they started with; this
+        moves them to the current one. A ready replica is stopped only once all
+        the others have been ready for ``Config.min_ready_time``, so at most one
+        is missing at a time, and with a single replica there is a short
+        interruption. When the current revision does not stay ready the rollout
+        waits, keeping the remaining replicas: apply a working template and roll
+        out again. A failure that comes later than ``min_ready_time`` is not seen.
+
+        A replaced process that ignores its stop for ``Config.agent_stop_timeout``
+        is terminated. A thread cannot be: it keeps its slot until it returns.
+
+        Every replica needs a worker slot. With more replicas than slots, the
+        queued ones are never ready and the rollout does not progress.
+
+        Args:
+            name: The Deployment.
+
+        Returns:
+            The status right after the request; replacement continues in the
+            background.
+
+        Raises:
+            KeyError: If no workload has this name.
+            ValueError: If the workload is being removed.
+            WorkloadTypeError: If the workload is a Job.
+            RuntimeError: If the orchestrator is not running.
+        """
+        self._require_admissions()
+        return self._controller.rollout(name)
+
     def cancel(self, name: str) -> WorkloadSnapshot:
         """Cancel a Job unless it already has a terminal result."""
         return self._controller.cancel(name)
+
+    def remove(self, name: str) -> None:
+        """Stop a workload and forget it.
+
+        Returns once the removal is accepted. The workload stays in
+        ``workloads()``, and its name stays reserved, until its last instance has
+        stopped: meanwhile ``apply``, ``scale`` and ``rollout`` raise
+        ``ValueError``. A process that ignores its stop for
+        ``Config.agent_stop_timeout`` is terminated; a thread cannot be. Services
+        pointing at the workload are kept.
+
+        Args:
+            name: The Deployment or Job.
+
+        Raises:
+            KeyError: If no workload has this name.
+            RuntimeError: If the orchestrator is not running.
+        """
+        self._require_admissions()
+        self._controller.remove(name)
+
+    def remove_service(self, name: str) -> None:
+        """Forget a Service; calls already dispatched still get their answer.
+
+        Raises:
+            KeyError: If no Service has this name.
+        """
+        self.capability_broker.remove_service(name)
+
+    def remove_config_map(self, name: str) -> None:
+        """Forget a ConfigMap; workloads keep the values they already resolved.
+
+        Raises:
+            KeyError: If no ConfigMap has this name.
+            RuntimeError: If the orchestrator is not running.
+        """
+        self._require_admissions()
+        self._controller.remove_config_map(name)
+
+    def resize(self, max_workers: int) -> None:
+        """Change how many agents can run at once.
+
+        More slots admit queued agents at once. Fewer slots never stop a running
+        agent: none starts until enough of them have ended.
+
+        Args:
+            max_workers: The new capacity, at least 1.
+
+        Raises:
+            ValueError: If ``max_workers`` is not a positive integer.
+        """
+        validate_count("max_workers", max_workers, 1)
+        self.worker_pool.resize(max_workers)
+        self.config.max_workers = max_workers
+        self._controller.wake()
 
     def workloads(self) -> tuple[WorkloadSnapshot, ...]:
         """Return the latest published workload snapshots."""

@@ -5,6 +5,7 @@ handlers kept reading the removed `orchestrator.dependencies` unnoticed. These
 tests therefore use a real instance.
 """
 
+from copy import deepcopy
 import json
 from datetime import datetime
 import os
@@ -21,6 +22,8 @@ from PyOrchestrate.core.utilities.command_handler import (
 )
 from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
+from PyOrchestrate.manifest.compiler import compile_manifest
+from PyOrchestrate.manifest.runtime import ManifestRuntime
 from test.test_workload_lifecycle import wait_for
 
 
@@ -182,3 +185,117 @@ def test_a_malformed_request_is_rejected_with_a_validation_error(
     assert response["status"] == "error"
     assert response["code"] == 400
     assert message in response["error"]
+
+
+MANIFEST = {
+    "version": 1,
+    "deployments": {"workers": {"agent": "Worker", "replicas": 1}},
+}
+
+
+@pytest.fixture
+def manifest_handler():
+    """A development handler over an orchestrator started from MANIFEST."""
+    agents = {"Worker": Worker}
+    manifest = compile_manifest(MANIFEST, agents)
+    orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+    orchestrator.start()
+    try:
+        for deployment in manifest.deployments:
+            orchestrator.apply(deployment)
+        orchestrator.manifest_runtime = ManifestRuntime(orchestrator, manifest, agents)
+        yield CommandHandler(orchestrator, "development")
+    finally:
+        orchestrator.shutdown()
+
+
+def refusal(handler, *args):
+    with pytest.raises(CommandException) as error:
+        handler.execute_command("apply_manifest", list(args))
+    return error.value.code, str(error.value)
+
+
+def nested(levels):
+    value: object = 1
+    for _ in range(levels):
+        value = {"key": value}
+    return value
+
+
+def test_apply_manifest_reports_the_changes(manifest_handler):
+    document = deepcopy(MANIFEST)
+    document["deployments"]["workers"]["replicas"] = 2
+    change = {
+        "kind": "deployment",
+        "name": "workers",
+        "action": "update",
+        "detail": "replicas 1 -> 2",
+    }
+    for dry_run, generation in ((True, 1), (False, 2)):
+        answer = manifest_handler.execute_command(
+            "apply_manifest", [document, {"dry_run": dry_run}]
+        )
+        assert answer == {
+            "generation": generation,
+            "changes": [change],
+            "dry_run": dry_run,
+        }
+        json.dumps(answer)
+    assert manifest_handler.orchestrator.workload("workers").desired_replicas == 2
+
+
+@pytest.mark.parametrize("preset", ["production", "read_only", "monitoring"])
+def test_apply_manifest_needs_the_development_preset(manifest_handler, preset):
+    handler = CommandHandler(manifest_handler.orchestrator, preset)
+    assert refusal(handler, MANIFEST, {})[0] == 403
+
+
+def test_apply_manifest_needs_an_orchestrator_started_from_a_manifest(handler):
+    code, reason = refusal(handler, MANIFEST, {})
+    assert code == 409
+    assert "not started from a manifest" in reason
+
+
+def test_apply_manifest_tells_a_conflict_from_an_invalid_document(manifest_handler):
+    other = {"version": 1, "deployments": {"other": {"agent": "Worker", "replicas": 1}}}
+    assert refusal(manifest_handler, other, {})[0] == 409
+    assert refusal(manifest_handler, MANIFEST, {"expected_generation": 9})[0] == 409
+    assert refusal(manifest_handler, {"version": 2, "deployments": {}}, {})[0] == 400
+
+
+def test_apply_manifest_after_the_shutdown_is_a_server_error(manifest_handler):
+    manifest_handler.orchestrator.shutdown()
+    document = deepcopy(MANIFEST)
+    document["deployments"]["workers"]["replicas"] = 2
+    code, reason = refusal(manifest_handler, document, {})
+    assert code == 500
+    assert "shutting down" in reason
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        [],
+        [MANIFEST],
+        [MANIFEST, {}, 1],
+        ["text", {}],
+        [MANIFEST, None],
+        [MANIFEST, {"force": True}],
+        [MANIFEST, {"dry_run": 1}],
+        [MANIFEST, {"prune": "yes"}],
+        [MANIFEST, {"expected_generation": True}],
+        [MANIFEST, {"expected_generation": "1"}],
+    ],
+)
+def test_apply_manifest_rejects_malformed_arguments(manifest_handler, args):
+    assert refusal(manifest_handler, *args)[0] == 400
+
+
+def test_apply_manifest_limits_the_document(manifest_handler):
+    code, reason = refusal(manifest_handler, nested(33), {})
+    assert code == 400 and "32 levels" in reason
+    assert "32 levels" not in refusal(manifest_handler, nested(32), {})[1]
+    # {"key":"..."} takes 10 bytes besides the text, and "è" takes two.
+    code, reason = refusal(manifest_handler, {"key": "è" * 131068}, {})
+    assert code == 400 and "262144 bytes" in reason
+    assert "bytes" not in refusal(manifest_handler, {"key": "è" * 131067}, {})[1]

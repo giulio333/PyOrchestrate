@@ -77,9 +77,10 @@ Mantieni `Host` quando usi un proxy per le Route basate sull'hostname. Per prova
 la configurazione in locale, invia la stessa richiesta JSON a
 `http://127.0.0.1:8001/` con `Host: reports.example.com`.
 
-Le Route vengono caricate all'avvio. Applicare nuovamente un'associazione a un
-Service o sostituire repliche ha effetto sulle richieste successive allo stesso
-indirizzo. Le applicazioni che dispongono già di un server ASGI possono comunque
+Chiama `orchestrator.replace_routes(routes)` per cambiare le Route di un gateway in
+esecuzione: riceve l'insieme completo e mantiene l'indirizzo e il token. Applicare
+nuovamente un'associazione a un Service, sostituirne le repliche o sostituire le
+Route ha effetto dalle richieste successive. Le applicazioni che dispongono già di un server ASGI possono comunque
 usare `create_gateway_app` da `PyOrchestrate.web_interface.gateway`.
 
 ## Controllare l’accesso
