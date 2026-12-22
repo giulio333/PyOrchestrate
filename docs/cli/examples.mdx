@@ -115,6 +115,9 @@ uv run python examples/cli/example_crash_recovery.py
 The Deployment maintains one process. Its first attempt deliberately exits
 with code 7. After backoff, the controller starts a replacement.
 
+Leave the demo running and open a second terminal in the repository root.
+Inspect the crash and the replacement, then shut down the demo:
+
 ```bash
 uv run pyorchestrate history --agent worker --type agent_error --format json
 uv run pyorchestrate workload-status worker
@@ -122,7 +125,11 @@ uv run pyorchestrate shutdown
 ```
 
 The history shows exit code 7. Workload status shows a second attempt after
-the replacement is admitted.
+the replacement is admitted. If the Deployment is still in backoff, repeat
+`workload-status worker` before shutting down.
+
+If port `5555` is already in use, start the demo with `--port 5556` and add
+`--socket tcp://127.0.0.1:5556` to each CLI command, including `shutdown`.
 
 ## Monitor Resource Usage
 
