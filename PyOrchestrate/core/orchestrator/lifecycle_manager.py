@@ -5,6 +5,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
+from typing import TYPE_CHECKING
 
 from PyOrchestrate.core.attempt import AttemptKey, AttemptOutcome, OutcomeKind
 from PyOrchestrate.core.orchestrator.runtime_monitor import RuntimeMonitor
@@ -17,6 +18,9 @@ from PyOrchestrate.core.orchestrator.memory import (
     AgentStartAttempt,
 )
 from PyOrchestrate.core.utilities.messaging import MessageChannel
+
+if TYPE_CHECKING:
+    from PyOrchestrate.core.workloads.state import WorkloadRef
 
 
 class LifecycleStartStatus(Enum):
@@ -73,6 +77,8 @@ class AgentLifecycleManager:
         control_events: BaseAgent.ControlEvents | None = None,
         state_events: BaseAgent.StateEvents | None = None,
         msg_channel: MessageChannel | None = None,
+        workload_ref: "WorkloadRef | None" = None,
+        workload_revision: int | None = None,
         **kwargs,
     ) -> AgentEntry:
         """Register an agent without creating its concrete instance."""
@@ -85,6 +91,8 @@ class AgentLifecycleManager:
                 control_events=control_events,
                 state_events=state_events,
                 msg_channel=msg_channel,
+                workload_ref=workload_ref,
+                workload_revision=workload_revision,
                 **kwargs,
             )
         self.logger.debug(f"Agent '{name}' registered.")

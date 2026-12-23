@@ -15,8 +15,12 @@ from test.test_workload_lifecycle import Finite, wait_for
 
 NO_CONTROL = "Start pyorchestrate-web with --allow-control to change anything."
 NOT_ALLOWED = (
-    "The orchestrator does not allow scale and cancel: its command permissions "
-    "need the development preset."
+    "The orchestrator does not allow scale and cancel: add scale_workload and "
+    "cancel_job to its command permissions, or use the development preset."
+)
+NOT_TOLD = (
+    "The orchestrator does not say what it allows: add commands to its command "
+    "permissions."
 )
 
 
@@ -49,9 +53,12 @@ def web(address: str, **config) -> TestClient:
         (True, "production", False, False, NOT_ALLOWED),
         (True, {"commands", "scale_workload"}, True, False, None),
         (True, {"commands", "cancel_job"}, False, True, None),
+        (True, {"commands", "status"}, False, False, NOT_ALLOWED),
         # Without `commands` there is no telling what else is allowed.
-        (True, {"status", "scale_workload"}, False, False, NOT_ALLOWED),
+        (True, {"status", "scale_workload"}, False, False, NOT_TOLD),
+        (True, {"status", "list_workloads", "scale_workload"}, False, False, NOT_TOLD),
         (False, "production", False, False, NO_CONTROL),
+        (False, {"status"}, False, False, NO_CONTROL),
     ],
 )
 def test_console_says_what_can_be_done(allow_control, allowed, scale, cancel, reason):

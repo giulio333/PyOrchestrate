@@ -422,7 +422,13 @@ under `data.error_message`.
 The `agent_registered` event of an instance launched for a workload says which
 one in its `data`: `workload` (the name), `workload_id`, `workload_type`
 (`deployment` or `job`) and `revision`. The values are strings, `revision`
-included: `"2"`.
+included: `"2"`. The `agent_terminated` event of the instance, and the
+`agent_error` published with it when the run failed, carry the same four fields,
+so the end of a run names its workload even when its `agent_registered` event is
+no longer in the history. An `agent_error` reported by a message from a running
+agent does not. Like every value in `data`, these are cut to
+`history_payload_bytes` characters: below 36, the length of an identifier,
+`workload_id` ends in `...`.
 
 Capability calls are recorded too, as `CAPABILITY_INVOKED` in category
 `capability`, with the outcome — `ok` or the error code — in `data.outcome`.

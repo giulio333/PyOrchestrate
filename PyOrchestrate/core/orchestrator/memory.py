@@ -2,7 +2,7 @@ import threading
 from dataclasses import dataclass, field
 from uuid import UUID, uuid4
 from enum import Enum
-from typing import Dict, Literal, Optional, Type, Any
+from typing import TYPE_CHECKING, Dict, Literal, Optional, Type, Any
 
 from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.orchestrator.runtime_monitor import RuntimeAttempt
@@ -11,6 +11,9 @@ from PyOrchestrate.core.base import BaseClass
 from PyOrchestrate.core.capabilities import CapabilitySpec, collect_capabilities
 from PyOrchestrate.core.utilities.messaging import MessageChannel
 from PyOrchestrate.core.utilities.process_event import ProcessEvent
+
+if TYPE_CHECKING:
+    from PyOrchestrate.core.workloads.state import WorkloadRef
 
 # The orchestrator drives an agent through these three: `start()` when a worker
 # slot opens, `is_alive()` on every reap pass and `join()` on teardown. None of
@@ -129,6 +132,8 @@ class AgentEntry:
         state_events: Optional[BaseAgent.StateEvents] = None,
         config: Optional[BaseClass.Config] = None,
         plugin: Optional[BaseClass.Plugin] = None,
+        workload_ref: Optional["WorkloadRef"] = None,
+        workload_revision: int | None = None,
         **kwargs: Any,
     ):
         self.agent_class = agent_class
@@ -150,11 +155,23 @@ class AgentEntry:
         self.capabilities: dict[str, CapabilitySpec] = collect_capabilities(agent_class)
         self._capability_channel: MessageChannel | None = None
         self.service_replies: MessageChannel | None = None
-        self.workload_name: str | None = None
-        self.workload_revision: int | None = None
+        self._workload_ref = workload_ref
+        self.workload_name = None if workload_ref is None else workload_ref.name
+        self.workload_revision = workload_revision
 
         self.control_events = control_events
         self.state_events = state_events
+
+    def workload_data(self) -> dict[str, object]:
+        """Return what the history says about the workload, empty outside one."""
+        if self._workload_ref is None:
+            return {}
+        return {
+            "workload": self._workload_ref.name,
+            "workload_id": self._workload_ref.id,
+            "workload_type": self._workload_ref.kind,
+            "revision": self.workload_revision,
+        }
 
     @property
     def state(self) -> AgentLifecycleState:
@@ -634,6 +651,8 @@ class OMemory:
         custom_plugin: Optional[BaseClass.Plugin] = None,
         control_events: Optional[BaseAgent.ControlEvents] = None,
         state_events: Optional[BaseAgent.StateEvents] = None,
+        workload_ref: Optional["WorkloadRef"] = None,
+        workload_revision: int | None = None,
         **kwargs: Any,
     ) -> AgentEntry:
         """
@@ -656,6 +675,8 @@ class OMemory:
             custom_plugin (BasePlugin, optional): Custom plugin for the agent. Defaults to None.
             control_events (BaseAgent.ControlEvents, optional): Control events for the agent. Defaults to None.
             state_events (BaseAgent.StateEvents, optional): State events for the agent. Defaults to None.
+            workload_ref (WorkloadRef, optional): The workload the agent is launched for. Defaults to None.
+            workload_revision (int, optional): Template revision it is launched from. Defaults to None.
             kwargs (Any): Additional keyword arguments for the agent.
 
         Returns:
@@ -679,6 +700,8 @@ class OMemory:
             state_events=state_events,
             config=custom_config,
             plugin=custom_plugin,
+            workload_ref=workload_ref,
+            workload_revision=workload_revision,
             **kwargs,
         )
         self._agents[name] = entry

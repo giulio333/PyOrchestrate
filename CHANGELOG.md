@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ps` and `stats` name the `workload` of each agent and the template `revision`
   it runs, `null` outside a workload. In the history, the `data` of an
   `agent_registered` event carries `workload`, `workload_id`, `workload_type`
-  and `revision`.
+  and `revision`, and so do the `agent_terminated` event of that instance and the
+  `agent_error` published with it when the run failed.
 
 - `history` also returns `instance`, which changes when the orchestrator is
   restarted, and `now`, its clock, comparable with the events' `t_wall`.

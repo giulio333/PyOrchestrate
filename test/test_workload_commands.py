@@ -2,10 +2,12 @@ from collections.abc import Iterator
 import json
 from queue import Queue
 from tempfile import TemporaryDirectory
+from threading import Event
 
 import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, Orchestrator
+from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from PyOrchestrate.core.utilities.command_handler import (
     CommandException,
@@ -101,6 +103,105 @@ def test_an_agent_outside_a_workload_names_none(engine):
         agents = send(engine, command)["agents"]
         loose = next(a for a in agents if a[name] == "loose")
         assert (loose["workload"], loose["revision"]) == (None, None)
+
+
+WORKLOAD_FIELDS = ("workload", "workload_id", "workload_type", "revision")
+
+
+class Doomed(BaseThreadAgent):
+    """Fails once the test lets it."""
+
+    fail = Event()
+
+    def execute(self):
+        super().execute()
+        self.fail.wait(8)
+        raise RuntimeError("failed late")
+
+
+def workload_of(event) -> tuple:
+    return tuple(event.data.get(field) for field in WORKLOAD_FIELDS)
+
+
+def test_the_end_of_a_run_names_its_workload():
+    Doomed.fail.clear()
+    received: Queue = Queue()
+    engine = Orchestrator(
+        Orchestrator.Config(
+            enable_command_interface=False,
+            max_workers=3,
+            min_ready_time=0.1,
+            history_max_events=10,
+        )
+    )
+    for event in (OrchestratorEvent.AGENT_ERROR, OrchestratorEvent.AGENT_TERMINATED):
+        engine.register_event(event, lambda **kwargs: received.put(set(kwargs)))
+    engine.start()
+
+    def recorded(name: str) -> list:
+        return engine.event_bus.get_history(event_type=name, limit=100)
+
+    def ends(name: str, workload: str) -> list:
+        # The only instance of a workload is named after it.
+        return [e for e in recorded(name) if e.agent == workload]
+
+    try:
+        web = engine.apply(DeploymentSpec("web", AgentTemplate(Server), 1))
+        job = engine.apply(JobSpec("doomed", AgentTemplate(Doomed)))
+        wait_for(lambda: engine.workload("web").ready == 1)
+        for number in range(5):
+            name = f"filler{number}"
+            engine.apply(JobSpec(name, AgentTemplate(Finite)))
+            wait_for(lambda: ends("agent_terminated", name))
+        assert not ends("agent_registered", "doomed")
+        assert not ends("agent_registered", "web")
+        while not received.empty():
+            received.get()
+
+        Doomed.fail.set()
+        wait_for(lambda: ends("agent_terminated", "doomed"))
+        expected = ("doomed", str(job.workload_id), "job", "1")
+        (ended,) = ends("agent_terminated", "doomed")
+        (failed,) = ends("agent_error", "doomed")
+        assert workload_of(ended) == workload_of(failed) == expected
+        for event in (ended, failed):
+            assert {"instance_id", "generation_id", "outcome"} <= set(event.data)
+
+        changed = AgentTemplate(Server, config=Server.Config(value=1))
+        engine.apply(DeploymentSpec("web", changed, 1))
+        engine.rollout("web")
+        wait_for(lambda: ends("agent_terminated", "web"))
+        (replaced,) = ends("agent_terminated", "web")
+        assert workload_of(replaced) == ("web", str(web.workload_id), "deployment", "1")
+
+        # Callbacks get no new argument.
+        base = {"agent_name", "event_date", "event_time"}
+        arguments = [received.get(timeout=5) for _ in range(3)]
+        assert sorted(arguments, key=len) == [base, base, base | {"error_message"}]
+    finally:
+        Doomed.fail.set()
+        engine.shutdown()
+
+
+def test_an_entry_is_never_stored_without_its_workload():
+    stored: list[tuple] = []
+
+    class Watched(dict):
+        def __setitem__(self, name, entry):
+            # The values now: the entry itself may be completed later.
+            stored.append((entry.workload_name, entry.workload_revision))
+            super().__setitem__(name, entry)
+
+    engine = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+    engine.memory._agents = Watched()
+    engine.start()
+    try:
+        engine.apply(JobSpec("once", AgentTemplate(Finite)))
+        wait_for(lambda: engine.workload("once").result is not None)
+    finally:
+        engine.shutdown()
+
+    assert stored == [("once", 1)]
 
 
 def test_workload_commands_publish_same_state():

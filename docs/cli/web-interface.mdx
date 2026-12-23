@@ -153,10 +153,11 @@ curl http://127.0.0.1:8000/api/console
 | `socket` | Orchestrator address, the value of `--socket` |
 | `can_scale` | `--allow-control` is set and the orchestrator allows `scale_workload` |
 | `can_cancel` | `--allow-control` is set and the orchestrator allows `cancel_job` |
-| `read_only` | Why nothing can be changed: `--allow-control` is missing, or the orchestrator's [command permissions](/cli/configuration#command-permissions) allow neither command. `null` when at least one change is possible |
+| `read_only` | Why the client should offer no change: `--allow-control` is missing, or the orchestrator's [command permissions](/cli/configuration#command-permissions) allow neither command, or do not allow `commands`. `null` when at least one change is possible |
 
-An orchestrator that does not allow the `commands` command cannot say what else
-it allows, so both flags are `false`.
+An orchestrator that does not allow the `commands` command does not say what else
+it allows, so both flags are `false`, even if a scale or cancel request would be
+accepted.
 
 ## HTML and JSON
 

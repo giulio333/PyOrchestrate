@@ -129,7 +129,8 @@ The history therefore contains:
   `workload_id`, `workload_type` and `revision` as history metadata;
 - start, ready, heartbeat and application errors routed from agent messages;
 - terminal results and managed attempt failures published by the orchestrator
-  after the monitor observes a physical exit or a settled abandoned launch;
+  after the monitor observes a physical exit or a settled abandoned launch,
+  which store the same four workload fields as `AGENT_REGISTERED`;
 - orchestrator records such as `INIT` and `SHUTDOWN`, explicit event-bus
   emissions, and command-interface error records.
 
