@@ -1,0 +1,88 @@
+// What the right column of the Overview says of each workload.
+import type { Workload } from '../api/types';
+import { type Run, sameId } from '../timeline/runs';
+import { duration, time } from '../ui/format';
+import { settled } from './headline';
+
+export interface DeploymentLine {
+    desired: number;
+    ready: number;
+    chip: string;
+    detail: string;
+    state: string;
+    tone: 'good' | 'bad' | 'moving' | 'plain';
+}
+
+export interface JobLine {
+    mark: 'done' | 'failed' | 'running' | 'waiting' | 'stopped';
+    chip?: string;
+    detail?: string;
+    state: string;
+    tone: 'bad' | 'plain';
+}
+
+/** The revision that runs, or those: `Revisions 4 and 5`. */
+function revisions(workload: Workload): string {
+    const running = workload.instance_revisions
+        .filter(item => item.instances > 0)
+        .map(item => item.revision)
+        .sort((a, b) => a - b);
+    if (running.length < 2) return `Revision ${running[0] ?? workload.template_revision}`;
+    return `Revisions ${running.slice(0, -1).join(', ')} and ${running.at(-1)}`;
+}
+
+export function deploymentRow(workload: Workload, failing: boolean): DeploymentLine {
+    const desired = workload.desired_replicas ?? 0;
+    const { ready, queued } = workload;
+    const line = { desired, ready, chip: `×${desired}`, detail: revisions(workload) };
+    if (desired === 0) return { ...line, state: 'Stopped', tone: 'plain' };
+    if (settled(workload)) return { ...line, state: 'Ready', tone: 'good' };
+    return {
+        ...line,
+        detail: queued > 0 ? `${queued} waiting for a slot` : line.detail,
+        state: `${ready} of ${desired}`,
+        tone: failing ? 'bad' : 'moving',
+    };
+}
+
+/** The last attempt of the Job: the one still going, else the last to end. */
+function lastRun(workload: Workload, runs: Run[]): Run | undefined {
+    const own = runs.filter(run => sameId(run.workload, workload.name)
+        && (run.workloadId === null || sameId(run.workloadId, workload.workload_id)));
+    const at = (run: Run) => run.to ?? Infinity;
+    return own.sort((a, b) => at(a) - at(b)).at(-1);
+}
+
+/** A Job that has not ended: it runs, or it waits for something. */
+function unfinished(workload: Workload, run: Run | undefined, now: number): JobLine {
+    const waiting = workload.queued > 0 ? 'Waiting for a slot'
+        : workload.next_retry_delay !== null ? 'Next attempt soon' : null;
+    if (waiting) return { mark: 'waiting', detail: waiting, state: 'Waiting', tone: 'plain' };
+    const line: JobLine = { mark: 'running', state: 'Running', tone: 'plain' };
+    if (!run || run.to !== null || run.from === null) return line;
+    return { ...line, chip: time(run.from, now), detail: duration(now - run.from) };
+}
+
+const ENDS = {
+    succeeded: { mark: 'done', state: 'Done', tone: 'plain' },
+    failed: { mark: 'failed', state: 'Failed', tone: 'bad' },
+    cancelled: { mark: 'stopped', state: 'Stopped', tone: 'plain' },
+    unconfirmed: { mark: 'stopped', state: 'Unconfirmed', tone: 'plain' },
+} as const;
+
+export function jobRow(workload: Workload, runs: Run[], now: number): JobLine {
+    const run = lastRun(workload, runs);
+    const { result } = workload;
+    if (result === null) return unfinished(workload, run, now);
+    const line: JobLine = { ...ENDS[result] };
+    const to = run?.to ?? null;
+    if (to !== null) line.chip = time(to, now);
+    if (result === 'failed') {
+        const reason = workload.reason ?? run?.reason;
+        if (reason) line.detail = reason.replace(/\s+/g, ' ');
+    }
+    if (result === 'succeeded' && to !== null && run!.from !== null) {
+        line.detail = duration(to - run!.from);
+    }
+    return line;
+}

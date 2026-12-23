@@ -49,18 +49,21 @@ function failedAt(workload: Workload, rows: Row[], now: number): number | null {
     return open.length ? Math.max(...open) : null;
 }
 
-function openFailure(workloads: Workload[], runs: Run[], now: number): Note | null {
+/** The workload whose failure is the one to tell, null if there is none. */
+export function openFailure(
+    workloads: Workload[], runs: Run[], now: number,
+): { name: string; at: number } | null {
     const rows = new Map(arrange(runs, workloads).map(group => [group.name, group.rows]));
     let latest: { name: string; at: number } | null = null;
     for (const workload of workloads) {
         const at = failedAt(workload, rows.get(workload.name) ?? [], now);
         if (at !== null && (!latest || at > latest.at)) latest = { name: workload.name, at };
     }
-    return latest && { note: `${latest.name} failed at ${time(latest.at, now)}`, tone: 'bad' };
+    return latest;
 }
 
 /** Whether every replica asked for is in place and nothing else is going on. */
-function settled(workload: Workload): boolean {
+export function settled(workload: Workload): boolean {
     const { desired_replicas, ready, available, active, queued, starting, stopping } = workload;
     return [ready, available, active].every(count => count === desired_replicas)
         && queued + starting + stopping === 0;
@@ -86,7 +89,9 @@ export function headline(
 ): Note {
     if (!workloads.length) return { note: 'No workloads yet' };
     const failure = openFailure(workloads, runs, now);
-    if (failure) return failure;
+    if (failure) {
+        return { note: `${failure.name} failed at ${time(failure.at, now)}`, tone: 'bad' };
+    }
     for (const workload of workloads) {
         const note = change(workload);
         if (note) return { note };

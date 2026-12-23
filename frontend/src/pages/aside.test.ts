@@ -1,0 +1,95 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { Workload } from '../api/types';
+import { job, log, T, workload } from '../timeline/fake';
+import { buildRuns } from '../timeline/runs';
+import { deploymentRow, jobRow } from './aside';
+
+beforeEach(() => vi.stubEnv('TZ', 'UTC'));
+afterEach(() => vi.unstubAllEnvs());
+
+const web = (changes: Partial<Workload> = {}) => workload('web', {
+    desired_replicas: 3, ready: 3, active: 3, available: 3,
+    template_revision: 5, instance_revisions: [{ revision: 5, instances: 3 }], ...changes,
+});
+
+test('a settled Deployment is ready', () => {
+    expect(deploymentRow(web(), false)).toEqual({
+        desired: 3, ready: 3, chip: '×3', detail: 'Revision 5', state: 'Ready', tone: 'good',
+    });
+});
+
+test('says what runs, pinned replicas and mixes included', () => {
+    const at = (...revisions: number[]) => deploymentRow(web({
+        instance_revisions: revisions.map(revision => ({ revision, instances: 1 })),
+    }), false).detail;
+    expect(at(4)).toBe('Revision 4');
+    expect(at(4, 5)).toBe('Revisions 4 and 5');
+    expect(at(3, 4, 5)).toBe('Revisions 3, 4 and 5');
+});
+
+test('a Deployment on its way counts what is ready, bad with an open failure', () => {
+    const moving = web({ ready: 1, available: 1 });
+    expect(deploymentRow(moving, false)).toMatchObject({ state: '1 of 3', tone: 'moving' });
+    expect(deploymentRow(moving, true)).toMatchObject({ state: '1 of 3', tone: 'bad' });
+    expect(deploymentRow({ ...moving, queued: 2 }, false).detail).toBe('2 waiting for a slot');
+});
+
+test('a Deployment scaled to 0 is stopped', () => {
+    const none = web({
+        desired_replicas: 0, ready: 0, active: 0, available: 0, instance_revisions: [],
+    });
+    expect(deploymentRow(none, false)).toEqual({
+        desired: 0, ready: 0, chip: '×0', detail: 'Revision 5', state: 'Stopped', tone: 'plain',
+    });
+});
+
+const report = (changes: Partial<Workload> = {}) => job('report', changes);
+
+function ran(outcome: string | null, changes: Partial<Workload> = {}, now = T + 100) {
+    const item = report(changes);
+    const past = log();
+    past.start(T, 'report', item);
+    if (outcome) past.end(T + 86, 'report', item, outcome);
+    return jobRow(item, buildRuns(past.events, []), now);
+}
+
+test('a running Job says since when and for how long', () => {
+    expect(ran(null)).toEqual({
+        mark: 'running', chip: '12:00', detail: '1 min 40 s', state: 'Running', tone: 'plain',
+    });
+});
+
+test('a waiting Job says for what', () => {
+    expect(ran(null, { queued: 1 })).toEqual({
+        mark: 'waiting', detail: 'Waiting for a slot', state: 'Waiting', tone: 'plain',
+    });
+    expect(ran('failed', { next_retry_delay: 2 })).toEqual({
+        mark: 'waiting', detail: 'Next attempt soon', state: 'Waiting', tone: 'plain',
+    });
+});
+
+test('an ended Job says when, and how long or why', () => {
+    expect(ran('succeeded', { result: 'succeeded' })).toEqual({
+        mark: 'done', chip: '12:01', detail: '1 min 26 s', state: 'Done', tone: 'plain',
+    });
+    expect(ran('failed', { result: 'failed', reason: 'RuntimeError: disk\nfull' })).toEqual({
+        mark: 'failed', chip: '12:01', detail: 'RuntimeError: disk full', state: 'Failed',
+        tone: 'bad',
+    });
+    expect(ran('cancelled', { result: 'cancelled' })).toEqual({
+        mark: 'stopped', chip: '12:01', state: 'Stopped', tone: 'plain',
+    });
+});
+
+test('without its run in the history a Job has no chip and no duration', () => {
+    expect(jobRow(report({ result: 'succeeded' }), [], T))
+        .toEqual({ mark: 'done', state: 'Done', tone: 'plain' });
+    expect(jobRow(report(), [], T)).toEqual({ mark: 'running', state: 'Running', tone: 'plain' });
+});
+
+test('does not take the run of a Job that had the name before', () => {
+    const past = log();
+    past.start(T, 'report', report({ workload_id: 'aaaa' }));
+    const runs = buildRuns(past.events, []);
+    expect(jobRow(report({ workload_id: 'bbbb' }), runs, T).chip).toBeUndefined();
+});

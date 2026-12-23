@@ -25,6 +25,7 @@ test('reads workloads, agents, then history', async () => {
     expect(state.workloads).toEqual(workloads.body.data.workloads);
     expect(state.agents).toHaveLength(4);
     expect(state.stats).toBeNull();
+    expect(state.slots).toEqual({ used: 4, total: 12 });
     expect(state.instance).toBe(INSTANCE);
 });
 

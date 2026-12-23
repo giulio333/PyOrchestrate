@@ -18,6 +18,8 @@ export interface EngineState {
     instance: string;
     clock: { engine: number; local: number };
     since: number | null;
+    /** The worker slots taken, of those the orchestrator has. */
+    slots: { used: number; total: number };
     /** The highest seq read, also once its event has been forgotten. */
     lastSeq: number;
 }
@@ -29,6 +31,12 @@ interface HistoryAnswer {
     capacity_info: {
         stores: { __default__: { capacity: number; current_size: number; oldest_seq: number } };
     };
+}
+
+interface AgentsAnswer {
+    agents: Agent[];
+    running_count: number;
+    max_workers: number;
 }
 
 type RawStats = Record<keyof AgentStats, unknown>;
@@ -104,7 +112,8 @@ export async function readState(
     const { workloads } = await get<{ workloads: Workload[] }>('/api/workloads');
     // Agents before history: the registration of an agent seen in the first
     // is then among the events of the second.
-    const { agents } = await get<{ agents: Agent[] }>('/api/agents');
+    const { agents, running_count, max_workers } = await get<AgentsAnswer>('/api/agents');
+    const slots = { used: running_count, total: max_workers };
     const answer = await get<HistoryAnswer>(historyPath(previous));
     const clock = { engine: answer.now, local: performance.now() };
     // Another orchestrator: nothing read so far can be trusted to be about it.
@@ -115,7 +124,7 @@ export async function readState(
         ? (await get<{ agents: RawStats[] }>('/api/orchestrator/stats')).agents.map(measured)
         : null;
     const { instance } = answer;
-    return { workloads, agents, stats, instance, clock, ...remember(previous, answer) };
+    return { workloads, agents, slots, stats, instance, clock, ...remember(previous, answer) };
 }
 
 /** The time on the engine's clock, in seconds, at `local` of `performance.now()`. */
