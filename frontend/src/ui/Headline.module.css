@@ -35,8 +35,32 @@
     transition: color var(--time-slide);
 }
 
-.reading .fact,
-.reading .note span {
+/* What is read lies over the page's own, on one line. */
+.fact,
+.notes {
+    position: relative;
+}
+
+/* The margin of the note stays inside. */
+.notes {
+    display: flow-root;
+}
+
+.unseen {
+    visibility: hidden;
+}
+
+.over {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.note.over span {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

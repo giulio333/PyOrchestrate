@@ -167,11 +167,18 @@ function place(rows: Row[], run: Run): void {
     else rows.push({ place: rows.length, runs: [run] });
 }
 
+/** In the pause before a retry what is queued waits for its time, not for a slot. */
+export function slotWaiters({ queued, next_retry_delay }: Workload): number {
+    return next_retry_delay === null ? queued : 0;
+}
+
 /** One group for each workload, then one for each name only the runs have. */
 export function arrange(runs: Run[], workloads: Workload[]): Group[] {
     const listed = new Map(workloads.map(workload => [workload.name, workload]));
-    const groups = new Map<string, Group>(workloads.map(({ name, workload_type, queued }) =>
-        [name, { name, isJob: workload_type === 'job', waiting: queued, rows: [], folded: 0 }]));
+    const groups = new Map<string, Group>(workloads.map(workload => [workload.name, {
+        name: workload.name, isJob: workload.workload_type === 'job',
+        waiting: slotWaiters(workload), rows: [], folded: 0,
+    }]));
     for (const run of runs) {
         const name = workloadOf(run, listed)?.name ?? run.workload;
         let group = groups.get(name);

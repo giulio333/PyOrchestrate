@@ -5,7 +5,6 @@ import { JobMark } from '../ui/JobMark';
 import { ReplicaRing } from '../ui/ReplicaRing';
 import { Slots } from '../ui/Slots';
 import { WorkloadRow } from '../ui/WorkloadRow';
-import { openFailure } from './headline';
 import { deploymentRow, jobRow } from './lines';
 import styles from './Overview.module.css';
 import { workloadHref } from './search';
@@ -13,6 +12,8 @@ import { workloadHref } from './search';
 interface WorkloadsProps {
     workloads: Workload[];
     runs: Run[];
+    /** The workload with the failure that is open. */
+    failing?: string;
     now: number;
     slots: { used: number; total: number };
 }
@@ -33,8 +34,7 @@ function Job({ workload, runs, now }: { workload: Workload; runs: Run[]; now: nu
     );
 }
 
-export function Workloads({ workloads, runs, now, slots }: WorkloadsProps) {
-    const failing = openFailure(workloads, runs, now)?.name;
+export function Workloads({ workloads, runs, failing, now, slots }: WorkloadsProps) {
     const deployments = workloads.filter(item => item.workload_type === 'deployment');
     const jobs = workloads.filter(item => item.workload_type === 'job');
     return (

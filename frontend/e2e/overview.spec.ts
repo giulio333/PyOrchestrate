@@ -27,12 +27,20 @@ function said(locator: Locator) {
 const main = (page: Page) => page.locator('main');
 const aside = (page: Page) => page.locator('aside');
 const fact = (page: Page) => page.getByTestId('fact');
+const note = (page: Page) => page.getByTestId('note');
+const heading = (page: Page) => page.getByRole('heading', { level: 1 });
+const ringed = (page: Page) => heading(page).evaluate(h1 => h1.matches(':focus-visible'));
 const timeline = (page: Page) => page.getByRole('region', { name: 'Runs over time' });
 const lines = (page: Page, workload: string) =>
     timeline(page).getByRole('button', { name: new RegExp(`^${workload},`) });
 const running = (page: Page, count: number, timeout = 5000) => expect.poll(
     () => said(fact(page)), { timeout }).toBe(`${count} agents running`);
 const animations = (page: Page) => page.evaluate(() => document.getAnimations().length);
+
+/** Wait for a line started a moment ago to show three pixels under the pointer. */
+const shows = (line: Locator) => expect.poll(() => line.evaluate(element =>
+    element.closest('[data-row]')!.getBoundingClientRect().right
+    - element.getBoundingClientRect().left), { timeout: 10_000 }).toBeGreaterThan(3);
 
 async function open(page: Page, url: string) {
     await page.goto(url);
@@ -73,23 +81,19 @@ test('tells what runs and what failed', async ({ page, console }) => {
 
 test('the headline tells the run under the pointer or the focus', async ({ page, console }) => {
     await open(page, console.url);
-    const note = fact(page).locator('xpath=following-sibling::*[1]');
-    const before = await note.textContent();
-    // Started a moment ago, the line shows only a few pixels: wait for three.
+    const before = await note(page).textContent();
     const line = lines(page, 'collector').first();
-    await expect.poll(() => line.evaluate(element =>
-        element.closest('[data-row]')!.getBoundingClientRect().right
-        - element.getBoundingClientRect().left), { timeout: 10_000 }).toBeGreaterThan(3);
+    await shows(line);
     await line.hover({ force: true, position: { x: 1, y: 10 } });
     await expect(fact(page)).toHaveText('collector');
-    await expect(note).toHaveText(/^Revision 1, running since \d\d:\d\d$/);
-    await expect(note).not.toHaveAttribute('role');
+    await expect(note(page)).toHaveText(/^Revision 1, running since \d\d:\d\d$/);
+    await expect(note(page)).not.toHaveAttribute('role');
     await page.mouse.move(0, 0);
-    await expect(note).toHaveText(before!);
-    await expect(note).toHaveAttribute('role', 'status');
+    await expect(note(page)).toHaveText(before!);
+    await expect(note(page)).toHaveAttribute('role', 'status');
     await lines(page, 'cleanup').focus();
     await expect(fact(page)).toHaveText('cleanup');
-    await expect(note).toHaveText(/^Failed at \d\d:\d\d, .*disk full/);
+    await expect(note(page)).toHaveText(/^Failed at \d\d:\d\d, .*disk full/);
     await page.getByRole('link', { name: 'History' }).focus();
     await running(page, 4);
 });
@@ -144,6 +148,7 @@ test.describe('with a token', () => {
         await expect(field).toBeFocused();
         await send('first');
         await running(page, 4, 20_000);
+        await expect(heading(page)).toBeFocused();
         expect(page.url()).toBe(`${console.url}/`);
         const stored = () => page.evaluate(
             () => JSON.stringify([localStorage, sessionStorage, document.cookie]));
@@ -251,11 +256,109 @@ test('the search finds workloads and agents', async ({ page, console }) => {
     await box.press('Enter');
     await expect(page).toHaveURL(`${console.url}/workloads/collector`);
     await expect(box).toHaveValue('');
-    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+    await expect(heading(page)).toBeFocused();
+    expect(await ringed(page)).toBe(true);
     await expect(page).toHaveTitle('collector | PyOrchestrate');
     await box.fill('publ');
     await options.first().click();
     await expect(page).toHaveURL(`${console.url}/workloads/publisher`);
+    await expect(heading(page)).toBeFocused();
+    expect(await ringed(page)).toBe(false);
+});
+
+/** What the tests change of the data of an answer. */
+interface Payload {
+    agents: { agent_name: string }[];
+    workloads: { name: string }[];
+    events: { data: { workload?: string } | null }[];
+    now: number;
+}
+
+/** Answer /api/ path with what `change` makes of the answer of the server. */
+async function rewrite(page: Page, path: string, change: (data: Payload) => void) {
+    await page.route(`**/api/${path}*`, async route => {
+        const response = await route.fetch();
+        const body = await response.json();
+        change(body.data);
+        await route.fulfill({ response, json: body });
+    });
+}
+
+test('the marked option stays marked when the list changes', async ({ page, console }) => {
+    await open(page, console.url);
+    const box = page.getByRole('combobox', { name: 'Search' });
+    await box.fill('collector-');
+    const marked = page.getByRole('option', { selected: true });
+    await box.press('ArrowDown');
+    await box.press('ArrowDown');
+    const name = (await marked.textContent())!;
+    const first = (await page.getByRole('option').first().textContent())!;
+    await rewrite(page, 'agents', data => {
+        data.agents = data.agents.filter(agent => agent.agent_name !== first);
+    });
+    await expect(page.getByRole('option')).toHaveCount(1);
+    await expect(marked).toHaveText(name);
+});
+
+test('reading a run does not move what is below', async ({ page, console }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const long = 'cleanup-of-everything-that-was-left-behind-in-the-night';
+    await rewrite(page, 'workloads', data => {
+        for (const item of data.workloads) if (item.name === 'cleanup') item.name = long;
+    });
+    await rewrite(page, 'history', data => {
+        for (const event of data.events) {
+            if (event.data?.workload === 'cleanup') event.data.workload = long;
+        }
+    });
+    await open(page, console.url);
+    const top = async () => (await timeline(page).boundingBox())!.y;
+    const before = await top();
+    await expect(note(page)).toContainText(long);
+    await lines(page, 'collector').first().focus();
+    await expect(fact(page)).toHaveText('collector');
+    expect(await top()).toBe(before);
+    await lines(page, long).focus();
+    await expect(fact(page)).toHaveText(long);
+    await expect(fact(page)).toHaveAttribute('title', long);
+    expect(await top()).toBe(before);
+});
+
+for (const [kind, status] of [['refused', 403], ['failed', 500]] as const) {
+    test(`an answer that is ${kind} keeps the address`, async ({ page, console }) => {
+        await open(page, console.url);
+        await page.route('**/api/history*', route => route.fulfill(
+            { status, json: { detail: 'history is not allowed' } }));
+        const banner = page.getByRole('banner');
+        await expect(page.getByRole('status').filter({ hasText: 'history is not allowed' }))
+            .toContainText(/from \d\d:\d\d/);
+        await expect(banner).toContainText(console.engine.address.replace('tcp://', ''));
+        await expect(banner).not.toContainText('Not answering');
+        await expect(page.locator('[data-stale]')).toBeVisible();
+        await expect(lines(page, 'collector')).toHaveCount(3);
+    });
+}
+
+test('a run that is being read ends', async ({ page, console }) => {
+    await open(page, console.url);
+    // The newest replica is the one a scale down stops.
+    await lines(page, 'collector').last().focus();
+    await expect(note(page)).toHaveText(/running since/);
+    await scale(console, 2);
+    await expect(note(page)).toHaveText(/^Revision 1, stopped at \d\d:\d\d$/);
+    await expect(fact(page)).toHaveText('collector');
+});
+
+test('a run that is being read leaves the drawing', async ({ page, console }) => {
+    await open(page, console.url);
+    await shows(lines(page, 'cleanup'));
+    const box = (await lines(page, 'cleanup').boundingBox())!;
+    await page.mouse.move(box.x + 1, box.y + box.height / 2);
+    await expect(fact(page)).toHaveText('cleanup');
+    // A quarter of an hour later what has ended is out of the range.
+    await rewrite(page, 'history', data => { data.now += 1000; });
+    await expect(lines(page, 'cleanup')).toHaveCount(0);
+    await running(page, 4);
 });
 
 test('a phone has one column and nothing to scroll sideways', async ({ page, console }) => {

@@ -1,7 +1,7 @@
 // The one line under the title: an open failure, else what is going on, else
 // that all is well.
 import type { Workload } from '../api/types';
-import { arrange, type Row, type Run, sameId } from '../timeline/runs';
+import { type Group, type Row, type Run, sameId } from '../timeline/runs';
 import { time } from '../ui/format';
 
 // Seconds a failure stays open, and a retry must last to close it.
@@ -49,12 +49,12 @@ function failedAt(workload: Workload, rows: Row[], now: number): number | null {
     return open.length ? Math.max(...open) : null;
 }
 
-/** The workload whose failure is the one to tell, null if there is none. */
-export function openFailure(
-    workloads: Workload[], runs: Run[], now: number,
-): { name: string; at: number } | null {
-    const rows = new Map(arrange(runs, workloads).map(group => [group.name, group.rows]));
-    let latest: { name: string; at: number } | null = null;
+export type Failure = { name: string; at: number } | null;
+
+/** The workload whose failure is the one to tell, from all the runs in rows. */
+export function openFailure(workloads: Workload[], groups: Group[], now: number): Failure {
+    const rows = new Map(groups.map(group => [group.name, group.rows]));
+    let latest: Failure = null;
     for (const workload of workloads) {
         const at = failedAt(workload, rows.get(workload.name) ?? [], now);
         if (at !== null && (!latest || at > latest.at)) latest = { name: workload.name, at };
@@ -85,10 +85,9 @@ function change(workload: Workload): string | null {
 }
 
 export function headline(
-    { workloads, runs, now }: { workloads: Workload[]; runs: Run[]; now: number },
+    { workloads, failure, now }: { workloads: Workload[]; failure: Failure; now: number },
 ): Note {
     if (!workloads.length) return { note: 'No workloads yet' };
-    const failure = openFailure(workloads, runs, now);
     if (failure) {
         return { note: `${failure.name} failed at ${time(failure.at, now)}`, tone: 'bad' };
     }

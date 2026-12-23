@@ -25,9 +25,20 @@ function usePageName() {
     useEffect(() => {
         if (at.current === pathname) return;
         at.current = pathname;
-        document.querySelector('h1')?.focus();
+        focusHeading();
     }, [pathname]);
     return current;
+}
+
+const focusHeading = () => document.querySelector('h1')?.focus();
+
+/** The focus would fall off the page with the form that asked for the token. */
+function useFocusAfter(asking: boolean) {
+    const asked = useRef(asking);
+    useEffect(() => {
+        if (asked.current && !asking) focusHeading();
+        asked.current = asking;
+    }, [asking]);
 }
 
 /** Whether to ask for the token, and what to say of the one that was sent. */
@@ -57,11 +68,13 @@ function Connecting({ error }: { error: Error | null }) {
     );
 }
 
+const isOffline = (error: Error | null) =>
+    error instanceof ApiError && error.kind === 'offline';
+
 function Lost({ data, error }: { data: EngineState; error: Error }) {
-    const offline = error instanceof ApiError && error.kind === 'offline';
     return (
         <div className={styles.lost}>
-            <Notice title={offline ? 'The orchestrator is not answering' : error.message}>
+            <Notice title={isOffline(error) ? 'The orchestrator is not answering' : error.message}>
                 What you see is from {time(data.clock.engine, engineNow(data))}.
             </Notice>
         </div>
@@ -73,8 +86,11 @@ export function Shell() {
     const info = useConsoleInfo().data;
     const current = usePageName();
     const gate = useTokenGate(data, error);
+    useFocusAfter(gate.asking);
     const shown = gate.asking ? undefined : data;
     const stale = Boolean(shown && error);
+    // A refusal is an answer: the orchestrator is there.
+    const lost = stale && isOffline(error);
     const page = shown ? (
         <>
             {error && <Lost data={shown} error={error} />}
@@ -86,7 +102,7 @@ export function Shell() {
     ) : <Connecting error={error} />;
     return (
         <ReadingProvider value={data?.clock.local}>
-            <Header current={current} lost={stale}
+            <Header current={current} lost={lost}
                 address={shown && info?.socket.replace(/^tcp:\/\//, '')}
                 search={shown && <SearchBox workloads={shown.workloads} agents={shown.agents} />} />
             {gate.asking

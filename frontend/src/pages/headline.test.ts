@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Workload } from '../api/types';
 import { job, log, T, workload } from '../timeline/fake';
-import { buildRuns } from '../timeline/runs';
-import { headline } from './headline';
+import { arrange, buildRuns } from '../timeline/runs';
+import { headline, openFailure } from './headline';
 
 beforeEach(() => vi.stubEnv('TZ', 'UTC'));
 afterEach(() => vi.unstubAllEnvs());
@@ -10,8 +10,10 @@ afterEach(() => vi.unstubAllEnvs());
 type Log = ReturnType<typeof log>;
 const web = workload('web');
 const down = workload('web', { ready: 0, available: 0 });
-const tell = (past: Log, now: number, ...workloads: Workload[]) =>
-    headline({ workloads, runs: buildRuns(past.events, []), now });
+const tell = (past: Log, now: number, ...workloads: Workload[]) => {
+    const rows = arrange(buildRuns(past.events, []), workloads);
+    return headline({ workloads, failure: openFailure(workloads, rows, now), now });
+};
 const fine = { note: 'All workloads are fine', tone: 'good' };
 const bad = (note: string) => ({ note, tone: 'bad' });
 

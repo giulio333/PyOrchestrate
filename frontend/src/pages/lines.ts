@@ -1,6 +1,6 @@
 // What the right column of the Overview says of each workload.
 import type { Workload } from '../api/types';
-import { type Run, sameId } from '../timeline/runs';
+import { type Run, sameId, slotWaiters } from '../timeline/runs';
 import { duration, time } from '../ui/format';
 import { settled } from './headline';
 
@@ -33,15 +33,14 @@ function revisions(workload: Workload): string {
 
 export function deploymentRow(workload: Workload, failing: boolean): DeploymentLine {
     const desired = workload.desired_replicas ?? 0;
-    const { ready, queued } = workload;
+    const { ready } = workload;
+    const waiting = slotWaiters(workload);
     const line = { desired, ready, chip: `×${desired}`, detail: revisions(workload) };
     if (desired === 0) return { ...line, state: 'Stopped', tone: 'plain' };
     if (settled(workload)) return { ...line, state: 'Ready', tone: 'good' };
     return {
         ...line,
-        // In a backoff the queued replicas wait for their time, not for a slot.
-        detail: queued > 0 && workload.next_retry_delay === null
-            ? `${queued} waiting for a slot` : line.detail,
+        detail: waiting > 0 ? `${waiting} waiting for a slot` : line.detail,
         state: `${ready} of ${desired}`,
         tone: failing ? 'bad' : 'moving',
     };
@@ -57,9 +56,8 @@ function lastRun(workload: Workload, runs: Run[]): Run | undefined {
 
 /** A Job that has not ended: it runs, or it waits for something. */
 function unfinished(workload: Workload, run: Run | undefined, now: number): JobLine {
-    // First the backoff: the attempt that waits for it counts as queued too.
-    const waiting = workload.next_retry_delay !== null ? 'Next attempt soon'
-        : workload.queued > 0 ? 'Waiting for a slot' : null;
+    const waiting = slotWaiters(workload) > 0 ? 'Waiting for a slot'
+        : workload.next_retry_delay !== null ? 'Next attempt soon' : null;
     if (waiting) return { mark: 'waiting', detail: waiting, state: 'Waiting', tone: 'plain' };
     const line: JobLine = { mark: 'running', state: 'Running', tone: 'plain' };
     if (!run || run.to !== null || run.from === null) return line;

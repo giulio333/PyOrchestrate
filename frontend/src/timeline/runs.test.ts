@@ -293,3 +293,10 @@ test('rebuilds 20 000 events quickly', () => {
     collapse(visible(arrange(buildRuns(past.events, []), [web]), T + 10_000, 86_400));
     expect(performance.now() - began).toBeLessThan(1000);
 });
+
+test('in the pause before a retry nobody waits for a slot', () => {
+    const waiting = (next_retry_delay: number | null) =>
+        arrange([], [workload('web', { queued: 2, next_retry_delay })])[0]!.waiting;
+    expect(waiting(null)).toBe(2);
+    expect(waiting(4)).toBe(0);
+});

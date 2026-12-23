@@ -7,6 +7,7 @@ import { buildRuns, arrange, collapse, visible, type Run } from '../timeline/run
 import { Timeline } from '../timeline/Timeline';
 import { Choice } from '../ui/Choice';
 import { time } from '../ui/format';
+import { openFailure } from './headline';
 import { LatestEvents } from './LatestEvents';
 import styles from './Overview.module.css';
 import { OverviewHeadline } from './OverviewHeadline';
@@ -56,16 +57,20 @@ function Loaded({ data, live }: { data: EngineState; live: boolean }) {
     const runs = useRuns(data);
     const { workloads, clock, since } = data;
     const now = clock.engine;
+    // Once per reading, not at every hover.
+    const rows = useMemo(() => arrange(runs, workloads), [runs, workloads]);
+    const failure = useMemo(
+        () => openFailure(workloads, rows, clock.engine), [workloads, rows, clock]);
     const groups = useMemo(
-        () => collapse(visible(arrange(runs, workloads), clock.engine, range.seconds)),
-        [runs, workloads, clock, range.seconds]);
+        () => collapse(visible(rows, clock.engine, range.seconds)),
+        [rows, clock, range.seconds]);
     if (!workloads.length) return <NoWorkloads />;
     const count = data.agents.filter(agent => agent.alive).length;
     return (
         <div className={styles.columns}>
             <main>
-                <OverviewHeadline count={count} workloads={workloads} runs={runs} now={now}
-                    groups={groups} read={read} />
+                <OverviewHeadline count={count} workloads={workloads} failure={failure}
+                    now={now} groups={groups} read={read} />
                 <div className={styles.range}>
                     <Choice label="Time range" options={RANGES} value={range.value}
                         onChange={choose} />
@@ -77,7 +82,8 @@ function Loaded({ data, live }: { data: EngineState; live: boolean }) {
                 )}
                 <LatestEvents events={data.events} now={now} />
             </main>
-            <Workloads workloads={workloads} runs={runs} now={now} slots={data.slots} />
+            <Workloads workloads={workloads} runs={runs} failing={failure?.name} now={now}
+                slots={data.slots} />
         </div>
     );
 }

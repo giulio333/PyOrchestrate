@@ -10,23 +10,47 @@ export interface HeadlineProps {
     note?: string;
     tone?: 'good' | 'bad';
     /**
-     * Fact and note tell what is under the pointer or the focus: one line each,
-     * so that nothing below moves, and not announced, having been said already.
+     * What is under the pointer or the focus, told in place of the fact and the
+     * note: one line each, in the room of those, so that nothing below moves.
+     * Not announced, having been said already.
      */
-    reading?: boolean;
+    reading?: { fact: string; note: string; tone?: 'good' | 'bad' } | null;
+}
+
+function noteClass(tone: HeadlineProps['tone'], more = '') {
+    return `${styles.note} ${tone ? styles[tone] : ''} ${more}`;
 }
 
 export function Headline({ title, children, note, tone, reading }: HeadlineProps) {
     const settled = useSettled();
+    const shown = reading ?? { note, tone };
     return (
-        <div className={`${styles.headline} ${reading ? styles.reading : ''}`}
-            data-settled={settled || undefined}>
+        <div className={styles.headline} data-settled={settled || undefined}>
             <h1 tabIndex={-1}>{title}</h1>
-            <div className={styles.fact} data-testid="fact">{children}</div>
-            <div className={`${styles.note} ${tone ? styles[tone] : ''}`}
-                role={reading ? undefined : 'status'}>
-                {tone === 'bad' && <Cross />}
-                <span title={reading ? note : undefined}>{note}</span>
+            {/* The page's own stays, unseen: it gives the room and does not move. */}
+            <div className={styles.fact}>
+                <div className={reading ? styles.unseen : undefined}
+                    data-testid={reading ? undefined : 'fact'}>
+                    {children}
+                </div>
+                {reading && (
+                    <div className={styles.over} title={reading.fact} data-testid="fact">
+                        {reading.fact}
+                    </div>
+                )}
+            </div>
+            <div className={styles.notes}>
+                {reading && (
+                    <div className={noteClass(tone, styles.unseen)} aria-hidden="true">
+                        {tone === 'bad' && <Cross />}
+                        <span>{note}</span>
+                    </div>
+                )}
+                <div className={noteClass(shown.tone, reading ? styles.over : '')}
+                    role={reading ? undefined : 'status'} data-testid="note">
+                    {shown.tone === 'bad' && <Cross />}
+                    <span title={reading ? shown.note : undefined}>{shown.note}</span>
+                </div>
             </div>
         </div>
     );

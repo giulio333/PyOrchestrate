@@ -5,23 +5,26 @@ import type { Agent, Workload } from '../api/types';
 import { type Found, search } from './search';
 import styles from './SearchBox.module.css';
 
+const keyOf = ({ label, href }: Found) => JSON.stringify([label, href]);
+
 /** What is typed, whether the list is open and which option is marked. */
 function useSearch(workloads: Workload[], agents: Agent[]) {
     const [query, setQuery] = useState('');
     const [open, setOpen] = useState(false);
-    const [marked, setMarked] = useState(-1);
+    // By what it is: a reading may add or take away options around it.
+    const [marked, setMarked] = useState<string | null>(null);
     const navigate = useNavigate();
     const found = search(query, workloads, agents);
     const shown = open && query.trim() !== '';
-    const active = shown && marked < found.length ? marked : -1;
-    const close = () => { setOpen(false); setMarked(-1); };
-    const type = (text: string) => { setQuery(text); setOpen(true); setMarked(-1); };
+    const active = shown ? found.findIndex(item => keyOf(item) === marked) : -1;
+    const close = () => { setOpen(false); setMarked(null); };
+    const type = (text: string) => { setQuery(text); setOpen(true); setMarked(null); };
     const choose = (item: Found) => { setQuery(''); close(); void navigate(item.href); };
     const move = (step: number) => {
         setOpen(true);
         if (!found.length) return;
         const next = active < 0 && step < 0 ? found.length - 1 : active + step;
-        setMarked((next + found.length) % found.length);
+        setMarked(keyOf(found[(next + found.length) % found.length]!));
     };
     const keys = (event: KeyboardEvent) => {
         const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
@@ -42,20 +45,23 @@ export function SearchBox({ workloads, agents }: { workloads: Workload[]; agents
         useSearch(workloads, agents);
     const id = useId();
     return (
-        <div className={styles.search}>
+        // A press on an option moves the focus to it: only leaving both closes. The
+        // heading that takes it next then shows no ring, as it would after the input.
+        <div className={styles.search} onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) close();
+        }}>
             <input type="text" role="combobox" aria-label="Search" autoComplete="off"
                 spellCheck={false} placeholder="Search workloads and agents" value={query}
                 aria-autocomplete="list" aria-expanded={shown && found.length > 0}
                 aria-controls={`${id}list`}
                 aria-activedescendant={active < 0 ? undefined : `${id}${active}`}
-                onChange={event => type(event.target.value)} onKeyDown={keys} onBlur={close} />
-            {/* A press on the list must not take the focus, which would close it. */}
-            <div className={styles.popup} onMouseDown={event => event.preventDefault()}>
+                onChange={event => type(event.target.value)} onKeyDown={keys} />
+            <div className={styles.popup}>
                 <ul id={`${id}list`} role="listbox" aria-label="Found">
                     {shown && found.map((item, i) => (
-                        <li key={`${item.href} ${item.label}`} id={`${id}${i}`} role="option"
+                        <li key={keyOf(item)} id={`${id}${i}`} role="option"
                             aria-selected={i === active} title={item.label}
-                            onClick={() => choose(item)}>
+                            tabIndex={-1} onClick={() => choose(item)}>
                             {item.label}
                         </li>
                     ))}
