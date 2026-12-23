@@ -39,11 +39,51 @@ test('stays open while the replica is missing or has just come back', () => {
     const past = log();
     past.start(T - 100, 'web', web);
     past.end(T, 'web', web, 'failed');
-    expect(tell(past, T + 4000, down)).toEqual(bad('web failed at 12:00'));
+    expect(tell(past, T + 3599, down)).toEqual(bad('web failed at 12:00'));
     past.start(T + 1, 'web', web);
     expect(tell(past, T + 300, down)).toEqual(bad('web failed at 12:00'));
     expect(tell(past, T + 301, down)).toEqual({ note: 'web is starting 1 replica' });
     expect(tell(past, T + 300, web)).toEqual(fine);
+});
+
+// Two quick failures yesterday, then a replica that stayed up.
+function recovered(): Log {
+    const past = log();
+    for (const t of [T - 90_000, T - 89_980]) {
+        past.start(t, 'web', web);
+        past.end(t + 10, 'web', web, 'failed');
+    }
+    past.start(T - 89_960, 'web', web);
+    return past;
+}
+
+test.each([
+    ['a free slot', true, { active: 2, ready: 1 }],
+    ['no free slot', false, { queued: 1 }],
+])('a crash loop of yesterday stays resolved after a scale with %s', (_, launched, numbers) => {
+    const past = recovered();
+    if (launched) past.start(T - 5, 'web-b', web);
+    const scaled = workload('web', { desired_replicas: 2, ...numbers });
+    expect(tell(past, T, scaled)).toEqual({ note: 'web is starting 1 replica' });
+});
+
+test('a failure that nothing followed is told for an hour of a shortfall', () => {
+    const past = log();
+    past.start(T - 10, 'web', web);
+    past.end(T, 'web', web, 'failed');
+    expect(tell(past, T + 59 * 60, down)).toEqual(bad('web failed at 12:00'));
+    expect(tell(past, T + 61 * 60, down)).toEqual({ note: 'web is starting 1 replica' });
+});
+
+test('a crash loop still going stays red', () => {
+    const past = log();
+    past.start(T - 10, 'web', web);
+    past.end(T, 'web', web, 'failed');
+    past.start(T + 30, 'web', web);
+    past.end(T + 40, 'web', web, 'failed');
+    past.start(T + 250, 'web', web);
+    // The first failure is past its 300 s, the retry it leads to is not.
+    expect(tell(past, T + 400, down)).toEqual(bad('web failed at 12:00'));
 });
 
 test('a scale of today does not bring back an error of yesterday', () => {
@@ -82,6 +122,18 @@ test('a job that failed within the hour is told as a failure', () => {
     expect(tell(past, T + 3599, report)).toEqual(bad('report failed at 12:00'));
     expect(tell(past, T + 3600, report)).toEqual({ note: '1 job failed' });
 });
+
+test.each(['cancelled', 'unconfirmed'])(
+    'a job whose last attempt ended %s failed when that one ended', outcome => {
+        const report = job('report', { result: 'failed' });
+        const past = log();
+        past.start(T - 9000, 'report', report);
+        past.end(T - 8000, 'report', report, 'failed');
+        past.start(T - 100, 'report', report);
+        past.end(T, 'report', report, outcome);
+        expect(tell(past, T + 1, report)).toEqual(bad('report failed at 12:00'));
+    },
+);
 
 test('an attempt of a job that will be retried is not a failure', () => {
     const past = log();

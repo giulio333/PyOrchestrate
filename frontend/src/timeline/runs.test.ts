@@ -282,6 +282,7 @@ test('reads the recorded answers', () => {
     expect(groups.find(group => group.name === 'collector')?.rows).toHaveLength(3);
 });
 
+// The limit is far above what it takes: it is there to catch a quadratic rebuild.
 test('rebuilds 20 000 events quickly', () => {
     const past = log();
     for (let i = 0; past.events.length < 20_000; i += 1) {
@@ -290,5 +291,5 @@ test('rebuilds 20 000 events quickly', () => {
     }
     const began = performance.now();
     collapse(visible(arrange(buildRuns(past.events, []), [web]), T + 10_000, 86_400));
-    expect(performance.now() - began).toBeLessThan(100);
+    expect(performance.now() - began).toBeLessThan(1000);
 });

@@ -6,34 +6,44 @@ import { time } from '../ui/format';
 
 // Seconds a failure stays open, and a retry must last to close it.
 const OPEN_S = 300;
-// Seconds a failed Job is told by name.
-const JOB_S = 3600;
+// Seconds a failure nothing followed, or a failed Job, is still told by name.
+const TOLD_S = 3600;
 
 export interface Note {
     note: string;
     tone?: 'good' | 'bad';
 }
 
+const ofWorkload = (run: Run, workload: Workload) =>
+    run.workloadId === null || sameId(run.workloadId, workload.workload_id);
+
 const failedIn = (row: Row, workload: Workload) => row.runs.map((run, i) => ({
     run, next: row.runs[i + 1],
-})).filter(({ run }) => run.outcome === 'failed'
-    && (run.workloadId === null || sameId(run.workloadId, workload.workload_id)));
+})).filter(({ run }) => run.outcome === 'failed' && ofWorkload(run, workload));
 
+/** A retry that has ended is judged by its own outcome, not here. */
 function stillOpen(run: Run, next: Run | undefined, workload: Workload, now: number) {
-    if (now - run.to! < OPEN_S) return true;
+    const age = now - run.to!;
+    if (age < OPEN_S) return true;
     if (workload.available >= (workload.desired_replicas ?? 0)) return false;
-    return !next || (next.to ?? now) - next.from! < OPEN_S;
+    if (!next) return age < TOLD_S;
+    return next.to === null && now - next.from! < OPEN_S;
+}
+
+/** A failed Job is told by the end of its last attempt, however that one ended. */
+function jobFailedAt(workload: Workload, rows: Row[], now: number): number | null {
+    if (workload.result !== 'failed') return null;
+    const ends = rows.flatMap(row => row.runs)
+        .filter(run => run.to !== null && ofWorkload(run, workload))
+        .map(run => run.to!);
+    const last = Math.max(...ends);
+    return now - last < TOLD_S ? last : null;
 }
 
 /** When the failure to tell of the workload happened, null if there is none. */
 function failedAt(workload: Workload, rows: Row[], now: number): number | null {
-    const failures = rows.flatMap(row => failedIn(row, workload));
-    if (workload.workload_type === 'job') {
-        if (workload.result !== 'failed') return null;
-        const last = Math.max(...failures.map(({ run }) => run.to!));
-        return now - last < JOB_S ? last : null;
-    }
-    const open = failures
+    if (workload.workload_type === 'job') return jobFailedAt(workload, rows, now);
+    const open = rows.flatMap(row => failedIn(row, workload))
         .filter(({ run, next }) => stillOpen(run, next, workload, now))
         .map(({ run }) => run.to!);
     return open.length ? Math.max(...open) : null;
