@@ -44,8 +44,8 @@ export function Scale({ workload, data, live }: {
     workload: Workload; data: EngineState; live: boolean;
 }) {
     const { chosen, sent, choose, send, busy, error } = useScaling(workload, data.clock.local);
-    const { workloads, slots: { total } } = data;
-    const view = scaleView({ workload, workloads, total, chosen, sent });
+    const { workloads, slots } = data;
+    const view = scaleView({ workload, workloads, slots, chosen, sent });
     const { value, max } = view;
     const still = !live || busy;
     return (

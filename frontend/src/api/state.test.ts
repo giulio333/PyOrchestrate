@@ -29,6 +29,19 @@ test('reads workloads, agents, then history', async () => {
     expect(state.instance).toBe(INSTANCE);
 });
 
+test('counts as in use the slots of replicas that start, run or stop', async () => {
+    const answer = fetch;
+    const held = [
+        { starting: 2, active: 3, stopping: 1, queued: 5 },
+        { starting: 0, active: 1, stopping: 0, queued: 0 },
+    ];
+    vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => (
+        path === '/api/workloads'
+            ? Response.json({ status: 'success', data: { workloads: held } })
+            : answer(path, init)));
+    expect((await read()).slots).toEqual({ used: 7, total: 12 });
+});
+
 test('reads the statistics when asked, N/A as null', async () => {
     const state = await readState(null, { stats: true });
     expect(fake.paths().at(-1)).toBe('/api/orchestrator/stats');
@@ -47,6 +60,7 @@ test('reads the rest when the statistics are not allowed', async () => {
             : answer(path, init)));
     const state = await readState(null, { stats: true });
     expect(state.stats).toBeNull();
+    expect(state.statsRefused).toBe(true);
     expect(state.agents).toHaveLength(4);
 });
 

@@ -88,6 +88,8 @@
 }
 
 .settings dt {
+    min-width: 0;
+    overflow-wrap: anywhere;
     color: var(--ink-soft);
 }
 

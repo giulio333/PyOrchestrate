@@ -4,19 +4,10 @@ import { useLocation, useNavigate } from 'react-router';
 import type { Agent, Workload } from '../api/types';
 import { useReducedMotion } from '../ui/motion';
 import { focusHeading } from './focus';
-import { type Found, search } from './search';
+import { type Found, search, workloadName } from './search';
 import styles from './SearchBox.module.css';
 
 const keyOf = ({ label, href }: Found) => JSON.stringify([label, href]);
-
-/** As it is when the address is malformed, such as one ending in `100%`. */
-function decoded(path: string): string {
-    try {
-        return decodeURIComponent(path);
-    } catch {
-        return path;
-    }
-}
 
 /** Go to a page found, also when it is the one already open. */
 function useGoTo() {
@@ -25,7 +16,7 @@ function useGoTo() {
     const reduced = useReducedMotion();
     return (href: string) => {
         // The path does not change, so nothing else would take the focus of the option.
-        if (decoded(pathname) === decoded(href)) focusHeading();
+        if (workloadName(pathname)?.name === workloadName(href)?.name) focusHeading();
         void navigate(href, { viewTransition: !reduced });
     };
 }

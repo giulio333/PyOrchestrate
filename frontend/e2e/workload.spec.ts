@@ -60,6 +60,13 @@ const settings = (page: Page) => page.getByRole('region', { name: 'Settings' });
 const fact = (page: Page, text: string, timeout = 15_000) => expect.poll(
     () => said(page.getByTestId('fact')), { timeout }).toBe(text);
 
+/** To another workload through the search, without loading the page again. */
+async function goTo(page: Page, name: string) {
+    await page.getByRole('combobox', { name: 'Search' }).fill(name);
+    await page.getByRole('option', { name, exact: true }).click();
+    await expect(heading(page)).toHaveText(name);
+}
+
 async function open(page: Page, console: Console, name: string, search = '') {
     await page.goto(`${console.url}/workloads/${encodeURIComponent(name)}${search}`);
     await expect(heading(page)).toHaveText(name, { timeout: 20_000 });
@@ -160,6 +167,75 @@ test.describe('with control', () => {
         await expect(more(page)).toHaveAttribute('aria-disabled', 'true');
         await expect(stepper(page)).toHaveText('11 replicas');
     });
+
+    test('does not send a choice that no longer fits', async ({ page, console }) => {
+        await open(page, console, 'collector');
+        for (let value = 4; value <= 11; value += 1) await more(page).click();
+        await expect(main(page)).not.toHaveAttribute('aria-disabled', 'true');
+        await cli(console, 'scale', 'publisher', '5');
+        await expect(scaleBox(page)).toContainText('Only 4 worker slots are free');
+        await expect(main(page)).toHaveText('Scale to 11');
+        await expect(main(page)).toHaveAttribute('aria-disabled', 'true');
+        await expect(more(page)).toHaveAttribute('aria-disabled', 'true');
+        await less(page).click();
+        await expect(stepper(page)).toHaveText('10 replicas');
+        await more(page).click({ force: true });
+        await expect(stepper(page)).toHaveText('10 replicas');
+        await cli(console, 'scale', 'publisher', '1');
+        await expect(main(page)).toHaveText('Scale to 10');
+        await expect(main(page)).not.toHaveAttribute('aria-disabled', 'true');
+        expect(await desired(console, 'collector')).toBe(3);
+    });
+
+    test('opens another workload with nothing chosen', async ({ page, console }) => {
+        await open(page, console, 'collector');
+        await more(page).click();
+        await goTo(page, 'publisher');
+        await expect(stepper(page)).toHaveText('1 replica');
+        await expect(main(page)).toHaveText('Scale');
+        await goTo(page, 'collector');
+        await expect(stepper(page)).toHaveText('3 replicas');
+    });
+
+    test('keeps the settings when a new version gets no answer', async ({ page, console }) => {
+        await open(page, console, 'collector');
+        await expect(settings(page).locator('dt')).toHaveText(['Agent', 'source']);
+        let lost = 0;
+        await page.route('**/api/manifest', route => { lost += 1; return route.abort(); });
+        await cli(console, 'scale', 'collector', '4');
+        await expect.poll(() => lost).toBeGreaterThan(0);
+        await page.waitForTimeout(500);
+        await expect(settings(page).locator('dt')).toHaveText(['Agent', 'source']);
+        // No space of its own: the values end where those with a chip do.
+        expect(await settings(page).locator('dd').first().textContent()).toBe('Collector');
+    });
+
+    test('does not widen a phone with a long label', async ({ page, console }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.route('**/api/manifest', async route => {
+            const response = await route.fetch();
+            const body = await response.json();
+            body.view.deployments.collector.config = { ['x'.repeat(120)]: { string: 'y' } };
+            await route.fulfill({ response, json: body });
+        });
+        await open(page, console, 'collector');
+        await expect(settings(page)).toContainText('xxxx');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    });
+
+    for (const [control, name] of [
+        ['swap', 'publisher'], ['remove', 'publisher'],
+    ] as const) {
+        test(`takes the focus to the heading after a ${control} under a control`,
+            async ({ page, console }) => {
+                await open(page, console, name);
+                await more(page).focus();
+                console.tell(`${control} ${name}`);
+                if (control === 'swap') await expect(scaleBox(page)).toHaveCount(0);
+                else await expect(heading(page)).toContainText('no workload');
+                await expect(heading(page)).toBeFocused();
+            });
+    }
 
     test('keeps what was chosen while someone else scales', async ({ page, console }) => {
         await open(page, console, 'collector');
@@ -301,6 +377,36 @@ test.describe('with a Job that goes on', () => {
         expect(await cli(console, 'workload-status', 'export')).toMatch(/cancelled/);
     });
 
+    for (const [how, answer, words] of [
+        ['a refused cancel', { json: { status: 'error', code: 409, error: 'It is busy' },
+            status: 409 }, 'It is busy'],
+        ['a cancel without an answer', null,
+            'No answer. The orchestrator may have done it: the figures here will tell.'],
+    ] as const) {
+        test(`says why after ${how}`, async ({ page, console }) => {
+            await open(page, console, 'export');
+            await page.route('**/api/workloads/export/cancel',
+                route => (answer ? route.fulfill(answer) : route.abort()));
+            await button(page, 'Cancel').click();
+            await button(page, 'Cancel export').click();
+            await expect(page.getByRole('alert')).toHaveText(words);
+            await expect(button(page, 'Cancel')).not.toHaveAttribute('aria-disabled', 'true');
+            await expect(button(page, 'Cancel')).toBeFocused();
+        });
+    }
+
+    for (const command of ['swap', 'remove']) {
+        test(`takes the focus to the heading after a ${command} while asking`,
+            async ({ page, console }) => {
+                await open(page, console, 'export');
+                await button(page, 'Cancel').click();
+                await expect(keep(page)).toBeFocused();
+                console.tell(`${command} export`);
+                await expect(keep(page)).toHaveCount(0);
+                await expect(heading(page)).toBeFocused();
+            });
+    }
+
     test('takes the focus to the heading when it ends while asking',
         async ({ page, console }) => {
             await open(page, console, 'export');
@@ -349,8 +455,15 @@ for (const [commands, why] of [
             await open(page, console, 'collector');
             await expect(scaleBox(page)).toContainText(why);
             await expect(page.locator('aside button')).toHaveCount(0);
-            // Statistics that are refused leave their cells empty.
             await expect(rows(page)).toHaveCount(3);
+            // Refused statistics are said so, and nothing is assumed of them.
+            const unmeasured = page.getByText('The orchestrator does not allow stats: add it to '
+                + 'its command permissions to see CPU and memory.');
+            if (commands === 'production') await expect(unmeasured).toHaveCount(0);
+            else {
+                await expect(unmeasured).toBeVisible();
+                await expect(rows(page).locator('td:nth-child(2)')).toHaveText(['', '', '']);
+            }
             await expect(page.locator('[data-stale]')).toHaveCount(0);
         });
     });
@@ -443,5 +556,57 @@ test.describe('with two names that differ only in case', () => {
         await expect(heading(page)).toHaveText(/^twin$/i);
         // Only the title takes the name: the transition is not given up.
         await expect.poll(seen).toEqual(['>H1']);
+    });
+});
+
+test.describe('with two Jobs that go on', () => {
+    test.use({ options: { ...CONTROL, extras: ['export', 'import'] } });
+
+    test('opens the other without the question of the first', async ({ page, console }) => {
+        await open(page, console, 'export');
+        await button(page, 'Cancel').click();
+        await goTo(page, 'import');
+        await expect(button(page, 'Keep it')).toHaveCount(0);
+        await expect(button(page, 'Cancel')).toBeVisible();
+    });
+});
+
+test.describe('with a very long name', () => {
+    test.use({ options: { ...CONTROL, extras: ['long'] } });
+
+    test('does not widen a phone, also while asking', async ({ page, console }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await open(page, console, 'e'.repeat(120));
+        await button(page, 'Cancel').click();
+        await expect(button(page, 'Keep it')).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    });
+});
+
+test.describe('with a name that reads like the address of another', () => {
+    test.use({ options: { ...CONTROL, extras: ['percent'] } });
+
+    test('each opens as itself', async ({ page, console }) => {
+        const seen = await watchTransitions(page);
+        await page.goto(console.url);
+        for (const [name, count] of [['a%2Fb', 2], ['a/b', 1]] as const) {
+            await page.locator('aside').getByRole('link')
+                .filter({ has: page.getByText(name, { exact: true }) }).click();
+            await expect(heading(page)).toHaveText(name);
+            await expect(page).toHaveTitle(`${name} | PyOrchestrate`);
+            await fact(page, `${count} of ${count} ready`);
+            await page.reload();
+            await expect(heading(page)).toHaveText(name);
+            await page.getByRole('navigation').getByRole('link', { name: 'Overview' }).click();
+            await expect(heading(page)).toHaveText('Overview');
+        }
+        await goTo(page, 'a%2Fb');
+        expect((await seen()).filter(item => item.startsWith('aborted'))).toEqual([]);
+    });
+
+    test('an address that cannot be read is no workload', async ({ page, console }) => {
+        await page.goto(`${console.url}/workloads/100%`);
+        await expect(heading(page)).toHaveText('There is no workload called "100%"',
+            { timeout: 20_000 });
     });
 });

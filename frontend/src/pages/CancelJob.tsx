@@ -1,9 +1,9 @@
 // Stopping a Job for good, which is asked twice.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useCancel } from '../api/queries';
 import { Button } from '../ui/Button';
 import { Notice } from '../ui/Notice';
-import { focusHeading } from './focus';
+import { useHeadingAfter } from './focus';
 import { refusal } from './workloadPage';
 import styles from './Workload.module.css';
 
@@ -17,10 +17,7 @@ function useFocus(asking: boolean) {
         const buttons = box.current!.querySelectorAll('button');
         buttons[buttons.length - 1]!.focus();
     }, [asking]);
-    useLayoutEffect(() => {
-        const element = box.current!;
-        return () => { if (element.contains(document.activeElement)) focusHeading(); };
-    }, []);
+    useHeadingAfter(box);
     return box;
 }
 

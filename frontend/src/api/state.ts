@@ -18,8 +18,10 @@ export interface EngineState {
     instance: string;
     clock: { engine: number; local: number };
     since: number | null;
-    /** The worker slots taken, of those the orchestrator has. */
+    /** The worker slots held, of those the orchestrator has. */
     slots: { used: number; total: number };
+    /** The statistics were asked and the orchestrator does not allow them. */
+    statsRefused: boolean;
     /** The highest seq read, also once its event has been forgotten. */
     lastSeq: number;
 }
@@ -35,7 +37,6 @@ interface HistoryAnswer {
 
 interface AgentsAnswer {
     agents: Agent[];
-    running_count: number;
     max_workers: number;
 }
 
@@ -103,6 +104,10 @@ function historyPath(previous: EngineState | null): string {
     return after ? `${path}&after_seq=${after}` : path;
 }
 
+/** A starting or stopping replica holds its slot as one that runs does. */
+const heldSlots = (workloads: Workload[]) => workloads.reduce(
+    (sum, { starting, active, stopping }) => sum + starting + active + stopping, 0);
+
 /** null when the orchestrator does not allow them: the rest can still be shown. */
 async function readStats(signal?: AbortSignal): Promise<AgentStats[] | null> {
     try {
@@ -124,8 +129,8 @@ export async function readState(
     const { workloads } = await get<{ workloads: Workload[] }>('/api/workloads');
     // Agents before history: the registration of an agent seen in the first
     // is then among the events of the second.
-    const { agents, running_count, max_workers } = await get<AgentsAnswer>('/api/agents');
-    const slots = { used: running_count, total: max_workers };
+    const { agents, max_workers } = await get<AgentsAnswer>('/api/agents');
+    const slots = { used: heldSlots(workloads), total: max_workers };
     const answer = await get<HistoryAnswer>(historyPath(previous));
     const clock = { engine: answer.now, local: performance.now() };
     // Another orchestrator: nothing read so far can be trusted to be about it.
@@ -133,8 +138,12 @@ export async function readState(
         return readState(null, options, signal);
     }
     const stats = options.stats ? await readStats(signal) : null;
+    const statsRefused = options.stats && stats === null;
     const { instance } = answer;
-    return { workloads, agents, slots, stats, instance, clock, ...remember(previous, answer) };
+    return {
+        workloads, agents, slots, stats, statsRefused, instance, clock,
+        ...remember(previous, answer),
+    };
 }
 
 /** The time on the engine's clock, in seconds, at `local` of `performance.now()`. */

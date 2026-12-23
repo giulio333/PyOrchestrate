@@ -1,6 +1,6 @@
 // The polling of the engine and the changes to it, as TanStack Query options.
 import {
-    focusManager, keepPreviousData, type QueryClient, queryOptions,
+    focusManager, type QueryClient, queryOptions,
     useMutation, useQuery, useQueryClient,
 } from '@tanstack/react-query';
 import { useEffect } from 'react';
@@ -148,8 +148,6 @@ export function manifestQuery(instance: string, name: string, version: number) {
         staleTime: Infinity,
         refetchOnMount: 'always',
         refetchOnWindowFocus: false,
-        // What was shown stays while the next version is read.
-        placeholderData: keepPreviousData,
         // A refusal is an answer; only no answer is asked again.
         refetchInterval: query => isOffline(query.state.error)
             && retryDelay(query.state.errorUpdateCount - 1),

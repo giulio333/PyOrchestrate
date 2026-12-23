@@ -15,6 +15,8 @@ const PYTHON = interpreter(process.env.PYTHON ?? resolve(ROOT, '.venv/bin/python
 export interface Console {
     url: string;
     engine: { address: string };
+    /** A command of engine.py, such as `remove publisher`. */
+    tell: (command: string) => void;
     stopEngine: () => Promise<void>;
     startEngine: () => Promise<void>;
     /** pyorchestrate-web again, on the same port, with these arguments. */
@@ -158,6 +160,7 @@ async function run(options: ConsoleOptions, use: (console: Console) => Promise<v
         await use({
             url,
             engine: { address },
+            tell: command => { engine.child.stdin?.write(`${command}\n`); },
             stopEngine: () => stopEngine(engine),
             startEngine: async () => {
                 await stopEngine(engine);

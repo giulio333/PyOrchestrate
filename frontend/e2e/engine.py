@@ -86,6 +86,13 @@ EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
     "twins": lambda engine: [
         engine.apply(JobSpec(name, AgentTemplate(Report))) for name in ("Twin", "twin")
     ],
+    "import": lambda engine: engine.apply(JobSpec("import", AgentTemplate(Export))),
+    # One name that is the address of the other, once encoded.
+    "percent": lambda engine: [
+        engine.apply(DeploymentSpec(name, AgentTemplate(Publisher), count))
+        for name, count in (("a/b", 1), ("a%2Fb", 2))
+    ],
+    "long": lambda engine: engine.apply(JobSpec("e" * 120, AgentTemplate(Export))),
     "lingering": lambda engine: engine.apply(
         DeploymentSpec("lingering", AgentTemplate(Lingering), 1)
     ),
@@ -103,6 +110,29 @@ def add_workloads(engine: Orchestrator) -> None:
     engine.apply(DeploymentSpec("publisher", AgentTemplate(Publisher), 1))
     engine.apply(JobSpec("nightly-report", AgentTemplate(Report)))
     engine.apply(JobSpec("cleanup", AgentTemplate(Cleanup)))
+
+
+def forget(engine: Orchestrator, name: str) -> None:
+    engine.remove(name)
+    while any(item.name == name for item in engine.workloads()):
+        time.sleep(0.01)
+
+
+def obey(engine: Orchestrator) -> None:
+    """Do what the test writes, one command a line, until the input is closed.
+
+    ``remove <name>`` forgets a workload; ``swap <name>`` then creates it again
+    with the other type.
+    """
+    while received := os.read(sys.stdin.fileno(), 1024):
+        for line in received.decode().splitlines():
+            command, name = line.split(" ", 1)
+            was_job = engine.workload(name).workload_type == "job"
+            forget(engine, name)
+            if command == "swap" and was_job:
+                engine.apply(DeploymentSpec(name, AgentTemplate(Publisher), 1))
+            elif command == "swap":
+                engine.apply(JobSpec(name, AgentTemplate(Export)))
 
 
 def main() -> None:
@@ -136,7 +166,7 @@ def main() -> None:
             EXTRAS[name](engine)
         # Not sys.stdin.read(): that holds the lock of the buffer, which a forked
         # agent process (Linux) takes to close stdin, so it would never start.
-        os.read(sys.stdin.fileno(), 1)
+        obey(engine)
     finally:
         engine.shutdown()
 

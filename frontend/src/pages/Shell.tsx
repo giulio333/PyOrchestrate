@@ -2,7 +2,7 @@
 // orchestrator does not answer, and the question for the token.
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { Outlet, useLocation, useParams } from 'react-router';
+import { Outlet, useLocation } from 'react-router';
 import { ApiError } from '../api/client';
 import { changeToken, useConsoleInfo, useEngine } from '../api/queries';
 import { type EngineState, engineNow } from '../api/state';
@@ -11,6 +11,7 @@ import { Header, type PageName } from '../ui/Header';
 import { ReadingProvider } from '../ui/motion';
 import { Notice } from '../ui/Notice';
 import { focusHeading } from './focus';
+import { workloadName } from './search';
 import { SearchBox } from './SearchBox';
 import styles from './Shell.module.css';
 import { Token } from './Token';
@@ -18,9 +19,8 @@ import { Token } from './Token';
 /** The title of the document, and the focus on the heading of another page. */
 function usePageName() {
     const { pathname } = useLocation();
-    const workload = useParams()['*'];
     const current: PageName = pathname === '/history' ? 'History' : 'Overview';
-    const title = pathname.startsWith('/workloads/') ? workload : current;
+    const title = workloadName(pathname)?.name ?? current;
     useEffect(() => { document.title = `${title} | PyOrchestrate`; }, [title]);
     const at = useRef(pathname);
     useEffect(() => {

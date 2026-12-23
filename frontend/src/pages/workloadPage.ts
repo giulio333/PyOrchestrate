@@ -1,7 +1,7 @@
 // What the page of a workload says of it.
 import { ApiError } from '../api/client';
 import type { Workload } from '../api/types';
-import { type Group, type Row, type Run, sameId } from '../timeline/runs';
+import { type Group, type Row, type Run, sameId, slotWaiters } from '../timeline/runs';
 import { time } from '../ui/format';
 import { headline, type Note, openFailure, settled } from './headline';
 import { jobRow, revisions } from './lines';
@@ -94,31 +94,35 @@ function slotsLeft(count: number): string {
     return `${count} worker ${count === 1 ? 'slot' : 'slots'} left for other workloads`;
 }
 
-/**
- * A starting or stopping replica holds its slot, and a queued one will take
- * the next: the count of agents running has none of these.
- */
-const takenSlots = (workloads: Workload[]) => workloads.reduce(
-    (sum, { queued, starting, active, stopping }) =>
-        sum + queued + starting + active + stopping, 0);
+/** What the line under the button says of a choice that no longer fits. */
+function onlyFree(count: number): string {
+    if (count <= 0) return 'No worker slots are free';
+    return count === 1 ? 'Only 1 worker slot is free' : `Only ${count} worker slots are free`;
+}
 
-export function scaleView({ workload, workloads, total, chosen, sent }: {
+export function scaleView({ workload, workloads, slots, chosen, sent }: {
     workload: Workload;
     workloads: Workload[];
-    /** The worker slots of the orchestrator. */
-    total: number;
+    slots: { used: number; total: number };
     chosen: number | null;
     sent: Sent | null;
 }): ScaleView {
     const desired = workload.desired_replicas ?? 0;
     const value = chosen ?? desired;
-    const free = total - takenSlots(workloads);
+    // Those waiting for a slot will take the next ones; a retry has not asked yet.
+    const free = slots.total - slots.used
+        - workloads.reduce((sum, item) => sum + slotWaiters(item), 0);
     const max = desired + Math.max(0, free);
     const view = { value, max, left: slotsLeft(free + desired - value) };
     if (sent && !sent.read) return { ...view, label: `Scale to ${sent.target}`, ready: false };
     if (sent && !settled(workload)) return { ...view, label: progress(workload), ready: false };
     if (value === desired) return { ...view, label: 'Scale', ready: false };
-    return { ...view, label: `Scale to ${value}`, ready: true };
+    // Others took the slots after the choice, which is theirs to change.
+    const fits = value <= max;
+    return {
+        ...view, label: `Scale to ${value}`, ready: fits,
+        left: fits ? view.left : onlyFree(free),
+    };
 }
 
 /** What to say of a change that was not confirmed. */

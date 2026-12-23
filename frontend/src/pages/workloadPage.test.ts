@@ -9,13 +9,18 @@ const NOW = new Date(2026, 11, 23, 14, 12).getTime() / 1000;
 const deployment = (more: Parameters<typeof workload>[1] = {}) => workload('collector', {
     desired_replicas: 3, ready: 3, available: 3, active: 3, ...more,
 });
+/** The count state.ts makes of the slots held. */
+const held = (workloads: ReturnType<typeof workload>[], total: number) => ({
+    total,
+    used: workloads.reduce((sum, item) => sum + item.starting + item.active + item.stopping, 0),
+});
+
 /** Of 8 slots, the replicas of collector and one of another workload hold some. */
 const view = (more: Parameters<typeof workload>[1] = {}, chosen: number | null = null,
     sent: Parameters<typeof scaleView>[0]['sent'] = null, total = 8) => {
     const own = deployment(more);
-    return scaleView({
-        workload: own, workloads: [own, workload('publisher')], total, chosen, sent,
-    });
+    const workloads = [own, workload('publisher')];
+    return scaleView({ workload: own, workloads, slots: held(workloads, total), chosen, sent });
 };
 
 describe('scaleView', () => {
@@ -34,8 +39,35 @@ describe('scaleView', () => {
 
     it('counts as taken what is queued, starting or stopping', () => {
         expect(view({ desired_replicas: 5, queued: 2 }).max).toBe(7);
+        // queued without a retry pause: it waits for a slot.
         expect(view({ desired_replicas: 5, starting: 2 }).max).toBe(7);
         expect(view({ desired_replicas: 1, active: 1, stopping: 2 }).max).toBe(5);
+    });
+
+    it('keeps a choice the free slots no longer allow, and does not send it', () => {
+        const others = (replicas: number) => {
+            const own = deployment();
+            const workloads = [own, workload('other', { active: replicas })];
+            return scaleView({
+                workload: own, workloads, slots: held(workloads, 11), chosen: 11, sent: null,
+            });
+        };
+        expect(others(0)).toMatchObject({ label: 'Scale to 11', ready: true });
+        expect(others(4)).toMatchObject({
+            value: 11, max: 7, label: 'Scale to 11', ready: false,
+            left: 'Only 4 worker slots are free',
+        });
+        expect(others(7).left).toBe('Only 1 worker slot is free');
+        expect(others(8).left).toBe('No worker slots are free');
+    });
+
+    it('takes no slot for what waits for a retry', () => {
+        const own = deployment();
+        const retrying = workload('job', { active: 0, queued: 1, next_retry_delay: 3 });
+        const workloads = [own, retrying];
+        const slots = held(workloads, 8);
+        expect(scaleView({ workload: own, workloads, slots, chosen: null, sent: null }).max)
+            .toBe(8);
     });
 
     it('never goes below what is already asked for', () => {

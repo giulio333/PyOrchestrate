@@ -10,6 +10,20 @@ export interface Found {
 
 export const workloadHref = (name: string) => `/workloads/${encodeURIComponent(name)}`;
 
+/**
+ * The name the path of a workload's page asks for, null for another page. Read
+ * from the raw path: the router would take `%2F` in a name for a slash.
+ */
+export function workloadName(pathname: string): { name: string; readable: boolean } | null {
+    const path = /^\/workloads\/(.*)$/is.exec(pathname)?.[1];
+    if (path === undefined) return null;
+    try {
+        return { name: decodeURIComponent(path), readable: true };
+    } catch {
+        return { name: path, readable: false };
+    }
+}
+
 /** Workloads and agents with the text in their name, those beginning with it first. */
 export function search(query: string, workloads: Workload[], agents: Agent[]): Found[] {
     const text = query.trim().toLowerCase();

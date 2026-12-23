@@ -70,6 +70,12 @@ export function Replicas({ workload, data, runs }: {
                     </tbody>
                 </table>
             </div>
+            {data.statsRefused && (
+                <p className={styles.why}>
+                    The orchestrator does not allow stats: add it to its command permissions
+                    to see CPU and memory.
+                </p>
+            )}
         </section>
     );
 }

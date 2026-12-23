@@ -1,6 +1,6 @@
 // The page of one workload: its runs, its replicas, and what can be changed.
-import { useMemo, useState } from 'react';
-import { Link, useParams, useViewTransitionState } from 'react-router';
+import { useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useViewTransitionState } from 'react-router';
 import { useEngine } from '../api/queries';
 import type { EngineState } from '../api/state';
 import type { Workload as Snapshot } from '../api/types';
@@ -11,11 +11,12 @@ import { Digits } from '../ui/Digits';
 import { Headline } from '../ui/Headline';
 import { useReducedMotion } from '../ui/motion';
 import { Controls } from './Controls';
+import { useHeadingAfter } from './focus';
 import pages from './Overview.module.css';
 import { readRun } from './reading';
 import { Replicas } from './Replicas';
 import { RANGES, useRange, useRuns } from './runsOfEngine';
-import { workloadHref } from './search';
+import { workloadHref, workloadName } from './search';
 import { Settings } from './Settings';
 import { deploymentNote, jobWords, noReplicas } from './workloadPage';
 
@@ -57,8 +58,11 @@ function Loaded({ data, live, workload }: {
         [group, clock, range.seconds]);
     const run = readRun(groups, workloads, read, clock.engine);
     const isJob = workload.workload_type === 'job';
+    // Removed or replaced, the page goes with whatever control had the focus.
+    const page = useRef<HTMLDivElement>(null);
+    useHeadingAfter(page);
     return (
-        <div className={pages.columns}>
+        <div ref={page} className={pages.columns}>
             <main>
                 <Title workload={workload} runs={runs} group={group} read={run}
                     now={clock.engine} />
@@ -80,8 +84,11 @@ function Loaded({ data, live, workload }: {
 
 function Unknown({ name }: { name: string }) {
     const reduced = useReducedMotion();
+    // The workload may be created again under the focus.
+    const page = useRef<HTMLElement>(null);
+    useHeadingAfter(page);
     return (
-        <main>
+        <main ref={page}>
             <h1 tabIndex={-1}>There is no workload called &quot;{name}&quot;</h1>
             <p className={pages.hint}>
                 <Link to="/" viewTransition={!reduced}>Overview</Link>
@@ -91,12 +98,11 @@ function Unknown({ name }: { name: string }) {
 }
 
 export function Workload() {
-    // A splat, because the name of a workload may hold slashes.
-    const name = useParams()['*'] ?? '';
+    const { name, readable } = workloadName(useLocation().pathname)!;
     const { data, error } = useEngine({ stats: true });
     // The Shell shows the page only with data.
     if (!data) return null;
-    const workload = data.workloads.find(item => item.name === name);
+    const workload = readable ? data.workloads.find(item => item.name === name) : undefined;
     if (!workload) return <Unknown name={name} />;
     // Another workload is another page: nothing chosen or asked is carried over.
     const key = JSON.stringify([data.instance, name, workload.workload_id]);
