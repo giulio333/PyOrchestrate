@@ -34,3 +34,10 @@
 .headline[data-settled] .note {
     transition: color var(--time-slide);
 }
+
+.reading .fact,
+.reading .note span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

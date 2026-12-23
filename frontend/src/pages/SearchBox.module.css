@@ -1,0 +1,55 @@
+.search {
+    position: relative;
+}
+
+.search input {
+    width: 100%;
+    height: var(--size-field);
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--radius-field);
+    background: var(--surface);
+}
+
+.search input::placeholder {
+    color: var(--ink-soft);
+    opacity: 1;
+}
+
+/* Over the page, above the dots of the timeline. */
+.popup {
+    position: absolute;
+    top: calc(100% + var(--space-1));
+    left: 0;
+    right: 0;
+    z-index: 2;
+    border-radius: var(--radius-field);
+    background: var(--surface);
+}
+
+.popup ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.popup li {
+    padding: var(--space-3) 14px;
+    overflow: hidden;
+    border-radius: var(--radius-field);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.popup li:hover,
+.popup li[aria-selected='true'] {
+    background: var(--surface-hover);
+}
+
+.popup p {
+    margin: 0;
+    padding: var(--space-3) 14px;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+}

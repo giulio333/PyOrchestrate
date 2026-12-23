@@ -17,6 +17,8 @@ export interface Console {
     engine: { address: string };
     stopEngine: () => Promise<void>;
     startEngine: () => Promise<void>;
+    /** pyorchestrate-web again, on the same port, with these arguments. */
+    restartServer: (args: string[]) => Promise<void>;
 }
 
 export interface ConsoleOptions {
@@ -24,6 +26,9 @@ export interface ConsoleOptions {
     server?: string[];
     /** Workloads of engine.py that only some tests need. */
     extras?: string[];
+    /** An orchestrator without workloads. */
+    empty?: boolean;
+    historyMaxEvents?: number;
 }
 
 interface Started {
@@ -100,8 +105,12 @@ async function workloads(url: string, args: string[]): Promise<Workload[]> {
 }
 
 /** Wait until the workloads of the mockup are as the tests expect them. */
-async function ready(url: string, args: string[], processes: Started[]): Promise<void> {
+async function ready(
+    url: string, args: string[], empty: boolean, processes: Started[],
+): Promise<void> {
     const state = async () => {
+        // Without workloads there is only the answer to wait for.
+        if (empty) return workloads(url, args).then(found => found.length, () => -1);
         const found = await workloads(url, args).catch(() => []);
         const of = (name: string) => found.find(item => item.name === name);
         return {
@@ -111,7 +120,8 @@ async function ready(url: string, args: string[], processes: Started[]): Promise
             cleanup: of('cleanup')?.result,
         };
     };
-    const expected = { collector: 3, publisher: 1, report: 'succeeded', cleanup: 'failed' };
+    const expected = empty
+        ? 0 : { collector: 3, publisher: 1, report: 'succeeded', cleanup: 'failed' };
     try {
         await expect.poll(state, { timeout: 20_000 }).toEqual(expected);
     } catch (error) {
@@ -119,37 +129,52 @@ async function ready(url: string, args: string[], processes: Started[]): Promise
     }
 }
 
+function engineArguments({ extras = [], empty, historyMaxEvents }: ConsoleOptions) {
+    const history = historyMaxEvents ? ['--history', String(historyMaxEvents)] : [];
+    return [...extras.flatMap(name => ['--extra', name]), ...(empty ? ['--empty'] : []), ...history];
+}
+
+/** An orchestrator and a web server, until `use` is over. */
+async function run(options: ConsoleOptions, use: (console: Console) => Promise<void>) {
+    let args = options.server ?? [];
+    const folder = await mkdtemp(join(tmpdir(), 'console-'));
+    const [port, zmq] = [await freePort(), await freePort()];
+    const address = `tcp://127.0.0.1:${zmq}`;
+    const url = `http://127.0.0.1:${port}`;
+    const startEngine = () => start(
+        [join(E2E, 'engine.py'), String(zmq), ...engineArguments(options)], folder);
+    const startServer = () => start(['-m', 'PyOrchestrate.web_interface.server',
+        '--port', String(port), '--socket', address, ...args], folder);
+    let server = startServer();
+    let engine = startEngine();
+    const wait = () => ready(url, args, options.empty ?? false, [engine, server]);
+    try {
+        await wait();
+        await use({
+            url,
+            engine: { address },
+            stopEngine: () => stopEngine(engine),
+            startEngine: async () => {
+                await stopEngine(engine);
+                engine = startEngine();
+                await wait();
+            },
+            restartServer: async next => {
+                await stopServer(server);
+                args = next;
+                server = startServer();
+                await wait();
+            },
+        });
+    } finally {
+        await Promise.all([stopEngine(engine), stopServer(server)]);
+        await rm(folder, { recursive: true, force: true });
+    }
+}
+
 export const test = base.extend<{ options: ConsoleOptions; console: Console }>({
     options: [{}, { option: true }],
-    console: async ({ options }, use) => {
-        const args = options.server ?? [];
-        const extras = (options.extras ?? []).flatMap(name => ['--extra', name]);
-        const folder = await mkdtemp(join(tmpdir(), 'console-'));
-        const [port, zmq] = [await freePort(), await freePort()];
-        const address = `tcp://127.0.0.1:${zmq}`;
-        const url = `http://127.0.0.1:${port}`;
-        const startEngine = () =>
-            start([join(E2E, 'engine.py'), String(zmq), ...extras], folder);
-        const server = start(['-m', 'PyOrchestrate.web_interface.server',
-            '--port', String(port), '--socket', address, ...args], folder);
-        let engine = startEngine();
-        try {
-            await ready(url, args, [engine, server]);
-            await use({
-                url,
-                engine: { address },
-                stopEngine: () => stopEngine(engine),
-                startEngine: async () => {
-                    await stopEngine(engine);
-                    engine = startEngine();
-                    await ready(url, args, [engine, server]);
-                },
-            });
-        } finally {
-            await Promise.all([stopEngine(engine), stopServer(server)]);
-            await rm(folder, { recursive: true, force: true });
-        }
-    },
+    console: async ({ options }, use) => run(options, use),
 });
 
 export { expect };

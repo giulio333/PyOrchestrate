@@ -25,7 +25,7 @@ export function WorkloadRow(props: WorkloadRowProps) {
                 <span className={styles.name}>{name}</span>
                 <span className={styles.detail}>
                     {chip && <Chip>{chip}</Chip>}
-                    {detail && <span>{detail}</span>}
+                    {detail && <span className={styles.words} title={detail}>{detail}</span>}
                 </span>
             </span>
             <span className={`${styles.state} ${styles[tone]}`}>{state}</span>

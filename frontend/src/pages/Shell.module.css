@@ -1,0 +1,16 @@
+.why {
+    margin: var(--space-3) 0 0;
+    color: var(--ink-soft);
+    overflow-wrap: anywhere;
+}
+
+/* In the room under the header, so that the page hardly moves. */
+.lost {
+    margin: calc(-1 * var(--space-14)) 0 var(--space-6);
+}
+
+/* Black on white keeps a contrast over 5, and the colours of state fade. */
+.stale {
+    opacity: 0.6;
+    filter: saturate(0.3);
+}

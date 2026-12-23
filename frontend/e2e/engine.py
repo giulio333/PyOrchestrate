@@ -1,7 +1,7 @@
 """The orchestrator behind the browser tests, with the workloads of the mockup.
 
 It runs until its standard input is closed, so it does not outlive the test
-runner: ``python engine.py <zmq port> [--extra <name>]...``
+runner: ``python engine.py <zmq port> [--extra <name>]... [--empty] [--history <n>]``
 """
 
 import argparse
@@ -72,6 +72,8 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("port", type=int)
     parser.add_argument("--extra", action="append", default=[])
+    parser.add_argument("--empty", action="store_true", help="no workloads at all")
+    parser.add_argument("--history", type=int, help="history_max_events")
     args = parser.parse_args()
     unknown = [name for name in args.extra if name not in EXTRAS]
     if unknown:
@@ -81,11 +83,13 @@ def main() -> None:
             run_mode=RunMode.DAEMON,
             command_zmq_address=f"tcp://127.0.0.1:{args.port}",
             max_workers=12,
+            history_max_events=args.history,
         )
     )
     engine.start()
     try:
-        add_workloads(engine)
+        if not args.empty:
+            add_workloads(engine)
         for name in args.extra:
             EXTRAS[name](engine)
         # Not sys.stdin.read(): that holds the lock of the buffer, which a forked

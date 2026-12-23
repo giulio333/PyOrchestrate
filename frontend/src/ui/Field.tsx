@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { type Ref, useId } from 'react';
 import { Cross } from './Cross';
 import styles from './Field.module.css';
 
@@ -11,18 +11,22 @@ export interface FieldProps {
     placeholder?: string;
     error?: string;
     disabled?: boolean;
+    /** `password` hides what is typed. */
+    type?: 'text' | 'password';
+    /** The input, to give it the focus. */
+    inputRef?: Ref<HTMLInputElement>;
 }
 
 /** A value kept as the text it is: `10.0` stays `10.0`. */
 export function Field(props: FieldProps) {
-    const { label, value, onChange, hint, placeholder, error, disabled } = props;
+    const { label, value, onChange, hint, placeholder, error, disabled, type, inputRef } = props;
     const id = useId();
     const describedBy = [hint && `${id}hint`, error && `${id}error`].filter(Boolean).join(' ');
     return (
         <div className={styles.field}>
             <label htmlFor={id}>{label}</label>
             <div className={styles.box}>
-                <input id={id} value={value} placeholder={placeholder} disabled={disabled}
+                <input id={id} ref={inputRef} type={type} value={value} placeholder={placeholder} disabled={disabled}
                     readOnly={!onChange} autoComplete="off" spellCheck={false}
                     aria-invalid={error ? true : undefined}
                     aria-describedby={describedBy || undefined}

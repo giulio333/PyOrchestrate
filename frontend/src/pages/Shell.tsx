@@ -1,0 +1,97 @@
+// What is around every page: the header, the search, what is said when the
+// orchestrator does not answer, and the question for the token.
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { Outlet, useLocation, useParams } from 'react-router';
+import { ApiError } from '../api/client';
+import { changeToken, useConsoleInfo, useEngine } from '../api/queries';
+import { type EngineState, engineNow } from '../api/state';
+import { time } from '../ui/format';
+import { Header, type PageName } from '../ui/Header';
+import { ReadingProvider } from '../ui/motion';
+import { Notice } from '../ui/Notice';
+import { SearchBox } from './SearchBox';
+import styles from './Shell.module.css';
+import { Token } from './Token';
+
+/** The title of the document, and the focus on the heading of another page. */
+function usePageName() {
+    const { pathname } = useLocation();
+    const workload = useParams()['*'];
+    const current: PageName = pathname === '/history' ? 'History' : 'Overview';
+    const title = pathname.startsWith('/workloads/') ? workload : current;
+    useEffect(() => { document.title = `${title} | PyOrchestrate`; }, [title]);
+    const at = useRef(pathname);
+    useEffect(() => {
+        if (at.current === pathname) return;
+        at.current = pathname;
+        document.querySelector('h1')?.focus();
+    }, [pathname]);
+    return current;
+}
+
+/** Whether to ask for the token, and what to say of the one that was sent. */
+function useTokenGate(data: EngineState | undefined, error: Error | null) {
+    const client = useQueryClient();
+    const [sent, setSent] = useState(false);
+    if (sent && data && !error) setSent(false);
+    const locked = error instanceof ApiError && error.kind === 'locked' ? error : null;
+    // It stays while the token is checked, or its field would be lost.
+    const waiting = sent && !data && !error;
+    // Status 0: the token could not even be sent, and the message says why.
+    const refusal = locked && sent
+        ? (locked.status ? 'This token is not accepted' : locked.message) : undefined;
+    const send = (token: string) => {
+        setSent(true);
+        changeToken(client, token);
+    };
+    return { asking: Boolean(locked) || waiting, waiting, refusal, send };
+}
+
+function Connecting({ error }: { error: Error | null }) {
+    return (
+        <main>
+            <h1 tabIndex={-1}>Connecting to the orchestrator</h1>
+            {error && <p className={styles.why}>{error.message}</p>}
+        </main>
+    );
+}
+
+function Lost({ data, error }: { data: EngineState; error: Error }) {
+    const offline = error instanceof ApiError && error.kind === 'offline';
+    return (
+        <div className={styles.lost}>
+            <Notice title={offline ? 'The orchestrator is not answering' : error.message}>
+                What you see is from {time(data.clock.engine, engineNow(data))}.
+            </Notice>
+        </div>
+    );
+}
+
+export function Shell() {
+    const { data, error } = useEngine();
+    const info = useConsoleInfo().data;
+    const current = usePageName();
+    const gate = useTokenGate(data, error);
+    const shown = gate.asking ? undefined : data;
+    const stale = Boolean(shown && error);
+    const page = shown ? (
+        <>
+            {error && <Lost data={shown} error={error} />}
+            {/* Faded: nobody knows the state of now. */}
+            <div className={stale ? styles.stale : undefined} data-stale={stale || undefined}>
+                <Outlet />
+            </div>
+        </>
+    ) : <Connecting error={error} />;
+    return (
+        <ReadingProvider value={data?.clock.local}>
+            <Header current={current} lost={stale}
+                address={shown && info?.socket.replace(/^tcp:\/\//, '')}
+                search={shown && <SearchBox workloads={shown.workloads} agents={shown.agents} />} />
+            {gate.asking
+                ? <Token waiting={gate.waiting} refusal={gate.refusal} onSend={gate.send} />
+                : page}
+        </ReadingProvider>
+    );
+}

@@ -5,6 +5,8 @@ const SIGNS = {
     done: 'M11 17.5l4 4 8-8.5',
     failed: 'M12.5 12.5l9 9M21.5 12.5l-9 9',
     running: 'M11 17h.01M17 17h.01M23 17h.01',
+    waiting: 'M11 17h.01M17 17h.01M23 17h.01',
+    stopped: 'M12 17h10',
 };
 
 export function JobMark({ state }: { state: keyof typeof SIGNS }) {

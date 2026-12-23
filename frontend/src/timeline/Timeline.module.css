@@ -50,6 +50,18 @@
     overflow: hidden;
 }
 
+/* Room for its words, and none once closed: the name can use it. */
+.waiting {
+    flex: none;
+    max-width: 20em;
+    overflow: hidden;
+}
+
+.waiting.closed {
+    max-width: 0;
+    margin-left: calc(-1 * var(--space-3));
+}
+
 /* Hidden too at the end of the way out, or it would still be read. */
 .closed {
     visibility: hidden;
@@ -280,10 +292,17 @@
         opacity var(--time-row) var(--ease-settle);
 }
 
-.timeline[data-settled] .more,
-.timeline[data-settled] .waiting {
+.timeline[data-settled] .more {
     transition:
         height var(--time-row) var(--ease-settle),
+        opacity var(--time-row) var(--ease-settle),
+        visibility var(--time-row);
+}
+
+.timeline[data-settled] .waiting {
+    transition:
+        max-width var(--time-row) var(--ease-settle),
+        margin-left var(--time-row) var(--ease-settle),
         opacity var(--time-row) var(--ease-settle),
         visibility var(--time-row);
 }

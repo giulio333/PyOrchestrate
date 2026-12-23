@@ -11,13 +11,15 @@ export interface ButtonProps {
     /** The accessible name, when what is written is only a sign. */
     label?: string;
     onClick?: () => void;
+    /** Sends the form around it. */
+    submit?: boolean;
     children: ReactNode;
 }
 
 export function Button(props: ButtonProps) {
-    const { kind = 'quiet', wide, disabled, blocked, label, onClick, children } = props;
+    const { kind = 'quiet', wide, disabled, blocked, label, onClick, submit, children } = props;
     return (
-        <button type="button" disabled={disabled} aria-disabled={blocked || undefined}
+        <button type={submit ? 'submit' : 'button'} disabled={disabled} aria-disabled={blocked || undefined}
             onClick={blocked ? undefined : onClick} aria-label={label}
             className={`${styles.button} ${styles[kind]} ${wide ? styles.wide : ''}`}>
             {children}

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Workload } from '../api/types';
 import { job, log, T, workload } from '../timeline/fake';
 import { buildRuns } from '../timeline/runs';
-import { deploymentRow, jobRow } from './aside';
+import { deploymentRow, jobRow } from './lines';
 
 beforeEach(() => vi.stubEnv('TZ', 'UTC'));
 afterEach(() => vi.unstubAllEnvs());

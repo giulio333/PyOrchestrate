@@ -1,0 +1,292 @@
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import type { Locator, Page } from '@playwright/test';
+import { type Console, expect, test } from './server';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const PYTHON = process.env.PYTHON ?? `${ROOT}.venv/bin/python`;
+
+// The orchestrator is polled ever more slowly while it is away, up to 15 s.
+const BACK = { timeout: 40_000 };
+
+async function scale(console: Console, replicas: number) {
+    await promisify(execFile)(PYTHON, ['-m', 'PyOrchestrate.cli', 'scale', 'collector',
+        String(replicas), '--socket', console.engine.address], { cwd: ROOT });
+}
+
+/** What a screen reader is told of the element: the rolling figures are left out. */
+function said(locator: Locator) {
+    return locator.evaluate(element => {
+        const copy = element.cloneNode(true) as Element;
+        copy.querySelectorAll('[aria-hidden="true"]').forEach(hidden => hidden.remove());
+        return copy.textContent!.replace(/\s+/g, ' ');
+    });
+}
+
+const main = (page: Page) => page.locator('main');
+const aside = (page: Page) => page.locator('aside');
+const fact = (page: Page) => page.getByTestId('fact');
+const timeline = (page: Page) => page.getByRole('region', { name: 'Runs over time' });
+const lines = (page: Page, workload: string) =>
+    timeline(page).getByRole('button', { name: new RegExp(`^${workload},`) });
+const running = (page: Page, count: number, timeout = 5000) => expect.poll(
+    () => said(fact(page)), { timeout }).toBe(`${count} agents running`);
+const animations = (page: Page) => page.evaluate(() => document.getAnimations().length);
+
+async function open(page: Page, url: string) {
+    await page.goto(url);
+    await running(page, 4, 20_000);
+}
+
+test('says it is connecting, then shows the data without moving it', async ({ page, console }) => {
+    test.setTimeout(90_000);
+    await console.stopEngine();
+    await page.goto(console.url);
+    const heading = page.getByRole('heading', { level: 1 });
+    await expect(heading).toHaveText('Connecting to the orchestrator');
+    // What is wrong, once the first reading has failed.
+    await expect(main(page).locator('p')).not.toBeEmpty(BACK);
+    await console.startEngine();
+    await expect(timeline(page)).toBeVisible(BACK);
+    expect(await animations(page)).toBe(0);
+});
+
+test('tells what runs and what failed', async ({ page, console }) => {
+    await open(page, console.url);
+    await expect(page).toHaveTitle('Overview | PyOrchestrate');
+    await expect(main(page)).toContainText(/cleanup failed at \d\d:\d\d/);
+    const row = (name: string) => aside(page).getByRole('link', { name: new RegExp(name) });
+    await expect(row('collector')).toContainText('×3');
+    await expect(row('collector')).toContainText('Revision 1');
+    await expect(row('collector')).toContainText('Ready');
+    await expect(row('cleanup')).toContainText('Failed');
+    await expect(row('cleanup')).toContainText('disk full');
+    await expect(row('nightly-report')).toContainText('Done');
+    await expect.poll(() => said(aside(page))).toContain('4 of 12 in use');
+    await expect(page.getByRole('heading', { name: 'Latest events' })).toBeVisible();
+    await expect(main(page).getByRole('listitem').filter({ hasText: 'cleanup failed' }))
+        .toBeVisible();
+    await expect(page.getByRole('banner'))
+        .toContainText(console.engine.address.replace('tcp://', ''));
+});
+
+test('the headline tells the run under the pointer or the focus', async ({ page, console }) => {
+    await open(page, console.url);
+    const note = fact(page).locator('xpath=following-sibling::*[1]');
+    const before = await note.textContent();
+    // Started a moment ago, the line shows only a few pixels: wait for three.
+    const line = lines(page, 'collector').first();
+    await expect.poll(() => line.evaluate(element =>
+        element.closest('[data-row]')!.getBoundingClientRect().right
+        - element.getBoundingClientRect().left), { timeout: 10_000 }).toBeGreaterThan(3);
+    await line.hover({ force: true, position: { x: 1, y: 10 } });
+    await expect(fact(page)).toHaveText('collector');
+    await expect(note).toHaveText(/^Revision 1, running since \d\d:\d\d$/);
+    await expect(note).not.toHaveAttribute('role');
+    await page.mouse.move(0, 0);
+    await expect(note).toHaveText(before!);
+    await expect(note).toHaveAttribute('role', 'status');
+    await lines(page, 'cleanup').focus();
+    await expect(fact(page)).toHaveText('cleanup');
+    await expect(note).toHaveText(/^Failed at \d\d:\d\d, .*disk full/);
+    await page.getByRole('link', { name: 'History' }).focus();
+    await running(page, 4);
+});
+
+test('follows a scale made from the command line', async ({ page, console }) => {
+    await open(page, console.url);
+    await expect(lines(page, 'collector')).toHaveCount(3);
+    await scale(console, 5);
+    await running(page, 6);
+    await expect(lines(page, 'collector')).toHaveCount(5);
+    await expect(aside(page).getByRole('link', { name: /collector/ })).toContainText('×5');
+});
+
+test('keeps the last data when the orchestrator stops', async ({ page, console }) => {
+    test.setTimeout(120_000);
+    await open(page, console.url);
+    await scale(console, 5);
+    await running(page, 6);
+    await console.stopEngine();
+    const notice = page.getByRole('status').filter({ hasText: 'not answering' });
+    await expect(notice).toContainText(/from \d\d:\d\d/, BACK);
+    await expect(page.getByRole('banner')).toContainText('Not answering');
+    await expect(lines(page, 'collector')).toHaveCount(5);
+    const dimmed = page.locator('[data-stale]');
+    await expect(dimmed).toHaveCSS('opacity', '0.6');
+    await console.startEngine();
+    await running(page, 4, 40_000);
+    await expect(notice).toBeHidden();
+    await expect(dimmed).toHaveCount(0);
+    // Nothing of the orchestrator of before is left.
+    await expect(timeline(page).getByRole('button')).toHaveCount(6);
+});
+
+test.describe('with a token', () => {
+    const auth = (token: string) => ['--enable-auth', '--auth-token', token];
+    test.use({ options: { server: auth('first') } });
+
+    test('asks for it, and again when it changes', async ({ page, console }) => {
+        test.setTimeout(90_000);
+        await page.goto(console.url);
+        const field = page.getByLabel('Token', { exact: true });
+        const send = async (token: string) => {
+            await field.fill(token);
+            await field.press('Enter');
+        };
+        await expect(page.getByRole('heading', { level: 1 }))
+            .toHaveText('This console asks for its token');
+        await expect(field).toBeFocused();
+        await expect(field).toHaveAttribute('type', 'password');
+        await send('wrong');
+        await expect(field).toHaveAccessibleDescription('This token is not accepted');
+        await expect(field).toBeFocused();
+        await send('first');
+        await running(page, 4, 20_000);
+        expect(page.url()).toBe(`${console.url}/`);
+        const stored = () => page.evaluate(
+            () => JSON.stringify([localStorage, sessionStorage, document.cookie]));
+        expect(await stored()).not.toContain('first');
+        await console.restartServer(auth('second'));
+        await expect(field).toBeVisible(BACK);
+        await expect(page.getByText('This token is not accepted')).toBeHidden();
+        await expect(timeline(page)).toBeHidden();
+        await send('second');
+        await running(page, 4, 20_000);
+    });
+});
+
+test.describe('without workloads', () => {
+    test.use({ options: { empty: true } });
+
+    test('says so, and how one appears', async ({ page, console }) => {
+        await page.goto(console.url);
+        await expect(fact(page)).toHaveText('No workloads yet');
+        await expect(main(page).getByRole('link', { name: 'Manifest' }))
+            .toHaveAttribute('href', '/manifest');
+        await expect(timeline(page)).toHaveCount(0);
+        await expect(page.getByRole('heading', { level: 2 })).toHaveCount(0);
+    });
+});
+
+test.describe('with a short history', () => {
+    test.use({ options: { historyMaxEvents: 20 } });
+
+    test('says when it starts', async ({ page, console }) => {
+        await scale(console, 8);
+        await scale(console, 3);
+        await open(page, console.url);
+        await expect(main(page)).toContainText(/History starts at \d\d:\d\d/);
+    });
+});
+
+test.describe('in another zone, with a clock three hours ahead', () => {
+    test.use({ timezoneId: 'Asia/Kolkata' });
+
+    test('the lines reach now and none goes past it', async ({ page, console }) => {
+        await page.addInitScript(() => {
+            const Real = Date;
+            const ahead = () => Real.now() + 3 * 3600_000;
+            globalThis.Date = class extends Real {
+                constructor(...args: unknown[]) {
+                    if (args.length) super(...(args as [number]));
+                    else super(ahead());
+                }
+                static now() { return ahead(); }
+            } as DateConstructor;
+        });
+        await open(page, console.url);
+        const places = await timeline(page).locator('[data-row]').evaluateAll(rows =>
+            rows.map(row => {
+                const { left, right, width } = row.getBoundingClientRect();
+                const run = row.querySelector('button')!.getBoundingClientRect();
+                const at = (x: number) => (x - left) / width;
+                return {
+                    start: at(run.left), end: at(run.right), open: at(right),
+                    live: !row.querySelector('button')!.dataset.outcome,
+                };
+            }));
+        expect(places).toHaveLength(6);
+        for (const place of places) {
+            expect(place.start).toBeGreaterThan(0.9);
+            expect(place.start).toBeLessThanOrEqual(1);
+            if (place.live) expect(place.end).toBeGreaterThan(1);
+            else expect(place.end).toBeLessThanOrEqual(1);
+        }
+    });
+});
+
+test('keeps the range in the address, without adding to the history', async ({ page, console }) => {
+    await open(page, `${console.url}/?range=nonsense`);
+    const choice = page.getByRole('group', { name: 'Time range' });
+    const pressed = choice.getByRole('button', { pressed: true });
+    await expect(pressed).toHaveText('15 min');
+    const entries = await page.evaluate(() => history.length);
+    await choice.getByRole('button', { name: '1 h' }).click();
+    await expect(page).toHaveURL(`${console.url}/?range=1h`);
+    expect(await page.evaluate(() => history.length)).toBe(entries);
+    await page.reload();
+    await expect(pressed).toHaveText('1 h');
+});
+
+test('the search finds workloads and agents', async ({ page, console }) => {
+    await open(page, console.url);
+    const box = page.getByRole('combobox', { name: 'Search' });
+    const options = page.getByRole('option');
+    await box.fill('CLEAN');
+    await expect(options).toHaveText(['cleanup']);
+    await box.press('Escape');
+    await expect(options).toHaveCount(0);
+    await box.fill('zzz');
+    await expect(page.getByText('Nothing matches "zzz"')).toBeVisible();
+    await page.getByRole('heading', { level: 1 }).click();
+    await expect(page.getByText('Nothing matches "zzz"')).toBeHidden();
+    await box.fill('collector-');
+    await box.press('ArrowDown');
+    await box.press('ArrowDown');
+    await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await expect(box).toHaveAttribute(
+        'aria-activedescendant', (await options.nth(1).getAttribute('id'))!);
+    await box.press('Enter');
+    await expect(page).toHaveURL(`${console.url}/workloads/collector`);
+    await expect(box).toHaveValue('');
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+    await expect(page).toHaveTitle('collector | PyOrchestrate');
+    await box.fill('publ');
+    await options.first().click();
+    await expect(page).toHaveURL(`${console.url}/workloads/publisher`);
+});
+
+test('a phone has one column and nothing to scroll sideways', async ({ page, console }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, console.url);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    const [left, right] = [await main(page).boundingBox(), await aside(page).boundingBox()];
+    expect(right!.y).toBeGreaterThan(left!.y + left!.height);
+    await page.setViewportSize({ width: 899, height: 844 });
+    const [first, second] = [await main(page).boundingBox(), await aside(page).boundingBox()];
+    expect(second!.y).toBeGreaterThan(first!.y + first!.height);
+    await page.setViewportSize({ width: 900, height: 844 });
+    const [a, b] = [await main(page).boundingBox(), await aside(page).boundingBox()];
+    expect(b!.x).toBeGreaterThan(a!.x + a!.width);
+});
+
+test('asks nothing while the tab is hidden', async ({ page, console }) => {
+    await open(page, console.url);
+    let asked = 0;
+    page.on('request', request => { if (request.url().includes('/api/')) asked += 1; });
+    const show = (hidden: boolean) => page.evaluate(value => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+        Object.defineProperty(document, 'visibilityState',
+            { configurable: true, get: () => (value ? 'hidden' : 'visible') });
+        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    }, hidden);
+    await show(true);
+    await page.waitForTimeout(500);
+    asked = 0;
+    await page.waitForTimeout(5000);
+    expect(asked).toBe(0);
+    await show(false);
+    await expect.poll(() => asked).toBeGreaterThan(0);
+});

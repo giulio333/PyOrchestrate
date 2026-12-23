@@ -1,0 +1,68 @@
+/* Facts on the left, lists on the right. */
+.columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--width-aside);
+    gap: 64px clamp(40px, 9vw, 120px);
+    align-items: start;
+}
+
+@media (max-width: 899.98px) {
+    .columns {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.range {
+    margin: var(--space-6) 0 28px;
+}
+
+.hint {
+    margin: var(--space-3) 0 0;
+    color: var(--ink-soft);
+}
+
+.hint a {
+    color: var(--ink);
+}
+
+.since {
+    margin: var(--space-3) 0 0;
+    color: var(--ink-soft);
+    font-size: 13px;
+}
+
+/* The "section" type style. */
+.heading {
+    margin: 0;
+    font-size: 21px;
+    line-height: 28px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+}
+
+.events {
+    margin-top: var(--space-18);
+}
+
+.events ul {
+    margin-top: var(--space-3);
+}
+
+.aside {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-14);
+    min-width: 0;
+    padding-top: var(--space-2);
+}
+
+.rows {
+    display: flex;
+    flex-direction: column;
+    gap: 26px;
+    margin-top: 26px;
+}
+
+.slots {
+    margin-top: 22px;
+}
