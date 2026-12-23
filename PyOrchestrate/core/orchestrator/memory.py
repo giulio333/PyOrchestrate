@@ -151,6 +151,7 @@ class AgentEntry:
         self._capability_channel: MessageChannel | None = None
         self.service_replies: MessageChannel | None = None
         self.workload_name: str | None = None
+        self.workload_revision: int | None = None
 
         self.control_events = control_events
         self.state_events = state_events

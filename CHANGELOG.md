@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ps` and `stats` name the `workload` of each agent and the template `revision`
+  it runs, `null` outside a workload. In the history, the `data` of an
+  `agent_registered` event carries `workload`, `workload_id`, `workload_type`
+  and `revision`.
+
 - `pyorchestrate validate` and `pyorchestrate run` check and run a YAML manifest
   declaring ConfigMaps, Deployments, Services and gateway Routes. `--agents`
   names the Python module that defines the agent classes, and the manifest's

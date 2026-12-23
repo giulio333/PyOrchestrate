@@ -125,7 +125,8 @@ agent lifecycle messages trigger the registered callbacks *and* are recorded.
 
 The history therefore contains:
 
-- the admission path, which emits `AGENT_REGISTERED`;
+- the admission path, which emits `AGENT_REGISTERED` and stores `workload`,
+  `workload_id`, `workload_type` and `revision` as history metadata;
 - start, ready, heartbeat and application errors routed from agent messages;
 - terminal results and managed attempt failures published by the orchestrator
   after the monitor observes a physical exit or a settled abandoned launch;

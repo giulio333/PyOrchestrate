@@ -17,6 +17,7 @@ from PyOrchestrate.core.workloads.config_map import (
     prepared_maps,
 )
 from PyOrchestrate.core.workloads.controller import WorkloadController
+from PyOrchestrate.core.workloads.state import WorkloadRef
 from PyOrchestrate.core.capabilities.service import ServiceSpec
 from PyOrchestrate.core.workloads.spec import (
     PreparedSpec,
@@ -522,12 +523,17 @@ class Orchestrator(BaseClass):
             self.command_interface.stop(timeout=2.0)
 
     def _launch(
-        self, revision: TemplateRevision, name: str, key: AttemptKey, workload: str
+        self,
+        revision: TemplateRevision,
+        name: str,
+        key: AttemptKey,
+        workload: WorkloadRef,
     ) -> None:
         entry = self.lifecycle_manager.register_agent(
             revision.template.agent_class, name, msg_channel=self.msg_channel
         )
-        entry.workload_name = workload
+        entry.workload_name = workload.name
+        entry.workload_revision = revision.number
         entry.instance_id = key.instance_id
         entry._generation_id = key.generation - 1
         attempt = self.lifecycle_manager.prepare_start(name)
@@ -542,7 +548,16 @@ class Orchestrator(BaseClass):
             return config, plugin
 
         try:
-            self.event_bus.emit(OrchestratorEvent.AGENT_REGISTERED, agent_name=name)
+            self.event_bus.emit(
+                OrchestratorEvent.AGENT_REGISTERED,
+                agent_name=name,
+                history_data={
+                    "workload": workload.name,
+                    "workload_id": workload.id,
+                    "workload_type": workload.kind,
+                    "revision": revision.number,
+                },
+            )
         except Exception as error:
             self.logger.error(f"Failed to publish admission for '{name}': {error}")
         self.lifecycle_manager.launch(attempt, inputs, self._controller.observe)

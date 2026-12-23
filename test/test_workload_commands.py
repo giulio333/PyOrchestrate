@@ -1,11 +1,106 @@
+from collections.abc import Iterator
+import json
+from queue import Queue
+from tempfile import TemporaryDirectory
+
 import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, Orchestrator
+from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from PyOrchestrate.core.utilities.command_handler import (
     CommandException,
     CommandHandler,
 )
-from test.test_workload_lifecycle import Finite
+from PyOrchestrate.core.workloads.state import RevisionCount
+from test.test_rollout import Server
+from test.test_workload_lifecycle import Finite, wait_for
+
+
+@pytest.fixture
+def engine() -> Iterator[Orchestrator]:
+    """A running engine with two replicas of `web` and a finished Job `once`."""
+    with TemporaryDirectory(prefix="pyo-", dir="/tmp") as directory:
+        orchestrator = Orchestrator(
+            Orchestrator.Config(
+                command_zmq_address=f"ipc://{directory}/command",
+                max_workers=3,
+                min_ready_time=0.1,
+            )
+        )
+        orchestrator.start()
+        try:
+            orchestrator.apply(DeploymentSpec("web", AgentTemplate(Server), 2))
+            orchestrator.apply(JobSpec("once", AgentTemplate(Finite)))
+            wait_for(lambda: orchestrator.workload("web").ready == 2)
+            wait_for(lambda: orchestrator.workload("once").result is not None)
+            yield orchestrator
+        finally:
+            orchestrator.shutdown()
+
+
+def send(engine: Orchestrator, command: str, args: tuple | list = ()) -> dict:
+    assert engine.command_interface is not None
+    handler = engine.command_interface.command_handler
+    return handler.execute_command(command, list(args))
+
+
+def test_agents_name_their_workload_and_revision(engine):
+    for command, name in (("ps", "agent_name"), ("stats", "name")):
+        agents = send(engine, command)["agents"]
+        assert len({a[name] for a in agents}) == 2
+        assert {(a["workload"], a["revision"]) for a in agents} == {("web", 1)}
+
+
+def test_registration_records_the_workload(engine):
+    events = send(engine, "history", [json.dumps({"event_name": "agent_registered"})])[
+        "events"
+    ]
+    job = next(e for e in events if e["data"]["workload"] == "once")
+    assert job["data"]["workload_type"] == "job"
+    assert job["data"]["revision"] == "1"
+    assert job["data"]["workload_id"] == str(engine.workload("once").workload_id)
+    web = next(e for e in events if e["data"]["workload"] == "web")
+    assert web["data"]["workload_type"] == "deployment"
+
+
+def test_a_rollout_registers_the_new_revision(engine):
+    changed = AgentTemplate(Server, config=Server.Config(value=1))
+    engine.apply(DeploymentSpec("web", changed, 2))
+    engine.rollout("web")
+    wait_for(
+        lambda: engine.workload("web").instance_revisions == (RevisionCount(2, 2),)
+        and engine.workload("web").ready == 2
+    )
+
+    assert {a["revision"] for a in send(engine, "ps")["agents"]} == {2}
+    events = send(engine, "history", [json.dumps({"event_name": "agent_registered"})])[
+        "events"
+    ]
+    assert [
+        e["data"]["revision"] for e in events if e["data"]["workload"] == "web"
+    ] == ["1", "1", "2", "2"]
+
+
+def test_callbacks_receive_the_same_arguments(engine):
+    received: Queue[dict] = Queue()
+    engine.register_event(
+        OrchestratorEvent.AGENT_REGISTERED, lambda **kwargs: received.put(kwargs)
+    )
+
+    engine.apply(JobSpec("later", AgentTemplate(Finite)))
+
+    kwargs = received.get(timeout=5)
+    # Every callback also gets the date and time of the emission.
+    assert set(kwargs) == {"agent_name", "event_date", "event_time"}
+    assert kwargs["agent_name"] == "later"
+
+
+def test_an_agent_outside_a_workload_names_none(engine):
+    engine.lifecycle_manager.register_agent(Finite, "loose")
+    for command, name in (("ps", "agent_name"), ("stats", "name")):
+        agents = send(engine, command)["agents"]
+        loose = next(a for a in agents if a[name] == "loose")
+        assert (loose["workload"], loose["revision"]) == (None, None)
 
 
 def test_workload_commands_publish_same_state():
@@ -42,15 +137,12 @@ def test_workload_commands_publish_same_state():
 
 
 def test_workload_readers_publish_the_same_revision_metadata(tmp_path):
-    import json
-    from tempfile import TemporaryDirectory
-
     pytest.importorskip("fastapi")
     pytest.importorskip("mcp")
 
     from fastapi.testclient import TestClient
 
-    from PyOrchestrate import ConfigMapRef, ConfigMapSpec, RevisionCount
+    from PyOrchestrate import ConfigMapRef, ConfigMapSpec
     from PyOrchestrate.mcp_server import create_server
     from PyOrchestrate.web_interface.server import WebServerConfig, create_app
     from test.test_cli import Worker, _run_cli

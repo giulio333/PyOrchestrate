@@ -361,6 +361,8 @@ class CommandHandler:
                     {
                         "agent_name": agent.name,
                         "class_name": agent.agent_class.__name__,
+                        "workload": agent.workload_name,
+                        "revision": agent.workload_revision,
                         "config": (
                             agent.instance.config.to_dict()
                             if agent.is_initialized
@@ -546,6 +548,8 @@ class CommandHandler:
                 )
                 agent_stat: Dict[str, Any] = {
                     "name": agent.name,
+                    "workload": agent.workload_name,
+                    "revision": agent.workload_revision,
                     "alive": agent.is_alive(),
                     "lifecycle_state": agent.state.value,
                     "started": agent.state is AgentLifecycleState.RUNNING,
