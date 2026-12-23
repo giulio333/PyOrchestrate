@@ -67,11 +67,21 @@ function dataOf(response: Response, text: string): unknown {
     throw new ApiError(kindOf(status, message), status, message);
 }
 
-function options(body: unknown, signal: AbortSignal): RequestInit {
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token !== null) headers.Authorization = `Bearer ${token}`;
+// fetch would refuse such a token too, but as it does when there is no network.
+function headersOf(): Headers {
+    const headers = new Headers({ Accept: 'application/json' });
+    if (token === null) return headers;
+    try {
+        headers.set('Authorization', `Bearer ${token}`);
+    } catch {
+        throw new ApiError('locked', 0, 'The token has a character that cannot be sent');
+    }
+    return headers;
+}
+
+function options(headers: Headers, body: unknown, signal: AbortSignal): RequestInit {
     if (body === undefined) return { method: 'GET', headers, signal };
-    headers['Content-Type'] = 'application/json';
+    headers.set('Content-Type', 'application/json');
     return { method: 'POST', headers, signal, body: JSON.stringify(body) };
 }
 
@@ -81,13 +91,14 @@ function options(body: unknown, signal: AbortSignal): RequestInit {
  * An abort of `signal` is thrown on as it is; no answer within 10 s is `offline`.
  */
 export async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+    const headers = headersOf();
     const limit = new AbortController();
     const timer = setTimeout(() => limit.abort(), TIMEOUT_MS);
     const stop = signal ? AbortSignal.any([signal, limit.signal]) : limit.signal;
     let response: Response;
     let text: string;
     try {
-        response = await fetch(path, options(body, stop));
+        response = await fetch(path, options(headers, body, stop));
         text = await response.text();
     } catch (error) {
         if (signal?.aborted) throw error;

@@ -4,7 +4,7 @@ import {
     useMutation, useQuery, useQueryClient,
 } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { ApiError, request } from './client';
+import { ApiError, request, setToken } from './client';
 import { type EngineState, readState } from './state';
 import type { ConsoleInfo, Workload } from './types';
 
@@ -80,8 +80,9 @@ export function engineQuery(client: QueryClient) {
             !isLocked(query) && retryDelay(pollingOf(client).failures),
         refetchIntervalInBackground: false,
         refetchOnWindowFocus: query => !isLocked(query) && 'always',
-        refetchOnMount: query => !isLocked(query),
-        retryOnMount: query => !isLocked(query),
+        // Mounting reads only what was never read: the interval does the rest.
+        refetchOnMount: false,
+        retryOnMount: false,
         refetchOnReconnect: false,
     });
 }
@@ -92,6 +93,13 @@ export function engineError(
     { data, error }: { data: unknown; error: Error | null },
 ): Error | null {
     return error ?? (data === undefined ? pollingOf(client).error : null);
+}
+
+/** Use another token, and read with it everything the old one was used for. */
+export function changeToken(client: QueryClient, token: string | null): void {
+    setToken(token);
+    Object.assign(pollingOf(client), { failures: 0, error: null });
+    void client.resetQueries();
 }
 
 /** The one polling of the engine, however many components call this. */
@@ -112,6 +120,9 @@ export function consoleQuery(instance: string | undefined) {
         retry: false,
         networkMode: 'always',
         staleTime: Infinity,
+        refetchOnWindowFocus: query => !isLocked(query),
+        refetchOnMount: false,
+        retryOnMount: false,
         // The count never restarts, but the first success ends these retries.
         refetchInterval: query => query.state.status === 'error' && !isLocked(query)
             && retryDelay(query.state.errorUpdateCount - 1),

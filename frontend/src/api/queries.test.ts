@@ -9,7 +9,7 @@ import controlDisabled from './fixtures/error-control-disabled.json';
 import wrongToken from './fixtures/error-wrong-token.json';
 import workloads from './fixtures/workloads.json';
 import {
-    askForStats, cancelMutation, consoleQuery, ENGINE_KEY, engineError, engineQuery,
+    askForStats, cancelMutation, changeToken, consoleQuery, ENGINE_KEY, engineError, engineQuery,
     retryDelay, scaleMutation,
 } from './queries';
 
@@ -300,4 +300,106 @@ test('a locked console is not asked again', async () => {
     stops.push(observer.subscribe(() => {}));
     await tick(60_000);
     expect(fake.calls).toHaveLength(1);
+});
+
+test.each([
+    ['after a reading', null, 2000],
+    ['during the backoff, with data', 'down', 4000],
+] as const)('a caller that mounts %s reads nothing by itself', async (_, then, due) => {
+    watch();
+    await tick();
+    if (then) {
+        fake.every = then;
+        await tick(2000);
+    }
+    const before = fake.calls.length;
+    await tick(due - 500);
+    watch();
+    await tick(499);
+    expect(fake.calls).toHaveLength(before);
+    // The reading that was due has not been pushed away.
+    await tick(1);
+    expect(fake.calls.length).toBeGreaterThan(before);
+});
+
+test('a caller that mounts during the backoff of a first reading waits too', async () => {
+    fake.every = 'down';
+    watch();
+    await tick();
+    await tick(3500);
+    watch();
+    await tick(499);
+    expect(fake.calls).toHaveLength(1);
+    await tick(1);
+    expect(fake.calls).toHaveLength(2);
+});
+
+test('a caller after a while without any is served within 2 s', async () => {
+    watch();
+    await tick();
+    stops.pop()!();
+    await tick(60_000);
+    expect(readings()).toBe(1);
+    watch();
+    await tick(2000);
+    expect(readings()).toBe(2);
+});
+
+function watchConsole() {
+    const observer = new QueryObserver(client, consoleQuery(INSTANCE));
+    stops.push(observer.subscribe(() => {}));
+    return observer;
+}
+
+test('a locked console is not asked on mount nor on focus', async () => {
+    fake.every = wrongToken;
+    watchConsole();
+    await tick();
+    watchConsole();
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await tick(60_000);
+    expect(fake.calls).toHaveLength(1);
+});
+
+const sentWith = (from: number) => fake.calls.slice(from).map(call =>
+    [call.path.split('?')[0], new Headers(call.init.headers).get('Authorization')]);
+
+test('another token reads everything again, without the old error', async () => {
+    fake.every = wrongToken;
+    setToken('first');
+    const engine = watch();
+    const info = watchConsole();
+    await tick();
+    const shown = () => engineError(client, engine.getCurrentResult());
+    expect(shown()).toMatchObject({ kind: 'locked' });
+
+    let before = fake.calls.length;
+    changeToken(client, 'second');
+    expect(shown()).toBeNull();
+    await tick(60_000);
+    expect(shown()).toMatchObject({ kind: 'locked' });
+    expect(sentWith(before).sort()).toEqual(
+        [['/api/console', 'Bearer second'], ['/api/workloads', 'Bearer second']]);
+
+    fake.every = null;
+    before = fake.calls.length;
+    changeToken(client, 'right');
+    expect(shown()).toBeNull();
+    await tick();
+    expect(engine.getCurrentResult().data?.instance).toBe(INSTANCE);
+    expect(info.getCurrentResult().data).toEqual(consoleInfo.body);
+    expect(sentWith(before)).toHaveLength(4);
+});
+
+test('another token forgets the failures of the one before', async () => {
+    fake.every = 'down';
+    const observer = watch();
+    await tick(20_000);
+    changeToken(client, 'other');
+    expect(engineError(client, observer.getCurrentResult())).toBeNull();
+    await tick();
+    const before = readings();
+    await tick(4000);
+    expect(readings()).toBe(before + 1);
 });

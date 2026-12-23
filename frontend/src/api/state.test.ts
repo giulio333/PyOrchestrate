@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, expectTypeOf, test, vi } from 'vitest';
 import { event, type Fake, fakeFetch, events, EVENTS, history, INSTANCE, NOW } from './fake';
 import recordedNext from './fixtures/history-next.json';
 import workloads from './fixtures/workloads.json';
-import { engineNow, readState } from './state';
+import { type EngineState, engineNow, readState } from './state';
 
 let fake: Fake;
 
@@ -173,4 +173,11 @@ test('a reading without news gives the same events', async () => {
     fake.history = [history([])];
     const empty = await read();
     expect((await read(empty)).events).toBe(empty.events);
+});
+
+test('the last seq read is always there', async () => {
+    expectTypeOf<EngineState['lastSeq']>().toEqualTypeOf<number>();
+    expect((await read()).lastSeq).toBe(last);
+    fake.history = [history([])];
+    expect((await read()).lastSeq).toBe(0);
 });

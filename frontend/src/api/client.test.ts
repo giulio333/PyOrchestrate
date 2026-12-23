@@ -111,3 +111,13 @@ test('the token is only in memory', async () => {
     expect(fake.paths().join()).not.toContain('secret');
     expect(stored).not.toHaveBeenCalled();
 });
+
+test.each(['abc\u2019', 'two\nlines'])('a token no header can hold is locked (%j)', async token => {
+    setToken(token);
+    const error = await request('/api/workloads').catch((found: unknown) => found);
+    expect(error).toMatchObject({
+        kind: 'locked', status: 0,
+        message: 'The token has a character that cannot be sent',
+    });
+    expect(fake.calls).toHaveLength(0);
+});

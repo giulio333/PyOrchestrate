@@ -19,7 +19,7 @@ export interface EngineState {
     clock: { engine: number; local: number };
     since: number | null;
     /** The highest seq read, also once its event has been forgotten. */
-    lastSeq?: number;
+    lastSeq: number;
 }
 
 interface HistoryAnswer {
@@ -69,7 +69,7 @@ type Remembered = Pick<EngineState, 'events' | 'since' | 'lastSeq'>;
 function remember(previous: EngineState | null, answer: HistoryAnswer): Remembered {
     const store = answer.capacity_info.stores.__default__;
     const full = store.current_size >= store.capacity;
-    const lastSeq = previous?.lastSeq ?? previous?.events.at(-1)?.seq ?? 0;
+    const lastSeq = previous?.lastSeq ?? 0;
     // Events were dropped unread: a run whose end is lost would live for ever.
     const gap = full && store.oldest_seq > lastSeq + 1;
     const base = gap ? null : previous;
@@ -90,7 +90,7 @@ function remember(previous: EngineState | null, answer: HistoryAnswer): Remember
 }
 
 function historyPath(previous: EngineState | null): string {
-    const after = previous?.lastSeq ?? previous?.events.at(-1)?.seq;
+    const after = previous?.lastSeq;
     const path = `/api/history?last=${EVERY_EVENT}`;
     return after ? `${path}&after_seq=${after}` : path;
 }
