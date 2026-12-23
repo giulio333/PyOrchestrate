@@ -8,6 +8,8 @@ export interface FieldProps {
     onChange?: (value: string) => void;
     /** Where the value comes from, or what it was. */
     hint?: string;
+    /** No room is left for a hint, which the field then takes. */
+    bare?: boolean;
     placeholder?: string;
     error?: string;
     disabled?: boolean;
@@ -19,7 +21,7 @@ export interface FieldProps {
 
 /** A value kept as the text it is: `10.0` stays `10.0`. */
 export function Field(props: FieldProps) {
-    const { label, value, onChange, hint, placeholder, error, disabled, type, inputRef } = props;
+    const { label, value, onChange, hint, placeholder, error, disabled, type, inputRef, bare } = props;
     const id = useId();
     const describedBy = [hint && `${id}hint`, error && `${id}error`].filter(Boolean).join(' ');
     return (
@@ -32,7 +34,7 @@ export function Field(props: FieldProps) {
                     aria-describedby={describedBy || undefined}
                     onChange={event => onChange?.(event.target.value)} />
             </div>
-            <span className={styles.hint} id={`${id}hint`}>{hint}</span>
+            {!bare && <span className={styles.hint} id={`${id}hint`}>{hint}</span>}
             {error && (
                 <div className={styles.error} id={`${id}error`} role="alert">
                     <Cross />{error}

@@ -6,31 +6,36 @@ import { Chip } from '../ui/Chip';
 import { Cross } from '../ui/Cross';
 import { event as sentenceOf, time } from '../ui/format';
 import hidden from '../ui/hidden.module.css';
-import { useHeadingAfter } from './focus';
+import { useNeighbourAfter } from './focus';
 import styles from './History.module.css';
 
 interface DetailsProps {
     event: HistoryEvent;
-    onOnly: (agent: string) => void;
+    /** `seq` is of the event it was asked from. */
+    onOnly: (agent: string, seq: number) => void;
 }
 
 function Details({ event, onOnly }: DetailsProps) {
     const data = Object.entries(event.data);
-    const { agent, category } = event;
+    const { agent, category, seq } = event;
+    // First the whole name, which the row may cut.
+    const fields = agent === null ? data : [['agent', agent] as const, ...data];
     return (
         <div className={styles.details}>
-            {data.length ? (
+            {fields.length > 0 && (
                 <dl>
-                    {data.map(([key, value]) => (
-                        <div key={key}>
+                    {fields.map(([key, value], place) => (
+                        // What was recorded may have an `agent` of its own.
+                        <div key={`${place} ${key}`}>
                             <dt>{key}</dt>
                             <dd>{typeof value === 'string' ? value : JSON.stringify(value)}</dd>
                         </div>
                     ))}
                 </dl>
-            ) : <p>Nothing else was recorded</p>}
+            )}
+            {!data.length && <p>Nothing else was recorded</p>}
             {category && <p>Category: {category}</p>}
-            {agent !== null && <Button onClick={() => onOnly(agent)}>Only this agent</Button>}
+            {agent !== null && <Button onClick={() => onOnly(agent, seq)}>Only this agent</Button>}
         </div>
     );
 }
@@ -48,7 +53,7 @@ export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
     const { event, today, open, entering, onToggle, onOnly } = props;
     // An old heartbeat is forgotten, also with the focus on it.
     const item = useRef<HTMLLIElement>(null);
-    useHeadingAfter(item);
+    useNeighbourAfter(item);
     const at = time(event.t_wall, today, true);
     const sentence = sentenceOf(event);
     const title = [at, event.agent, sentence, event.event_name].filter(Boolean).join(' · ');

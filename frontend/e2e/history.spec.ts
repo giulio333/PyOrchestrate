@@ -60,6 +60,12 @@ const type = (page: Page, name: string) => types(page).filter(
 const agent = (page: Page) => page.getByRole('textbox', { name: 'Agent' });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const note = (page: Page) => page.getByTestId('note');
+/** What is announced of the filters. */
+const said = (page: Page) => page.getByTestId('said');
+const agentsOfRows = (page: Page) => list(page).locator('li > button > span:first-of-type')
+    .allTextContents().then(found => [...new Set(found)]);
+const lost = (page: Page) => page.getByText('The orchestrator is not answering');
+const scrolled = (page: Page) => page.evaluate(() => scrollY);
 const y = async (locator: Locator) => (await locator.boundingBox())!.y;
 const entries = (page: Page) => page.evaluate(() => history.length);
 
@@ -93,7 +99,8 @@ test('lists what was recorded, the newest on top', async ({ page, console }) => 
     await expect(row(page, 'INIT').locator('svg')).toHaveCount(0);
     // The numbers on the right are those of the rows.
     const names = await types(page).locator('span:first-child').allTextContents();
-    expect(names).toEqual([...names].sort());
+    const folded = names.map(name => name.toLowerCase());
+    expect(folded).toEqual([...folded].sort());
     let sum = 0;
     for (const name of names) {
         const number = Number(await type(page, name).locator('span').last().textContent());
@@ -142,7 +149,8 @@ test('filters by agent and by type, in the address', async ({ page, console }) =
 
 test('says when nothing matches, and takes the filters off', async ({ page, console }) => {
     await open(page, console, '?type=nothing&agent=nobody');
-    await expect(page.getByText('No events match')).toBeVisible();
+    await expect(page.getByRole('paragraph').filter({ hasText: 'No events match' }))
+        .toBeVisible();
     await expect.poll(() => fact(page)).toBe('No events');
     await expect(type(page, 'nothing')).toHaveAttribute('aria-pressed', 'true');
     await button(page, 'Clear filters').click();
@@ -201,11 +209,153 @@ test('opens, closes and filters from the keyboard', async ({ page, console }) =>
     await page.keyboard.press('Tab');
     await expect(button(page, 'Only this agent')).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\?agent=publisher$/);
-    await expect(agent(page)).toHaveValue('publisher');
+    await expect(page).toHaveURL(/\?agent=%22publisher%22$/);
+    await expect(agent(page)).toHaveValue('"publisher"');
     await expect(row(page, 'collector')).toHaveCount(0);
     await expect(ready).toHaveAttribute('aria-expanded', 'true');
     await expect(button(page, 'Only this agent')).toBeFocused();
+});
+
+test('Only this agent shows that agent and no other, and says so once', async ({ page, console }) => {
+    await open(page, console);
+    const own = list(page).locator('li > button')
+        .filter({ has: page.locator('span', { hasText: /^collector$/ }) }).first();
+    await own.click();
+    await expect(page.locator('dt').first()).toHaveText('agent');
+    await expect(page.locator('dd').first()).toHaveText('collector');
+    await button(page, 'Only this agent').click();
+    await expect(agent(page)).toHaveValue('"collector"');
+    await expect(page).toHaveURL(/\?agent=%22collector%22$/);
+    await expect.poll(() => agentsOfRows(page)).toEqual(['collector']);
+    const before = await entries(page);
+    await button(page, 'Only this agent').click();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/history$/);
+    expect(await entries(page)).toBe(before);
+    // Without the quotes it is any part again.
+    await agent(page).fill('collector');
+    await expect.poll(() => agentsOfRows(page).then(found => found.length)).toBeGreaterThan(1);
+});
+
+test('Only this agent keeps the row pressed, however old', async ({ page, console }) => {
+    await only(page, 0);
+    await rewrite(page, (data, first) => {
+        data.events = first ? Array.from({ length: 500 },
+            (_, i) => told(i + 1, data.now - 500 + i, 'agent_ready', 'busy')) : [];
+    });
+    await open(page, console);
+    await button(page, 'Show older').click();
+    await button(page, 'Show older').click();
+    await rows(page).last().click();
+    await button(page, 'Only this agent').click();
+    await expect(page).toHaveURL(/agent=%22busy%22/);
+    await expect(rows(page)).toHaveCount(500);
+    await expect(rows(page).last()).toHaveAttribute('aria-expanded', 'true');
+    await expect(button(page, 'Only this agent')).toBeFocused();
+    await expect(button(page, 'Only this agent')).toBeInViewport();
+});
+
+test('remembers the open row through a filter that leaves nothing', async ({ page, console }) => {
+    await open(page, console);
+    const ready = row(page, /publisher.*agent_ready/);
+    await ready.click();
+    await agent(page).fill('nobody');
+    await expect(page.getByRole('paragraph').filter({ hasText: 'No events match' }))
+        .toBeVisible();
+    await agent(page).fill('');
+    await expect(ready).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('a type with no events gives the focus on when it is taken off', async ({ page, console }) => {
+    await open(page, console, '?agent=publisher&type=agent_error');
+    await type(page, 'agent_error').focus();
+    await page.keyboard.press('Enter');
+    await expect(type(page, 'agent_error')).toHaveCount(0);
+    await expect(type(page, 'agent_ready')).toBeFocused();
+    // The last of them has no next.
+    await page.goto(`${console.url}/history?type=zzz`);
+    await type(page, 'zzz').focus();
+    await page.keyboard.press('Enter');
+    await expect(type(page, 'zzz')).toHaveCount(0);
+    await expect(agent(page)).toBeFocused();
+});
+
+test('announces what matches when a filter changes, and only then', async ({ page, console }) => {
+    await open(page, console);
+    await expect(said(page)).toHaveAttribute('role', 'status');
+    await expect(said(page)).toHaveText('');
+    // Since: it moves when an old event is forgotten, and nobody did anything.
+    await expect(note(page)).not.toHaveAttribute('role', 'status');
+    await agent(page).fill('collector');
+    await expect(said(page)).toHaveText(/^\d+ events$/);
+    const told = (await said(page).textContent())!;
+    expect(told).toBe(await fact(page));
+    await scale(console, 5);
+    await expect.poll(() => fact(page), { timeout: 15_000 }).not.toBe(told);
+    await expect(said(page)).toHaveText(told);
+    await agent(page).fill('nobody');
+    await expect(said(page)).toHaveText('No events match');
+});
+
+test.describe('on a scrolled page', () => {
+    test.use({ viewport: { width: 1280, height: 420 } });
+
+    test('a row forgotten with the focus gives it to its neighbour', async ({ page, console }) => {
+        let later = false;
+        await rewrite(page, (data, first) => {
+            // The twentieth is a minute short of a day old.
+            data.events = first ? Array.from({ length: 40 }, (_, i) => told(
+                i + 1, data.now - (i === 19 ? DAY_S - 60 : 40 - i), 'agent_ready', `a${i + 1}.`)) : [];
+            if (later) data.now += 120;
+        });
+        await open(page, console);
+        await row(page, 'a20.').focus();
+        const before = await scrolled(page);
+        expect(before).toBeGreaterThan(0);
+        later = true;
+        await expect(row(page, 'a20.')).toHaveCount(0);
+        await expect(row(page, 'a19.')).toBeFocused();
+        expect(await scrolled(page)).toBe(before);
+    });
+
+    /** The orchestrator stops answering, and then answers again. */
+    const lose = (page: Page) => page.route('**/api/workloads', route => route.abort());
+    async function find(page: Page) {
+        await page.unroute('**/api/workloads');
+        await expect(lost(page)).toHaveCount(0, { timeout: 30_000 });
+    }
+
+    for (const [where, by] of [['at the top', 0], ['scrolled', 120]] as const) {
+        test(`an open row stays when the orchestrator is lost and found, ${where}`, async (
+            { page, console },
+        ) => {
+            await open(page, console);
+            const target = rows(page).nth(1);
+            await target.click();
+            await page.evaluate(delta => scrollBy(0, delta), by);
+            const before = await y(target);
+            await lose(page);
+            await expect(lost(page)).toBeVisible();
+            await expect.poll(() => y(target)).toBe(before);
+            await find(page);
+            await expect.poll(() => y(target)).toBe(before);
+        });
+    }
+
+    test('a row opened while it is lost stays when it is found', async ({ page, console }) => {
+        await open(page, console);
+        await lose(page);
+        await expect(lost(page)).toBeVisible();
+        const target = rows(page).nth(1);
+        await target.click();
+        expect(await scrolled(page)).toBe(0);
+        const before = await y(target);
+        await find(page);
+        await expect.poll(() => y(target)).toBe(before);
+        // Closing it moves nothing either.
+        await target.click();
+        expect(await y(target)).toBe(before);
+    });
 });
 
 test.describe('while events arrive', () => {
@@ -297,7 +447,8 @@ test.describe('while events arrive', () => {
         await arrive(page, console, 6);
         expect(await room(page)).not.toBe('');
         await agent(page).fill('nobody');
-        await expect(page.getByText('No events match')).toBeInViewport();
+        await expect(page.getByRole('paragraph').filter({ hasText: 'No events match' }))
+            .toBeInViewport();
         expect(await room(page)).toBe('');
     });
 
@@ -373,7 +524,8 @@ test('keeps a chosen type when its last event is forgotten', async ({ page, cons
     await rows(page).focus();
     later = true;
     await expect(rows(page)).toHaveCount(0);
-    await expect(page.getByText('No events match')).toBeVisible();
+    await expect(page.getByRole('paragraph').filter({ hasText: 'No events match' }))
+        .toBeVisible();
     await expect(type(page, 'agent_error')).toHaveAttribute('aria-pressed', 'true');
     await expect(type(page, 'agent_error')).toContainText('0');
     await expect(page.getByRole('heading', { level: 1 })).toBeFocused();

@@ -16,23 +16,43 @@ const topOf = (element: Element, pressed: boolean) =>
 const rowOf = (box: Element, seq: number | undefined) =>
     box.querySelector(`li[data-seq="${seq}"] > button`);
 const height = () => document.documentElement.getBoundingClientRect().height;
-const padding = (element: HTMLElement) => parseFloat(element.style.paddingBottom) || 0;
+type Side = 'paddingTop' | 'paddingBottom';
+const room = (page: HTMLElement, side: Side) => parseFloat(page.style[side]) || 0;
+const scroll = (top: number) => window.scrollTo({ top, behavior: 'instant' });
 
-/** Scroll by `delta`, first making room if the page is too short for it. */
+/** Scroll by `delta`, first making room if the page ends before that, on top or below. */
 function shift(page: HTMLElement, delta: number): void {
     if (!delta) return;
-    const target = window.scrollY + delta;
-    const short = target - (height() - window.innerHeight);
-    if (short > 0) page.style.paddingBottom = `${padding(page) + short}px`;
-    window.scrollTo({ top: target, behavior: 'instant' });
+    // Where to scroll to without the room made on top.
+    const target = window.scrollY + delta - room(page, 'paddingTop');
+    page.style.paddingTop = target < 0 ? `${-target}px` : '';
+    const top = Math.max(0, target);
+    const short = top - (height() - window.innerHeight);
+    if (short > 0) page.style.paddingBottom = `${room(page, 'paddingBottom') + short}px`;
+    scroll(top);
 }
 
-/** Take back what of that room is below the screen. */
+/** Stop the browser from correcting the scroll, or leave it to it again. */
+function anchor(value: '' | 'none'): void {
+    // Chrome may go on anchoring with only the root told not to.
+    document.documentElement.style.overflowAnchor = value;
+    document.body.style.overflowAnchor = value;
+}
+
+/** Take back what of that room is off the screen. */
 function trim(page: HTMLElement): void {
-    const made = padding(page);
-    if (!made) return;
-    const below = Math.max(0, height() - window.innerHeight - window.scrollY);
-    page.style.paddingBottom = `${Math.max(0, made - below)}px`;
+    const bottom = room(page, 'paddingBottom');
+    if (bottom) {
+        const below = Math.max(0, height() - window.innerHeight - window.scrollY);
+        page.style.paddingBottom = `${Math.max(0, bottom - below)}px`;
+    }
+    const top = room(page, 'paddingTop');
+    const above = Math.min(top, window.scrollY);
+    if (above > 0) {
+        const to = window.scrollY - above;
+        page.style.paddingTop = `${top - above}px`;
+        scroll(to);
+    }
 }
 
 /**
@@ -46,7 +66,7 @@ export function useStillRow(
     useLayoutEffect(() => {
         const page = box.current!.closest('main')!;
         // The browser would correct the scroll a second time.
-        document.documentElement.style.overflowAnchor = open === null ? '' : 'none';
+        anchor(open === null ? '' : 'none');
         const before = place.current;
         const seq = open ?? before?.seq;
         const row = rowOf(box.current!, seq);
@@ -76,8 +96,9 @@ export function useStillRow(
     useLayoutEffect(() => {
         const page = box.current!.closest('main')!;
         return () => {
+            page.style.paddingTop = '';
             page.style.paddingBottom = '';
-            document.documentElement.style.overflowAnchor = '';
+            anchor('');
         };
     }, [box]);
     return useCallback((seq: number, row: Element) => {

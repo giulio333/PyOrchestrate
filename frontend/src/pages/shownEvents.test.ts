@@ -22,10 +22,19 @@ test('matches any part of the agent name, whatever the case, and the whole type'
     expect(matching(EVENTS, '', 'agent')).toEqual([]);
 });
 
+test('matches whole, case included, what is between double quotes', () => {
+    expect(seqs(matching(EVENTS, '"collector-ab12"', null))).toEqual([3]);
+    expect(seqs(matching(EVENTS, '"Collector"', null))).toEqual([2]);
+    expect(matching(EVENTS, '"collector"', null)).toEqual([]);
+    // Not between quotes: any part, the quote included.
+    expect(matching(EVENTS, '"', null)).toEqual([]);
+    expect(matching(EVENTS, '"Collector', null)).toEqual([]);
+});
+
 test('counts the types in alphabetical order, the chosen one also when it has none', () => {
     expect(typeCounts(EVENTS, null)).toEqual(
-        [['INIT', 1], ['agent_ready', 2], ['agent_started', 1]]);
-    expect(typeCounts(EVENTS.slice(0, 1), 'agent_gone')).toEqual([['INIT', 1], ['agent_gone', 0]]);
+        [['agent_ready', 2], ['agent_started', 1], ['INIT', 1]]);
+    expect(typeCounts(EVENTS.slice(0, 1), 'agent_gone')).toEqual([['agent_gone', 0], ['INIT', 1]]);
 });
 
 test('keeps what was shown when newer events arrive, and goes back 200 at a time', () => {

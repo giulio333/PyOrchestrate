@@ -17,13 +17,19 @@ interface Held {
     from: number;
     /** The newest there was: those after it enter on top. */
     newest: number;
+    /** An event that the next filters must show, however old. */
+    keep?: number;
 }
 
 /** What is shown of `events`, and the way to show older ones. */
 function useWindow(events: HistoryEvent[], filters: string) {
     const [held, setHeld] = useState<Held | null>(null);
     const current = held?.filters === filters ? held : null;
-    const start = shownFrom(events, current?.from ?? null);
+    let start = shownFrom(events, current?.from ?? null);
+    if (!current) {
+        const kept = events.findIndex(item => item.seq === held?.keep);
+        if (kept >= 0) start = Math.min(start, kept);
+    }
     const newest = current?.newest ?? events.at(-1)?.seq ?? 0;
     if (!current && events.length) setHeld({ filters, from: events[start]!.seq, newest });
     // The first of those added takes the focus: the button moves far below.
@@ -32,7 +38,9 @@ function useWindow(events: HistoryEvent[], filters: string) {
         added.current = events[start - 1]!.seq;
         setHeld({ filters, newest, from: older(events, start) });
     };
-    return { start, newest, added, showOlder };
+    const keep = useCallback(
+        (seq: number) => setHeld(old => old && { ...old, keep: seq }), []);
+    return { start, newest, added, showOlder, keep };
 }
 
 function otherDay(a: number, b: number): boolean {
@@ -45,21 +53,29 @@ export interface HistoryListProps {
     /** Changes when the filters do. */
     filters: string;
     today: number;
-    onOnly: (agent: string) => void;
+    /** The row open, by its `seq`: kept by the page, which outlives the list. */
+    chosen: number | null;
+    onChoose: (chosen: (old: number | null) => number | null) => void;
+    /** False when nothing has changed. */
+    onOnly: (agent: string) => boolean;
+    /** Why the orchestrator is not read: the notice of it moves the rows. */
+    away?: string;
 }
 
 export const HistoryList = memo(function HistoryList(props: HistoryListProps) {
-    const { events, filters, today, onOnly } = props;
-    const { start, newest, added, showOlder } = useWindow(events, filters);
+    const { events, filters, today, chosen, onChoose, onOnly } = props;
+    const { start, newest, added, showOlder, keep } = useWindow(events, filters);
     const shown = events.slice(start).reverse();
-    const [chosen, setChosen] = useState<number | null>(null);
     const open = shown.some(item => item.seq === chosen) ? chosen : null;
     const box = useRef<HTMLDivElement>(null);
     const mark = useStillRow(box, open, filters);
     const toggle = useCallback((seq: number, row: Element) => {
         mark(seq, row);
-        setChosen(old => (old === seq ? null : seq));
-    }, [mark]);
+        onChoose(old => (old === seq ? null : seq));
+    }, [mark, onChoose]);
+    const only = useCallback((agent: string, seq: number) => {
+        if (onOnly(agent)) keep(seq);
+    }, [onOnly, keep]);
     // Nothing moves around a row that is open.
     const moves = useSettled() && open === null;
     useLayoutEffect(() => {
@@ -75,7 +91,7 @@ export const HistoryList = memo(function HistoryList(props: HistoryListProps) {
                 {shown.map((item, place) => (
                     <HistoryRow key={item.seq} event={item} today={today} open={item.seq === open}
                         entering={moves && item.seq > newest && place < ENTERING}
-                        onToggle={toggle} onOnly={onOnly} />
+                        onToggle={toggle} onOnly={only} />
                 ))}
             </ol>
             {start > 0 && (

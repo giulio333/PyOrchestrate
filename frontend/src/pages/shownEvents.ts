@@ -3,14 +3,27 @@ import type { HistoryEvent } from '../api/types';
 
 const PAGE = 200;
 
-/** The events of the agents whose name has `agent` in it, and of that type. */
+/**
+ * How a name is tested: one that has `text` in it, whatever the case, or between
+ * double quotes the whole name, as it is.
+ */
+function named(text: string): (agent: string) => boolean {
+    if (text.length > 1 && text.startsWith('"') && text.endsWith('"')) {
+        const whole = text.slice(1, -1);
+        return agent => agent === whole;
+    }
+    const part = text.toLowerCase();
+    return agent => agent.toLowerCase().includes(part);
+}
+
+/** The events of the agents asked for by `agent`, and of that type. */
 export function matching(
     events: HistoryEvent[], agent: string, type: string | null,
 ): HistoryEvent[] {
     if (!agent && type === null) return events;
-    const text = agent.toLowerCase();
+    const matches = named(agent);
     return events.filter(item => (type === null || item.event_name === type)
-        && (!text || Boolean(item.agent?.toLowerCase().includes(text))));
+        && (!agent || (item.agent !== null && matches(item.agent))));
 }
 
 /** How many events of each type, in an order that does not move with them. */
@@ -19,7 +32,12 @@ export function typeCounts(events: HistoryEvent[], chosen: string | null): [stri
     for (const { event_name } of events) {
         counts.set(event_name, (counts.get(event_name) ?? 0) + 1);
     }
-    return [...counts].sort(([a], [b]) => (a < b ? -1 : 1));
+    // Whatever the case, and the same in every browser.
+    const before = (a: string, b: string) => {
+        const [x, y] = [a.toLowerCase(), b.toLowerCase()];
+        return x === y ? a < b : x < y;
+    };
+    return [...counts].sort(([a], [b]) => (before(a, b) ? -1 : 1));
 }
 
 /**

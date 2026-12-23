@@ -2,11 +2,15 @@ import { type RefObject, useLayoutEffect } from 'react';
 
 export const focusHeading = () => document.querySelector('h1')?.focus();
 
+function focusLost(): boolean {
+    const { activeElement, body } = document;
+    return !activeElement || activeElement === body;
+}
+
 // Later than what goes: the heading that stays may not be there yet, and what
 // replaces the page may have taken the focus itself, as the token field does.
 function focusIfLost(): void {
-    const { activeElement, body } = document;
-    if (!activeElement || activeElement === body) focusHeading();
+    if (focusLost()) focusHeading();
 }
 
 /** When `box` goes with the focus in it, the focus goes to the heading left. */
@@ -17,4 +21,33 @@ export function useHeadingAfter(box: RefObject<HTMLElement | null>): void {
             if (element.contains(document.activeElement)) queueMicrotask(focusIfLost);
         };
     }, [box]);
+}
+
+/** Those after `item`, the closest first, then those before it. */
+function neighbours(item: Element): Element[] {
+    const all = [...item.parentElement!.children];
+    const at = all.indexOf(item);
+    return [...all.slice(at + 1), ...all.slice(0, at).reverse()];
+}
+
+/**
+ * When `item` of a list goes with the focus in it, the focus goes to the button
+ * of the closest one left, and with none to the heading. Nothing scrolls, unless
+ * the whole page is left.
+ */
+export function useNeighbourAfter(item: RefObject<HTMLElement | null>): void {
+    useLayoutEffect(() => {
+        const element = item.current!;
+        return () => {
+            if (!element.contains(document.activeElement)) return;
+            const near = neighbours(element);
+            const page = element.closest('main')!;
+            queueMicrotask(() => {
+                if (!focusLost()) return;
+                const left = near.find(other => other.isConnected)?.querySelector('button');
+                (left ?? document.querySelector('h1'))
+                    ?.focus({ preventScroll: page.isConnected });
+            });
+        };
+    }, [item]);
 }

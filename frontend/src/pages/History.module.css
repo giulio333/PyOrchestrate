@@ -23,11 +23,6 @@
     grid-area: list;
 }
 
-/* The field has no hint: its empty room would narrow it. */
-.filters > div > span:empty {
-    display: none;
-}
-
 /* Lines of one height: time, agent, sentence, name. */
 .events {
     --time: 64px;

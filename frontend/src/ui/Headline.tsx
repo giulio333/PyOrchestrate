@@ -11,6 +11,8 @@ export interface HeadlineProps {
     /** The title is the thing that moves from one page to the other. */
     morph?: boolean;
     tone?: 'good' | 'bad';
+    /** The note changes by itself, and is not announced. */
+    quiet?: boolean;
     /**
      * What is under the pointer or the focus, told in place of the fact and the
      * note: one line each, in the room of those, so that nothing below moves.
@@ -23,7 +25,9 @@ function noteClass(tone: HeadlineProps['tone'], more = '') {
     return `${styles.note} ${tone ? styles[tone] : ''} ${more}`;
 }
 
-export function Headline({ title, children, note, tone, reading, morph }: HeadlineProps) {
+export function Headline(
+    { title, children, note, tone, reading, morph, quiet }: HeadlineProps,
+) {
     const settled = useSettled();
     const shown = reading ?? { note, tone };
     return (
@@ -49,7 +53,7 @@ export function Headline({ title, children, note, tone, reading, morph }: Headli
                     </div>
                 )}
                 <div className={noteClass(shown.tone, reading ? styles.over : '')}
-                    role={reading ? undefined : 'status'} data-testid="note">
+                    role={reading || quiet ? undefined : 'status'} data-testid="note">
                     {shown.tone === 'bad' && <Cross />}
                     <span title={reading ? shown.note : undefined}>{shown.note}</span>
                 </div>
