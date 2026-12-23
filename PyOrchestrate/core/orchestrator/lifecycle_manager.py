@@ -39,10 +39,6 @@ class LifecycleStartResult:
     def started(self) -> bool:
         return self.status is LifecycleStartStatus.STARTED
 
-    @property
-    def live_failure(self) -> bool:
-        return self.status is LifecycleStartStatus.FAILED_LIVE
-
 
 class AgentLifecycleManager:
     """Authoritative owner of agent lifecycle state transitions."""
@@ -525,18 +521,6 @@ class AgentLifecycleManager:
             )
         return False
 
-    def join_agent(self, agent_name: str, timeout: float | None = None) -> None:
-        """Join an initialized concrete instance through lifecycle ownership."""
-        self.get_agent(agent_name)._join_instance(timeout=timeout)
-
-    def is_attempt_alive(
-        self,
-        agent_name: str,
-        attempt: AgentStartAttempt,
-    ) -> bool:
-        """Return whether the instance owned by ``attempt`` remains alive."""
-        return self.get_agent(agent_name).is_alive(attempt)
-
     def mark_terminated(self, agent_name: str, key: AttemptKey | None = None) -> None:
         """Record physical exit only for the exact current attempt."""
         agent = self.memory.get_agent(agent_name)
@@ -567,6 +551,3 @@ class AgentLifecycleManager:
         if not agent:
             raise ValueError(f"Agent '{agent_name}' not found.")
         return agent
-
-    def get_all_agents(self) -> list[AgentEntry]:
-        return self.memory.agents

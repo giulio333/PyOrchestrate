@@ -301,6 +301,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Breaking:** `OMemory.get_agent_stats()` and `get_agent_instance()`,
+  `AgentLifecycleManager.join_agent()`, `is_attempt_alive()` and `get_all_agents()`,
+  `LifecycleStartResult.live_failure` and the `record_event_callback` argument of
+  `AgentEntry`. Nothing used them since workloads replaced per-agent commands.
+  Read `Orchestrator.workload()`, or the event history for what happened to an agent.
 - `PyOrchestrate/templates/starter.py`. The `create` command writes
   `CLIConstants.STARTER_TEMPLATE`, a string literal in `cli.py`, and nothing in
   the package, the tests or the documentation ever read the template file. It was

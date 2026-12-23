@@ -4,7 +4,6 @@ import subprocess
 import sys
 import threading
 import time
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -13,7 +12,6 @@ from PyOrchestrate.cli import (
     ArgumentParser,
     CLIConstants,
     CommandClient,
-    OrchestratorCommand,
     OutputFormatter,
     StatsCommand,
 )
@@ -172,8 +170,7 @@ def test_history_type_option_is_forwarded_as_event_name():
 
     ArgumentParser.prepare_command_from_args(args)
 
-    command = OrchestratorCommand(MagicMock(), OutputFormatter())
-    params = json.loads(command._prepare_command_args(args)[0])
+    params = json.loads(args.command[1])
 
     assert params["event_name"] == "AGENT_STARTED"
     assert params["last"] == 5

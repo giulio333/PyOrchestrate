@@ -1,9 +1,8 @@
-import datetime
 import threading
 from dataclasses import dataclass, field
 from uuid import UUID, uuid4
 from enum import Enum
-from typing import Dict, List, Literal, Optional, Type, Any
+from typing import Dict, Literal, Optional, Type, Any
 
 from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.orchestrator.runtime_monitor import RuntimeAttempt
@@ -102,21 +101,11 @@ class AgentStartAttempt:
 
 class AgentEntry:
     """
-    AgentEntry is a class that stores metadata and the instance of an agent.
+    Metadata and instance of an admitted agent.
 
-    Notes:
-        You can access state and control events to manage the agent's lifecycle.
-
-    Examples:
-        >>> from PyOrchestrate.core.orchestrator import Orchestrator
-        >>> from models import FileWriter
-        >>>
-        >>> orchestrator = Orchestrator("CoolOrchestrator")
-        >>> fw_agent: AgentEntry = orchestrator.register_agent(FileWriter, "FileWriter")
-        >>> orchestrator.start()
-        >>> fw_agent.state_events.ready_event.wait()
-        >>> print("agent is now ready")
-
+    The orchestrator creates one entry for each attempt of a workload and removes
+    it once the agent has exited. Declare workloads with `Orchestrator.apply` and
+    read their state with `Orchestrator.workload`.
 
     Attributes:
         agent_class (Type[BaseAgent]): The class of the agent.
@@ -125,7 +114,6 @@ class AgentEntry:
         state_events (BaseAgent.StateEvents): State events for the agent.
         config (Optional[BaseConfig]): Custom configuration for the agent.
         plugin (Optional[BasePlugin]): Custom plugin for the agent.
-        _record_event_callback (Optional[Any]): Callback to record events.
         kwargs (Any): Additional keyword arguments for the agent.
         instance (BaseAgent): The agent instance.
         capabilities (dict[str, CapabilitySpec]): The capabilities declared
@@ -141,7 +129,6 @@ class AgentEntry:
         state_events: Optional[BaseAgent.StateEvents] = None,
         config: Optional[BaseClass.Config] = None,
         plugin: Optional[BaseClass.Plugin] = None,
-        record_event_callback: Optional[Any] = None,
         **kwargs: Any,
     ):
         self.agent_class = agent_class
@@ -151,7 +138,6 @@ class AgentEntry:
         self.kwargs = kwargs
         self._instance: Optional[AgentProtocol] = None
         self._instance_generation_id: int | None = None
-        self._record_event_callback = record_event_callback
         self._state = AgentLifecycleState.REGISTERED
         self._state_lock = threading.RLock()
         self._start_cancel_requested = threading.Event()
@@ -385,7 +371,6 @@ class AgentEntry:
             instance.start()
         finally:
             resolved.runtime.close_parent_writer()
-        self._record_event("start")
         return True
 
     def _stop_instance(self, attempt: AgentStartAttempt | None = None) -> bool:
@@ -404,7 +389,6 @@ class AgentEntry:
             instance = self._instance
 
         instance.stop()
-        self._record_event("stop")
         return True
 
     def _signal_stop(self, attempt: AgentStartAttempt) -> None:
@@ -433,7 +417,6 @@ class AgentEntry:
             instance = self._instance
 
         instance.join(timeout=timeout)
-        self._record_event("join")
         return True
 
     @property
@@ -616,13 +599,6 @@ class AgentEntry:
                 else True
             )
 
-    def _record_event(self, event_type: str) -> None:
-        """
-        Record an event for the agent.
-        """
-        if self._record_event_callback is not None:
-            self._record_event_callback(self.name, event_type)
-
     def __str__(self):
         return self.name
 
@@ -636,8 +612,6 @@ class OMemory:
     def __init__(self) -> None:
         # Map from agent name to its `AgentEntry` object
         self._agents: Dict[str, AgentEntry] = {}
-        # Map from agent name to a list of timestamped events
-        self._agents_history: Dict[str, List[Dict[str, Any]]] = {}
 
     @property
     def agents(self) -> list[AgentEntry]:
@@ -704,33 +678,14 @@ class OMemory:
             state_events=state_events,
             config=custom_config,
             plugin=custom_plugin,
-            record_event_callback=self._record_event,
             **kwargs,
         )
         self._agents[name] = entry
-        self._agents_history[name] = []
 
         return entry
 
     def remove_agent(self, name: str) -> None:
         self._agents.pop(name, None)
-        self._agents_history.pop(name, None)
-
-    def get_agent_stats(
-        self, agent_name: str
-    ) -> list[dict[str, datetime.datetime]] | None:
-        """
-        Return the event log for the specified agent.
-
-        If the agent does not exist or has no events, return None.
-
-        Args:
-            agent_name (str): The name of the agent.
-
-        Returns:
-            Optional[List[Dict[str, datetime]]]: The event log for the agent or None.
-        """
-        return self._agents_history.get(agent_name)
 
     def get_agent(self, name: str) -> AgentEntry | None:
         """
@@ -746,41 +701,6 @@ class OMemory:
             ValueError: If the agent is not found.
         """
         return self._agents.get(name)
-
-    def get_agent_instance(self, name: str):
-        """
-        Get the agent instance for the provided name.
-
-        Args:
-            name (str): The name of the agent to retrieve.
-
-        Returns:
-            ProcessAgent | ThreadAgent | None: The agent instance, or None if not found.
-        """
-        entry = self.get_agent(name)
-        return entry.instance if entry else None
-
-    def _record_event(self, agent_name: str, event_type: str) -> None:
-        """
-        Record an event for the specified agent.
-
-        event = { "timestamp": datetime.datetime.now(), "event": "start" }
-
-        Args:
-            agent_name (str): The name of the agent.
-            event_type (str): The type of event to record.
-
-        Returns:
-            None
-        """
-        now = datetime.datetime.now()
-        event: dict[str, datetime.datetime | str] = {
-            "timestamp": now,
-            "event": event_type,
-        }
-        if agent_name not in self._agents_history:
-            self._agents_history[agent_name] = []
-        self._agents_history[agent_name].append(event)
 
     def __str__(self):
         return f"<OrchestratorMemory: {len(self._agents)} agents.>"

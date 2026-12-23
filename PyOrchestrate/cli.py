@@ -157,7 +157,7 @@ class OrchestratorCommand(BaseCommand):
     def execute(self, args: argparse.Namespace) -> None:
         """Execute orchestrator command."""
         try:
-            command_args = self._prepare_command_args(args)
+            command_args = args.command[1:]
             if args.command[0] == "invoke":
                 self._invoke(args, command_args)
                 return
@@ -228,33 +228,6 @@ class OrchestratorCommand(BaseCommand):
             f"Error: Cannot connect to ZMQ address {self.client.zmq_address}. "
             "Is the orchestrator running with command interface enabled?"
         )
-
-    def _prepare_command_args(self, args: argparse.Namespace) -> List[Any]:
-        """Prepare command arguments based on the command type."""
-        if not hasattr(args, "command") or not args.command:
-            return []
-
-        command = args.command[0]
-
-        # ``invoke`` carries the agent, the capability and the arguments object
-        if command == "invoke":
-            return list(args.command[1:])
-
-        # Handle agent-specific commands
-        if hasattr(args, "agent_name") and args.agent_name:
-            return [args.agent_name]
-
-        # Handle history commands with parameters
-        if command in ["history", "history-stats"]:
-            params = {}
-            for param in ["last", "agent", "event_name", "after_seq"]:
-                if hasattr(args, param) and getattr(args, param) is not None:
-                    params[param] = getattr(args, param)
-
-            return [json.dumps(params)] if params else []
-
-        # Return additional arguments if any
-        return args.command[1:] if len(args.command) > 1 else []
 
 
 class StatsCommand(BaseCommand):
@@ -625,13 +598,12 @@ class ArgumentParser:
             elif hasattr(args, "agent_name") and args.agent_name:
                 args.command = [command_name, args.agent_name]
             elif command_name in ["history", "history-stats"]:
-                # Prepare parameters for history commands
-                params = {}
-                for param in ["last", "agent", "event_name"]:
-                    if hasattr(args, param) and getattr(args, param) is not None:
-                        params[param] = getattr(args, param)
-                if hasattr(args, "after_seq") and args.after_seq is not None:
-                    params["after_seq"] = args.after_seq
+                names = ("last", "agent", "event_name", "after_seq")
+                params = {
+                    name: value
+                    for name in names
+                    if (value := getattr(args, name, None)) is not None
+                }
 
                 args.command = (
                     [command_name, json.dumps(params)] if params else [command_name]
@@ -843,8 +815,6 @@ class OutputFormatter:
             output.append(f"Alive: {data.get('alive', False)}")
             output.append(f"Started: {data.get('started', False)}")
             output.append(f"In Queue: {data.get('in_queue', False)}")
-            if data.get("dependencies"):
-                output.append(f"Dependencies: {', '.join(data['dependencies'])}")
         else:  # Orchestrator status
             output.append(f"Total Agents: {data.get('total_agents', 0)}")
             output.append(f"Running Agents: {data.get('running_agents', 0)}")

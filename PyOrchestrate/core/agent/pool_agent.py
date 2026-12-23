@@ -80,10 +80,6 @@ class PoolAgent(PeriodicAgent):
     def __init__(self, name: str | None = None, **kwargs):
         super().__init__(name=name, **kwargs)
 
-        self.timer = None
-        self.interval = self.config.execution_interval
-        self.compensate_delay = self.config.delay_compensation
-
         self._orchestrator: Orchestrator | None = None
 
     def setup(self):
