@@ -141,7 +141,7 @@ check_untyped_defs = true
 ignore_missing_imports = true
 
 [tool.setuptools.package-data]
-PyOrchestrate = ["py.typed", "web_interface/static/*"]
+PyOrchestrate = ["py.typed", "web_interface/static/*", "web_interface/app/**/*"]
 
 [tool.setuptools.packages.find]
 include = ["PyOrchestrate*"]

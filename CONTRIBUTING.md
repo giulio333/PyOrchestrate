@@ -28,6 +28,22 @@ uv run pytest
 Target Python is the version in `.python-version` (3.13). CI runs the suite on
 3.11, 3.12 and 3.13, so avoid syntax newer than 3.11.
 
+### Web console
+
+The pages of `pyorchestrate-web` are built from `frontend/` with the Node
+version in `frontend/.nvmrc`. The build in `PyOrchestrate/web_interface/app/`
+is committed, so users need no Node: when you change `frontend/`, rebuild and
+commit both together. CI fails if they differ.
+
+```bash
+cd frontend
+npm ci
+npm run dev      # proxies /api to pyorchestrate-web on 127.0.0.1:8000
+npm run check    # types, lint, unit tests
+npm run build
+npm run e2e      # browser tests; needs Google Chrome and `uv sync --extra web`
+```
+
 ## Before you open a pull request
 
 Run what CI runs:

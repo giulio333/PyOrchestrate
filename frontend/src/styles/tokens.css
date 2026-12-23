@@ -1,0 +1,64 @@
+/* The design system of tokens.json, one custom property per token. */
+:root {
+    color-scheme: light dark;
+    --page: #ffffff;
+    --surface: #f2f3f5;
+    --surface-hover: #eaecef;
+    --ink: #000000;
+    --ink-soft: #666a70;
+    --action: var(--ink);
+    --on-action: var(--page);
+    --track: #e1e3e7;
+    --run-past: #8e949c;
+    --good: #12873c;
+    --good-halo: #e2f3e7;
+    --bad: #d92d20;
+    --on-bad: #ffffff;
+    --focus: var(--ink);
+    --font-sans: "Host Grotesk", "Helvetica Neue", Arial, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --space-14: 56px;
+    --space-18: 72px;
+    --size-field: 44px;
+    --size-button: 48px;
+    --width-aside: 290px;
+    --width-page: 1160px;
+    --radius-chip: 6px;
+    --radius-choice: 10px;
+    --radius-field: 12px;
+    --radius-button: 24px;
+    --radius-line: 1px;
+    --time-press: 160ms;
+    --time-page: 280ms;
+    --time-slide: 320ms;
+    --time-row: 400ms;
+    --time-figure: 550ms;
+    --ease-settle: cubic-bezier(0.2,0.8,0.2,1);
+    --ease-pop: cubic-bezier(0.3,1.6,0.5,1);
+    --ease-clock: linear;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --page: #000000;
+        --surface: #1a1b1e;
+        --surface-hover: #26282c;
+        --ink: #ffffff;
+        --ink-soft: #a3a8b0;
+        --action: var(--ink);
+        --on-action: var(--page);
+        --track: #2e3136;
+        --run-past: #737982;
+        --good: #3ecf6a;
+        --good-halo: #0f3b1f;
+        --bad: #ff6b5e;
+        --on-bad: #000000;
+        --focus: var(--ink);
+    }
+}

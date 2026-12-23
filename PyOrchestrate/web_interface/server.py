@@ -22,6 +22,7 @@ from PyOrchestrate.client import OrchestratorUnavailable, request
 from PyOrchestrate.cli import CLIConstants
 from PyOrchestrate.web_interface.console_api import add_console_routes
 from PyOrchestrate.web_interface.manifest_api import add_manifest_routes
+from PyOrchestrate.web_interface.pages import add_page_routes
 
 
 class WebServerConfig(BaseModel):
@@ -891,6 +892,7 @@ class PyOrchestrateWebServer:
     def _setup_routes(self):
         """Setup API routes."""
         auth_dependency = self._setup_auth()
+        add_page_routes(self.app)
         add_manifest_routes(
             self.app,
             self.orchestrator_client,
@@ -904,22 +906,6 @@ class PyOrchestrateWebServer:
             socket=self.config.socket_path,
             auth=auth_dependency,
         )
-
-        @self.app.get("/")
-        async def root():
-            """Root endpoint redirects to orchestrator status."""
-            return HTMLResponse("""
-            <!DOCTYPE html>
-            <html>
-            <head>
-                <title>PyOrchestrate Web Interface</title>
-                <meta http-equiv="refresh" content="0; url=/api/orchestrator/status">
-            </head>
-            <body>
-                <p>Redirecting to <a href="/api/orchestrator/status">PyOrchestrate Status</a>...</p>
-            </body>
-            </html>
-            """)
 
         @self.app.get("/api/health")
         async def health_check(

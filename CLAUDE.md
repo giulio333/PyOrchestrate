@@ -140,6 +140,27 @@ host: `uv run` does it by itself in the project venv.
 Prefer integration tests over mocks: start a real orchestrator with real agents
 and assert on the observable outcome.
 
+## Web console
+
+`frontend/` is the source of the console `pyorchestrate-web` serves (React,
+TypeScript, Vite; Node from `frontend/.nvmrc`). **Its build,
+`PyOrchestrate/web_interface/app/`, is committed**, so installing the package
+needs no Node: never edit it by hand, and after any change to `frontend/` that
+ends up in it, run `npm run build` and commit the result with the change. From
+`frontend/`:
+
+```bash
+npm ci
+npm run dev      # proxies /api to pyorchestrate-web on 127.0.0.1:8000
+npm run check    # types, lint, unit tests
+npm run build
+npm run e2e      # browser tests: a real orchestrator, installed Chrome
+```
+
+The CSP of the pages allows no inline script or style and no `data:` URL.
+Production dependencies are kept to the five in `package.json`, their licenses
+in `frontend/public/THIRD_PARTY_LICENSES.txt`.
+
 ## Documentation
 
 The docs are a [Mintlify](https://mintlify.com) site in `docs/`, deployed

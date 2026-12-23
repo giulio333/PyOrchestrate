@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -328,9 +329,18 @@ def test_static_files_are_packaged(tmp_path):
         capture_output=True,
     )
     (wheel,) = tmp_path.glob("*.whl")
-    names = zipfile.ZipFile(wheel).namelist()
+    archive = zipfile.ZipFile(wheel)
+    names = archive.namelist()
     for name in ("manifest.html", "manifest.css", "manifest.js"):
         assert f"PyOrchestrate/web_interface/static/{name}" in names
+    # The console: the page and every file it asks for, plus the licenses.
+    app = "PyOrchestrate/web_interface/app"
+    page = archive.read(f"{app}/index.html").decode()
+    assets = re.findall(r'(?:src|href)="/(assets/[^"]+)"', page)
+    assert assets
+    assert {f"{app}/{name}" for name in assets} <= set(names)
+    assert any(name.endswith(".woff2") for name in names)
+    assert f"{app}/THIRD_PARTY_LICENSES.txt" in names
 
 
 def test_control_also_needs_the_permission_of_the_orchestrator(engine, monkeypatch):

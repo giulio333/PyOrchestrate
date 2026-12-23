@@ -1,0 +1,88 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './server';
+
+/** Everything the browser complains about, from now on. */
+function complaints(page: Page): string[] {
+    const found: string[] = [];
+    page.on('console', message => {
+        if (['error', 'warning'].includes(message.type())) found.push(message.text());
+    });
+    page.on('pageerror', error => found.push(String(error)));
+    page.on('requestfailed', request => found.push(`failed ${request.url()}`));
+    page.on('response', response => {
+        if (response.status() >= 400) found.push(`${response.status()} ${response.url()}`);
+    });
+    return found;
+}
+
+const link = (page: Page, name: string) =>
+    page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name });
+
+test('the overview shows the header, with nothing to complain about', async ({ page, console }) => {
+    const found = complaints(page);
+    await page.goto(console.url);
+    const header = page.getByRole('banner');
+    await expect(header.getByRole('link', { name: 'PyOrchestrate, overview' })).toBeVisible();
+    await expect(header.getByRole('navigation').getByRole('link'))
+        .toHaveText(['Overview', 'History', 'Manifest']);
+    await expect(link(page, 'Overview')).toHaveAttribute('aria-current', 'page');
+    await expect(link(page, 'History')).not.toHaveAttribute('aria-current');
+    await page.waitForLoadState('networkidle');
+    expect(found).toEqual([]);
+});
+
+test('the font and the favicon come from the console itself', async ({ page, console }) => {
+    const fonts: string[] = [];
+    page.on('response', response => {
+        if (response.request().resourceType() === 'font' && response.ok()) {
+            fonts.push(response.url());
+        }
+    });
+    await page.goto(console.url);
+    await expect.poll(() => page.evaluate(async () => {
+        await document.fonts.ready;
+        return [...document.fonts].some(
+            face => face.family.includes('Host Grotesk') && face.status === 'loaded');
+    })).toBe(true);
+    expect(fonts.length).toBeGreaterThan(0);
+    for (const url of fonts) expect(url).toContain(`${console.url}/assets/`);
+    // Favicon requests are not reported to the page, so ask for it here.
+    const href = await page.locator('link[rel=icon]').getAttribute('href');
+    expect(href).toMatch(/^\/assets\//);
+    const icon = await page.request.get(`${console.url}${href}`);
+    expect(icon.status()).toBe(200);
+    expect(icon.headers()['content-type']).toContain('image/svg+xml');
+});
+
+test('the pages of the header', async ({ page, console }) => {
+    const found = complaints(page);
+    await page.goto(console.url);
+    await link(page, 'History').click();
+    await expect(page).toHaveURL(`${console.url}/history`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('History');
+    await expect(link(page, 'History')).toHaveAttribute('aria-current', 'page');
+    await link(page, 'Manifest').click();
+    await expect(page).toHaveURL(`${console.url}/manifest`);
+    await link(page, 'Overview').click();
+    await expect(page).toHaveURL(`${console.url}/`);
+    await expect(page.getByRole('banner')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(found).toEqual([]);
+});
+
+test('a workload is named by the address, slashes included', async ({ page, console }) => {
+    await page.goto(`${console.url}/workloads/reports/night%20shift`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('reports/night shift');
+    await expect(link(page, 'Overview')).toHaveAttribute('aria-current', 'page');
+});
+
+test('the theme follows the system', async ({ page, console }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto(console.url);
+    const body = page.locator('body');
+    await expect(body).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(body).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+    const mark = page.getByRole('link', { name: 'PyOrchestrate, overview' });
+    await expect(mark).toHaveCSS('color', 'rgb(255, 255, 255)');
+});

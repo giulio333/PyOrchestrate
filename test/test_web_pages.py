@@ -1,0 +1,94 @@
+"""The pages of the web console, as served to a browser."""
+
+import re
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+import pytest
+
+from PyOrchestrate.web_interface.pages import add_page_routes
+from PyOrchestrate.web_interface.server import WebServerConfig, create_app
+from test.test_web_manifest import free_port
+
+PAGES = ["/", "/history", "/workloads/collector", "/workloads/a/b%20c"]
+CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; "
+    "connect-src 'self'; font-src 'self'; img-src 'self'; "
+    "frame-ancestors 'none'; base-uri 'none'"
+)
+IMMUTABLE = "public, max-age=31536000, immutable"
+
+
+@pytest.fixture
+def client():
+    # No orchestrator: the pages hold no data.
+    config = WebServerConfig(
+        socket_path=f"tcp://127.0.0.1:{free_port()}",
+        enable_auth=True,
+        auth_token="right",
+    )
+    with TestClient(create_app(config)) as client:
+        yield client
+
+
+def referenced_assets(html: str) -> list[str]:
+    return re.findall(r'(?:src|href)="(/assets/[^"]+)"', html)
+
+
+@pytest.mark.parametrize("path", PAGES)
+def test_pages_need_no_token_and_forbid_everything_else(client, path):
+    response = client.get(path, follow_redirects=False)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert response.headers["content-security-policy"] == CSP
+    assert response.headers["cache-control"] == "no-cache"
+    assert '<div id="root">' in response.text
+
+
+def test_the_page_has_nothing_inline(client):
+    html = client.get("/").text
+    scripts = re.findall(r"<script\b[^>]*>", html)
+    assert scripts and all(" src=" in tag for tag in scripts)
+    assert "<style" not in html and "style=" not in html
+
+
+def test_assets_are_cached_for_good(client):
+    assets = referenced_assets(client.get("/").text)
+    assert {name.rsplit(".", 1)[1] for name in assets} >= {"js", "css", "svg"}
+    for name in assets:
+        response = client.get(name)
+        assert response.status_code == 200, name
+        assert response.headers["cache-control"] == IMMUTABLE
+
+
+@pytest.mark.parametrize(
+    "path", ["/api/nope", "/history/x", "/assets/nope.js", "/assets/%2e%2e", "/nope"]
+)
+def test_other_paths_are_not_the_page(client, path):
+    response = client.get(path)
+    assert response.status_code == 404
+    assert "immutable" not in response.headers.get("cache-control", "")
+
+
+def test_the_api_reference_still_answers(client):
+    assert client.get("/docs").status_code == 200
+    assert client.get("/openapi.json").status_code == 200
+
+
+def test_a_missing_build_says_how_to_make_it(tmp_path):
+    app = FastAPI()
+    add_page_routes(app, tmp_path)
+    with TestClient(app) as client:
+        for path in ("/", "/history", "/workloads/a"):
+            response = client.get(path)
+            assert response.status_code == 503
+            assert response.json()["detail"] == (
+                "The console was not built: run npm run build in frontend/"
+            )
+        assert client.get("/assets/index.js").status_code == 404
+
+
+def test_the_manifest_menu_leads_to_the_console(client):
+    html = client.get("/manifest").text
+    menu = html[html.index("<nav") : html.index("</nav>")]
+    assert re.findall(r'href="([^"]+)"', menu) == ["/", "/history", "/manifest"]

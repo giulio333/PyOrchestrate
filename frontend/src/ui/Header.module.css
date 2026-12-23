@@ -1,0 +1,33 @@
+.header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3) var(--space-8);
+    margin-bottom: var(--space-18);
+}
+
+.mark {
+    display: flex;
+    width: 34px;
+    height: 34px;
+    color: var(--ink);
+}
+
+.pages {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 26px;
+    margin-left: auto;
+}
+
+.pages a {
+    padding: var(--space-3) 0;
+    color: var(--ink-soft);
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.pages a:hover,
+.pages a[aria-current] {
+    color: var(--ink);
+}

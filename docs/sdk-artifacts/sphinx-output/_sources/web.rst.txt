@@ -10,6 +10,17 @@ PyOrchestrate.web_interface.server
 
 .. automodule:: PyOrchestrate.web_interface.server
 
+PyOrchestrate.web_interface.pages
+---------------------------------
+
+.. automodule:: PyOrchestrate.web_interface.pages
+   :exclude-members: add_page_routes
+
+.. The signature is written here: the default is a path of the machine that
+.. builds the reference.
+
+.. autofunction:: PyOrchestrate.web_interface.pages.add_page_routes(app: FastAPI, folder: Path = <package>/app) -> None
+
 PyOrchestrate.web_interface.console_api
 ---------------------------------------
 
