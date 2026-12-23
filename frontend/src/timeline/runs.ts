@@ -56,11 +56,15 @@ function identity(id: string, agent: string, data: HistoryEvent['data']): Identi
     };
 }
 
+/** The outcome of an end, from the word the orchestrator has for it. */
+export function outcomeOf(told: string): 'failed' | 'done' | 'stopped' {
+    if (told.startsWith('fail')) return 'failed';
+    return told.startsWith('succ') ? 'done' : 'stopped';
+}
+
 function finish(run: Run, event: HistoryEvent): void {
-    const told = event.data.outcome ?? '';
     run.to = event.t_wall;
-    run.outcome = told.startsWith('fail') ? 'failed'
-        : told.startsWith('succ') ? 'done' : 'stopped';
+    run.outcome = outcomeOf(event.data.outcome ?? '');
     run.reason = event.data.reason ?? null;
 }
 

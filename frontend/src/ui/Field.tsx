@@ -1,0 +1,38 @@
+import { useId } from 'react';
+import { Cross } from './Cross';
+import styles from './Field.module.css';
+
+export interface FieldProps {
+    label: string;
+    value: string;
+    onChange?: (value: string) => void;
+    /** Where the value comes from, or what it was. */
+    hint?: string;
+    placeholder?: string;
+    error?: string;
+    disabled?: boolean;
+}
+
+/** A value kept as the text it is: `10.0` stays `10.0`. */
+export function Field(props: FieldProps) {
+    const { label, value, onChange, hint, placeholder, error, disabled } = props;
+    const id = useId();
+    return (
+        <div className={styles.field}>
+            <label htmlFor={id}>{label}</label>
+            <div className={styles.box}>
+                <input id={id} value={value} placeholder={placeholder} disabled={disabled}
+                    readOnly={!onChange} autoComplete="off" spellCheck={false}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? `${id}error` : undefined}
+                    onChange={event => onChange?.(event.target.value)} />
+            </div>
+            <span className={styles.hint}>{hint}</span>
+            {error && (
+                <div className={styles.error} id={`${id}error`} role="alert">
+                    <Cross />{error}
+                </div>
+            )}
+        </div>
+    );
+}

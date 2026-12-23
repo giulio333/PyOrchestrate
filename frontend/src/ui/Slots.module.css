@@ -1,0 +1,20 @@
+.marks {
+    display: flex;
+    gap: var(--space-1);
+    margin-bottom: var(--space-3);
+}
+
+.marks span {
+    flex: 1 1 0;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--track);
+}
+
+.marks .used {
+    background: var(--action);
+}
+
+.slots[data-settled] .marks span {
+    transition: background-color var(--time-slide);
+}

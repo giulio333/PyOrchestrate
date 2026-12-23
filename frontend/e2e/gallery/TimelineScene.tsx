@@ -1,0 +1,82 @@
+import { Profiler, useRef, useState } from 'react';
+import type { Run } from '../../src/timeline/runs';
+import { Timeline } from '../../src/timeline/Timeline';
+import { Choice } from '../../src/ui/Choice';
+import { add, crowd, drawn, initialEvents, NOW, workloads } from './scene';
+
+const RANGES = [
+    { value: '900', label: '15 min' }, { value: '3600', label: '1 h' },
+    { value: '21600', label: '6 h' }, { value: '86400', label: '24 h' },
+];
+const query = new URLSearchParams(location.search);
+
+/** Readings of an engine whose clock started at NOW when the page did. */
+function useScene() {
+    const loaded = useRef(performance.now());
+    const now = () => NOW + (performance.now() - loaded.current) / 1000;
+    const read = () => ({ engine: now(), local: performance.now() });
+    const [state, setState] = useState(() => ({
+        events: initialEvents, listed: workloads,
+        clock: { engine: NOW, local: loaded.current },
+    }));
+    const change = (next: Partial<typeof state> = {}) =>
+        setState(old => ({ ...old, ...next, clock: read() }));
+    return { ...state, now, change };
+}
+
+export function TimelineScene() {
+    const { events, listed, clock, now, change } = useScene();
+    const [range, setRange] = useState(Number(query.get('range') ?? 900));
+    const [live, setLive] = useState(true);
+    const [run, setRun] = useState<Run | null>(null);
+    const renders = useRef<HTMLOutputElement>(null);
+    const count = useRef(0);
+    const collector = listed.find(item => item.name === 'collector')!;
+    const [crowded] = useState(() => (query.has('perf') ? crowd(NOW) : null));
+    const act = (event: string, agent: string, outcome?: string) => change({
+        events: add(events, now() - 0.5, event, agent, collector, outcome),
+    });
+    return (
+        <>
+            <div>
+                <button type="button" onClick={() => change()}>New reading</button>
+                <button type="button" onClick={() => act('agent_registered', 'collector-9')}>
+                    Start a replica
+                </button>
+                <button type="button" onClick={() => act('agent_terminated', 'collector-9', 'failed')}>
+                    Fail a replica
+                </button>
+                <button type="button" onClick={() => act('agent_terminated', 'collector-6', 'cancelled')}>
+                    Stop a replica
+                </button>
+                <button type="button" onClick={() => change({
+                    listed: listed.filter(item => item.name !== 'cleanup'),
+                    events: events.filter(item => item.data.workload !== 'cleanup'),
+                })}>Remove cleanup</button>
+                <button type="button" onClick={() => setLive(on => !on)}>Toggle live</button>
+                {query.has('auto') && <Auto change={change} />}
+            </div>
+            <Choice label="Range" options={RANGES} value={String(range)}
+                onChange={value => { setRange(Number(value)); change(); }} />
+            <p>
+                <output data-testid="renders" ref={renders}>0</output>{' '}
+                <output data-testid="read">{run?.id ?? 'none'}</output>
+            </p>
+            <Profiler id="timeline" onRender={() => {
+                count.current += 1;
+                if (renders.current) renders.current.textContent = String(count.current);
+            }}>
+                <Timeline groups={crowded ?? drawn(events, listed, clock.engine, range)}
+                    workloads={listed} clock={clock} range={range} live={live} onRead={setRun} />
+            </Profiler>
+        </>
+    );
+}
+
+/** A reading every two seconds, for watching it move. */
+function Auto({ change }: { change: () => void }) {
+    const latest = useRef(change);
+    latest.current = change;
+    useState(() => setInterval(() => latest.current(), 2000));
+    return null;
+}

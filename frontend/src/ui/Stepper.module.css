@@ -1,0 +1,29 @@
+.stepper {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+.stepper button {
+    flex: none;
+    width: var(--size-button);
+    padding: 0;
+    font-size: 22px;
+}
+
+.value {
+    min-width: 0;
+    text-align: center;
+}
+
+.figure {
+    font-size: 44px;
+    line-height: 48px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+}
+
+.unit {
+    color: var(--ink-soft);
+}

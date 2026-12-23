@@ -1,0 +1,11 @@
+.cross {
+    display: block;
+    flex: none;
+}
+
+.cross path {
+    fill: none;
+    stroke: var(--bad);
+    stroke-width: 2.4;
+    stroke-linecap: round;
+}

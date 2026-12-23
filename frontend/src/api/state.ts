@@ -119,6 +119,6 @@ export async function readState(
 }
 
 /** The time on the engine's clock, in seconds, at `local` of `performance.now()`. */
-export function engineNow(state: EngineState, local = performance.now()): number {
+export function engineNow(state: Pick<EngineState, 'clock'>, local = performance.now()): number {
     return state.clock.engine + (local - state.clock.local) / 1000;
 }

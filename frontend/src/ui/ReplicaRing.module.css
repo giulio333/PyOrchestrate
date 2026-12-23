@@ -1,0 +1,21 @@
+.ring {
+    flex: none;
+    transform: rotate(-84deg);
+}
+
+.ring circle {
+    fill: none;
+    stroke: var(--track);
+    stroke-width: 4.5;
+}
+
+.ring circle.ready {
+    stroke: var(--good);
+}
+
+.ring[data-settled] circle {
+    transition:
+        stroke var(--time-slide),
+        stroke-dasharray var(--time-figure) var(--ease-settle),
+        stroke-dashoffset var(--time-figure) var(--ease-settle);
+}

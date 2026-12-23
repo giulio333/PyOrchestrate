@@ -1,0 +1,36 @@
+/* The "title" type style, twice: the number is never bigger than the title. */
+.fact {
+    font-size: 32px;
+    line-height: 42px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+}
+
+.note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 20px;
+    margin-top: var(--space-3);
+    color: var(--ink-soft);
+    font-size: 14px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.note span {
+    min-width: 0;
+}
+
+.note.good {
+    color: var(--good);
+}
+
+.note.bad {
+    color: var(--bad);
+}
+
+.headline[data-settled] .note {
+    transition: color var(--time-slide);
+}

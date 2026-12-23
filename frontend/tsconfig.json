@@ -12,5 +12,6 @@
         "types": ["vite/client"],
         "noEmit": true
     },
-    "include": ["src"]
+    // The gallery of the components is drawn by the browser, like src.
+    "include": ["src", "e2e/gallery"]
 }

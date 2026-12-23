@@ -1,0 +1,30 @@
+.change {
+    overflow-wrap: anywhere;
+}
+
+.head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    font-weight: 700;
+}
+
+.head > * {
+    min-width: 0;
+}
+
+.change p {
+    margin: 6px 0 0;
+}
+
+.change s {
+    color: var(--ink-soft);
+}
+
+.change .effect {
+    margin-top: var(--space-1);
+    color: var(--ink-soft);
+    font-size: 14px;
+    font-weight: 500;
+}

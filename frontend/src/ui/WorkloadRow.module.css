@@ -1,0 +1,60 @@
+.row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    color: inherit;
+    text-decoration: none;
+    transition: transform var(--time-press) var(--ease-settle);
+}
+
+a.row:active {
+    transform: scale(0.985);
+}
+
+.text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.name {
+    display: block;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.detail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-2);
+    margin-top: 3px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.detail > * {
+    min-width: 0;
+}
+
+.state {
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.good {
+    color: var(--good);
+}
+
+.bad {
+    color: var(--bad);
+}
+
+.moving {
+    color: var(--ink-soft);
+}
+
+.row[data-settled] .state {
+    transition: color var(--time-slide);
+}
