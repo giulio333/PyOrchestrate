@@ -391,3 +391,8 @@
         scale: 0;
     }
 }
+
+.empty {
+    margin: 0;
+    color: var(--ink-soft);
+}

@@ -361,6 +361,14 @@ test('a run that is being read leaves the drawing', async ({ page, console }) =>
     await running(page, 4);
 });
 
+test('says that nothing ran, where no run is left to draw', async ({ page, console }) => {
+    await rewrite(page, 'agents', data => { data.agents = []; });
+    await rewrite(page, 'history', data => { data.events = []; });
+    await page.goto(console.url);
+    await expect(timeline(page).getByText('Nothing ran in the last 15 minutes'))
+        .toBeVisible({ timeout: 20_000 });
+});
+
 test('a phone has one column and nothing to scroll sideways', async ({ page, console }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, console.url);

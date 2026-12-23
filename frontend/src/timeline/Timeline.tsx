@@ -24,6 +24,12 @@ export interface TimelineProps {
     onRead(run: Run | null): void;
 }
 
+/** The range in words: `15 minutes`, `hour`, `6 hours`. */
+function lastWords(seconds: number): string {
+    if (seconds < 3600) return `${seconds / 60} minutes`;
+    return seconds === 3600 ? 'hour' : `${seconds / 3600} hours`;
+}
+
 type Times = Pick<RowProps, 't0' | 'now' | 'range' | 'onRead'>;
 
 function TimelineGroup({ group, title, workload, times }: {
@@ -69,6 +75,10 @@ export function Timeline(props: TimelineProps) {
                     workload={byName.get(group.name)}
                     times={{ t0, now, range, onRead }} />
             ))}
+            {/* An axis alone looks like something broken. */}
+            {!kept.length && (
+                <p className={styles.empty}>Nothing ran in the last {lastWords(range)}</p>
+            )}
             <Axis t0={t0} now={now} range={range} sliding={sliding} />
         </section>
     );

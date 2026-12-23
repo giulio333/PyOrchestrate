@@ -9,6 +9,7 @@ const PYTHON = process.env.PYTHON ?? `${ROOT}.venv/bin/python`;
 const CONTROL = { server: ['--allow-control'] };
 const NO_CONTROL = 'Start pyorchestrate-web with --allow-control to change anything.';
 const ODD = 'a/b <i>x</i>';
+const RUN_AGAIN = 'A job runs once. To run it again, apply it from your program with a new name.';
 
 async function cli(console: Console, ...args: string[]) {
     const { stdout } = await promisify(execFile)(PYTHON,
@@ -56,6 +57,7 @@ const less = (page: Page) => button(page, 'One less');
 const main = (page: Page) => scaleBox(page).locator('button').last();
 const stepper = (page: Page) => page.getByRole('group', { name: 'Replicas' }).getByRole('status');
 const scaleBox = (page: Page) => page.getByRole('region', { name: 'Scale' });
+const again = (page: Page) => page.getByRole('region', { name: 'Run again' });
 const settings = (page: Page) => page.getByRole('region', { name: 'Settings' });
 const fact = (page: Page, text: string, timeout = 15_000) => expect.poll(
     () => said(page.getByTestId('fact')), { timeout }).toBe(text);
@@ -371,6 +373,7 @@ test.describe('with a Job that goes on', () => {
         await button(page, 'Cancel').press('Enter');
         await button(page, 'Cancel export').click();
         await fact(page, 'Stopped');
+        await expect(again(page).getByRole('heading', { name: 'Run again' })).toBeVisible();
         await expect(button(page, 'Cancel')).toHaveCount(0);
         await expect(heading(page)).toBeFocused();
         await expect(rows(page)).toHaveCount(0);
@@ -423,11 +426,40 @@ test.describe('of Jobs that ended', () => {
         await open(page, console, 'cleanup');
         await fact(page, 'Failed');
         await expect(note(page)).toHaveText(/disk full.*at \d\d:\d\d$/);
-        await expect(page.locator('aside section')).toHaveCount(0);
+        // A Job that has ended offers nothing, and says how to have it again.
+        await expect(page.locator('aside section')).toHaveCount(1);
+        await expect(again(page)).toContainText(RUN_AGAIN);
+        await expect(page.locator('aside button')).toHaveCount(0);
         await open(page, console, 'nightly-report');
         await fact(page, 'Done');
         await expect(note(page)).toHaveText(/^Ran .+, done at \d\d:\d\d$/);
+        await expect(again(page)).toContainText(RUN_AGAIN);
     });
+});
+
+/** Show the history as it will look `seconds` from now. */
+async function later(page: Page, seconds: number) {
+    await page.route('**/api/history*', async route => {
+        const response = await route.fetch();
+        const body = await response.json();
+        body.data.now += seconds;
+        await route.fulfill({ response, json: body });
+    });
+}
+
+test('says that nothing ran in the range, until it holds a run', async ({ page, console }) => {
+    // Without --allow-control: how to run a Job again is said all the same.
+    await later(page, 30_000);
+    await open(page, console, 'cleanup');
+    await expect(again(page)).toContainText(RUN_AGAIN);
+    const timeline = page.getByRole('region', { name: 'Runs over time' });
+    for (const [range, words] of [['15 min', '15 minutes'], ['1 h', 'hour'], ['6 h', '6 hours']]) {
+        await button(page, range!).click();
+        await expect(timeline.getByText(`Nothing ran in the last ${words}`)).toBeVisible();
+    }
+    await button(page, '24 h').click();
+    await expect(timeline.getByRole('button')).toHaveCount(1);
+    await expect(timeline.getByText('Nothing ran')).toHaveCount(0);
 });
 
 test.describe('without control', () => {
