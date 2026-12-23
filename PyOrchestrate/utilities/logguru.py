@@ -18,6 +18,7 @@ compression, filters and custom formatting.
 """
 
 from loguru import logger
+import os
 import sys
 from typing import Dict
 import threading
@@ -168,3 +169,14 @@ class LoggerFactory:
             logger.remove()
             cls._sinks.clear()
             cls._initialized = False
+
+
+# A process forked while another thread creates its logger would inherit a lock
+# that nobody releases. Loguru guards its own locks in the same way: registered
+# after them, this one is taken first, in the order `create_logger` uses.
+if hasattr(os, "register_at_fork"):  # Not on Windows, which has no fork.
+    os.register_at_fork(
+        before=LoggerFactory._lock.acquire,
+        after_in_parent=LoggerFactory._lock.release,
+        after_in_child=LoggerFactory._lock.release,
+    )
