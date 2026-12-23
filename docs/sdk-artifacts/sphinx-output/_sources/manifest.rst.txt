@@ -34,3 +34,8 @@ PyOrchestrate.manifest.catalog
 ------------------------------
 
 .. automodule:: PyOrchestrate.manifest.catalog
+
+PyOrchestrate.manifest.editing
+------------------------------
+
+.. automodule:: PyOrchestrate.manifest.editing
