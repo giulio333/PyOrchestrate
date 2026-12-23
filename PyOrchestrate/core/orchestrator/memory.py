@@ -1,3 +1,6 @@
+import io
+import os
+import sys
 import threading
 from dataclasses import dataclass, field
 from uuid import UUID, uuid4
@@ -21,6 +24,39 @@ if TYPE_CHECKING:
 # run them with: they arrive with `multiprocessing.Process` or
 # `threading.Thread`, that is, with a process or thread flavour.
 _RUNTIME_MEMBERS = ("start", "join", "is_alive")
+
+
+class _AgentStart(threading.local):
+    """Whether this thread is starting an agent."""
+
+    active = False
+
+
+_agent_start = _AgentStart()
+_inherited_stdin: list[Any] = []
+
+
+def _replace_stdin_after_fork() -> None:
+    """
+    Keep a forked agent from waiting for a lock that nobody will release.
+
+    `multiprocessing` closes `sys.stdin` in the child before running the agent,
+    and closing takes the lock of its buffer. When another thread of the parent
+    was reading at the time of the fork, the child has the lock but not the
+    thread that holds it. An empty stream is closed in its place.
+    """
+    if not _agent_start.active:
+        return
+    # The forks made later by the agent itself are its own business.
+    _agent_start.active = False
+    if sys.stdin is not None:
+        # Kept, because finalizing it would take the same lock.
+        _inherited_stdin.append(sys.stdin)
+        sys.stdin = io.StringIO()
+
+
+if hasattr(os, "register_at_fork"):  # Not on Windows, which has no fork.
+    os.register_at_fork(after_in_child=_replace_stdin_after_fork)
 
 
 def _check_run_flavour(agent_class: Type[AgentProtocol]) -> None:
@@ -385,9 +421,11 @@ class AgentEntry:
                 )
             instance = self._instance
             resolved.runtime.committed = True
+        _agent_start.active = True
         try:
             instance.start()
         finally:
+            _agent_start.active = False
             resolved.runtime.close_parent_writer()
         return True
 

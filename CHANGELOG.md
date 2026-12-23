@@ -139,6 +139,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   standalone agent or an orchestrator, only for agents run by a workload. Plugins
   now also start in the order they are defined, which used to change at every run.
   See [Plugin Manager](https://pyorchestrate.mintlify.app/advanced/utilities/plugin-manager).
+- Process agents never started while the main thread was reading standard input
+  with `sys.stdin.read()`, a loop over `sys.stdin`, or `input()` on anything but a
+  terminal. It happened where `multiprocessing` forks, the default on Linux up to
+  Python 3.13: the agent waited for a lock held by the reading thread. See
+  [Thread or process](https://pyorchestrate.mintlify.app/learn/agents/types#thread-or-process).
 - `stats` gave the orchestrator's own uptime to a process agent not started yet.
 - The MCP server marked `cancel_job` as not destructive, although a cancelled Job
   cannot be resumed.

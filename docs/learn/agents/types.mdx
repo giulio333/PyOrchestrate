@@ -29,6 +29,10 @@ graph TD
   module, use inputs that support multiprocessing spawn, and start the
   orchestrator inside an `if __name__ == "__main__":` guard when running a script.
 
+Standard input belongs to your main program: it can wait on `input()` or
+`sys.stdin.read()` while the orchestrator starts agents. In a process agent,
+`sys.stdin` is always empty.
+
 ```mermaid
 graph TD
     LoopingAgent --> LoopingThreadAgent

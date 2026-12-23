@@ -24,6 +24,8 @@ graph TD
 - Scegli un **thread** per attività che trascorrono molto tempo in attesa di I/O o devono condividere oggetti Python in memoria. Sincronizza lo stato mutabile condiviso quando più thread possono accedervi.
 - Scegli un **processo** per attività che richiedono uno spazio di memoria separato o per eseguire in parallelo codice Python limitato dalla CPU. Definisci la classe dell'agent in un modulo importabile, usa input compatibili con lo spawn di multiprocessing e, negli script, avvia l'orchestrator all'interno di `if __name__ == "__main__":`.
 
+Lo standard input appartiene al programma principale, che può attendere su `input()` o `sys.stdin.read()` mentre l'orchestrator avvia gli agent. In un agent eseguito in un processo, `sys.stdin` è sempre vuoto.
+
 ```mermaid
 graph TD
     LoopingAgent --> LoopingThreadAgent
