@@ -1,0 +1,9 @@
+{
+    // What runs in Node: the browser tests and the configuration of the tools.
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        // DOM stays: the tests run functions inside the page.
+        "types": ["node"]
+    },
+    "include": ["e2e", "playwright.config.ts", "vite.config.ts"]
+}

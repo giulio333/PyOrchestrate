@@ -8,7 +8,16 @@ function complaints(page: Page): string[] {
         if (['error', 'warning'].includes(message.type())) found.push(message.text());
     });
     page.on('pageerror', error => found.push(String(error)));
-    page.on('requestfailed', request => found.push(`failed ${request.url()}`));
+    // Leaving a page aborts what it was still fetching: that is no complaint.
+    let left = '';
+    page.on('request', request => {
+        if (request.isNavigationRequest()) left = page.url();
+    });
+    page.on('requestfailed', request => {
+        const aborted = request.failure()?.errorText === 'net::ERR_ABORTED';
+        if (aborted && request.headers()['referer'] === left) return;
+        found.push(`failed ${request.url()}`);
+    });
     page.on('response', response => {
         if (response.status() >= 400) found.push(`${response.status()} ${response.url()}`);
     });

@@ -6,6 +6,7 @@ runner: ``python engine.py <zmq port> [--extra <name>]...``
 
 import argparse
 from collections.abc import Callable
+import os
 import sys
 
 from PyOrchestrate import (
@@ -86,7 +87,9 @@ def main() -> None:
         add_workloads(engine)
         for name in args.extra:
             EXTRAS[name](engine)
-        sys.stdin.read()
+        # Not sys.stdin.read(): that holds the lock of the buffer, which a forked
+        # agent process (Linux) takes to close stdin, so it would never start.
+        os.read(sys.stdin.fileno(), 1)
     finally:
         engine.shutdown()
 
