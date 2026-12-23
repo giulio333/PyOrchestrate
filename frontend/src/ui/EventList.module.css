@@ -1,7 +1,6 @@
 .events {
     display: flex;
-    flex-direction: column-reverse;
-    justify-content: flex-end;
+    flex-direction: column;
     margin: 0;
     padding: 0;
     overflow: hidden;

@@ -17,6 +17,7 @@ export interface FieldProps {
 export function Field(props: FieldProps) {
     const { label, value, onChange, hint, placeholder, error, disabled } = props;
     const id = useId();
+    const describedBy = [hint && `${id}hint`, error && `${id}error`].filter(Boolean).join(' ');
     return (
         <div className={styles.field}>
             <label htmlFor={id}>{label}</label>
@@ -24,10 +25,10 @@ export function Field(props: FieldProps) {
                 <input id={id} value={value} placeholder={placeholder} disabled={disabled}
                     readOnly={!onChange} autoComplete="off" spellCheck={false}
                     aria-invalid={error ? true : undefined}
-                    aria-describedby={error ? `${id}error` : undefined}
+                    aria-describedby={describedBy || undefined}
                     onChange={event => onChange?.(event.target.value)} />
             </div>
-            <span className={styles.hint}>{hint}</span>
+            <span className={styles.hint} id={`${id}hint`}>{hint}</span>
             {error && (
                 <div className={styles.error} id={`${id}error`} role="alert">
                     <Cross />{error}

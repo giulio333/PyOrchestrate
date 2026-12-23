@@ -1,10 +1,11 @@
-import { useLayoutEffect, useRef } from 'react';
 import type { EngineState } from '../api/state';
 import type { Workload } from '../api/types';
 import { useReducedMotion, useSettled } from '../ui/motion';
 import { Axis } from './Axis';
+import { useKeptFocus } from './focus';
 import { useGlide } from './glide';
 import { type KeptGroup, useLingering } from './linger';
+import { Note } from './Note';
 import { type Group, type Run, runKind } from './runs';
 import styles from './Timeline.module.css';
 import { TimelineRow, type RowProps } from './TimelineRow';
@@ -31,37 +32,23 @@ function TimelineGroup({ group, workload, times }: {
         <div className={`${styles.group} ${leaving ? styles.leaving : ''}`} inert={leaving}>
             <div className={styles.name}>
                 <span className={styles.title}>{group.name}</span>
-                {group.waiting > 0 && (
-                    <span className={styles.soft}>{group.waiting} waiting for a slot</span>
-                )}
+                <Note count={group.waiting} className={styles.waiting!}
+                    words={count => `${count} waiting for a slot`} />
             </div>
             {group.rows.map(row => (
                 <TimelineRow key={row.place} row={row} group={group}
                     kindOf={run => runKind(run, workload)} {...times} />
             ))}
-            {group.folded > 0 && <div className={styles.soft}>and {group.folded} more</div>}
+            <Note count={group.folded} className={styles.more!}
+                words={count => `and ${count} more`} />
         </div>
     );
-}
-
-/** Tell that nothing is read when the focused line leaves the page by itself. */
-function useLostFocus(onRead: TimelineProps['onRead']) {
-    const section = useRef<HTMLElement>(null);
-    const focused = useRef<Element | null>(null);
-    useLayoutEffect(() => {
-        const line = focused.current;
-        if (line && !line.isConnected) {
-            focused.current = null;
-            onRead(null);
-        }
-    });
-    return { section, focused };
 }
 
 export function Timeline({ groups, workloads, clock, range, live, onRead }: TimelineProps) {
     const reduced = useReducedMotion();
     const settled = useSettled();
-    const { section, focused } = useLostFocus(onRead);
+    const { section, focus, blur } = useKeptFocus(onRead);
     const { t0, now, sliding } = useGlide(
         section, { clock, range, moving: live && !reduced }, settled);
     const kept = useLingering(groups, { sliding, still: !settled });
@@ -70,11 +57,9 @@ export function Timeline({ groups, workloads, clock, range, live, onRead }: Time
         <section ref={section} className={styles.timeline} aria-label="Runs over time"
             data-settled={settled || undefined} data-sliding={sliding || undefined}
             onPointerLeave={() => onRead(null)}
-            onFocus={event => { focused.current = event.target; }}
+            onFocus={event => focus(event.target)}
             onBlur={event => {
-                if (event.currentTarget.contains(event.relatedTarget)) return;
-                focused.current = null;
-                onRead(null);
+                if (!event.currentTarget.contains(event.relatedTarget)) blur();
             }}>
             {kept.map(group => (
                 <TimelineGroup key={group.name} group={group} workload={byName.get(group.name)}

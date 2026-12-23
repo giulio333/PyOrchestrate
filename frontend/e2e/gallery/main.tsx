@@ -15,6 +15,7 @@ import { Field } from '../../src/ui/Field';
 import { Header } from '../../src/ui/Header';
 import { Headline } from '../../src/ui/Headline';
 import { JobMark } from '../../src/ui/JobMark';
+import { ReadingProvider } from '../../src/ui/motion';
 import { Notice } from '../../src/ui/Notice';
 import { ReplicaRing } from '../../src/ui/ReplicaRing';
 import { Slots } from '../../src/ui/Slots';
@@ -159,6 +160,8 @@ function Controls() {
                 <Field label="Replicas" value="-1" error="Must be a whole number, 0 or more" />
                 <p />
                 <Field label={LONG} value="" placeholder="floor-1" disabled />
+                <p />
+                <Field label="port" value="0" hint="default" error="1 to 65535" />
             </Shown>
             <Shown name="ChangeRow">
                 <ChangeRow name="collector" field="interval" before="5.0" after="10.0"
@@ -192,11 +195,39 @@ function Extremes() {
     );
 }
 
+/** Rows left out and replicas in the queue, coming and going above another row. */
+function Folding() {
+    const [reading, setReading] = useState(0);
+    const some = reading % 2 === 1;
+    const row = (name: string) => ({
+        place: 0,
+        runs: [{
+            id: `${name}#1`, agent: name, workload: name, workloadId: null, isJob: false,
+            revision: 1, from: NOW - 300, to: null, outcome: null, reason: null,
+        }],
+    });
+    return (
+        <Shown name="Folding">
+            <button type="button" onClick={() => setReading(old => old + 1)}>Fold rows</button>
+            <ReadingProvider value={reading}>
+                <Timeline {...quiet} workloads={[]} groups={[
+                    {
+                        name: 'many', isJob: false, waiting: some ? 2 : 0,
+                        folded: some ? 3 : 0, rows: [row('many')],
+                    },
+                    { name: 'below', isJob: false, waiting: 0, folded: 0, rows: [row('below')] },
+                ]} />
+            </ReadingProvider>
+        </Shown>
+    );
+}
+
 createRoot(document.getElementById('root')!).render(
     <MemoryRouter>
         <Shown name="Timeline"><TimelineScene /></Shown>
         {!location.search && (
-            <>
+            // The rest of the page has been read, once.
+            <ReadingProvider value={1}>
                 <Headers />
                 <Headlines />
                 <Rows />
@@ -204,7 +235,8 @@ createRoot(document.getElementById('root')!).render(
                 <Events />
                 <Controls />
                 <Extremes />
-            </>
+                <Folding />
+            </ReadingProvider>
         )}
     </MemoryRouter>,
 );

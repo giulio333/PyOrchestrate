@@ -3,6 +3,8 @@ import type { Run } from '../../src/timeline/runs';
 import { Timeline } from '../../src/timeline/Timeline';
 import { workload } from '../../src/timeline/fake';
 import { Choice } from '../../src/ui/Choice';
+import { EventList } from '../../src/ui/EventList';
+import { ReadingProvider } from '../../src/ui/motion';
 import { add, crowd, drawn, initialEvents, NOW, workloads } from './scene';
 
 const RANGES = [
@@ -10,6 +12,8 @@ const RANGES = [
     { value: '21600', label: '6 h' }, { value: '86400', label: '24 h' },
 ];
 const query = new URLSearchParams(location.search);
+/** `?late`: nothing has been read when the page is drawn, as before a first reading. */
+const late = query.has('late');
 
 /** Readings of an engine whose clock started at NOW when the page did. */
 function useScene() {
@@ -17,22 +21,29 @@ function useScene() {
     const now = () => NOW + (performance.now() - loaded.current) / 1000;
     const read = () => ({ engine: now(), local: performance.now() });
     const [state, setState] = useState(() => ({
-        events: initialEvents, listed: workloads,
-        clock: { engine: NOW, local: loaded.current },
+        events: late ? [] : initialEvents, listed: late ? [] : workloads,
+        clock: { engine: NOW, local: loaded.current }, arrived: !late,
     }));
     const change = (next: Partial<typeof state> = {}) =>
-        setState(old => ({ ...old, ...next, clock: read() }));
+        setState(old => ({
+            ...old,
+            ...(old.arrived ? {} : { events: initialEvents, listed: workloads, arrived: true }),
+            ...next,
+            clock: read(),
+        }));
     return { ...state, now, change };
 }
 
 export function TimelineScene() {
-    const { events, listed, clock, now, change } = useScene();
+    const { events, listed, clock, arrived, now, change } = useScene();
+    // Draws again without any news.
+    const [, setDrawn] = useState(0);
     const [range, setRange] = useState(Number(query.get('range') ?? 900));
     const [live, setLive] = useState(true);
     const [run, setRun] = useState<Run | null>(null);
     const renders = useRef<HTMLOutputElement>(null);
     const count = useRef(0);
-    const collector = listed.find(item => item.name === 'collector')!;
+    const collector = workloads[0]!;
     const [crowded] = useState(() => (query.has('perf') ? crowd(NOW) : null));
     const act = (event: string, agent: string, outcome?: string) => change({
         events: add(events, now() - 0.5, event, agent, collector, outcome),
@@ -41,6 +52,9 @@ export function TimelineScene() {
         <>
             <div>
                 <button type="button" onClick={() => change()}>New reading</button>
+                <button type="button" onClick={() => setDrawn(times => times + 1)}>
+                    Draw again
+                </button>
                 <button type="button" onClick={() => act('agent_registered', 'collector-9')}>
                     Start a replica
                 </button>
@@ -68,6 +82,7 @@ export function TimelineScene() {
                 <output data-testid="renders" ref={renders}>0</output>{' '}
                 <output data-testid="read">{run?.id ?? 'none'}</output>
             </p>
+            <ReadingProvider value={arrived ? clock.local : undefined}>
             <Profiler id="timeline" onRender={() => {
                 count.current += 1;
                 if (renders.current) renders.current.textContent = String(count.current);
@@ -75,6 +90,8 @@ export function TimelineScene() {
                 <Timeline groups={crowded ?? drawn(events, listed, clock.engine, range)}
                     workloads={listed} clock={clock} range={range} live={live} onRead={setRun} />
             </Profiler>
+            {late && <EventList events={arrived ? [{ seq: 1, time: '14:12', text: 'read' }] : []} />}
+            </ReadingProvider>
         </>
     );
 }

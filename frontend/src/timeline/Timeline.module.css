@@ -38,9 +38,26 @@
     text-overflow: ellipsis;
 }
 
-.soft {
+.waiting,
+.more {
     color: var(--ink-soft);
     font-size: 13px;
+}
+
+.more {
+    display: block;
+    height: 20px;
+    overflow: hidden;
+}
+
+/* Hidden too at the end of the way out, or it would still be read. */
+.closed {
+    visibility: hidden;
+    opacity: 0;
+}
+
+.more.closed {
+    height: 0;
 }
 
 .row {
@@ -245,7 +262,7 @@
 }
 
 .group.leaving > .name,
-.group.leaving > .soft {
+.group.leaving > .more {
     height: 0;
     overflow: hidden;
     opacity: 0;
@@ -261,6 +278,14 @@
     transition:
         height var(--time-row) var(--ease-settle),
         opacity var(--time-row) var(--ease-settle);
+}
+
+.timeline[data-settled] .more,
+.timeline[data-settled] .waiting {
+    transition:
+        height var(--time-row) var(--ease-settle),
+        opacity var(--time-row) var(--ease-settle),
+        visibility var(--time-row);
 }
 
 .timeline[data-settled] .run {
@@ -326,11 +351,13 @@
     }
 
     .timeline[data-settled] .name,
+    .timeline[data-settled] .more,
     .timeline[data-settled] .row {
         height: 0;
         opacity: 0;
     }
 
+    .timeline[data-settled] .waiting,
     .timeline[data-settled] .run,
     .timeline[data-settled] .wait {
         opacity: 0;

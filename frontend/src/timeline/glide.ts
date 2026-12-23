@@ -2,6 +2,7 @@
 // with a reading; between readings only `--shift`, how far the clock has gone
 // past it, is written at each frame, without drawing again.
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { type EngineState, engineNow } from '../api/state';
 import { duration } from '../ui/motion';
 
@@ -35,10 +36,12 @@ function rebase(old: Base, asked: Asked, shift: number, animate: boolean): Base 
 }
 
 /** Writes `--shift` on the element at each frame while `running`. */
-function useFrames(write: () => void, running: boolean) {
+function useFrames(write: () => void, back: () => void, running: boolean) {
     const latest = useRef(write);
+    const returned = useRef(back);
     useLayoutEffect(() => {
         latest.current = write;
+        returned.current = back;
         write();
     });
     useEffect(() => {
@@ -50,13 +53,18 @@ function useFrames(write: () => void, running: boolean) {
         };
         const follow = () => {
             cancelAnimationFrame(frame);
-            // Back on screen it jumps to the present.
             if (!document.hidden) step();
         };
+        const shown = () => {
+            // Drawn again at once: after a long absence the shift would carry
+            // the whole drawing out of sight.
+            if (!document.hidden) flushSync(returned.current);
+            follow();
+        };
         follow();
-        document.addEventListener('visibilitychange', follow);
+        document.addEventListener('visibilitychange', shown);
         return () => {
-            document.removeEventListener('visibilitychange', follow);
+            document.removeEventListener('visibilitychange', shown);
             cancelAnimationFrame(frame);
         };
     }, [running]);
@@ -87,6 +95,6 @@ export function useGlide(
         const shift = (100 * (nowOf(base) - base.t0)) / base.range;
         written.current = shift;
         element.current?.style.setProperty('--shift', shift.toFixed(5));
-    }, moving && !base.sliding);
+    }, () => setBase(old => ({ ...old, t0: nowOf(old) })), moving && !base.sliding);
     return { t0: current.t0, now: nowOf(asked), sliding: current.sliding };
 }

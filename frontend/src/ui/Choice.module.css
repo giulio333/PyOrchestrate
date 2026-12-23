@@ -33,6 +33,13 @@
         transform var(--time-press) var(--ease-settle);
 }
 
+/* It answers over a field of height; it looks 36px high all the same. */
+.choice button::before {
+    content: '';
+    position: absolute;
+    inset: calc((36px - var(--size-field)) / 2) 0;
+}
+
 .choice button[aria-pressed='true'] {
     color: var(--ink);
 }

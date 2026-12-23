@@ -6,7 +6,7 @@ import { createServer, type ViteDevServer } from 'vite';
 const FRONTEND = fileURLToPath(new URL('..', import.meta.url));
 const NAMES = ['Timeline', 'Header', 'Headline', 'Notice', 'WorkloadRow', 'ReplicaRing',
     'JobMark', 'Chip', 'Digits', 'Slots', 'Stepper', 'EventList', 'Choice', 'Button',
-    'Field', 'ChangeRow', 'TimelineExtremes'];
+    'Field', 'ChangeRow', 'TimelineExtremes', 'Folding'];
 
 const test = base.extend<object, { gallery: string }>({
     // Playwright wants the fixtures named by a pattern, also when there are none.
@@ -81,7 +81,7 @@ function faint(page: Page) {
                 node.nodeType === Node.TEXT_NODE && node.textContent!.trim());
             if (!own && !field) continue;
             // WCAG asks nothing of what cannot be used or seen.
-            if (element.closest(':disabled, [inert]')) continue;
+            if (element.closest(':disabled, [aria-disabled="true"], [inert]')) continue;
             if (!element.checkVisibility({ opacityProperty: true })) continue;
             const pseudo = field && !element.value ? '::placeholder' : null;
             const [a, b] = [light(rgb(getComputedStyle(element, pseudo).color)),
@@ -196,6 +196,16 @@ test('nothing moves on the first load, then only what is new', async ({ page, ga
 
 test('with reduced motion nothing moves at all', async ({ page, gallery }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    // With reduced motion `--shift` is 0 with or without a loop: count the frames.
+    await page.addInitScript(() => {
+        const ask = window.requestAnimationFrame.bind(window);
+        const counting = window as unknown as { asked: number };
+        counting.asked = 0;
+        window.requestAnimationFrame = callback => {
+            counting.asked += 1;
+            return ask(callback);
+        };
+    });
     await open(page, gallery);
     expect(await animations(page)).toBe(0);
     for (const name of ['Start a replica', 'Fail a replica', '1 h', 'Remove cleanup',
@@ -204,9 +214,9 @@ test('with reduced motion nothing moves at all', async ({ page, gallery }) => {
         expect(await animations(page), name).toBe(0);
     }
     await expect(timeline(page).getByText('cleanup', { exact: true })).toHaveCount(0);
-    const before = await shift(page);
+    const asked = () => page.evaluate(() => (window as unknown as { asked: number }).asked);
     await page.waitForTimeout(500);
-    expect(await shift(page)).toBe(before);
+    expect(await asked()).toBe(0);
 });
 
 test('a row that is gone closes before it leaves', async ({ page, gallery }) => {
@@ -303,27 +313,181 @@ test('a lost orchestrator stops the time', async ({ page, gallery }) => {
     expect(await shift(page)).toBe(before);
 });
 
+const hide = (page: Page, hidden: boolean) => page.evaluate(value => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+    document.dispatchEvent(new Event('visibilitychange'));
+}, hidden);
+/** Press without moving the focus or the pointer. */
+const click = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+    .evaluate(button => (button as HTMLButtonElement).click());
+
 test('back from a hidden tab the present is there, without moving', async ({ page, gallery }) => {
     await open(page, gallery);
     await settled(page);
-    const hide = (hidden: boolean) => page.evaluate(value => {
-        Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
-        document.dispatchEvent(new Event('visibilitychange'));
-    }, hidden);
-    await hide(true);
+    await hide(page, true);
     await expect(timeline(page)).not.toHaveAttribute('data-settled');
-    const still = await shift(page);
-    await page.waitForTimeout(500);
-    expect(await shift(page)).toBe(still);
-    await hide(false);
-    await frames(page, 2);
-    expect(await shift(page)).toBeGreaterThan(still);
+    await hide(page, false);
+    // Drawn again, but with nothing new: it is still not the time to move.
+    await click(page, 'Draw again');
+    await frames(page);
     await expect(timeline(page)).not.toHaveAttribute('data-settled');
     // The first reading after the return lands at once.
-    await page.getByRole('button', { name: 'Start a replica' }).evaluate(
-        button => (button as HTMLButtonElement).click());
+    await click(page, 'Start a replica');
     expect(await animations(page)).toBe(0);
     await settled(page);
+    expect(await animations(page)).toBe(0);
+});
+
+test('nothing moves when the first data arrives', async ({ page, gallery }) => {
+    await open(page, `${gallery}?late`);
+    const events = page.getByTestId('component-Timeline').getByRole('list');
+    await frames(page);
+    await expect(timeline(page)).not.toHaveAttribute('data-settled');
+    await expect(events).not.toHaveAttribute('data-settled');
+    await click(page, 'New reading');
+    expect(await animations(page)).toBe(0);
+    await settled(page);
+    await expect(events).toHaveAttribute('data-settled');
+    expect(await animations(page)).toBe(0);
+});
+
+test('hidden longer than the range, the lines are there at the return', async (
+    { page, gallery },
+) => {
+    await page.addInitScript(() => {
+        const real = performance.now.bind(performance);
+        const skipped = window as unknown as { skipped?: number };
+        performance.now = () => real() + (skipped.skipped ?? 0);
+    });
+    await open(page, gallery);
+    await settled(page);
+    await hide(page, true);
+    await page.evaluate(() => { (window as unknown as { skipped: number }).skipped = 1_200_000; });
+    await hide(page, false);
+    await frames(page, 2);
+    expect(Math.abs(await shift(page))).toBeLessThan(1);
+    const running = line(page, 'publisher, revision 1, running since 14:04');
+    const covered = await running.evaluate(button => {
+        const row = button.closest('[data-row]')!.getBoundingClientRect();
+        const middle = row.top + row.height / 2;
+        return [0.05, 0.5, 0.95].every(part =>
+            document.elementFromPoint(row.left + row.width * part, middle) === button);
+    });
+    expect(covered).toBe(true);
+});
+
+/** The properties in transition, and how far the row below is from the top. */
+const below = (page: Page) => page.getByTestId('component-Folding')
+    .getByText('below', { exact: true }).evaluate(name => ({
+        top: name.getBoundingClientRect().top + window.scrollY,
+        moving: document.getAnimations()
+            .map(animation => (animation as CSSTransition).transitionProperty),
+    }));
+
+test('what is left out and what waits open and close like a row', async ({ page, gallery }) => {
+    await open(page, gallery);
+    const folding = page.getByTestId('component-Folding');
+    await expect(folding.getByRole('region')).toHaveAttribute('data-settled');
+    const more = folding.getByText('and 3 more');
+    const waiting = folding.getByText('2 waiting for a slot');
+    const closed = (await below(page)).top;
+    await click(page, 'Fold rows');
+    expect((await below(page)).moving).toContain('height');
+    await expect.poll(async () => (await below(page)).top).toBe(closed + 20);
+    await expect(waiting).toBeVisible();
+    await click(page, 'Fold rows');
+    // Still there while it closes.
+    await expect(more).toBeVisible();
+    expect((await below(page)).moving).toContain('height');
+    await expect(more).toBeHidden();
+    await expect(waiting).toBeHidden();
+    await expect.poll(async () => (await below(page)).top).toBe(closed);
+});
+
+test('the focus stays in the drawing when its line leaves', async ({ page, gallery }) => {
+    await open(page, gallery);
+    await settled(page);
+    // A whole row leaves: the nearest one takes the focus.
+    await line(page, 'cleanup, failed at 14:09, boom').focus();
+    await click(page, 'Remove cleanup');
+    await expect(line(page, 'nightly-report, done at 14:05')).toBeFocused();
+    await expect(page.getByTestId('read')).toHaveText(/nightly-report-1/);
+    // A run leaves its row: the most recent one of the row takes it.
+    await press(page, '1 h');
+    await expect(timeline(page)).not.toHaveAttribute('data-sliding');
+    await line(page, 'publisher, revision 1, failed at 13:40, boom').focus();
+    await click(page, '15 min');
+    await expect(line(page, 'publisher, revision 1, running since 14:04')).toBeFocused();
+    await expect(page.getByTestId('read')).toHaveText(/publisher-2/);
+});
+
+test('a choice answers over a field of height', async ({ page, gallery }) => {
+    await open(page, gallery);
+    const option = page.getByTestId('component-Choice').getByRole('button', { name: 'YAML' });
+    await option.scrollIntoViewIfNeeded();
+    expect((await option.boundingBox())!.height).toBe(36);
+    const answers = await option.evaluate(button => {
+        const { left, top, bottom } = button.getBoundingClientRect();
+        return [top - 3.5, bottom + 3.5]
+            .every(y => document.elementFromPoint(left + 20, y) === button);
+    });
+    expect(answers).toBe(true);
+});
+
+test('a stepper at its limit keeps the focus and says the value once', async (
+    { page, gallery },
+) => {
+    await open(page, gallery);
+    const stepper = page.getByRole('group', { name: 'Replicas' });
+    const more = stepper.getByRole('button', { name: 'One more' });
+    await expect(more).toHaveAttribute('aria-disabled', 'true');
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await expect(stepper.getByRole('status')).toHaveText('12 replicas');
+    await stepper.getByRole('button', { name: 'One less' }).focus();
+    await page.keyboard.press('Enter');
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await expect(more).toBeFocused();
+    await expect(more).toHaveAttribute('aria-disabled', 'true');
+    await expect(stepper.getByRole('status')).toHaveText('12 replicas');
+    expect((await stepper.ariaSnapshot()).match(/12/g)).toHaveLength(1);
+});
+
+test('a field is described by its hint and its error', async ({ page, gallery }) => {
+    await open(page, gallery);
+    const field = page.getByTestId('component-Field');
+    await expect(field.getByRole('textbox', { name: 'interval' }))
+        .toHaveAccessibleDescription('was 5.0');
+    await expect(field.getByRole('textbox', { name: 'Replicas' }))
+        .toHaveAccessibleDescription('Must be a whole number, 0 or more');
+    await expect(field.getByRole('textbox', { name: 'port' }))
+        .toHaveAccessibleDescription('default 1 to 65535');
+});
+
+test('a change is read from and to', async ({ page, gallery }) => {
+    await open(page, gallery);
+    await expect(page.getByTestId('component-ChangeRow').locator('p').first())
+        .toHaveText('from 5.0 to 10.0');
+});
+
+test('events are read as they are seen, newest first', async ({ page, gallery }) => {
+    await open(page, gallery);
+    const list = page.getByTestId('component-EventList').getByRole('list').first();
+    const shown = list.getByRole('listitem');
+    await expect(shown).toHaveText([/cleanup started/, /cleanup failed/, /started a replica/]);
+    await expect(list).toHaveAttribute('data-settled');
+    await click(page, 'Add an event');
+    expect(await animations(page)).toBeGreaterThan(0);
+    for (let i = 0; i < 2; i += 1) await click(page, 'Add an event');
+    // The sixth is kept to be pushed out, and is not read.
+    await expect(shown).toHaveCount(5);
+    await expect(list.locator('li')).toHaveCount(6);
+    await expect(shown.first()).toHaveText(/event 6/);
+    await page.waitForTimeout(500);
+    const tops = await list.locator('li').evaluateAll(items =>
+        items.map(item => item.getBoundingClientRect().top));
+    expect(tops).toEqual([...tops].sort((a, b) => a - b));
 });
 
 test('nothing widens a narrow page, and dated ranges stay legible', async ({ page, gallery }) => {

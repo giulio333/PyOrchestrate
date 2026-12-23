@@ -13,8 +13,9 @@ export function EventList({ events, visible = 5 }: EventListProps) {
         <ul className={styles.events} data-settled={settled || undefined}
             style={{ height: visible * 40 }}>
             {/* One more than shows, so that it is pushed out and does not vanish. */}
-            {events.slice(-(visible + 1)).map(event => (
-                <li key={event.seq}>
+            {/* Newest first, as they are seen and read. */}
+            {events.slice(-(visible + 1)).reverse().map((event, i) => (
+                <li key={event.seq} aria-hidden={i >= visible || undefined}>
                     <div>
                         <time>{event.time}</time>
                         <span>{event.text}</span>

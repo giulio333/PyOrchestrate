@@ -94,7 +94,8 @@ export function TimelineRow(props: RowProps) {
     const last = props.row.runs.at(-1)!;
     const on = !leaving && last.to === null;
     return (
-        <div className={`${styles.row} ${leaving ? styles.leaving : ''}`} inert={leaving}>
+        <div className={`${styles.row} ${leaving ? styles.leaving : ''}`} inert={leaving}
+            data-row={`${props.row.place}:${props.group.name}`}>
             <div className={styles.clip}><Lines {...props} /></div>
             <Ends {...props} />
             <div aria-hidden="true"
