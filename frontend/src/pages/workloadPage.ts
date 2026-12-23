@@ -109,9 +109,10 @@ export function scaleView({ workload, workloads, slots, chosen, sent }: {
 }): ScaleView {
     const desired = workload.desired_replicas ?? 0;
     const value = chosen ?? desired;
-    // Those waiting for a slot will take the next ones; a retry has not asked yet.
-    const free = slots.total - slots.used
-        - workloads.reduce((sum, item) => sum + slotWaiters(item), 0);
+    // Those waiting for a slot will take the next ones; a retry of another has not
+    // asked yet, one of this workload is part of what is asked here.
+    const free = slots.total - slots.used - workloads.reduce((sum, item) =>
+        sum + (item.name === workload.name ? item.queued : slotWaiters(item)), 0);
     const max = desired + Math.max(0, free);
     const view = { value, max, left: slotsLeft(free + desired - value) };
     if (sent && !sent.read) return { ...view, label: `Scale to ${sent.target}`, ready: false };

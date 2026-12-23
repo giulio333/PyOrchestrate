@@ -5,7 +5,8 @@
     min-width: 0;
     min-height: var(--size-button);
     overflow-wrap: anywhere;
-    padding: 0 var(--space-6);
+    /* Room for a label on several lines; one line stays within the height. */
+    padding: var(--space-3) var(--space-6);
     border: 0;
     border-radius: var(--radius-button);
     font-weight: 700;

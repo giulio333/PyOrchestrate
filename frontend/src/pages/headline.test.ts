@@ -84,8 +84,19 @@ test('a crash loop still going stays red', () => {
     past.start(T + 30, 'web', web);
     past.end(T + 40, 'web', web, 'failed');
     past.start(T + 250, 'web', web);
-    // The first failure is past its 300 s, the retry it leads to is not.
+    // The second failure is past its 300 s, the retry it leads to is not.
     expect(tell(past, T + 400, down)).toEqual(bad('web failed at 12:00'));
+});
+
+test.each([
+    ['a day old', 90_000], ['an hour old', 3600],
+])('a failure %s does not come back when a new replica takes its free row', (_, age) => {
+    const past = log();
+    past.start(T - age - 10, 'web', web);
+    past.end(T - age, 'web', web, 'failed');
+    past.start(T - 5, 'web-b', web);
+    const scaled = workload('web', { desired_replicas: 2 });
+    expect(tell(past, T, scaled)).toEqual({ note: 'web is starting 1 replica' });
 });
 
 test('a scale of today does not bring back an error of yesterday', () => {

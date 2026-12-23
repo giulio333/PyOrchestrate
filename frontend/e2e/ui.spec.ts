@@ -19,7 +19,8 @@ const test = base.extend<object, { gallery: string }>({
             server: { host: '127.0.0.1', port: 0 },
             // Found late, a dependency would reload the page in the middle of a test.
             optimizeDeps: {
-                include: ['react', 'react-dom/client', 'react/jsx-dev-runtime', 'react-router'],
+                include: ['react', 'react-dom/client', 'react/jsx-dev-runtime', 'react-router',
+                    '@tanstack/react-query'],
             },
         });
         try {
@@ -463,6 +464,39 @@ test('the focus stays in the drawing when its line leaves', async ({ page, galle
     await expect(page.getByTestId('read')).toHaveText(/publisher-2/);
 });
 
+test('the nearest row of now takes the focus, not of when it came',
+    async ({ page, gallery }) => {
+        await open(page, gallery);
+        await settled(page);
+        await line(page, 'cleanup, failed at 14:09, boom').focus();
+        // A row right under the focused one, which was not there when it got the focus.
+        await click(page, 'Add a workload');
+        await click(page, 'Remove the jobs');
+        await expect(timeline(page).getByRole('button', { name: /^forecaster,/ })).toBeFocused();
+    });
+
+test('a name whose first row has closed gives the focus to a row of its own',
+    async ({ page, gallery }) => {
+        await open(page, `${gallery}?links`);
+        await settled(page);
+        await click(page, 'Add a pair');
+        const rows = timeline(page).locator('[data-row$=":pair"]');
+        await expect(rows).toHaveCount(2);
+        await timeline(page).getByRole('link', { name: 'pair' }).focus();
+        await click(page, 'Retire the first of the pair');
+        await expect(rows).toHaveCount(1);
+        await click(page, 'Forget the pair');
+        await expect(rows.getByRole('button')).toBeFocused();
+    });
+
+test('the focus goes to the heading when scaling stops being allowed',
+    async ({ page, gallery }) => {
+        await open(page, gallery);
+        await page.getByTestId('component-Scale').getByRole('button', { name: 'One more' }).focus();
+        await click(page, 'Stop allowing scaling');
+        await expect(page.getByRole('heading', { level: 1 }).first()).toBeFocused();
+    });
+
 test('a choice answers over a field of height', async ({ page, gallery }) => {
     await open(page, gallery);
     const option = page.getByTestId('component-Choice').getByRole('button', { name: 'YAML' });
@@ -480,7 +514,7 @@ test('a stepper at its limit keeps the focus and says the value once', async (
     { page, gallery },
 ) => {
     await open(page, gallery);
-    const stepper = page.getByRole('group', { name: 'Replicas' });
+    const stepper = page.getByTestId('component-Stepper').getByRole('group', { name: 'Replicas' });
     const more = stepper.getByRole('button', { name: 'One more' });
     await expect(more).toHaveAttribute('aria-disabled', 'true');
     await more.focus();

@@ -1,8 +1,11 @@
 // Every component in all its states, for the browser tests and for the eye.
 // Served by the development server of Vite only; never part of the build.
 import { type ReactNode, useState } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
+import type { EngineState } from '../../src/api/state';
+import { Scale } from '../../src/pages/Scale';
 import { job, workload } from '../../src/timeline/fake';
 import { Timeline } from '../../src/timeline/Timeline';
 import { Button } from '../../src/ui/Button';
@@ -173,6 +176,25 @@ function Controls() {
     );
 }
 
+const client = new QueryClient();
+
+/** The control of a Deployment, which what allows it can take away. */
+function Scaling() {
+    const [allowed, setAllowed] = useState(true);
+    const own = workload('collector', { desired_replicas: 3 });
+    const data = {
+        workloads: [own], slots: { used: 3, total: 8 }, clock: { engine: NOW, local: 0 },
+    } as unknown as EngineState;
+    return (
+        <Shown name="Scale">
+            <button type="button" onClick={() => setAllowed(false)}>Stop allowing scaling</button>
+            <QueryClientProvider client={client}>
+                {allowed && <Scale workload={own} data={data} live />}
+            </QueryClientProvider>
+        </Shown>
+    );
+}
+
 const clock = { engine: NOW, local: performance.now() };
 const quiet = { live: false, clock, range: 900, onRead: () => {} };
 
@@ -236,6 +258,7 @@ createRoot(document.getElementById('root')!).render(
                 <Controls />
                 <Extremes />
                 <Folding />
+                <Scaling />
             </ReadingProvider>
         )}
     </MemoryRouter>,

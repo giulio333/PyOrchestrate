@@ -44,6 +44,15 @@ describe('scaleView', () => {
         expect(view({ desired_replicas: 1, active: 1, stopping: 2 }).max).toBe(5);
     });
 
+    it('takes a slot for each replica of its own that waits, also for a retry', () => {
+        // Of 8: two of its own and one of publisher are held, the third waits its time.
+        const retrying = { ready: 2, active: 2, available: 2, queued: 1, next_retry_delay: 3 };
+        expect(view(retrying)).toMatchObject({
+            max: 7, left: '4 worker slots left for other workloads',
+        });
+        expect(view(retrying, 7).left).toBe('No worker slots left');
+    });
+
     it('keeps a choice the free slots no longer allow, and does not send it', () => {
         const others = (replicas: number) => {
             const own = deployment();

@@ -54,6 +54,12 @@ a.title:focus-visible {
     overflow: visible;
 }
 
+.since {
+    margin: var(--space-3) 0 0;
+    color: var(--ink-soft);
+    font-size: 13px;
+}
+
 .waiting,
 .more {
     color: var(--ink-soft);

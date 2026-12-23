@@ -5,7 +5,6 @@ import type { EngineState } from '../api/state';
 import { arrange, collapse, visible } from '../timeline/runs';
 import { Timeline } from '../timeline/Timeline';
 import { Choice } from '../ui/Choice';
-import { time } from '../ui/format';
 import { openFailure } from './headline';
 import { LatestEvents } from './LatestEvents';
 import { aloneAmong } from './morph';
@@ -55,15 +54,12 @@ function Loaded({ data, live }: { data: EngineState; live: boolean }) {
                     <Choice label="Time range" options={RANGES} value={range.value}
                         onChange={choose} />
                 </div>
-                <Timeline groups={groups} workloads={workloads} clock={clock}
+                <Timeline groups={groups} workloads={workloads} clock={clock} since={since}
                     range={range.seconds} live={live} onRead={run => setRead(run?.id ?? null)}
                     link={(name, className) => (listed.has(name) ? (
                         <TimelineName name={name} className={className} alone={alone(name)}
                             pressed={pressed === name} onPress={setPressed} />
                     ) : null)} />
-                {since !== null && (
-                    <p className={styles.since}>History starts at {time(since, now)}</p>
-                )}
                 <LatestEvents events={data.events} now={now} />
             </main>
             <Workloads workloads={workloads} runs={runs} failing={failure?.name} now={now}

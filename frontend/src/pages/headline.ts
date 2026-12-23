@@ -6,7 +6,7 @@ import { time } from '../ui/format';
 
 // Seconds a failure stays open, and a retry must last to close it.
 const OPEN_S = 300;
-// Seconds a failure nothing followed, or a failed Job, is still told by name.
+// Seconds beyond which no failure is told by name, a failed Job's included.
 const TOLD_S = 3600;
 
 export interface Note {
@@ -25,9 +25,8 @@ const failedIn = (row: Row, workload: Workload) => row.runs.map((run, i) => ({
 function stillOpen(run: Run, next: Run | undefined, workload: Workload, now: number) {
     const age = now - run.to!;
     if (age < OPEN_S) return true;
-    if (workload.available >= (workload.desired_replicas ?? 0)) return false;
-    if (!next) return age < TOLD_S;
-    return next.to === null && now - next.from! < OPEN_S;
+    if (age >= TOLD_S || workload.available >= (workload.desired_replicas ?? 0)) return false;
+    return !next || (next.to === null && now - next.from! < OPEN_S);
 }
 
 /** A failed Job is told by the end of its last attempt, however that one ended. */

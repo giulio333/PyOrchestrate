@@ -48,7 +48,7 @@ function Loaded({ data, live, workload }: {
     const { range, choose } = useRange();
     const [read, setRead] = useState<string | null>(null);
     const runs = useRuns(data);
-    const { workloads, clock } = data;
+    const { workloads, clock, since } = data;
     // Arranged among all of them: a name the history has cut is told apart.
     const group = useMemo(
         () => arrange(runs, workloads).find(item => item.name === workload.name),
@@ -71,6 +71,7 @@ function Loaded({ data, live, workload }: {
                         onChange={choose} />
                 </div>
                 <Timeline groups={groups} title="Runs" workloads={workloads} clock={clock}
+                    since={since}
                     range={range.seconds} live={live} onRead={item => setRead(item?.id ?? null)} />
                 <Replicas workload={workload} data={data} runs={runs} />
             </main>

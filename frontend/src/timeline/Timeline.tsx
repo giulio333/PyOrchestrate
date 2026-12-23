@@ -5,6 +5,7 @@ import { useReducedMotion, useSettled } from '../ui/motion';
 import { Axis } from './Axis';
 import { useKeptFocus } from './focus';
 import { useGlide } from './glide';
+import { HistoryStart } from './HistoryStart';
 import { type KeptGroup, useLingering } from './linger';
 import { Note } from './Note';
 import { type Group, type Run, runKind } from './runs';
@@ -19,6 +20,9 @@ export interface TimelineProps {
     title?: string;
     /** The name of a group as a link, null when there is nothing to open. */
     link?: (name: string, className: string) => ReactNode;
+    /** When the history begins, null or left out when none of it was dropped;
+     * said, and nothing concluded from an empty range, when that is within it. */
+    since?: number | null;
     /** Seconds shown, ending now. */
     range: number;
     /** False when the orchestrator does not answer: time stands still. */
@@ -60,7 +64,7 @@ function TimelineGroup({ group, title, link, workload, times }: {
 }
 
 export function Timeline(props: TimelineProps) {
-    const { groups, title, link, workloads, clock, range, live, onRead } = props;
+    const { groups, title, link, since = null, workloads, clock, range, live, onRead } = props;
     const reduced = useReducedMotion();
     const settled = useSettled();
     const { section, focus, blur } = useKeptFocus(onRead);
@@ -68,7 +72,9 @@ export function Timeline(props: TimelineProps) {
         section, { clock, range, moving: live && !reduced }, settled);
     const kept = useLingering(groups, { sliding, still: !settled });
     const byName = new Map(workloads.map(workload => [workload.name, workload]));
-    return (
+    // Dropped from within the range: nobody knows whether anything ran in it.
+    const cut = since !== null && since > clock.engine - range;
+    return (<>
         <section ref={section} className={styles.timeline} aria-label="Runs over time"
             data-settled={settled || undefined} data-sliding={sliding || undefined}
             onPointerLeave={() => onRead(null)}
@@ -82,10 +88,11 @@ export function Timeline(props: TimelineProps) {
                     times={{ t0, now, range, onRead }} />
             ))}
             {/* An axis alone looks like something broken. */}
-            {!kept.length && (
+            {!kept.length && !cut && (
                 <p className={styles.empty}>Nothing ran in the last {lastWords(range)}</p>
             )}
             <Axis t0={t0} now={now} range={range} sliding={sliding} />
         </section>
-    );
+        <HistoryStart since={cut ? since : null} now={clock.engine} />
+    </>);
 }

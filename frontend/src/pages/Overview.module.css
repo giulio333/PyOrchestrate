@@ -25,12 +25,6 @@
     color: var(--ink);
 }
 
-.since {
-    margin: var(--space-3) 0 0;
-    color: var(--ink-soft);
-    font-size: 13px;
-}
-
 /* The "section" type style. */
 .heading {
     margin: 0;

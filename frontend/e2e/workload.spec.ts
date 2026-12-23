@@ -588,6 +588,30 @@ test('the name pressed over the lines is the one that becomes the title', async 
     await expect.poll(seen).toEqual(['A>H1', 'H1>SPAN', 'SPAN>H1']);
 });
 
+test.describe('with a history cut short', () => {
+    test.use({ options: { historyMaxEvents: 20 } });
+
+    test('says where it starts, and not that nothing ran', async ({ page, console }) => {
+        // Enough events to push out those of the Job that failed at the start.
+        for (const replicas of ['10', '1', '10', '1']) {
+            await cli(console, 'scale', 'collector', replicas);
+            await expect.poll(async () => (await api<{ ready: number }>(
+                console, 'workloads/collector')).ready).toBe(Number(replicas));
+        }
+        await open(page, console, 'cleanup');
+        const timeline = page.getByRole('region', { name: 'Runs over time' });
+        const since = page.locator('main').getByText(/^History starts at \d\d:\d\d$/);
+        await expect(since).toBeVisible();
+        await expect(timeline.getByRole('button')).toHaveCount(0);
+        await expect(timeline.getByText('Nothing ran')).toHaveCount(0);
+        // Cut before the range: what ran in it is known.
+        await later(page, 1000);
+        await page.reload();
+        await expect(timeline.getByText('Nothing ran in the last 15 minutes')).toBeVisible();
+        await expect(since).toHaveCount(0);
+    });
+});
+
 test('with reduced motion the page just changes', async ({ page, console }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const seen = await watchTransitions(page);

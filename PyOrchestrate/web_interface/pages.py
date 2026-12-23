@@ -32,18 +32,27 @@ def add_page_routes(app: FastAPI, folder: Path = _APP) -> None:
         folder: Where the built console is.
     """
 
-    @app.get("/", include_in_schema=False)
-    @app.get("/history", include_in_schema=False)
-    @app.get("/workloads/{name:path}", include_in_schema=False)
+    # Monitors ask with HEAD: FileResponse answers it without the body.
+    def get(path: str):
+        return app.api_route(path, methods=["GET", "HEAD"], include_in_schema=False)
+
+    @get("/")
+    @get("/history")
+    @get("/workloads/{name:path}")
     def page() -> FileResponse:
         index = folder / "index.html"
         if not index.is_file():
             raise HTTPException(503, _NOT_BUILT)
         return FileResponse(index, headers=_PAGE_HEADERS)
 
-    @app.get("/assets/{name}", include_in_schema=False)
+    @get("/assets/{name}")
     def asset(name: str) -> FileResponse:
-        file = folder / "assets" / name
-        if not file.is_file():
+        # A name is looked up among the files there are, never made into a path:
+        # it may be too long for one, or lead elsewhere. Listed at each request,
+        # as the console can be built again under a running server.
+        assets = folder / "assets"
+        files = assets.iterdir() if assets.is_dir() else ()
+        file = next((file for file in files if file.name == name), None)
+        if file is None or not file.is_file():
             raise HTTPException(404, "Not Found")
         return FileResponse(file, headers=_ASSET_HEADERS)

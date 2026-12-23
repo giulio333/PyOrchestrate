@@ -70,6 +70,34 @@ def test_other_paths_are_not_the_page(client, path):
     assert "immutable" not in response.headers.get("cache-control", "")
 
 
+@pytest.mark.parametrize("name", ["x" * 300, "..%5C..%5Cpages.py", "%00"])
+def test_only_the_names_in_assets_are_served(client, name):
+    assert client.get(f"/assets/{name}").status_code == 404
+
+
+def test_a_name_with_backslashes_does_not_leave_the_assets(tmp_path):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "secret").write_text("secret")
+    app = FastAPI()
+    add_page_routes(app, tmp_path)
+    with TestClient(app) as client:
+        assert client.get("/assets/..%5Csecret").status_code == 404
+
+
+@pytest.mark.parametrize("path", PAGES + ["an asset"])
+def test_head_answers_like_get_without_a_body(client, path):
+    if path == "an asset":
+        path = referenced_assets(client.get("/").text)[0]
+    got, asked = client.get(path), client.head(path)
+    assert asked.status_code == 200
+    assert asked.content == b""
+    for name in ("content-type", "content-length", "cache-control"):
+        assert asked.headers[name] == got.headers[name]
+    assert asked.headers.get("content-security-policy") == got.headers.get(
+        "content-security-policy"
+    )
+
+
 def test_the_api_reference_still_answers(client):
     assert client.get("/docs").status_code == 200
     assert client.get("/openapi.json").status_code == 200

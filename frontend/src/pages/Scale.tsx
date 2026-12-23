@@ -1,11 +1,12 @@
 // How many replicas a Deployment should have. Nothing happens before the press.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useScale } from '../api/queries';
 import type { EngineState } from '../api/state';
 import type { Workload } from '../api/types';
 import { Button } from '../ui/Button';
 import { Notice } from '../ui/Notice';
 import { Stepper } from '../ui/Stepper';
+import { useHeadingAfter } from './focus';
 import { settled } from './headline';
 import { refusal, scaleView } from './workloadPage';
 import styles from './Workload.module.css';
@@ -48,8 +49,11 @@ export function Scale({ workload, data, live }: {
     const view = scaleView({ workload, workloads, slots, chosen, sent });
     const { value, max } = view;
     const still = !live || busy;
+    // The control goes when scaling is no longer allowed, maybe with the focus.
+    const box = useRef<HTMLDivElement>(null);
+    useHeadingAfter(box);
     return (
-        <>
+        <div ref={box}>
             <div className={styles.stepper}>
                 <Stepper label="Replicas" value={value} onChange={choose}
                     min={still ? value : 0} max={still ? value : max}
@@ -64,6 +68,6 @@ export function Scale({ workload, data, live }: {
                 </div>
             )}
             <p className={styles.free}>{view.left}</p>
-        </>
+        </div>
     );
 }
