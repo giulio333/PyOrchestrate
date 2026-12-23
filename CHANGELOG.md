@@ -144,6 +144,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   terminal. It happened where `multiprocessing` forks, the default on Linux up to
   Python 3.13: the agent waited for a lock held by the reading thread. See
   [Thread or process](https://pyorchestrate.mintlify.app/learn/agents/types#thread-or-process).
+- Where `multiprocessing` forks, a process agent could hang while starting if
+  other agents started at the same moment, thread agents above all: it inherited
+  the lock of the logger, or that of stdout or stderr, while another thread held
+  it. Threads of your own can still cause this. See
+  [Programs with their own threads](https://pyorchestrate.mintlify.app/learn/agents/types#programs-with-their-own-threads).
 - `stats` gave the orchestrator's own uptime to a process agent not started yet.
 - The MCP server marked `cancel_job` as not destructive, although a cancelled Job
   cannot be resumed.

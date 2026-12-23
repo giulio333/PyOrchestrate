@@ -26,6 +26,21 @@ graph TD
 
 Lo standard input appartiene al programma principale, che può attendere su `input()` o `sys.stdin.read()` mentre l'orchestrator avvia gli agent. In un agent eseguito in un processo, `sys.stdin` è sempre vuoto.
 
+### Programmi con thread propri
+
+Su Linux, fino a Python 3.13, `multiprocessing` crea i processi con un fork. Un agent creato così eredita ogni lock che un altro thread possiede in quel momento e lo attende per sempre. PyOrchestrate protegge i propri lock, non quelli del tuo codice o di altre librerie: un thread che scrive di continuo su `sys.stderr` può occasionalmente lasciare un nuovo agent bloccato prima che sia pronto. Se il programma esegue altri thread, scegli `spawn` prima di creare l'orchestrator:
+
+```python
+import multiprocessing
+
+from PyOrchestrate import Orchestrator
+
+if __name__ == "__main__":
+    multiprocessing.set_start_method("spawn")
+    orchestrator = Orchestrator()
+    orchestrator.start()
+```
+
 ```mermaid
 graph TD
     LoopingAgent --> LoopingThreadAgent

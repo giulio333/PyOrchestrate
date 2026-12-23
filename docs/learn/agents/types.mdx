@@ -33,6 +33,26 @@ Standard input belongs to your main program: it can wait on `input()` or
 `sys.stdin.read()` while the orchestrator starts agents. In a process agent,
 `sys.stdin` is always empty.
 
+### Programs with their own threads
+
+On Linux, up to Python 3.13, `multiprocessing` creates processes with a fork. A
+forked agent inherits every lock another thread holds at that moment, and waits
+for it forever. PyOrchestrate protects its own locks, not those of your code or
+of other libraries: a thread that keeps printing to `sys.stderr` can occasionally
+leave a new agent stuck before it is ready. If your program runs other threads,
+choose `spawn` before you create the orchestrator:
+
+```python
+import multiprocessing
+
+from PyOrchestrate import Orchestrator
+
+if __name__ == "__main__":
+    multiprocessing.set_start_method("spawn")
+    orchestrator = Orchestrator()
+    orchestrator.start()
+```
+
 ```mermaid
 graph TD
     LoopingAgent --> LoopingThreadAgent

@@ -6,6 +6,7 @@ communication in separate threads, encapsulating thread lifecycle management.
 """
 
 import atexit
+import os
 import sys
 import threading
 import weakref
@@ -26,6 +27,15 @@ _TERMINAL_ZMQ_ERRNOS = frozenset({zmq.ENOTSOCK, zmq.ETERM})
 
 _live_handlers: "weakref.WeakSet[ChannelHandler]" = weakref.WeakSet()
 _live_handlers_lock = threading.Lock()
+
+# A forked PoolProcessAgent starts handlers of its own: it must not inherit the
+# lock while another thread holds it.
+if hasattr(os, "register_at_fork"):  # Not on Windows, which has no fork.
+    os.register_at_fork(
+        before=_live_handlers_lock.acquire,
+        after_in_parent=_live_handlers_lock.release,
+        after_in_child=_live_handlers_lock.release,
+    )
 
 
 def _channel_is_gone(error: BaseException) -> bool:
