@@ -331,3 +331,39 @@ def test_static_files_are_packaged(tmp_path):
     names = zipfile.ZipFile(wheel).namelist()
     for name in ("manifest.html", "manifest.css", "manifest.js"):
         assert f"PyOrchestrate/web_interface/static/{name}" in names
+
+
+def test_control_also_needs_the_permission_of_the_orchestrator(engine, monkeypatch):
+    handler = engine.command_interface.command_handler
+    monkeypatch.setattr(handler, "allowed_commands", {"get_manifest", "commands"})
+    with web(engine.config.command_zmq_address, allow_control=True) as client:
+        state = read(client)
+        assert state["can_apply"] is False
+        assert "allow: development" in state["read_only"]
+    with web(engine.config.command_zmq_address) as client:
+        assert "--allow-control" in read(client)["read_only"]
+
+
+def test_a_slow_preview_is_not_a_missing_orchestrator(engine, monkeypatch):
+    release.clear()
+    monkeypatch.setattr(manifest_api, "APPLY_TIMEOUT", 0.3)
+
+    def block(document):
+        document["deployments"]["standalone"]["config"]["label"] = "blocking"
+
+    with web(engine.config.command_zmq_address, allow_control=True) as client:
+        text = changed(read(client)["yaml"], block)
+        try:
+            response = post(client, "preview", text, 1)
+        finally:
+            release.set()
+        assert response.status_code == 503
+        assert "No answer within 0.3 s" in response.json()["detail"]
+
+
+def test_a_lone_surrogate_is_answered(offline):
+    headers = {"Authorization": "Bearer right"}
+    body = {"yaml": 'configMaps: {a: {b: "\\ud800"}}'}
+    response = offline.post("/api/manifest/draft", json=body, headers=headers)
+    assert response.status_code == 200
+    assert "ud800" in response.text

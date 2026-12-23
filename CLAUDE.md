@@ -182,7 +182,7 @@ at zero warnings.
   importable: if you add a test or a module touching it, remember CI installs
   `pip install -e ".[web,mcp,manifest]"`.
 - **Extra `manifest`**: `pyyaml`, used solely by `PyOrchestrate/manifest/` and
-  imported only when a file is read.
+  imported only when YAML is read or written, by the CLI or by the `/manifest` page.
 - **Group `dev`** (`[dependency-groups]`, PEP 735): pytest, black, flake8,
   mypy, pylint, coverage, sphinx. `uv` installs it by default, so `uv run pytest`
   needs no flags. It replaced `requirements-dev.txt`.

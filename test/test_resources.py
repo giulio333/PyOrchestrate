@@ -75,6 +75,13 @@ class Derived(Waiting):
     config: Config
 
 
+class Numbered(Waiting):
+    class Config(Sample.Config):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.id = uuid4().hex
+
+
 class Required(Waiting):
     class Config(BaseThreadAgent.Config):
         host: str
@@ -121,11 +128,25 @@ def test_required_arguments_hide_every_value():
 
 
 def test_a_private_attribute_is_kept_but_not_listed():
-    template = AgentTemplate(Derived, Derived.Config("a.b"))
-    declaration = describe_template(template)
-    assert declaration.values == {"host": "a.b", "url": "http://a.b"}
+    config = Sample.Config(limit=2)
+    config._note = "private"
+    declaration = describe_template(AgentTemplate(Sample, config))
+    assert (declaration.values, declaration.code_only) == ({"limit": 2}, {})
+    assert declaration.base.config._note == "private"
+
+
+def test_a_field_computed_from_another_cannot_be_edited_apart():
+    declaration = describe_template(AgentTemplate(Derived, Derived.Config("a.b")))
+    # Setting host alone would leave the url of the previous one.
+    assert declaration.opaque
+    assert declaration.code_only == {"host": None, "url": None, "id": None}
+
+
+def test_a_random_default_does_not_hide_the_choices():
+    declaration = describe_template(AgentTemplate(Numbered, Numbered.Config(limit=2)))
+    assert not declaration.opaque
+    assert declaration.values == {"limit": 2}
     assert set(declaration.code_only) == {"id"}
-    assert declaration.base.config._parsed == ["a", "b"]
 
 
 def test_a_reference_wins_over_the_same_field_in_config():

@@ -85,9 +85,12 @@ def _build(loader: _StrictLoader, node: yaml.Node) -> object:
     if isinstance(node, yaml.SequenceNode):
         return [_build(loader, item) for item in node.value]
     try:
-        return loader.construct_object(node)
+        value = loader.construct_object(node)
     except ValueError as error:
         raise StrictYAMLError("number out of range", node.start_mark) from error
+    if isinstance(value, float) and not math.isfinite(value):
+        raise StrictYAMLError("number out of range", node.start_mark)
+    return value
 
 
 def parse_value(text: str) -> object:
@@ -130,8 +133,9 @@ for _tag, _pattern, _first in _SCALARS:
 
 
 def _represent_string(dumper: yaml.SafeDumper, value: str) -> yaml.Node:
-    # Any other style spreads a line break over several lines.
-    return dumper.represent_scalar(_STRING, value, '"' if "\n" in value else None)
+    # Any other style spreads a line break over several lines, or folds it.
+    breaks = any(item in value for item in "\n\x85\u2028\u2029")
+    return dumper.represent_scalar(_STRING, value, '"' if breaks else None)
 
 
 _StrictDumper.add_representer(str, _represent_string)

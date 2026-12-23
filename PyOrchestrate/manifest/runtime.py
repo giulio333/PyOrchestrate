@@ -481,12 +481,18 @@ class ManifestRuntime:
         return steps
 
     @staticmethod
-    def _expressible(wanted: _Wanted, now: Resources) -> tuple[list[str], list[str]]:
+    def _expressible(
+        wanted: _Wanted, now: Resources, live: LiveManifest
+    ) -> tuple[list[str], list[str]]:
         """Name the Services and the Routes in force the document should list.
 
-        They include those a new Deployment or Service makes expressible, which
-        would otherwise be missing only from the next apply.
+        They are those of the live document, and those a new Deployment or Service
+        makes expressible: they would be missing only from the next apply.
         """
+        document: dict = dict(live.document)
+        listed_routes = {
+            route["path"] for route in document.get("gateway", {}).get("routes", ())
+        }
         classes = {
             **{name: item.agent_class for name, item in now.deployments.items()},
             **{
@@ -500,7 +506,9 @@ class ManifestRuntime:
         routes = [
             str(route.path)
             for route in now.routes
-            if can_express(route, listed, classes) or can_express(route, after, classes)
+            if route.path in listed_routes
+            or can_express(route, listed, classes)
+            or can_express(route, after, classes)
         ]
         return list(listed), routes
 
@@ -510,7 +518,7 @@ class ManifestRuntime:
         """Remove what the document no longer has, users before what they use."""
         engine = self.orchestrator
         document: dict = dict(live.document)
-        services, routes = self._expressible(wanted, now)
+        services, routes = self._expressible(wanted, now, live)
         groups: tuple[tuple[str, list[str], dict, Callable[[str], object]], ...] = (
             (
                 "route",

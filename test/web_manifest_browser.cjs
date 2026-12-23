@@ -152,7 +152,44 @@ class Page {
             field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     }
 
+    // A real click: the pointer goes down, something may move, then it goes up.
+    async press(selector, hold = 80) {
+        const { x, y } = await this.run(`(() => {
+            const element = document.querySelector(${JSON.stringify(selector)});
+            element.scrollIntoView({ block: 'center' });
+            const box = element.getBoundingClientRect();
+            return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+        const event = { x, y, button: 'left', clickCount: 1 };
+        await this.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+        await this.call('Input.dispatchMouseEvent', { type: 'mousePressed', ...event });
+        await sleep(hold);
+        await this.call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...event });
+    }
+
+    keys(text) { return this.call('Input.insertText', { text }); }
+
+    // Types over a field and leaves the focus there, without confirming.
+    async typeOver(key, text) {
+        await this.run(`(() => { const field = ${this.field(...key)};
+            field.scrollIntoView({ block: 'center' }); field.focus(); field.select(); })()`);
+        await this.keys(text);
+    }
+
+    // Delays the answers to a path, or fails them while `down` is set.
+    slow(path, delay) {
+        return this.run(`(() => {
+            window.realFetch ||= window.fetch;
+            window.fetch = async (url, options) => {
+                if (url === '/api/manifest${path}') {
+                    await new Promise(resolve => setTimeout(resolve, ${delay}));
+                    if (window.down) throw new TypeError('down');
+                }
+                return window.realFetch(url, options);
+            }; })()`);
+    }
+
     async discard() {
+        await this.slow('/draft', 0);
         await this.click('#discard-draft');
         await this.until('document.querySelector("#discard-draft").hidden', 'the draft to go');
     }
@@ -291,6 +328,128 @@ test('a resource can be added and a reference replaced by a value', async () => 
     await page.discard();
 });
 
+const ADD_MAP = ['add', 'Add ConfigMap'];
+
+test('a button pressed right after an edit does its work', async () => {
+    await page.typeOver(REPLICAS, '2');
+    await page.press('#preview');
+    await page.until('document.querySelector("#changes").innerText.includes("replicas 1 -> 2")');
+    await page.typeOver(REPLICAS, '1');
+    await page.press('[aria-label="Remove Route /disk/temp"]');
+    await page.until('!document.querySelector("#yaml").value.includes("/disk/temp")');
+    await page.discard();
+});
+
+test('text in a form to add something is never lost', async () => {
+    await page.typeOver([...ADD_MAP, 0], 'colors');
+    cli(port, 'scale', 'system-disk', '2');
+    await page.until(`${page.field(...REPLICAS)}.value === '2'`);
+    cli(port, 'scale', 'system-disk', '1');
+    await page.until(`${page.field(...REPLICAS)}.value === '1'`);
+    await page.keys('-2');
+    assert.equal(await page.run(`${page.field(...ADD_MAP, 0)}.value`), 'colors-2');
+    await page.run(`${page.field(...ADD_MAP, 0)}.value = ''`);
+});
+
+test('a new value is stored as it was typed', async () => {
+    const add = async (name, value) => {
+        await page.typeOver([...ADD_MAP, 0], name);
+        await page.typeOver([...ADD_MAP, 1], 'key');
+        await page.typeOver([...ADD_MAP, 2], value);
+        await page.run(`${page.field(...ADD_MAP, 2)}.closest('.add').querySelector('button').click()`);
+        await page.until(`document.querySelector('#configmap-${name}')`);
+        return page.run(`JSON.stringify(draft.view.configMaps[${JSON.stringify(name)}].key)`);
+    };
+    assert.equal(await add('color', '#ff0000'), '{"string":"#ff0000"}');
+    assert.equal(await add('note', 'note: x # y'), '{"string":"note: x # y"}');
+    assert.equal(await add('ratio', '2.5'), '{"text":"2.5"}');
+    assert.equal(await add('sizes', '[1, 2.0]'), '{"text":"[1, 2.0]"}');
+    assert.equal(await page.run(`${page.field(...ADD_MAP, 0)}.value`), '');
+    // The same name again would replace what is there.
+    await page.typeOver([...ADD_MAP, 0], 'color');
+    await page.typeOver([...ADD_MAP, 1], 'key');
+    await page.typeOver([...ADD_MAP, 2], 'red');
+    await page.run(`${page.field(...ADD_MAP, 2)}.closest('.add').querySelector('button').click()`);
+    assert.match(await page.run(`${page.field(...ADD_MAP, 0)}.validationMessage`), /already/);
+    assert.match(await page.yaml(), /#ff0000/);
+    await page.discard();
+    await page.run(`document.querySelectorAll('.add input').forEach(item => { item.value = ''; })`);
+});
+
+test('quick edits build on each other', async () => {
+    await page.slow('/draft', 300);
+    await page.run(`(() => {
+        document.querySelector('[aria-label="Remove Route /disk/system"]').click();
+        document.querySelector('[aria-label="Remove Route /disk/temp"]').click(); })()`);
+    await page.until('!/disk.(system|temp)\\n/.test(document.querySelector("#yaml").value)');
+    await page.discard();
+});
+
+test('typing in the YAML view is not overwritten by an earlier edit', async () => {
+    await page.slow('/draft', 500);
+    await page.fill(REPLICAS, '2');
+    await page.click('#show-yaml');
+    assert.equal(await page.run('document.querySelector("#yaml").readOnly'), true);
+    await page.until('!document.querySelector("#yaml").readOnly');
+    assert.match(await page.yaml(), /replicas: 2/);
+    await page.click('#show-form');
+    await page.discard();
+});
+
+test('a draft that could not be checked is checked again', async () => {
+    const yaml = await page.yaml();
+    await page.slow('/draft', 0);
+    await page.run('window.down = true');
+    await page.write(yaml.replace('maxWorkers: 3', 'maxWorkers: 4'));
+    await page.until('!document.querySelector("#draft-error").hidden');
+    await page.run('window.down = false');
+    await page.until('document.querySelector("#draft-error").hidden && !document.querySelector("#preview").disabled');
+    await page.discard();
+});
+
+test('a refused value stays where it was typed', async () => {
+    const limit = ['deployments', 'system-disk', 'config', 'limit'];
+    await page.fill(limit, '[1, 2');
+    await page.until('!document.querySelector("#draft-error").hidden');
+    await page.fill(REPLICAS, '2');
+    await page.until('document.querySelector("#yaml").value.includes("replicas: 2")');
+    assert.equal(await page.run(`${page.field(...limit)}.value`), '[1, 2');
+    assert.equal(await page.visible('#draft-error'), true);
+    assert.equal(await page.disabled('#preview'), true);
+    await page.discard();
+    assert.equal(await page.run(`${page.field(...limit)}.value`), '');
+});
+
+test('a value set back to the original leaves no draft and no notice', async () => {
+    await page.typeOver(REPLICAS, '27');
+    cli(port, 'scale', 'system-disk', '2');
+    await page.until('!document.querySelector("#changed-elsewhere").hidden');
+    await page.run(`(() => { const field = ${page.field(...REPLICAS)};
+        field.value = field.dataset.initial; field.blur(); })()`);
+    await page.until('document.querySelector("#changed-elsewhere").hidden');
+    assert.equal(await page.run(`${page.field(...REPLICAS)}.value`), '2');
+    cli(port, 'scale', 'system-disk', '1');
+    await page.until(`${page.field(...REPLICAS)}.value === '1'`);
+    const limit = ['deployments', 'system-disk', 'config', 'limit'];
+    await page.fill(limit, '3');
+    await page.until('document.querySelector("#yaml").value.includes("limit: 3")');
+    await page.fill(limit, '');
+    await page.until('document.querySelector("#discard-draft").hidden');
+});
+
+test('odd content does not stop the page', async () => {
+    const yaml = await page.yaml();
+    await page.write(yaml.replace('- status', '-').replace('agent: DiskMonitor', 'agent: constructor'));
+    await page.until('draft && draft.view');
+    await page.fill(['orchestrator', 'maxWorkers'], '4');
+    await page.until('document.querySelector("#yaml").value.includes("maxWorkers: 4")');
+    cli(port, 'scale', 'system-disk', '2');
+    await page.until('!document.querySelector("#changed-elsewhere").hidden');
+    cli(port, 'scale', 'system-disk', '1');
+    await page.until('live.view.deployments["system-disk"].replicas === 1');
+    await page.discard();
+});
+
 test('applying rolls the replicas out and can be reverted', async () => {
     await page.fill(['configMaps', 'disk-defaults', 'min_free_percent'], '12');
     await page.fill(REPLICAS, '2');
@@ -298,6 +457,9 @@ test('applying rolls the replicas out and can be reverted', async () => {
     assert.match(await page.preview(), /update configMap disk-defaults/);
     await page.click('#apply');
     await page.until('!document.querySelector("#applied").hidden');
+    // Until the new state is read, an edit would start from the one before.
+    await page.until('live.view.deployments["system-disk"].replicas === 2');
+    assert.equal(await page.disabled('#form'), false);
     await page.until('document.querySelector("#rollout").innerText.includes("2/2")', 'the rollout');
     assert.equal(await page.visible('#discard-draft'), false);
     assert.equal(await page.visible('#changed-elsewhere'), false);

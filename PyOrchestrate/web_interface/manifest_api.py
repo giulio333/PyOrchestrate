@@ -7,11 +7,12 @@ converted here. Requires the ``web`` and ``manifest`` extras.
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, StrictBool, StrictInt, StrictStr
 
 from PyOrchestrate.manifest.yaml_loader import MAX_BYTES, ManifestError
@@ -90,16 +91,33 @@ def _send(
     return answer["data"]
 
 
+class _Answer(JSONResponse):
+    """JSON in ASCII: a text may hold characters that have no UTF-8 form."""
+
+    def render(self, content: Any) -> bytes:
+        return json.dumps(content, allow_nan=False).encode("ascii")
+
+
 def _state(data: dict[str, Any], allow_control: bool) -> dict[str, Any]:
     from PyOrchestrate.manifest.editing import view_document
     from PyOrchestrate.manifest.strict_yaml import format_mapping
 
     document = data.pop("document")
+    writable = data.pop("writable", True)
+    read_only = None
+    if not allow_control:
+        read_only = "Start pyorchestrate-web with --allow-control to change anything."
+    elif not writable:
+        read_only = (
+            "The orchestrator does not allow the apply_manifest command: a manifest "
+            "needs commands with allow: development."
+        )
     return {
         **data,
         "yaml": format_mapping(document),
         "view": view_document(document),
-        "can_apply": allow_control,
+        "can_apply": read_only is None,
+        "read_only": read_only,
     }
 
 
@@ -148,12 +166,13 @@ def add_manifest_routes(
         try:
             return _send(client, "apply_manifest", [document, options], APPLY_TIMEOUT)
         except HTTPException as error:
-            if error.status_code != 503 or dry_run:
+            if error.status_code != 503:
                 raise
+            late = f"No answer within {APPLY_TIMEOUT:g} s"
+            if dry_run:
+                raise HTTPException(503, late) from error
             raise HTTPException(
-                504,
-                f"No answer within {APPLY_TIMEOUT:g} s: the changes may have been "
-                "applied",
+                504, f"{late}: the changes may have been applied"
             ) from error
 
     @app.get("/manifest", include_in_schema=False)
@@ -169,20 +188,20 @@ def add_manifest_routes(
         return FileResponse(_STATIC / "manifest.js", headers=_PAGE_HEADERS)
 
     @app.get("/api/manifest", dependencies=protected)
-    def get_manifest() -> dict[str, Any]:
+    def get_manifest() -> _Answer:
         """Return what is running as a manifest, with what surrounds it."""
         with _reported():
             # Imported before asking: without YAML the answer would be useless.
             import PyOrchestrate.manifest.strict_yaml  # noqa: F401
 
             data = _send(client, "get_manifest", [], CHECK_TIMEOUT)
-            return _state(data, allow_control)
+            return _Answer(_state(data, allow_control))
 
     @app.post("/api/manifest/draft", dependencies=protected)
-    def edit_draft(body: DraftRequest) -> dict[str, Any]:
+    def edit_draft(body: DraftRequest) -> _Answer:
         """Check a text and carry out the edits of the form on it."""
         with _reported():
-            return _edit(body)
+            return _Answer(_edit(body))
 
     @app.post("/api/manifest/preview", dependencies=protected)
     def preview(body: PreviewRequest) -> dict[str, Any]:

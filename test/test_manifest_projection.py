@@ -21,7 +21,10 @@ from PyOrchestrate import (
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.capabilities.service import ServiceSpec
-from PyOrchestrate.core.utilities.command_handler import CommandPermissions
+from PyOrchestrate.core.utilities.command_handler import (
+    CommandHandler,
+    CommandPermissions,
+)
 from PyOrchestrate.manifest.compiler import CommandsConfig, compile_manifest
 from PyOrchestrate.manifest.projection import commands_of
 from PyOrchestrate.manifest.runtime import (
@@ -638,3 +641,36 @@ def test_an_orchestrator_that_has_not_started_is_refused():
         assert engine.config.max_workers == 5
     finally:
         engine.shutdown()
+
+
+def test_routes_are_removed_although_the_agent_changes(start):
+    class Another(BaseThreadAgent):
+        def execute(self):
+            super().execute()
+            self.control_events.stop_event.wait(30)
+
+        @capability(description="Health")
+        def health(self) -> str:
+            return ""
+
+    engine = start(PLAIN)
+    deploy(engine, "spare", agent=Another)
+    deploy(engine)
+    engine.apply_service(ServiceSpec("app", "app"))
+    document = document_of(engine)
+    document["deployments"]["app"]["agent"] = "Another"
+    document["gateway"]["routes"] = [
+        {"path": "/health", "service": "app", "capabilities": ["health"]}
+    ]
+    result = runtime_of(engine).apply(document, prune=True)
+    assert ("route", "/app", "delete") in [
+        (item.kind, item.name, item.action) for item in result.changes
+    ]
+    assert [item.path for item in engine.resources().routes] == ["/health"]
+
+
+def test_the_description_tells_whether_a_manifest_can_be_applied(start):
+    engine = start()
+    for preset, expected in (("development", True), ("production", False)):
+        answer = CommandHandler(engine, preset).execute_command("get_manifest", [])
+        assert answer["writable"] is expected

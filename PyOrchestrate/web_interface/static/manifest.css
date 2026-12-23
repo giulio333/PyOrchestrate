@@ -75,6 +75,8 @@ input[aria-invalid=true] { border-color: var(--bad); }
 aside { position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow: auto; background: var(--surface); border-radius: 12px; padding: 20px; display: grid; gap: 12px; }
 aside h2:not(:first-child) { margin-top: 12px; }
 aside p.error { color: var(--bad); }
+/* Room for both lines, or the buttons below would move while one is pressed. */
+#draft-state { min-height: 3em; }
 aside ul { list-style: none; display: grid; gap: 10px; }
 #changes li { border-left: 3px solid var(--link); padding-left: 10px; }
 #changes li.create { border-color: var(--good); }

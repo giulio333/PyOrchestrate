@@ -20,7 +20,7 @@ SENTINEL = "sentinel-value"
 VALUES = [
     *("no", "012", "1e5", "-1E3", "1:30", "2026-12-22", "5", "5.0", "null", "~", ""),
     *("a: b", "# x", " x ", "x\ny", "\n", "è", "-", "=", "<<", "\u2028", "'q'", '"'),
-    *("a, b", "]", "x" * 500, "\U0001f600", "\x07", "\ud800"),
+    *("a\x85b", "a\u2029b", "a, b", "]", "x" * 500, "\U0001f600", "\x07", "\ud800"),
     *(5.0, 1e20, 1e-7, 10**30, True, None, [], {}, [1, {"a": 2.0}]),
 ]
 
@@ -33,6 +33,12 @@ def test_written_yaml_reads_back_with_the_same_type(value):
     again = parse_value(text)
     assert (type(again), again) == (type(value), value)
     assert "\n" not in text
+
+
+@pytest.mark.parametrize("text", ["1e999", "[-1e999]"])
+def test_a_number_without_a_finite_value_is_refused(text):
+    with pytest.raises(StrictYAMLError, match="out of range"):
+        parse_value(text)
 
 
 def test_nested_types_survive():

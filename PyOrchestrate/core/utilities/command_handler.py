@@ -429,8 +429,11 @@ class CommandHandler:
         """Describe the running resources as a manifest, with their values."""
         from PyOrchestrate.manifest.runtime import runtime_of
 
-        described = runtime_of(self.orchestrator).describe()
-        return {**described, **self._cmd_workload("list_workloads", [])}
+        return {
+            **runtime_of(self.orchestrator).describe(),
+            **self._cmd_workload("list_workloads", []),
+            "writable": "apply_manifest" in self.allowed_commands,
+        }
 
     def _cmd_apply_manifest(self, args: list) -> dict:
         """Apply a manifest document, sent as data together with its options."""

@@ -9,7 +9,7 @@ const POLL = 2000;
 const $ = id => document.getElementById(id);
 
 let live = null;        // last answer of GET /api/manifest
-let draft = null;       // {yaml, view, error}, or null when nothing was edited
+let draft = null;       // {yaml, view, error, unchecked}, or null when nothing was edited
 let previewed = null;   // {yaml, instance, generation, changes} of the last preview
 let previous = null;    // the YAML replaced by the last apply
 let token = null;       // kept in memory only
@@ -17,11 +17,13 @@ let busy = false;       // a preview or an apply is in progress
 let epoch = 0;          // answers asked before an apply ended are out of date
 let polling = false;
 let stale = false;      // the form shows an older state than `live`
+let pressed = false;    // the pointer is down: nothing may move under it
 let edits = Promise.resolve();
 let editing = 0;        // edits sent and not answered yet
 let checking = null;
 let elsewhere = [];
 const overriding = new Set();  // fields set in code the user wants to replace
+const refused = new Map();     // key of a field -> {value, detail} the server refused
 
 // ---------------------------------------------------------------- elements
 
@@ -47,6 +49,9 @@ const has = (object, key) => Object.prototype.hasOwnProperty.call(object || {}, 
 
 async function api(path, body) {
     const headers = {};
+    if (token && /[^\x21-\x7e]/.test(token)) {  // Not a valid header, so never sent.
+        return { ok: false, status: 401, data: {}, detail: 'Invalid authentication token' };
+    }
     if (token) headers.Authorization = `Bearer ${token}`;
     if (body) headers['Content-Type'] = 'application/json';
     try {
@@ -66,17 +71,26 @@ async function api(path, body) {
 
 async function refresh() {
     if (polling || busy || document.hidden) return;
+    await read();
+}
+
+async function read() {
     polling = true;
     const asked = epoch;
     const answer = await api('');
     polling = false;
-    if (busy || asked !== epoch) return;
+    if (asked !== epoch) return;
     const locked = answer.status === 401
         || (answer.status === 403 && answer.detail === 'Not authenticated');
     show('token-form', locked);
+    if (locked && token) {
+        $('token-label').textContent = 'The server does not accept this token.';
+    }
     show('offline', !answer.ok && !locked, live && answer.status !== 501
         ? `${answer.detail}. This is the last known state.` : answer.detail);
-    if (answer.ok) receive(answer.data);
+    if (!answer.ok) return;
+    receive(answer.data);
+    if (draft && draft.unchecked) checkText(draft.yaml);
 }
 
 function receive(state) {
@@ -95,7 +109,8 @@ function receive(state) {
     }
     const differences = compare(old.view, state.view);
     if (old.instance !== state.instance) differences.unshift('The orchestrator was started again');
-    if (draft && draft.view && !editing && !compare(draft.view, state.view).length) {
+    if (draft && draft.view && !editing && !refused.size
+        && !compare(draft.view, state.view).length) {
         draft = null;  // What the draft asked for is running.
         elsewhere = [];
         render();
@@ -108,8 +123,11 @@ function receive(state) {
 }
 
 async function loop() {
-    await refresh();
-    setTimeout(loop, POLL);
+    try {
+        await refresh();
+    } finally {
+        setTimeout(loop, POLL);
+    }
 }
 
 // ---------------------------------------------------------------- draft
@@ -123,34 +141,57 @@ function pendingField() {
         && element.value !== element.dataset.initial ? element : null;
 }
 
-const isEditing = () => draft !== null || editing > 0 || pendingField() !== null;
+const isEditing = () => draft !== null || editing > 0 || refused.size > 0
+    || pendingField() !== null;
 
-function setDraft(yaml, result, error = null) {
-    draft = !error && yaml === live.yaml ? null : { yaml, view: result, error };
+// Text that YAML reads as something else than a string, and is meant to be.
+const isData = text =>
+    /^(-?\d+(\.\d+)?([eE][+-]?\d+)?|true|false|null|\[[^]*\]|\{[^]*\})$/.test(text.trim());
+
+function setDraft(yaml, result, error = null, unchecked = false) {
+    draft = !error && yaml === live.yaml ? null : { yaml, view: result, error, unchecked };
     if (!draft) elsewhere = [];
     show('applied', false);
     show('apply-error', false);
 }
 
-// One at a time and in order: each edit starts from the text of the previous one.
-function edit(changes, field) {
-    const initial = field && field.dataset.initial;
-    if (field && has(field.dataset, 'initial')) field.dataset.initial = field.value;  // Sent.
+// One at a time and in order. `build` gets the view the previous edit left, because
+// the one the user saw may have moved on: positions and lists would be wrong.
+// Resolves to whether the edit was accepted.
+function edit(build, field) {
+    const key = field && field.dataset.key;
+    const value = field && field.value;
+    if (field && has(field.dataset, 'initial')) field.dataset.initial = value;  // Sent.
     editing += 1;
-    edits = edits.then(async () => {
-        const answer = await api('/draft', { yaml: yamlText(), edits: changes });
-        editing -= 1;
-        if (!answer.ok) {
-            if (field) {
-                field.setAttribute('aria-invalid', 'true');
-                if (initial !== undefined) field.dataset.initial = initial;
+    renderActions();
+    const result = edits.then(async () => {
+        try {
+            const changes = build(view());
+            if (!changes.length) return true;
+            const answer = await api('/draft', { yaml: yamlText(), edits: changes });
+            if (!answer.ok) {
+                // Without a field there is nothing to correct, only something to repeat.
+                if (key) refused.set(key, { value, detail: answer.detail });
+                show('draft-error', true, answer.detail);
+                if (key) renderForm();
+                return false;
             }
-            show('draft-error', true, answer.detail);
-            return;
+            refused.delete(key);
+            setDraft(answer.data.yaml, answer.data.view);
+            // Back where it started, whatever the way the YAML is written.
+            if (draft && !compare(live.view, draft.view).length) setDraft(live.yaml, null);
+            return true;
+        } catch (error) {
+            show('draft-error', true, `This edit cannot be made here: ${error.message}`);
+            return false;
         }
-        setDraft(answer.data.yaml, answer.data.view);
-        render();
+    }).then(accepted => {
+        editing -= 1;
+        if (accepted) render();
+        else renderActions();
+        return accepted;
     });
+    edits = result.catch(() => false);  // The next edit must run anyway.
     return edits;
 }
 
@@ -159,9 +200,13 @@ const setString = (path, string) => ({ op: 'set', path, string });
 const remove = path => ({ op: 'remove', path });
 
 async function checkText(yaml) {
+    draft.unchecked = false;
     const answer = await api('/draft', { yaml });
     if (!draft || draft.yaml !== yaml) return;  // Typed further meanwhile.
-    setDraft(yaml, answer.ok ? answer.data.view : null, answer.ok ? null : answer.detail);
+    // Only a 4xx is about the text. After any other failure it is checked again.
+    const unchecked = !answer.ok && ![400, 422].includes(answer.status);
+    setDraft(yaml, answer.ok ? answer.data.view : null, answer.ok ? null : answer.detail,
+        unchecked);
     render();
 }
 
@@ -179,19 +224,25 @@ async function discard() {
     previewed = null;
     elsewhere = [];
     overriding.clear();
+    refused.clear();
     show('apply-error', false);
     render();
 }
 
 // ---------------------------------------------------------------- differences
 
+// Quoted when it would pass for a value of another type.
+const quoted = text => (isData(text) ? JSON.stringify(text) : text);
+
 function flatten(value, path = '', found = new Map()) {
-    if (Array.isArray(value)) {
+    if (typeof value === 'string') found.set(path, quoted(value));
+    else if (Array.isArray(value)) {
         if (value.every(item => typeof item !== 'object')) found.set(path, value.join(', '));
-        else value.forEach((item, index) => flatten(item, `${path}.${item.path || index}`, found));
+        else value.forEach((item, index) =>
+            flatten(item, `${path}.${(item && item.path) || index}`, found));
     } else if (value && typeof value === 'object') {
         if (typeof value.text === 'string') found.set(path, value.text);
-        else if (typeof value.string === 'string') found.set(path, value.string);
+        else if (typeof value.string === 'string') found.set(path, quoted(value.string));
         else {
             if (path && !Object.keys(value).length) found.set(path, 'empty');
             for (const [key, item] of Object.entries(value)) {
@@ -219,7 +270,12 @@ function compare(before, after) {
 // `kind` is the type the agent declares, or null when it is not known.
 function edited(path, kind, current, value) {
     if (kind === 'string' || (kind !== 'float' && kind !== 'integer' && current
-        && has(current, 'string'))) return setString(path, value);
+        && has(current, 'string')) || !isData(value)) {
+        // As YAML, `#ff0000` would be empty and `a: b` a mapping. An open bracket is
+        // more likely a list to finish than a text.
+        return !kind || kind === 'string' || !/^\s*[[{]/.test(value)
+            ? setString(path, value) : setText(path, value);
+    }
     const wasFloat = kind === 'float'
         || (!kind && current && /^-?\d+(\.\d+|[eE])/.test(current.text));
     return setText(path, wasFloat && /^-?\d+$/.test(value.trim()) ? `${value.trim()}.0` : value);
@@ -235,7 +291,11 @@ function input(path, value, label, changed, options = {}) {
         spellcheck: 'false',
         ...options,
         onchange: () => changed(element.value, element),
-        onfocusout: () => { if (stale) setTimeout(() => stale && !isEditing() && render()); },
+        onfocusout: () => setTimeout(() => {
+            if (!stale || isEditing()) return;
+            elsewhere = [];
+            render();
+        }),
     });
     element.value = value;
     return element;
@@ -254,7 +314,7 @@ function select(path, value, label, choices, changed) {
 
 function valueField(path, kind, current, label) {
     const value = current ? (has(current, 'string') ? current.string : current.text) : '';
-    const save = (next, element) => edit([
+    const save = (next, element) => edit(() => [
         next === '' && !(current && !kind) ? remove(path) : edited(path, kind, current, next),
     ], element);
     if (kind === 'boolean' && (!current || ['true', 'false'].includes(current.text))) {
@@ -262,7 +322,13 @@ function valueField(path, kind, current, label) {
             [['', 'class default'], ['true', 'true'], ['false', 'false']], save);
     }
     return input(path, value, label, (next, element) => {
-        if (next === '' && !current) return;
+        if (next === '' && !current) {
+            refused.delete(element.dataset.key);
+            element.removeAttribute('aria-invalid');
+            renderNotices();
+            renderActions();
+            return;
+        }
         save(next, element);
     }, { placeholder: current ? 'empty' : 'class default' });
 }
@@ -278,16 +344,54 @@ const resource = (id, name, head, ...rows) => h('div', { class: 'resource', id }
 
 const section = (title, ...children) => h('section', {}, h('h2', {}, title), ...children);
 
-function adder(label, fields, action) {
-    const form = h('div', { class: 'add' }, ...fields,
-        h('button', { type: 'button', onclick: () => {
+// `taken` returns the names in use: the same one again would replace the resource.
+function adder(label, scope, fields, taken, action) {
+    fields.forEach((field, index) => {
+        field.dataset.key = JSON.stringify(['add', label, ...scope, index]);
+        field.dataset.added = '';
+        field.addEventListener('input', () => field.setCustomValidity(''));
+    });
+    return h('div', { class: 'add' }, ...fields,
+        h('button', { type: 'button', onclick: async () => {
             const values = fields.map(field => field.value.trim());
             const empty = fields.find((_, index) => !values[index]);
-            if (empty) empty.focus();
-            else action(...values);
+            if (empty) {
+                empty.focus();
+                return;
+            }
+            if (taken(view()).includes(values[0])) {
+                fields[0].setCustomValidity(`${values[0]} already exists`);
+                fields[0].reportValidity();
+                return;
+            }
+            const keys = fields.map(field => field.dataset.key);
+            fields.forEach(field => { if (field.tagName === 'INPUT') field.value = ''; });
+            if (await edit(document_ => action(document_, ...values))) return;
+            keys.forEach((key, index) => {
+                const field = find(key);
+                if (field) field.value = values[index];
+            });
         } }, label));
-    return form;
 }
+
+const find = key => [...$('form').querySelectorAll('[data-key]')]
+    .find(element => element.dataset.key === key);
+
+// A new value has no type yet: the choice follows the text until the user makes it.
+function typedValue() {
+    const value = blank('Value');
+    const type = h('select', { 'aria-label': 'Read the value as' },
+        h('option', { value: 'text' }, 'as text'),
+        h('option', { value: 'data' }, 'as number, list or YAML'));
+    value.addEventListener('input', () => {
+        if (!type.dataset.chosen) type.value = isData(value.value) ? 'data' : 'text';
+    });
+    type.addEventListener('change', () => { type.dataset.chosen = 'yes'; });
+    return [value, type];
+}
+
+const newValue = (path, value, type) =>
+    (type === 'data' ? setText(path, value) : setString(path, value));
 
 const blank = label => h('input', { 'aria-label': label, placeholder: label, autocomplete: 'off' });
 const pick = (label, names) => h('select', { 'aria-label': label },
@@ -304,16 +408,19 @@ function configMaps(document) {
         ...Object.entries(maps).map(([name, values]) => {
             const path = ['configMaps', name];
             return resource(`configmap-${name}`, name,
-                [linkButton('Remove', () => edit([remove(path)]), `Remove ConfigMap ${name}`)],
+                [linkButton('Remove', () => edit(() => [remove(path)]),
+                    `Remove ConfigMap ${name}`)],
                 ...Object.entries(values).map(([key, value]) => row(key,
                     valueField([...path, key], null, value, `${name} ${key}`),
-                    linkButton('Remove', () => edit([remove([...path, key])]),
+                    linkButton('Remove', () => edit(() => [remove([...path, key])]),
                         `Remove ${key} from ${name}`))),
-                adder('Add value', [blank('Key'), blank('Value')],
-                    (key, value) => edit([setText([...path, key], value)])));
+                adder('Add value', [name], [blank('Key'), ...typedValue()],
+                    now => Object.keys((now.configMaps || {})[name] || {}),
+                    (_, key, value, type) => [newValue([...path, key], value, type)]));
         }),
-        adder('Add ConfigMap', [blank('Name'), blank('First key'), blank('Value')],
-            (name, key, value) => edit([setText(['configMaps', name, key], value)])));
+        adder('Add ConfigMap', [], [blank('Name'), blank('First key'), ...typedValue()],
+            now => Object.keys(now.configMaps || {}),
+            (_, name, key, value, type) => [newValue(['configMaps', name, key], value, type)]));
 }
 
 function configField(name, item, field, kind, document) {
@@ -327,7 +434,7 @@ function configField(name, item, field, kind, document) {
         const source = ((document.configMaps || {})[reference.configMap] || {})[key];
         return row(field, h('span', {}, `← ${reference.configMap}`, key === field ? null
             : h('code', {}, ` ${key}`)),
-            source && linkButton('Use a value instead', () => edit([
+            source && linkButton('Use a value instead', () => edit(() => [
                 remove([...base, 'configRefs', field]), { op: 'set', path, ...source },
             ]), `Use a value for ${label}`));
     }
@@ -340,9 +447,7 @@ function configField(name, item, field, kind, document) {
         kind && linkButton('Use a value instead', () => {
             overriding.add(id);
             render();
-            for (const element of $('form').querySelectorAll('[data-key]')) {
-                if (element.dataset.key === id) element.focus();
-            }
+            find(id).focus();
         }, `Use a value for ${label}`));
     }
     const sources = Object.entries(document.configMaps || {}).flatMap(([map, values]) =>
@@ -352,13 +457,18 @@ function configField(name, item, field, kind, document) {
             if (!choice) return;
             const [map, key] = JSON.parse(choice);
             const target = [...base, 'configRefs', field];
-            edit([
-                ...(value ? [remove(path)] : []),
+            edit(now => [
+                ...(has(now.deployments[name].config, field) ? [remove(path)] : []),
                 setString([...target, 'configMap'], map),
                 ...(key === field ? [] : [setString([...target, 'key'], key)]),
             ]);
         }) : null;
-    return row(field, valueField(path, kind, value, label), link);
+    return row(field, valueField(path, kind, value, label), code
+        ? linkButton('Keep the one set in code', () => {
+            overriding.delete(id);
+            refused.delete(id);
+            render();
+        }, `Keep the value of ${label}`) : link);
 }
 
 function removeRoutes(document, unwanted) {
@@ -379,6 +489,13 @@ function removeServices(document, names) {
     ];
 }
 
+const agentOf = name => (has(live.agents, name) ? live.agents[name]
+    : { config: {}, capabilities: {} });
+
+// Anything else than a number is sent as text, for the server to name the problem.
+const number = (path, value) =>
+    (isData(value) ? setText(path, value) : setString(path, value));
+
 function deployments(document) {
     const names = Object.keys(live.agents);
     return section('Deployments',
@@ -387,30 +504,29 @@ function deployments(document) {
             const code = inCode(...path, 'config').map(entry => entry.path[3]);
             // An entry for the whole Config: no field of it can take a value.
             const whole = code.includes(undefined);
-            const kinds = whole ? {} : (live.agents[item.agent] || { config: {} }).config;
+            const kinds = whole ? {} : agentOf(item.agent).config;
             const fields = new Set([
                 ...Object.keys(item.configRefs || {}), ...Object.keys(item.config || {}),
                 ...Object.keys(kinds), ...code.filter(field => field !== undefined),
             ]);
-            const changeAgent = agent => {
-                const known = (live.agents[agent] || { config: {} }).config;
-                edit([setString([...path, 'agent'], agent),
-                    ...['config', 'configRefs'].flatMap(part => Object.keys(item[part] || {})
-                        .filter(field => !has(known, field))
+            const changeAgent = agent => edit(now => [setString([...path, 'agent'], agent),
+                ...['config', 'configRefs'].flatMap(part =>
+                    Object.keys(now.deployments[name][part] || {})
+                        .filter(field => !has(agentOf(agent).config, field))
                         .map(field => remove([...path, part, field])))]);
-            };
-            const services = Object.entries(document.services || {})
-                .filter(([, service]) => service.workload === name).map(([service]) => service);
             return resource(`deployment-${name}`, name, [
                 h('span', { 'data-ready': name }),
-                linkButton('Remove', () => edit([
-                    ...removeServices(document, services), remove(path),
+                linkButton('Remove', () => edit(now => [
+                    ...removeServices(now, Object.entries(now.services || {})
+                        .filter(([, service]) => service.workload === name)
+                        .map(([service]) => service)),
+                    remove(path),
                 ]), `Remove Deployment ${name}`),
             ],
             row('Agent', select([...path, 'agent'], String(item.agent), `${name} agent`,
                 names.map(agent => [agent, agent]), changeAgent)),
             row('Replicas', input([...path, 'replicas'], String(item.replicas), `${name} replicas`,
-                (value, element) => edit([setText([...path, 'replicas'], value)], element),
+                (value, element) => edit(() => [number([...path, 'replicas'], value)], element),
                 { inputmode: 'numeric', 'data-replicas': name })),
             ...[...fields].map(field =>
                 configField(name, item, field, kinds[field] || null, document)),
@@ -419,11 +535,12 @@ function deployments(document) {
             inCode(...path, 'plugin').length
                 ? row('Plugin', h('span', { class: 'quiet' }, 'set in code')) : null);
         }),
-        names.length ? adder('Add Deployment', [blank('Name'), pick('Agent', names)],
-            (name, agent) => edit([
+        names.length ? adder('Add Deployment', [], [blank('Name'), pick('Agent', names)],
+            now => Object.keys(now.deployments || {}),
+            (_, name, agent) => [
                 setString(['deployments', name, 'agent'], agent),
                 setText(['deployments', name, 'replicas'], '1'),
-            ])) : h('p', { class: 'quiet' }, 'No agent class is available to add a Deployment.'));
+            ]) : h('p', { class: 'quiet' }, 'No agent class is available to add a Deployment.'));
 }
 
 function services(document) {
@@ -432,41 +549,55 @@ function services(document) {
         ...Object.entries(document.services || {}).map(([name, item]) => row(name,
             select(['services', name, 'workload'], String(item.workload), `${name} workload`,
                 workloads.map(workload => [workload, workload]),
-                workload => edit([setString(['services', name, 'workload'], workload)])),
-            linkButton('Remove', () => edit(removeServices(document, [name])),
+                workload => edit(() => [setString(['services', name, 'workload'], workload)])),
+            linkButton('Remove', () => edit(now => removeServices(now, [name])),
                 `Remove Service ${name}`))),
         ...inCode('services').map(item => row(item.path[1], h('span', {}, `calls ${item.text}`),
             h('span', { class: 'quiet' }, 'set in code'))),
-        workloads.length ? adder('Add Service', [blank('Name'), pick('Deployment', workloads)],
-            (name, workload) => edit([setString(['services', name, 'workload'], workload)])) : null);
+        workloads.length ? adder('Add Service', [], [blank('Name'), pick('Deployment', workloads)],
+            now => Object.keys(now.services || {}),
+            (_, name, workload) => [setString(['services', name, 'workload'], workload)]) : null);
 }
+
+const routesOf = document => (document.gateway || {}).routes || [];
 
 function route(document, item, index) {
     const path = ['gateway', 'routes', index];
+    // Found by its address, because an earlier edit may have moved it.
+    const change = build => (now => {
+        const position = routesOf(now).findIndex(other => other.path === item.path);
+        if (position < 0) throw new Error(`the Route ${item.path} is no longer there`);
+        return build(['gateway', 'routes', position], routesOf(now)[position]);
+    });
     const services = Object.keys(document.services || {});
     const workload = ((document.services || {})[item.service] || {}).workload;
     const agent = ((document.deployments || {})[workload] || {}).agent;
-    const declared = Object.entries((live.agents[agent] || { capabilities: {} }).capabilities)
+    const declared = Object.entries(agentOf(agent).capabilities)
         .filter(([, effects]) => !effects).map(([name]) => name);
     const chosen = item.capabilities || [];
     const names = [...new Set([...declared, ...chosen])];
     return resource(`route-${index}`, String(item.path), [
-        linkButton('Remove', () => edit(removeRoutes(document, other => other === item)),
+        linkButton('Remove', () => edit(now =>
+            removeRoutes(now, other => other.path === item.path)),
             `Remove Route ${item.path}`),
     ],
     row('Path', input([...path, 'path'], String(item.path), `Route ${item.path} path`,
-        (value, element) => edit([setString([...path, 'path'], value)], element))),
+        (value, element) => edit(change(at => [setString([...at, 'path'], value)]), element))),
     row('Service', select([...path, 'service'], String(item.service), `Route ${item.path} service`,
         services.map(name => [name, name]),
-        name => edit([setString([...path, 'service'], name)]))),
+        name => edit(change(at => [setString([...at, 'service'], name)])))),
     row('Capabilities', h('span', { class: 'checks' }, ...names.map(name => {
         const box = h('input', {
             type: 'checkbox',
             'data-key': JSON.stringify([...path, 'capabilities', name]),
-            onchange: () => edit([{
-                op: 'set', path: [...path, 'capabilities'],
-                strings: names.filter(other => (other === name ? box.checked : chosen.includes(other))),
-            }]),
+            onchange: () => {
+                const { checked } = box;
+                edit(change((at, now) => [{
+                    op: 'set', path: [...at, 'capabilities'],
+                    strings: names.filter(other =>
+                        (other === name ? checked : (now.capabilities || []).includes(other))),
+                }]));
+            },
         });
         box.checked = chosen.includes(name);
         return h('label', {}, box, ` ${name}`);
@@ -481,11 +612,13 @@ function routes(document) {
         ...list.map((item, index) => route(document, item, index)),
         ...inCode('gateway', 'routes').map(item => row(item.path[2],
             h('span', {}, `calls ${item.text}`), h('span', { class: 'quiet' }, 'set in code'))),
-        gateway && names.length ? adder('Add Route', [blank('Path'), pick('Service', names)],
-            (path, service) => {
-                const target = ['gateway', 'routes', list.length];
-                edit([setString([...target, 'path'], path), setString([...target, 'service'], service),
-                    { op: 'set', path: [...target, 'capabilities'], strings: [] }]);
+        gateway && names.length ? adder('Add Route', [], [blank('Path'), pick('Service', names)],
+            now => routesOf(now).map(item => item.path),
+            (now, path, service) => {
+                const target = ['gateway', 'routes', routesOf(now).length];
+                return [setString([...target, 'path'], path),
+                    setString([...target, 'service'], service),
+                    { op: 'set', path: [...target, 'capabilities'], strings: [] }];
             }) : null,
         gateway || inCode('gateway', 'routes').length ? null : h('p', { class: 'quiet' },
             'The HTTP gateway is off. Turning it on needs a restart.'));
@@ -498,7 +631,7 @@ function capacity(document) {
     return section('Orchestrator',
         row('Worker slots', input(path, String((document.orchestrator || {}).maxWorkers ?? ''),
             'Worker slots', (value, element) =>
-                edit([value === '' ? remove(path) : setText(path, value)], element),
+                edit(() => [value === '' ? remove(path) : number(path, value)], element),
             { inputmode: 'numeric' })),
         other.length ? h('p', { class: 'quiet' },
             `Also set in code: ${other.map(item => item.path.join('.')).join(', ')}`) : null);
@@ -516,6 +649,8 @@ function jobState(item) {
 
 function renderForm() {
     const form = $('form');
+    const added = [...form.querySelectorAll('[data-added]')]
+        .map(element => [element.dataset.key, element.value, element.dataset.chosen]);
     const active = form.contains(document.activeElement) ? document.activeElement : null;
     const kept = active && active.dataset.key && {
         key: active.dataset.key,
@@ -529,14 +664,26 @@ function renderForm() {
         routes(document_), capacity(document_),
         h('section', { id: 'jobs' }));
     stale = false;
-    if (!kept) return;
-    for (const element of form.querySelectorAll('[data-key]')) {
-        if (element.dataset.key !== kept.key) continue;
-        element.focus({ preventScroll: true });
-        if (kept.value !== null) element.value = kept.value;
-        if (kept.selection != null) element.setSelectionRange(kept.selection, kept.selection);
-        break;
+    for (const [key, value, chosen] of added) {
+        const element = find(key);
+        if (!element) continue;
+        if (element.tagName === 'INPUT' || [...element.options].some(item => item.value === value)) {
+            element.value = value;
+        }
+        if (chosen) element.dataset.chosen = chosen;
     }
+    for (const [key, { value }] of refused) {
+        const element = find(key);
+        if (element) {
+            element.value = value;
+            element.setAttribute('aria-invalid', 'true');
+        } else refused.delete(key);
+    }
+    const element = kept && find(kept.key);
+    if (!element) return;
+    element.focus({ preventScroll: true });
+    if (kept.value !== null) element.value = kept.value;
+    if (kept.selection != null) element.setSelectionRange(kept.selection, kept.selection);
 }
 
 function isSettled(item) {
@@ -572,7 +719,9 @@ function renderNotices() {
     show('changed-elsewhere', elsewhere.length > 0);
     const lines = elsewhere.slice(-20);
     $('elsewhere-list').replaceChildren(...lines.map(line => h('li', {}, line)));
-    show('draft-error', Boolean(draft && draft.error), (draft && draft.error) || '');
+    const [first] = refused.values();
+    const detail = (draft && draft.error) || (first && first.detail) || '';
+    show('draft-error', detail !== '', detail);
 }
 
 const isPreviewed = () => previewed !== null && previewed.yaml === yamlText()
@@ -583,10 +732,11 @@ function renderActions() {
     const changes = isPreviewed() ? previewed.changes : null;
     const removals = Boolean(changes) && changes.some(item => item.action === 'delete');
     $('form').disabled = busy || Boolean(draft && !draft.view);
-    $('yaml').readOnly = busy;
+    $('yaml').readOnly = busy || editing > 0;
     $('download').disabled = false;
-    $('preview').disabled = busy || !live.can_apply || Boolean(draft && !draft.view);
-    show('discard-draft', draft !== null);
+    $('preview').disabled = busy || !live.can_apply || Boolean(draft && !draft.view)
+        || refused.size > 0;
+    show('discard-draft', draft !== null || refused.size > 0 || overriding.size > 0);
     $('discard-draft').disabled = busy;
     show('changes', changes !== null);
     $('changes').replaceChildren(...((changes && changes.length) ? changes.map(item =>
@@ -599,13 +749,18 @@ function renderActions() {
         || (removals && !$('confirm-removals').checked);
     show('load-previous', previous !== null && previous !== yamlText());
     $('draft-state').textContent = !live.can_apply
-        ? 'Read only. Start pyorchestrate-web with --allow-control to preview and apply.'
+        ? `Read only. ${live.read_only}`
         : draft ? 'You have a draft. Nothing changes until you apply it.'
             : 'No draft. The page follows the orchestrator.';
 }
 
 function render() {
     if (!live) return;
+    if (pressed) {  // A click needs its button to be the same when it ends.
+        stale = true;
+        renderActions();
+        return;
+    }
     renderForm();
     if ($('yaml').value !== yamlText()) $('yaml').value = yamlText();
     renderNotices();
@@ -627,8 +782,9 @@ async function submit(action, body) {
     show('applied', false);
     renderActions();
     const answer = await api(action, body);
-    busy = false;
     epoch += 1;
+    if (action === '/apply' && answer.ok) return answer;  // Busy until it is read back.
+    busy = false;
     if (!answer.ok) {
         const moved = answer.status === 409 && answer.detail.startsWith('the generation is');
         show('apply-error', true, moved
@@ -670,7 +826,11 @@ async function apply() {
         draft = null;
         elsewhere = [];
         overriding.clear();
+        refused.clear();
         show('applied', true);
+        // An edit made on the state before the apply would undo it.
+        await read();
+        busy = false;
     }
     previewed = null;
     renderActions();
@@ -713,5 +873,16 @@ $('token-form').addEventListener('submit', event => {
     refresh();
 });
 document.addEventListener('visibilitychange', refresh);
+document.addEventListener('pointerdown', () => { pressed = true; }, true);
+for (const name of ['pointerup', 'pointercancel', 'blur']) {
+    window.addEventListener(name, event => {
+        if (name === 'blur' && event.target !== window) return;  // Only a field.
+        setTimeout(() => {  // After the click.
+            if (!pressed) return;
+            pressed = false;
+            if (stale) render();
+        });
+    }, true);
+}
 choose('form');
 loop();

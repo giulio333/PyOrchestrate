@@ -44,7 +44,8 @@ Open `http://127.0.0.1:8000`.
 Routes and worker slots of the orchestrator, and changes them without a restart. It
 works the same way whether [`pyorchestrate run`](/cli/configuration#run-from-a-yaml-manifest)
 or a Python program started it. Install the `manifest` extra as well, and allow the
-changes:
+changes. The orchestrator must allow them too: in a manifest,
+`orchestrator.commands` needs `allow: development`.
 
 ```bash
 pip install "PyOrchestrate[web,manifest]"
@@ -67,9 +68,13 @@ use **Download YAML** to replace your file. For a program, carry the change over
 its code.
 </Warning>
 
-What a manifest cannot express is marked "set in code" and is read only: see
+What a manifest cannot express is marked "set in code" and is kept as it is: see
 [Orchestrators Started from Python](/cli/configuration#orchestrators-started-from-python).
-Jobs are listed but cannot be edited. Removing the last Deployment ends an
+Where the page offers **Use a value instead**, a value takes its place. Jobs are
+listed but cannot be edited.
+
+A manifest needs at least one Deployment and, with a `gateway` section, one Route, so
+the last ones cannot be removed. Scaling every Deployment to zero ends an
 orchestrator that runs with `RunMode.STOP_ON_EMPTY`.
 
 The page shows configuration values, ConfigMaps included, to anyone who can open the
@@ -189,7 +194,7 @@ The `/api/manifest` endpoints answer with the result alone, and with
 | `409` | The manifest cannot be applied as things are now: something changed in the meantime, a removal was not confirmed, or a field needs a restart |
 | `422` | The request body does not have the expected shape |
 | `501` | The `manifest` extra is not installed |
-| `503` | The orchestrator does not answer |
+| `503` | The orchestrator does not answer, or a preview took more than 30 seconds |
 | `504` | The orchestrator received the manifest but did not answer within 30 seconds. The changes may have been applied: read the manifest again |
 
 ZeroMQ requests run in worker threads. A slow or unreachable orchestrator does not block the web event loop, so `/api/health` can still respond while monitoring requests wait for their five-second timeout. The command interface may still process commands sequentially.

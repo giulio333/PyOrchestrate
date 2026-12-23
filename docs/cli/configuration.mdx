@@ -222,8 +222,8 @@ removes them:
 - Jobs, plugins, and the `Config` fields without a supported type annotation or
   with a value of another type, such as `5` in a `float` field;
 - every field of a `Config` that cannot be rebuilt from its defaults: its
-  constructor requires arguments or computes some fields, or it is an instance of
-  a subclass of the agent's `Config`;
+  constructor requires arguments or computes a field from one you set, or it is an
+  instance of a subclass of the agent's `Config`;
 - Services of a Job, and Routes with a hostname or with side effects;
 - the other settings of `Orchestrator.Config` and of the gateway.
 
@@ -232,6 +232,10 @@ the file adds the Deployment one of these Services was missing, the Service has 
 be listed too, or removed with `--prune`.
 Another `agent` is refused for a Deployment that would lose settings this way.
 The program itself does not change: when it restarts, it applies its own values.
+
+A manifest sets the fields of a `Config` after building it. If the constructor
+computes a field from another, such as a URL from a host, compute it in the agent's
+`setup` instead, or it keeps the value of the default host.
 
 ### Manifest Fields
 

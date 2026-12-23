@@ -430,6 +430,36 @@ def _whole_config(
     )
 
 
+def _refuse_computed(
+    config_type: type[BaseClass.Config],
+    chosen: Mapping[str, Any],
+    initial: Mapping[str, Any],
+) -> None:
+    """Raise if the constructor computes a field from one of the chosen ones.
+
+    Setting only the first later would leave the other out of date.
+    """
+    if config_type.__init__ in (BaseClass.Config.__init__, object.__init__):
+        return
+    again = _own_settings(config_type())
+    # What differs between two defaults, such as an id, says nothing.
+    steady = {
+        name: value
+        for name, value in initial.items()
+        if name in again and _same_setting(value, again[name])
+    }
+    for chosen_name, chosen_value in chosen.items():
+        try:
+            built = _own_settings(config_type(**{chosen_name: deepcopy(chosen_value)}))
+        except Exception:
+            continue  # Not an argument, or not one that works alone.
+        for name, value in steady.items():
+            if name != chosen_name and not (
+                name in built and _same_setting(value, built[name])
+            ):
+                raise ValueError(f"{name} is computed from {chosen_name}")
+
+
 def _take_apart(
     template: AgentTemplate, config: BaseClass.Config, refs: Mapping[str, ConfigMapRef]
 ) -> Declaration:
@@ -445,6 +475,7 @@ def _take_apart(
             continue
         plain = _is_plain(config_type, name, value)
         (values if plain else code)[name] = value
+    _refuse_computed(config_type, {**values, **code}, initial)
     for name, value in code.items():
         _assign(base, name, value)
     rebuilt = config_from_values(agent_class, values, base)

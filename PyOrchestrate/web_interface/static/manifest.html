@@ -32,7 +32,7 @@
     </header>
 
     <form id="token-form" class="notice" hidden>
-        <label for="token">This server requires its access token.</label>
+        <label for="token" id="token-label">This server requires its access token.</label>
         <input id="token" type="password" autocomplete="off" required>
         <button type="submit">Open</button>
     </form>
@@ -53,11 +53,11 @@
 
         <aside aria-label="Changes">
             <h2>Changes</h2>
-            <p id="draft-state"></p>
             <div class="actions">
                 <button type="button" id="preview" disabled>Preview</button>
                 <button type="button" id="discard-draft" hidden>Discard draft</button>
             </div>
+            <p id="draft-state"></p>
             <p id="apply-error" class="error" role="alert" hidden></p>
             <ul id="changes" aria-live="polite" hidden></ul>
             <label id="confirm-row" hidden>
