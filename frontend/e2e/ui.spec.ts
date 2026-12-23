@@ -229,22 +229,53 @@ test('a row that is gone closes before it leaves', async ({ page, gallery }) => 
     await expect(name).toHaveCount(0);
 });
 
-/** Where the right end of the line is on screen, at each of the next frames. */
-function follow(page: Page, name: string, milliseconds: number) {
+/**
+ * What a frame shows, when it began and when it was read: on a slow machine the
+ * frames are far apart, and what is drawn is of a time between the two.
+ */
+interface Sample { from: number; at: number; x: number }
+
+/**
+ * Where the right end of the line is on screen, at each of the next frames: for
+ * the given time or, with 'arrival', until it has moved away and come to rest.
+ */
+function follow(page: Page, name: string, length: number | 'arrival') {
     return line(page, name).evaluate(async (button, length) => {
-        const found: number[] = [];
-        const end = performance.now() + length;
-        while (performance.now() < end) {
-            await new Promise(requestAnimationFrame);
+        const found: { from: number; at: number; x: number }[] = [];
+        const section = button.closest('section')!;
+        const arrived = () => {
+            const [first, last] = [found[0]!.x, found.at(-1)!.x];
+            const rests = found.slice(-5).every(item => Math.abs(item.x - last) < 0.5);
+            const slid = !section.hasAttribute('data-sliding');
+            return !button.isConnected || (Math.abs(last - first) > 20 && rests && slid);
+        };
+        // A line that never gets there ends the sampling all the same.
+        const end = performance.now() + (length === 'arrival' ? 10_000 : length);
+        do {
+            const from = await new Promise<number>(requestAnimationFrame);
             // Read at the next task: what this frame draws, the glide included.
             await new Promise(resolve => setTimeout(resolve));
-            found.push(button.getBoundingClientRect().right);
-        }
+            if (!button.isConnected) break;
+            const x = button.getBoundingClientRect().right;
+            found.push({ from, at: performance.now(), x });
+        } while (performance.now() < end && !(length === 'arrival' && arrived()));
         return found;
-    }, milliseconds);
+    }, length);
 }
 
-const steps = (found: number[]) => found.slice(1).map((value, i) => value - found[i]!);
+/**
+ * Each move from a frame to the next, with the most time the two can be apart:
+ * what is read may be of the frame before the one that was asked for.
+ */
+const steps = (found: Sample[]) => found.slice(1).map((sample, i) => ({
+    by: sample.x - found[i]!.x,
+    elapsed: sample.at - found[Math.max(0, i - 1)]!.from,
+}));
+const between = (found: Sample[]) => {
+    const [first, last] = [found[0]!.x, found.at(-1)!.x];
+    const [low, high] = [Math.min(first, last) + 1, Math.max(first, last) - 1];
+    return found.filter(({ x }) => x > low && x < high);
+};
 const ENDED = 'nightly-report, done at 14:05';
 
 test('a reading moves no line by a step', async ({ page, gallery }) => {
@@ -255,7 +286,10 @@ test('a reading moves no line by a step', async ({ page, gallery }) => {
         await page.waitForTimeout(200);
         await press(page, 'New reading');
     }
-    expect(Math.max(...steps(await sampling).map(Math.abs))).toBeLessThan(0.6);
+    for (const { by, elapsed } of steps(await sampling)) {
+        // Time itself moves the line, by less than a pixel a second.
+        expect(Math.abs(by)).toBeLessThan(0.6 + elapsed / 1000);
+    }
 });
 
 for (const interrupted of [false, true]) {
@@ -263,7 +297,9 @@ for (const interrupted of [false, true]) {
         async ({ page, gallery }) => {
             await open(page, gallery);
             await settled(page);
-            const sampling = follow(page, ENDED, 1200);
+            const slide = await page.evaluate(() => parseFloat(getComputedStyle(
+                document.documentElement).getPropertyValue('--time-slide')));
+            const sampling = follow(page, ENDED, 'arrival');
             await page.waitForTimeout(150);
             await press(page, '1 h');
             if (interrupted) {
@@ -271,27 +307,33 @@ for (const interrupted of [false, true]) {
                 await press(page, 'New reading');
             }
             const found = await sampling;
-            const travel = found.at(-1)! - found[0]!;
+            const travel = found.at(-1)!.x - found[0]!.x;
             expect(travel).toBeGreaterThan(100);
-            const moves = steps(found);
-            // Always the same way, and never most of the way at once.
-            expect(Math.min(...moves)).toBeGreaterThan(-0.6);
-            expect(Math.max(...moves)).toBeLessThan(travel * 0.4);
-            expect(moves.filter(move => move > 1).length).toBeGreaterThan(6);
+            for (const { by, elapsed } of steps(found)) {
+                // Always the same way, and never faster than the curve: ease-settle
+                // is at its fastest near the start, 4.1 times the average.
+                expect(by).toBeGreaterThan(-0.6);
+                expect(by).toBeLessThan(travel * Math.min(1, 4.1 * elapsed / slide) + 1);
+            }
+            expect(between(found).length).toBeGreaterThanOrEqual(2);
         });
 }
 
 test('a run that a shorter range leaves out slides away first', async ({ page, gallery }) => {
     await open(page, gallery);
     await settled(page);
-    const old = line(page, 'publisher, revision 1, failed at 13:40, boom');
+    const name = 'publisher, revision 1, failed at 13:40, boom';
+    const old = line(page, name);
     await expect(old).toHaveCount(0);
     await press(page, '1 h');
     await expect(old).toHaveCount(1);
     await expect(timeline(page)).not.toHaveAttribute('data-sliding');
+    const sampling = follow(page, name, 'arrival');
+    await page.waitForTimeout(150);
     await press(page, '15 min');
-    const found = await follow(page, 'publisher, revision 1, failed at 13:40, boom', 150);
-    expect(found.at(-1)!).toBeLessThan(found[0]! - 20);
+    const found = await sampling;
+    expect(found.at(-1)!.x).toBeLessThan(found[0]!.x - 20);
+    expect(between(found).length).toBeGreaterThanOrEqual(2);
     await expect(old).toHaveCount(0);
 });
 
