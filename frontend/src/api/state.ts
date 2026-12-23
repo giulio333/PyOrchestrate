@@ -2,7 +2,6 @@
 import { ApiError, request } from './client';
 import type { Agent, AgentStats, HistoryEvent, Workload } from './types';
 
-const DAY_S = 86_400;
 const MAX_EVENTS = 20_000;
 // The orchestrator keeps the last two of each agent, apart from the other events.
 const HEARTBEAT = 'agent_heartbeat';
@@ -55,13 +54,15 @@ function toEvent(raw: HistoryAnswer['events'][number]): HistoryEvent {
     return { seq, t_wall, event_name, agent, severity, category, data: data ?? {} };
 }
 
-/** Drop what is older than a day and the heartbeats that newer ones replace. */
-function recent(events: HistoryEvent[], now: number): HistoryEvent[] {
+/**
+ * Drop the heartbeats that newer ones replace, as the orchestrator does. Nothing
+ * goes for its age: how far back a page looks is its own matter.
+ */
+function withoutOldBeats(events: HistoryEvent[]): HistoryEvent[] {
     const beats = new Map<string | null, number>();
     const kept: HistoryEvent[] = [];
     for (let i = events.length - 1; i >= 0; i -= 1) {
         const event = events[i]!;
-        if (event.t_wall < now - DAY_S) continue;
         if (event.event_name === HEARTBEAT) {
             const seen = beats.get(event.agent) ?? 0;
             if (seen === HEARTBEATS_KEPT) continue;
@@ -85,7 +86,7 @@ function remember(previous: EngineState | null, answer: HistoryAnswer): Remember
     const incoming = answer.events.map(toEvent);
     const held = base?.events ?? [];
     const all = incoming.length ? [...held, ...incoming] : held;
-    const kept = recent(all, answer.now);
+    const kept = withoutOldBeats(all);
     let events = kept.length === all.length ? all : kept;
     let since = base ? base.since : null;
     if (!base && full && store.oldest_seq > 1) {

@@ -17,16 +17,19 @@ function latest(events: HistoryEvent[], now: number) {
     return found.reverse();
 }
 
-export function LatestEvents({ events, now }: { events: HistoryEvent[]; now: number }) {
+export function LatestEvents({ events, now, since }: {
+    events: HistoryEvent[]; now: number;
+    /** Not null once events have been dropped: then `No events yet` would be false. */
+    since: number | null;
+}) {
     // The clock of a later reading changes only how yesterday is written.
     const day = new Date(now * 1000).toDateString();
     const shown = useMemo(() => latest(events, now), [events, day]);
     return (
         <section className={styles.events}>
             <h2 className={styles.heading}>Latest events</h2>
-            {shown.length
-                ? <EventList events={shown} visible={SHOWN} />
-                : <p className={styles.hint}>No events yet</p>}
+            {shown.length > 0 && <EventList events={shown} visible={SHOWN} />}
+            {!shown.length && since === null && <p className={styles.hint}>No events yet</p>}
         </section>
     );
 }

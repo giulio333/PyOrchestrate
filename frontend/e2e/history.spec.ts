@@ -6,7 +6,6 @@ import { type Console, expect, test } from './server';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const PYTHON = process.env.PYTHON ?? `${ROOT}.venv/bin/python`;
-const DAY_S = 86_400;
 
 async function scale(console: Console, replicas: number) {
     await promisify(execFile)(PYTHON, ['-m', 'PyOrchestrate.cli', 'scale', 'collector',
@@ -26,6 +25,7 @@ interface Told {
 interface History {
     events: Told[];
     now: number;
+    capacity_info: { stores: { __default__: Record<string, number> } };
 }
 
 /** Answer /api/history with what `change` makes of the answer of the server. */
@@ -284,7 +284,7 @@ test('announces what matches when a filter changes, and only then', async ({ pag
     await open(page, console);
     await expect(said(page)).toHaveAttribute('role', 'status');
     await expect(said(page)).toHaveText('');
-    // Since: it moves when an old event is forgotten, and nobody did anything.
+    // Since: it moves when the limits drop an event, and nobody did anything.
     await expect(note(page)).not.toHaveAttribute('role', 'status');
     await agent(page).fill('collector');
     await expect(said(page)).toHaveText(/^\d+ events$/);
@@ -303,19 +303,24 @@ test.describe('on a scrolled page', () => {
     test('a row forgotten with the focus gives it to its neighbour', async ({ page, console }) => {
         let later = false;
         await rewrite(page, (data, first) => {
-            // The twentieth is a minute short of a day old.
+            // The twentieth is a heartbeat, which two newer ones of its agent replace.
             data.events = first ? Array.from({ length: 40 }, (_, i) => told(
-                i + 1, data.now - (i === 19 ? DAY_S - 60 : 40 - i), 'agent_ready', `a${i + 1}.`)) : [];
-            if (later) data.now += 120;
+                i + 1, data.now - 40 + i, i === 19 ? 'agent_heartbeat' : 'agent_ready',
+                `a${i + 1}.`)) : [];
+            if (later) {
+                data.events = [41, 42].map(seq => told(seq, data.now, 'agent_heartbeat', 'a20.'));
+                later = false;
+            }
         });
         await open(page, console);
         await row(page, 'a20.').focus();
-        const before = await scrolled(page);
-        expect(before).toBeGreaterThan(0);
+        expect(await scrolled(page)).toBeGreaterThan(0);
+        // A row above the one that goes: nobody has scrolled away from it.
+        const before = await y(row(page, 'a22.'));
         later = true;
-        await expect(row(page, 'a20.')).toHaveCount(0);
+        await expect(row(page, 'a20.')).toHaveCount(2);
         await expect(row(page, 'a19.')).toBeFocused();
-        expect(await scrolled(page)).toBe(before);
+        expect(await y(row(page, 'a22.'))).toBe(before);
     });
 
     /** The orchestrator stops answering, and then answers again. */
@@ -515,7 +520,9 @@ test('keeps a chosen type when its last event is forgotten', async ({ page, cons
     let later = false;
     await rewrite(page, data => {
         if (!later) return;
-        data.now += 2 * DAY_S;
+        // The store has dropped events never read: what was held goes with them.
+        const info = data.capacity_info.stores.__default__;
+        Object.assign(info, { capacity: 1, current_size: 1, oldest_seq: 10_000 });
         data.events = [told(10_000, data.now, 'agent_ready', 'late')];
     });
     await open(page, console, '?type=agent_error');

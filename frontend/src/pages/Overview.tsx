@@ -60,7 +60,7 @@ function Loaded({ data, live }: { data: EngineState; live: boolean }) {
                         <TimelineName name={name} className={className} alone={alone(name)}
                             pressed={pressed === name} onPress={setPressed} />
                     ) : null)} />
-                <LatestEvents events={data.events} now={now} />
+                <LatestEvents events={data.events} now={now} since={since} />
             </main>
             <Workloads workloads={workloads} runs={runs} failing={failure?.name} now={now}
                 slots={data.slots} pressed={pressed} />

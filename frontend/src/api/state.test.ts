@@ -1,4 +1,9 @@
 import { afterEach, beforeEach, expect, expectTypeOf, test, vi } from 'vitest';
+import { openFailure } from '../pages/headline';
+import { jobRow } from '../pages/lines';
+import { runName } from '../timeline/runName';
+import { arrange, buildRuns, visible } from '../timeline/runs';
+import { duration, time } from '../ui/format';
 import { event, type Fake, fakeFetch, events, EVENTS, history, INSTANCE, NOW } from './fake';
 import recordedNext from './fixtures/history-next.json';
 import workloads from './fixtures/workloads.json';
@@ -169,19 +174,38 @@ test('heartbeats do not pile up', async () => {
     expect(seqs(state)).toEqual([1, 5, 6, 7, 8]);
 });
 
-test('keeps the last 24 hours of the engine', async () => {
+test('forgets nothing for its age', async () => {
     fake.history = [
-        history([event(1, { t_wall: NOW - 86_401 }), event(2, { t_wall: NOW - 86_399 })]),
-        history([], { now: NOW + 2 }),
-        history([event(3)], { now: NOW + 3 }),
+        history([event(1, { t_wall: NOW - 3 * 86_400 })]),
+        history([], { now: NOW + 86_400 }),
     ];
     const first = await read();
-    expect(seqs(first)).toEqual([2]);
-    const second = await read(first);
-    expect(second.events).toEqual([]);
-    // Nothing is left to tell the last seq from, yet it is not asked again.
-    await read(second);
-    expect(asked().at(-1)?.get('after_seq')).toBe('2');
+    expect(seqs(await read(first))).toEqual([1]);
+    expect(first.since).toBeNull();
+});
+
+test.each([
+    [25, '1 d 1 h'], [62, '2 d 14 h'], [72, '3 d'],
+])('read %i hours later, what was recorded still tells of the workloads', async (hours, uptime) => {
+    const started = EVENTS.find(item =>
+        item.event_name === 'agent_registered' && item.agent === 'collector')!.t_wall;
+    const ended = EVENTS.find(item =>
+        item.event_name === 'agent_terminated' && item.agent === 'nightly-report')!.t_wall;
+    const now = started + hours * 3600;
+    fake.history = [history(EVENTS, { now })];
+    const state = await read();
+    expect(state.events).toHaveLength(EVENTS.length);
+    const runs = buildRuns(state.events, state.agents);
+    const report = state.workloads.find(item => item.name === 'nightly-report')!;
+    expect(jobRow(report, runs, now).chip).toBe(time(ended, now));
+    const own = runs.find(run => run.agent === 'collector' && run.to === null)!;
+    expect(duration(now - own.from!)).toBe(uptime);
+    expect(runName(own, 'collector', false, now))
+        .toBe(`collector, revision 1, running since ${time(started, now)}`);
+    // What failed days ago is history, not a failure to tell, nor a line.
+    const groups = arrange(runs, state.workloads);
+    expect(openFailure(state.workloads, groups, now)).toBeNull();
+    expect(visible(groups, now, 86_400).map(group => group.name)).not.toContain('cleanup');
 });
 
 test('keeps at most 20 000 events, and says from when', async () => {
