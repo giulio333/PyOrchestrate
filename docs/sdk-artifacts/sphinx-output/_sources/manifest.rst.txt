@@ -20,6 +20,11 @@ PyOrchestrate.manifest.commands
 
 .. automodule:: PyOrchestrate.manifest.commands
 
+PyOrchestrate.manifest.projection
+---------------------------------
+
+.. automodule:: PyOrchestrate.manifest.projection
+
 PyOrchestrate.manifest.runtime
 ------------------------------
 

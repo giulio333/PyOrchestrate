@@ -20,7 +20,6 @@ from PyOrchestrate.core.orchestrator.event_store import EventRecord
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
 
 if TYPE_CHECKING:
-    from PyOrchestrate.manifest.runtime import ManifestRuntime
     from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator
 
 
@@ -262,7 +261,7 @@ class CommandHandler:
         elif command == "get_manifest":
             if args:
                 raise CommandException("get_manifest takes no arguments", 400)
-            return self._manifest_runtime().describe()
+            return self._cmd_get_manifest()
         elif command == "apply_manifest":
             return self._cmd_apply_manifest(args)
         elif command == "status" and args:
@@ -426,20 +425,21 @@ class CommandHandler:
             raise CommandException(str(error), 400) from error
         return self._workload_data(status)
 
-    def _manifest_runtime(self) -> "ManifestRuntime":
-        runtime = self.orchestrator.manifest_runtime
-        if runtime is None:
-            raise CommandException(
-                "the orchestrator was not started from a manifest, or is still "
-                "starting",
-                409,
-            )
-        return runtime
+    def _cmd_get_manifest(self) -> dict:
+        """Describe the running resources as a manifest, with their values."""
+        from PyOrchestrate.manifest.runtime import runtime_of
+
+        described = runtime_of(self.orchestrator).describe()
+        return {**described, **self._cmd_workload("list_workloads", [])}
 
     def _cmd_apply_manifest(self, args: list) -> dict:
         """Apply a manifest document, sent as data together with its options."""
         # Imported here: the manifest package builds on the orchestrator.
-        from PyOrchestrate.manifest.runtime import ManifestApplyError, ManifestConflict
+        from PyOrchestrate.manifest.runtime import (
+            ManifestApplyError,
+            ManifestConflict,
+            runtime_of,
+        )
         from PyOrchestrate.manifest.yaml_loader import ManifestError, check_document
 
         if len(args) != 2 or not isinstance(args[1], dict):
@@ -459,7 +459,7 @@ class CommandHandler:
             raise CommandException("expected_generation must be an integer", 400)
         try:
             document = check_document(args[0])
-            runtime = self._manifest_runtime()
+            runtime = runtime_of(self.orchestrator)
             result = asdict(runtime.apply(document, **options))
             return {**result, "changes": list(result["changes"])}
         except ManifestError as error:

@@ -11,7 +11,7 @@ import urllib.request
 
 import pytest
 
-from PyOrchestrate import AgentTemplate, DeploymentSpec, Orchestrator
+from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, Orchestrator
 from PyOrchestrate.client import request
 from test.test_manifest_cli import (
     EXAMPLE_AGENTS,
@@ -192,13 +192,13 @@ def test_wait_accepts_a_deployment_scaled_to_zero(tmp_path):
         assert app.apply("--wait", "30").returncode == 0
 
 
-def test_apply_without_permission_or_manifest_exits_1(tmp_path):
+def test_apply_without_permission_or_known_agents_exits_1(tmp_path):
     manifest = tmp_path / "app.yaml"
     manifest.write_text(WORKER)
     port = free_port()
     for allowed, reason in (
         ("production", "'apply_manifest' is not allowed"),
-        (None, "not started from a manifest"),
+        (None, "unknown agent 'Worker' (known: Server)"),
     ):
         orchestrator = Orchestrator(
             Orchestrator.Config(
@@ -215,6 +215,27 @@ def test_apply_without_permission_or_manifest_exits_1(tmp_path):
             orchestrator.shutdown()
         assert (result.returncode, result.stdout) == (1, "")
         assert reason in result.stderr
+
+
+def test_apply_prunes_an_orchestrator_started_from_code(tmp_path):
+    manifest = tmp_path / "app.yaml"
+    manifest.write_text(WORKER.replace("Worker", "Server").replace("workers", "other"))
+    address = f"tcp://127.0.0.1:{free_port()}"
+    orchestrator = Orchestrator(Orchestrator.Config(command_zmq_address=address))
+    try:
+        orchestrator.start()
+        orchestrator.apply(DeploymentSpec("workers", AgentTemplate(Server), 1))
+        orchestrator.apply(JobSpec("job", AgentTemplate(Server)))
+        command = ("apply", "-f", str(manifest), "--socket", address)
+        result = run_cli(*command)
+        assert result.returncode == 1
+        assert "requires prune: deployment workers" in result.stderr
+        assert run_cli(*command, "--prune").returncode == 0
+        assert set(orchestrator.resources().deployments) == {"other"}
+        job = orchestrator.workload("job")
+        assert (job.stopping, job.result) == (0, None)
+    finally:
+        orchestrator.shutdown()
 
 
 def test_unusable_file_or_address_exits_1(tmp_path):

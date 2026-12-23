@@ -1,9 +1,8 @@
 """Translate manifest data into the specs the orchestrator already accepts."""
 
 from collections.abc import Collection, Mapping
-from copy import deepcopy
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any
 
 from PyOrchestrate.core.agent.base_agent import AgentProtocol
 from PyOrchestrate.core.capabilities import collect_capabilities
@@ -24,6 +23,7 @@ from PyOrchestrate.core.workloads.spec import (
     AgentTemplate,
     DeploymentSpec,
     config_from_values,
+    has_defaults,
     prepare_spec,
 )
 from PyOrchestrate.manifest.yaml_loader import ManifestError
@@ -32,6 +32,9 @@ from PyOrchestrate.web_interface.gateway_routes import (
     RouteSpec,
     RouteTable,
 )
+
+if TYPE_CHECKING:
+    from PyOrchestrate.manifest.projection import LiveManifest
 
 _ENGINE = "PyOrchestrate.core.workloads."
 
@@ -55,10 +58,6 @@ class CompiledManifest:
     max_workers: int
     gateway: GatewayConfig | None
     commands: CommandsConfig | None = None
-    document: Mapping[str, object] = field(
-        default_factory=dict, compare=False, repr=False
-    )
-    """The data the specs were compiled from. It holds configuration values."""
 
 
 def _fields(
@@ -184,6 +183,7 @@ def _deployment(
     value: object,
     agents: Mapping[str, type[AgentProtocol]],
     maps: Mapping[str, AcceptedConfigMap],
+    base: AgentTemplate | None,
 ) -> DeploymentSpec:
     path = f"deployments.{name}"
     entry = _fields(value, path, ("agent", "replicas"), ("config", "configRefs"))
@@ -198,9 +198,18 @@ def _deployment(
             raise ManifestError(f"{path}.configRefs.{field}: already set in config")
     replicas = _integer(entry["replicas"], f"{path}.replicas", 0)
     agent_class = agents[agent]
+    if values and not has_defaults(getattr(agent_class, "Config")):
+        raise ManifestError(
+            f"{path}.config: the Config of {agent!r} requires arguments, so its "
+            "fields can only be set in code"
+        )
+    if base is None or base.agent_class is not agent_class:
+        base = AgentTemplate(agent_class)
     try:
-        config = config_from_values(agent_class, values) if values else None
-        template = AgentTemplate(agent_class, config, config_refs=refs or None)
+        config = base.config
+        if values:
+            config = config_from_values(agent_class, values, config)
+        template = replace(base, config=config, config_refs=refs or None)
         spec = DeploymentSpec(name, template, replicas)
         prepare_spec(spec, config_maps=maps)
     except Exception as error:
@@ -273,8 +282,34 @@ def _gateway(
         raise ManifestError(f"gateway.port: {error}") from error
 
 
+def _check_capacity(
+    deployments: Mapping[str, DeploymentSpec],
+    max_workers: int,
+    running: "LiveManifest | None",
+) -> None:
+    """Refuse a manifest that could not start, unless it already runs like that."""
+    replicas = sum(spec.replicas for spec in deployments.values())
+    now: dict[str, Any] = dict(running.document) if running is not None else {}
+    if not deployments and (not now or now["deployments"]):
+        raise ManifestError("deployments: at least one Deployment is required")
+    if replicas > max_workers:
+        # The extra replicas would wait for a worker slot that never frees up.
+        if now and (replicas, max_workers) == (
+            sum(item["replicas"] for item in now["deployments"].values()),
+            now["orchestrator"]["maxWorkers"],
+        ):
+            return
+        raise ManifestError(
+            f"deployments: {replicas} replicas in total exceed "
+            f"orchestrator.maxWorkers ({max_workers})"
+        )
+
+
 def compile_manifest(
-    document: Mapping[str, object], agents: Mapping[str, type[AgentProtocol]]
+    document: Mapping[str, object],
+    agents: Mapping[str, type[AgentProtocol]],
+    *,
+    running: "LiveManifest | None" = None,
 ) -> CompiledManifest:
     """Validate a version 1 manifest and build the specs it describes.
 
@@ -286,6 +321,9 @@ def compile_manifest(
         document: The manifest as plain data, such as the result of
             ``load_manifest``.
         agents: The agent classes the manifest may name.
+        running: What the orchestrator to change is running. Its Deployments
+            keep the settings made in code, and it may keep limits it already
+            exceeds.
 
     Returns:
         The specs, ready to be applied to an orchestrator.
@@ -315,19 +353,12 @@ def compile_manifest(
     commands = _commands(settings["commands"]) if "commands" in settings else None
     maps = _config_maps(root.get("configMaps", {}))
     accepted = {name: item for name, (_, item) in maps.items()}
+    bases = running.bases if running is not None else {}
     deployments = {
-        name: _deployment(name, value, agents, accepted)
+        name: _deployment(name, value, agents, accepted, bases.get(name))
         for name, value in _resources(root["deployments"], "deployments").items()
     }
-    if not deployments:
-        raise ManifestError("deployments: at least one Deployment is required")
-    replicas = sum(spec.replicas for spec in deployments.values())
-    if replicas > max_workers:
-        # The extra replicas would wait for a worker slot that never frees up.
-        raise ManifestError(
-            f"deployments: {replicas} replicas in total exceed "
-            f"orchestrator.maxWorkers ({max_workers})"
-        )
+    _check_capacity(deployments, max_workers, running)
     services = _services(root.get("services", {}), deployments)
     gateway = (
         _gateway(root["gateway"], services, deployments) if "gateway" in root else None
@@ -339,5 +370,4 @@ def compile_manifest(
         max_workers,
         gateway,
         commands,
-        deepcopy(dict(document)),
     )

@@ -146,7 +146,7 @@ until the next `apply` or restart.
 ### Apply Changes
 
 Edit the file, then apply it to the running orchestrator from another terminal.
-The process of `run` keeps running, and only what differs changes:
+The process keeps running, and only what differs from its current state changes:
 
 ```bash
 pyorchestrate apply -f orchestrator.yaml --dry-run
@@ -163,7 +163,7 @@ Every Deployment is ready
 
 `apply` needs `orchestrator.commands` with `allow: development`; the default
 `production` preset refuses it. It does not take `--agents`: the running process
-checks the file with the agent classes it loaded at startup. Changes to the
+checks the file with the agent classes it already has. Changes to the
 agents' **code** need a restart.
 
 | Option | Description |
@@ -173,7 +173,7 @@ agents' **code** need a restart.
 | `--dry-run` | Show the changes without applying them |
 | `--prune` | Remove the resources that are no longer in the file. Without it, a file that removes something is refused and the resources are listed |
 | `--wait SECONDS` | Wait until every Deployment has all its replicas on the current settings, ready for at least 3 seconds. When the time is over it exits with `1` and undoes nothing |
-| `--if-generation N` | Refuse the file if the orchestrator is not at generation `N`, because someone else applied another one. The generation starts from `1` and grows with every apply that changes something |
+| `--if-generation N` | Refuse the file if the orchestrator is not at generation `N`, because something else changed it. The generation is `1` after `run`. It grows by one with every apply that changes something, and with every change made by `scale` or by Python code. Jobs do not count |
 | `--format` | `table` or `json` |
 
 It exits with `0` when the file was applied, `1` for an error and `2` for wrong
@@ -197,8 +197,35 @@ A replaced or removed process agent that ignores its stop is terminated after 10
 seconds. A thread agent cannot be: until it returns it keeps its worker slot and
 holds the rollout, so make it honor `control_events.stop_event`.
 
-If the orchestrator refuses a change halfway, for example because it is shutting
-down, the error lists what was already applied. Apply the file again to finish.
+If the resources change while the file is being checked, the file is refused and
+nothing is applied. If the orchestrator refuses a change halfway, for example
+because it is shutting down, the error lists what was already applied. Apply the
+file again to finish.
+
+### Orchestrators Started from Python
+
+`apply` also works on an orchestrator started by a Python program, when its
+[command permissions](#command-permissions) allow `apply_manifest`: the default
+`allowed_commands=None` does. The file can name the classes of the Deployments the
+program has applied. When two of them share a name, use `module.Class`.
+
+<Warning>
+The file is the complete desired state here too. With `--prune`, the Deployments
+missing from it are removed, including those the program created.
+</Warning>
+
+Some settings have no form in a manifest. They are kept, and `--prune` never
+removes them:
+
+- Jobs, plugins, and the `Config` fields without a supported type annotation or
+  with a value of another type, such as `5` in a `float` field;
+- every field of a `Config` whose constructor requires arguments;
+- Services of a Job, and Routes with a hostname or with side effects;
+- the other settings of `Orchestrator.Config` and of the gateway.
+
+A file that names one of these Services, Routes or typed fields replaces it.
+Another `agent` is refused for a Deployment that would lose settings this way.
+The program itself does not change: when it restarts, it applies its own values.
 
 ### Manifest Fields
 

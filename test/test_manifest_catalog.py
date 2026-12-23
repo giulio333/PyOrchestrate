@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from typing import Literal
 
+import pytest
+
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.manifest.catalog import describe_agents
@@ -56,7 +58,17 @@ def test_catalog_lists_what_a_form_can_set():
     assert "default-secret" not in json.dumps(entry)
 
 
-def test_an_agent_with_unusable_annotations_is_still_listed():
-    assert describe_agents({"Unresolved": Unresolved}) == {
-        "Unresolved": {"config": {}, "capabilities": {}}
+class Required(BaseThreadAgent):
+    class Config(BaseThreadAgent.Config):
+        host: str
+
+        def __init__(self, host, **kwargs):
+            super().__init__(**kwargs)
+            self.host = host
+
+
+@pytest.mark.parametrize("agent", [Unresolved, Required])
+def test_an_agent_data_cannot_configure_is_still_listed(agent):
+    assert describe_agents({"Agent": agent}) == {
+        "Agent": {"config": {}, "capabilities": {}}
     }

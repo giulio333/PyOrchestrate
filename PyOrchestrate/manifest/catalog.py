@@ -1,12 +1,22 @@
 """Describe the agent classes a manifest may name, for a form to offer them."""
 
 from collections.abc import Mapping
+from functools import lru_cache
 
 from PyOrchestrate.core.agent.base_agent import AgentProtocol
 from PyOrchestrate.core.capabilities import collect_capabilities
 from PyOrchestrate.core.workloads.spec import bindable_fields
 
 _SCALARS = {bool: "boolean", int: "integer", float: "float", str: "string"}
+
+
+@lru_cache(maxsize=None)
+def _settings(agent: type[AgentProtocol]) -> Mapping[str, str]:
+    # Kept, because finding them builds the agent's Config, which is user code.
+    return {
+        field: _SCALARS.get(annotation, "yaml")
+        for field, annotation in bindable_fields(getattr(agent, "Config")).items()
+    }
 
 
 def describe_agents(
@@ -26,12 +36,7 @@ def describe_agents(
     """
     return {
         name: {
-            "config": {
-                field: _SCALARS.get(annotation, "yaml")
-                for field, annotation in bindable_fields(
-                    getattr(agent, "Config")
-                ).items()
-            },
+            "config": dict(_settings(agent)),
             "capabilities": {
                 capability: spec.side_effects
                 for capability, spec in collect_capabilities(agent).items()

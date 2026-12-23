@@ -38,6 +38,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `replace_routes()` the gateway Routes while the engine runs. `apply()` still
   leaves existing replicas on their revision.
 
+- `pyorchestrate apply` compares the file with what is running instead of the
+  previous file, so it also works on orchestrators started from Python. What a
+  manifest cannot express, such as Jobs and plugins, is kept. The new
+  `get_manifest` command, in every permission preset, returns the running resources
+  as a manifest. An orchestrator started from Python with `allowed_commands=None`,
+  the default, now accepts `apply_manifest`: with `--prune` a file can remove its
+  Deployments. See
+  [Orchestrators Started from Python](https://pyorchestrate.mintlify.app/cli/configuration#orchestrators-started-from-python).
+
 - `Orchestrator.resources()` returns the Deployments, ConfigMaps, Services, Routes
   and worker capacity in force, with the settings each Deployment chose kept apart
   from the class defaults. `Orchestrator.generation` counts their changes, whatever

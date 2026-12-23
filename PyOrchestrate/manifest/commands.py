@@ -137,17 +137,19 @@ def _admit(
     stopping: Callable[[], bool],
 ) -> None:
     """Start the engine and hand it every resource, unless a stop arrives."""
-    for service in manifest.services:
-        orchestrator.apply_service(service)
-    with _sigint_blocked():
-        orchestrator.start()
-    for config_map in manifest.config_maps:
-        orchestrator.apply_config_map(config_map)
-    for deployment in manifest.deployments:
-        if stopping():
-            return
-        orchestrator.apply(deployment)
     orchestrator.manifest_runtime = ManifestRuntime(orchestrator, manifest, agents)
+    # As one change: a client sees all the resources, at generation 1.
+    with orchestrator._changing():
+        for service in manifest.services:
+            orchestrator.apply_service(service)
+        with _sigint_blocked():
+            orchestrator.start()
+        for config_map in manifest.config_maps:
+            orchestrator.apply_config_map(config_map)
+        for deployment in manifest.deployments:
+            if stopping():
+                return
+            orchestrator.apply(deployment)
     address = orchestrator.gateway_address
     suffix = f" (gateway: http://{address[0]}:{address[1]})" if address else ""
     print(f"Manifest started{suffix}", flush=True)

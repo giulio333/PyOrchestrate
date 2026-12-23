@@ -279,8 +279,19 @@ def _bindable_annotation(
     return hints[field]
 
 
+def has_defaults(config_type: type[BaseClass.Config]) -> bool:
+    """Tell whether a Config can be built without arguments, as data needs."""
+    try:
+        config_type()
+    except Exception:
+        return False
+    return True
+
+
 def bindable_fields(config_type: type[BaseClass.Config]) -> dict[str, Any]:
     """Return the annotation of every public Config field that data may set."""
+    if not has_defaults(config_type):
+        return {}
     try:
         hints = get_type_hints(config_type, include_extras=True)
     except Exception:
@@ -424,6 +435,24 @@ def _resolve_bindings(
         bindings.append(binding)
         versions[ref.name] = version
     return bindings, tuple(sorted(versions.items()))
+
+
+def resolve_refs(
+    agent_class: type[AgentProtocol],
+    refs: Mapping[str, ConfigMapRef],
+    maps: Mapping[str, AcceptedConfigMap],
+) -> dict[str, ConfigValue]:
+    """Return the values the references give now, without the unusable ones."""
+    found: dict[str, ConfigValue] = {}
+    for name, ref in refs.items():
+        try:
+            bindings, _ = _resolve_bindings(
+                getattr(agent_class, "Config"), {name: ref}, maps
+            )
+        except ValueError:
+            continue
+        found[name] = bindings[0].value
+    return found
 
 
 def _prepare_template(

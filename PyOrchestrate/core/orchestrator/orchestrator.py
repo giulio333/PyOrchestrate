@@ -462,7 +462,7 @@ class Orchestrator(BaseClass):
         self.plugin_manager.initialize_plugins()
 
         self.manifest_runtime: "ManifestRuntime | None" = None
-        """Applies manifests; set by ``pyorchestrate run``, None from the SDK."""
+        """Applies manifests; from the SDK, created when a client asks for it."""
 
         # Command interface for external CLI commands
         self.command_interface: Optional[CommandInterface] = None
@@ -663,7 +663,8 @@ class Orchestrator(BaseClass):
     def _changing(self) -> Iterator[None]:
         """Keep other changes out, and count the ones made inside as one.
 
-        Never run agent validators inside: they are user code of any duration.
+        Clients wait meanwhile. Once the orchestrator is serving them, do not run
+        agent validators inside: they are user code of any duration.
         """
         with self._resources_lock:
             before = None if self._changes_open else self.resources()
