@@ -244,6 +244,46 @@ test.each([
     expect(observer.getCurrentResult().data).toBeDefined();
 });
 
+test.each([
+    ['a scale', () => new MutationObserver(client, scaleMutation(client))
+        .mutate({ name: 'web', replicas: 2 })],
+    ['a cancel', () => new MutationObserver(client, cancelMutation(client)).mutate('cleanup')],
+])('%s refused as locked sends the token no more', async (_, change) => {
+    const observer = watch();
+    watchConsole();
+    await tick();
+    fake.post = wrongToken;
+    const before = fake.calls.length;
+    await change().catch(() => {});
+    await tick();
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    watch();
+    await tick(60_000);
+    expect(fake.calls).toHaveLength(before + 1);
+    expect(observer.getCurrentResult().error).toMatchObject({ kind: 'locked' });
+    expect(engineError(client, observer.getCurrentResult())).toMatchObject({ kind: 'locked' });
+    changeToken(client, 'right');
+    await tick();
+    expect(observer.getCurrentResult().data?.instance).toBe(INSTANCE);
+});
+
+test('a change refused as locked stops the reading in flight', async () => {
+    const observer = watch();
+    await tick();
+    fake.every = 'hang';
+    await tick(2000);
+    const stale = fake.calls.at(-1)!;
+    fake.every = null;
+    fake.post = wrongToken;
+    await new MutationObserver(client, cancelMutation(client)).mutate('cleanup').catch(() => {});
+    const before = fake.calls.length;
+    await tick(60_000);
+    expect(stale.init.signal?.aborted).toBe(true);
+    expect(fake.calls).toHaveLength(before);
+    expect(observer.getCurrentResult().error).toMatchObject({ kind: 'locked' });
+});
+
 test('a reading given up is not counted as a failure', async () => {
     watch();
     await tick();

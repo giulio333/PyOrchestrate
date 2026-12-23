@@ -122,6 +122,39 @@ describe('deploymentNote', () => {
             .toEqual({ note: 'Revision 2, rolled out at 14:08', tone: 'good' });
     });
 
+    it('keeps the time of the rollout when a later scale lands on a freed row', () => {
+        const rows = [
+            moved(NOW - 600),
+            // Its old run left the row free, and three minutes later a scale filled it.
+            [run({ to: NOW - 590, outcome: 'stopped' }), run({ revision: 2, from: NOW - 420 })],
+        ];
+        expect(deploymentNote(group(rows), deployment(second), NOW))
+            .toEqual({ note: 'Revision 2, rolled out at 14:02', tone: 'good' });
+    });
+
+    it('takes a replica that began within 60 s after the last older one ended', () => {
+        const rows = [
+            [run({ to: NOW - 300, outcome: 'stopped' })],
+            [run({ agent: 'b', revision: 2, from: NOW - 240 })],
+        ];
+        expect(deploymentNote(group(rows), deployment(second), NOW).note)
+            .toBe('Revision 2, rolled out at 14:08');
+    });
+
+    it('says only the revision when the rollout cannot be told', () => {
+        const later = [
+            [run({ to: NOW - 300, outcome: 'stopped' })],
+            [run({ agent: 'b', revision: 2, from: NOW - 100 })],
+        ];
+        const open = [...moved(NOW - 300)];
+        const elsewhere = [[run({ to: NOW - 301, workloadId: 'another' })],
+            [run({ agent: 'b', revision: 2, from: NOW - 300 })]];
+        for (const rows of [later, [open, [run({ agent: 'c' })]], elsewhere]) {
+            expect(deploymentNote(group(rows), deployment(second), NOW))
+                .toEqual({ note: 'Revision 2' });
+        }
+    });
+
     it('says only the revision when no replica is seen to move', () => {
         const rows = [[run({ revision: 2 })]];
         expect(deploymentNote(group(rows), deployment(second), NOW))

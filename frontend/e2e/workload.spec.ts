@@ -729,3 +729,36 @@ test.describe('with a token', () => {
             await expect(field).toBeFocused();
         });
 });
+
+for (const width of [900, 390]) {
+    test(`cuts no cell of the replicas but the name, at ${width} px`, async ({ page, console }) => {
+        // The widest of each: not measured, days of uptime, a pid of six figures.
+        await page.route('**/api/history*', async route => {
+            const response = await route.fetch();
+            const body = await response.json();
+            // No runs: the uptime is what the orchestrator says of it.
+            body.data.events = [];
+            await route.fulfill({ response, json: body });
+        });
+        await page.route('**/api/orchestrator/stats', async route => {
+            const response = await route.fetch();
+            const body = await response.json();
+            for (const agent of body.data.agents) {
+                Object.assign(agent, {
+                    pid: 123456, uptime: '2 d 14 h', cpu_percent: null, memory_mb: null,
+                });
+            }
+            await route.fulfill({ response, json: body });
+        });
+        await page.setViewportSize({ width, height: 800 });
+        await open(page, console, 'collector');
+        await expect(rows(page).first().locator('td'))
+            .toHaveText(['123456', '2 d 14 h', 'Not measured', 'Not measured']);
+        const cut = await page.locator('th:not([scope=row]), td').evaluateAll(cells => cells
+            .filter(cell => cell.scrollWidth > cell.clientWidth)
+            .map(cell => cell.textContent));
+        expect(cut).toEqual([]);
+        expect(await page.evaluate(
+            () => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    });
+}

@@ -8,14 +8,23 @@ import { jobRow, revisions } from './lines';
 
 const plural = (count: number) => `${count} ${count === 1 ? 'replica' : 'replicas'}`;
 
-/** The start of the last replica that moved here from an older revision. */
+// A replica of a rollout starts before the older one ends, or soon after.
+const GIVE_WAY_S = 60;
+
+/**
+ * When the last replica of an older revision gave way: the start of the newest run
+ * of this revision that began before, or soon after, the end of the last older one.
+ * A replica that a later scale added is none of the rollout.
+ */
 function rolledOutAt(rows: Row[], workload: Workload): number | null {
-    const starts = rows.flatMap(row => row.runs.filter((run, i) => {
-        const before = row.runs[i - 1];
-        return before?.revision != null && before.revision < workload.template_revision
-            && run.revision === workload.template_revision
-            && (run.workloadId === null || sameId(run.workloadId, workload.workload_id));
-    })).flatMap(run => (run.from === null ? [] : [run.from]));
+    const revision = workload.template_revision;
+    const runs = rows.flatMap(row => row.runs).filter(run =>
+        run.workloadId === null || sameId(run.workloadId, workload.workload_id));
+    const older = runs.filter(run => run.revision !== null && run.revision < revision);
+    if (!older.length || older.some(run => run.to === null)) return null;
+    const until = Math.max(...older.map(run => run.to!)) + GIVE_WAY_S;
+    const starts = runs.flatMap(run => (
+        run.revision === revision && run.from !== null && run.from <= until ? [run.from] : []));
     return starts.length ? Math.max(...starts) : null;
 }
 

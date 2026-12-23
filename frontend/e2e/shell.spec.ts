@@ -117,3 +117,30 @@ test('the theme follows the system', async ({ page, console }) => {
     const mark = page.getByRole('link', { name: 'PyOrchestrate, overview' });
     await expect(mark).toHaveCSS('color', 'rgb(255, 255, 255)');
 });
+
+test.describe('on a phone that is touched', () => {
+    test.use({
+        hasTouch: true, isMobile: true, viewport: { width: 440, height: 880 },
+        options: { server: ['--enable-auth', '--auth-token', 'sesame'] },
+    });
+
+    /** The sizes of text of what can be typed into: under 16px, Safari zooms in. */
+    const sizes = (page: Page) => page.locator('input:not([type=checkbox]), select, textarea')
+        .evaluateAll(fields => [...new Set(
+            fields.map(field => getComputedStyle(field).fontSize))]);
+
+    test('no field has text that Safari would zoom into', async ({ page, console }) => {
+        await page.goto(`${console.url}/history`);
+        const token = page.getByLabel('Token');
+        await expect(token).toHaveCSS('font-size', '16px');
+        await token.fill('sesame');
+        await page.getByRole('button', { name: 'Open' }).click();
+        await expect(page.getByRole('combobox', { name: 'Search' }))
+            .toHaveCSS('font-size', '16px');
+        await expect(page.getByRole('textbox', { name: 'Agent' }))
+            .toHaveCSS('font-size', '16px');
+        await page.goto(`${console.url}/manifest`);
+        await expect(page.locator('#yaml')).toBeAttached();
+        expect(await sizes(page)).toEqual(['16px']);
+    });
+});

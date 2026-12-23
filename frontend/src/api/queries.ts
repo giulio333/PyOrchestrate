@@ -179,14 +179,25 @@ function readAgain(client: QueryClient): void {
         .then(() => client.invalidateQueries({ queryKey: ENGINE_KEY }));
 }
 
+/** A change found the token refused: nothing more is sent with it. */
+function lock(client: QueryClient, error: Error): void {
+    pollingOf(client).error = error;
+    const engine = client.getQueryCache().find({ queryKey: ENGINE_KEY });
+    void client.cancelQueries({ queryKey: ENGINE_KEY })
+        .then(() => engine?.setState({ status: 'error', error, fetchStatus: 'idle' }));
+}
+
 function changeOptions<V>(client: QueryClient, send: (variables: V) => Promise<Workload>) {
     return {
         mutationFn: send,
         networkMode: 'always' as const,
         onError: (error: Error) => {
+            if (refusesToken(error)) lock(client, error);
             if (error instanceof ApiError && error.kind === 'refused') askConsoleAgain(client);
         },
-        onSettled: () => readAgain(client),
+        onSettled: (_: unknown, error: Error | null) => {
+            if (!refusesToken(error)) readAgain(client);
+        },
     };
 }
 
