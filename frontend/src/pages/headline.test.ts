@@ -1,0 +1,118 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { Workload } from '../api/types';
+import { job, log, T, workload } from '../timeline/fake';
+import { buildRuns } from '../timeline/runs';
+import { headline } from './headline';
+
+beforeEach(() => vi.stubEnv('TZ', 'UTC'));
+afterEach(() => vi.unstubAllEnvs());
+
+type Log = ReturnType<typeof log>;
+const web = workload('web');
+const down = workload('web', { ready: 0, available: 0 });
+const tell = (past: Log, now: number, ...workloads: Workload[]) =>
+    headline({ workloads, runs: buildRuns(past.events, []), now });
+const fine = { note: 'All workloads are fine', tone: 'good' };
+const bad = (note: string) => ({ note, tone: 'bad' });
+
+test('says when there is no workload', () => {
+    expect(tell(log(), T)).toEqual({ note: 'No workloads yet' });
+});
+
+test('says that all is fine', () => {
+    expect(tell(log(), T, web, job('report', { result: 'succeeded' }))).toEqual(fine);
+});
+
+test('a failure is open for five minutes, the latest first', () => {
+    const api = workload('api', { workload_id: 'ffff' });
+    const past = log();
+    past.start(T - 100, 'web', web);
+    past.start(T - 100, 'api', api);
+    past.end(T - 20, 'web', web, 'failed');
+    past.end(T - 10, 'api', api, 'failed');
+    expect(tell(past, T, web, api)).toEqual(bad('api failed at 11:59'));
+    expect(tell(past, T + 289, web, api)).toEqual(bad('api failed at 11:59'));
+    expect(tell(past, T + 290, web, api)).toEqual(fine);
+});
+
+test('stays open while the replica is missing or has just come back', () => {
+    const past = log();
+    past.start(T - 100, 'web', web);
+    past.end(T, 'web', web, 'failed');
+    expect(tell(past, T + 4000, down)).toEqual(bad('web failed at 12:00'));
+    past.start(T + 1, 'web', web);
+    expect(tell(past, T + 300, down)).toEqual(bad('web failed at 12:00'));
+    expect(tell(past, T + 301, down)).toEqual({ note: 'web is starting 1 replica' });
+    expect(tell(past, T + 300, web)).toEqual(fine);
+});
+
+test('a scale of today does not bring back an error of yesterday', () => {
+    const past = log();
+    past.start(T - 90_000, 'web', web);
+    past.end(T - 86_000, 'web', web, 'failed');
+    past.start(T - 85_999, 'web', web);
+    past.start(T - 5, 'web-b', web);
+    const scaled = workload('web', { desired_replicas: 2 });
+    expect(tell(past, T, scaled)).toEqual({ note: 'web is starting 1 replica' });
+});
+
+test('an agent that dies every 10 s keeps the headline red, also while ready', () => {
+    const past = log();
+    for (let t = T - 600; t < T; t += 10) {
+        past.start(t, 'web', web);
+        past.end(t + 8, 'web', web, 'failed');
+    }
+    past.start(T, 'web', web);
+    expect(tell(past, T + 1, web)).toEqual(bad('web failed at 11:59'));
+});
+
+test('failures of a workload removed or created again do not count', () => {
+    const past = log();
+    past.start(T - 10, 'web', web);
+    past.end(T - 1, 'web', web, 'failed');
+    expect(tell(past, T, workload('api'))).toEqual(fine);
+    expect(tell(past, T, workload('web', { workload_id: 'ffff' }))).toEqual(fine);
+});
+
+test('a job that failed within the hour is told as a failure', () => {
+    const report = job('report', { result: 'failed' });
+    const past = log();
+    past.start(T - 10, 'report', report);
+    past.end(T, 'report', report, 'failed');
+    expect(tell(past, T + 3599, report)).toEqual(bad('report failed at 12:00'));
+    expect(tell(past, T + 3600, report)).toEqual({ note: '1 job failed' });
+});
+
+test('an attempt of a job that will be retried is not a failure', () => {
+    const past = log();
+    past.start(T - 10, 'report', job('report'));
+    past.end(T, 'report', job('report'), 'failed');
+    expect(tell(past, T + 1, job('report'))).toEqual(fine);
+});
+
+test('jobs and deployments compete for the latest failure', () => {
+    const report = job('report', { result: 'failed', workload_id: 'ffff' });
+    const past = log();
+    past.start(T - 100, 'web', web);
+    past.start(T - 100, 'report', report);
+    past.end(T - 90, 'report', report, 'failed');
+    past.end(T - 30, 'web', web, 'failed');
+    expect(tell(past, T, web, report)).toEqual(bad('web failed at 11:59'));
+});
+
+test('counts the jobs that failed long ago, or at an unknown time', () => {
+    const jobs = [job('a', { result: 'failed' }), job('b', { result: 'failed' })];
+    expect(tell(log(), T, ...jobs)).toEqual({ note: '2 jobs failed' });
+});
+
+test.each([
+    [{ template_revision: 3, ready: 0, instance_revisions: [{ revision: 2, instances: 1 }] },
+        'web is moving to revision 3'],
+    [{ desired_replicas: 3, stopping: 1 }, 'web is starting 2 replicas'],
+    [{ desired_replicas: 0, ready: 0, stopping: 1 }, 'web is stopping 1 replica'],
+    [{ desired_replicas: 1, stopping: 2 }, 'web is stopping 2 replicas'],
+])('a deployment that has not settled: %o', (changes, note) => {
+    const later = workload('later', { desired_replicas: 9 });
+    const failed = job('report', { result: 'failed' });
+    expect(tell(log(), T, workload('web', changes), later, failed)).toEqual({ note });
+});
