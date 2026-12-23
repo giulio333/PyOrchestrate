@@ -6,6 +6,7 @@ runner: ``python engine.py <zmq port> [--extra <name>]...``
 
 import argparse
 from collections.abc import Callable
+import multiprocessing
 import os
 import sys
 
@@ -95,4 +96,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    # spawn, not the fork of Linux: forking while other threads are busy hangs
+    # agent processes at random, and these tests are about the console.
+    multiprocessing.set_start_method("spawn")
     main()
