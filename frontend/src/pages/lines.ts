@@ -39,7 +39,9 @@ export function deploymentRow(workload: Workload, failing: boolean): DeploymentL
     if (settled(workload)) return { ...line, state: 'Ready', tone: 'good' };
     return {
         ...line,
-        detail: queued > 0 ? `${queued} waiting for a slot` : line.detail,
+        // In a backoff the queued replicas wait for their time, not for a slot.
+        detail: queued > 0 && workload.next_retry_delay === null
+            ? `${queued} waiting for a slot` : line.detail,
         state: `${ready} of ${desired}`,
         tone: failing ? 'bad' : 'moving',
     };
@@ -55,8 +57,9 @@ function lastRun(workload: Workload, runs: Run[]): Run | undefined {
 
 /** A Job that has not ended: it runs, or it waits for something. */
 function unfinished(workload: Workload, run: Run | undefined, now: number): JobLine {
-    const waiting = workload.queued > 0 ? 'Waiting for a slot'
-        : workload.next_retry_delay !== null ? 'Next attempt soon' : null;
+    // First the backoff: the attempt that waits for it counts as queued too.
+    const waiting = workload.next_retry_delay !== null ? 'Next attempt soon'
+        : workload.queued > 0 ? 'Waiting for a slot' : null;
     if (waiting) return { mark: 'waiting', detail: waiting, state: 'Waiting', tone: 'plain' };
     const line: JobLine = { mark: 'running', state: 'Running', tone: 'plain' };
     if (!run || run.to !== null || run.from === null) return line;

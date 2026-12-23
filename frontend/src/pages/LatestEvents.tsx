@@ -20,7 +20,6 @@ function latest(events: HistoryEvent[], now: number) {
 export function LatestEvents({ events, now }: { events: HistoryEvent[]; now: number }) {
     // The clock of a later reading changes only how yesterday is written.
     const day = new Date(now * 1000).toDateString();
-    // oxlint-disable-next-line react/exhaustive-deps
     const shown = useMemo(() => latest(events, now), [events, day]);
     return (
         <section className={styles.events}>

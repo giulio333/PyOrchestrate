@@ -32,6 +32,9 @@ test('a Deployment on its way counts what is ready, bad with an open failure', (
     expect(deploymentRow(moving, false)).toMatchObject({ state: '1 of 3', tone: 'moving' });
     expect(deploymentRow(moving, true)).toMatchObject({ state: '1 of 3', tone: 'bad' });
     expect(deploymentRow({ ...moving, queued: 2 }, false).detail).toBe('2 waiting for a slot');
+    // Replicas in a backoff count as queued, but no slot is what they wait for.
+    expect(deploymentRow({ ...moving, queued: 2, next_retry_delay: 4 }, false).detail)
+        .toBe('Revision 5');
 });
 
 test('a Deployment scaled to 0 is stopped', () => {
@@ -63,8 +66,20 @@ test('a waiting Job says for what', () => {
     expect(ran(null, { queued: 1 })).toEqual({
         mark: 'waiting', detail: 'Waiting for a slot', state: 'Waiting', tone: 'plain',
     });
-    expect(ran('failed', { next_retry_delay: 2 })).toEqual({
+    // As the orchestrator reports a backoff: what waits counts as queued too.
+    expect(ran('failed', { queued: 1, active: 0, next_retry_delay: 2 })).toEqual({
         mark: 'waiting', detail: 'Next attempt soon', state: 'Waiting', tone: 'plain',
+    });
+});
+
+test('a Job on its second attempt is running', () => {
+    const item = report({ queued: 0, active: 1, attempts_started: 2 });
+    const past = log();
+    past.start(T, 'report', item);
+    past.end(T + 1, 'report', item, 'failed');
+    past.start(T + 2, 'report', item);
+    expect(jobRow(item, buildRuns(past.events, []), T + 7)).toMatchObject({
+        detail: '5 s', state: 'Running',
     });
 });
 

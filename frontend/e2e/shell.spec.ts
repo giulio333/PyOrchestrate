@@ -10,12 +10,18 @@ function complaints(page: Page): string[] {
     page.on('pageerror', error => found.push(String(error)));
     // Leaving a page aborts what it was still fetching: that is no complaint.
     let left = '';
+    // A reading may also date from before a move within the application.
+    let leaving = false;
     page.on('request', request => {
-        if (request.isNavigationRequest()) left = page.url();
+        if (!request.isNavigationRequest()) return;
+        left = page.url();
+        leaving = true;
     });
+    page.on('domcontentloaded', () => { leaving = false; });
     page.on('requestfailed', request => {
         const aborted = request.failure()?.errorText === 'net::ERR_ABORTED';
         if (aborted && request.headers()['referer'] === left) return;
+        if (aborted && leaving && new URL(request.url()).pathname.startsWith('/api/')) return;
         found.push(`failed ${request.url()}`);
     });
     page.on('response', response => {
@@ -75,6 +81,20 @@ test('the pages of the header', async ({ page, console }) => {
     await link(page, 'Overview').click();
     await expect(page).toHaveURL(`${console.url}/`);
     await expect(page.getByRole('banner')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(found).toEqual([]);
+});
+
+test('a reading cut off by leaving for another document is no complaint', async ({ page, console }) => {
+    const found = complaints(page);
+    await page.goto(console.url);
+    await expect(page.getByRole('region', { name: 'Runs over time' })).toBeVisible();
+    // A reading that starts here and is still unanswered when the document goes.
+    await page.route('**/api/workloads', () => {});
+    await page.waitForRequest('**/api/workloads');
+    await link(page, 'History').click();
+    await link(page, 'Manifest').click();
+    await expect(page).toHaveURL(`${console.url}/manifest`);
     await page.waitForLoadState('networkidle');
     expect(found).toEqual([]);
 });

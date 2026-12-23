@@ -35,7 +35,6 @@ function useRuns({ events, agents }: EngineState): Run[] {
     const alive = agents.filter(agent => agent.alive && agent.workload !== null);
     const matters = JSON.stringify(
         alive.map(agent => [agent.agent_name, agent.workload, agent.revision]));
-    // oxlint-disable-next-line react/exhaustive-deps
     return useMemo(() => buildRuns(events, alive), [events, matters]);
 }
 
