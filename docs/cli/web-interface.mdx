@@ -11,10 +11,11 @@ Use the [HTTP gateway](/learn/agents/gateway) to expose Service capabilities ove
 ## Try It
 
 From a checkout of the repository, one command starts an orchestrator with a few
-workloads and the console over it, with scale and cancel allowed:
+workloads and the console over it, with scale and cancel allowed. The `manifest` extra is for the
+Settings of a Deployment and the Manifest page:
 
 ```bash
-uv run --extra web python examples/web_interface_example.py
+uv run --extra web --extra manifest python examples/web_interface_example.py
 ```
 
 Open `http://127.0.0.1:8000/`; Ctrl-C stops both. `--port` moves the console if
@@ -106,8 +107,8 @@ A retry stays on the row of the run that failed.
 | Dotted line | The pause between a failed run and the next one on the row |
 
 Point at a line, or move to it with Tab and the arrow keys, and the heading of
-the page tells its agent, its revision, when it started or ended, and why it
-failed.
+the page tells its workload (on a workload page, its agent), its revision, when
+it started or ended, and why it failed.
 
 Next to the name, `2 waiting for a slot` counts the replicas that
 [`max_workers`](/api/orchestrator) has no room for. `and 3 more` counts rows left
@@ -131,7 +132,8 @@ if there is one. `Nothing ran in the last 15 minutes` (or `hour`, `6 hours`,
 
 The page of a Deployment says how many replicas are ready, shows its runs on
 the same timeline, and lists the replicas with their process id (`Thread` for a
-thread agent), uptime, CPU and memory. The page of a Job says how it ended, or
+thread agent), uptime, CPU and memory; a thread has no CPU or memory of its own,
+so both read `Not measured`. The page of a Job says how it ended, or
 since when it runs.
 
 On the right:
@@ -209,7 +211,7 @@ console as to any client:
 | `scale_workload` | Scale |
 | `cancel_job` | Cancel |
 
-Every preset allows the first five. `scale_workload` and `cancel_job` are in the
+Every preset allows all but the last two. `scale_workload` and `cancel_job` are in the
 `development` preset, and allowed when `allowed_commands` is not set; `history-stats`
 is not used by the console.
 

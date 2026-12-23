@@ -236,7 +236,7 @@ with an empty agent list. Runtime commands use ZeroMQ.
 `pyorchestrate-web` serves a web console (a timeline of the runs, the
 workloads with their replicas, the event history and, with `--allow-control`,
 scale and cancel) and the same information as a JSON API (requires the `web`
-extra). To try it: `uv run --extra web python examples/web_interface_example.py`.
+extra). To try it: `uv run --extra web --extra manifest python examples/web_interface_example.py`.
 `pyorchestrate-mcp` exposes it to AI applications
 over the Model Context Protocol, each agent capability as a tool (requires the
 `mcp` extra).
