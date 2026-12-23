@@ -52,6 +52,7 @@ export interface HistoryEvent {
     event_name: string;
     agent: string | null;
     severity: string;
+    category?: string;
     data: Record<string, string>;
 }
 

@@ -59,6 +59,14 @@ class Cleanup(BaseThreadAgent):
         raise RuntimeError("disk full")
 
 
+class Markup(BaseThreadAgent):
+    """Fails with a reason that a page must not read as HTML."""
+
+    def execute(self):
+        super().execute()
+        raise RuntimeError("<img src=x onerror=alert(1)>")
+
+
 class Export(BaseThreadAgent):
     """A Job that goes on until it is stopped."""
 
@@ -86,6 +94,7 @@ EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
     "twins": lambda engine: [
         engine.apply(JobSpec(name, AgentTemplate(Report))) for name in ("Twin", "twin")
     ],
+    "markup": lambda engine: engine.apply(JobSpec("markup", AgentTemplate(Markup))),
     "import": lambda engine: engine.apply(JobSpec("import", AgentTemplate(Export))),
     # One name that is the address of the other, once encoded.
     "percent": lambda engine: [

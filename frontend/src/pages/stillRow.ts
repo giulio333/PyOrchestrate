@@ -1,0 +1,86 @@
+// The row that is open stays where it is on the screen, whatever arrives above it.
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+
+interface Place {
+    seq: number;
+    /** From the top of the screen for a row just pressed, else of the document. */
+    top: number;
+    pressed: boolean;
+    filters: string;
+}
+
+// Between readings the user scrolls, which the place in the document ignores. A
+// press may shorten the page and have the browser scroll: the screen shows that.
+const topOf = (element: Element, pressed: boolean) =>
+    element.getBoundingClientRect().top + (pressed ? 0 : window.scrollY);
+const rowOf = (box: Element, seq: number | undefined) =>
+    box.querySelector(`li[data-seq="${seq}"] > button`);
+const height = () => document.documentElement.getBoundingClientRect().height;
+const padding = (element: HTMLElement) => parseFloat(element.style.paddingBottom) || 0;
+
+/** Scroll by `delta`, first making room if the page is too short for it. */
+function shift(page: HTMLElement, delta: number): void {
+    if (!delta) return;
+    const target = window.scrollY + delta;
+    const short = target - (height() - window.innerHeight);
+    if (short > 0) page.style.paddingBottom = `${padding(page) + short}px`;
+    window.scrollTo({ top: target, behavior: 'instant' });
+}
+
+/** Take back what of that room is below the screen. */
+function trim(page: HTMLElement): void {
+    const made = padding(page);
+    if (!made) return;
+    const below = Math.max(0, height() - window.innerHeight - window.scrollY);
+    page.style.paddingBottom = `${Math.max(0, made - below)}px`;
+}
+
+/**
+ * Keep the row `open` of `box` in place from one drawing to the next. The
+ * returned function is told of a row about to be opened or closed.
+ */
+export function useStillRow(
+    box: RefObject<HTMLElement | null>, open: number | null, filters: string,
+) {
+    const place = useRef<Place | null>(null);
+    useLayoutEffect(() => {
+        const page = box.current!.closest('main')!;
+        // The browser would correct the scroll a second time.
+        document.documentElement.style.overflowAnchor = open === null ? '' : 'none';
+        const before = place.current;
+        const seq = open ?? before?.seq;
+        const row = rowOf(box.current!, seq);
+        if (row && before && before.seq === seq) {
+            // Other filters, other rows above, and nothing to correct. Chosen from
+            // the row itself, it stays in sight; else the filter pressed does.
+            if (before.filters === filters) shift(page, topOf(row, before.pressed) - before.top);
+            else if (box.current!.contains(document.activeElement)) {
+                row.scrollIntoView({ block: 'nearest' });
+            }
+        } else {
+            trim(page);
+        }
+        place.current = row && open !== null
+            ? { seq: open, top: topOf(row, false), pressed: false, filters } : null;
+    });
+    // Another width may move the row: that is where it has to stay from now on.
+    useEffect(() => {
+        const measure = () => {
+            const row = rowOf(box.current!, place.current?.seq);
+            if (row) place.current!.top = topOf(row, false);
+        };
+        window.addEventListener('resize', measure);
+        return () => window.removeEventListener('resize', measure);
+    }, [box]);
+    // What was done to the page goes with the list.
+    useLayoutEffect(() => {
+        const page = box.current!.closest('main')!;
+        return () => {
+            page.style.paddingBottom = '';
+            document.documentElement.style.overflowAnchor = '';
+        };
+    }, [box]);
+    return useCallback((seq: number, row: Element) => {
+        place.current = { seq, top: topOf(row, true), pressed: true, filters };
+    }, [filters]);
+}

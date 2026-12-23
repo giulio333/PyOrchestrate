@@ -51,8 +51,8 @@ function measured(raw: RawStats): AgentStats {
 
 // Only what the console uses: thousands of them stay in memory.
 function toEvent(raw: HistoryAnswer['events'][number]): HistoryEvent {
-    const { seq, t_wall, event_name, agent, severity, data } = raw;
-    return { seq, t_wall, event_name, agent, severity, data: data ?? {} };
+    const { seq, t_wall, event_name, agent, severity, category, data } = raw;
+    return { seq, t_wall, event_name, agent, severity, category, data: data ?? {} };
 }
 
 /** Drop what is older than a day and the heartbeats that newer ones replace. */
