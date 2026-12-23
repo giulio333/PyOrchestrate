@@ -121,6 +121,8 @@ describe('jobWords', () => {
             .toEqual({ fact: 'Done', note: 'Ran 1 min 26 s, done at 14:03' });
         expect(jobWords(job({ result: 'cancelled' }), [ended], NOW))
             .toEqual({ fact: 'Stopped', note: 'At 14:03' });
+        expect(jobWords(job({ result: 'unconfirmed', reason: 'no\nanswer' }), [ended], NOW))
+            .toEqual({ fact: 'Unconfirmed', note: 'No answer, at 14:03' });
         expect(jobWords(job({ result: 'failed', reason: 'disk full' }), [ended], NOW))
             .toEqual({ fact: 'Failed', note: 'Disk full, at 14:03', tone: 'bad' });
     });

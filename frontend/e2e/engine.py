@@ -82,6 +82,11 @@ EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
     "odd": lambda engine: engine.apply(
         DeploymentSpec("a/b <i>x</i>", AgentTemplate(Publisher), 1)
     ),
+    # Two names that an address matched whatever its case takes for one.
+    "twins": lambda engine: [
+        engine.apply(JobSpec(name, AgentTemplate(Report)))
+        for name in ("Twin", "twin")
+    ],
     "lingering": lambda engine: engine.apply(
         DeploymentSpec("lingering", AgentTemplate(Lingering), 1)
     ),

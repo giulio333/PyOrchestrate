@@ -127,6 +127,24 @@ test.describe('with slow replicas', () => {
         await fact(page, '3 of 6 ready');
         await expect(scaleBox(page)).toContainText('5 worker slots left for other workloads');
     });
+
+    test('shows a new revision and the settings', async ({ page, console }) => {
+        // A rollout of slow replicas, one at a time.
+        test.setTimeout(90_000);
+        await open(page, console, 'collector');
+        await expect(settings(page).locator('dt')).toHaveText(['Agent', 'source']);
+        await expect(settings(page).locator('dd').last()).toHaveText('floor-2 site');
+        await expect(settings(page).getByRole('link', { name: 'Edit in the manifest' }))
+            .toHaveAttribute('href', '/manifest');
+        await applyEdits(console,
+            [{ op: 'set', path: ['deployments', 'collector', 'config', 'interval'], text: '10.0' }]);
+        // The replicas not yet replaced say which revision they run.
+        await expect(rows(page).first().locator('th')).toContainText('Revision 1');
+        await expect(settings(page).locator('dt')).toHaveText(['Agent', 'interval', 'source']);
+        await expect(settings(page).locator('dd').nth(1)).toHaveText('10.0');
+        await expect(note(page)).toHaveText(/^Revision 2, rolled out at \d\d:\d\d$/,
+            { timeout: 40_000 });
+    });
 });
 
 test.describe('with control', () => {
@@ -181,20 +199,6 @@ test.describe('with control', () => {
         await expect(page.getByRole('alert')).toBeHidden();
     });
 
-    test('shows a new revision and the settings', async ({ page, console }) => {
-        await open(page, console, 'collector');
-        await expect(settings(page).locator('dt')).toHaveText(['Agent', 'source']);
-        await expect(settings(page).locator('dd').last()).toHaveText('floor-2 site');
-        await expect(settings(page).getByRole('link', { name: 'Edit in the manifest' }))
-            .toHaveAttribute('href', '/manifest');
-        await applyEdits(console,
-            [{ op: 'set', path: ['deployments', 'collector', 'config', 'interval'], text: '10.0' }]);
-        await expect(settings(page).locator('dt')).toHaveText(['Agent', 'interval', 'source']);
-        await expect(settings(page).locator('dd').nth(1)).toHaveText('10.0');
-        await expect(note(page)).toHaveText(/^Revision 2, rolled out at \d\d:\d\d$/,
-            { timeout: 40_000 });
-    });
-
     test('leaves the settings out when they cannot be read', async ({ page, console }) => {
         await page.route('**/api/manifest', route => route.fulfill(
             { status: 501, json: { detail: 'no manifest extra' } }));
@@ -220,6 +224,17 @@ test.describe('with control', () => {
             await box.fill('collector');
             await page.getByRole('option').first().click();
             await expect(heading(page)).toBeFocused();
+            // Enter on the option the press was released from chooses that one.
+            await box.fill('l');
+            const second = page.getByRole('option').nth(1);
+            const label = (await second.textContent())!;
+            await second.hover();
+            await page.mouse.down();
+            await page.mouse.move(5, 500);
+            await page.mouse.up();
+            await page.keyboard.press('Enter');
+            await expect(heading(page)).not.toHaveText('collector');
+            expect(label).toContain(await heading(page).textContent() as string);
             // A press released elsewhere: the keys still work from the option.
             await box.fill('collector');
             await page.getByRole('option').first().hover();
@@ -416,4 +431,17 @@ test('with reduced motion the page just changes', async ({ page, console }) => {
     await page.getByRole('navigation').getByRole('link', { name: 'Overview' }).click();
     await expect(heading(page)).toHaveText('Overview');
     expect(await seen()).toEqual([]);
+});
+
+test.describe('with two names that differ only in case', () => {
+    test.use({ options: { extras: ['twins'] } });
+
+    test('the page still changes, with nothing moving', async ({ page, console }) => {
+        const seen = await watchTransitions(page);
+        await page.goto(console.url);
+        await page.locator('aside').getByRole('link').filter({ hasText: /twin/i }).first().click();
+        await expect(heading(page)).toHaveText(/^twin$/i);
+        // Only the title takes the name: the transition is not given up.
+        await expect.poll(seen).toEqual(['>H1']);
+    });
 });

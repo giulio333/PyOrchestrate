@@ -19,20 +19,35 @@ interface WorkloadsProps {
     slots: { used: number; total: number };
 }
 
-function Deployment({ workload, failing }: { workload: Workload; failing: boolean }) {
+/**
+ * Whether the name of this row is the one that moves. The router matches an
+ * address whatever its case, and two elements with one name stop the movement:
+ * of names that differ only in case, none moves.
+ */
+function useMorph(href: string, alone: boolean): boolean {
+    return useViewTransitionState(href) && alone;
+}
+
+interface RowProps {
+    workload: Workload;
+    /** No other workload has this name in another case. */
+    alone: boolean;
+}
+
+function Deployment({ workload, alone, failing }: RowProps & { failing: boolean }) {
     const { desired, ready, ...words } = deploymentRow(workload, failing);
     const href = workloadHref(workload.name);
-    const morph = useViewTransitionState(href);
+    const morph = useMorph(href, alone);
     return (
         <WorkloadRow name={workload.name} href={href} morph={morph} {...words}
             mark={<ReplicaRing desired={desired} ready={ready} />} />
     );
 }
 
-function Job({ workload, runs, now }: { workload: Workload; runs: Run[]; now: number }) {
+function Job({ workload, alone, runs, now }: RowProps & { runs: Run[]; now: number }) {
     const { mark, ...words } = jobRow(workload, runs, now);
     const href = workloadHref(workload.name);
-    const morph = useViewTransitionState(href);
+    const morph = useMorph(href, alone);
     return (
         <WorkloadRow name={workload.name} href={href} morph={morph} {...words}
             mark={<JobMark state={mark} />} />
@@ -42,6 +57,9 @@ function Job({ workload, runs, now }: { workload: Workload; runs: Run[]; now: nu
 export function Workloads({ workloads, runs, failing, now, slots }: WorkloadsProps) {
     const deployments = workloads.filter(item => item.workload_type === 'deployment');
     const jobs = workloads.filter(item => item.workload_type === 'job');
+    const names = workloads.map(item => item.name.toLowerCase());
+    const alone = ({ name }: Workload) =>
+        names.indexOf(name.toLowerCase()) === names.lastIndexOf(name.toLowerCase());
     return (
         <aside className={styles.aside}>
             {deployments.length > 0 && (
@@ -49,7 +67,7 @@ export function Workloads({ workloads, runs, failing, now, slots }: WorkloadsPro
                     <h2 className={styles.heading}>Deployments</h2>
                     <div className={styles.rows}>
                         {deployments.map(item => (
-                            <Deployment key={item.name} workload={item}
+                            <Deployment key={item.name} workload={item} alone={alone(item)}
                                 failing={failing === item.name} />
                         ))}
                     </div>
@@ -60,7 +78,8 @@ export function Workloads({ workloads, runs, failing, now, slots }: WorkloadsPro
                     <h2 className={styles.heading}>Jobs</h2>
                     <div className={styles.rows}>
                         {jobs.map(item => (
-                            <Job key={item.name} workload={item} runs={runs} now={now} />
+                            <Job key={item.name} workload={item} alone={alone(item)}
+                                runs={runs} now={now} />
                         ))}
                     </div>
                 </section>

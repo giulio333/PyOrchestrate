@@ -9,6 +9,15 @@ import styles from './SearchBox.module.css';
 
 const keyOf = ({ label, href }: Found) => JSON.stringify([label, href]);
 
+/** As it is when the address is malformed, such as one ending in `100%`. */
+function decoded(path: string): string {
+    try {
+        return decodeURIComponent(path);
+    } catch {
+        return path;
+    }
+}
+
 /** Go to a page found, also when it is the one already open. */
 function useGoTo() {
     const navigate = useNavigate();
@@ -16,7 +25,7 @@ function useGoTo() {
     const reduced = useReducedMotion();
     return (href: string) => {
         // The path does not change, so nothing else would take the focus of the option.
-        if (decodeURIComponent(pathname) === decodeURIComponent(href)) focusHeading();
+        if (decoded(pathname) === decoded(href)) focusHeading();
         void navigate(href, { viewTransition: !reduced });
     };
 }
@@ -67,7 +76,10 @@ export function SearchBox({ workloads, agents }: { workloads: Workload[]; agents
             // A press released elsewhere leaves the focus on the option: the keys
             // work from there too, and give it back to the field.
             if (['ArrowDown', 'ArrowUp', 'Escape', 'Enter'].includes(event.key)) {
+                const options = [...event.currentTarget.querySelectorAll('[role="option"]')];
+                const on = found[options.indexOf(event.target as Element)];
                 event.currentTarget.querySelector('input')!.focus();
+                if (on && event.key === 'Enter') return choose(on);
             }
             keys(event);
         }}>

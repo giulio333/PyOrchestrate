@@ -57,7 +57,9 @@ export function jobWords(
         if (detail) return words(`Ran ${detail}, ${done}`);
         return words(done && `D${done.slice(1)}`);
     }
-    const end = [detail, chip && `at ${chip}`].filter(Boolean).join(', ');
+    // The row of the Overview has the reason of a failure only.
+    const why = detail ?? workload.reason?.replace(/\s+/g, ' ');
+    const end = [why, chip && `at ${chip}`].filter(Boolean).join(', ');
     return words(end && end[0]!.toUpperCase() + end.slice(1),
         state === 'Failed' ? 'bad' : undefined);
 }

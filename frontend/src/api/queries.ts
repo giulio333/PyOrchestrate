@@ -151,7 +151,8 @@ export function manifestQuery(instance: string, name: string, version: number) {
         // What was shown stays while the next version is read.
         placeholderData: keepPreviousData,
         // A refusal is an answer; only no answer is asked again.
-        refetchInterval: query => isOffline(query.state.error) && INTERVAL_MS,
+        refetchInterval: query => isOffline(query.state.error)
+            && retryDelay(query.state.errorUpdateCount - 1),
     });
 }
 
