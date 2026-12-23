@@ -66,7 +66,7 @@ def client():
 
 @pytest.mark.parametrize("route", GET_ROUTES)
 def test_every_get_route_answers_the_same_json(client, route):
-    path = route.replace("{agent_name}", "ghost").replace("{name}", "app")
+    path = route.replace("{agent_name}", "ghost").replace("{name:path}", "app")
 
     status, media_type, _ = answer(client, path)
 

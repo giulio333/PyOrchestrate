@@ -204,7 +204,10 @@ class PyOrchestrateWebServer:
             )
             return JSONResponse(response, status_code=http_status)
 
+        # A name may hold slashes, so it takes the rest of the path. The second
+        # address is here or `{name:path}` would take it as an empty name.
         @self.app.get("/api/workloads")
+        @self.app.get("/api/workloads/", include_in_schema=False)
         def list_workloads(
             token: Optional[str] = (
                 Depends(auth_dependency) if auth_dependency else None
@@ -212,7 +215,7 @@ class PyOrchestrateWebServer:
         ):
             return workload_response("list_workloads", [])
 
-        @self.app.get("/api/workloads/{name}")
+        @self.app.get("/api/workloads/{name:path}")
         def workload_status(
             name: str,
             token: Optional[str] = (
@@ -221,7 +224,7 @@ class PyOrchestrateWebServer:
         ):
             return workload_response("workload_status", [name])
 
-        @self.app.post("/api/workloads/{name}/scale")
+        @self.app.post("/api/workloads/{name:path}/scale")
         def scale_workload(
             name: str,
             body: ScaleRequest,
@@ -233,7 +236,7 @@ class PyOrchestrateWebServer:
                 "scale_workload", [name, body.replicas], write=True
             )
 
-        @self.app.post("/api/workloads/{name}/cancel")
+        @self.app.post("/api/workloads/{name:path}/cancel")
         def cancel_job(
             name: str,
             token: Optional[str] = (

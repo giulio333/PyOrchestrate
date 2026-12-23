@@ -130,6 +130,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `pyorchestrate-web` answered `404` on `/api/workloads/{name}`, `scale` and
+  `cancel` included, when the name of the workload has a slash. Percent-encode the
+  slash as `%2F`.
+
 - A `PeriodicAgent` whose `runner()` raised a `RecoverableException` skipped the
   wait and ran again at once: with a service down it retried thousands of times a
   second. It now waits for `execution_interval` as after any other execution. See

@@ -143,6 +143,9 @@ Bearer tokens are not encrypted by HTTP. Keep the server on loopback or place it
 | `POST` | `/api/manifest/apply` | Apply a YAML text |
 | `GET` | `/docs` | Open the generated FastAPI API reference |
 
+In a path, percent-encode the name of a workload that holds a slash or another
+reserved character: `a/b` is `/api/workloads/a%2Fb`.
+
 The interface does not expose agent start, stop, restart, or shutdown endpoints. To let an AI application inspect or control the orchestrator, see the [MCP server](/cli/mcp-server).
 
 `/api/agents/{agent_name}` and the workload endpoints delegate to the same runtime handlers as the CLI, so they return the payloads documented in [Runtime Commands](/cli/runtime-commands).
