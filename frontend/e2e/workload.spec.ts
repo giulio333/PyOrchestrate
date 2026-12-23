@@ -610,3 +610,22 @@ test.describe('with a name that reads like the address of another', () => {
             { timeout: 20_000 });
     });
 });
+
+test.describe('with a token', () => {
+    const auth = (token: string) => ['--allow-control', '--enable-auth', '--auth-token', token];
+    test.use({ options: { server: auth('first') } });
+
+    test('the field keeps the focus when the token changes under a control',
+        async ({ page, console }) => {
+            test.setTimeout(90_000);
+            await page.goto(`${console.url}/workloads/collector`);
+            const field = page.getByLabel('Token', { exact: true });
+            await field.fill('first');
+            await field.press('Enter');
+            await more(page).focus();
+            await console.restartServer(auth('second'));
+            await expect(field).toBeVisible({ timeout: 40_000 });
+            await page.waitForTimeout(500);
+            await expect(field).toBeFocused();
+        });
+});

@@ -98,7 +98,9 @@ function Unknown({ name }: { name: string }) {
 }
 
 export function Workload() {
-    const { name, readable } = workloadName(useLocation().pathname)!;
+    // The route also matches `/workloads`, without a name.
+    const { name, readable } =
+        workloadName(useLocation().pathname) ?? { name: '', readable: false };
     const { data, error } = useEngine({ stats: true });
     // The Shell shows the page only with data.
     if (!data) return null;
