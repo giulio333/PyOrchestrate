@@ -175,6 +175,8 @@
     width: 18px;
     height: 18px;
     border-radius: 9px;
+    /* Above the closing side of a focus ring. */
+    z-index: 1;
     background: var(--good-halo);
     pointer-events: none;
     scale: 0;
@@ -288,20 +290,21 @@
         left var(--time-slide) var(--ease-settle),
         width var(--time-slide) var(--ease-settle),
         color var(--time-figure) var(--ease-settle),
-        opacity var(--time-row) var(--ease-settle);
+        /* What enters waits for the others to be nearly in place. */
+        opacity var(--time-row) var(--ease-settle) var(--time-press);
 }
 
 .timeline[data-sliding] .wait {
     transition:
         left var(--time-slide) var(--ease-settle),
         width var(--time-slide) var(--ease-settle),
-        opacity var(--time-row) var(--ease-settle);
+        opacity var(--time-row) var(--ease-settle) var(--time-press);
 }
 
 .timeline[data-sliding] .end {
     transition:
         left var(--time-slide) var(--ease-settle),
-        scale var(--time-row) var(--ease-pop);
+        scale var(--time-row) var(--ease-pop) var(--time-press);
 }
 
 .timeline[data-sliding] .tick {
@@ -318,6 +321,10 @@
 }
 
 @starting-style {
+    .timeline[data-settled] .group {
+        margin-bottom: 0;
+    }
+
     .timeline[data-settled] .name,
     .timeline[data-settled] .row {
         height: 0;

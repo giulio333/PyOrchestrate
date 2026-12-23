@@ -24,7 +24,10 @@ function history(): HistoryEvent[] {
         told.end(at(6, 30 + i * 20), `collector-${i}`, collector, 'cancelled', 4);
         told.start(at(6, 45 + i * 22), `collector-${i + 3}`, collector, 5);
     }
-    told.start(at(-30), 'publisher-1', publisher);
+    // Gone from the last 15 minutes, still within the last hour.
+    told.start(at(-30), 'publisher-0', publisher);
+    told.end(at(-20), 'publisher-0', publisher, 'failed');
+    told.start(at(-19), 'publisher-1', publisher);
     told.end(at(2, 30), 'publisher-1', publisher, 'failed');
     told.start(at(4), 'publisher-2', publisher);
     told.start(at(-30), 'notifier-1', notifier);

@@ -69,8 +69,12 @@ export function useGlide(
         ({ ...asked, t0: nowOf(asked), sliding: false, slides: 0 }));
     const written = useRef(0);
     const { clock, range, moving } = asked;
+    // Used in this very pass: the lines must know of a slide before they draw,
+    // or what the new range leaves out would be dropped instead of sliding.
+    let current = base;
     if (base.clock !== clock || base.range !== range || base.moving !== moving) {
-        setBase(rebase(base, asked, written.current, animate));
+        current = rebase(base, asked, written.current, animate);
+        setBase(current);
     }
     useEffect(() => {
         if (!base.sliding) return;
@@ -84,5 +88,5 @@ export function useGlide(
         written.current = shift;
         element.current?.style.setProperty('--shift', shift.toFixed(5));
     }, moving && !base.sliding);
-    return { t0: base.t0, now: nowOf(asked), sliding: base.sliding };
+    return { t0: current.t0, now: nowOf(asked), sliding: current.sliding };
 }

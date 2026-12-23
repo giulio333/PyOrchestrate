@@ -271,6 +271,29 @@ for (const interrupted of [false, true]) {
         });
 }
 
+test('a run that a shorter range leaves out slides away first', async ({ page, gallery }) => {
+    await open(page, gallery);
+    await settled(page);
+    const old = line(page, 'publisher, revision 1, failed at 13:40, boom');
+    await expect(old).toHaveCount(0);
+    await press(page, '1 h');
+    await expect(old).toHaveCount(1);
+    await expect(timeline(page)).not.toHaveAttribute('data-sliding');
+    await press(page, '15 min');
+    const found = await follow(page, 'publisher, revision 1, failed at 13:40, boom', 150);
+    expect(found.at(-1)!).toBeLessThan(found[0]! - 20);
+    await expect(old).toHaveCount(0);
+});
+
+test('a new workload opens without a jump', async ({ page, gallery }) => {
+    await open(page, gallery);
+    await settled(page);
+    await press(page, 'Add a workload');
+    const moving = await page.evaluate(() => document.getAnimations()
+        .map(animation => (animation as CSSTransition).transitionProperty));
+    expect(moving).toContain('margin-bottom');
+});
+
 test('a lost orchestrator stops the time', async ({ page, gallery }) => {
     await open(page, gallery);
     await settled(page);

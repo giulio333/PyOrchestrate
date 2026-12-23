@@ -1,6 +1,7 @@
 import { Profiler, useRef, useState } from 'react';
 import type { Run } from '../../src/timeline/runs';
 import { Timeline } from '../../src/timeline/Timeline';
+import { workload } from '../../src/timeline/fake';
 import { Choice } from '../../src/ui/Choice';
 import { add, crowd, drawn, initialEvents, NOW, workloads } from './scene';
 
@@ -53,6 +54,11 @@ export function TimelineScene() {
                     listed: listed.filter(item => item.name !== 'cleanup'),
                     events: events.filter(item => item.data.workload !== 'cleanup'),
                 })}>Remove cleanup</button>
+                <button type="button" onClick={() => change({
+                    listed: [...listed, workload('forecaster')],
+                    events: add(events, now() - 60, 'agent_registered', 'forecaster-1',
+                        workload('forecaster')),
+                })}>Add a workload</button>
                 <button type="button" onClick={() => setLive(on => !on)}>Toggle live</button>
                 {query.has('auto') && <Auto change={change} />}
             </div>
