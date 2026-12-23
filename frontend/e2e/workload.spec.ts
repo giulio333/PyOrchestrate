@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { Locator, Page } from '@playwright/test';
 import { type Console, expect, test } from './server';
+import { timed } from './times';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const PYTHON = process.env.PYTHON ?? `${ROOT}.venv/bin/python`;
@@ -84,7 +85,7 @@ test('shows the runs and the replicas of a Deployment', async ({ page, console }
     await expect(timeline.getByText('Runs', { exact: true })).toBeVisible();
     await timeline.getByRole('button').first().focus();
     await expect(page.getByTestId('fact')).toHaveText(/^collector(-|$)/);
-    await expect(note(page)).toHaveText(/^Revision 1, running since \d\d:\d\d$/);
+    await expect(note(page)).toHaveText(timed('^Revision 1, running since <time>$'));
     await expect(page.getByRole('heading', { name: 'Replicas' })).toBeVisible();
     await expect(page.locator('thead th')).toHaveText(
         ['Name', 'Process', 'Uptime', 'CPU', 'Memory']);
@@ -151,7 +152,7 @@ test.describe('with slow replicas', () => {
         await expect(rows(page).first().locator('th')).toContainText('Revision 1');
         await expect(settings(page).locator('dt')).toHaveText(['Agent', 'interval', 'source']);
         await expect(settings(page).locator('dd').nth(1)).toHaveText('10.0');
-        await expect(note(page)).toHaveText(/^Revision 2, rolled out at \d\d:\d\d$/,
+        await expect(note(page)).toHaveText(timed('^Revision 2, rolled out at <time>$'),
             { timeout: 40_000 });
     });
 });
@@ -379,7 +380,7 @@ test.describe('with a Job that goes on', () => {
     test('cancels it after asking', async ({ page, console }) => {
         await open(page, console, 'export');
         await fact(page, 'Running');
-        await expect(note(page)).toHaveText(/^Since \d\d:\d\d$/);
+        await expect(note(page)).toHaveText(timed('^Since <time>$'));
         await expect(page.getByRole('heading', { name: 'Running now' })).toBeVisible();
         await expect(rows(page)).toHaveCount(1);
         await expect(scaleBox(page)).toHaveCount(0);
@@ -447,14 +448,14 @@ test.describe('of Jobs that ended', () => {
     test('tells how', async ({ page, console }) => {
         await open(page, console, 'cleanup');
         await fact(page, 'Failed');
-        await expect(note(page)).toHaveText(/disk full.*at \d\d:\d\d$/);
+        await expect(note(page)).toHaveText(timed('disk full.*at <time>$'));
         // A Job that has ended offers nothing, and says how to have it again.
         await expect(page.locator('aside section')).toHaveCount(1);
         await expect(again(page)).toContainText(RUN_AGAIN);
         await expect(page.locator('aside button')).toHaveCount(0);
         await open(page, console, 'nightly-report');
         await fact(page, 'Done');
-        await expect(note(page)).toHaveText(/^Ran .+, done at \d\d:\d\d$/);
+        await expect(note(page)).toHaveText(timed('^Ran .+, done at <time>$'));
         await expect(again(page)).toContainText(RUN_AGAIN);
     });
 });
@@ -622,7 +623,7 @@ test.describe('with a history cut short', () => {
         }
         await open(page, console, 'cleanup');
         const timeline = page.getByRole('region', { name: 'Runs over time' });
-        const since = page.locator('main').getByText(/^History starts at \d\d:\d\d$/);
+        const since = page.locator('main').getByText(timed('^History starts at <time>$'));
         await expect(since).toBeVisible();
         await expect(timeline.getByRole('button')).toHaveCount(0);
         await expect(timeline.getByText('Nothing ran')).toHaveCount(0);

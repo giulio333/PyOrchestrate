@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { Locator, Page } from '@playwright/test';
 import { type Console, expect, test } from './server';
+import { timed } from './times';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const PYTHON = process.env.PYTHON ?? `${ROOT}.venv/bin/python`;
@@ -63,7 +64,7 @@ test('says it is connecting, then shows the data without moving it', async ({ pa
 test('tells what runs and what failed', async ({ page, console }) => {
     await open(page, console.url);
     await expect(page).toHaveTitle('Overview | PyOrchestrate');
-    await expect(main(page)).toContainText(/cleanup failed at \d\d:\d\d/);
+    await expect(main(page)).toContainText(timed('cleanup failed at <time>'));
     const row = (name: string) => aside(page).getByRole('link', { name: new RegExp(name) });
     await expect(row('collector')).toContainText('×3');
     await expect(row('collector')).toContainText('Revision 1');
@@ -86,14 +87,14 @@ test('the headline tells the run under the pointer or the focus', async ({ page,
     await shows(line);
     await line.hover({ force: true, position: { x: 1, y: 10 } });
     await expect(fact(page)).toHaveText('collector');
-    await expect(note(page)).toHaveText(/^Revision 1, running since \d\d:\d\d$/);
+    await expect(note(page)).toHaveText(timed('^Revision 1, running since <time>$'));
     await expect(note(page)).not.toHaveAttribute('role');
     await page.mouse.move(0, 0);
     await expect(note(page)).toHaveText(before!);
     await expect(note(page)).toHaveAttribute('role', 'status');
     await lines(page, 'cleanup').focus();
     await expect(fact(page)).toHaveText('cleanup');
-    await expect(note(page)).toHaveText(/^Failed at \d\d:\d\d, .*disk full/);
+    await expect(note(page)).toHaveText(timed('^Failed at <time>, .*disk full'));
     await page.getByRole('link', { name: 'History' }).focus();
     await running(page, 4);
 });
@@ -114,7 +115,7 @@ test('keeps the last data when the orchestrator stops', async ({ page, console }
     await running(page, 6);
     await console.stopEngine();
     const notice = page.getByRole('status').filter({ hasText: 'not answering' });
-    await expect(notice).toContainText(/from \d\d:\d\d/, BACK);
+    await expect(notice).toContainText(timed('from <time>'), BACK);
     await expect(page.getByRole('banner')).toContainText('Not answering');
     await expect(lines(page, 'collector')).toHaveCount(5);
     const dimmed = page.locator('[data-stale]');
@@ -182,7 +183,7 @@ test.describe('with a short history', () => {
         await scale(console, 8);
         await scale(console, 3);
         await open(page, console.url);
-        await expect(main(page)).toContainText(/History starts at \d\d:\d\d/);
+        await expect(main(page)).toContainText(timed('History starts at <time>'));
     });
 });
 
@@ -331,7 +332,7 @@ for (const [kind, status] of [['refused', 403], ['failed', 500]] as const) {
             { status, json: { detail: 'history is not allowed' } }));
         const banner = page.getByRole('banner');
         await expect(page.getByRole('status').filter({ hasText: 'history is not allowed' }))
-            .toContainText(/from \d\d:\d\d/);
+            .toContainText(timed('from <time>'));
         await expect(banner).toContainText(console.engine.address.replace('tcp://', ''));
         await expect(banner).not.toContainText('Not answering');
         await expect(page.locator('[data-stale]')).toBeVisible();
@@ -345,7 +346,7 @@ test('a run that is being read ends', async ({ page, console }) => {
     await lines(page, 'collector').last().focus();
     await expect(note(page)).toHaveText(/running since/);
     await scale(console, 2);
-    await expect(note(page)).toHaveText(/^Revision 1, stopped at \d\d:\d\d$/);
+    await expect(note(page)).toHaveText(timed('^Revision 1, stopped at <time>$'));
     await expect(fact(page)).toHaveText('collector');
 });
 
