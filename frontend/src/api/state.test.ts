@@ -68,7 +68,8 @@ test('keeps of an event what the console uses', async () => {
     fake.history = [history([event(1, { data: null })])];
     const [found] = (await read()).events;
     expect(found).toEqual({
-        seq: 1, t_wall: NOW - 1, event_name: 'INIT', agent: null, severity: 'INFO', data: {},
+        seq: 1, t_wall: NOW - 1, event_name: 'INIT', agent: null, severity: 'INFO',
+        category: 'orchestrator', data: {},
     });
 });
 

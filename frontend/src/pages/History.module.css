@@ -1,0 +1,258 @@
+/* Facts on the left, filters on the right; their order is that of one column. */
+.page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--width-aside);
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+        'head filters'
+        'list filters';
+    gap: var(--space-8) clamp(40px, 9vw, 120px);
+    align-items: start;
+}
+
+.head {
+    grid-area: head;
+}
+
+.page .filters {
+    grid-area: filters;
+    gap: var(--space-8);
+}
+
+.list {
+    grid-area: list;
+}
+
+/* The field has no hint: its empty room would narrow it. */
+.filters > div > span:empty {
+    display: none;
+}
+
+/* Lines of one height: time, agent, sentence, name. */
+.events {
+    --time: 64px;
+    /* Room for the focus ring, the words still in line with the page. */
+    margin: 0 calc(-1 * var(--space-2));
+    padding: 0;
+    list-style: none;
+}
+
+.events.dated {
+    --time: 126px;
+}
+
+/* Thousands may be held: what is out of sight is not laid out. */
+.events li {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto var(--size-field);
+}
+
+.events li.open {
+    content-visibility: visible;
+}
+
+.row {
+    display: grid;
+    grid-template-columns: var(--time) minmax(0, 1fr) minmax(0, 1.6fr) 180px;
+    grid-template-areas: 'time agent sentence kind';
+    align-items: center;
+    column-gap: var(--space-4);
+    width: 100%;
+    height: var(--size-field);
+    padding: 0 var(--space-2);
+    overflow: hidden;
+    border: 0;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+}
+
+/* Inside the row, which clips what is around it. */
+.row:focus-visible {
+    outline-offset: -2px;
+}
+
+.row time {
+    grid-area: time;
+    color: var(--ink-soft);
+    font-variant-numeric: tabular-nums;
+}
+
+.agent,
+.sentence,
+.kind > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.agent {
+    grid-area: agent;
+}
+
+.sentence {
+    grid-area: sentence;
+}
+
+.kind {
+    display: flex;
+    grid-area: kind;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+/* On the rows: an attribute on the list would have thousands restyled. */
+.events .entering > .row {
+    transition:
+        height var(--time-row) var(--ease-settle),
+        opacity var(--time-row) var(--ease-settle);
+}
+
+@starting-style {
+    .events .entering > .row {
+        height: 0;
+        opacity: 0;
+    }
+}
+
+/* Under the name of the agent. */
+.details {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-2) var(--space-6)
+        calc(var(--time) + var(--space-4) + var(--space-2));
+}
+
+.details dl {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    align-self: stretch;
+    margin: 0;
+}
+
+.details dl > div {
+    display: flex;
+    gap: var(--space-4);
+}
+
+.details dt {
+    flex: 0 0 130px;
+    color: var(--ink-soft);
+    overflow-wrap: anywhere;
+}
+
+.details dd {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.details p {
+    margin: 0;
+    color: var(--ink-soft);
+}
+
+.older {
+    margin-top: var(--space-6);
+}
+
+.types {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin-top: var(--space-4);
+}
+
+.types button {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-4);
+    min-height: var(--size-field);
+    /* Its words line up with the column. */
+    margin: 0 calc(-1 * var(--space-3));
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: var(--radius-choice);
+    background: none;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    transition:
+        transform var(--time-press) var(--ease-settle),
+        background-color var(--time-press);
+}
+
+.types button > span:first-child {
+    min-width: 0;
+}
+
+.types button > span:last-child {
+    color: var(--ink-soft);
+    font-variant-numeric: tabular-nums;
+}
+
+.types button[aria-pressed='true'] {
+    background: var(--surface);
+}
+
+.types button:active {
+    transform: scale(0.96);
+}
+
+/* One column: the filters before the list, or nobody finds them. */
+@media (max-width: 899.98px) {
+    .page {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto;
+        grid-template-areas:
+            'head'
+            'filters'
+            'list';
+    }
+
+    .types {
+        flex-direction: row;
+        flex-wrap: wrap;
+        column-gap: var(--space-6);
+    }
+}
+
+/* On a phone the sentence has a line of its own. */
+@media (max-width: 600px) {
+    .events,
+    .events.dated {
+        --time: 62px;
+    }
+
+    /* The date goes above the time, or the agent has no room. */
+    .events.dated .row {
+        grid-template-areas:
+            'time agent kind'
+            'time sentence sentence';
+    }
+
+    .events li {
+        contain-intrinsic-block-size: auto 60px;
+    }
+
+    .row {
+        grid-template-columns: var(--time) minmax(0, 1fr) minmax(0, auto);
+        grid-template-areas:
+            'time agent kind'
+            '. sentence sentence';
+        align-content: center;
+        column-gap: var(--space-3);
+        height: 60px;
+    }
+
+    .details {
+        padding-left: var(--space-2);
+    }
+}
