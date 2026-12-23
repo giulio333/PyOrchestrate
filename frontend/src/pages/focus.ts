@@ -23,11 +23,15 @@ export function useHeadingAfter(box: RefObject<HTMLElement | null>): void {
     }, [box]);
 }
 
-/** Those after `item`, the closest first, then those before it. */
+/** The others of the list of `item`, the closest first; of two as close, the one after. */
 function neighbours(item: Element): Element[] {
     const all = [...item.parentElement!.children];
     const at = all.indexOf(item);
-    return [...all.slice(at + 1), ...all.slice(0, at).reverse()];
+    const away = (place: number) => Math.abs(place - at) - (place > at ? 0.5 : 0);
+    return all.map((other, place) => ({ other, far: away(place) }))
+        .filter(({ other }) => other !== item)
+        .sort((a, b) => a.far - b.far)
+        .map(({ other }) => other);
 }
 
 /**

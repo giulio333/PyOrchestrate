@@ -323,6 +323,27 @@ test.describe('on a scrolled page', () => {
         expect(await y(row(page, 'a22.'))).toBe(before);
     });
 
+    test('several forgotten at once give the focus to the nearest left', async ({ page, console }) => {
+        // The twentieth and the two below it are heartbeats that newer ones replace.
+        const beating = ['a18.', 'a19.', 'a20.'];
+        let later = false;
+        await rewrite(page, (data, first) => {
+            data.events = first ? Array.from({ length: 40 }, (_, i) => told(
+                i + 1, data.now - 40 + i,
+                beating.includes(`a${i + 1}.`) ? 'agent_heartbeat' : 'agent_ready', `a${i + 1}.`)) : [];
+            if (later) {
+                data.events = [...beating, ...beating].map(
+                    (name, i) => told(41 + i, data.now, 'agent_heartbeat', name));
+                later = false;
+            }
+        });
+        await open(page, console);
+        await row(page, 'a20.').focus();
+        later = true;
+        await expect(row(page, 'a20.')).toHaveCount(2);
+        await expect(row(page, 'a21.')).toBeFocused();
+    });
+
     /** The orchestrator stops answering, and then answers again. */
     const lose = (page: Page) => page.route('**/api/workloads', route => route.abort());
     async function find(page: Page) {
