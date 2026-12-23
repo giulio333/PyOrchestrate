@@ -20,6 +20,7 @@ import uvicorn
 from PyOrchestrate import __version__
 from PyOrchestrate.client import OrchestratorUnavailable, request
 from PyOrchestrate.cli import CLIConstants
+from PyOrchestrate.web_interface.console_api import add_console_routes
 from PyOrchestrate.web_interface.manifest_api import add_manifest_routes
 
 
@@ -894,6 +895,13 @@ class PyOrchestrateWebServer:
             self.app,
             self.orchestrator_client,
             allow_control=self.config.allow_control,
+            auth=auth_dependency,
+        )
+        add_console_routes(
+            self.app,
+            self.orchestrator_client,
+            allow_control=self.config.allow_control,
+            socket=self.config.socket_path,
             auth=auth_dependency,
         )
 

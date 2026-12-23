@@ -116,6 +116,7 @@ Bearer tokens are not encrypted by HTTP. Keep the server on loopback or place it
 |---|---|---|
 | `GET` | `/` | Redirect to the orchestrator status view |
 | `GET` | `/api/health` | Check the web service itself |
+| `GET` | `/api/console` | Read [what can be changed](#what-can-be-changed) from this server |
 | `GET` | `/api/orchestrator/status` | Read orchestrator status |
 | `GET` | `/api/agents` | List registered agents |
 | `GET` | `/api/agents/{agent_name}` | Read one agent's status |
@@ -136,6 +137,26 @@ Bearer tokens are not encrypted by HTTP. Keep the server on loopback or place it
 The interface does not expose agent start, stop, restart, or shutdown endpoints. To let an AI application inspect or control the orchestrator, see the [MCP server](/cli/mcp-server).
 
 `/api/agents/{agent_name}` and the workload endpoints delegate to the same runtime handlers as the CLI, so they return the payloads documented in [Runtime Commands](/cli/runtime-commands).
+
+## What Can Be Changed
+
+`/api/console` tells a client which orchestrator the server talks to and whether
+it can scale a Deployment or cancel a Job:
+
+```bash
+curl http://127.0.0.1:8000/api/console
+```
+
+| Field | Description |
+|---|---|
+| `version` | PyOrchestrate version of the web server |
+| `socket` | Orchestrator address, the value of `--socket` |
+| `can_scale` | `--allow-control` is set and the orchestrator allows `scale_workload` |
+| `can_cancel` | `--allow-control` is set and the orchestrator allows `cancel_job` |
+| `read_only` | Why nothing can be changed: `--allow-control` is missing, or the orchestrator's [command permissions](/cli/configuration#command-permissions) allow neither command. `null` when at least one change is possible |
+
+An orchestrator that does not allow the `commands` command cannot say what else
+it allows, so both flags are `false`.
 
 ## HTML and JSON
 
@@ -184,7 +205,11 @@ curl -i "http://127.0.0.1:8000/api/agents/ghost?format=json"
 The correlation fields are omitted above; the full shape is in
 [Error Responses](/cli/runtime-commands#error-responses).
 
-The `/api/manifest` endpoints answer with the result alone, and with
+`/api/console` answers with the result alone, and with `{"detail": "..."}` when
+it fails: `503` when the orchestrator does not answer. A refused `commands`
+command is not a failure: the answer is a `200` that allows no change.
+
+The `/api/manifest` endpoints also answer with the result alone, and with
 `{"detail": "..."}` when they fail. Their status does report the failure:
 
 | Status | Meaning |

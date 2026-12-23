@@ -405,6 +405,12 @@ Options:
 
 Each event returned as JSON includes `seq`, `timestamp`, `t_wall`, `t_mono_ns`, `category`, `event_name`, `agent`, `severity`, and `data`.
 
+The answer also carries `instance` and `now`. `instance` identifies the running
+orchestrator: when it changes, the orchestrator was restarted and `seq` started
+over, so drop the last sequence number you read. `now` is the orchestrator's
+clock in seconds, the one of `t_wall`: `now - t_wall` is the age of an event,
+whatever the clock of the client says.
+
 Lifecycle event names are stored as lowercase enum values, for example `agent_registered` and `agent_started`; events the orchestrator records directly, such as `CAPABILITY_INVOKED`, `CLI_ERROR` and `SHUTDOWN`, are uppercase.
 
 The history covers registration events, the lifecycle events routed from the

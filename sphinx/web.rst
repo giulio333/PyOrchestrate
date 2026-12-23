@@ -10,6 +10,11 @@ PyOrchestrate.web_interface.server
 
 .. automodule:: PyOrchestrate.web_interface.server
 
+PyOrchestrate.web_interface.console_api
+---------------------------------------
+
+.. automodule:: PyOrchestrate.web_interface.console_api
+
 PyOrchestrate.web_interface.manifest_api
 ----------------------------------------
 
