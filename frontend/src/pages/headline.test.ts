@@ -99,6 +99,14 @@ test.each([
     expect(tell(past, T, scaled)).toEqual({ note: 'web is starting 1 replica' });
 });
 
+test('a failure just under an hour old is told while the next run is young', () => {
+    const past = log();
+    past.start(T - 3609, 'web', web);
+    past.end(T - 3599, 'web', web, 'failed');
+    past.start(T - 5, 'web-b', web);
+    expect(tell(past, T, down)).toEqual(bad('web failed at 11:00'));
+});
+
 test('a scale of today does not bring back an error of yesterday', () => {
     const past = log();
     past.start(T - 90_000, 'web', web);

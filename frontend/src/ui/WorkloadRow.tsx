@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import { Chevron } from './Chevron';
 import { Chip } from './Chip';
 import { MORPH, useReducedMotion, useSettled } from './motion';
 import styles from './WorkloadRow.module.css';
@@ -33,6 +34,7 @@ export function WorkloadRow(props: WorkloadRowProps) {
                 </span>
             </span>
             <span className={`${styles.state} ${styles[tone]}`}>{state}</span>
+            {href && <Chevron />}
         </>
     );
     const shared = { className: styles.row, 'data-settled': settled || undefined };

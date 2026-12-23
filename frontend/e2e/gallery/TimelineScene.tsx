@@ -82,6 +82,8 @@ export function TimelineScene() {
                 {query.has('auto') && <Auto change={change} />}
                 {query.has('links') && <Pair add={events => change(events)}
                     events={events} listed={listed} now={now} />}
+                {query.has('links') && <Waiting add={next => change(next)}
+                    events={events} listed={listed} now={now} />}
             </div>
             <Choice label="Range" options={RANGES} value={String(range)}
                 onChange={value => { setRange(Number(value)); change(); }} />
@@ -128,6 +130,31 @@ function Pair({ events, listed, now, add: change }: {
             <button type="button" onClick={() => change({
                 listed: listed.filter(item => item.name !== 'pair'),
             })}>Forget the pair</button>
+        </>
+    );
+}
+
+/** A Deployment that only waits for a slot, above the others, until it gets one. */
+function Waiting({ events, listed, now, add: change }: {
+    events: HistoryEvent[]; listed: Workload[]; now: () => number;
+    add: (next: { events?: HistoryEvent[]; listed?: Workload[] }) => void;
+}) {
+    const waiting = workload('waiting', { queued: 1 });
+    return (
+        <>
+            <button type="button" onClick={() => change({ listed: [waiting, ...listed] })}>
+                Add a waiting workload
+            </button>
+            <button type="button" onClick={() => change({
+                events: add(events, now() - 1, 'agent_registered', 'waiting-1', waiting),
+            })}>Give it a slot</button>
+            <button type="button" onClick={() => change({
+                listed: listed.filter(item => item.name !== 'waiting'),
+                events: events.filter(item => item.data.workload !== 'waiting'),
+            })}>Remove the waiting workload</button>
+            <button type="button" onClick={() => change({
+                listed: listed.filter(item => item.name !== 'waiting'),
+            })}>Forget the waiting workload</button>
         </>
     );
 }

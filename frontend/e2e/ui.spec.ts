@@ -489,6 +489,39 @@ test('a name whose first row has closed gives the focus to a row of its own',
         await expect(rows.getByRole('button')).toBeFocused();
     });
 
+for (const rows of [false, true]) {
+    test(`a name with no rows keeps the focus in the drawing${rows ? ' once it has some' : ''}`,
+        async ({ page, gallery }) => {
+            await open(page, `${gallery}?links`);
+            await settled(page);
+            await click(page, 'Add a waiting workload');
+            await timeline(page).getByRole('link', { name: 'waiting' }).focus();
+            const own = timeline(page).locator('[data-row$=":waiting"]');
+            await expect(own).toHaveCount(0);
+            if (rows) {
+                await click(page, 'Give it a slot');
+                await expect(own).toHaveCount(1);
+                await click(page, 'Forget the waiting workload');
+                await expect(own.getByRole('button')).toBeFocused();
+            } else {
+                await click(page, 'Remove the waiting workload');
+                // The nearest row: the first of those below.
+                await expect(timeline(page).locator('[data-row="0:collector"] button').last())
+                    .toBeFocused();
+            }
+        });
+}
+
+test('only a row that opens ends with a chevron', async ({ page, gallery }) => {
+    await open(page, gallery);
+    const rows = page.getByTestId('component-WorkloadRow');
+    await expect(rows.getByRole('link').locator('svg[data-chevron]')).toHaveCount(1);
+    await expect(rows.locator('svg[data-chevron]')).toHaveCount(1);
+    // A long reason gives way, not the time beside it.
+    const chip = rows.getByText('14:09', { exact: true });
+    expect((await chip.boundingBox())!.height).toBeLessThan(30);
+});
+
 test('the focus goes to the heading when scaling stops being allowed',
     async ({ page, gallery }) => {
         await open(page, gallery);

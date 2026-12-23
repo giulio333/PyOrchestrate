@@ -4,34 +4,38 @@ import type { Run } from './runs';
 
 interface Held {
     line: Element;
-    row: string;
+    /** None under a name whose workload only waits. */
+    row: string | undefined;
     /** The rows there are while the line is, to find the nearest one left. */
     rows: string[];
+    /** Where among them the line is: its row, or the first one after it. */
+    at: number;
 }
 
 const rowsOf = (section: Element) =>
     [...section.querySelectorAll<HTMLElement>('[data-row]')]
         .filter(row => !row.closest('[inert]'));
 
-/**
- * The row of a line, or the first one there is under a name, and the rows of
- * now. Under a name with none left, `before` is kept: undefined if there was none.
- */
-function hold(section: Element, line: Element, before?: string): Held | null {
-    const rows = rowsOf(section);
+/** The row of a line, or the first one there is under a name, and those of now. */
+function hold(section: Element, line: Element): Held {
+    const found = rowsOf(section);
     const group = line.closest('[data-group]');
     const own = line.closest<HTMLElement>('[data-row]')
-        ?? rows.find(row => row.closest('[data-group]') === group);
-    const row = own?.dataset.row ?? before;
-    return row === undefined ? null : { line, row, rows: rows.map(item => item.dataset.row!) };
+        ?? found.find(row => row.closest('[data-group]') === group);
+    const row = own?.dataset.row;
+    const rows = found.map(item => item.dataset.row!);
+    const above = found.filter(item =>
+        line.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_PRECEDING);
+    return { line, row, rows, at: own ? rows.indexOf(row!) : above.length };
 }
 
 /** The row of before if it is still there, else the nearest one that is. */
 function heir(held: Held, rows: HTMLElement[]): HTMLElement | undefined {
-    const at = held.rows.indexOf(held.row);
     const far = (row: HTMLElement) => {
-        const index = held.rows.indexOf(row.dataset.row!);
-        return index < 0 ? Infinity : Math.abs(index - at);
+        const { dataset } = row;
+        if (dataset.row === held.row) return -1;
+        const index = held.rows.indexOf(dataset.row!);
+        return index < 0 ? Infinity : Math.abs(index - held.at);
     };
     return rows.sort((a, b) => far(a) - far(b))[0];
 }
@@ -48,7 +52,7 @@ export function useKeptFocus(onRead: (run: Run | null) => void) {
         if (!last) return;
         if (last.line.isConnected && !last.line.closest('[inert]')) {
             // Rows may have come and gone since the focus did.
-            held.current = hold(section.current!, last.line, last.row);
+            held.current = hold(section.current!, last.line);
             return;
         }
         held.current = null;

@@ -47,7 +47,10 @@ async function read(client: QueryClient, signal: AbortSignal): Promise<EngineSta
     try {
         const stats = polling.statsCallers > 0;
         const state = await readState(previous, { stats }, signal);
+        const failed = polling.failures > 0;
         Object.assign(polling, { failures: 0, error: null });
+        // The server may have been started again, allowing other things.
+        if (failed) askConsoleAgain(client);
         return state;
     } catch (error) {
         // A reading given up for a newer one has not failed.
@@ -59,9 +62,22 @@ async function read(client: QueryClient, signal: AbortSignal): Promise<EngineSta
     }
 }
 
+const refusesToken = (error: Error | null) =>
+    error instanceof ApiError && error.kind === 'locked';
+
 // A wrong token must not be sent again until someone changes it.
 function isLocked(query: { state: { error: Error | null } }): boolean {
-    return query.state.error instanceof ApiError && query.state.error.kind === 'locked';
+    return refusesToken(query.state.error);
+}
+
+/** The console is also locked when the engine has been told so. */
+const consoleLocked = (client: QueryClient, query: { state: { error: Error | null } }) =>
+    isLocked(query) || refusesToken(pollingOf(client).error);
+
+/** What is allowed may have changed: ask, unless the token is refused. */
+function askConsoleAgain(client: QueryClient): void {
+    void client.invalidateQueries(
+        { queryKey: ['console'], predicate: query => !consoleLocked(client, query) });
 }
 
 export function engineQuery(client: QueryClient) {
@@ -111,7 +127,7 @@ export function useEngine({ stats = false }: { stats?: boolean } = {}) {
     return { data, dataUpdatedAt, error: engineError(client, { data, error }) };
 }
 
-export function consoleQuery(instance: string | undefined) {
+export function consoleQuery(client: QueryClient, instance: string | undefined) {
     return queryOptions({
         // Another orchestrator may allow other commands.
         queryKey: ['console', instance],
@@ -120,19 +136,19 @@ export function consoleQuery(instance: string | undefined) {
         retry: false,
         networkMode: 'always',
         staleTime: Infinity,
-        refetchOnWindowFocus: query => !isLocked(query),
+        refetchOnWindowFocus: query => !consoleLocked(client, query) && 'always',
         refetchOnMount: false,
         retryOnMount: false,
         // The count never restarts, but the first success ends these retries.
-        refetchInterval: query => query.state.status === 'error' && !isLocked(query)
-            && retryDelay(query.state.errorUpdateCount - 1),
+        refetchInterval: query => query.state.status === 'error'
+            && !consoleLocked(client, query) && retryDelay(query.state.errorUpdateCount - 1),
     });
 }
 
 export function useConsoleInfo() {
     const client = useQueryClient();
     const { data } = useQuery({ ...engineQuery(client), select: state => state.instance });
-    return useQuery(consoleQuery(data));
+    return useQuery(consoleQuery(client, data));
 }
 
 /**
@@ -167,6 +183,9 @@ function changeOptions<V>(client: QueryClient, send: (variables: V) => Promise<W
     return {
         mutationFn: send,
         networkMode: 'always' as const,
+        onError: (error: Error) => {
+            if (error instanceof ApiError && error.kind === 'refused') askConsoleAgain(client);
+        },
         onSettled: () => readAgain(client),
     };
 }

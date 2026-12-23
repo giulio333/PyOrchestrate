@@ -199,7 +199,7 @@ test('a tab opened hidden waits to be seen', async () => {
 
 test('the pause of the laptop network does not pause the console', () => {
     expect(engineQuery(client).networkMode).toBe('always');
-    expect(consoleQuery('x').networkMode).toBe('always');
+    expect(consoleQuery(client, 'x').networkMode).toBe('always');
     expect(scaleMutation(client).networkMode).toBe('always');
     expect(cancelMutation(client).networkMode).toBe('always');
 });
@@ -260,23 +260,23 @@ test('a reading given up is not counted as a failure', async () => {
 });
 
 test('the console is read once an instance is known, and again for another', async () => {
-    const observer = new QueryObserver(client, consoleQuery(undefined));
+    const observer = new QueryObserver(client, consoleQuery(client, undefined));
     stops.push(observer.subscribe(() => {}));
     await tick(5000);
     expect(fake.calls).toHaveLength(0);
     fake.every = consoleInfo;
-    observer.setOptions(consoleQuery('one'));
+    observer.setOptions(consoleQuery(client, 'one'));
     await tick(60_000);
     expect(fake.calls).toHaveLength(1);
     expect(observer.getCurrentResult().data).toEqual(consoleInfo.body);
-    observer.setOptions(consoleQuery('two'));
+    observer.setOptions(consoleQuery(client, 'two'));
     await tick();
     expect(fake.calls).toHaveLength(2);
 });
 
 test('the console is asked again after a failure, more and more rarely', async () => {
     fake.every = 'down';
-    const observer = new QueryObserver(client, consoleQuery('one'));
+    const observer = new QueryObserver(client, consoleQuery(client, 'one'));
     stops.push(observer.subscribe(() => {}));
     await tick();
     for (const delay of [2000, 4000, 8000]) {
@@ -296,7 +296,7 @@ test('the console is asked again after a failure, more and more rarely', async (
 
 test('a locked console is not asked again', async () => {
     fake.every = wrongToken;
-    const observer = new QueryObserver(client, consoleQuery('one'));
+    const observer = new QueryObserver(client, consoleQuery(client, 'one'));
     stops.push(observer.subscribe(() => {}));
     await tick(60_000);
     expect(fake.calls).toHaveLength(1);
@@ -346,7 +346,7 @@ test('a caller after a while without any is served within 2 s', async () => {
 });
 
 function watchConsole() {
-    const observer = new QueryObserver(client, consoleQuery(INSTANCE));
+    const observer = new QueryObserver(client, consoleQuery(client, INSTANCE));
     stops.push(observer.subscribe(() => {}));
     return observer;
 }
@@ -402,4 +402,64 @@ test('another token forgets the failures of the one before', async () => {
     const before = readings();
     await tick(4000);
     expect(readings()).toBe(before + 1);
+});
+
+const asked = () => fake.paths().filter(path => path === '/api/console').length;
+
+/** The engine and the console, both read once. */
+async function watchBoth() {
+    watch();
+    watchConsole();
+    await tick();
+    expect(asked()).toBe(1);
+}
+
+test('the console is read again at the return to the tab', async () => {
+    await watchBoth();
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await tick();
+    expect(asked()).toBe(2);
+});
+
+test('the console is read again when the engine answers after failures', async () => {
+    await watchBoth();
+    fake.every = 'down';
+    await tick(2000);
+    expect(asked()).toBe(1);
+    fake.every = null;
+    await tick(4000);
+    expect(asked()).toBe(2);
+    await tick(10_000);
+    expect(asked()).toBe(2);
+});
+
+test('the console is read again when a change is refused', async () => {
+    await watchBoth();
+    fake.every = controlDisabled;
+    const scale = new MutationObserver(client, scaleMutation(client));
+    await scale.mutate({ name: 'web', replicas: 2 }).catch(() => {});
+    await tick();
+    expect(asked()).toBe(2);
+});
+
+test('a refused change does not ask a locked console again', async () => {
+    fake.every = wrongToken;
+    watchConsole();
+    await tick();
+    fake.every = controlDisabled;
+    const scale = new MutationObserver(client, scaleMutation(client));
+    await scale.mutate({ name: 'web', replicas: 2 }).catch(() => {});
+    await tick();
+    expect(asked()).toBe(1);
+});
+
+test('a token the engine refuses is not sent again for the console', async () => {
+    await watchBoth();
+    fake.every = wrongToken;
+    await tick(2000);
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await tick();
+    expect(asked()).toBe(1);
 });

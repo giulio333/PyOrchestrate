@@ -45,6 +45,11 @@ a.row:active {
     font-size: 13px;
 }
 
+/* The chip keeps to one line: the words beside it are what gives way. */
+.detail > :not(.words) {
+    flex: none;
+}
+
 /* A long reason stays on one line; the whole of it is in the title. */
 .words {
     min-width: 0;

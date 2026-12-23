@@ -61,7 +61,8 @@ export function Workloads(props: WorkloadsProps) {
                     <h2 className={styles.heading}>Deployments</h2>
                     <div className={styles.rows}>
                         {deployments.map(item => (
-                            <Deployment key={item.name} workload={item} alone={alone(item.name)} pressed={pressed === item.name}
+                            <Deployment key={item.name} workload={item}
+                                alone={alone(item.name)} pressed={pressed === item.name}
                                 failing={failing === item.name} />
                         ))}
                     </div>
@@ -72,8 +73,8 @@ export function Workloads(props: WorkloadsProps) {
                     <h2 className={styles.heading}>Jobs</h2>
                     <div className={styles.rows}>
                         {jobs.map(item => (
-                            <Job key={item.name} workload={item} alone={alone(item.name)} pressed={pressed === item.name}
-                                runs={runs} now={now} />
+                            <Job key={item.name} workload={item} alone={alone(item.name)}
+                                pressed={pressed === item.name} runs={runs} now={now} />
                         ))}
                     </div>
                 </section>

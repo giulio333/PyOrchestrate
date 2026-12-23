@@ -333,6 +333,28 @@ test.describe('with control', () => {
     });
 });
 
+test.describe('when control is withdrawn', () => {
+    test.use({ options: CONTROL });
+
+    test('a refused press gives way to the reason', async ({ page, console }) => {
+        await open(page, console, 'collector');
+        await more(page).click();
+        // No reading fails or ends while the server restarts: the press finds out.
+        let release = () => {};
+        const held = new Promise<void>(done => { release = done; });
+        await page.route('**/api/workloads', async route => {
+            await held;
+            await route.continue().catch(() => {});
+        });
+        await console.restartServer([]);
+        await main(page).click();
+        await expect(scaleBox(page)).toContainText(NO_CONTROL);
+        await expect(page.locator('aside button')).toHaveCount(0);
+        await expect(heading(page)).toBeFocused();
+        release();
+    });
+});
+
 test.describe('with a workload that is slow to stop', () => {
     test.use({ options: { ...CONTROL, extras: ['lingering'] } });
 
