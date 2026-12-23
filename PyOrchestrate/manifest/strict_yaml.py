@@ -1,5 +1,7 @@
 """A YAML subset with JSON's data model. Requires the ``manifest`` extra."""
 
+from collections.abc import Mapping
+import math
 import re
 
 import yaml
@@ -83,17 +85,20 @@ def _build(loader: _StrictLoader, node: yaml.Node) -> object:
     if isinstance(node, yaml.SequenceNode):
         return [_build(loader, item) for item in node.value]
     try:
-        return loader.construct_object(node)
+        value = loader.construct_object(node)
     except ValueError as error:
         raise StrictYAMLError("number out of range", node.start_mark) from error
+    if isinstance(value, float) and not math.isfinite(value):
+        raise StrictYAMLError("number out of range", node.start_mark)
+    return value
 
 
-def parse_mapping(text: str) -> dict[str, object]:
-    """Parse a single document whose root is a mapping."""
+def parse_value(text: str) -> object:
+    """Parse a single document of any type, under the rules of a manifest."""
     try:
         loader = _StrictLoader(text)
         node = loader.get_single_node()
-        root = _build(loader, node) if node is not None else None
+        return _build(loader, node) if node is not None else None
     except StrictYAMLError:
         raise
     except yaml.MarkedYAMLError as error:
@@ -104,6 +109,55 @@ def parse_mapping(text: str) -> dict[str, object]:
     except (yaml.YAMLError, ValueError, OverflowError) as error:
         # PyYAML lets chr() fail on an escape beyond the Unicode range.
         raise StrictYAMLError("invalid YAML") from error
+
+
+def parse_mapping(text: str) -> dict[str, object]:
+    """Parse a single document whose root is a mapping."""
+    root = parse_value(text)
     if not isinstance(root, dict):
         raise StrictYAMLError("the document must be a mapping")
     return root
+
+
+class _StrictDumper(yaml.SafeDumper):
+    """Quotes the strings this parser would type, and those YAML 1.1 would."""
+
+    def ignore_aliases(self, data: object) -> bool:
+        return True
+
+
+for _tag, _pattern, _first in _SCALARS:
+    _StrictDumper.add_implicit_resolver(
+        f"tag:yaml.org,2002:{_tag}", re.compile(rf"(?:{_pattern})\Z"), list(_first)
+    )
+
+
+def _represent_string(dumper: yaml.SafeDumper, value: str) -> yaml.Node:
+    # Any other style spreads a line break over several lines, or folds it.
+    breaks = any(item in value for item in "\n\x85\u2028\u2029")
+    return dumper.represent_scalar(_STRING, value, '"' if breaks else None)
+
+
+_StrictDumper.add_representer(str, _represent_string)
+
+
+def _dump(value: object, flow: bool) -> str:
+    return yaml.dump(
+        value,
+        Dumper=_StrictDumper,
+        default_flow_style=flow,
+        sort_keys=False,
+        allow_unicode=True,
+        width=math.inf,
+    )
+
+
+def format_mapping(document: Mapping[str, object]) -> str:
+    """Write a document that ``parse_mapping`` reads back unchanged."""
+    return _dump(dict(document), False)
+
+
+def format_value(value: object) -> str:
+    """Write a value on one line, for ``parse_value`` to read back unchanged."""
+    # Alone, a plain scalar would be followed by a document end marker.
+    return _dump([value], True).strip()[1:-1]

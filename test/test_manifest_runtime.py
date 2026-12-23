@@ -1,6 +1,7 @@
 """Differences between manifests, applied to a real orchestrator."""
 
 from collections.abc import Iterator
+from contextlib import contextmanager
 from copy import deepcopy
 from threading import Event, Thread
 from typing import Any
@@ -11,6 +12,7 @@ from PyOrchestrate import Orchestrator, RunMode
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.workloads.state import RevisionCount
+from PyOrchestrate.manifest import commands
 from PyOrchestrate.manifest.compiler import compile_manifest
 from PyOrchestrate.manifest.runtime import (
     ApplyResult,
@@ -18,6 +20,7 @@ from PyOrchestrate.manifest.runtime import (
     ManifestApplyError,
     ManifestConflict,
     ManifestRuntime,
+    runtime_of,
 )
 from PyOrchestrate.manifest.yaml_loader import ManifestError
 from test.test_workload_lifecycle import wait_for
@@ -99,6 +102,16 @@ def document() -> dict[str, Any]:
     return deepcopy(DOCUMENT)
 
 
+def admit(orchestrator, manifest):
+    for service in manifest.services:
+        orchestrator.apply_service(service)
+    orchestrator.start()
+    for config_map in manifest.config_maps:
+        orchestrator.apply_config_map(config_map)
+    for deployment in manifest.deployments:
+        orchestrator.apply(deployment)
+
+
 @pytest.fixture
 def runtime() -> Iterator[ManifestRuntime]:
     release.set()
@@ -114,13 +127,8 @@ def runtime() -> Iterator[ManifestRuntime]:
         )
     )
     try:
-        for service in manifest.services:
-            orchestrator.apply_service(service)
-        orchestrator.start()
-        for config_map in manifest.config_maps:
-            orchestrator.apply_config_map(config_map)
-        for deployment in manifest.deployments:
-            orchestrator.apply(deployment)
+        with orchestrator._changing():
+            admit(orchestrator, manifest)
         wait_for(lambda: all(item.ready == 1 for item in orchestrator.workloads()))
         yield ManifestRuntime(orchestrator, manifest, AGENTS)
     finally:
@@ -171,16 +179,62 @@ def labels(runtime, name):
 
 def test_same_document_changes_nothing(runtime, document):
     before = state(runtime)
-    # The same settings, written another way.
-    document["deployments"]["workers"] = {
-        "agent": "Server",
-        "replicas": 1,
-        "config": {"label": "one"},
-    }
     document["gateway"]["routes"].reverse()
     assert runtime.apply(deepcopy(DOCUMENT)) == ApplyResult(1, (), False)
     assert runtime.apply(document) == ApplyResult(1, (), False)
     assert state(runtime) == before
+
+
+def test_a_value_in_place_of_a_reference_is_recorded(runtime, document):
+    workers = document["deployments"]["workers"]
+    del workers["configRefs"]
+    workers["config"] = {"label": "one"}
+    result = runtime.apply(document)
+    assert result.changes == (
+        Change("deployment", "workers", "update", "config source changed"),
+    )
+    assert result.generation == 2
+    assert runtime.orchestrator.workload("workers").template_revision == 1
+    assert runtime.describe()["document"]["deployments"]["workers"] == workers
+    assert runtime.apply(document).changes == ()
+
+
+def test_describe_follows_a_manual_scale(runtime, document):
+    assert runtime.describe()["document"] == document
+    runtime.orchestrator.scale("workers", 3)
+    described = runtime.describe()
+    assert described["generation"] == 2
+    assert described["document"]["deployments"]["workers"]["replicas"] == 3
+    with pytest.raises(ManifestConflict, match="generation is 2, not 1"):
+        runtime.apply(document, expected_generation=1)
+
+
+def test_a_change_during_the_check_is_a_conflict(runtime, document):
+    document["configMaps"]["spare"]["key"] = 2
+    document["deployments"]["standalone"]["config"]["label"] = "blocking"
+    failures = []
+
+    def apply():
+        try:
+            runtime.apply(document)
+        except ManifestConflict as error:
+            failures.append(str(error))
+
+    release.clear()
+    thread = Thread(target=apply)
+    thread.start()
+    try:
+        assert validating.wait(5)
+        runtime.orchestrator.scale("workers", 2)
+    finally:
+        release.set()
+        thread.join(10)
+    assert len(failures) == 1
+    assert "changed while the manifest was being checked" in failures[0]
+    now = runtime.describe()
+    assert now["generation"] == 2
+    assert now["document"]["configMaps"]["spare"] == {"key": 1}
+    assert now["document"]["deployments"]["standalone"]["config"] == {"label": "own"}
 
 
 def edited(document):
@@ -315,11 +369,17 @@ def test_restart_only_fields_reject_the_whole_document(runtime, document):
 
 def test_gateway_cannot_be_added_while_running(document):
     without = {key: value for key, value in document.items() if key != "gateway"}
-    orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-    try:
-        runtime = ManifestRuntime(
-            orchestrator, compile_manifest(without, AGENTS), AGENTS
+    manifest = compile_manifest(without, AGENTS)
+    orchestrator = Orchestrator(
+        Orchestrator.Config(
+            enable_command_interface=False,
+            max_workers=manifest.max_workers,
+            run_mode=RunMode.DAEMON,
         )
+    )
+    try:
+        admit(orchestrator, manifest)
+        runtime = ManifestRuntime(orchestrator, manifest, AGENTS)
         with pytest.raises(ManifestConflict, match="restart: gateway$"):
             runtime.apply(document)
     finally:
@@ -401,7 +461,7 @@ def test_partial_failure_says_what_was_applied(runtime, document, monkeypatch):
 
     document["configMaps"]["shared"]["label"] = "two"
     with monkeypatch.context() as patch:
-        patch.setattr(runtime.orchestrator, "apply", refuse)
+        patch.setattr(runtime.orchestrator, "_accept", refuse)
         with pytest.raises(ManifestApplyError) as error:
             runtime.apply(document)
     assert error.value.applied == (Change("configMap", "shared", "update"),)
@@ -423,3 +483,66 @@ def test_apply_after_the_shutdown_is_refused(runtime, document):
         runtime.apply(document)
     assert error.value.applied == ()
     assert runtime.generation == 1
+
+
+def test_the_generation_returned_is_the_one_of_the_apply(runtime, document):
+    """A change right after the apply must not pass for part of it."""
+    engine = runtime.orchestrator
+    changing = engine._changing
+    others = []
+
+    @contextmanager
+    def changing_then_scaled():
+        with changing():
+            yield
+        if not others and not engine._changes_open:
+            others.append(Thread(target=engine.scale, args=("workers", 3)))
+            others[0].start()
+            others[0].join(0.3)
+
+    document["configMaps"]["spare"]["key"] = 2
+    engine._changing = changing_then_scaled
+    try:
+        assert runtime.apply(document).generation == 2
+    finally:
+        del engine._changing
+        others[0].join(10)
+    assert engine.generation == 3
+
+
+def test_clients_are_answered_while_a_manifest_starts(document):
+    release.clear()
+    validating.clear()
+    orchestrator = Orchestrator(
+        Orchestrator.Config(
+            run_mode=RunMode.DAEMON,
+            enable_command_interface=False,
+            gateway=None,
+        )
+    )
+    del document["gateway"]
+    document["orchestrator"] = {}
+    release.set()
+    manifest = compile_manifest(document, AGENTS)
+    release.clear()
+    slow = manifest.deployments[1].template.config
+    slow.label = "blocking"
+    thread = Thread(
+        target=commands._admit, args=(orchestrator, manifest, AGENTS, lambda: False)
+    )
+    thread.start()
+    try:
+        assert validating.wait(5)
+        reading = Thread(
+            target=lambda: runtime_of(orchestrator).describe(), daemon=True
+        )
+        reading.start()
+        reading.join(2)
+        assert not reading.is_alive()
+        with pytest.raises(ManifestConflict, match="has not started"):
+            runtime_of(orchestrator).apply(document)
+    finally:
+        release.set()
+        thread.join(10)
+        assert orchestrator.generation == 1
+        assert orchestrator.shutdown() == []

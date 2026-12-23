@@ -1,0 +1,264 @@
+"""Describe a running orchestrator as the manifest that would start it."""
+
+from collections import Counter
+from collections.abc import Iterable, Mapping
+from copy import deepcopy
+from dataclasses import dataclass, fields, replace
+import json
+import re
+
+from PyOrchestrate.core.agent.base_agent import AgentProtocol
+from PyOrchestrate.core.capabilities import collect_capabilities
+from PyOrchestrate.core.orchestrator.orchestrator import (
+    Orchestrator,
+    OrchestratorConfig,
+    RunMode,
+)
+from PyOrchestrate.core.orchestrator.resources import Resources
+from PyOrchestrate.core.utilities.command_handler import CommandPermissions
+from PyOrchestrate.core.workloads.config_map import AcceptedConfigMap
+from PyOrchestrate.core.workloads.spec import (
+    AgentTemplate,
+    render_setting,
+    resolve_refs,
+    with_settings,
+)
+from PyOrchestrate.core.workloads.state import AcceptedDeployment
+from PyOrchestrate.manifest.compiler import CommandsConfig
+from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
+
+_LOCAL_ADDRESS = re.compile(r"tcp://127\.0\.0\.1:([1-9][0-9]{0,4})")
+_PRESETS = ("production", "monitoring", "development")
+_IN_DOCUMENT = {
+    *("max_workers", "gateway", "allowed_commands"),
+    *("enable_command_interface", "command_zmq_address"),
+}
+_Document = dict[str, object]
+
+
+@dataclass(frozen=True)
+class CodeOnly:
+    """A part of the running configuration a manifest cannot express."""
+
+    path: tuple[str, ...]
+    text: str | None = None
+    """The value or the target, for a person to read; None when not shown."""
+
+
+@dataclass(frozen=True)
+class LiveManifest:
+    """The manifest of an orchestrator, and what has to be added to it."""
+
+    document: _Document
+    agents: Mapping[str, type[AgentProtocol]]
+    """Every agent class a manifest applied to it may name."""
+    bases: Mapping[str, AgentTemplate]
+    """The settings a Deployment keeps although the document omits them."""
+    opaque: frozenset[str]
+    """The Deployments whose Config takes no value from the document."""
+    lost_refs: Mapping[str, frozenset[str]]
+    """The Config fields whose ConfigMap no longer provides a usable value."""
+    code_only: tuple[CodeOnly, ...]
+
+
+def commands_of(config: OrchestratorConfig) -> CommandsConfig | None:
+    """Return the ``commands`` section for a Config, or None if it has no form."""
+    address = _LOCAL_ADDRESS.fullmatch(config.command_zmq_address)
+    if not config.enable_command_interface or address is None:
+        return None
+    allowed = config.allowed_commands
+    if allowed is None:
+        allowed = CommandPermissions.ALL_COMMANDS
+    if isinstance(allowed, str):
+        return CommandsConfig(int(address[1]), allowed.lower())
+    for preset in _PRESETS:
+        if CommandPermissions.get_preset(preset) == allowed:
+            return CommandsConfig(int(address[1]), preset)
+    return None
+
+
+def _name_agents(
+    registered: Mapping[str, type[AgentProtocol]],
+    used: Iterable[type[AgentProtocol]],
+) -> dict[str, type[AgentProtocol]]:
+    """Add the classes that were given in code, under names of their own."""
+    agents = dict(registered)
+    unnamed = [cls for cls in used if cls not in registered.values()]
+    shared = Counter(cls.__name__ for cls in unnamed)
+    for cls in unnamed:
+        name = cls.__name__
+        if shared[name] > 1 or name in agents:
+            name = f"{cls.__module__}.{cls.__qualname__}"
+        unique, number = name, 2
+        while unique in agents:  # Classes made by the same function.
+            unique, number = f"{name}#{number}", number + 1
+        agents[unique] = cls
+    return agents
+
+
+def _deployment(
+    item: AcceptedDeployment,
+    agent: str,
+    maps: Mapping[str, AcceptedConfigMap],
+) -> tuple[_Document, AgentTemplate | None, frozenset[str], list[CodeOnly]]:
+    declaration, base = item.declaration, item.declaration.base
+    usable = resolve_refs(item.agent_class, declaration.refs, maps)
+    lost = {
+        field: getattr(item.resolved, field)
+        for field in declaration.refs
+        if field not in usable
+    }
+    path = ("deployments", item.name)
+    extra = [
+        CodeOnly((*path, "config", field), text)
+        for field, text in declaration.code_only.items()
+    ]
+    if declaration.opaque:
+        extra.insert(0, CodeOnly((*path, "config")))
+    if base is not None and base.plugin is not None:
+        extra.append(CodeOnly((*path, "plugin")))
+    if lost:
+        extra += [
+            CodeOnly((*path, "config", field), render_setting(value))
+            for field, value in lost.items()
+        ]
+        base = base or AgentTemplate(item.agent_class)
+        base = replace(base, config=with_settings(item.agent_class, lost, base.config))
+    entry: _Document = {"agent": agent, "replicas": item.replicas}
+    if declaration.values:
+        entry["config"] = deepcopy(dict(declaration.values))
+    if usable:
+        entry["configRefs"] = {
+            field: {
+                "configMap": declaration.refs[field].name,
+                **(
+                    {"key": declaration.refs[field].key}
+                    if declaration.refs[field].key != field
+                    else {}
+                ),
+            }
+            for field in declaration.refs
+            if field in usable
+        }
+    return entry, base, frozenset(lost), extra
+
+
+def can_express(
+    route: RouteSpec,
+    services: Mapping[str, str],
+    agents: Mapping[str, type[AgentProtocol]],
+) -> bool:
+    """Tell whether a manifest can hold a Route.
+
+    Args:
+        route: The Route.
+        services: The Deployment behind each Service a manifest can hold.
+        agents: The agent class of each Deployment.
+    """
+    if (
+        route.path is None
+        or route.side_effect_capabilities
+        or route.service not in services
+    ):
+        return False
+    declared = collect_capabilities(agents[services[route.service]])
+    return all(
+        name in declared and not declared[name].side_effects
+        for name in route.capabilities
+    )
+
+
+def _settings_in_code(
+    config: OrchestratorConfig, commands: CommandsConfig | None
+) -> list[CodeOnly]:
+    """Name the settings a manifest leaves at their defaults."""
+    defaults = Orchestrator.Config(run_mode=RunMode.DAEMON)
+    found = [
+        CodeOnly(("orchestrator", name))
+        for name in OrchestratorConfig.__annotations__
+        if name not in _IN_DOCUMENT and getattr(config, name) != getattr(defaults, name)
+    ]
+    if commands is None and config.enable_command_interface:
+        found.append(CodeOnly(("orchestrator", "commands")))
+    if config.gateway is not None:
+        found += [
+            CodeOnly(("gateway", item.name))
+            for item in fields(GatewayConfig)
+            if item.name not in ("routes", "port")
+            and getattr(config.gateway, item.name) != item.default
+        ]
+    return found
+
+
+def project(
+    resources: Resources,
+    config: OrchestratorConfig,
+    agents: Mapping[str, type[AgentProtocol]],
+    commands: CommandsConfig | None,
+) -> LiveManifest:
+    """Build the manifest of the resources in force.
+
+    Args:
+        resources: The resources, however they were created.
+        config: The orchestrator's Config.
+        agents: The classes registered by name, such as those of ``--agents``.
+        commands: The ``commands`` section the orchestrator was started with.
+
+    Returns:
+        A manifest that changes nothing when it is applied, unless a Deployment
+        was left behind by a ConfigMap or by a template applied without rollout.
+    """
+    names = _name_agents(agents, resources.agent_classes)
+    name_of: dict[type[AgentProtocol], str] = {}
+    for name, cls in names.items():
+        name_of.setdefault(cls, name)
+    code_only = _settings_in_code(config, commands)
+    orchestrator: _Document = {"maxWorkers": resources.max_workers}
+    if commands is not None:
+        orchestrator["commands"] = {"port": commands.port, "allow": commands.allow}
+    document: _Document = {"version": 1, "orchestrator": orchestrator}
+    if resources.config_maps:
+        document["configMaps"] = {
+            name: json.loads(item.prepared.canonical_json)
+            for name, item in resources.config_maps.items()
+        }
+    deployments, bases, lost_refs = {}, {}, {}
+    for name, item in resources.deployments.items():
+        deployments[name], base, lost_refs[name], extra = _deployment(
+            item, name_of[item.agent_class], resources.config_maps
+        )
+        if base is not None:
+            bases[name] = base
+        code_only += extra
+    document["deployments"] = deployments
+
+    classes = {name: item.agent_class for name, item in resources.deployments.items()}
+    services: dict[str, str] = {}
+    for name, service in resources.services.items():
+        if service.workload in deployments:
+            services[name] = service.workload
+        else:
+            code_only.append(CodeOnly(("services", name), service.workload))
+    if services:
+        document["services"] = {
+            name: {"workload": workload} for name, workload in services.items()
+        }
+    routes = []
+    for route in resources.routes:
+        if can_express(route, services, classes):
+            routes.append(
+                {
+                    "path": route.path,
+                    "service": route.service,
+                    "capabilities": list(route.capabilities),
+                }
+            )
+        else:
+            address = str(route.hostname or route.path)
+            code_only.append(CodeOnly(("gateway", "routes", address), route.service))
+    if routes and config.gateway is not None:
+        document["gateway"] = {"port": config.gateway.port, "routes": routes}
+    opaque = frozenset(
+        name for name, item in resources.deployments.items() if item.declaration.opaque
+    )
+    return LiveManifest(document, names, bases, opaque, lost_refs, tuple(code_only))

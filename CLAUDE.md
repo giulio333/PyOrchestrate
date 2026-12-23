@@ -102,7 +102,9 @@ The CLI (`pyorchestrate`, `PyOrchestrate/cli.py`) exposes `create`, `ps`,
 specs (`PyOrchestrate/manifest/`) and run it in the foreground. `apply` sends a
 changed manifest to that process, where `ManifestRuntime` applies the difference.
 `pyorchestrate-web` serves the FastAPI interface in
-`PyOrchestrate/web_interface/`.
+`PyOrchestrate/web_interface/`. Its `/manifest` page (`static/manifest.js`, no
+framework and no build) keeps the draft as YAML text: a JSON number would lose the
+difference between `10.0` and `10`. `test/web_manifest_browser.cjs` drives it in Chrome.
 
 ## Working on the code
 
@@ -180,7 +182,7 @@ at zero warnings.
   importable: if you add a test or a module touching it, remember CI installs
   `pip install -e ".[web,mcp,manifest]"`.
 - **Extra `manifest`**: `pyyaml`, used solely by `PyOrchestrate/manifest/` and
-  imported only when a file is read.
+  imported only when YAML is read or written, by the CLI or by the `/manifest` page.
 - **Group `dev`** (`[dependency-groups]`, PEP 735): pytest, black, flake8,
   mypy, pylint, coverage, sphinx. `uv` installs it by default, so `uv run pytest`
   needs no flags. It replaced `requirements-dev.txt`.

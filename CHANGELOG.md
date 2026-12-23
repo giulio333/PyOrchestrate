@@ -38,6 +38,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `replace_routes()` the gateway Routes while the engine runs. `apply()` still
   leaves existing replicas on their revision.
 
+- `pyorchestrate-web` has a page, `/manifest`, that shows the running configuration
+  and edits it as a form or as YAML, with a preview before applying. It follows the
+  changes made elsewhere and never overwrites a draft. It needs the `manifest` extra,
+  and `--allow-control` to change anything. See
+  [Edit the Running Configuration](https://pyorchestrate.mintlify.app/cli/web-interface#edit-the-running-configuration).
+
+- `pyorchestrate apply` compares the file with what is running instead of the
+  previous file, so it also works on orchestrators started from Python. What a
+  manifest cannot express, such as Jobs and plugins, is kept. The new
+  `get_manifest` command, in every permission preset, returns the running resources
+  as a manifest. An orchestrator started from Python with `allowed_commands=None`,
+  the default, now accepts `apply_manifest`: with `--prune` a file can remove its
+  Deployments. See
+  [Orchestrators Started from Python](https://pyorchestrate.mintlify.app/cli/configuration#orchestrators-started-from-python).
+
+- `Orchestrator.resources()` returns the Deployments, ConfigMaps, Services, Routes
+  and worker capacity in force, with the settings each Deployment chose kept apart
+  from the class defaults. `Orchestrator.generation` counts their changes, whatever
+  made them, and `instance_id` tells an orchestrator from the one before a restart.
+
 - Python ConfigMap operations publish versioned, in-memory configuration for non-sensitive values.
 
 - Deployments accept new template revisions while existing instances and retries keep their pinned inputs. Workload snapshots expose the spec version, current revision and per-revision instance counts.

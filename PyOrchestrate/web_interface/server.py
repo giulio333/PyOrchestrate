@@ -20,6 +20,7 @@ import uvicorn
 from PyOrchestrate import __version__
 from PyOrchestrate.client import OrchestratorUnavailable, request
 from PyOrchestrate.cli import CLIConstants
+from PyOrchestrate.web_interface.manifest_api import add_manifest_routes
 
 
 class WebServerConfig(BaseModel):
@@ -45,7 +46,11 @@ class OrchestratorClient:
         self.zmq_address = socket_path
 
     def send_command(
-        self, command: str, args: Optional[List[Any]] = None
+        self,
+        command: str,
+        args: Optional[List[Any]] = None,
+        *,
+        timeout: float = 5.0,
     ) -> Dict[str, Any]:
         """Send a command to the orchestrator and return the response.
 
@@ -56,6 +61,7 @@ class OrchestratorClient:
         Args:
             command: Runtime command name, as accepted by the CLI.
             args: Optional command arguments.
+            timeout: Seconds to wait for the answer.
 
         Returns:
             Dict[str, Any]: The response payload sent by the orchestrator.
@@ -70,7 +76,7 @@ class OrchestratorClient:
                 command,
                 args,
                 sender="web_interface",
-                timeout=5.0,
+                timeout=timeout,
             )
         except OrchestratorUnavailable as e:
             if e.timed_out:
@@ -526,6 +532,7 @@ def create_html_response(
             <a href="/api/agents" class="{'current' if endpoint == 'agents' else ''}">🤖 Agents</a>
             <a href="/api/orchestrator/stats" class="{'current' if endpoint == 'stats' else ''}">📈 Stats</a>
             <a href="/api/workloads" class="{'current' if endpoint == 'workloads' else ''}">Workloads</a>
+            <a href="/manifest">Manifest</a>
             <a href="/api/history" class="{'current' if endpoint == 'history' else ''}">📜 History</a>
             <a href="/docs" target="_blank">📚 API Docs</a>
         </div>
@@ -883,6 +890,12 @@ class PyOrchestrateWebServer:
     def _setup_routes(self):
         """Setup API routes."""
         auth_dependency = self._setup_auth()
+        add_manifest_routes(
+            self.app,
+            self.orchestrator_client,
+            allow_control=self.config.allow_control,
+            auth=auth_dependency,
+        )
 
         @self.app.get("/")
         async def root():

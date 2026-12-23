@@ -67,4 +67,10 @@ Un processo sostituito che ignora l'arresto per `agent_stop_timeout` viene termi
 
 `resize(max_workers)` cambia quanti agent possono essere in esecuzione insieme. Con più slot le repliche in coda vengono ammesse subito. Con meno slot nessun agent attivo viene fermato: non ne partono altri finché non ne è terminato un numero sufficiente.
 
+## Leggere cosa è in esecuzione
+
+`resources()` restituisce Deployment, ConfigMap, Service, Route del gateway e capacità dei worker in vigore, letti insieme. A differenza degli snapshot contiene i valori di configurazione. Per ogni Deployment, `declaration` separa le impostazioni che hai scelto dai valori predefiniti della classe.
+
+`generation` conta le modifiche a queste risorse, fatte da Python, dalla CLI o con un manifest. Confronta due letture per sapere se nel frattempo è cambiato qualcosa. Un'operazione senza effetto non conta, e nemmeno i Job o lo stato delle repliche.
+
 Un [manifest YAML](/cli/configuration#apply-changes) (in inglese) applicato a un orchestrator in esecuzione usa queste operazioni. Gli errori che sollevano sono descritti nel [riferimento di Orchestrator](/api/orchestrator).

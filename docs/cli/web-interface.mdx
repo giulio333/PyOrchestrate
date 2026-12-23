@@ -22,7 +22,7 @@ Default settings:
 | `--port` | `8000` | HTTP server port |
 | `--socket` | `tcp://127.0.0.1:5555` | Orchestrator ZeroMQ address |
 | `--enable-auth` | disabled | Require bearer-token authentication |
-| `--allow-control` | disabled | Permit workload scale and cancel requests |
+| `--allow-control` | disabled | Permit scale and cancel requests, and manifest previews and changes |
 | `--auth-token` | none | Token required when authentication is enabled |
 
 The option is named `--socket` for compatibility, but it expects a ZeroMQ TCP address.
@@ -38,6 +38,50 @@ pyorchestrate-web \
 
 Open `http://127.0.0.1:8000`.
 
+## Edit the Running Configuration
+
+`http://127.0.0.1:8000/manifest` shows the Deployments, ConfigMaps, Services,
+Routes and worker slots of the orchestrator, and changes them without a restart. It
+works the same way whether [`pyorchestrate run`](/cli/configuration#run-from-a-yaml-manifest)
+or a Python program started it. Install the `manifest` extra as well, and allow the
+changes. The orchestrator must allow them too: in a manifest,
+`orchestrator.commands` needs `allow: development`.
+
+```bash
+pip install "PyOrchestrate[web,manifest]"
+pyorchestrate-web --allow-control
+```
+
+1. Edit the form, or switch to **YAML**. Both show the same draft, which stays in the
+   browser. An edit in the form drops the comments written in the YAML.
+2. **Preview** lists what would change, like `pyorchestrate apply --dry-run --prune`.
+3. **Apply** carries out exactly what was previewed. Removals need a confirmation.
+   The page then shows the replicas being replaced.
+
+The page reads the orchestrator every two seconds, so a `scale`, an `apply` or a
+change made by Python code appears by itself. If you have a draft, it is left
+alone: the page lists what changed elsewhere and asks for a new preview.
+
+<Warning title="The file and the program do not change">
+A restart brings back what the manifest file or the program says. After applying,
+use **Download YAML** to replace your file. For a program, carry the change over to
+its code.
+</Warning>
+
+What a manifest cannot express is marked "set in code" and is kept as it is: see
+[Orchestrators Started from Python](/cli/configuration#orchestrators-started-from-python).
+Where the page offers **Use a value instead**, a value takes its place. Jobs are
+listed but cannot be edited.
+
+A manifest needs at least one Deployment and, with a `gateway` section, one Route, so
+the last ones cannot be removed. Scaling every Deployment to zero ends an
+orchestrator that runs with `RunMode.STOP_ON_EMPTY`.
+
+The page shows configuration values, ConfigMaps included, to anyone who can open the
+server. Keep secrets out of them and let the agent read them from its environment.
+Without `--allow-control` the page can edit and download a draft, but not preview or
+apply it.
+
 ## Authentication
 
 Enable bearer-token authentication explicitly:
@@ -47,6 +91,9 @@ pyorchestrate-web \
   --enable-auth \
   --auth-token "replace-with-a-secret-token"
 ```
+
+The [manifest page](#edit-the-running-configuration) opens without the token, because
+it holds no data, and asks for it. The browser does not store it.
 
 The token must be passed through `--auth-token`; the command does not currently read an authentication token from an environment variable automatically.
 
@@ -79,6 +126,11 @@ Bearer tokens are not encrypted by HTTP. Keep the server on loopback or place it
 | `GET` | `/api/orchestrator/stats` | Read agent and orchestrator statistics |
 | `GET` | `/api/history` | Read event history |
 | `GET` | `/api/history/stats` | Read aggregated event statistics |
+| `GET` | `/manifest` | Open the page that edits the running configuration |
+| `GET` | `/api/manifest` | Read the running configuration as a manifest |
+| `POST` | `/api/manifest/draft` | Check a YAML text and carry out edits on it, without touching the orchestrator |
+| `POST` | `/api/manifest/preview` | Show what a YAML text would change |
+| `POST` | `/api/manifest/apply` | Apply a YAML text |
 | `GET` | `/docs` | Open the generated FastAPI API reference |
 
 The interface does not expose agent start, stop, restart, or shutdown endpoints. To let an AI application inspect or control the orchestrator, see the [MCP server](/cli/mcp-server).
@@ -103,8 +155,8 @@ Monitoring values and history filters are displayed as text: HTML markup in an a
 
 ## Status Codes
 
-The HTTP status reports whether the orchestrator could be reached, not whether
-the command succeeded:
+For the monitoring endpoints, the HTTP status reports whether the orchestrator
+could be reached, not whether the command succeeded:
 
 | Status | Meaning |
 |---|---|
@@ -131,6 +183,19 @@ curl -i "http://127.0.0.1:8000/api/agents/ghost?format=json"
 
 The correlation fields are omitted above; the full shape is in
 [Error Responses](/cli/runtime-commands#error-responses).
+
+The `/api/manifest` endpoints answer with the result alone, and with
+`{"detail": "..."}` when they fail. Their status does report the failure:
+
+| Status | Meaning |
+|---|---|
+| `400` | The YAML or the manifest is not valid. A YAML error gives its line and column |
+| `403` | The server runs without `--allow-control`, or the orchestrator does not allow the command |
+| `409` | The manifest cannot be applied as things are now: something changed in the meantime, a removal was not confirmed, or a field needs a restart |
+| `422` | The request body does not have the expected shape |
+| `501` | The `manifest` extra is not installed |
+| `503` | The orchestrator does not answer, or a preview took more than 30 seconds |
+| `504` | The orchestrator received the manifest but did not answer within 30 seconds. The changes may have been applied: read the manifest again |
 
 ZeroMQ requests run in worker threads. A slow or unreachable orchestrator does not block the web event loop, so `/api/health` can still respond while monitoring requests wait for their five-second timeout. The command interface may still process commands sequentially.
 

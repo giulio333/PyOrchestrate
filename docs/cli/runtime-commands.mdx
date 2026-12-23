@@ -213,8 +213,8 @@ The command names used on the transport and in permissions are
 
 ## `apply`
 
-Bring an orchestrator started by `pyorchestrate run` to the state a YAML manifest
-describes:
+Bring a running orchestrator to the state a YAML manifest describes, whether
+`pyorchestrate run` or a Python program started it:
 
 ```bash
 pyorchestrate apply -f FILE [--dry-run] [--prune] [--wait SECONDS]
@@ -244,8 +244,21 @@ JSON data and an object with the optional keys `dry_run`, `prune` and
 }
 ```
 
-`action` is `create`, `update`, `rollout` or `delete`. The web interface and the
-MCP server do not offer this command.
+`action` is `create`, `update`, `rollout` or `delete`.
+
+`get_manifest`, which has no CLI command, takes no arguments and reads what is
+running. Like `ps` it returns configuration values, and every preset allows it:
+
+| Field | Meaning |
+|---|---|
+| `instance` | Changes when the orchestrator is started again |
+| `generation` | Grows with every change to the resources, `scale` included. Pass it as `expected_generation` |
+| `document` | The manifest of what is running now, however it was started |
+| `code_only` | The `path` and the `text` of [what a manifest cannot express](/cli/configuration#orchestrators-started-from-python) |
+| `workloads` | The same list as `list_workloads`, Jobs included |
+| `agents` | For each agent class, the type of its `config` fields, and its `capabilities` with whether they have side effects. Class defaults are not included |
+
+The MCP server offers neither command.
 
 ## `commands`
 

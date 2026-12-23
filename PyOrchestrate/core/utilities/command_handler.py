@@ -37,6 +37,7 @@ class CommandPermissions:
         "scale_workload",
         "cancel_job",
         "apply_manifest",
+        "get_manifest",
         "status",
         "list_workloads",
         "workload_status",
@@ -55,6 +56,7 @@ class CommandPermissions:
     # Predefined permission sets
     PRODUCTION = {
         "ps",
+        "get_manifest",
         "status",
         "list_workloads",
         "workload_status",
@@ -70,6 +72,7 @@ class CommandPermissions:
 
     READ_ONLY = {
         "ps",
+        "get_manifest",
         "status",
         "list_workloads",
         "workload_status",
@@ -85,6 +88,7 @@ class CommandPermissions:
         "list_workloads",
         "workload_status",
         "ps",
+        "get_manifest",
         "status",
         "stats",
         "history",
@@ -254,6 +258,10 @@ class CommandHandler:
             "cancel_job",
         }:
             return self._cmd_workload(command, args)
+        elif command == "get_manifest":
+            if args:
+                raise CommandException("get_manifest takes no arguments", 400)
+            return self._cmd_get_manifest()
         elif command == "apply_manifest":
             return self._cmd_apply_manifest(args)
         elif command == "status" and args:
@@ -417,10 +425,24 @@ class CommandHandler:
             raise CommandException(str(error), 400) from error
         return self._workload_data(status)
 
+    def _cmd_get_manifest(self) -> dict:
+        """Describe the running resources as a manifest, with their values."""
+        from PyOrchestrate.manifest.runtime import runtime_of
+
+        return {
+            **runtime_of(self.orchestrator).describe(),
+            **self._cmd_workload("list_workloads", []),
+            "writable": "apply_manifest" in self.allowed_commands,
+        }
+
     def _cmd_apply_manifest(self, args: list) -> dict:
         """Apply a manifest document, sent as data together with its options."""
         # Imported here: the manifest package builds on the orchestrator.
-        from PyOrchestrate.manifest.runtime import ManifestApplyError, ManifestConflict
+        from PyOrchestrate.manifest.runtime import (
+            ManifestApplyError,
+            ManifestConflict,
+            runtime_of,
+        )
         from PyOrchestrate.manifest.yaml_loader import ManifestError, check_document
 
         if len(args) != 2 or not isinstance(args[1], dict):
@@ -440,11 +462,7 @@ class CommandHandler:
             raise CommandException("expected_generation must be an integer", 400)
         try:
             document = check_document(args[0])
-            runtime = self.orchestrator.manifest_runtime
-            if runtime is None:
-                raise ManifestConflict(
-                    "the orchestrator was not started from a manifest"
-                )
+            runtime = runtime_of(self.orchestrator)
             result = asdict(runtime.apply(document, **options))
             return {**result, "changes": list(result["changes"])}
         except ManifestError as error:

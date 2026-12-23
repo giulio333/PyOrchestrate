@@ -250,10 +250,13 @@ def test_apply_manifest_needs_the_development_preset(manifest_handler, preset):
     assert refusal(handler, MANIFEST, {})[0] == 403
 
 
-def test_apply_manifest_needs_an_orchestrator_started_from_a_manifest(handler):
-    code, reason = refusal(handler, MANIFEST, {})
-    assert code == 409
-    assert "not started from a manifest" in reason
+def test_apply_manifest_works_on_an_orchestrator_started_from_code(manifest_handler):
+    manifest_handler.orchestrator.manifest_runtime = None
+    document = deepcopy(MANIFEST)
+    document["deployments"]["workers"]["replicas"] = 2
+    answer = manifest_handler.execute_command("apply_manifest", [document, {}])
+    assert [item["detail"] for item in answer["changes"]] == ["replicas 1 -> 2"]
+    assert manifest_handler.orchestrator.workload("workers").desired_replicas == 2
 
 
 def test_apply_manifest_tells_a_conflict_from_an_invalid_document(manifest_handler):
@@ -299,3 +302,23 @@ def test_apply_manifest_limits_the_document(manifest_handler):
     code, reason = refusal(manifest_handler, {"key": "è" * 131068}, {})
     assert code == 400 and "262144 bytes" in reason
     assert "bytes" not in refusal(manifest_handler, {"key": "è" * 131067}, {})[1]
+
+
+@pytest.mark.parametrize("preset", ["production", "read_only", "monitoring", None])
+def test_get_manifest_is_allowed_by_every_preset(manifest_handler, preset):
+    handler = CommandHandler(manifest_handler.orchestrator, preset)
+    answer = handler.execute_command("get_manifest", [])
+    assert json.loads(json.dumps(answer)) == answer
+    assert answer["document"]["deployments"] == MANIFEST["deployments"]
+    assert answer["generation"] == 1
+    assert answer["instance"] == manifest_handler.orchestrator.instance_id
+    assert answer["agents"]["Worker"]["capabilities"] == {}
+    assert answer["workloads"] == (
+        handler.execute_command("list_workloads", [])["workloads"]
+    )
+
+
+def test_get_manifest_takes_no_arguments(manifest_handler):
+    with pytest.raises(CommandException) as error:
+        manifest_handler.execute_command("get_manifest", [1])
+    assert error.value.code == 400

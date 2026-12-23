@@ -2,12 +2,13 @@
 
 from collections.abc import Mapping
 import inspect
+import json
 import math
 import pickle
 from multiprocessing.process import BaseProcess
 from threading import Thread
 from copy import deepcopy
-from dataclasses import dataclass, fields, is_dataclass, replace
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from enum import Enum
 from pathlib import PurePath
 from types import UnionType
@@ -18,12 +19,14 @@ from PyOrchestrate.core.agent.base_agent import (
     BaseAgent,
 )
 from PyOrchestrate.core.capabilities import collect_capabilities
-from PyOrchestrate.core.base.base import BaseClass, _is_setting
+from PyOrchestrate.core.base.base import BaseClass, _as_serializable, _is_setting
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
 from PyOrchestrate.core.workloads.config_map import (
     AcceptedConfigMap,
     ConfigMapRef,
+    ConfigMapSpec,
     ConfigValue,
+    prepare_config_map,
     resolve_map_value,
 )
 
@@ -64,10 +67,36 @@ WorkloadSpec: TypeAlias = DeploymentSpec | JobSpec
 
 
 @dataclass(frozen=True)
+class Declaration:
+    """What the author of a template chose, apart from the class defaults."""
+
+    values: Mapping[str, ConfigValue]
+    """The Config fields that plain data can set again."""
+    refs: Mapping[str, ConfigMapRef]
+    """The Config fields taken from a ConfigMap; they win over the others."""
+    code_only: Mapping[str, str | None] = field(compare=False)
+    """The Config fields only code can set, as JSON text for a person to read.
+
+    None when the value cannot be told from a default, which may be a secret.
+    Not compared: the text of an object may hold its memory address.
+    """
+    base: AgentTemplate | None = field(default=None, compare=False)
+    """The class with the settings only code can make, or None without any."""
+    opaque: bool = False
+    """Whether the Config is kept whole, so data cannot set any of its fields.
+
+    Its settings cannot be told from the defaults, or do not rebuild it: it may
+    require arguments, be of a subclass, or compute some fields from others.
+    """
+
+
+@dataclass(frozen=True)
 class PreparedSpec:
     spec: WorkloadSpec
     template_key: tuple[object, ...]
     config_map_versions: tuple[tuple[str, int], ...] = ()
+    declaration: Declaration | None = None
+    """Set for a Deployment."""
 
     def revision(self, number: int) -> "TemplateRevision":
         return TemplateRevision(number, self.spec.template, self.template_key)
@@ -257,27 +286,229 @@ def _bindable_annotation(
     return hints[field]
 
 
+def has_defaults(config_type: type[BaseClass.Config]) -> bool:
+    """Tell whether a Config can be built without arguments, as data needs."""
+    try:
+        config_type()
+    except Exception:
+        return False
+    return True
+
+
+def bindable_fields(config_type: type[BaseClass.Config]) -> dict[str, Any]:
+    """Return the annotation of every public Config field that data may set."""
+    if not has_defaults(config_type):
+        return {}
+    try:
+        hints = get_type_hints(config_type, include_extras=True)
+    except Exception:
+        return {}  # Setting any field is refused too, with the reason.
+    fields = {}
+    for field in hints:
+        if field.startswith("_"):
+            continue
+        try:
+            fields[field] = _bindable_annotation(config_type, field, field)
+        except ValueError:
+            continue
+    return fields
+
+
 def _check_target(field: object, section: str) -> None:
     if type(field) is not str or not field.isidentifier() or field.startswith("_"):
         raise ValueError(f"{section} target {field!r} must be a public field")
 
 
 def config_from_values(
-    agent_class: type[AgentProtocol], values: Mapping[str, ConfigValue]
+    agent_class: type[AgentProtocol],
+    values: Mapping[str, ConfigValue],
+    base: BaseClass.Config | None = None,
 ) -> BaseClass.Config:
-    """Build an agent's Config from data, with the type rules of ConfigMap values."""
+    """Build an agent's Config from data, with the type rules of ConfigMap values.
+
+    Args:
+        agent_class: The agent the Config belongs to.
+        values: The fields to set.
+        base: The Config to start from, left unchanged; the defaults if None.
+    """
     if not isinstance(agent_class, type) or not issubclass(agent_class, BaseAgent):
         raise ValueError("agent_class must be a concrete thread or process agent")
     config_type = agent_class.Config
-    config = config_type()
+    config = config_type() if base is None else deepcopy(base)
     for field, value in values.items():
         _check_target(field, "config")
         source = f"config.{field}"
         annotation = _bindable_annotation(config_type, field, source)
         _Binding(field, source, annotation, value).check(value)
-        config._custom_attr.pop(field, None)
-        setattr(config, field, deepcopy(value))
+        _assign(config, field, value)
     return config
+
+
+def _assign(config: BaseClass.Config, name: str, value: Any) -> None:
+    config._custom_attr.pop(name, None)  # It would hide the attribute.
+    setattr(config, name, deepcopy(value))
+
+
+def with_settings(
+    agent_class: type[AgentProtocol],
+    settings: Mapping[str, Any],
+    base: BaseClass.Config | None,
+) -> BaseClass.Config:
+    """Return a copy of a Config, or of the defaults, with fields of any type."""
+    config = getattr(agent_class, "Config")() if base is None else deepcopy(base)
+    for name, value in settings.items():
+        _assign(config, name, value)
+    return config
+
+
+def _own_settings(config: BaseClass.Config) -> dict[str, Any]:
+    own = {key: value for key, value in vars(config).items() if key != "_custom_attr"}
+    return {**own, **config._custom_attr}
+
+
+def _same_setting(one: Any, other: Any) -> bool:
+    try:
+        return _key(one, "config") == _key(other, "config")
+    except ValueError:
+        return False
+
+
+def _is_plain(config_type: type[BaseClass.Config], name: str, value: Any) -> bool:
+    """Tell whether a manifest could set this field to this value."""
+    try:
+        _check_target(name, "config")
+        if not _matches_binding(value, _bindable_annotation(config_type, name, name)):
+            return False
+        prepare_config_map(ConfigMapSpec("config", {name: value}))
+    except ValueError:
+        return False
+    return True
+
+
+def _holds_config(value: Any, depth: int = 0) -> bool:
+    if isinstance(value, (BaseClass.Config, BaseClass.Plugin)):
+        return True
+    if depth == 8:  # Deeper than anything a person would read.
+        return True
+    if isinstance(value, dict):
+        return any(_holds_config(item, depth + 1) for item in value.values())
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return any(_holds_config(item, depth + 1) for item in value)
+    if is_dataclass(value) and not isinstance(value, type):
+        return any(
+            _holds_config(getattr(value, item.name), depth + 1)
+            for item in fields(value)
+        )
+    return False
+
+
+def render_setting(value: Any) -> str | None:
+    """Return a setting as JSON text for a person to read, or None.
+
+    It only informs, so an odd object must not refuse a workload. A Config inside
+    the value is not shown: its defaults cannot be told from the choices.
+    """
+    try:
+        if _holds_config(value):
+            return None
+        return json.dumps(_as_serializable(value), ensure_ascii=False)
+    except Exception:
+        return None
+
+
+def _whole_config(
+    template: AgentTemplate, config: BaseClass.Config, refs: Mapping[str, ConfigMapRef]
+) -> Declaration:
+    """Describe a Config whose settings cannot be taken apart."""
+    names = [name for name in _own_settings(config) if name not in refs]
+    return Declaration(
+        {},
+        refs,
+        {name: None for name in names if not name.startswith("_")},
+        AgentTemplate(template.agent_class, config, template.plugin),
+        opaque=True,
+    )
+
+
+def _refuse_computed(
+    config_type: type[BaseClass.Config],
+    chosen: Mapping[str, Any],
+    initial: Mapping[str, Any],
+) -> None:
+    """Raise if the constructor computes a field from one of the chosen ones.
+
+    Setting only the first later would leave the other out of date.
+    """
+    if config_type.__init__ in (BaseClass.Config.__init__, object.__init__):
+        return
+    again = _own_settings(config_type())
+    # What differs between two defaults, such as an id, says nothing.
+    steady = {
+        name: value
+        for name, value in initial.items()
+        if name in again and _same_setting(value, again[name])
+    }
+    for chosen_name, chosen_value in chosen.items():
+        try:
+            built = _own_settings(config_type(**{chosen_name: deepcopy(chosen_value)}))
+        except Exception:
+            continue  # Not an argument, or not one that works alone.
+        for name, value in steady.items():
+            if name != chosen_name and not (
+                name in built and _same_setting(value, built[name])
+            ):
+                raise ValueError(f"{name} is computed from {chosen_name}")
+
+
+def _take_apart(
+    template: AgentTemplate, config: BaseClass.Config, refs: Mapping[str, ConfigMapRef]
+) -> Declaration:
+    """Separate the settings from the defaults of a Config with plain behavior."""
+    agent_class = template.agent_class
+    config_type: type[BaseClass.Config] = getattr(agent_class, "Config")
+    base = config_type()
+    initial = _own_settings(base)
+    values: dict[str, ConfigValue] = {}
+    code: dict[str, Any] = {}
+    for name, value in _own_settings(config).items():
+        if name in refs or (name in initial and _same_setting(value, initial[name])):
+            continue
+        plain = _is_plain(config_type, name, value)
+        (values if plain else code)[name] = value
+    _refuse_computed(config_type, {**values, **code}, initial)
+    for name, value in code.items():
+        _assign(base, name, value)
+    rebuilt = config_from_values(agent_class, values, base)
+    ignored = frozenset(refs)
+    if type(rebuilt) is not type(config) or not _same_setting(
+        _settings(rebuilt, ignored), _settings(config, ignored)
+    ):
+        raise ValueError("the Config is not the sum of its settings")
+    kept = None
+    if code or template.plugin is not None:
+        kept = AgentTemplate(agent_class, base if code else None, template.plugin)
+    shown = {
+        name: render_setting(value)
+        for name, value in code.items()
+        if not name.startswith("_")
+    }
+    return Declaration(deepcopy(values), refs, shown, kept)
+
+
+def describe_template(template: AgentTemplate) -> Declaration:
+    """Separate the settings a template makes from the defaults of its class."""
+    refs = dict(template.config_refs or {})
+    # Nothing may change later through the objects of the caller.
+    owned = replace(
+        template, config=deepcopy(template.config), plugin=deepcopy(template.plugin)
+    )
+    if owned.config is None:
+        kept = owned if owned.plugin is not None else None
+        return Declaration({}, refs, {}, kept and replace(kept, config_refs=None))
+    try:
+        return _take_apart(owned, owned.config, refs)
+    except Exception:  # Any behavior is legal in a Config, which is user code.
+        return _whole_config(owned, owned.config, refs)
 
 
 def _resolve_bindings(
@@ -306,6 +537,24 @@ def _resolve_bindings(
     return bindings, tuple(sorted(versions.items()))
 
 
+def resolve_refs(
+    agent_class: type[AgentProtocol],
+    refs: Mapping[str, ConfigMapRef],
+    maps: Mapping[str, AcceptedConfigMap],
+) -> dict[str, ConfigValue]:
+    """Return the values the references give now, without the unusable ones."""
+    found: dict[str, ConfigValue] = {}
+    for name, ref in refs.items():
+        try:
+            bindings, _ = _resolve_bindings(
+                getattr(agent_class, "Config"), {name: ref}, maps
+            )
+        except ValueError:
+            continue
+        found[name] = bindings[0].value
+    return found
+
+
 def _prepare_template(
     template: AgentTemplate,
     cls: type[BaseAgent],
@@ -321,8 +570,7 @@ def _prepare_template(
     )
     plugin = _prepare_input(template.plugin, cls.Plugin, "plugin")
     for item in bindings:
-        config._custom_attr.pop(item.field, None)
-        setattr(config, item.field, deepcopy(item.value))
+        _assign(config, item.field, item.value)
     try:
         config._validate()
     except ConfigValidationError as error:
@@ -370,10 +618,20 @@ def prepare_spec(
         collect_capabilities(cls)
     except TypeError as error:
         raise ValueError(f"agent_class: {error}") from error
+    if spec.template.config is None:
+        # Built once: a constructor may draw a random or a current value.
+        try:
+            config = getattr(cls, "Config")()
+        except Exception as error:
+            raise ValueError(f"config cannot be prepared: {error}") from error
+        spec = replace(spec, template=replace(spec.template, config=config))
     process = issubclass(cls, BaseProcess)
     if process:
         _check_pickle(cls, "agent_class")
     template, key, versions = _prepare_template(
         spec.template, cls, config_maps or {}, process
     )
-    return PreparedSpec(replace(spec, template=template), key, versions)
+    declaration = None
+    if isinstance(spec, DeploymentSpec):
+        declaration = describe_template(spec.template)
+    return PreparedSpec(replace(spec, template=template), key, versions, declaration)

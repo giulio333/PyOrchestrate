@@ -6,6 +6,11 @@ PyOrchestrate.core.orchestrator.orchestrator
 
 .. automodule:: PyOrchestrate.core.orchestrator.orchestrator
 
+PyOrchestrate.core.orchestrator.resources
+-----------------------------------------
+
+.. automodule:: PyOrchestrate.core.orchestrator.resources
+
 PyOrchestrate.core.orchestrator.lifecycle_manager
 -------------------------------------------------
 

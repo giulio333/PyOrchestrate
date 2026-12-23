@@ -309,8 +309,9 @@ def test_agents_are_loaded_from_app_dir(tmp_path):
 
 def test_example_manifest_starts_gateway_and_shuts_down(tmp_path):
     port = free_port()
+    example = str(example_copy(tmp_path, 0))
     with running(
-        *("-f", str(example_copy(tmp_path, 0)), *EXAMPLE_AGENTS),
+        *("-f", example, *EXAMPLE_AGENTS),
         *("--command-port", str(port)),
     ) as process:
         line = first_line(process)
@@ -325,6 +326,9 @@ def test_example_manifest_starts_gateway_and_shuts_down(tmp_path):
             *("--socket", f"tcp://127.0.0.1:{port}"),
         )
         assert json.loads(status.stdout)["desired_replicas"] == 1
+        # The file names another port, which --command-port replaced.
+        again = run_cli("apply", "-f", example, "--socket", f"tcp://127.0.0.1:{port}")
+        assert again.stdout == "No changes (generation 1)\n", again.stderr
 
         for route, path in (("system", "/"), ("temp", "/tmp")):
             call = urllib.request.Request(

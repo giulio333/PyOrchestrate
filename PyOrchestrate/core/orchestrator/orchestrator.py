@@ -1,10 +1,13 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 import json
 import math
 import time
-from threading import Event, Lock, Thread
+from threading import Event, Lock, RLock, Thread
 from typing import TYPE_CHECKING, List, Optional, TypeAlias
 from enum import Enum
+from uuid import uuid4
 
 from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.workloads.config_map import (
@@ -15,6 +18,7 @@ from PyOrchestrate.core.workloads.config_map import (
 from PyOrchestrate.core.workloads.controller import WorkloadController
 from PyOrchestrate.core.capabilities.service import ServiceSpec
 from PyOrchestrate.core.workloads.spec import (
+    PreparedSpec,
     TemplateRevision,
     WorkloadSpec,
     prepare_spec,
@@ -22,6 +26,7 @@ from PyOrchestrate.core.workloads.spec import (
 )
 from PyOrchestrate.core.workloads.state import WorkloadSnapshot
 from PyOrchestrate.core.attempt import OutcomeKind
+from PyOrchestrate.core.orchestrator.resources import Resources
 from PyOrchestrate.core.orchestrator.runtime_monitor import TerminalAttempt
 from PyOrchestrate.core.orchestrator.memory import OMemory
 from PyOrchestrate.core.orchestrator.lifecycle_manager import AgentLifecycleManager
@@ -411,6 +416,11 @@ class Orchestrator(BaseClass):
         )
         self.worker_pool = WorkerPoolScheduler(self.config.max_workers)
         self._start_lock = Lock()
+        self.instance_id = uuid4().hex
+        """Tells this orchestrator from the one that ran before a restart."""
+        self._resources_lock = RLock()
+        self._changes_open = 0
+        self._generation = 0
         self._gateway: GatewayServer | None = None
         self._monitor_closing = Event()
         self._history_lock = Lock()
@@ -452,7 +462,7 @@ class Orchestrator(BaseClass):
         self.plugin_manager.initialize_plugins()
 
         self.manifest_runtime: "ManifestRuntime | None" = None
-        """Applies manifests; set by ``pyorchestrate run``, None from the SDK."""
+        """Applies manifests; from the SDK, created when a client asks for it."""
 
         # Command interface for external CLI commands
         self.command_interface: Optional[CommandInterface] = None
@@ -626,6 +636,46 @@ class Orchestrator(BaseClass):
         gateway = self._gateway
         return gateway.address if gateway is not None else None
 
+    @property
+    def generation(self) -> int:
+        """Count the changes to the resources, from any source.
+
+        It grows when a Deployment, ConfigMap, Service, Route or ``max_workers``
+        really changes. Jobs and replica states do not count.
+        """
+        return self._generation
+
+    def resources(self) -> Resources:
+        """Return the resources in force, with their configuration values."""
+        with self._resources_lock:
+            gateway = self.config.gateway
+            return Resources(
+                self._generation,
+                self.config.max_workers,
+                self._controller.config_maps,
+                self._controller.deployments,
+                self._controller.agent_classes,
+                self.capability_broker.services(),
+                gateway.routes if gateway is not None else (),
+            )
+
+    @contextmanager
+    def _changing(self) -> Iterator[None]:
+        """Keep other changes out, and count the ones made inside as one.
+
+        Clients wait meanwhile, so do not run agent validators inside: they are
+        user code of any duration.
+        """
+        with self._resources_lock:
+            before = None if self._changes_open else self.resources()
+            self._changes_open += 1
+            try:
+                yield
+            finally:
+                self._changes_open -= 1
+                if before is not None and self.resources() != before:
+                    self._generation += 1
+
     def replace_routes(self, routes: tuple[RouteSpec, ...]) -> None:
         """Replace every Route of the running HTTP gateway.
 
@@ -644,15 +694,17 @@ class Orchestrator(BaseClass):
         if gateway is None or config is None:
             raise RuntimeError("The orchestrator has no running HTTP gateway")
         updated = replace(config, routes=routes)
-        gateway.replace_routes(routes)
-        self.config.gateway = updated
+        with self._changing():
+            gateway.replace_routes(routes)
+            self.config.gateway = updated
 
     def apply_config_map(self, spec: ConfigMapSpec) -> ConfigMapSnapshot:
         """Publish non-sensitive configuration and return its committed metadata."""
         self._require_admissions()
         prepared = prepare_config_map(spec)
         keys = tuple(json.loads(prepared.canonical_json))
-        return self._controller.apply_config_map(prepared, keys)
+        with self._changing():
+            return self._controller.apply_config_map(prepared, keys)
 
     def config_map(self, name: str) -> ConfigMapSnapshot:
         """Inspect a named ConfigMap without returning its values."""
@@ -660,19 +712,26 @@ class Orchestrator(BaseClass):
 
     def apply_service(self, spec: ServiceSpec) -> ServiceSpec:
         """Register or replace an internal Service mapping for future calls."""
-        return self.capability_broker.apply_service(spec)
+        with self._changing():
+            return self.capability_broker.apply_service(spec)
 
     def apply(self, spec: WorkloadSpec) -> WorkloadSnapshot:
         """Accept workload intent and return its published status."""
         self._require_admissions()
+        # Outside the lock, because it runs the agent's Config validator.
         prepared = prepare_spec(spec, config_maps=self._controller.config_maps)
-        return self._controller.apply(prepared)
+        return self._accept(prepared)
+
+    def _accept(self, prepared: PreparedSpec) -> WorkloadSnapshot:
+        with self._changing():
+            return self._controller.apply(prepared)
 
     def scale(self, name: str, replicas: int) -> WorkloadSnapshot:
         """Set a Deployment target and record any required stop requests."""
         self._require_admissions()
         validate_count("replicas", replicas, 0)
-        return self._controller.scale(name, replicas)
+        with self._changing():
+            return self._controller.scale(name, replicas)
 
     def rollout(self, name: str) -> WorkloadSnapshot:
         """Replace the replicas of a Deployment still on an older revision.
@@ -705,7 +764,8 @@ class Orchestrator(BaseClass):
             RuntimeError: If the orchestrator is not running.
         """
         self._require_admissions()
-        return self._controller.rollout(name)
+        with self._changing():
+            return self._controller.rollout(name)
 
     def cancel(self, name: str) -> WorkloadSnapshot:
         """Cancel a Job unless it already has a terminal result."""
@@ -729,7 +789,8 @@ class Orchestrator(BaseClass):
             RuntimeError: If the orchestrator is not running.
         """
         self._require_admissions()
-        self._controller.remove(name)
+        with self._changing():
+            self._controller.remove(name)
 
     def remove_service(self, name: str) -> None:
         """Forget a Service; calls already dispatched still get their answer.
@@ -737,7 +798,8 @@ class Orchestrator(BaseClass):
         Raises:
             KeyError: If no Service has this name.
         """
-        self.capability_broker.remove_service(name)
+        with self._changing():
+            self.capability_broker.remove_service(name)
 
     def remove_config_map(self, name: str) -> None:
         """Forget a ConfigMap; workloads keep the values they already resolved.
@@ -747,7 +809,8 @@ class Orchestrator(BaseClass):
             RuntimeError: If the orchestrator is not running.
         """
         self._require_admissions()
-        self._controller.remove_config_map(name)
+        with self._changing():
+            self._controller.remove_config_map(name)
 
     def resize(self, max_workers: int) -> None:
         """Change how many agents can run at once.
@@ -762,9 +825,10 @@ class Orchestrator(BaseClass):
             ValueError: If ``max_workers`` is not a positive integer.
         """
         validate_count("max_workers", max_workers, 1)
-        self.worker_pool.resize(max_workers)
-        self.config.max_workers = max_workers
-        self._controller.wake()
+        with self._changing():
+            self.worker_pool.resize(max_workers)
+            self.config.max_workers = max_workers
+            self._controller.wake()
 
     def workloads(self) -> tuple[WorkloadSnapshot, ...]:
         """Return the latest published workload snapshots."""

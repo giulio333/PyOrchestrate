@@ -46,6 +46,13 @@ uv run --extra manifest pyorchestrate apply -f orchestrator.yaml --wait 30
 Both agents are replaced, every disk now counts as low, and `/disk/system` answers
 `"low":true`. The Python stays the same. Add `--dry-run` to see the changes first.
 
+You can make the same changes in a browser. Start the web interface, then open
+<http://127.0.0.1:8000/manifest>:
+
+```bash
+uv run --extra manifest --extra web pyorchestrate-web --allow-control
+```
+
 The `commands` section opens the port the CLI connects to, and `allow: development`
 lets it make changes. List the agents, add a replica and stop everything:
 

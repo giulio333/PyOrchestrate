@@ -65,7 +65,8 @@ The handler recognizes:
 | `list_workloads`, `workload_status` | Read workload snapshots |
 | `scale_workload` | Set a Deployment target |
 | `cancel_job` | Cancel a Job |
-| `apply_manifest` | Apply a [YAML manifest](/cli/configuration#apply-changes) to an orchestrator started by `pyorchestrate run` |
+| `get_manifest` | Read the running resources as a manifest, with their values |
+| `apply_manifest` | Apply a [YAML manifest](/cli/configuration#apply-changes) |
 | `commands` | Inspect effective permissions |
 | `stats` | Read resource statistics |
 | `history` | Read event history |
@@ -119,6 +120,7 @@ Allows operational inspection, and the capabilities without side effects:
 ```text
 capabilities
 commands
+get_manifest
 list_workloads
 workload_status
 history
@@ -144,6 +146,7 @@ Allows:
 ```text
 capabilities
 commands
+get_manifest
 history
 history-stats
 ps

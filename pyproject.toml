@@ -60,8 +60,8 @@ web = [
 mcp = [
     "mcp>=2.4.0",
 ]
-# Used solely by `pyorchestrate validate` and `pyorchestrate run`
-# (PyOrchestrate/manifest/), which read a YAML manifest.
+# Used solely by PyOrchestrate/manifest/, which reads and writes YAML manifests for
+# the `validate`, `run` and `apply` commands and for the `/manifest` web page.
 # Install with `pip install PyOrchestrate[manifest]` or `uv sync --extra manifest`.
 manifest = [
     "pyyaml>=6.0.2",
@@ -141,7 +141,7 @@ check_untyped_defs = true
 ignore_missing_imports = true
 
 [tool.setuptools.package-data]
-PyOrchestrate = ["py.typed"]
+PyOrchestrate = ["py.typed", "web_interface/static/*"]
 
 [tool.setuptools.packages.find]
 include = ["PyOrchestrate*"]
