@@ -1,7 +1,8 @@
 """Apply a changed manifest to the orchestrator that is already running it."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from copy import deepcopy
+from dataclasses import dataclass, replace
 from functools import partial
 from threading import Lock
 
@@ -16,6 +17,7 @@ from PyOrchestrate.core.workloads.config_map import (
     prepare_config_map,
 )
 from PyOrchestrate.core.workloads.spec import DeploymentSpec, prepare_spec
+from PyOrchestrate.manifest.catalog import describe_agents
 from PyOrchestrate.manifest.compiler import (
     CompiledManifest,
     _describe,
@@ -89,6 +91,15 @@ class _Resources:
 
 
 @dataclass(frozen=True)
+class _Current:
+    """Replaced as a whole, so a reader never mixes two applies."""
+
+    generation: int
+    document: Mapping[str, object]
+    incomplete: bool = False
+
+
+@dataclass(frozen=True)
 class _Step:
     change: Change
     run: Callable[[], None]
@@ -155,11 +166,32 @@ class ManifestRuntime:
             agents: The agent classes a manifest may name.
         """
         self.orchestrator = orchestrator
-        self.generation = 1
+        self._current = _Current(1, manifest.document)
         self._manifest = manifest
         self._agents = agents
         self._applied = _resources(manifest)
         self._lock = Lock()
+
+    @property
+    def generation(self) -> int:
+        """Counts the manifests that changed something, starting from 1."""
+        return self._current.generation
+
+    def describe(self) -> dict[str, object]:
+        """Return the running manifest as plain data, with its values.
+
+        Returns:
+            ``generation``; ``document``, the last manifest applied completely;
+            ``incomplete``, whether a later apply stopped halfway; ``agents``,
+            the classes a manifest may name, as ``describe_agents`` lists them.
+        """
+        current = self._current
+        return {
+            "generation": current.generation,
+            "incomplete": current.incomplete,
+            "document": deepcopy(dict(current.document)),
+            "agents": describe_agents(self._agents),
+        }
 
     def apply(
         self,
@@ -205,6 +237,9 @@ class ManifestRuntime:
             steps = self._plan(manifest, prune)
             if not dry_run:
                 self._run(steps)
+                self._current = _Current(
+                    self.generation + bool(steps), manifest.document
+                )
             changes = tuple(step.change for step in steps)
             return ApplyResult(self.generation, changes, dry_run)
         finally:
@@ -234,23 +269,20 @@ class ManifestRuntime:
 
     def _run(self, steps: list[_Step]) -> None:
         done: list[Change] = []
-        try:
-            for step in steps:
-                try:
-                    step.run()
-                except Exception as error:
-                    closed = self.orchestrator._controller.closed.is_set()
-                    reason = (
-                        "the orchestrator is shutting down"
-                        if closed
-                        else _describe(error)
+        for step in steps:
+            try:
+                step.run()
+            except Exception as error:
+                if done:
+                    self._current = replace(
+                        self._current, generation=self.generation + 1, incomplete=True
                     )
-                    raise ManifestApplyError(
-                        step.change, reason, tuple(done)
-                    ) from error
-                done.append(step.change)
-        finally:
-            self.generation += bool(done)
+                closed = self.orchestrator._controller.closed.is_set()
+                reason = (
+                    "the orchestrator is shutting down" if closed else _describe(error)
+                )
+                raise ManifestApplyError(step.change, reason, tuple(done)) from error
+            done.append(step.change)
 
     def _resize(self, max_workers: int) -> list[_Step]:
         old = self._applied.max_workers

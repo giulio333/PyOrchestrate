@@ -257,6 +257,23 @@ def _bindable_annotation(
     return hints[field]
 
 
+def bindable_fields(config_type: type[BaseClass.Config]) -> dict[str, Any]:
+    """Return the annotation of every public Config field that data may set."""
+    try:
+        hints = get_type_hints(config_type, include_extras=True)
+    except Exception:
+        return {}  # Setting any field is refused too, with the reason.
+    fields = {}
+    for field in hints:
+        if field.startswith("_"):
+            continue
+        try:
+            fields[field] = _bindable_annotation(config_type, field, field)
+        except ValueError:
+            continue
+    return fields
+
+
 def _check_target(field: object, section: str) -> None:
     if type(field) is not str or not field.isidentifier() or field.startswith("_"):
         raise ValueError(f"{section} target {field!r} must be a public field")

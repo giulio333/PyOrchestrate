@@ -29,3 +29,8 @@ PyOrchestrate.manifest.apply_command
 ------------------------------------
 
 .. automodule:: PyOrchestrate.manifest.apply_command
+
+PyOrchestrate.manifest.catalog
+------------------------------
+
+.. automodule:: PyOrchestrate.manifest.catalog

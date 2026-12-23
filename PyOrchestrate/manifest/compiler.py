@@ -1,7 +1,8 @@
 """Translate manifest data into the specs the orchestrator already accepts."""
 
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from copy import deepcopy
+from dataclasses import dataclass, field
 from typing import Any
 
 from PyOrchestrate.core.agent.base_agent import AgentProtocol
@@ -54,6 +55,10 @@ class CompiledManifest:
     max_workers: int
     gateway: GatewayConfig | None
     commands: CommandsConfig | None = None
+    document: Mapping[str, object] = field(
+        default_factory=dict, compare=False, repr=False
+    )
+    """The data the specs were compiled from. It holds configuration values."""
 
 
 def _fields(
@@ -334,4 +339,5 @@ def compile_manifest(
         max_workers,
         gateway,
         commands,
+        deepcopy(dict(document)),
     )

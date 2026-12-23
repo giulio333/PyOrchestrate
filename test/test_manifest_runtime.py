@@ -423,3 +423,44 @@ def test_apply_after_the_shutdown_is_refused(runtime, document):
         runtime.apply(document)
     assert error.value.applied == ()
     assert runtime.generation == 1
+
+
+def test_describe_returns_the_document_as_applied(runtime, document):
+    described = runtime.describe()
+    assert described["document"] == DOCUMENT
+    assert (described["generation"], described["incomplete"]) == (1, False)
+    assert set(described["agents"]) == {"Server", "OtherServer"}
+    described["document"]["deployments"].clear()
+
+    new = edited(document)
+    expected = deepcopy(new)
+    runtime.apply(new)
+    new["deployments"].clear()
+    described = runtime.describe()
+    assert (described["generation"], described["document"]) == (2, expected)
+
+
+def test_describe_follows_an_equivalent_document(runtime, document):
+    runtime.apply(edited(deepcopy(document)), dry_run=True)
+    assert runtime.describe()["document"] == DOCUMENT
+    document["gateway"]["routes"].reverse()
+    assert runtime.apply(document).changes == ()
+    described = runtime.describe()
+    assert (described["generation"], described["document"]) == (1, document)
+
+
+def test_describe_reports_a_partial_apply(runtime, document, monkeypatch):
+    def refuse(spec):
+        raise ValueError("refused")
+
+    document["configMaps"]["shared"]["label"] = "two"
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime.orchestrator, "apply", refuse)
+        with pytest.raises(ManifestApplyError):
+            runtime.apply(document)
+    described = runtime.describe()
+    assert (described["generation"], described["incomplete"]) == (2, True)
+    assert described["document"] == DOCUMENT
+    runtime.apply(document)
+    described = runtime.describe()
+    assert (described["incomplete"], described["document"]) == (False, document)

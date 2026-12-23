@@ -253,7 +253,7 @@ def test_apply_manifest_needs_the_development_preset(manifest_handler, preset):
 def test_apply_manifest_needs_an_orchestrator_started_from_a_manifest(handler):
     code, reason = refusal(handler, MANIFEST, {})
     assert code == 409
-    assert "not started from a manifest" in reason
+    assert "not started from a manifest, or is still starting" in reason
 
 
 def test_apply_manifest_tells_a_conflict_from_an_invalid_document(manifest_handler):
@@ -299,3 +299,21 @@ def test_apply_manifest_limits_the_document(manifest_handler):
     code, reason = refusal(manifest_handler, {"key": "è" * 131068}, {})
     assert code == 400 and "262144 bytes" in reason
     assert "bytes" not in refusal(manifest_handler, {"key": "è" * 131067}, {})[1]
+
+
+@pytest.mark.parametrize("preset", ["production", "read_only", "monitoring", None])
+def test_get_manifest_is_allowed_by_every_preset(manifest_handler, preset):
+    handler = CommandHandler(manifest_handler.orchestrator, preset)
+    answer = handler.execute_command("get_manifest", [])
+    assert json.loads(json.dumps(answer)) == answer
+    assert answer["document"] == MANIFEST
+    assert (answer["generation"], answer["incomplete"]) == (1, False)
+    assert answer["agents"]["Worker"]["capabilities"] == {}
+
+
+def test_get_manifest_refusals(manifest_handler, handler):
+    for target, args, code in ((manifest_handler, [1], 400), (handler, [], 409)):
+        with pytest.raises(CommandException) as error:
+            target.execute_command("get_manifest", args)
+        assert error.value.code == code
+    assert "not started from a manifest, or is still starting" in str(error.value)

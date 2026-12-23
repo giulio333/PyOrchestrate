@@ -244,7 +244,19 @@ JSON data and an object with the optional keys `dry_run`, `prune` and
 }
 ```
 
-`action` is `create`, `update`, `rollout` or `delete`. The web interface and the
+`action` is `create`, `update`, `rollout` or `delete`.
+
+`get_manifest`, which has no CLI command, takes no arguments and reads what is
+running. Like `ps` it returns configuration values, and every preset allows it:
+
+| Field | Meaning |
+|---|---|
+| `generation` | The number to pass as `expected_generation` |
+| `document` | The last manifest applied completely |
+| `incomplete` | Whether a later apply stopped halfway |
+| `agents` | For each agent class, the type of its `config` fields, and its `capabilities` with whether they have side effects. Class defaults are not included |
+
+ The web interface and the
 MCP server do not offer this command.
 
 ## `commands`

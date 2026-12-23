@@ -20,6 +20,7 @@ from PyOrchestrate.core.orchestrator.event_store import EventRecord
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
 
 if TYPE_CHECKING:
+    from PyOrchestrate.manifest.runtime import ManifestRuntime
     from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator
 
 
@@ -37,6 +38,7 @@ class CommandPermissions:
         "scale_workload",
         "cancel_job",
         "apply_manifest",
+        "get_manifest",
         "status",
         "list_workloads",
         "workload_status",
@@ -55,6 +57,7 @@ class CommandPermissions:
     # Predefined permission sets
     PRODUCTION = {
         "ps",
+        "get_manifest",
         "status",
         "list_workloads",
         "workload_status",
@@ -70,6 +73,7 @@ class CommandPermissions:
 
     READ_ONLY = {
         "ps",
+        "get_manifest",
         "status",
         "list_workloads",
         "workload_status",
@@ -85,6 +89,7 @@ class CommandPermissions:
         "list_workloads",
         "workload_status",
         "ps",
+        "get_manifest",
         "status",
         "stats",
         "history",
@@ -254,6 +259,10 @@ class CommandHandler:
             "cancel_job",
         }:
             return self._cmd_workload(command, args)
+        elif command == "get_manifest":
+            if args:
+                raise CommandException("get_manifest takes no arguments", 400)
+            return self._manifest_runtime().describe()
         elif command == "apply_manifest":
             return self._cmd_apply_manifest(args)
         elif command == "status" and args:
@@ -417,6 +426,16 @@ class CommandHandler:
             raise CommandException(str(error), 400) from error
         return self._workload_data(status)
 
+    def _manifest_runtime(self) -> "ManifestRuntime":
+        runtime = self.orchestrator.manifest_runtime
+        if runtime is None:
+            raise CommandException(
+                "the orchestrator was not started from a manifest, or is still "
+                "starting",
+                409,
+            )
+        return runtime
+
     def _cmd_apply_manifest(self, args: list) -> dict:
         """Apply a manifest document, sent as data together with its options."""
         # Imported here: the manifest package builds on the orchestrator.
@@ -440,11 +459,7 @@ class CommandHandler:
             raise CommandException("expected_generation must be an integer", 400)
         try:
             document = check_document(args[0])
-            runtime = self.orchestrator.manifest_runtime
-            if runtime is None:
-                raise ManifestConflict(
-                    "the orchestrator was not started from a manifest"
-                )
+            runtime = self._manifest_runtime()
             result = asdict(runtime.apply(document, **options))
             return {**result, "changes": list(result["changes"])}
         except ManifestError as error:
