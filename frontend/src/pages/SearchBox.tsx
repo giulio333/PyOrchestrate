@@ -1,11 +1,25 @@
 // The search of the header: a combobox over the names of workloads and agents.
 import { type KeyboardEvent, useId, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import type { Agent, Workload } from '../api/types';
+import { useReducedMotion } from '../ui/motion';
+import { focusHeading } from './focus';
 import { type Found, search } from './search';
 import styles from './SearchBox.module.css';
 
 const keyOf = ({ label, href }: Found) => JSON.stringify([label, href]);
+
+/** Go to a page found, also when it is the one already open. */
+function useGoTo() {
+    const navigate = useNavigate();
+    const { pathname } = useLocation();
+    const reduced = useReducedMotion();
+    return (href: string) => {
+        // The path does not change, so nothing else would take the focus of the option.
+        if (decodeURIComponent(pathname) === decodeURIComponent(href)) focusHeading();
+        void navigate(href, { viewTransition: !reduced });
+    };
+}
 
 /** What is typed, whether the list is open and which option is marked. */
 function useSearch(workloads: Workload[], agents: Agent[]) {
@@ -13,13 +27,13 @@ function useSearch(workloads: Workload[], agents: Agent[]) {
     const [open, setOpen] = useState(false);
     // By what it is: a reading may add or take away options around it.
     const [marked, setMarked] = useState<string | null>(null);
-    const navigate = useNavigate();
+    const goTo = useGoTo();
     const found = search(query, workloads, agents);
     const shown = open && query.trim() !== '';
     const active = shown ? found.findIndex(item => keyOf(item) === marked) : -1;
     const close = () => { setOpen(false); setMarked(null); };
     const type = (text: string) => { setQuery(text); setOpen(true); setMarked(null); };
-    const choose = (item: Found) => { setQuery(''); close(); void navigate(item.href); };
+    const choose = (item: Found) => { setQuery(''); close(); goTo(item.href); };
     const move = (step: number) => {
         setOpen(true);
         if (!found.length) return;
@@ -49,13 +63,20 @@ export function SearchBox({ workloads, agents }: { workloads: Workload[]; agents
         // heading that takes it next then shows no ring, as it would after the input.
         <div className={styles.search} onBlur={event => {
             if (!event.currentTarget.contains(event.relatedTarget)) close();
+        }} onKeyDown={event => {
+            // A press released elsewhere leaves the focus on the option: the keys
+            // work from there too, and give it back to the field.
+            if (['ArrowDown', 'ArrowUp', 'Escape', 'Enter'].includes(event.key)) {
+                event.currentTarget.querySelector('input')!.focus();
+            }
+            keys(event);
         }}>
             <input type="text" role="combobox" aria-label="Search" autoComplete="off"
                 spellCheck={false} placeholder="Search workloads and agents" value={query}
                 aria-autocomplete="list" aria-expanded={shown && found.length > 0}
                 aria-controls={`${id}list`}
                 aria-activedescendant={active < 0 ? undefined : `${id}${active}`}
-                onChange={event => type(event.target.value)} onKeyDown={keys} />
+                onChange={event => type(event.target.value)} />
             <div className={styles.popup}>
                 <ul id={`${id}list`} role="listbox" aria-label="Found">
                     {shown && found.map((item, i) => (

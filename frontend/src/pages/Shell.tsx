@@ -10,6 +10,7 @@ import { time } from '../ui/format';
 import { Header, type PageName } from '../ui/Header';
 import { ReadingProvider } from '../ui/motion';
 import { Notice } from '../ui/Notice';
+import { focusHeading } from './focus';
 import { SearchBox } from './SearchBox';
 import styles from './Shell.module.css';
 import { Token } from './Token';
@@ -29,8 +30,6 @@ function usePageName() {
     }, [pathname]);
     return current;
 }
-
-const focusHeading = () => document.querySelector('h1')?.focus();
 
 /** The focus would fall off the page with the form that asked for the token. */
 function useFocusAfter(asking: boolean) {

@@ -52,6 +52,14 @@ h1 {
     overflow-wrap: anywhere;
 }
 
+/* From one page to another: the name of a workload becomes the title. */
+::view-transition-group(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+    animation-duration: var(--time-page);
+    animation-timing-function: var(--ease-settle);
+}
+
 /* The content is at most width-page wide; the margins at the sides come on top. */
 #root {
     max-width: calc(var(--width-page) + 2 * var(--space-6));
@@ -65,5 +73,11 @@ h1 {
     *::after {
         animation: none !important;
         transition: none !important;
+    }
+
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+        animation: none !important;
     }
 }

@@ -1,13 +1,15 @@
 import type { ReactNode } from 'react';
 import { Cross } from './Cross';
 import styles from './Headline.module.css';
-import { useSettled } from './motion';
+import { MORPH, useSettled } from './motion';
 
 export interface HeadlineProps {
     title: string;
     /** The main fact of the page. */
     children: ReactNode;
     note?: string;
+    /** The title is the thing that moves from one page to the other. */
+    morph?: boolean;
     tone?: 'good' | 'bad';
     /**
      * What is under the pointer or the focus, told in place of the fact and the
@@ -21,12 +23,12 @@ function noteClass(tone: HeadlineProps['tone'], more = '') {
     return `${styles.note} ${tone ? styles[tone] : ''} ${more}`;
 }
 
-export function Headline({ title, children, note, tone, reading }: HeadlineProps) {
+export function Headline({ title, children, note, tone, reading, morph }: HeadlineProps) {
     const settled = useSettled();
     const shown = reading ?? { note, tone };
     return (
         <div className={styles.headline} data-settled={settled || undefined}>
-            <h1 tabIndex={-1}>{title}</h1>
+            <h1 tabIndex={-1} style={morph ? { viewTransitionName: MORPH } : undefined}>{title}</h1>
             {/* The page's own stays, unseen: it gives the room and does not move. */}
             <div className={styles.fact}>
                 <div className={reading ? styles.unseen : undefined}

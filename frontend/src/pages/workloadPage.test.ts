@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '../api/client';
+import { workload } from '../timeline/fake';
+import type { Group, Run } from '../timeline/runs';
+import { settingsOf } from './settingLines';
+import { deploymentNote, jobWords, refusal, scaleView } from './workloadPage';
+
+const NOW = new Date(2026, 11, 23, 14, 12).getTime() / 1000;
+const deployment = (more: Parameters<typeof workload>[1] = {}) => workload('collector', {
+    desired_replicas: 3, ready: 3, available: 3, active: 3, ...more,
+});
+/** Of 8 slots, the replicas of collector and one of another workload hold some. */
+const view = (more: Parameters<typeof workload>[1] = {}, chosen: number | null = null,
+    sent: Parameters<typeof scaleView>[0]['sent'] = null, total = 8) => {
+    const own = deployment(more);
+    return scaleView({
+        workload: own, workloads: [own, workload('publisher')], total, chosen, sent,
+    });
+};
+
+describe('scaleView', () => {
+    it('offers nothing before a value is chosen', () => {
+        expect(view()).toEqual({
+            value: 3, max: 7, label: 'Scale', ready: false,
+            left: '4 worker slots left for other workloads',
+        });
+    });
+
+    it('counts the slots the chosen value would leave', () => {
+        expect(view({}, 6).left).toBe('1 worker slot left for other workloads');
+        expect(view({}, 7)).toMatchObject({ label: 'Scale to 7', left: 'No worker slots left' });
+        expect(view({}, 2).left).toBe('5 worker slots left for other workloads');
+    });
+
+    it('counts as taken what is queued, starting or stopping', () => {
+        expect(view({ desired_replicas: 5, queued: 2 }).max).toBe(7);
+        expect(view({ desired_replicas: 5, starting: 2 }).max).toBe(7);
+        expect(view({ desired_replicas: 1, active: 1, stopping: 2 }).max).toBe(5);
+    });
+
+    it('never goes below what is already asked for', () => {
+        expect(view({}, null, null, 3))
+            .toMatchObject({ max: 3, left: 'No worker slots left' });
+    });
+
+    it('says what was asked until a later reading', () => {
+        expect(view({}, 5, { target: 5, read: false }))
+            .toMatchObject({ value: 5, label: 'Scale to 5', ready: false });
+    });
+
+    it('then says what the orchestrator does', () => {
+        const sent = { target: 5, read: true };
+        expect(view({ desired_replicas: 5 }, null, sent).label).toBe('Starting 2 replicas');
+        expect(view({ desired_replicas: 5, ready: 4 }, null, sent).label)
+            .toBe('Starting 1 replica');
+        expect(view({ desired_replicas: 1, stopping: 2 }, null, sent).label)
+            .toBe('Stopping 2 replicas');
+        expect(view({}, null, sent)).toMatchObject({ label: 'Scale', ready: false });
+    });
+});
+
+const run = (more: Partial<Run>): Run => ({
+    id: 'a', agent: 'collector', workload: 'collector', workloadId: null, isJob: false,
+    revision: 1, from: NOW - 600, to: null, outcome: null, reason: null, ...more,
+});
+const moved = (from: number) => [
+    run({ to: from - 1, outcome: 'stopped' }), run({ id: `b${from}`, revision: 2, from }),
+];
+const group = (rows: Run[][]): Group => ({
+    name: 'collector', isJob: false, waiting: 0, folded: 0,
+    rows: rows.map((runs, place) => ({ place, runs })),
+});
+const second = {
+    template_revision: 2, instance_revisions: [{ revision: 2, instances: 3 }],
+};
+
+describe('deploymentNote', () => {
+    it('tells when the last replica moved, not when one was added', () => {
+        const rows = [moved(NOW - 300), moved(NOW - 240), [run({ revision: 2, from: NOW - 60 })]];
+        expect(deploymentNote(group(rows), deployment(second), NOW))
+            .toEqual({ note: 'Revision 2, rolled out at 14:08', tone: 'good' });
+    });
+
+    it('says only the revision when no replica is seen to move', () => {
+        const rows = [[run({ revision: 2 })]];
+        expect(deploymentNote(group(rows), deployment(second), NOW))
+            .toEqual({ note: 'Revision 2' });
+        expect(deploymentNote(undefined, deployment(), NOW)).toEqual({ note: 'Revision 1' });
+    });
+
+    it('claims no rollout while older replicas are kept', () => {
+        const pinned = deployment({
+            template_revision: 2, instance_revisions: [{ revision: 1, instances: 3 }],
+        });
+        expect(deploymentNote(group([moved(NOW - 60)]), pinned, NOW))
+            .toEqual({ note: 'Revision 1' });
+    });
+
+    it('puts an open failure first, then what is going on', () => {
+        const failed = group([[run({ to: NOW - 60, outcome: 'failed' })]]);
+        const starting = deployment({ ready: 2, available: 2 });
+        expect(deploymentNote(failed, starting, NOW))
+            .toEqual({ note: 'collector failed at 14:11', tone: 'bad' });
+        expect(deploymentNote(undefined, starting, NOW))
+            .toEqual({ note: 'collector is starting 1 replica' });
+    });
+});
+
+describe('jobWords', () => {
+    const job = (more: Parameters<typeof workload>[1] = {}) =>
+        workload('export', { workload_type: 'job', desired_replicas: null, ...more });
+    const attempt = (more: Partial<Run>) => run({ workload: 'export', isJob: true, ...more });
+    const ended = attempt({ to: NOW - 514, outcome: 'done' });
+
+    it('tells how far the Job is', () => {
+        expect(jobWords(job(), [attempt({ from: NOW - 300 })], NOW))
+            .toEqual({ fact: 'Running', note: 'Since 14:07' });
+        expect(jobWords(job({ next_retry_delay: 1, queued: 1 }), [], NOW))
+            .toEqual({ fact: 'Waiting', note: 'Next attempt soon' });
+        expect(jobWords(job({ result: 'succeeded' }), [ended], NOW))
+            .toEqual({ fact: 'Done', note: 'Ran 1 min 26 s, done at 14:03' });
+        expect(jobWords(job({ result: 'cancelled' }), [ended], NOW))
+            .toEqual({ fact: 'Stopped', note: 'At 14:03' });
+        expect(jobWords(job({ result: 'failed', reason: 'disk full' }), [ended], NOW))
+            .toEqual({ fact: 'Failed', note: 'Disk full, at 14:03', tone: 'bad' });
+    });
+});
+
+describe('settingsOf', () => {
+    const state = {
+        view: {
+            configMaps: { site: { source: { string: 'floor-2' }, other: { text: '1\n' } } },
+            deployments: {
+                collector: {
+                    agent: 'Collector', config: { interval: { text: '10.0\n' } },
+                    configRefs: { source: { configMap: 'site' }, n: { configMap: 'site', key: 'other' } },
+                },
+            },
+        },
+        code_only: [
+            { path: ['deployments', 'collector', 'config', 'clock'], text: 'monotonic' },
+            { path: ['deployments', 'collector', 'plugin'], text: null },
+            { path: ['deployments', 'other', 'config'], text: null },
+        ],
+    };
+
+    it('lists the agent, the values, the references and what only the code knows', () => {
+        expect(settingsOf(state, 'collector')).toEqual([
+            { label: 'Agent', value: 'Collector' },
+            { label: 'interval', value: '10.0' },
+            { label: 'source', value: 'floor-2', map: 'site' },
+            { label: 'n', value: '1', map: 'site' },
+            { label: 'clock', value: 'monotonic' },
+            { label: 'plugin', value: 'Set in code' },
+        ]);
+    });
+
+    it('is null for a name the manifest has no Deployment of', () => {
+        expect(settingsOf(state, 'constructor')).toBeNull();
+    });
+});
+
+it('does not say a change failed when no answer came', () => {
+    expect(refusal(new ApiError('offline', 0, 'No answer from the server')))
+        .toBe('No answer. The orchestrator may have done it: the figures here will tell.');
+    expect(refusal(new ApiError('refused', 409, 'no'))).toBe('no');
+});

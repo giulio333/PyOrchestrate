@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Chip } from './Chip';
-import { useSettled } from './motion';
+import { MORPH, useReducedMotion, useSettled } from './motion';
 import styles from './WorkloadRow.module.css';
 
 export interface WorkloadRowProps {
@@ -13,16 +13,20 @@ export interface WorkloadRowProps {
     state: string;
     tone?: 'good' | 'bad' | 'moving' | 'plain';
     href?: string;
+    /** The name is the thing that moves from one page to the other. */
+    morph?: boolean;
 }
 
 export function WorkloadRow(props: WorkloadRowProps) {
-    const { name, mark, chip, detail, state, tone = 'plain', href } = props;
+    const { name, mark, chip, detail, state, tone = 'plain', href, morph } = props;
+    const reduced = useReducedMotion();
     const settled = useSettled();
     const content = (
         <>
             {mark}
             <span className={styles.text}>
-                <span className={styles.name}>{name}</span>
+                <span className={styles.name}
+                    style={morph ? { viewTransitionName: MORPH } : undefined}>{name}</span>
                 <span className={styles.detail}>
                     {chip && <Chip>{chip}</Chip>}
                     {detail && <span className={styles.words} title={detail}>{detail}</span>}
@@ -33,6 +37,6 @@ export function WorkloadRow(props: WorkloadRowProps) {
     );
     const shared = { className: styles.row, 'data-settled': settled || undefined };
     return href
-        ? <Link to={href} {...shared}>{content}</Link>
+        ? <Link to={href} viewTransition={!reduced} {...shared}>{content}</Link>
         : <div {...shared}>{content}</div>;
 }

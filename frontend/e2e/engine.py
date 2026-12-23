@@ -1,7 +1,8 @@
 """The orchestrator behind the browser tests, with the workloads of the mockup.
 
 It runs until its standard input is closed, so it does not outlive the test
-runner: ``python engine.py <zmq port> [--extra <name>]... [--empty] [--history <n>]``
+runner: ``python engine.py <zmq port> [--extra <name>]... [--empty] [--history <n>]
+[--commands <preset or names>]``
 """
 
 import argparse
@@ -9,6 +10,7 @@ from collections.abc import Callable
 import multiprocessing
 import os
 import sys
+import time
 
 from PyOrchestrate import (
     AgentTemplate,
@@ -28,6 +30,10 @@ class Collector(BaseProcessAgent):
         interval: float = 1.0
 
     config: Config
+
+    def setup(self):
+        super().setup()
+        time.sleep(float(os.environ.get("CONSOLE_SLOW_START", "0")))
 
     def execute(self):
         super().execute()
@@ -53,8 +59,35 @@ class Cleanup(BaseThreadAgent):
         raise RuntimeError("disk full")
 
 
-# Workloads that only one test needs, added with --extra <name>.
-EXTRAS: dict[str, Callable[[Orchestrator], None]] = {}
+class Export(BaseThreadAgent):
+    """A Job that goes on until it is stopped."""
+
+    def execute(self):
+        super().execute()
+        self.control_events.stop_event.wait()
+
+
+class Lingering(BaseThreadAgent):
+    """Takes its time to stop, so its workload stays listed while it is removed."""
+
+    def execute(self):
+        super().execute()
+        self.control_events.stop_event.wait()
+        time.sleep(6)
+
+
+# What only one test needs, added with --extra <name>.
+EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
+    "export": lambda engine: engine.apply(JobSpec("export", AgentTemplate(Export))),
+    "odd": lambda engine: engine.apply(
+        DeploymentSpec("a/b <i>x</i>", AgentTemplate(Publisher), 1)
+    ),
+    "lingering": lambda engine: engine.apply(
+        DeploymentSpec("lingering", AgentTemplate(Lingering), 1)
+    ),
+    # Replicas started from now on take a while to be ready.
+    "slow": lambda engine: os.environ.update(CONSOLE_SLOW_START="3"),
+}
 
 
 def add_workloads(engine: Orchestrator) -> None:
@@ -74,7 +107,11 @@ def main() -> None:
     parser.add_argument("--extra", action="append", default=[])
     parser.add_argument("--empty", action="store_true", help="no workloads at all")
     parser.add_argument("--history", type=int, help="history_max_events")
+    parser.add_argument("--commands", help="allowed_commands: a preset, or names")
     args = parser.parse_args()
+    commands = args.commands
+    if commands and "," in commands:
+        commands = set(commands.split(","))
     unknown = [name for name in args.extra if name not in EXTRAS]
     if unknown:
         parser.error(f"unknown extra: {', '.join(unknown)}")
@@ -84,6 +121,7 @@ def main() -> None:
             command_zmq_address=f"tcp://127.0.0.1:{args.port}",
             max_workers=12,
             history_max_events=args.history,
+            allowed_commands=commands,
         )
     )
     engine.start()

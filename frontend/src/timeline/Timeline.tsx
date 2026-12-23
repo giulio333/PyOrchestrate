@@ -14,6 +14,8 @@ export interface TimelineProps {
     groups: Group[];
     workloads: Workload[];
     clock: EngineState['clock'];
+    /** Written over the lines in place of the names of the groups. */
+    title?: string;
     /** Seconds shown, ending now. */
     range: number;
     /** False when the orchestrator does not answer: time stands still. */
@@ -24,14 +26,14 @@ export interface TimelineProps {
 
 type Times = Pick<RowProps, 't0' | 'now' | 'range' | 'onRead'>;
 
-function TimelineGroup({ group, workload, times }: {
-    group: KeptGroup; workload: Workload | undefined; times: Times;
+function TimelineGroup({ group, title, workload, times }: {
+    group: KeptGroup; title?: string; workload: Workload | undefined; times: Times;
 }) {
     const leaving = group.until !== null;
     return (
         <div className={`${styles.group} ${leaving ? styles.leaving : ''}`} inert={leaving}>
             <div className={styles.name}>
-                <span className={styles.title}>{group.name}</span>
+                <span className={styles.title}>{title ?? group.name}</span>
                 <Note count={group.waiting} className={styles.waiting!}
                     words={count => `${count} waiting for a slot`} />
             </div>
@@ -45,7 +47,8 @@ function TimelineGroup({ group, workload, times }: {
     );
 }
 
-export function Timeline({ groups, workloads, clock, range, live, onRead }: TimelineProps) {
+export function Timeline(props: TimelineProps) {
+    const { groups, title, workloads, clock, range, live, onRead } = props;
     const reduced = useReducedMotion();
     const settled = useSettled();
     const { section, focus, blur } = useKeptFocus(onRead);
@@ -62,7 +65,8 @@ export function Timeline({ groups, workloads, clock, range, live, onRead }: Time
                 if (!event.currentTarget.contains(event.relatedTarget)) blur();
             }}>
             {kept.map(group => (
-                <TimelineGroup key={group.name} group={group} workload={byName.get(group.name)}
+                <TimelineGroup key={group.name} group={group} title={title}
+                    workload={byName.get(group.name)}
                     times={{ t0, now, range, onRead }} />
             ))}
             <Axis t0={t0} now={now} range={range} sliding={sliding} />

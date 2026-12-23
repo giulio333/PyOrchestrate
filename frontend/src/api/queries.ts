@@ -1,12 +1,12 @@
 // The polling of the engine and the changes to it, as TanStack Query options.
 import {
-    focusManager, type QueryClient, queryOptions,
+    focusManager, keepPreviousData, type QueryClient, queryOptions,
     useMutation, useQuery, useQueryClient,
 } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { ApiError, request, setToken } from './client';
 import { type EngineState, readState } from './state';
-import type { ConsoleInfo, Workload } from './types';
+import type { ConsoleInfo, ManifestState, Workload } from './types';
 
 const INTERVAL_MS = 2000;
 const LONGEST_MS = 15_000;
@@ -134,6 +134,29 @@ export function useConsoleInfo() {
     const { data } = useQuery({ ...engineQuery(client), select: state => state.instance });
     return useQuery(consoleQuery(data));
 }
+
+/**
+ * The configuration, read once for each version of a workload and again when its
+ * page is opened: ConfigMaps have versions of their own.
+ */
+export function manifestQuery(instance: string, name: string, version: number) {
+    return queryOptions({
+        queryKey: ['manifest', instance, name, version],
+        queryFn: ({ signal }) => request<ManifestState>('/api/manifest', undefined, signal),
+        retry: false,
+        networkMode: 'always',
+        staleTime: Infinity,
+        refetchOnMount: 'always',
+        refetchOnWindowFocus: false,
+        // What was shown stays while the next version is read.
+        placeholderData: keepPreviousData,
+        // A refusal is an answer; only no answer is asked again.
+        refetchInterval: query => isOffline(query.state.error) && INTERVAL_MS,
+    });
+}
+
+const isOffline = (error: Error | null) =>
+    error instanceof ApiError && error.kind === 'offline';
 
 // A reading in flight may predate the change: it is aborted, not joined.
 function readAgain(client: QueryClient): void {

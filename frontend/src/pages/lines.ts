@@ -22,7 +22,7 @@ export interface JobLine {
 }
 
 /** The revision that runs, or those: `Revisions 4 and 5`. */
-function revisions(workload: Workload): string {
+export function revisions(workload: Workload): string {
     const running = workload.instance_revisions
         .filter(item => item.instances > 0)
         .map(item => item.revision)

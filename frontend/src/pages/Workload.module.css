@@ -1,0 +1,105 @@
+.replicas {
+    margin-top: 64px;
+}
+
+.scroll {
+    margin-top: var(--space-6);
+    overflow-x: auto;
+}
+
+/* A plain table, without lines. */
+.scroll table {
+    width: 100%;
+    min-width: 480px;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+}
+
+.scroll th,
+.scroll td {
+    padding: var(--space-3) var(--space-3) var(--space-3) 0;
+    overflow: hidden;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.scroll thead th {
+    padding-top: 0;
+    color: var(--ink-soft);
+    font-size: 13px;
+}
+
+.scroll th:first-child {
+    width: 34%;
+}
+
+.agent {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.agent > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.stepper {
+    margin: var(--space-6) 0;
+}
+
+.free,
+.why {
+    margin: 14px 0 0;
+    color: var(--ink-soft);
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.refused {
+    margin-top: var(--space-3);
+}
+
+.confirm {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.confirm p {
+    margin: 0 0 var(--space-2);
+    overflow-wrap: anywhere;
+}
+
+.settings {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    margin: var(--space-6) 0;
+}
+
+.settings > div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-4);
+}
+
+.settings dt {
+    color: var(--ink-soft);
+}
+
+.settings dd {
+    min-width: 0;
+    margin: 0;
+    text-align: right;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.edit {
+    color: var(--ink);
+    font-weight: 700;
+}

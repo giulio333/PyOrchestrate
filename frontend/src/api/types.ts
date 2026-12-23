@@ -62,3 +62,19 @@ export interface ConsoleInfo {
     can_cancel: boolean;
     read_only: string | null;
 }
+
+/** A value of the configuration, as the string it is or as the YAML of another. */
+export type Setting = { string: string } | { text: string };
+
+/** What the console reads of `GET /api/manifest`. */
+export interface ManifestState {
+    view: {
+        configMaps?: Record<string, Record<string, Setting>>;
+        deployments?: Record<string, {
+            agent: string;
+            config?: Record<string, Setting>;
+            configRefs?: Record<string, { configMap: string; key?: string }>;
+        }>;
+    };
+    code_only: { path: string[]; text: string | null }[];
+}

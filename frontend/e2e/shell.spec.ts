@@ -101,7 +101,9 @@ test('a reading cut off by leaving for another document is no complaint', async 
 
 test('a workload is named by the address, slashes included', async ({ page, console }) => {
     await page.goto(`${console.url}/workloads/reports/night%20shift`);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('reports/night shift');
+    // There is none of that name, and the page says which was asked for.
+    await expect(page.getByRole('heading', { level: 1 }))
+        .toHaveText('There is no workload called "reports/night shift"');
     await expect(link(page, 'Overview')).toHaveAttribute('aria-current', 'page');
 });
 

@@ -1,5 +1,5 @@
 // Read the whole state of the engine, adding to the history already held.
-import { request } from './client';
+import { ApiError, request } from './client';
 import type { Agent, AgentStats, HistoryEvent, Workload } from './types';
 
 const DAY_S = 86_400;
@@ -103,6 +103,18 @@ function historyPath(previous: EngineState | null): string {
     return after ? `${path}&after_seq=${after}` : path;
 }
 
+/** null when the orchestrator does not allow them: the rest can still be shown. */
+async function readStats(signal?: AbortSignal): Promise<AgentStats[] | null> {
+    try {
+        const answer = await request<{ agents: RawStats[] }>(
+            '/api/orchestrator/stats', undefined, signal);
+        return answer.agents.map(measured);
+    } catch (error) {
+        if (error instanceof ApiError && error.kind === 'refused') return null;
+        throw error;
+    }
+}
+
 export async function readState(
     previous: EngineState | null,
     options: { stats: boolean },
@@ -120,9 +132,7 @@ export async function readState(
     if (previous && answer.instance !== previous.instance) {
         return readState(null, options, signal);
     }
-    const stats = options.stats
-        ? (await get<{ agents: RawStats[] }>('/api/orchestrator/stats')).agents.map(measured)
-        : null;
+    const stats = options.stats ? await readStats(signal) : null;
     const { instance } = answer;
     return { workloads, agents, slots, stats, instance, clock, ...remember(previous, answer) };
 }

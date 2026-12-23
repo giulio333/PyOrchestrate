@@ -29,6 +29,8 @@ export interface ConsoleOptions {
     /** An orchestrator without workloads. */
     empty?: boolean;
     historyMaxEvents?: number;
+    /** allowed_commands of the orchestrator: a preset, or names with commas. */
+    commands?: string;
 }
 
 interface Started {
@@ -129,9 +131,12 @@ async function ready(
     }
 }
 
-function engineArguments({ extras = [], empty, historyMaxEvents }: ConsoleOptions) {
+function engineArguments(
+    { extras = [], empty, historyMaxEvents, commands }: ConsoleOptions,
+) {
     const history = historyMaxEvents ? ['--history', String(historyMaxEvents)] : [];
-    return [...extras.flatMap(name => ['--extra', name]), ...(empty ? ['--empty'] : []), ...history];
+    return [...extras.flatMap(name => ['--extra', name]), ...(empty ? ['--empty'] : []), ...history,
+        ...(commands ? ['--commands', commands] : [])];
 }
 
 /** An orchestrator and a web server, until `use` is over. */

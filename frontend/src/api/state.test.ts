@@ -39,6 +39,17 @@ test('reads the statistics when asked, N/A as null', async () => {
     });
 });
 
+test('reads the rest when the statistics are not allowed', async () => {
+    const answer = fetch;
+    vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => (
+        path === '/api/orchestrator/stats'
+            ? Response.json({ status: 'error', code: 403, error: 'not allowed' })
+            : answer(path, init)));
+    const state = await readState(null, { stats: true });
+    expect(state.stats).toBeNull();
+    expect(state.agents).toHaveLength(4);
+});
+
 test('keeps of an event what the console uses', async () => {
     fake.history = [history([event(1, { data: null })])];
     const [found] = (await read()).events;

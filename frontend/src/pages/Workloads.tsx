@@ -1,4 +1,5 @@
 // The right column of the Overview.
+import { useViewTransitionState } from 'react-router';
 import type { Workload } from '../api/types';
 import type { Run } from '../timeline/runs';
 import { JobMark } from '../ui/JobMark';
@@ -20,16 +21,20 @@ interface WorkloadsProps {
 
 function Deployment({ workload, failing }: { workload: Workload; failing: boolean }) {
     const { desired, ready, ...words } = deploymentRow(workload, failing);
+    const href = workloadHref(workload.name);
+    const morph = useViewTransitionState(href);
     return (
-        <WorkloadRow name={workload.name} href={workloadHref(workload.name)} {...words}
+        <WorkloadRow name={workload.name} href={href} morph={morph} {...words}
             mark={<ReplicaRing desired={desired} ready={ready} />} />
     );
 }
 
 function Job({ workload, runs, now }: { workload: Workload; runs: Run[]; now: number }) {
     const { mark, ...words } = jobRow(workload, runs, now);
+    const href = workloadHref(workload.name);
+    const morph = useViewTransitionState(href);
     return (
-        <WorkloadRow name={workload.name} href={workloadHref(workload.name)} {...words}
+        <WorkloadRow name={workload.name} href={href} morph={morph} {...words}
             mark={<JobMark state={mark} />} />
     );
 }

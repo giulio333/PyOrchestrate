@@ -1,3 +1,9 @@
+/* As wide as its words: the name that moves to it keeps its shape. */
+.headline h1 {
+    width: fit-content;
+    max-width: 100%;
+}
+
 /* The "title" type style, twice: the number is never bigger than the title. */
 .fact {
     font-size: 32px;

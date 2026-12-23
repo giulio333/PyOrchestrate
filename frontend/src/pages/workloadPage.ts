@@ -1,0 +1,128 @@
+// What the page of a workload says of it.
+import { ApiError } from '../api/client';
+import type { Workload } from '../api/types';
+import { type Group, type Row, type Run, sameId } from '../timeline/runs';
+import { time } from '../ui/format';
+import { headline, type Note, openFailure, settled } from './headline';
+import { jobRow, revisions } from './lines';
+
+const plural = (count: number) => `${count} ${count === 1 ? 'replica' : 'replicas'}`;
+
+/** The start of the last replica that moved here from an older revision. */
+function rolledOutAt(rows: Row[], workload: Workload): number | null {
+    const starts = rows.flatMap(row => row.runs.filter((run, i) => {
+        const before = row.runs[i - 1];
+        return before?.revision != null && before.revision < workload.template_revision
+            && run.revision === workload.template_revision
+            && (run.workloadId === null || sameId(run.workloadId, workload.workload_id));
+    })).flatMap(run => (run.from === null ? [] : [run.from]));
+    return starts.length ? Math.max(...starts) : null;
+}
+
+/** The revision that runs, and when the last replica got to it. */
+function revisionNote(rows: Row[], workload: Workload, now: number): Note {
+    const behind = workload.instance_revisions.some(item =>
+        item.instances > 0 && item.revision !== workload.template_revision);
+    // Older replicas are pinned: nothing has been rolled out to them.
+    if (behind) return { note: revisions(workload) };
+    const revision = `Revision ${workload.template_revision}`;
+    const at = workload.template_revision > 1 && settled(workload)
+        ? rolledOutAt(rows, workload) : null;
+    if (at === null) return { note: revision };
+    return { note: `${revision}, rolled out at ${time(at, now)}`, tone: 'good' };
+}
+
+/** Asked for none, and none is left. */
+export const noReplicas = (workload: Workload) =>
+    workload.desired_replicas === 0 && workload.active + workload.stopping === 0;
+
+export function deploymentNote(group: Group | undefined, workload: Workload, now: number): Note {
+    const rows = group?.rows ?? [];
+    if (noReplicas(workload)) return { note: `Revision ${workload.template_revision}` };
+    const failure = openFailure([workload], group ? [group] : [], now);
+    const told = headline({ workloads: [workload], failure, now });
+    // Anything but "all is fine" is a failure or something going on.
+    return told.tone === 'good' ? revisionNote(rows, workload, now) : told;
+}
+
+export function jobWords(
+    workload: Workload, runs: Run[], now: number,
+): Note & { fact: string } {
+    const { state, chip, detail } = jobRow(workload, runs, now);
+    const words = (note: string, tone?: 'bad') => ({ fact: state, note, tone });
+    if (state === 'Running') return words(chip ? `Since ${chip}` : '');
+    if (state === 'Waiting') return words(detail ?? '');
+    if (state === 'Done') {
+        const done = chip ? `done at ${chip}` : '';
+        if (detail) return words(`Ran ${detail}, ${done}`);
+        return words(done && `D${done.slice(1)}`);
+    }
+    const end = [detail, chip && `at ${chip}`].filter(Boolean).join(', ');
+    return words(end && end[0]!.toUpperCase() + end.slice(1),
+        state === 'Failed' ? 'bad' : undefined);
+}
+
+export interface Sent {
+    target: number;
+    /** A reading made after the answer has arrived. */
+    read: boolean;
+}
+
+export interface ScaleView {
+    /** What the stepper shows, and the most it can. */
+    value: number;
+    max: number;
+    /** Worker slots that would be left to the other workloads. */
+    left: string;
+    label: string;
+    /** Whether the button would send something. */
+    ready: boolean;
+}
+
+/** What is going on after a scale, from what the orchestrator reports. */
+function progress({ desired_replicas, ready, active, stopping }: Workload): string {
+    const desired = desired_replicas ?? 0;
+    const ending = Math.max(stopping, active - desired);
+    if (ending > 0) return `Stopping ${plural(ending)}`;
+    return desired > ready ? `Starting ${plural(desired - ready)}` : 'Scale';
+}
+
+function slotsLeft(count: number): string {
+    if (count <= 0) return 'No worker slots left';
+    return `${count} worker ${count === 1 ? 'slot' : 'slots'} left for other workloads`;
+}
+
+/**
+ * A starting or stopping replica holds its slot, and a queued one will take
+ * the next: the count of agents running has none of these.
+ */
+const takenSlots = (workloads: Workload[]) => workloads.reduce(
+    (sum, { queued, starting, active, stopping }) =>
+        sum + queued + starting + active + stopping, 0);
+
+export function scaleView({ workload, workloads, total, chosen, sent }: {
+    workload: Workload;
+    workloads: Workload[];
+    /** The worker slots of the orchestrator. */
+    total: number;
+    chosen: number | null;
+    sent: Sent | null;
+}): ScaleView {
+    const desired = workload.desired_replicas ?? 0;
+    const value = chosen ?? desired;
+    const free = total - takenSlots(workloads);
+    const max = desired + Math.max(0, free);
+    const view = { value, max, left: slotsLeft(free + desired - value) };
+    if (sent && !sent.read) return { ...view, label: `Scale to ${sent.target}`, ready: false };
+    if (sent && !settled(workload)) return { ...view, label: progress(workload), ready: false };
+    if (value === desired) return { ...view, label: 'Scale', ready: false };
+    return { ...view, label: `Scale to ${value}`, ready: true };
+}
+
+/** What to say of a change that was not confirmed. */
+export function refusal(error: Error): string {
+    if (error instanceof ApiError && error.kind === 'offline') {
+        return 'No answer. The orchestrator may have done it: the figures here will tell.';
+    }
+    return error.message;
+}

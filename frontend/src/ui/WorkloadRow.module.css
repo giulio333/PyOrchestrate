@@ -20,6 +20,9 @@ a.row:active {
 
 .name {
     display: block;
+    /* As wide as its words, like the title it becomes. */
+    width: fit-content;
+    max-width: 100%;
     font-weight: 700;
     overflow-wrap: anywhere;
 }
