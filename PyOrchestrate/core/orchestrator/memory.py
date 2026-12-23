@@ -1,4 +1,10 @@
+import io
+import multiprocessing
+import os
+import sys
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from uuid import UUID, uuid4
 from enum import Enum
@@ -21,6 +27,62 @@ if TYPE_CHECKING:
 # run them with: they arrive with `multiprocessing.Process` or
 # `threading.Thread`, that is, with a process or thread flavour.
 _RUNTIME_MEMBERS = ("start", "join", "is_alive")
+
+
+class _Forking(threading.local):
+    """Whether this thread is starting an agent with a fork."""
+
+    agent = False
+
+
+_forking = _Forking()
+_fork_lock = threading.Lock()
+_inherited_stdin: list[Any] = []
+
+
+@contextmanager
+def _start_guard(instance: AgentProtocol) -> Iterator[None]:
+    """
+    Fork one agent at a time.
+
+    `multiprocessing` flushes stdout and stderr before it forks. A flush that
+    has to wait for another writer can hold their lock while a second start
+    forks, and that agent would then hang on its first line of output.
+    """
+    if instance.a_type != "process" or multiprocessing.get_start_method() != "fork":
+        yield
+        return
+    with _fork_lock:
+        _forking.agent = True
+        try:
+            yield
+        finally:
+            _forking.agent = False
+
+
+def _clean_up_forked_agent() -> None:
+    """
+    Keep a forked agent from waiting for a lock that nobody will release.
+
+    `multiprocessing` closes `sys.stdin` in the child before running the agent,
+    and closing takes the lock of its buffer. When another thread of the parent
+    was reading at the time of the fork, the child has the lock but not the
+    thread that holds it. An empty stream is closed in its place.
+    """
+    global _fork_lock
+    _fork_lock = threading.Lock()  # Held by this very start, or by a lost thread.
+    if not _forking.agent:
+        return
+    # The forks made later by the agent itself are its own business.
+    _forking.agent = False
+    if sys.stdin is not None:
+        # Kept, because finalizing it would take the same lock.
+        _inherited_stdin.append(sys.stdin)
+        sys.stdin = io.StringIO()
+
+
+if hasattr(os, "register_at_fork"):  # Not on Windows, which has no fork.
+    os.register_at_fork(after_in_child=_clean_up_forked_agent)
 
 
 def _check_run_flavour(agent_class: Type[AgentProtocol]) -> None:
@@ -386,7 +448,8 @@ class AgentEntry:
             instance = self._instance
             resolved.runtime.committed = True
         try:
-            instance.start()
+            with _start_guard(instance):
+                instance.start()
         finally:
             resolved.runtime.close_parent_writer()
         return True
