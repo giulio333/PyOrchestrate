@@ -185,6 +185,11 @@ class CapabilityBroker:
             self._services[spec.name] = spec
         return spec
 
+    def services(self) -> dict[str, ServiceSpec]:
+        """Return the registered Services by name."""
+        with self._lock:
+            return dict(self._services)
+
     def remove_service(self, name: str) -> None:
         with self._lock:
             del self._services[name]

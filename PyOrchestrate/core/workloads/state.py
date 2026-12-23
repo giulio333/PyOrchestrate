@@ -3,8 +3,11 @@
 from dataclasses import dataclass, field
 from uuid import UUID, uuid4
 
+from PyOrchestrate.core.agent.base_agent import AgentProtocol
 from PyOrchestrate.core.attempt import AttemptKey, OutcomeKind
+from PyOrchestrate.core.base.base import BaseClass
 from PyOrchestrate.core.workloads.spec import (
+    Declaration,
     DeploymentSpec,
     PreparedSpec,
     TemplateRevision,
@@ -41,6 +44,27 @@ class WorkloadSnapshot:
     spec_version: int
     template_revision: int
     instance_revisions: tuple[RevisionCount, ...]
+
+
+@dataclass(frozen=True)
+class AcceptedDeployment:
+    """The intent behind a Deployment, with its configuration values.
+
+    Kept apart from `WorkloadSnapshot`, which the command interface sends out.
+    """
+
+    name: str
+    agent_class: type[AgentProtocol]
+    replicas: int
+    template_key: tuple[object, ...]
+    declaration: Declaration
+    revision: int
+    minimum_revision: int
+    """The revision last rolled out."""
+    resolved: BaseClass.Config = field(compare=False)
+    """The Config of the current revision, defaults included."""
+    outdated: bool = field(compare=False)
+    """Whether replicas stay on an older revision until a rollout."""
 
 
 @dataclass
@@ -97,7 +121,27 @@ class WorkloadState:
             self.revision = prepared.revision(self.revision.number + 1)
         if changed or previous.replicas != current.replicas:
             self.spec_version += 1
-            self.prepared = prepared
+        # Equal settings may come from another source.
+        self.prepared = prepared
+
+    def accepted(self) -> AcceptedDeployment:
+        spec, declaration = self.prepared.spec, self.prepared.declaration
+        config = self.revision.template.config
+        assert isinstance(spec, DeploymentSpec)
+        assert declaration is not None and config is not None
+        number = self.revision.number
+        return AcceptedDeployment(
+            spec.name,
+            spec.template.agent_class,
+            spec.replicas,
+            self.prepared.template_key,
+            declaration,
+            number,
+            self.minimum_revision,
+            config,
+            self.minimum_revision < number
+            and any(item.revision.number < number for item in self.instances.values()),
+        )
 
     @property
     def target(self) -> int:

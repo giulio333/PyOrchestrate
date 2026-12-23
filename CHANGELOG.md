@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `replace_routes()` the gateway Routes while the engine runs. `apply()` still
   leaves existing replicas on their revision.
 
+- `Orchestrator.resources()` returns the Deployments, ConfigMaps, Services, Routes
+  and worker capacity in force, with the settings each Deployment chose kept apart
+  from the class defaults. `Orchestrator.generation` counts their changes, whatever
+  made them, and `instance_id` tells an orchestrator from the one before a restart.
+
 - Python ConfigMap operations publish versioned, in-memory configuration for non-sensitive values.
 
 - Deployments accept new template revisions while existing instances and retries keep their pinned inputs. Workload snapshots expose the spec version, current revision and per-revision instance counts.

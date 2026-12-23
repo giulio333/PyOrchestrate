@@ -97,6 +97,18 @@ and `remove_config_map(name)` do the same for a Service and a ConfigMap, at once
 queued replicas immediately. Fewer slots never stop a running agent: no other
 starts until enough of them have ended.
 
+## Read what is running
+
+`resources()` returns the Deployments, ConfigMaps, Services, gateway Routes and
+worker capacity in force, read together. It holds configuration values, unlike the
+snapshots. For each Deployment, `declaration` separates the settings you chose
+from the defaults of the class.
+
+`generation` counts the changes to these resources, from Python, the CLI or a
+manifest. Compare two readings to know whether something changed in between. An
+operation without effect does not count, and neither do Jobs or the state of the
+replicas.
+
 A [YAML manifest](/cli/configuration#apply-changes) applied to a running
 orchestrator uses these operations. See the
 [Orchestrator reference](/api/orchestrator) for the errors they raise.

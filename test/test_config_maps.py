@@ -7,6 +7,7 @@ import pytest
 
 from PyOrchestrate import ConfigMapSpec, Orchestrator
 from PyOrchestrate.core.workloads import controller
+from PyOrchestrate.core.workloads.config_map import prepare_config_map
 from test import test_workload_lifecycle
 
 engine = test_workload_lifecycle.engine
@@ -75,6 +76,11 @@ def test_concurrent_map_writers_return_their_own_version(engine, monkeypatch):
     release_first = Event()
     first_result = Future()
 
+    def publish(data):
+        # Below the orchestrator, whose lock admits one change at a time.
+        prepared = prepare_config_map(ConfigMapSpec("settings", data))
+        return engine._controller.apply_config_map(prepared, tuple(data))
+
     class GatedFuture(Future):
         def result(self, timeout=None):
             value = super().result(timeout)
@@ -85,9 +91,7 @@ def test_concurrent_map_writers_return_their_own_version(engine, monkeypatch):
 
     def write():
         try:
-            first_result.set_result(
-                engine.apply_config_map(ConfigMapSpec("settings", {"first": 1}))
-            )
+            first_result.set_result(publish({"first": 1}))
         except BaseException as error:
             first_result.set_exception(error)
 
@@ -96,7 +100,7 @@ def test_concurrent_map_writers_return_their_own_version(engine, monkeypatch):
     writer.start()
     try:
         assert first_published.wait(5)
-        second = engine.apply_config_map(ConfigMapSpec("settings", {"second": 2}))
+        second = publish({"second": 2})
     finally:
         release_first.set()
         writer.join(5)

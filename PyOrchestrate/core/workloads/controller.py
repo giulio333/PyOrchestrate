@@ -13,6 +13,7 @@ from types import MappingProxyType
 from typing import TypeVar
 from uuid import UUID, uuid4
 
+from PyOrchestrate.core.agent.base_agent import AgentProtocol
 from PyOrchestrate.core.attempt import AttemptKey, AttemptOutcome, OutcomeKind
 from PyOrchestrate.core.orchestrator.runtime_monitor import TerminalAttempt
 from PyOrchestrate.core.orchestrator.worker_pool import WorkerPoolScheduler
@@ -27,8 +28,10 @@ from PyOrchestrate.core.workloads.spec import (
     JobSpec,
     PreparedSpec,
     TemplateRevision,
+    WorkloadSpec,
 )
 from PyOrchestrate.core.workloads.state import (
+    AcceptedDeployment,
     Instance,
     RevisionCount,
     WorkloadSnapshot,
@@ -77,6 +80,10 @@ class WorkloadController:
         self.drained.set()
         self.snapshots: tuple[WorkloadSnapshot, ...] = ()
         self.config_maps: Mapping[str, AcceptedConfigMap] = MappingProxyType({})
+        self.deployments: Mapping[str, AcceptedDeployment] = MappingProxyType({})
+        """Published with the snapshots, without the ones being removed."""
+        self.agent_classes: tuple[type[AgentProtocol], ...] = ()
+        """The classes of every Deployment accepted, removed ones included."""
 
     def start(self) -> None:
         with self._gate:
@@ -176,12 +183,14 @@ class WorkloadController:
                 self._refuse_removing(state)
             if state is None:
                 self._states[spec.name] = WorkloadState(prepared)
+                self._remember_class(spec)
                 return
             previous = state.prepared.spec
             if isinstance(previous, DeploymentSpec) and isinstance(
                 spec, DeploymentSpec
             ):
                 state.update_deployment(prepared)
+                self._remember_class(spec)
                 return
             if (
                 not isinstance(previous, JobSpec)
@@ -194,6 +203,11 @@ class WorkloadController:
         result = self._submit_workload(apply, spec.name)
         assert result is not None
         return result
+
+    def _remember_class(self, spec: WorkloadSpec) -> None:
+        agent_class = spec.template.agent_class
+        if isinstance(spec, DeploymentSpec) and agent_class not in self.agent_classes:
+            self.agent_classes = (*self.agent_classes, agent_class)
 
     def _deployment(self, name: str) -> tuple[WorkloadState, DeploymentSpec]:
         state = self._states[name]
@@ -372,6 +386,14 @@ class WorkloadController:
                 self._close()
         self.snapshots = tuple(
             self._snapshot(state, now) for state in self._states.values()
+        )
+        self.deployments = MappingProxyType(
+            {
+                name: state.accepted()
+                for name, state in self._states.items()
+                if isinstance(state.prepared.spec, DeploymentSpec)
+                and not state.removing
+            }
         )
         if self._closing:
             with self._gate:
