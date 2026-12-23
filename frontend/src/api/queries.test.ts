@@ -1,0 +1,303 @@
+import {
+    environmentManager, focusManager, MutationObserver, QueryClient, QueryObserver,
+} from '@tanstack/react-query';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { setToken } from './client';
+import { event, type Fake, fakeFetch, history, INSTANCE } from './fake';
+import consoleInfo from './fixtures/console.json';
+import controlDisabled from './fixtures/error-control-disabled.json';
+import wrongToken from './fixtures/error-wrong-token.json';
+import workloads from './fixtures/workloads.json';
+import {
+    askForStats, cancelMutation, consoleQuery, ENGINE_KEY, engineError, engineQuery,
+    retryDelay, scaleMutation,
+} from './queries';
+
+let fake: Fake;
+let client: QueryClient;
+let stops: (() => void)[];
+
+beforeEach(() => {
+    // Without a window query-core would take Node for a server and never poll.
+    environmentManager.setIsServer(() => false);
+    vi.useFakeTimers();
+    fake = fakeFetch();
+    client = new QueryClient();
+    client.mount();
+    stops = [];
+});
+
+afterEach(() => {
+    stops.forEach(stop => stop());
+    client.unmount();
+    client.clear();
+    focusManager.setFocused(undefined);
+    setToken(null);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+});
+
+function watch() {
+    const observer = new QueryObserver(client, engineQuery(client));
+    stops.push(observer.subscribe(() => {}));
+    return observer;
+}
+
+const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+const readings = () => fake.paths().filter(path => path === '/api/workloads').length;
+
+test('delay doubles up to 15 s', () => {
+    expect([0, 1, 2, 3, 9].map(retryDelay)).toEqual([2000, 4000, 8000, 15000, 15000]);
+});
+
+test('reads 2 s after the previous reading has ended', async () => {
+    watch();
+    await tick();
+    expect(readings()).toBe(1);
+    await tick(1999);
+    expect(readings()).toBe(1);
+    await tick(1);
+    expect(readings()).toBe(2);
+});
+
+test('the delay grows without an answer and returns to 2 s', async () => {
+    const observer = watch();
+    await tick();
+    fake.every = 'down';
+    await tick(2000);
+    for (const delay of [4000, 8000, 15000, 15000]) {
+        const before = readings();
+        await tick(delay - 1);
+        expect(readings()).toBe(before);
+        await tick(1);
+        expect(readings()).toBe(before + 1);
+    }
+    const result = observer.getCurrentResult();
+    expect(result.data?.agents).toHaveLength(4);
+    expect(result.error).toMatchObject({ kind: 'offline' });
+    fake.every = null;
+    await tick(15000);
+    expect(observer.getCurrentResult().error).toBeNull();
+    const before = readings();
+    await tick(2000);
+    expect(readings()).toBe(before + 1);
+});
+
+test('the error stays while a first reading is tried again', async () => {
+    fake.every = 'down';
+    const observer = watch();
+    await tick();
+    fake.every = 'hang';
+    await tick(4000);
+    const result = observer.getCurrentResult();
+    expect(result.error).toBeNull();
+    expect(engineError(client, result)).toMatchObject({ kind: 'offline' });
+});
+
+test('a reading that never ends is given up and tried again', async () => {
+    fake.every = 'hang';
+    const observer = watch();
+    await tick(10_000);
+    expect(observer.getCurrentResult().error).toMatchObject({ kind: 'offline' });
+    await tick(4000);
+    expect(readings()).toBe(2);
+});
+
+test('locked stops the polling until the token changes', async () => {
+    fake.every = wrongToken;
+    const observer = watch();
+    await tick();
+    watch();
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await tick(60_000);
+    expect(fake.calls).toHaveLength(1);
+    expect(observer.getCurrentResult().error).toMatchObject({ kind: 'locked' });
+    fake.every = null;
+    setToken('right');
+    await client.invalidateQueries({ queryKey: ENGINE_KEY });
+    expect(observer.getCurrentResult().data?.instance).toBe(INSTANCE);
+    const before = readings();
+    await tick(2000);
+    expect(readings()).toBe(before + 1);
+});
+
+test('locked after some data: a caller that mounts reads nothing', async () => {
+    watch();
+    await tick();
+    fake.every = wrongToken;
+    await tick(2000);
+    const before = fake.calls.length;
+    watch();
+    await tick(60_000);
+    expect(fake.calls).toHaveLength(before);
+});
+
+test('one polling for two observers', async () => {
+    watch();
+    watch();
+    await tick();
+    expect(fake.calls).toHaveLength(3);
+    await tick(2000);
+    expect(fake.calls).toHaveLength(6);
+});
+
+test('never two readings at once', async () => {
+    fake.every = 'hang';
+    watch();
+    watch();
+    await tick(9000);
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await tick();
+    expect(fake.calls).toHaveLength(1);
+});
+
+test.each([[true, false], [false, true]])(
+    'the statistics are read while one caller asks for them (%s first)',
+    async (...order) => {
+        const releases: (() => void)[] = [];
+        const observers = order.map(stats => {
+            if (stats) releases.push(askForStats(client));
+            return watch();
+        });
+        await tick(2000);
+        for (let i = 0; i < 3; i += 1) {
+            await tick(2000);
+            for (const observer of observers) {
+                expect(observer.getCurrentResult().data?.stats).toHaveLength(4);
+            }
+        }
+        releases.forEach(release => release());
+        await tick(2000);
+        expect(observers[0]?.getCurrentResult().data?.stats).toBeNull();
+    },
+);
+
+test('a hidden tab reads nothing, a visible one reads at once', async () => {
+    watch();
+    await tick();
+    focusManager.setFocused(false);
+    await tick(60_000);
+    expect(readings()).toBe(1);
+    focusManager.setFocused(true);
+    await tick();
+    expect(readings()).toBe(2);
+    await tick(2000);
+    expect(readings()).toBe(3);
+});
+
+test('a tab opened hidden waits to be seen', async () => {
+    focusManager.setFocused(false);
+    watch();
+    await tick(60_000);
+    expect(fake.calls).toHaveLength(0);
+    focusManager.setFocused(true);
+    await tick();
+    expect(readings()).toBe(1);
+});
+
+test('the pause of the laptop network does not pause the console', () => {
+    expect(engineQuery(client).networkMode).toBe('always');
+    expect(consoleQuery('x').networkMode).toBe('always');
+    expect(scaleMutation(client).networkMode).toBe('always');
+    expect(cancelMutation(client).networkMode).toBe('always');
+});
+
+test('scale sends the replicas to the workload, named safely', async () => {
+    fake.post = { status: 200, body: { status: 'success', data: workloads.body.data.workloads[0] } };
+    const mutation = new MutationObserver(client, scaleMutation(client));
+    await mutation.mutate({ name: 'a b?', replicas: 5 });
+    expect(fake.calls[0]).toMatchObject({
+        path: '/api/workloads/a%20b%3F/scale',
+        init: { method: 'POST', body: '{"replicas":5}' },
+    });
+});
+
+test.each([
+    ['succeeds', { status: 200, body: { status: 'success', data: {} } }],
+    ['is refused', controlDisabled],
+])('a cancel that %s reads the engine again at once', async (_, answer) => {
+    const observer = watch();
+    await tick();
+    fake.every = 'hang';
+    await tick(2000);
+    const stale = fake.calls.at(-1)!;
+    fake.every = null;
+    fake.post = answer;
+    fake.history = [history([event(999)])];
+    const mutation = new MutationObserver(client, cancelMutation(client));
+    const done = mutation.mutate('cleanup').catch(() => {});
+    await tick();
+    expect(fake.calls.find(call => call.path.endsWith('/cancel'))).toMatchObject({
+        path: '/api/workloads/cleanup/cancel', init: { method: 'POST', body: '{}' },
+    });
+    await done;
+    expect(stale.init.signal?.aborted).toBe(true);
+    const after = fake.calls.slice(fake.calls.indexOf(stale) + 1);
+    expect(after.some(call => call.path === '/api/workloads')).toBe(true);
+    // Giving a reading up is not a failure: the next one is 2 s away.
+    await tick(2000);
+    const before = readings();
+    await tick(2000);
+    expect(readings()).toBe(before + 1);
+    expect(observer.getCurrentResult().data).toBeDefined();
+});
+
+test('a reading given up is not counted as a failure', async () => {
+    watch();
+    await tick();
+    fake.every = 'hang';
+    await tick(2000);
+    fake.every = null;
+    fake.history = ['down'];
+    await new MutationObserver(client, cancelMutation(client)).mutate('cleanup');
+    await tick();
+    const before = readings();
+    // One failure, not two.
+    await tick(4000);
+    expect(readings()).toBe(before + 1);
+});
+
+test('the console is read once an instance is known, and again for another', async () => {
+    const observer = new QueryObserver(client, consoleQuery(undefined));
+    stops.push(observer.subscribe(() => {}));
+    await tick(5000);
+    expect(fake.calls).toHaveLength(0);
+    fake.every = consoleInfo;
+    observer.setOptions(consoleQuery('one'));
+    await tick(60_000);
+    expect(fake.calls).toHaveLength(1);
+    expect(observer.getCurrentResult().data).toEqual(consoleInfo.body);
+    observer.setOptions(consoleQuery('two'));
+    await tick();
+    expect(fake.calls).toHaveLength(2);
+});
+
+test('the console is asked again after a failure, more and more rarely', async () => {
+    fake.every = 'down';
+    const observer = new QueryObserver(client, consoleQuery('one'));
+    stops.push(observer.subscribe(() => {}));
+    await tick();
+    for (const delay of [2000, 4000, 8000]) {
+        const before = fake.calls.length;
+        await tick(delay - 1);
+        expect(fake.calls).toHaveLength(before);
+        await tick(1);
+        expect(fake.calls).toHaveLength(before + 1);
+    }
+    fake.every = consoleInfo;
+    await tick(15_000);
+    expect(observer.getCurrentResult().data).toEqual(consoleInfo.body);
+    const answered = fake.calls.length;
+    await tick(60_000);
+    expect(fake.calls).toHaveLength(answered);
+});
+
+test('a locked console is not asked again', async () => {
+    fake.every = wrongToken;
+    const observer = new QueryObserver(client, consoleQuery('one'));
+    stops.push(observer.subscribe(() => {}));
+    await tick(60_000);
+    expect(fake.calls).toHaveLength(1);
+});

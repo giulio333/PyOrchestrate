@@ -1,0 +1,124 @@
+// Read the whole state of the engine, adding to the history already held.
+import { request } from './client';
+import type { Agent, AgentStats, HistoryEvent, Workload } from './types';
+
+const DAY_S = 86_400;
+const MAX_EVENTS = 20_000;
+// The orchestrator keeps the last two of each agent, apart from the other events.
+const HEARTBEAT = 'agent_heartbeat';
+const HEARTBEATS_KEPT = 2;
+// More than the orchestrator can hold: by default it answers the last 100 only.
+const EVERY_EVENT = 1_000_000;
+
+export interface EngineState {
+    workloads: Workload[];
+    agents: Agent[];
+    stats: AgentStats[] | null;
+    events: HistoryEvent[];
+    instance: string;
+    clock: { engine: number; local: number };
+    since: number | null;
+    /** The highest seq read, also once its event has been forgotten. */
+    lastSeq?: number;
+}
+
+interface HistoryAnswer {
+    events: (Omit<HistoryEvent, 'data'> & { data: Record<string, string> | null })[];
+    instance: string;
+    now: number;
+    capacity_info: {
+        stores: { __default__: { capacity: number; current_size: number; oldest_seq: number } };
+    };
+}
+
+type RawStats = Record<keyof AgentStats, unknown>;
+const MEASURES = ['uptime', 'cpu_percent', 'memory_mb', 'memory_percent', 'threads'] as const;
+
+function measured(raw: RawStats): AgentStats {
+    const found = { ...raw };
+    for (const key of MEASURES) if (found[key] === 'N/A') found[key] = null;
+    return found as AgentStats;
+}
+
+// Only what the console uses: thousands of them stay in memory.
+function toEvent(raw: HistoryAnswer['events'][number]): HistoryEvent {
+    const { seq, t_wall, event_name, agent, severity, data } = raw;
+    return { seq, t_wall, event_name, agent, severity, data: data ?? {} };
+}
+
+/** Drop what is older than a day and the heartbeats that newer ones replace. */
+function recent(events: HistoryEvent[], now: number): HistoryEvent[] {
+    const beats = new Map<string | null, number>();
+    const kept: HistoryEvent[] = [];
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+        const event = events[i]!;
+        if (event.t_wall < now - DAY_S) continue;
+        if (event.event_name === HEARTBEAT) {
+            const seen = beats.get(event.agent) ?? 0;
+            if (seen === HEARTBEATS_KEPT) continue;
+            beats.set(event.agent, seen + 1);
+        }
+        kept.push(event);
+    }
+    return kept.reverse();
+}
+
+type Remembered = Pick<EngineState, 'events' | 'since' | 'lastSeq'>;
+
+/** Join the answer to what was held; `events` stays the same array if it can. */
+function remember(previous: EngineState | null, answer: HistoryAnswer): Remembered {
+    const store = answer.capacity_info.stores.__default__;
+    const full = store.current_size >= store.capacity;
+    const lastSeq = previous?.lastSeq ?? previous?.events.at(-1)?.seq ?? 0;
+    // Events were dropped unread: a run whose end is lost would live for ever.
+    const gap = full && store.oldest_seq > lastSeq + 1;
+    const base = gap ? null : previous;
+    const incoming = answer.events.map(toEvent);
+    const held = base?.events ?? [];
+    const all = incoming.length ? [...held, ...incoming] : held;
+    const kept = recent(all, answer.now);
+    let events = kept.length === all.length ? all : kept;
+    let since = base ? base.since : null;
+    if (!base && full && store.oldest_seq > 1) {
+        since = incoming.find(event => event.event_name !== HEARTBEAT)?.t_wall ?? null;
+    }
+    if (events.length > MAX_EVENTS) {
+        events = events.slice(-MAX_EVENTS);
+        since = events[0]!.t_wall;
+    }
+    return { events, since, lastSeq: incoming.at(-1)?.seq ?? lastSeq };
+}
+
+function historyPath(previous: EngineState | null): string {
+    const after = previous?.lastSeq ?? previous?.events.at(-1)?.seq;
+    const path = `/api/history?last=${EVERY_EVENT}`;
+    return after ? `${path}&after_seq=${after}` : path;
+}
+
+export async function readState(
+    previous: EngineState | null,
+    options: { stats: boolean },
+    signal?: AbortSignal,
+): Promise<EngineState> {
+    const get = <T>(path: string) => request<T>(path, undefined, signal);
+    const { workloads } = await get<{ workloads: Workload[] }>('/api/workloads');
+    // Agents before history: the registration of an agent seen in the first
+    // is then among the events of the second.
+    const { agents } = await get<{ agents: Agent[] }>('/api/agents');
+    const answer = await get<HistoryAnswer>(historyPath(previous));
+    const clock = { engine: answer.now, local: performance.now() };
+    // Another orchestrator: nothing read so far can be trusted to be about it.
+    if (previous && answer.instance !== previous.instance) {
+        return readState(null, options, signal);
+    }
+    const stats = options.stats
+        ? (await get<{ agents: RawStats[] }>('/api/orchestrator/stats')).agents.map(measured)
+        : null;
+    const { instance } = answer;
+    return { workloads, agents, stats, instance, clock, ...remember(previous, answer) };
+}
+
+/** The time on the engine's clock, in seconds, at `local` of `performance.now()`. */
+export function engineNow(state: EngineState, local = performance.now()): number {
+    return state.clock.engine + (local - state.clock.local) / 1000;
+}

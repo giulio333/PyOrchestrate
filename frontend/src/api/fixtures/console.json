@@ -1,0 +1,10 @@
+{
+  "status": 200,
+  "body": {
+    "version": "0.3.0",
+    "socket": "tcp://127.0.0.1:57096",
+    "can_scale": true,
+    "can_cancel": true,
+    "read_only": null
+  }
+}

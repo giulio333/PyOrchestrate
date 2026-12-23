@@ -1,0 +1,81 @@
+{
+  "status": 200,
+  "body": {
+    "status": "success",
+    "error": null,
+    "code": 0,
+    "data": {
+      "timestamp": "2026-12-23T19:04:20.941200",
+      "orchestrator": {
+        "running_agents": 4,
+        "max_workers": 12,
+        "waiting_agents": 0
+      },
+      "agents": [
+        {
+          "name": "collector",
+          "workload": "collector",
+          "revision": 1,
+          "alive": true,
+          "lifecycle_state": "running",
+          "started": true,
+          "in_queue": false,
+          "pid": 56147,
+          "uptime": "2s",
+          "cpu_percent": 0.0,
+          "memory_mb": 23.02,
+          "memory_percent": 0.28095245361328125,
+          "threads": 2
+        },
+        {
+          "name": "collector-d3fe365dfcb34e90bd5493ad1373b1c3",
+          "workload": "collector",
+          "revision": 1,
+          "alive": true,
+          "lifecycle_state": "running",
+          "started": true,
+          "in_queue": false,
+          "pid": 56146,
+          "uptime": "2s",
+          "cpu_percent": 0.0,
+          "memory_mb": 21.44,
+          "memory_percent": 0.261688232421875,
+          "threads": 2
+        },
+        {
+          "name": "collector-63b5e7804e534d6a8e6ec9490112c5c8",
+          "workload": "collector",
+          "revision": 1,
+          "alive": true,
+          "lifecycle_state": "running",
+          "started": true,
+          "in_queue": false,
+          "pid": 56144,
+          "uptime": "2s",
+          "cpu_percent": 0.0,
+          "memory_mb": 22.48,
+          "memory_percent": 0.27446746826171875,
+          "threads": 2
+        },
+        {
+          "name": "publisher",
+          "workload": "publisher",
+          "revision": 1,
+          "alive": true,
+          "lifecycle_state": "running",
+          "started": true,
+          "in_queue": false,
+          "pid": null,
+          "uptime": "N/A",
+          "cpu_percent": "N/A",
+          "memory_mb": "N/A",
+          "memory_percent": "N/A",
+          "threads": "N/A"
+        }
+      ]
+    },
+    "request_id": "f9f50fd4-af74-46b3-9afd-be66d141687c",
+    "timestamp": "2026-12-23T19:04:20.941212",
+    "protocol_version": "1.0"
+  }
+}

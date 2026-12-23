@@ -1,0 +1,104 @@
+{
+  "status": 200,
+  "body": {
+    "status": "success",
+    "error": null,
+    "code": 0,
+    "data": {
+      "agents": [
+        {
+          "agent_name": "collector",
+          "class_name": "Collector",
+          "workload": "collector",
+          "revision": 1,
+          "config": {
+            "logger_config": {
+              "level": "DEBUG",
+              "filename": ""
+            },
+            "validation_policy": {
+              "ignore_warnings": true,
+              "ignore_errors": false
+            },
+            "source": "floor-2",
+            "interval": 1.0
+          },
+          "alive": true,
+          "lifecycle_state": "running",
+          "started": true,
+          "in_queue": false
+        },
+        {
+          "agent_name": "collector-d3fe365dfcb34e90bd5493ad1373b1c3",
+          "class_name": "Collector",
+          "workload": "collector",
+          "revision": 1,
+          "config": {
+            "logger_config": {
+              "level": "DEBUG",
+              "filename": ""
+            },
+            "validation_policy": {
+              "ignore_warnings": true,
+              "ignore_errors": false
+            },
+            "source": "floor-2",
+            "interval": 1.0
+          },
+          "alive": true,
+          "lifecycle_state": "running",
+          "started": true,
+          "in_queue": false
+        },
+        {
+          "agent_name": "collector-63b5e7804e534d6a8e6ec9490112c5c8",
+          "class_name": "Collector",
+          "workload": "collector",
+          "revision": 1,
+          "config": {
+            "logger_config": {
+              "level": "DEBUG",
+              "filename": ""
+            },
+            "validation_policy": {
+              "ignore_warnings": true,
+              "ignore_errors": false
+            },
+            "source": "floor-2",
+            "interval": 1.0
+          },
+          "alive": true,
+          "lifecycle_state": "running",
+          "started": true,
+          "in_queue": false
+        },
+        {
+          "agent_name": "publisher",
+          "class_name": "Publisher",
+          "workload": "publisher",
+          "revision": 1,
+          "config": {
+            "logger_config": {
+              "level": "DEBUG",
+              "filename": ""
+            },
+            "validation_policy": {
+              "ignore_warnings": true,
+              "ignore_errors": false
+            }
+          },
+          "alive": true,
+          "lifecycle_state": "running",
+          "started": true,
+          "in_queue": false
+        }
+      ],
+      "running_count": 4,
+      "max_workers": 12,
+      "waiting_count": 0
+    },
+    "request_id": "4111bc6e-9722-4847-8bc2-c9aff99210c0",
+    "timestamp": "2026-12-23T19:04:20.926745",
+    "protocol_version": "1.0"
+  }
+}

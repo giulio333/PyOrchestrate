@@ -1,0 +1,101 @@
+{
+  "status": 200,
+  "body": {
+    "status": "success",
+    "error": null,
+    "code": 0,
+    "data": {
+      "workloads": [
+        {
+          "name": "collector",
+          "workload_id": "09e32f41-e9bc-4607-8f9a-97aa71424e88",
+          "workload_type": "deployment",
+          "desired_replicas": 3,
+          "queued": 0,
+          "starting": 0,
+          "active": 3,
+          "ready": 3,
+          "stopping": 0,
+          "available": 0,
+          "result": null,
+          "attempts_started": 3,
+          "next_retry_delay": null,
+          "reason": null,
+          "spec_version": 1,
+          "template_revision": 1,
+          "instance_revisions": [
+            {
+              "revision": 1,
+              "instances": 3
+            }
+          ]
+        },
+        {
+          "name": "publisher",
+          "workload_id": "2a4014fd-e3e6-4836-853e-c22551d67510",
+          "workload_type": "deployment",
+          "desired_replicas": 1,
+          "queued": 0,
+          "starting": 0,
+          "active": 1,
+          "ready": 1,
+          "stopping": 0,
+          "available": 0,
+          "result": null,
+          "attempts_started": 1,
+          "next_retry_delay": null,
+          "reason": null,
+          "spec_version": 1,
+          "template_revision": 1,
+          "instance_revisions": [
+            {
+              "revision": 1,
+              "instances": 1
+            }
+          ]
+        },
+        {
+          "name": "nightly-report",
+          "workload_id": "b8262b5c-84e3-4200-9f2b-e054b73c6deb",
+          "workload_type": "job",
+          "desired_replicas": null,
+          "queued": 0,
+          "starting": 0,
+          "active": 0,
+          "ready": 0,
+          "stopping": 0,
+          "available": 0,
+          "result": "succeeded",
+          "attempts_started": 1,
+          "next_retry_delay": null,
+          "reason": null,
+          "spec_version": 1,
+          "template_revision": 1,
+          "instance_revisions": []
+        },
+        {
+          "name": "cleanup",
+          "workload_id": "b847ab31-f677-46af-86d5-aa0e4962c9d6",
+          "workload_type": "job",
+          "desired_replicas": null,
+          "queued": 0,
+          "starting": 0,
+          "active": 0,
+          "ready": 0,
+          "stopping": 0,
+          "available": 0,
+          "result": "failed",
+          "attempts_started": 1,
+          "next_retry_delay": null,
+          "reason": "RuntimeError: disk full",
+          "spec_version": 1,
+          "template_revision": 1,
+          "instance_revisions": []
+        }
+      ]
+    },
+    "request_id": "44ef99ce-ec32-40b4-85c1-42c00c8cbdad",
+    "timestamp": "2026-12-23T19:04:20.922881",
+    "protocol_version": "1.0"
+  }
+}
