@@ -401,3 +401,65 @@ test('asks nothing while the tab is hidden', async ({ page, console }) => {
     await show(false);
     await expect.poll(() => asked).toBeGreaterThan(0);
 });
+
+const underline = (locator: Locator) => expect(locator).toHaveCSS('text-decoration-line', 'underline');
+const plain = (locator: Locator) => expect(locator).toHaveCSS('text-decoration-line', 'none');
+const nameLink = (page: Page, name: string) =>
+    timeline(page).getByRole('link', { name, exact: true });
+
+test('a row underlines its name under the pointer and the focus', async ({ page, console }) => {
+    await open(page, console.url);
+    const row = aside(page).getByRole('link', { name: /collector/ });
+    const name = row.getByText('collector', { exact: true });
+    await plain(name);
+    // Far from the name: the whole row answers.
+    await expect(row).toHaveCSS('cursor', 'pointer');
+    await row.getByText('Ready').hover();
+    await underline(name);
+    await page.mouse.move(0, 0);
+    await plain(name);
+    await page.getByRole('combobox', { name: 'Search' }).focus();
+    for (let i = 0; i < 40; i += 1) {
+        await page.keyboard.press('Tab');
+        if (await row.evaluate(element => element === document.activeElement)) break;
+    }
+    await expect(row).toBeFocused();
+    await underline(name);
+});
+
+test('a name over the lines is a link, a Tab stop of its own', async ({ page, console }) => {
+    await open(page, console.url);
+    const link = nameLink(page, 'collector');
+    await expect(link).toHaveAttribute('href', '/workloads/collector');
+    await plain(link);
+    await link.hover();
+    await underline(link);
+    await page.mouse.move(0, 0);
+    // Reading a run ends on the way to the name.
+    await lines(page, 'collector').first().focus();
+    await expect(fact(page)).toHaveText('collector');
+    await page.keyboard.press('Shift+Tab');
+    await expect(link).toBeFocused();
+    await underline(link);
+    await running(page, 4);
+    for (const i of [0, 1, 2]) {
+        await page.keyboard.press('Tab');
+        await expect(lines(page, 'collector').nth(i)).toBeFocused();
+    }
+    await link.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(`${console.url}/workloads/collector`);
+    await expect(heading(page)).toBeFocused();
+    await expect(timeline(page).getByText('Runs', { exact: true })).toBeVisible();
+    await expect(timeline(page).getByRole('link')).toHaveCount(0);
+});
+
+test('the name of a workload that is gone is plain, and the focus stays in its row',
+    async ({ page, console }) => {
+        await open(page, console.url);
+        await nameLink(page, 'publisher').focus();
+        console.tell('remove publisher');
+        await expect(nameLink(page, 'publisher')).toHaveCount(0);
+        await expect(timeline(page).getByText('publisher', { exact: true })).toBeVisible();
+        await expect(lines(page, 'publisher')).toBeFocused();
+    });

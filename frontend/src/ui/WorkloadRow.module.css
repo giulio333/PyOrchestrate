@@ -9,6 +9,16 @@
     transition: transform var(--time-press) var(--ease-settle);
 }
 
+a.row {
+    cursor: pointer;
+}
+
+/* A row that opens says so as the underlined links do. */
+a.row:hover .name,
+a.row:focus-visible .name {
+    text-decoration: underline;
+}
+
 a.row:active {
     transform: scale(0.985);
 }

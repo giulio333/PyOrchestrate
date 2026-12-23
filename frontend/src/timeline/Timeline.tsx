@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { EngineState } from '../api/state';
 import type { Workload } from '../api/types';
 import { useReducedMotion, useSettled } from '../ui/motion';
@@ -16,6 +17,8 @@ export interface TimelineProps {
     clock: EngineState['clock'];
     /** Written over the lines in place of the names of the groups. */
     title?: string;
+    /** The name of a group as a link, null when there is nothing to open. */
+    link?: (name: string, className: string) => ReactNode;
     /** Seconds shown, ending now. */
     range: number;
     /** False when the orchestrator does not answer: time stands still. */
@@ -32,14 +35,17 @@ function lastWords(seconds: number): string {
 
 type Times = Pick<RowProps, 't0' | 'now' | 'range' | 'onRead'>;
 
-function TimelineGroup({ group, title, workload, times }: {
-    group: KeptGroup; title?: string; workload: Workload | undefined; times: Times;
+function TimelineGroup({ group, title, link, workload, times }: {
+    group: KeptGroup; title?: string; link: TimelineProps['link'];
+    workload: Workload | undefined; times: Times;
 }) {
     const leaving = group.until !== null;
     return (
-        <div className={`${styles.group} ${leaving ? styles.leaving : ''}`} inert={leaving}>
+        <div className={`${styles.group} ${leaving ? styles.leaving : ''}`} inert={leaving}
+            data-group>
             <div className={styles.name}>
-                <span className={styles.title}>{title ?? group.name}</span>
+                {link?.(group.name, styles.title!)
+                    ?? <span className={styles.title}>{title ?? group.name}</span>}
                 <Note count={group.waiting} className={styles.waiting!}
                     words={count => `${count} waiting for a slot`} />
             </div>
@@ -54,7 +60,7 @@ function TimelineGroup({ group, title, workload, times }: {
 }
 
 export function Timeline(props: TimelineProps) {
-    const { groups, title, workloads, clock, range, live, onRead } = props;
+    const { groups, title, link, workloads, clock, range, live, onRead } = props;
     const reduced = useReducedMotion();
     const settled = useSettled();
     const { section, focus, blur } = useKeptFocus(onRead);
@@ -71,7 +77,7 @@ export function Timeline(props: TimelineProps) {
                 if (!event.currentTarget.contains(event.relatedTarget)) blur();
             }}>
             {kept.map(group => (
-                <TimelineGroup key={group.name} group={group} title={title}
+                <TimelineGroup key={group.name} group={group} title={title} link={link}
                     workload={byName.get(group.name)}
                     times={{ t0, now, range, onRead }} />
             ))}

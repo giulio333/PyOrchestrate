@@ -525,7 +525,7 @@ async function watchTransitions(page: Page) {
         const seen: string[] = [];
         Object.assign(window, { seen });
         const real = document.startViewTransition.bind(document);
-        const named = () => [...document.querySelectorAll('h1, aside span')]
+        const named = () => [...document.querySelectorAll('h1, aside span, main a')]
             .filter(element => getComputedStyle(element).viewTransitionName === 'workload-name')
             .map(element => element.tagName).join();
         document.startViewTransition = (update: never) => {
@@ -566,6 +566,27 @@ for (const name of ['collector', 'nightly-report', ODD]) {
         });
     });
 }
+
+test('the name pressed over the lines is the one that becomes the title', async (
+    { page, console },
+) => {
+    const seen = await watchTransitions(page);
+    await page.goto(console.url);
+    const link = page.getByRole('region', { name: 'Runs over time' })
+        .getByRole('link', { name: 'collector', exact: true });
+    await link.click();
+    await expect(heading(page)).toHaveText('collector');
+    await expect.poll(seen).toEqual(['A>H1']);
+    await expect.poll(() => sharedNames(page)).toBe(0);
+    await page.getByRole('navigation').getByRole('link', { name: 'Overview' }).click();
+    await expect.poll(seen).toEqual(['A>H1', 'H1>SPAN']);
+    // Opened in another tab, the name stays here: the row pressed next takes its own.
+    const [other] = await Promise.all([
+        page.context().waitForEvent('page'), link.click({ modifiers: ['ControlOrMeta'] })]);
+    await other.close();
+    await page.locator('aside').getByRole('link').filter({ hasText: 'collector' }).click();
+    await expect.poll(seen).toEqual(['A>H1', 'H1>SPAN', 'SPAN>H1']);
+});
 
 test('with reduced motion the page just changes', async ({ page, console }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });

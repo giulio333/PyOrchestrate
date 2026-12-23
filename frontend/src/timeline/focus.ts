@@ -13,6 +13,8 @@ const rowsOf = (section: Element) =>
     [...section.querySelectorAll<HTMLElement>('[data-row]')]
         .filter(row => !row.closest('[inert]'));
 
+const keysOf = (section: Element) => rowsOf(section).map(row => row.dataset.row!);
+
 /** The row of before if it is still there, else the nearest one that is. */
 function heir(held: Held, rows: HTMLElement[]): HTMLElement | undefined {
     const at = held.rows.indexOf(held.row);
@@ -39,10 +41,15 @@ export function useKeptFocus(onRead: (run: Run | null) => void) {
         if (next) next.focus({ preventScroll: true });
         else onRead(null);
     });
+    // A line of a row, or the name over the rows: that one stands for the first.
     const focus = (line: Element) => {
-        const row = line.closest<HTMLElement>('[data-row]')?.dataset.row;
-        if (row === undefined) return;
-        held.current = { line, row, rows: rowsOf(section.current!).map(item => item.dataset.row!) };
+        const own = line.closest<HTMLElement>('[data-row]');
+        // Nothing is read on a name.
+        if (!own) onRead(null);
+        const row = (own ?? line.closest('[data-group]')?.querySelector<HTMLElement>('[data-row]'))
+            ?.dataset.row;
+        held.current = row === undefined
+            ? null : { line, row, rows: keysOf(section.current!) };
     };
     const blur = () => {
         held.current = null;

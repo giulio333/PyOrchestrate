@@ -38,6 +38,22 @@
     text-overflow: ellipsis;
 }
 
+/* The name of a workload that has a page, as wide as its words. */
+a.title {
+    color: inherit;
+    text-decoration: none;
+}
+
+a.title:hover,
+a.title:focus-visible {
+    text-decoration: underline;
+}
+
+/* Or the ring of the focus would be cut; only opening and closing need the clip. */
+.name:focus-within {
+    overflow: visible;
+}
+
 .waiting,
 .more {
     color: var(--ink-soft);

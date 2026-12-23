@@ -8,9 +8,11 @@ import { Choice } from '../ui/Choice';
 import { time } from '../ui/format';
 import { openFailure } from './headline';
 import { LatestEvents } from './LatestEvents';
+import { aloneAmong } from './morph';
 import styles from './Overview.module.css';
 import { OverviewHeadline } from './OverviewHeadline';
 import { RANGES, useRange, useRuns } from './runsOfEngine';
+import { TimelineName } from './TimelineName';
 import { Workloads } from './Workloads';
 
 function NoWorkloads() {
@@ -29,6 +31,8 @@ function Loaded({ data, live }: { data: EngineState; live: boolean }) {
     const { range, choose } = useRange();
     const [read, setRead] = useState<string | null>(null);
     const runs = useRuns(data);
+    // The name pressed over the lines; else the row is what moves.
+    const [pressed, setPressed] = useState<string | null>(null);
     const { workloads, clock, since } = data;
     const now = clock.engine;
     // Once per reading, not at every hover.
@@ -39,6 +43,8 @@ function Loaded({ data, live }: { data: EngineState; live: boolean }) {
         () => collapse(visible(rows, clock.engine, range.seconds)),
         [rows, clock, range.seconds]);
     if (!workloads.length) return <NoWorkloads />;
+    const listed = new Set(workloads.map(workload => workload.name));
+    const alone = aloneAmong(workloads);
     const count = data.agents.filter(agent => agent.alive).length;
     return (
         <div className={styles.columns}>
@@ -50,14 +56,18 @@ function Loaded({ data, live }: { data: EngineState; live: boolean }) {
                         onChange={choose} />
                 </div>
                 <Timeline groups={groups} workloads={workloads} clock={clock}
-                    range={range.seconds} live={live} onRead={run => setRead(run?.id ?? null)} />
+                    range={range.seconds} live={live} onRead={run => setRead(run?.id ?? null)}
+                    link={(name, className) => (listed.has(name) ? (
+                        <TimelineName name={name} className={className} alone={alone(name)}
+                            pressed={pressed === name} onPress={setPressed} />
+                    ) : null)} />
                 {since !== null && (
                     <p className={styles.since}>History starts at {time(since, now)}</p>
                 )}
                 <LatestEvents events={data.events} now={now} />
             </main>
             <Workloads workloads={workloads} runs={runs} failing={failure?.name} now={now}
-                slots={data.slots} />
+                slots={data.slots} pressed={pressed} />
         </div>
     );
 }
