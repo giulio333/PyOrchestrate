@@ -361,6 +361,8 @@ class CommandHandler:
                     {
                         "agent_name": agent.name,
                         "class_name": agent.agent_class.__name__,
+                        "workload": agent.workload_name,
+                        "revision": agent.workload_revision,
                         "config": (
                             agent.instance.config.to_dict()
                             if agent.is_initialized
@@ -546,6 +548,8 @@ class CommandHandler:
                 )
                 agent_stat: Dict[str, Any] = {
                     "name": agent.name,
+                    "workload": agent.workload_name,
+                    "revision": agent.workload_revision,
                     "alive": agent.is_alive(),
                     "lifecycle_state": agent.state.value,
                     "started": agent.state is AgentLifecycleState.RUNNING,
@@ -783,7 +787,12 @@ class CommandHandler:
         self,
         args: list,
     ) -> dict:
-        """Get event history with optional filtering."""
+        """Get event history with optional filtering.
+
+        Besides the events, the answer carries ``instance``, which changes when
+        the orchestrator is restarted, and ``now``, its clock in seconds, the
+        one of the events' ``t_wall``.
+        """
         try:
             # Parse arguments (expecting a dict-like structure or individual params)
             if args and isinstance(args[0], str):
@@ -827,6 +836,9 @@ class CommandHandler:
                     "after_seq": after_seq,
                 },
                 "capacity_info": self.orchestrator.event_bus.event_store.get_capacity_info(),
+                "instance": self.orchestrator.instance_id,
+                # Read after the events, so that none of them is ahead of it.
+                "now": time.time(),
             }
 
         except Exception as e:

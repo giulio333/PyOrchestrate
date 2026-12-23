@@ -149,6 +149,12 @@ is still running. The same field is present in `status AGENT_NAME` and in
 An agent that is registered but not yet initialized reports its registered
 `config`, or `null` when none was supplied.
 
+Each entry also names what the instance belongs to: `workload`, the name of its
+Deployment or Job, and `revision`, the number of the template revision it was
+launched from, which during a [rollout](/learn/orchestrator/deployments) differs
+between replicas. Both are `null` for an agent registered outside a workload.
+The entries of `stats` carry the same two fields.
+
 ## `status`
 
 Show overall orchestrator status:
@@ -399,6 +405,12 @@ Options:
 
 Each event returned as JSON includes `seq`, `timestamp`, `t_wall`, `t_mono_ns`, `category`, `event_name`, `agent`, `severity`, and `data`.
 
+The answer also carries `instance` and `now`. `instance` identifies the running
+orchestrator: when it changes, the orchestrator was restarted and `seq` started
+over, so drop the last sequence number you read. `now` is the orchestrator's
+clock in seconds, the one of `t_wall`: `now - t_wall` is the age of an event,
+whatever the clock of the client says.
+
 Lifecycle event names are stored as lowercase enum values, for example `agent_registered` and `agent_started`; events the orchestrator records directly, such as `CAPABILITY_INVOKED`, `CLI_ERROR` and `SHUTDOWN`, are uppercase.
 
 The history covers registration events, the lifecycle events routed from the
@@ -406,6 +418,17 @@ agents (`agent_started`, `agent_ready`, `agent_heartbeat`, `agent_error`,
 `agent_terminated`), and explicit `orchestrator.event_bus.emit(...)` calls.
 `agent_error` is stored with severity `ERROR` and carries the reported message
 under `data.error_message`.
+
+The `agent_registered` event of an instance launched for a workload says which
+one in its `data`: `workload` (the name), `workload_id`, `workload_type`
+(`deployment` or `job`) and `revision`. The values are strings, `revision`
+included: `"2"`. The `agent_terminated` event of the instance, and the
+`agent_error` published with it when the run failed, carry the same four fields,
+so the end of a run names its workload even when its `agent_registered` event is
+no longer in the history. An `agent_error` reported by a message from a running
+agent does not. Like every value in `data`, these are cut to
+`history_payload_bytes` characters: below 36, the length of an identifier,
+`workload_id` ends in `...`.
 
 Capability calls are recorded too, as `CAPABILITY_INVOKED` in category
 `capability`, with the outcome — `ok` or the error code — in `data.outcome`.

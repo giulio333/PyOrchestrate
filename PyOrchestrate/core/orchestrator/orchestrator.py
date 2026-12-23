@@ -17,6 +17,7 @@ from PyOrchestrate.core.workloads.config_map import (
     prepared_maps,
 )
 from PyOrchestrate.core.workloads.controller import WorkloadController
+from PyOrchestrate.core.workloads.state import WorkloadRef
 from PyOrchestrate.core.capabilities.service import ServiceSpec
 from PyOrchestrate.core.workloads.spec import (
     PreparedSpec,
@@ -29,7 +30,7 @@ from PyOrchestrate.core.workloads.state import WorkloadSnapshot
 from PyOrchestrate.core.attempt import OutcomeKind
 from PyOrchestrate.core.orchestrator.resources import Resources
 from PyOrchestrate.core.orchestrator.runtime_monitor import TerminalAttempt
-from PyOrchestrate.core.orchestrator.memory import OMemory
+from PyOrchestrate.core.orchestrator.memory import AgentEntry, OMemory
 from PyOrchestrate.core.orchestrator.lifecycle_manager import AgentLifecycleManager
 from PyOrchestrate.core.orchestrator.worker_pool import WorkerPoolScheduler
 from PyOrchestrate.core.orchestrator.message_router import MessageRouter
@@ -522,12 +523,19 @@ class Orchestrator(BaseClass):
             self.command_interface.stop(timeout=2.0)
 
     def _launch(
-        self, revision: TemplateRevision, name: str, key: AttemptKey, workload: str
+        self,
+        revision: TemplateRevision,
+        name: str,
+        key: AttemptKey,
+        workload: WorkloadRef,
     ) -> None:
         entry = self.lifecycle_manager.register_agent(
-            revision.template.agent_class, name, msg_channel=self.msg_channel
+            revision.template.agent_class,
+            name,
+            msg_channel=self.msg_channel,
+            workload_ref=workload,
+            workload_revision=revision.number,
         )
-        entry.workload_name = workload
         entry.instance_id = key.instance_id
         entry._generation_id = key.generation - 1
         attempt = self.lifecycle_manager.prepare_start(name)
@@ -542,7 +550,11 @@ class Orchestrator(BaseClass):
             return config, plugin
 
         try:
-            self.event_bus.emit(OrchestratorEvent.AGENT_REGISTERED, agent_name=name)
+            self.event_bus.emit(
+                OrchestratorEvent.AGENT_REGISTERED,
+                agent_name=name,
+                history_data=entry.workload_data(),
+            )
         except Exception as error:
             self.logger.error(f"Failed to publish admission for '{name}': {error}")
         self.lifecycle_manager.launch(attempt, inputs, self._controller.observe)
@@ -558,7 +570,7 @@ class Orchestrator(BaseClass):
             self.lifecycle_manager.mark_terminated(name, terminal.key)
             with self._history_lock:
                 if not self._monitor_closing.is_set():
-                    self._publish_terminal(name, terminal)
+                    self._publish_terminal(entry, terminal)
         except Exception as error:
             self.logger.error(f"Failed to record termination for '{name}': {error}")
         finally:
@@ -984,8 +996,9 @@ class Orchestrator(BaseClass):
                 return
             time.sleep(min(self.config.check_interval, 0.05))
 
-    def _publish_terminal(self, agent_name: str, terminal: TerminalAttempt) -> None:
+    def _publish_terminal(self, entry: AgentEntry, terminal: TerminalAttempt) -> None:
         data: dict[str, object] = {
+            **entry.workload_data(),
             "instance_id": terminal.key.instance_id,
             "generation_id": terminal.key.generation,
             "outcome": terminal.outcome.kind.value,
@@ -997,11 +1010,11 @@ class Orchestrator(BaseClass):
         if terminal.outcome.kind is OutcomeKind.FAILED:
             self.event_bus.emit(
                 OrchestratorEvent.AGENT_ERROR,
-                agent_name=agent_name,
+                agent_name=entry.name,
                 error_message=terminal.outcome.reason or "Agent failed",
                 history_data=data,
             )
-        self.message_router.notify_agent_terminated(agent_name, terminal.key, data)
+        self.message_router.notify_agent_terminated(entry.name, terminal.key, data)
 
     def _info(self):
         self.logger.debug(f"Config: check_interval={self.config.check_interval}")

@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ps` and `stats` name the `workload` of each agent and the template `revision`
+  it runs, `null` outside a workload. In the history, the `data` of an
+  `agent_registered` event carries `workload`, `workload_id`, `workload_type`
+  and `revision`, and so do the `agent_terminated` event of that instance and the
+  `agent_error` published with it when the run failed.
+
+- `history` also returns `instance`, which changes when the orchestrator is
+  restarted, and `now`, its clock, comparable with the events' `t_wall`.
+  `pyorchestrate-web` has a new `GET /api/console` endpoint that says which
+  orchestrator it talks to and whether it can scale and cancel. See
+  [What Can Be Changed](https://pyorchestrate.mintlify.app/cli/web-interface#what-can-be-changed).
+
 - `pyorchestrate validate` and `pyorchestrate run` check and run a YAML manifest
   declaring ConfigMaps, Deployments, Services and gateway Routes. `--agents`
   names the Python module that defines the agent classes, and the manifest's

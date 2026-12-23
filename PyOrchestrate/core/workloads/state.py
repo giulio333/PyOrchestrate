@@ -1,6 +1,7 @@
 """Immutable workload status and controller-owned records."""
 
 from dataclasses import dataclass, field
+from typing import NamedTuple
 from uuid import UUID, uuid4
 
 from PyOrchestrate.core.agent.base_agent import AgentProtocol
@@ -12,6 +13,15 @@ from PyOrchestrate.core.workloads.spec import (
     PreparedSpec,
     TemplateRevision,
 )
+
+
+class WorkloadRef(NamedTuple):
+    """The workload an instance is launched for."""
+
+    name: str
+    id: UUID
+    kind: str
+    """``"deployment"`` or ``"job"``."""
 
 
 @dataclass(frozen=True)
@@ -108,6 +118,12 @@ class WorkloadState:
 
     def __post_init__(self) -> None:
         self.revision = self.prepared.revision(1)
+
+    @property
+    def ref(self) -> WorkloadRef:
+        spec = self.prepared.spec
+        kind = "deployment" if isinstance(spec, DeploymentSpec) else "job"
+        return WorkloadRef(spec.name, self.id, kind)
 
     def update_deployment(self, prepared: PreparedSpec) -> None:
         previous, current = self.prepared.spec, prepared.spec

@@ -34,6 +34,7 @@ from PyOrchestrate.core.workloads.state import (
     AcceptedDeployment,
     Instance,
     RevisionCount,
+    WorkloadRef,
     WorkloadSnapshot,
     WorkloadState,
 )
@@ -52,7 +53,7 @@ class WorkloadController:
     def __init__(
         self,
         pool: WorkerPoolScheduler,
-        launch: Callable[[TemplateRevision, str, AttemptKey, str], None],
+        launch: Callable[[TemplateRevision, str, AttemptKey, WorkloadRef], None],
         stop: Callable[[str, AttemptKey], None],
         retire: Callable[[str, TerminalAttempt], None],
         terminate: Callable[[str, AttemptKey], None],
@@ -475,9 +476,7 @@ class WorkloadController:
             state.attempts_started += 1
             self._attempts[key] = (state, instance)
             try:
-                self._launch(
-                    instance.revision, instance.name, key, state.prepared.spec.name
-                )
+                self._launch(instance.revision, instance.name, key, state.ref)
             except Exception as error:
                 self.terminal(TerminalAttempt(key, AttemptOutcome.failure(error)))
 
@@ -488,7 +487,7 @@ class WorkloadController:
         return WorkloadSnapshot(
             spec.name,
             state.id,
-            "deployment" if isinstance(spec, DeploymentSpec) else "job",
+            state.ref.kind,
             spec.replicas if isinstance(spec, DeploymentSpec) else None,
             sum(item.key is None for item in instances),
             sum(
