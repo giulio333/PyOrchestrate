@@ -29,25 +29,27 @@ def main():
     # Create and run server
     server = PyOrchestrateWebServer(config)
 
-    print("🚀 Starting PyOrchestrate Web Interface...")
-    print(f"🌐 Web Interface: http://{config.host}:{config.port}")
-    print(f"📚 API Documentation: http://{config.host}:{config.port}/docs")
-    print(f"🔌 ZeroMQ address: {config.socket_path}")
-    print("\n📋 Available endpoints:")
-    print("  🏠 GET /                               → Root (redirects to status)")
-    print("  ❤️  GET /api/health                    → Health check")
-    print("  📊 GET /api/orchestrator/status        → Orchestrator status")
-    print("  🤖 GET /api/agents                     → List all agents")
-    print("  🎯 GET /api/agents/{agent_name}        → Specific agent status")
-    print("  🔗 GET /api/orchestrator/dependencies  → Agent dependencies")
-    print("  📈 GET /api/orchestrator/stats         → Real-time statistics")
-    print("  📜 GET /api/history                    → Event history")
-    print("  📊 GET /api/history/stats              → History statistics")
-    print("\n💡 Tips:")
-    print("  • Add ?format=json to any endpoint for raw JSON")
-    print("  • Browser access shows formatted HTML interface")
-    print("  • Stats page auto-refreshes every 30 seconds")
-    print("  • Use API docs for testing: /docs")
+    base = f"http://{config.host}:{config.port}"
+    print("Starting PyOrchestrate Web Interface")
+    print(f"Web console: {base}/")
+    print(f"API reference: {base}/docs")
+    print(f"Orchestrator address: {config.socket_path}")
+    print()
+    print("Read endpoints, all answering JSON:")
+    for path in (
+        "/api/health",
+        "/api/console",
+        "/api/orchestrator/status",
+        "/api/orchestrator/stats",
+        "/api/agents",
+        "/api/agents/{agent_name}",
+        "/api/workloads",
+        "/api/workloads/{name}",
+        "/api/history",
+        "/api/history/stats",
+        "/api/manifest",
+    ):
+        print(f"  GET {path}")
 
     try:
         server.run()

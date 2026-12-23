@@ -24,16 +24,29 @@ _NOT_TOLD = (
 )
 
 
+def data_of(answer: dict[str, Any]) -> Any:
+    """Return the data of a command's answer, or raise the error it reports.
+
+    Args:
+        answer: The response payload sent by the orchestrator.
+
+    Raises:
+        HTTPException: With the code of the answer, ``500`` if it has none,
+            when the command failed.
+    """
+    if answer.get("status") != "success":
+        raise HTTPException(
+            answer.get("code") or 500, answer.get("error") or "Unknown error"
+        )
+    return answer["data"]
+
+
 def _allowed_commands(client: "OrchestratorClient") -> list[str] | None:
     """Return the commands the orchestrator accepts, None if it will not say."""
     answer = client.send_command("commands")
-    if answer.get("status") == "success":
-        return answer["data"]["allowed_commands"]
     if answer.get("code") == 403:
         return None
-    raise HTTPException(
-        answer.get("code") or 500, answer.get("error") or "Unknown error"
-    )
+    return data_of(answer)["allowed_commands"]
 
 
 def add_console_routes(

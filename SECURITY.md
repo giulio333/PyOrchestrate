@@ -35,8 +35,9 @@ Worth reporting:
 
 - the CLI's command socket or the ZeroMQ endpoint accepting commands from a
   peer that should not be able to send them;
-- the web interface (`pyorchestrate-web`) exposing data beyond its read-only
-  contract, or its authentication being bypassable when enabled;
+- the web interface (`pyorchestrate-web`) exposing data beyond what its API
+  documents, changing anything without `--allow-control`, or its authentication
+  being bypassable when enabled;
 - code execution triggered by data that a user would reasonably treat as
   untrusted.
 

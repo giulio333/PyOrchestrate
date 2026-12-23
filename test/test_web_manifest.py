@@ -17,11 +17,7 @@ from PyOrchestrate.manifest.compiler import compile_manifest
 from PyOrchestrate.manifest.runtime import ManifestRuntime
 from PyOrchestrate.manifest.strict_yaml import format_mapping, parse_mapping
 from PyOrchestrate.web_interface import manifest_api
-from PyOrchestrate.web_interface.server import (
-    WebServerConfig,
-    create_app,
-    create_html_response,
-)
+from PyOrchestrate.web_interface.server import WebServerConfig, create_app
 from test.test_manifest_runtime import AGENTS, DOCUMENT, admit, release
 from test.test_workload_lifecycle import wait_for
 
@@ -313,11 +309,6 @@ def test_script_never_writes_html(offline):
     script = offline.get("/manifest/manifest.js").text
     for name in ("innerHTML", "outerHTML", "insertAdjacentHTML", "eval("):
         assert name not in script
-
-
-def test_every_page_links_to_the_manifest():
-    page = create_html_response("Workloads", {}, "/api/workloads")
-    assert b'href="/manifest"' in page.body
 
 
 def test_static_files_are_packaged(tmp_path):

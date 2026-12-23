@@ -4,7 +4,7 @@ title: Web Interface
 
 # PyOrchestrate Web Interface
 
-The web interface provides browser-based monitoring and optional workload control. It uses the same ZeroMQ command interface as the CLI and renders responses as HTML or JSON.
+The web interface provides browser-based monitoring and optional workload control. It uses the same ZeroMQ command interface as the CLI and serves a REST API that answers JSON, plus the pages of a web console.
 
 Use the [HTTP gateway](/learn/agents/gateway) to expose Service capabilities over HTTP.
 
@@ -37,6 +37,14 @@ pyorchestrate-web \
 ```
 
 Open `http://127.0.0.1:8000`.
+
+## Web Console
+
+The server has these pages: the Overview at `/`, one page per workload at
+`/workloads/<name>`, the event history at `/history` and the
+[manifest](#edit-the-running-configuration) at `/manifest`. The pages hold no
+data, so they open without a token; the data comes from the
+[API](#available-endpoints).
 
 ## Edit the Running Configuration
 
@@ -97,12 +105,11 @@ it holds no data, and asks for it. The browser does not store it.
 
 The token must be passed through `--auth-token`; the command does not currently read an authentication token from an environment variable automatically.
 
-Authenticated JSON request:
+Authenticated request:
 
 ```bash
 curl \
   -H "Authorization: Bearer replace-with-a-secret-token" \
-  -H "Accept: application/json" \
   http://127.0.0.1:8000/api/orchestrator/status
 ```
 
@@ -114,7 +121,9 @@ Bearer tokens are not encrypted by HTTP. Keep the server on loopback or place it
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/` | Redirect to the orchestrator status view |
+| `GET` | `/` | Open the Overview page of the console |
+| `GET` | `/workloads/{name}` | Open the page of one workload |
+| `GET` | `/history` | Open the event history page |
 | `GET` | `/api/health` | Check the web service itself |
 | `GET` | `/api/console` | Read [what can be changed](#what-can-be-changed) from this server |
 | `GET` | `/api/orchestrator/status` | Read orchestrator status |
@@ -159,21 +168,15 @@ An orchestrator that does not allow the `commands` command does not say what els
 it allows, so both flags are `false`, even if a scale or cancel request would be
 accepted.
 
-## HTML and JSON
+## Responses
 
-Browser requests render an HTML monitoring view. Request JSON with either `?format=json` or an `Accept` header:
-
-```bash
-curl "http://127.0.0.1:8000/api/agents?format=json"
-```
+Every `/api` endpoint answers JSON, whatever the `Accept` header asks for.
+Neither the header nor a `format` query parameter is needed, and values such as
+agent names and event payloads are returned as they are:
 
 ```bash
-curl \
-  -H "Accept: application/json" \
-  http://127.0.0.1:8000/api/history
+curl http://127.0.0.1:8000/api/agents
 ```
-
-Monitoring values and history filters are displayed as text: HTML markup in an agent name, event payload, or filter value is not interpreted by the page. JSON responses preserve the original values.
 
 ## Status Codes
 
@@ -191,7 +194,7 @@ So an unknown agent is a `200` carrying `"status": "error"` and `"code": 404`,
 while an orchestrator that is down is a `503`:
 
 ```bash
-curl -i "http://127.0.0.1:8000/api/agents/ghost?format=json"
+curl -i http://127.0.0.1:8000/api/agents/ghost
 ```
 
 ```json
@@ -239,9 +242,7 @@ The history endpoint accepts:
 | `after_seq` | Return events after a sequence number |
 
 ```bash
-curl \
-  -H "Accept: application/json" \
-  "http://127.0.0.1:8000/api/history?last=20&agent=Worker"
+curl "http://127.0.0.1:8000/api/history?last=20&agent=Worker"
 ```
 
 ## Production Topology

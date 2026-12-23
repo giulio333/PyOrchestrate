@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Use `workloads`, `workload-status`, `scale`, and `cancel` to operate workloads.
   `PoolAgent.Config.workloads` declares the inner engine's Jobs and Deployments.
 
+- **Breaking:** every `/api` endpoint of `pyorchestrate-web` answers JSON only.
+  The HTML monitoring views are gone, so opening `/api/agents` in a browser shows
+  JSON: the pages are now `/`, `/workloads/<name>` and `/history`. The `Accept`
+  header and `?format=json` are no longer needed and change nothing. See
+  [Web Interface](https://pyorchestrate.mintlify.app/cli/web-interface#responses).
+
 ### Added
 
 - `ps` and `stats` name the `workload` of each agent and the template `revision`
@@ -168,10 +174,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `pyorchestrate create` protects an existing `starter.py`. A newly generated
   starter runs in daemon mode so CLI commands work even before agents are registered.
-
-- The web monitoring pages escape inline-script data, metadata and filter
-  values so agent/event content and query parameters cannot inject HTML or
-  terminate the page script. JSON responses retain the original values.
 
 - Web monitoring requests no longer block the HTTP event loop while waiting
   for ZeroMQ replies. Health checks remain responsive during a slow or

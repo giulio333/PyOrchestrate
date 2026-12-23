@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator, __version__
+from PyOrchestrate.core.utilities.command_handler import CommandException
 from PyOrchestrate.web_interface.server import WebServerConfig, create_app
 from test.test_workload_commands import send
 from test.test_workload_lifecycle import Finite, wait_for
@@ -104,6 +105,22 @@ def test_console_reports_a_missing_orchestrator():
 
     assert response.status_code == 503
     assert response.json()["detail"] == f"Cannot connect to orchestrator at {address}"
+
+
+def test_console_passes_on_a_failure_of_commands(monkeypatch):
+    """Only a refusal means "read only": anything else is an error."""
+
+    def fail():
+        raise CommandException("The list is broken", 500)
+
+    with running() as orchestrator:
+        handler = orchestrator.command_interface.command_handler
+        monkeypatch.setattr(handler, "_cmd_allowed_commands", fail)
+        with web(orchestrator.config.command_zmq_address) as client:
+            response = client.get("/api/console")
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "The list is broken"}
 
 
 def test_history_carries_instance_and_clock():

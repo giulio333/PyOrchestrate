@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, StrictBool, StrictInt, StrictStr
 
 from PyOrchestrate.manifest.yaml_loader import MAX_BYTES, ManifestError
+from PyOrchestrate.web_interface.console_api import data_of
 
 if TYPE_CHECKING:
     from PyOrchestrate.web_interface.server import OrchestratorClient
@@ -78,17 +79,6 @@ def _parse(text: str) -> dict[str, object]:
         return parse_mapping(text)
     except StrictYAMLError as error:
         raise ManifestError(str(error)) from error
-
-
-def _send(
-    client: "OrchestratorClient", command: str, args: list, timeout: float
-) -> dict[str, Any]:
-    answer = client.send_command(command, args, timeout=timeout)
-    if answer.get("status") != "success":
-        raise HTTPException(
-            answer.get("code") or 500, answer.get("error") or "Unknown error"
-        )
-    return answer["data"]
 
 
 class _Answer(JSONResponse):
@@ -164,7 +154,10 @@ def add_manifest_routes(
         # Any answer will do: it tells a wrong address from a slow apply.
         client.send_command("commands", timeout=CHECK_TIMEOUT)
         try:
-            return _send(client, "apply_manifest", [document, options], APPLY_TIMEOUT)
+            answer = client.send_command(
+                "apply_manifest", [document, options], timeout=APPLY_TIMEOUT
+            )
+            return data_of(answer)
         except HTTPException as error:
             if error.status_code != 503:
                 raise
@@ -194,7 +187,8 @@ def add_manifest_routes(
             # Imported before asking: without YAML the answer would be useless.
             import PyOrchestrate.manifest.strict_yaml  # noqa: F401
 
-            data = _send(client, "get_manifest", [], CHECK_TIMEOUT)
+            answer = client.send_command("get_manifest", [], timeout=CHECK_TIMEOUT)
+            data = data_of(answer)
             return _Answer(_state(data, allow_control))
 
     @app.post("/api/manifest/draft", dependencies=protected)
