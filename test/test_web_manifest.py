@@ -1,0 +1,277 @@
+"""The manifest endpoints of the web interface, over a real orchestrator."""
+
+from copy import deepcopy
+import socket
+import sys
+
+from fastapi.testclient import TestClient
+import pytest
+
+from PyOrchestrate import Orchestrator, RunMode
+from PyOrchestrate.manifest.compiler import compile_manifest
+from PyOrchestrate.manifest.runtime import ManifestRuntime
+from PyOrchestrate.manifest.strict_yaml import format_mapping, parse_mapping
+from PyOrchestrate.web_interface import manifest_api
+from PyOrchestrate.web_interface.server import WebServerConfig, create_app
+from test.test_manifest_runtime import AGENTS, DOCUMENT, admit, release
+from test.test_workload_lifecycle import wait_for
+
+SENTINEL = "sentinel-value"
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def web(address, **config) -> TestClient:
+    return TestClient(create_app(WebServerConfig(socket_path=address, **config)))
+
+
+@pytest.fixture(params=["manifest", "code"])
+def engine(request):
+    """The same resources, admitted by a manifest or by a program."""
+    release.set()
+    document = deepcopy(DOCUMENT)
+    document["configMaps"]["shared"]["ratio"] = 10.0
+    manifest = compile_manifest(document, AGENTS)
+    orchestrator = Orchestrator(
+        Orchestrator.Config(
+            run_mode=RunMode.DAEMON,
+            command_zmq_address=f"tcp://127.0.0.1:{free_port()}",
+            max_workers=manifest.max_workers,
+            gateway=manifest.gateway,
+        )
+    )
+    try:
+        if request.param == "manifest":
+            orchestrator.manifest_runtime = ManifestRuntime(
+                orchestrator, manifest, AGENTS
+            )
+        with orchestrator._changing():
+            admit(orchestrator, manifest)
+        wait_for(lambda: all(item.ready == 1 for item in orchestrator.workloads()))
+        yield orchestrator
+    finally:
+        release.set()
+        assert orchestrator.shutdown() == []
+
+
+@pytest.fixture
+def client(engine):
+    with web(engine.config.command_zmq_address, allow_control=True) as client:
+        yield client
+
+
+def read(client):
+    response = client.get("/api/manifest")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def post(client, action, text, expected=None, **body):
+    if expected is not None:
+        body["expected_generation"] = expected
+    return client.post(f"/api/manifest/{action}", json={"yaml": text, **body})
+
+
+def set_replicas(value):
+    path = ["deployments", "workers", "replicas"]
+    return {"op": "set", "path": path, "text": str(value)}
+
+
+def drafted(client, text, *edits):
+    response = post(client, "draft", text, edits=list(edits))
+    assert response.status_code == 200, response.text
+    return response.json()["yaml"]
+
+
+def changed(text, change):
+    document = parse_mapping(text)
+    change(document)
+    return format_mapping(document)
+
+
+def test_get_describes_the_running_orchestrator(engine, client):
+    state = read(client)
+    assert state["instance"] == engine.instance_id
+    assert (state["generation"], state["can_apply"]) == (1, True)
+    document = parse_mapping(state["yaml"])
+    assert document["deployments"] == DOCUMENT["deployments"]
+    assert type(document["configMaps"]["shared"]["ratio"]) is float
+    assert state["view"]["configMaps"]["shared"]["ratio"] == {"text": "10.0"}
+    assert state["agents"]["Server"]["config"]["label"] == "string"
+    assert {item["name"] for item in state["workloads"]} == {"workers", "standalone"}
+    assert isinstance(state["code_only"], list)
+
+
+def test_form_edit_previews_only_that_change(client):
+    text = drafted(client, read(client)["yaml"], set_replicas(2))
+    response = post(client, "preview", text, 1)
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "generation": 1,
+        "dry_run": True,
+        "changes": [
+            {
+                "kind": "deployment",
+                "name": "workers",
+                "action": "update",
+                "detail": "replicas 1 -> 2",
+            }
+        ],
+    }
+    assert read(client)["generation"] == 1
+
+
+def test_apply_changes_the_running_orchestrator(engine, client):
+    text = drafted(client, read(client)["yaml"], set_replicas(2))
+    response = post(client, "apply", text, 1, prune=False)
+    assert (response.status_code, response.json()["generation"]) == (200, 2)
+    assert engine.workload("workers").desired_replicas == 2
+    state = read(client)
+    assert state["generation"] == 2
+    assert parse_mapping(state["yaml"]) == parse_mapping(text)
+
+
+def test_get_follows_a_scale(engine, client):
+    engine.scale("workers", 3)
+    state = read(client)
+    assert state["generation"] == 2
+    assert state["view"]["deployments"]["workers"]["replicas"] == 3
+
+
+def test_preview_shows_removals_and_apply_needs_the_confirmation(client):
+    def remove(document):
+        del document["configMaps"]["spare"]
+
+    text = changed(read(client)["yaml"], remove)
+    changes = post(client, "preview", text, 1).json()["changes"]
+    assert [(item["name"], item["action"]) for item in changes] == [("spare", "delete")]
+    refused = post(client, "apply", text, 1, prune=False)
+    assert refused.status_code == 409
+    assert "configMap spare" in refused.json()["detail"]
+    assert post(client, "apply", text, 1, prune=True).status_code == 200
+
+
+def test_a_change_in_between_is_a_conflict(engine, client):
+    text = drafted(client, read(client)["yaml"], set_replicas(2))
+    engine.scale("workers", 3)
+    response = post(client, "apply", text, 1, prune=False)
+    assert response.status_code == 409
+    assert "the generation is 2, not 1" in response.json()["detail"]
+    assert engine.workload("workers").desired_replicas == 3
+
+
+def test_draft_without_edits_keeps_the_text(client):
+    text = "# why\nversion: 1\ndeployments:   {}  # none\n"
+    assert drafted(client, text) == text
+    assert "#" not in drafted(client, text, set_replicas(1))
+
+
+@pytest.mark.parametrize("action", ["draft", "preview", "apply"])
+def test_invalid_yaml_reports_the_position(client, action):
+    body = {"draft": {}, "preview": {"expected": 1}, "apply": {"expected": 1}}
+    prune = {"prune": True} if action == "apply" else {}
+    text = f"version: 1\nkey: &{SENTINEL} 1\n"
+    response = post(client, action, text, **body[action], **prune)
+    assert response.status_code == 400
+    assert response.json()["detail"].startswith("line 2, column 6: ")
+    assert SENTINEL not in response.text
+
+
+def test_the_text_is_limited(client):
+    response = post(client, "draft", "a: " + "è" * 131073)
+    assert response.status_code == 400
+    assert "262144 bytes" in response.json()["detail"]
+
+
+def test_an_edit_that_does_not_fit_is_refused(client):
+    edit = {"op": "remove", "path": ["deployments", SENTINEL]}
+    response = post(client, "draft", "version: 1\ndeployments: {}\n", edits=[edit])
+    assert response.status_code == 400
+    assert "edits[0]" in response.json()["detail"]
+
+
+def test_reading_works_without_control(engine):
+    with web(engine.config.command_zmq_address) as client:
+        state = read(client)
+        assert state["can_apply"] is False
+        text = drafted(client, state["yaml"], set_replicas(2))
+        assert post(client, "preview", text, 1).status_code == 403
+        assert post(client, "apply", text, 1, prune=True).status_code == 403
+    assert engine.generation == 1
+
+
+def test_api_needs_the_token():
+    config = {"enable_auth": True, "auth_token": "right", "allow_control": True}
+    with web(f"tcp://127.0.0.1:{free_port()}", **config) as client:
+        for headers in ({}, {"Authorization": "Bearer wrong"}):
+            answers = [client.get("/api/manifest", headers=headers)]
+            for action in ("draft", "preview", "apply"):
+                answers.append(
+                    client.post(f"/api/manifest/{action}", json={}, headers=headers)
+                )
+            assert {item.status_code for item in answers} <= {401, 403}
+        right = {"Authorization": "Bearer right"}
+        body = {"yaml": "a: 1"}
+        answer = client.post("/api/manifest/draft", json=body, headers=right)
+        assert answer.status_code == 200
+
+
+def test_cross_site_form_posts_are_refused(engine, client):
+    body = '{"yaml": "version: 1", "expected_generation": 1, "prune": true}'
+    response = client.post(
+        "/api/manifest/apply", content=body, headers={"Content-Type": "text/plain"}
+    )
+    assert response.status_code == 422
+    assert engine.generation == 1
+
+
+def test_an_orchestrator_that_does_not_answer(monkeypatch):
+    monkeypatch.setattr(manifest_api, "CHECK_TIMEOUT", 0.2)
+    with web(f"tcp://127.0.0.1:{free_port()}", allow_control=True) as client:
+        assert client.get("/api/manifest").status_code == 503
+        # Nothing was sent, so the outcome is known.
+        response = post(client, "apply", "version: 1\n", 1, prune=True)
+        assert response.status_code == 503
+
+
+def test_unknown_outcome_is_not_reported_as_a_failure(engine, monkeypatch):
+    """The orchestrator receives the manifest, and its answer comes too late."""
+    release.clear()
+    monkeypatch.setattr(manifest_api, "APPLY_TIMEOUT", 0.3)
+
+    def block(document):
+        document["deployments"]["standalone"]["config"]["label"] = "blocking"
+
+    with web(engine.config.command_zmq_address, allow_control=True) as client:
+        text = changed(read(client)["yaml"], block)
+        try:
+            response = post(client, "apply", text, 1, prune=True)
+        finally:
+            release.set()
+        assert response.status_code == 504
+        assert "may have been applied" in response.json()["detail"]
+        wait_for(lambda: engine.generation == 2)
+
+
+def test_missing_yaml_support_says_what_to_install(monkeypatch):
+    for name in list(sys.modules):
+        if name in (
+            "PyOrchestrate.manifest.editing",
+            "PyOrchestrate.manifest.strict_yaml",
+        ):
+            monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setitem(sys.modules, "yaml", None)
+    with web(f"tcp://127.0.0.1:{free_port()}", allow_control=True) as client:
+        for response in (
+            client.get("/api/manifest"),
+            post(client, "draft", "a: 1"),
+            post(client, "preview", "a: 1", 1),
+            post(client, "apply", "a: 1", 1, prune=True),
+        ):
+            assert response.status_code == 501
+            assert "PyOrchestrate[web,manifest]" in response.json()["detail"]
+        assert client.get("/api/health").status_code == 200

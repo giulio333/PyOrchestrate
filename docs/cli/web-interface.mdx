@@ -22,7 +22,7 @@ Default settings:
 | `--port` | `8000` | HTTP server port |
 | `--socket` | `tcp://127.0.0.1:5555` | Orchestrator ZeroMQ address |
 | `--enable-auth` | disabled | Require bearer-token authentication |
-| `--allow-control` | disabled | Permit workload scale and cancel requests |
+| `--allow-control` | disabled | Permit scale and cancel requests, and manifest previews and changes |
 | `--auth-token` | none | Token required when authentication is enabled |
 
 The option is named `--socket` for compatibility, but it expects a ZeroMQ TCP address.
@@ -79,6 +79,10 @@ Bearer tokens are not encrypted by HTTP. Keep the server on loopback or place it
 | `GET` | `/api/orchestrator/stats` | Read agent and orchestrator statistics |
 | `GET` | `/api/history` | Read event history |
 | `GET` | `/api/history/stats` | Read aggregated event statistics |
+| `GET` | `/api/manifest` | Read the running configuration as a manifest |
+| `POST` | `/api/manifest/draft` | Check a YAML text and carry out edits on it, without touching the orchestrator |
+| `POST` | `/api/manifest/preview` | Show what a YAML text would change |
+| `POST` | `/api/manifest/apply` | Apply a YAML text |
 | `GET` | `/docs` | Open the generated FastAPI API reference |
 
 The interface does not expose agent start, stop, restart, or shutdown endpoints. To let an AI application inspect or control the orchestrator, see the [MCP server](/cli/mcp-server).
@@ -103,8 +107,8 @@ Monitoring values and history filters are displayed as text: HTML markup in an a
 
 ## Status Codes
 
-The HTTP status reports whether the orchestrator could be reached, not whether
-the command succeeded:
+For the monitoring endpoints, the HTTP status reports whether the orchestrator
+could be reached, not whether the command succeeded:
 
 | Status | Meaning |
 |---|---|
@@ -131,6 +135,19 @@ curl -i "http://127.0.0.1:8000/api/agents/ghost?format=json"
 
 The correlation fields are omitted above; the full shape is in
 [Error Responses](/cli/runtime-commands#error-responses).
+
+The `/api/manifest` endpoints answer with the result alone, and with
+`{"detail": "..."}` when they fail. Their status does report the failure:
+
+| Status | Meaning |
+|---|---|
+| `400` | The YAML or the manifest is not valid. A YAML error gives its line and column |
+| `403` | The server runs without `--allow-control`, or the orchestrator does not allow the command |
+| `409` | The manifest cannot be applied as things are now: something changed in the meantime, a removal was not confirmed, or a field needs a restart |
+| `422` | The request body does not have the expected shape |
+| `501` | The `manifest` extra is not installed |
+| `503` | The orchestrator does not answer |
+| `504` | The orchestrator received the manifest but did not answer within 30 seconds. The changes may have been applied: read the manifest again |
 
 ZeroMQ requests run in worker threads. A slow or unreachable orchestrator does not block the web event loop, so `/api/health` can still respond while monitoring requests wait for their five-second timeout. The command interface may still process commands sequentially.
 
