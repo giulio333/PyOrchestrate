@@ -134,8 +134,14 @@ def test_the_end_of_a_run_names_its_workload():
             history_max_events=10,
         )
     )
+
+    def receive(**kwargs) -> None:
+        # Callbacks run later, on other threads: the fillers' must not get in.
+        if kwargs["agent_name"] in ("doomed", "web"):
+            received.put(set(kwargs))
+
     for event in (OrchestratorEvent.AGENT_ERROR, OrchestratorEvent.AGENT_TERMINATED):
-        engine.register_event(event, lambda **kwargs: received.put(set(kwargs)))
+        engine.register_event(event, receive)
     engine.start()
 
     def recorded(name: str) -> list:
@@ -155,8 +161,6 @@ def test_the_end_of_a_run_names_its_workload():
             wait_for(lambda: ends("agent_terminated", name))
         assert not ends("agent_registered", "doomed")
         assert not ends("agent_registered", "web")
-        while not received.empty():
-            received.get()
 
         Doomed.fail.set()
         wait_for(lambda: ends("agent_terminated", "doomed"))
