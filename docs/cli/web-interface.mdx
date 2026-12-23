@@ -20,7 +20,9 @@ uv run --extra web --extra manifest python examples/web_interface_example.py
 
 Open `http://127.0.0.1:8000/`; Ctrl-C stops both. `--port` moves the console if
 port 8000 is taken. The orchestrator of the example listens on
-`tcp://127.0.0.1:5555`. Read
+`tcp://127.0.0.1:5555`. If an orchestrator of your own already has that port, you
+do not need the example: [start the server](#start-the-server) alone and it
+connects to yours. To run both, change `ORCHESTRATOR_ADDRESS` in the file. Read
 [`web_interface_example.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/web_interface_example.py)
 for what it declares.
 
@@ -100,7 +102,7 @@ A retry stays on the row of the run that failed.
 | Green line | A replica of a Deployment, on the current revision |
 | Grey line | A run on an older revision, or of a workload since replaced by another with the same name |
 | Black line (white in the dark theme) | A run of a Job |
-| Dot with a halo at the right edge | The agent is running now |
+| Dot at the right edge | The agent is running now. It has a green halo only for a replica of a Deployment on the current revision |
 | Cross | The run failed |
 | Small dot | The run succeeded |
 | Line that just ends | The run was stopped |
@@ -115,7 +117,8 @@ Next to the name, `2 waiting for a slot` counts the replicas that
 out: a workload shows 12 at most and the page 40, rows with a failure or a newer
 revision first. Runs too short to be told apart are drawn once, the failed one
 if there is one. `Nothing ran in the last 15 minutes` (or `hour`, `6 hours`,
-`24 hours`) stands in place of the rows when the range holds no run.
+`24 hours`) stands in place of the rows when the range holds no run, unless the
+[history starts](#limits) within that range.
 
 ### Workload Page
 
@@ -167,9 +170,9 @@ what your program or your manifest file says.
   use **Download YAML** on the [Manifest page](#edit-the-running-configuration) and
   replace your file.
 - **Replicas of an orchestrator started from Python:** change them in the code.
-- **A cancelled Job** stays cancelled while the orchestrator runs. A manifest does
-  not declare Jobs, so a program that applies it runs it again: remove it from
-  the code to stop that.
+- **A cancelled Job** stays cancelled while the orchestrator runs. After a
+  restart, a program that applies the Job runs it again: take it out of the code
+  to stop that. Manifests do not declare Jobs.
 
 Scaling every Deployment to zero ends an orchestrator that runs with
 `RunMode.STOP_ON_EMPTY`, once nothing else is left to run.
@@ -206,23 +209,29 @@ console as to any client:
 |---|---|
 | `list_workloads`, `ps`, `history` | Everything. Without one of them the console shows the refusal instead of the data |
 | `commands` | Offering Scale and Cancel at all |
-| `stats` | CPU and memory of the replicas. Without it the cells stay empty and the page says why |
+| `stats` | Process, CPU and memory of the replicas. Without it those cells stay empty and the page says why |
 | `get_manifest` | The Settings of a Deployment |
 | `scale_workload` | Scale |
 | `cancel_job` | Cancel |
 
 Every preset allows all but the last two. `scale_workload` and `cancel_job` are in the
-`development` preset, and allowed when `allowed_commands` is not set; `history-stats`
-is not used by the console.
+`development` preset, and allowed when `allowed_commands` is not set. An
+orchestrator started from a manifest runs the `production` preset by default, so
+scale and cancel need `allow: development` under `orchestrator.commands`.
+`history-stats` is not used by the console.
 
 ### Limits
 
-- The timeline goes back 24 hours at most, and only as far as the orchestrator
-  still remembers. It keeps the last
-  [`history_max_events`](/api/orchestrator) events, 5000 by default: older ones
-  are gone, and the page says `History starts at` with the time of the first one
-  left.
-- The console keeps at most 20,000 events of those it has read.
+- The orchestrator keeps the last
+  [`history_max_events`](/api/orchestrator) events, 5000 by default, and a page
+  reads those when it opens. Nothing is left out for its age: a quiet
+  orchestrator still shows what it did days ago.
+- A page left open keeps what it has read, up to 20,000 events, so it can
+  remember more than the orchestrator does. If events were dropped before the
+  page could read them, it starts again from what the orchestrator holds.
+- The timeline goes back 24 hours at most. When events have been dropped and the
+  oldest one left falls within the range shown, the page says `History starts at`
+  with its time.
 - Of each agent, only the last two heartbeats are kept.
 
 ## Edit the Running Configuration

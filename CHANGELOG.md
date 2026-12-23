@@ -16,7 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** every `/api` endpoint of `pyorchestrate-web` answers JSON only.
   The HTML views of agents, status, statistics and history are gone, so opening
   `/api/agents` in a browser shows JSON, and a script that read their HTML has to
-  read the JSON instead. What they showed is on the pages of the new web console.
+  read the JSON instead. The new web console shows the workloads, their replicas
+  with process, uptime, CPU and memory, and the event history. It does not show
+  the aggregated statistics of the history, nor the threads and the memory share
+  of each agent: those are in the API (`/api/history/stats`,
+  `/api/orchestrator/stats`) and in the CLI (`history-stats`, `stats`).
   The `Accept` header changes nothing. See
   [Web Interface](https://pyorchestrate.mintlify.app/cli/web-interface#responses).
 
