@@ -14,12 +14,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `PoolAgent.Config.workloads` declares the inner engine's Jobs and Deployments.
 
 - **Breaking:** every `/api` endpoint of `pyorchestrate-web` answers JSON only.
-  The HTML monitoring views are gone, so opening `/api/agents` in a browser shows
-  JSON: the pages are now `/`, `/workloads/<name>` and `/history`. The `Accept`
-  header and `?format=json` are no longer needed and change nothing. See
+  The HTML views of agents, status, statistics and history are gone, so opening
+  `/api/agents` in a browser shows JSON, and a script that read their HTML has to
+  read the JSON instead. What they showed is on the pages of the new web console.
+  The `Accept` header changes nothing. See
   [Web Interface](https://pyorchestrate.mintlify.app/cli/web-interface#responses).
 
 ### Added
+
+- `pyorchestrate-web` serves a web console: an Overview at `/` with a timeline of
+  the runs, a page for each workload at `/workloads/<name>` with its replicas and,
+  with `--allow-control`, Scale and Cancel, and the event history at `/history`.
+  Installing it needs no Node. `examples/web_interface_example.py` now starts an
+  orchestrator with some workloads together with the console. See
+  [Web Console](https://pyorchestrate.mintlify.app/cli/web-interface#web-console).
 
 - `ps` and `stats` name the `workload` of each agent and the template `revision`
   it runs, `null` outside a workload. In the history, the `data` of an

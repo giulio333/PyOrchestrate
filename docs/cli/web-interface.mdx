@@ -4,13 +4,33 @@ title: Web Interface
 
 # PyOrchestrate Web Interface
 
-The web interface provides browser-based monitoring and optional workload control. It uses the same ZeroMQ command interface as the CLI and serves a REST API that answers JSON, plus the pages of a web console.
+The web interface is a web console with optional workload control, and a REST API that answers JSON. It uses the same ZeroMQ command interface as the CLI.
 
 Use the [HTTP gateway](/learn/agents/gateway) to expose Service capabilities over HTTP.
 
-## Start the Server
+## Try It
+
+From a checkout of the repository, one command starts an orchestrator with a few
+workloads and the console over it, with scale and cancel allowed. The `manifest` extra is for the
+Settings of a Deployment and the Manifest page:
 
 ```bash
+uv run --extra web --extra manifest python examples/web_interface_example.py
+```
+
+Open `http://127.0.0.1:8000/`; Ctrl-C stops both. `--port` moves the console if
+port 8000 is taken. The orchestrator of the example listens on
+`tcp://127.0.0.1:5555`. Read
+[`web_interface_example.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/web_interface_example.py)
+for what it declares.
+
+## Start the Server
+
+The console and the API need the `web` extra. No Node.js is needed: the pages
+are built into the package.
+
+```bash
+pip install "PyOrchestrate[web]"
 pyorchestrate-web
 ```
 
@@ -40,11 +60,170 @@ Open `http://127.0.0.1:8000`.
 
 ## Web Console
 
+<img
+  src="/images/console-overview-light.png"
+  alt="The Overview: the number of running agents, a timeline of their runs and the list of workloads"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-overview-dark.png"
+  alt="The Overview: the number of running agents, a timeline of their runs and the list of workloads"
+  className="hidden dark:block"
+/>
+
 The server has these pages: the Overview at `/`, one page per workload at
 `/workloads/<name>`, the event history at `/history` and the
 [manifest](#edit-the-running-configuration) at `/manifest`. The pages hold no
 data, so they open without a token; the data comes from the
-[API](#available-endpoints).
+[API](#available-endpoints). The header has a search over workload and agent
+names, and the address of the orchestrator.
+
+### Overview
+
+The heading counts the agents that run, with one line under it: the latest open
+failure, else what is changing (replicas starting or stopping, a rollout), else
+how many Jobs failed, else `All workloads are fine`. Below it are the
+[timeline](#read-the-timeline) and the latest events. On the right, each
+Deployment shows its ready replicas as a ring, its revision and its state, each
+Job its result or what it is waiting for, and the worker slots show how many are
+in use. A name opens the page of the workload.
+
+### Read the Timeline
+
+Time runs from left to right and ends at now, on the right edge. Choose how far
+back it goes: 15 minutes, 1 hour, 6 hours or 24 hours. Each workload has a
+group of rows, and each line is one run of one agent, from its start to its end.
+A retry stays on the row of the run that failed.
+
+| Mark | Meaning |
+|---|---|
+| Green line | A replica of a Deployment, on the current revision |
+| Grey line | A run on an older revision, or of a workload since replaced by another with the same name |
+| Black line (white in the dark theme) | A run of a Job |
+| Dot with a halo at the right edge | The agent is running now |
+| Cross | The run failed |
+| Small dot | The run succeeded |
+| Line that just ends | The run was stopped |
+| Dotted line | The pause between a failed run and the next one on the row |
+
+Point at a line, or move to it with Tab and the arrow keys, and the heading of
+the page tells its workload (on a workload page, its agent), its revision, when
+it started or ended, and why it failed.
+
+Next to the name, `2 waiting for a slot` counts the replicas that
+[`max_workers`](/api/orchestrator) has no room for. `and 3 more` counts rows left
+out: a workload shows 12 at most and the page 40, rows with a failure or a newer
+revision first. Runs too short to be told apart are drawn once, the failed one
+if there is one. `Nothing ran in the last 15 minutes` (or `hour`, `6 hours`,
+`24 hours`) stands in place of the rows when the range holds no run.
+
+### Workload Page
+
+<img
+  src="/images/console-workload-light.png"
+  alt="The page of a Deployment: its runs, its replicas, the Scale control and its settings"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-workload-dark.png"
+  alt="The page of a Deployment: its runs, its replicas, the Scale control and its settings"
+  className="hidden dark:block"
+/>
+
+The page of a Deployment says how many replicas are ready, shows its runs on
+the same timeline, and lists the replicas with their process id (`Thread` for a
+thread agent), uptime, CPU and memory; a thread has no CPU or memory of its own,
+so both read `Not measured`. The page of a Job says how it ended, or
+since when it runs.
+
+On the right:
+
+- **Scale**, for a Deployment. Choose a number, up to what the free worker slots
+  allow, and press `Scale to N`: nothing is sent before. The button then says
+  what is still starting or stopping.
+- **Cancel**, for a Job that has not ended. The page asks once more before
+  sending it.
+- **Settings**, for a Deployment: the agent class and its configuration, with the
+  ConfigMap a value comes from. They need the `manifest` extra.
+
+A Job that has ended has no control, only the note: `A job runs once. To run it
+again, apply it from your program with a new name.` See
+[Jobs](/learn/orchestrator/jobs).
+
+Scale and cancel need `--allow-control` on the web server and the orchestrator's
+permission. Without them the page says why nothing can be changed.
+
+```bash
+pyorchestrate-web --allow-control
+```
+
+### How Long a Change Lasts
+
+A scale or a cancel from the console, like the CLI's, changes the running
+orchestrator. It writes no file. After a restart, the orchestrator declares again
+what your program or your manifest file says.
+
+- **Replicas of an orchestrator started from a manifest:** to keep the new number,
+  use **Download YAML** on the [Manifest page](#edit-the-running-configuration) and
+  replace your file.
+- **Replicas of an orchestrator started from Python:** change them in the code.
+- **A cancelled Job** stays cancelled while the orchestrator runs. A manifest does
+  not declare Jobs, so a program that applies it runs it again: remove it from
+  the code to stop that.
+
+Scaling every Deployment to zero ends an orchestrator that runs with
+`RunMode.STOP_ON_EMPTY`, once nothing else is left to run.
+
+### History
+
+`/history` lists every event the console holds, the newest first: its time, the
+agent, a sentence when there is one for it, and its internal name such as
+`agent_error`, with a cross on errors. Open a row to read the data it carries, or
+to show only the events of that agent.
+
+Filter by type, each with its count, or by any part of an agent name. The filters
+stay in the address of the page, so a reload or a link keeps them. The list holds
+200 events; **Show older** adds 200 more.
+
+### Connection and Token
+
+The console reads the orchestrator every two seconds, and not at all while its
+tab is hidden. When there is no answer, the last reading stays on the page,
+faded, under a notice with its time; the controls wait, and the pause between
+two attempts doubles, up to 15 seconds. After the orchestrator is restarted the
+console notices that it is another one and reads everything again.
+
+With `--enable-auth`, the console asks for the token. It is kept only in the
+memory of the page, never in storage, cookies or the address, so reloading the
+page or opening `/manifest` asks again.
+
+### What the Orchestrator Must Allow
+
+The [command permissions](/cli/configuration#command-permissions) apply to the
+console as to any client:
+
+| Command | Needed for |
+|---|---|
+| `list_workloads`, `ps`, `history` | Everything. Without one of them the console shows the refusal instead of the data |
+| `commands` | Offering Scale and Cancel at all |
+| `stats` | CPU and memory of the replicas. Without it the cells stay empty and the page says why |
+| `get_manifest` | The Settings of a Deployment |
+| `scale_workload` | Scale |
+| `cancel_job` | Cancel |
+
+Every preset allows all but the last two. `scale_workload` and `cancel_job` are in the
+`development` preset, and allowed when `allowed_commands` is not set; `history-stats`
+is not used by the console.
+
+### Limits
+
+- The timeline goes back 24 hours at most, and only as far as the orchestrator
+  still remembers. It keeps the last
+  [`history_max_events`](/api/orchestrator) events, 5000 by default: older ones
+  are gone, and the page says `History starts at` with the time of the first one
+  left.
+- The console keeps at most 20,000 events of those it has read.
+- Of each agent, only the last two heartbeats are kept.
 
 ## Edit the Running Configuration
 
@@ -100,8 +279,8 @@ pyorchestrate-web \
   --auth-token "replace-with-a-secret-token"
 ```
 
-The [manifest page](#edit-the-running-configuration) opens without the token, because
-it holds no data, and asks for it. The browser does not store it.
+The pages open without the token, because they hold no data, and ask for it. The
+browser does not store it.
 
 The token must be passed through `--auth-token`; the command does not currently read an authentication token from an environment variable automatically.
 
@@ -173,9 +352,8 @@ accepted.
 
 ## Responses
 
-Every `/api` endpoint answers JSON, whatever the `Accept` header asks for.
-Neither the header nor a `format` query parameter is needed, and values such as
-agent names and event payloads are returned as they are:
+Every `/api` endpoint answers JSON, whatever the `Accept` header asks for, and
+values such as agent names and event payloads are returned as they are:
 
 ```bash
 curl http://127.0.0.1:8000/api/agents

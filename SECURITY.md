@@ -43,6 +43,8 @@ Worth reporting:
 
 Out of scope, because they are documented behaviour rather than flaws:
 
+- the pages of the web console opening without the token. They hold no data:
+  everything they show comes from the `/api` endpoints, which ask for it.
 - binding the orchestrator or the web interface to a public interface. Both
   default to `127.0.0.1`; exposing them to a network is the operator's
   decision, and they carry no transport encryption.
