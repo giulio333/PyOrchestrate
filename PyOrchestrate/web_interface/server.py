@@ -532,6 +532,7 @@ def create_html_response(
             <a href="/api/agents" class="{'current' if endpoint == 'agents' else ''}">🤖 Agents</a>
             <a href="/api/orchestrator/stats" class="{'current' if endpoint == 'stats' else ''}">📈 Stats</a>
             <a href="/api/workloads" class="{'current' if endpoint == 'workloads' else ''}">Workloads</a>
+            <a href="/manifest">Manifest</a>
             <a href="/api/history" class="{'current' if endpoint == 'history' else ''}">📜 History</a>
             <a href="/docs" target="_blank">📚 API Docs</a>
         </div>

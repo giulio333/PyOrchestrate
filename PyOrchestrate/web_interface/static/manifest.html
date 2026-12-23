@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manifest - PyOrchestrate</title>
+    <link rel="stylesheet" href="/manifest/manifest.css">
+    <script src="/manifest/manifest.js" defer></script>
+</head>
+<body>
+    <nav aria-label="Pages">
+        <a href="/api/orchestrator/status">Status</a>
+        <a href="/api/agents">Agents</a>
+        <a href="/api/orchestrator/stats">Stats</a>
+        <a href="/api/workloads">Workloads</a>
+        <a href="/manifest" aria-current="page">Manifest</a>
+        <a href="/api/history">History</a>
+    </nav>
+
+    <header>
+        <div>
+            <h1>Running configuration</h1>
+            <p id="summary" role="status">Connecting to the orchestrator</p>
+        </div>
+        <div class="actions">
+            <div class="views" role="group" aria-label="View">
+                <button type="button" id="show-form" aria-pressed="true">Form</button>
+                <button type="button" id="show-yaml" aria-pressed="false">YAML</button>
+            </div>
+            <button type="button" id="download" disabled>Download YAML</button>
+        </div>
+    </header>
+
+    <form id="token-form" class="notice" hidden>
+        <label for="token">This server requires its access token.</label>
+        <input id="token" type="password" autocomplete="off" required>
+        <button type="submit">Open</button>
+    </form>
+    <p id="offline" class="notice warning" role="alert" hidden></p>
+    <section id="changed-elsewhere" class="notice warning" role="alert" hidden>
+        <p>The orchestrator changed while you were editing. Your draft is untouched:
+           preview it again to see what it would do now.</p>
+        <ul id="elsewhere-list"></ul>
+    </section>
+    <p id="draft-error" class="notice error" role="alert" hidden></p>
+
+    <div class="columns">
+        <main>
+            <fieldset id="form"></fieldset>
+            <textarea id="yaml" aria-label="Manifest as YAML" spellcheck="false"
+                autocomplete="off" autocapitalize="off" wrap="off" hidden></textarea>
+        </main>
+
+        <aside aria-label="Changes">
+            <h2>Changes</h2>
+            <p id="draft-state"></p>
+            <div class="actions">
+                <button type="button" id="preview" disabled>Preview</button>
+                <button type="button" id="discard-draft" hidden>Discard draft</button>
+            </div>
+            <p id="apply-error" class="error" role="alert" hidden></p>
+            <ul id="changes" aria-live="polite" hidden></ul>
+            <label id="confirm-row" hidden>
+                <input type="checkbox" id="confirm-removals">
+                Remove what is marked as deleted
+            </label>
+            <button type="button" id="apply" class="primary" disabled>Apply</button>
+            <div id="applied" class="applied" role="status" hidden>
+                <p>Applied. The file or the program that started the orchestrator has not
+                   changed: download the YAML to keep this configuration after a restart.</p>
+            </div>
+            <button type="button" id="load-previous" hidden>Load previous version</button>
+
+            <h2>Replicas</h2>
+            <ul id="rollout"></ul>
+        </aside>
+    </div>
+    <noscript>This page needs JavaScript.</noscript>
+</body>
+</html>

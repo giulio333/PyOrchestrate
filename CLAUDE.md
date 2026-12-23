@@ -102,7 +102,9 @@ The CLI (`pyorchestrate`, `PyOrchestrate/cli.py`) exposes `create`, `ps`,
 specs (`PyOrchestrate/manifest/`) and run it in the foreground. `apply` sends a
 changed manifest to that process, where `ManifestRuntime` applies the difference.
 `pyorchestrate-web` serves the FastAPI interface in
-`PyOrchestrate/web_interface/`.
+`PyOrchestrate/web_interface/`. Its `/manifest` page (`static/manifest.js`, no
+framework and no build) keeps the draft as YAML text: a JSON number would lose the
+difference between `10.0` and `10`. `test/web_manifest_browser.cjs` drives it in Chrome.
 
 ## Working on the code
 

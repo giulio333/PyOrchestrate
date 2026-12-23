@@ -38,6 +38,45 @@ pyorchestrate-web \
 
 Open `http://127.0.0.1:8000`.
 
+## Edit the Running Configuration
+
+`http://127.0.0.1:8000/manifest` shows the Deployments, ConfigMaps, Services,
+Routes and worker slots of the orchestrator, and changes them without a restart. It
+works the same way whether [`pyorchestrate run`](/cli/configuration#run-from-a-yaml-manifest)
+or a Python program started it. Install the `manifest` extra as well, and allow the
+changes:
+
+```bash
+pip install "PyOrchestrate[web,manifest]"
+pyorchestrate-web --allow-control
+```
+
+1. Edit the form, or switch to **YAML**. Both show the same draft, which stays in the
+   browser. An edit in the form drops the comments written in the YAML.
+2. **Preview** lists what would change, like `pyorchestrate apply --dry-run --prune`.
+3. **Apply** carries out exactly what was previewed. Removals need a confirmation.
+   The page then shows the replicas being replaced.
+
+The page reads the orchestrator every two seconds, so a `scale`, an `apply` or a
+change made by Python code appears by itself. If you have a draft, it is left
+alone: the page lists what changed elsewhere and asks for a new preview.
+
+<Warning title="The file and the program do not change">
+A restart brings back what the manifest file or the program says. After applying,
+use **Download YAML** to replace your file. For a program, carry the change over to
+its code.
+</Warning>
+
+What a manifest cannot express is marked "set in code" and is read only: see
+[Orchestrators Started from Python](/cli/configuration#orchestrators-started-from-python).
+Jobs are listed but cannot be edited. Removing the last Deployment ends an
+orchestrator that runs with `RunMode.STOP_ON_EMPTY`.
+
+The page shows configuration values, ConfigMaps included, to anyone who can open the
+server. Keep secrets out of them and let the agent read them from its environment.
+Without `--allow-control` the page can edit and download a draft, but not preview or
+apply it.
+
 ## Authentication
 
 Enable bearer-token authentication explicitly:
@@ -47,6 +86,9 @@ pyorchestrate-web \
   --enable-auth \
   --auth-token "replace-with-a-secret-token"
 ```
+
+The [manifest page](#edit-the-running-configuration) opens without the token, because
+it holds no data, and asks for it. The browser does not store it.
 
 The token must be passed through `--auth-token`; the command does not currently read an authentication token from an environment variable automatically.
 
@@ -79,6 +121,7 @@ Bearer tokens are not encrypted by HTTP. Keep the server on loopback or place it
 | `GET` | `/api/orchestrator/stats` | Read agent and orchestrator statistics |
 | `GET` | `/api/history` | Read event history |
 | `GET` | `/api/history/stats` | Read aggregated event statistics |
+| `GET` | `/manifest` | Open the page that edits the running configuration |
 | `GET` | `/api/manifest` | Read the running configuration as a manifest |
 | `POST` | `/api/manifest/draft` | Check a YAML text and carry out edits on it, without touching the orchestrator |
 | `POST` | `/api/manifest/preview` | Show what a YAML text would change |
