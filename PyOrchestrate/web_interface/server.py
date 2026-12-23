@@ -98,7 +98,10 @@ class PyOrchestrateWebServer:
         self.config = config
         self.app = FastAPI(
             title="PyOrchestrate Web Interface",
-            description="Read-only web interface for PyOrchestrate orchestrator monitoring",
+            description=(
+                "Monitor a PyOrchestrate orchestrator and, with --allow-control, "
+                "change its workloads and configuration"
+            ),
             version=__version__,
         )
         self.orchestrator_client = OrchestratorClient(config.socket_path)
@@ -165,7 +168,7 @@ class PyOrchestrateWebServer:
             ),
         ):
             """Get orchestrator status."""
-            return self.orchestrator_client.send_command("status")
+            return JSONResponse(self.orchestrator_client.send_command("status"))
 
         @self.app.get("/api/agents")
         def list_agents(
@@ -174,7 +177,7 @@ class PyOrchestrateWebServer:
             ),
         ):
             """List all agents and their status."""
-            return self.orchestrator_client.send_command("ps")
+            return JSONResponse(self.orchestrator_client.send_command("ps"))
 
         @self.app.get("/api/agents/{agent_name}")
         def get_agent_status(
@@ -184,7 +187,9 @@ class PyOrchestrateWebServer:
             ),
         ):
             """Get status of a specific agent."""
-            return self.orchestrator_client.send_command("status", [agent_name])
+            return JSONResponse(
+                self.orchestrator_client.send_command("status", [agent_name])
+            )
 
         def workload_response(command: str, args: list, *, write: bool = False):
             if write and not self.config.allow_control:
@@ -244,7 +249,7 @@ class PyOrchestrateWebServer:
             ),
         ):
             """Get real-time orchestrator and agent statistics."""
-            return self.orchestrator_client.send_command("stats")
+            return JSONResponse(self.orchestrator_client.send_command("stats"))
 
         @self.app.get("/api/history")
         def get_event_history(
@@ -268,7 +273,7 @@ class PyOrchestrateWebServer:
                 params["after_seq"] = after_seq
 
             args = [json.dumps(params)] if params else []
-            return self.orchestrator_client.send_command("history", args)
+            return JSONResponse(self.orchestrator_client.send_command("history", args))
 
         @self.app.get("/api/history/stats")
         def get_history_stats(
@@ -283,7 +288,9 @@ class PyOrchestrateWebServer:
                 params["agent"] = agent
 
             args = [json.dumps(params)] if params else []
-            return self.orchestrator_client.send_command("history-stats", args)
+            return JSONResponse(
+                self.orchestrator_client.send_command("history-stats", args)
+            )
 
     def run(self):
         """Run the web server."""

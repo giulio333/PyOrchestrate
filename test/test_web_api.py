@@ -1,15 +1,17 @@
 """Every address of the web API answers JSON, whatever the client asks for."""
 
 from tempfile import TemporaryDirectory
+from threading import Event
 
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec
+from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.web_interface.server import WebServerConfig, create_app
 from test.test_web_console import running, web
-from test.test_workload_lifecycle import Finite
+from test.test_workload_lifecycle import Finite, wait_for
 
 GET_ROUTES = sorted(
     route.path
@@ -92,6 +94,62 @@ def test_a_refused_workload_list_is_a_403():
 
     assert (status, media_type) == (403, "application/json")
     assert body["status"] == "error"
+
+
+release = Event()
+
+
+class Labelled(BaseThreadAgent):
+    class Config(BaseThreadAgent.Config):
+        def __init__(self, labels: dict[str, str] | None = None, **kwargs):
+            super().__init__(**kwargs)
+            self.labels = labels or {}
+
+    config: Config
+
+    def execute(self):
+        super().execute()
+        release.wait(10)
+
+
+def test_a_key_of_the_user_is_not_dropped():
+    """FastAPI leaves `_sa...` keys out of a dict it serializes by itself."""
+    labels = {"_sales": "north", "team": "a"}
+    release.clear()
+    with running() as orchestrator:
+        template = AgentTemplate(Labelled, config=Labelled.Config(labels=labels))
+        orchestrator.apply(DeploymentSpec("app", template, 1))
+        try:
+            wait_for(lambda: orchestrator.workload("app").active == 1)
+            with web(orchestrator.config.command_zmq_address) as client:
+                agents = client.get("/api/agents").json()["data"]["agents"]
+        finally:
+            release.set()
+
+    assert agents[0]["config"]["labels"] == labels
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/orchestrator/status",
+        "/api/orchestrator/stats",
+        "/api/agents",
+        "/api/agents/ghost",
+        "/api/history",
+        "/api/history/stats",
+    ],
+)
+def test_every_passed_on_answer_keeps_every_key(monkeypatch, path):
+    nested = {"_sales": {"_sa": 1}}
+
+    with running() as orchestrator:
+        handler = orchestrator.command_interface.command_handler
+        monkeypatch.setattr(handler, "execute_command", lambda *a, **k: nested)
+        with web(orchestrator.config.command_zmq_address) as client:
+            body = client.get(path).json()
+
+    assert body["data"] == nested
 
 
 def test_health_needs_the_token_when_there_is_one():
