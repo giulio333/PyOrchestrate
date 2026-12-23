@@ -145,6 +145,40 @@ def test_recoverable_cycle_consumes_one_iteration(tmp_path):
     assert agent.calls == 2
 
 
+def test_recoverable_error_still_waits_for_the_interval():
+    """It skipped the wait: a runner that kept failing ran in a tight loop."""
+
+    class AlwaysDown(PeriodicCounter):
+        def runner(self):
+            super().runner()
+            raise RecoverableException("still down")
+
+    agent = AlwaysDown(config=AlwaysDown.Config(execution_interval=30))
+    agent.start()
+    try:
+        agent.join(0.5)
+        assert agent.is_alive()
+        assert agent.calls == 1
+    finally:
+        agent.stop()
+        agent.join(8)
+    assert not agent.is_alive()
+
+
+def test_nonrecoverable_error_does_not_wait_for_the_interval(tmp_path):
+    class Broken(PeriodicCounter):
+        def runner(self):
+            raise NonRecoverableException("bad runner")
+
+    path = tmp_path / "outcome"
+    agent = Broken(
+        outcome_writer=RecordingWriter(path),
+        config=Broken.Config(execution_interval=30),
+    )
+    agent.start()
+    assert_outcome(agent, path, "failed", "bad runner")
+
+
 def test_cleanup_failure_preserves_first_error(tmp_path):
     class TwoFailures(BadCleanupThread):
         def execute(self):

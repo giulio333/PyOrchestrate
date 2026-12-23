@@ -44,7 +44,7 @@ To share non-sensitive configuration values between agents, use a [ConfigMap](/l
 
 Each attempt receives independent configuration and plugin copies. Agents running in separate processes require importable classes and inputs that support spawn; in scripts, start the orchestrator inside an `if __name__ == "__main__":` guard.
 
-Once assigned to a Job or Deployment, a name retains that type for the lifetime of the orchestrator. Accepted state remains available for the same period.
+Once assigned to a Job or Deployment, a name retains that type, and its state remains available, until you [remove the workload](/learn/orchestrator/deployments#remove-a-workload).
 
 ## Capacity and shutdown
 

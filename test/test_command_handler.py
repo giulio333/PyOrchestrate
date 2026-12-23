@@ -158,6 +158,7 @@ def test_stats_reports_no_measurements_for_a_process_agent_that_never_started():
     assert agent["memory_mb"] == "N/A"
     assert agent["memory_percent"] == "N/A"
     assert agent["threads"] == "N/A"
+    assert agent["uptime"] == "N/A"
 
 
 @pytest.mark.parametrize(

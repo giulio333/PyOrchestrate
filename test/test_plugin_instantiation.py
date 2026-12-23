@@ -9,6 +9,7 @@ import unittest
 from PyOrchestrate.core.base import BaseClassPlugin
 from PyOrchestrate.core.agent.base_agent import AgentPlugin
 from PyOrchestrate.core.orchestrator.orchestrator import OrchestratorPlugin
+from PyOrchestrate.core.plugins.plugin_manager import PluginManager
 from PyOrchestrate.core.plugins.plugin_protocols import PluginProtocol
 
 
@@ -108,6 +109,32 @@ class TestPluginInstantiation(unittest.TestCase):
         override = MockPlugin("override")
         plugin2 = MyOrchestratorPlugin(custom=override)
         self.assertEqual(plugin2.custom.value, "override")
+
+    def test_plugins_of_parent_classes_are_managed_in_definition_order(self):
+        """Only the leaf class was read, in the random order of a set."""
+
+        class Parent(OrchestratorPlugin):
+            store = MockPlugin("store")
+            queue = MockPlugin("queue")
+            unused = MockPlugin("unused")
+
+        class Child(Parent):
+            unused = None
+            queue = MockPlugin("child queue")
+            extra = MockPlugin("extra")
+
+        manager = PluginManager(Child(late=MockPlugin("late")))
+        manager.initialize_plugins()
+
+        names = ["store", "queue", "extra", "late"]
+        plugins = [manager.get_plugin(name) for name in names]
+        self.assertEqual([name for name, _ in manager._plugin_instances], names)
+        self.assertEqual(
+            [plugin.value for plugin in plugins],
+            ["store", "child queue", "extra", "late"],
+        )
+        self.assertTrue(all(plugin._initialized for plugin in plugins))
+        self.assertIsNone(manager.get_plugin("unused"))
 
     def test_none_default_values(self):
         """Test handling None as default value."""

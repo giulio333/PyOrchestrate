@@ -13,6 +13,10 @@ outside the lock. A stop recorded before commitment prevents launch. A stop
 recorded afterwards reaches the runtime even if start returns late. The
 startup budget includes template copying, construction and acknowledgement.
 
+Each stop runs the agent's `on_stop()` in a thread of its own. When the system
+cannot start another thread, the stop event is set directly and `on_stop()` is
+skipped.
+
 A shutdown can escalate an unresponsive process. A surviving thread or
 blocked constructor remains tracked until it settles. See the
 [runtime monitor](/advanced/orchestrator-internals/runtime-monitor) and

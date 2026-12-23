@@ -10,9 +10,8 @@ from PyOrchestrate.core.capabilities.service import ServiceSpec
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator
 from PyOrchestrate.core.orchestrator.resources import Resources
 from PyOrchestrate.core.workloads.config_map import (
-    AcceptedConfigMap,
-    ConfigMapSnapshot,
     ConfigMapSpec,
+    PreparedConfigMap,
     prepare_config_map,
 )
 from PyOrchestrate.core.workloads.spec import (
@@ -87,7 +86,7 @@ class _Wanted:
     """What a manifest asks for, by name, checked against the current values."""
 
     max_workers: int
-    config_maps: dict[str, tuple[ConfigMapSpec, AcceptedConfigMap]]
+    config_maps: dict[str, tuple[ConfigMapSpec, PreparedConfigMap]]
     deployments: dict[str, PreparedSpec]
     services: dict[str, ServiceSpec]
     routes: dict[str, RouteSpec]
@@ -99,29 +98,12 @@ class _Step:
     run: Callable[[], object]
 
 
-def _accepted(
-    spec: ConfigMapSpec, current: AcceptedConfigMap | None
-) -> AcceptedConfigMap:
-    """Predict what publishing a ConfigMap gives, version included."""
-    prepared = prepare_config_map(spec)
-    if current is not None and current.prepared == prepared:
-        return current
-    version = 1 if current is None else current.snapshot.version + 1
-    return AcceptedConfigMap(
-        prepared, ConfigMapSnapshot(spec.name, version, tuple(spec.data))
-    )
-
-
-def _prepare(manifest: CompiledManifest, now: Resources) -> _Wanted:
-    maps = {
-        spec.name: (spec, _accepted(spec, now.config_maps.get(spec.name)))
-        for spec in manifest.config_maps
-    }
-    accepted = {name: item for name, (_, item) in maps.items()}
+def _prepare(manifest: CompiledManifest) -> _Wanted:
+    maps = {spec.name: prepare_config_map(spec) for spec in manifest.config_maps}
     deployments = {}
     for spec in manifest.deployments:
         try:
-            deployments[spec.name] = prepare_spec(spec, config_maps=accepted)
+            deployments[spec.name] = prepare_spec(spec, config_maps=maps)
         except Exception as error:  # A validator that refuses only at times.
             raise ManifestError(
                 f"deployments.{spec.name}: {_describe(error)}"
@@ -129,7 +111,7 @@ def _prepare(manifest: CompiledManifest, now: Resources) -> _Wanted:
     routes = manifest.gateway.routes if manifest.gateway else ()
     return _Wanted(
         manifest.max_workers,
-        maps,
+        {spec.name: (spec, maps[spec.name]) for spec in manifest.config_maps},
         deployments,
         {spec.name: spec for spec in manifest.services},
         {str(route.path): route for route in routes},
@@ -297,7 +279,7 @@ class ManifestRuntime:
             raise ManifestConflict(
                 f"these fields only change with a restart: {', '.join(fields)}"
             )
-        wanted = _prepare(manifest, now)
+        wanted = _prepare(manifest)
         removals = self._removals(wanted, now, live)
         if removals and not prune:
             names = ", ".join(f"{s.change.kind} {s.change.name}" for s in removals)
@@ -356,10 +338,11 @@ class ManifestRuntime:
 
     def _config_maps(self, wanted: _Wanted, now: Resources) -> list[_Step]:
         steps = []
-        for name, (spec, accepted) in wanted.config_maps.items():
-            if accepted is now.config_maps.get(name):
+        for name, (spec, prepared) in wanted.config_maps.items():
+            current = now.config_maps.get(name)
+            if current is not None and current.prepared == prepared:
                 continue
-            action = "update" if name in now.config_maps else "create"
+            action = "create" if current is None else "update"
             run = partial(self.orchestrator.apply_config_map, spec)
             steps.append(_Step(Change("configMap", name, action), run))
         return steps

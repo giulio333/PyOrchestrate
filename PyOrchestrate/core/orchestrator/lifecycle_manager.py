@@ -364,15 +364,21 @@ class AgentLifecycleManager:
         if self.on_stop_requested is not None:
             self.on_stop_requested(agent_name, attempt.key)
 
-        if background:
+        if not background:
+            self._stop_instance(agent, attempt)
+            return
+        try:
             threading.Thread(
                 target=self._stop_instance,
                 args=(agent, attempt),
                 name=f"Stop:{agent_name}",
                 daemon=True,
             ).start()
-        else:
-            self._stop_instance(agent, attempt)
+        except RuntimeError as error:
+            # Out of threads. The stop is already recorded, so nobody would ask
+            # again. on_stop() is skipped: it is user code and could block here.
+            self.logger.error(f"Stopping '{agent_name}' without on_stop(): {error}")
+            agent._signal_stop(attempt)
 
     def terminate_later(self, agent_name: str, key: AttemptKey) -> None:
         """Terminate a process that ignores its stop for ``agent_stop_timeout``.

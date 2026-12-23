@@ -108,7 +108,7 @@ sequenceDiagram
     Agent->>StateEvents: close_event.set()
 ```
 
-Un limite finito conta le iterazioni tentate. Una `NonRecoverableException` in `runner()` fa fallire il tentativo. Un arresto cooperativo prima del limite registra una cancellazione. Consulta il [runtime monitor](/advanced/orchestrator-internals/runtime-monitor).
+Un limite finito conta le iterazioni tentate. Una `RecoverableException` in `runner()` viene registrata nel log e consuma un’iterazione; la successiva attende comunque `execution_interval`. Una `NonRecoverableException` in `runner()` fa fallire subito il tentativo. Un arresto cooperativo prima del limite registra una cancellazione. Consulta il [runtime monitor](/advanced/orchestrator-internals/runtime-monitor).
 
 ## Configurazione
 

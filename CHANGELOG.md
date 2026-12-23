@@ -112,6 +112,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A `PeriodicAgent` whose `runner()` raised a `RecoverableException` skipped the
+  wait and ran again at once: with a service down it retried thousands of times a
+  second. It now waits for `execution_interval` as after any other execution. See
+  [PeriodicAgent](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/periodicagent).
+- An error while stopping a replica, such as the system running out of threads,
+  ended the thread that manages the workloads, and every later call on the
+  orchestrator hung. The agent is now stopped anyway, and a step that fails is
+  tried again without holding up the other workloads.
+- `Orchestrator.apply()` could accept a workload with the values of a ConfigMap
+  that was removed and created again while the workload was being checked, because
+  the new map has the same version number. The contents are now compared.
+- Plugins declared on a parent `Plugin` class were not initialized for a
+  standalone agent or an orchestrator, only for agents run by a workload. Plugins
+  now also start in the order they are defined, which used to change at every run.
+  See [Plugin Manager](https://pyorchestrate.mintlify.app/advanced/utilities/plugin-manager).
+- `stats` gave the orchestrator's own uptime to a process agent not started yet.
+- The MCP server marked `cancel_job` as not destructive, although a cancelled Job
+  cannot be resumed.
+
 - `finalize()` on a ZeroMQ plugin blocked forever when a message was still
   queued for a peer that had gone away, so the agent could not stop. Queued
   messages now get one second to leave and are then dropped. If a slow peer

@@ -22,10 +22,10 @@ from PyOrchestrate.core.capabilities import collect_capabilities
 from PyOrchestrate.core.base.base import BaseClass, _as_serializable, _is_setting
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
 from PyOrchestrate.core.workloads.config_map import (
-    AcceptedConfigMap,
     ConfigMapRef,
     ConfigMapSpec,
     ConfigValue,
+    PreparedConfigMap,
     prepare_config_map,
     resolve_map_value,
 )
@@ -94,7 +94,8 @@ class Declaration:
 class PreparedSpec:
     spec: WorkloadSpec
     template_key: tuple[object, ...]
-    config_map_versions: tuple[tuple[str, int], ...] = ()
+    config_maps: tuple[PreparedConfigMap, ...] = ()
+    """The ConfigMaps the settings were read from."""
     declaration: Declaration | None = None
     """Set for a Deployment."""
 
@@ -514,14 +515,14 @@ def describe_template(template: AgentTemplate) -> Declaration:
 def _resolve_bindings(
     config_type: type[BaseClass.Config],
     refs: Mapping[str, ConfigMapRef] | None,
-    maps: Mapping[str, AcceptedConfigMap],
-) -> tuple[list[_Binding], tuple[tuple[str, int], ...]]:
+    maps: Mapping[str, PreparedConfigMap],
+) -> tuple[list[_Binding], tuple[PreparedConfigMap, ...]]:
     if refs is None:
         return [], ()
     if not isinstance(refs, Mapping):
         raise ValueError("config_refs must be a mapping")
     bindings: list[_Binding] = []
-    versions: dict[str, int] = {}
+    used: dict[str, PreparedConfigMap] = {}
     decoded: dict[str, dict[str, ConfigValue]] = {}
     for field, ref in refs.items():
         _check_target(field, "config_refs")
@@ -529,18 +530,18 @@ def _resolve_bindings(
             raise ValueError(f"config.{field}: expected a ConfigMapRef")
         source = f"config.{field} from ConfigMap {ref.name!r} key {ref.key!r}"
         annotation = _bindable_annotation(config_type, field, source)
-        value, version = resolve_map_value(maps, decoded, ref, source)
+        value = resolve_map_value(maps, decoded, ref, source)
         binding = _Binding(field, source, annotation, value)
         binding.check(value)
         bindings.append(binding)
-        versions[ref.name] = version
-    return bindings, tuple(sorted(versions.items()))
+        used[ref.name] = maps[ref.name]
+    return bindings, tuple(used.values())
 
 
 def resolve_refs(
     agent_class: type[AgentProtocol],
     refs: Mapping[str, ConfigMapRef],
-    maps: Mapping[str, AcceptedConfigMap],
+    maps: Mapping[str, PreparedConfigMap],
 ) -> dict[str, ConfigValue]:
     """Return the values the references give now, without the unusable ones."""
     found: dict[str, ConfigValue] = {}
@@ -558,10 +559,10 @@ def resolve_refs(
 def _prepare_template(
     template: AgentTemplate,
     cls: type[BaseAgent],
-    maps: Mapping[str, AcceptedConfigMap],
+    maps: Mapping[str, PreparedConfigMap],
     process: bool,
-) -> tuple[AgentTemplate, tuple[object, ...], tuple[tuple[str, int], ...]]:
-    bindings, versions = _resolve_bindings(cls.Config, template.config_refs, maps)
+) -> tuple[AgentTemplate, tuple[object, ...], tuple[PreparedConfigMap, ...]]:
+    bindings, used = _resolve_bindings(cls.Config, template.config_refs, maps)
     config = _prepare_input(
         template.config,
         cls.Config,
@@ -585,11 +586,11 @@ def _prepare_template(
         _check_pickle(config, "config")
         _check_pickle(plugin, "plugin")
     key = (cls, _key(config, "config"), _key(plugin, "plugin"))
-    return AgentTemplate(cls, config, plugin), key, versions
+    return AgentTemplate(cls, config, plugin), key, used
 
 
 def prepare_spec(
-    spec: WorkloadSpec, *, config_maps: Mapping[str, AcceptedConfigMap] | None = None
+    spec: WorkloadSpec, *, config_maps: Mapping[str, PreparedConfigMap] | None = None
 ) -> PreparedSpec:
     """Validate a workload and take independent ownership of its template."""
     if not isinstance(spec, (DeploymentSpec, JobSpec)):
@@ -628,10 +629,10 @@ def prepare_spec(
     process = issubclass(cls, BaseProcess)
     if process:
         _check_pickle(cls, "agent_class")
-    template, key, versions = _prepare_template(
+    template, key, used = _prepare_template(
         spec.template, cls, config_maps or {}, process
     )
     declaration = None
     if isinstance(spec, DeploymentSpec):
         declaration = describe_template(spec.template)
-    return PreparedSpec(replace(spec, template=template), key, versions, declaration)
+    return PreparedSpec(replace(spec, template=template), key, used, declaration)

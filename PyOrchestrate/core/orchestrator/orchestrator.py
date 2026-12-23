@@ -14,6 +14,7 @@ from PyOrchestrate.core.workloads.config_map import (
     ConfigMapSnapshot,
     ConfigMapSpec,
     prepare_config_map,
+    prepared_maps,
 )
 from PyOrchestrate.core.workloads.controller import WorkloadController
 from PyOrchestrate.core.capabilities.service import ServiceSpec
@@ -719,8 +720,8 @@ class Orchestrator(BaseClass):
         """Accept workload intent and return its published status."""
         self._require_admissions()
         # Outside the lock, because it runs the agent's Config validator.
-        prepared = prepare_spec(spec, config_maps=self._controller.config_maps)
-        return self._accept(prepared)
+        maps = prepared_maps(self._controller.config_maps)
+        return self._accept(prepare_spec(spec, config_maps=maps))
 
     def _accept(self, prepared: PreparedSpec) -> WorkloadSnapshot:
         with self._changing():

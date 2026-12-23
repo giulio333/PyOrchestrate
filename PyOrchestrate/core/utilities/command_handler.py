@@ -551,7 +551,7 @@ class CommandHandler:
                     "started": agent.state is AgentLifecycleState.RUNNING,
                     "in_queue": False,
                     "pid": pid,
-                    "uptime": self._get_agent_uptime(agent),
+                    "uptime": self._uptime_of(pid),
                 }
 
                 # Add process-specific stats if available
@@ -643,28 +643,22 @@ class CommandHandler:
         for pid in set(self._process_cache) - live_pids:
             del self._process_cache[pid]
 
-    def _get_agent_uptime(self, agent) -> str:
-        """Calculate agent uptime if possible."""
-        try:
-            if agent.is_initialized and hasattr(agent.instance, "pid"):
-                process = self._process_for(agent.instance.pid)
-                create_time = process.create_time()
-                uptime_seconds = time.time() - create_time
-
-                hours = int(uptime_seconds // 3600)
-                minutes = int((uptime_seconds % 3600) // 60)
-                seconds = int(uptime_seconds % 60)
-
-                if hours > 0:
-                    return f"{hours}h {minutes}m {seconds}s"
-                elif minutes > 0:
-                    return f"{minutes}m {seconds}s"
-                else:
-                    return f"{seconds}s"
-            else:
-                return "N/A"
-        except (ImportError, Exception):
+    def _uptime_of(self, pid: int | None) -> str:
+        """Return how long a process has been running, or ``N/A``."""
+        if pid is None:
             return "N/A"
+        try:
+            elapsed = int(time.time() - self._process_for(pid).create_time())
+        except Exception:
+            # psutil is not available or the process is gone.
+            return "N/A"
+        minutes, seconds = divmod(elapsed, 60)
+        hours, minutes = divmod(minutes, 60)
+        if hours > 0:
+            return f"{hours}h {minutes}m {seconds}s"
+        if minutes > 0:
+            return f"{minutes}m {seconds}s"
+        return f"{seconds}s"
 
     def _cmd_capabilities(self, args: list) -> dict:
         """List the capabilities of the agents that declare any.

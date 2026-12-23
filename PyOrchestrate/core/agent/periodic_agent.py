@@ -4,6 +4,7 @@ from typing import final, List, TypeAlias
 import multiprocessing
 
 from PyOrchestrate.core.agent.looping_agent import LoopingAgent, LoopingAgentConfig
+from PyOrchestrate.core.base.exceptions import RecoverableException
 from PyOrchestrate.utilities.periodic_timer import PeriodicTimer
 from PyOrchestrate.core.utilities.validation import ValidationResult, ValidationSeverity
 
@@ -133,17 +134,23 @@ class PeriodicAgent(LoopingAgent):
     @final
     def cycle(self):
         """
-        Execute the agent cycle method in a loop.
+        @final
 
-        Raises:
-            ValueError: _description_
+        Call `runner` once, then wait for the next execution or for a stop.
+
+        Notes:
+            A `RecoverableException` is logged at once and the wait still
+            happens: a runner that keeps failing is retried every
+            `execution_interval`, not in a tight loop.
+
+        Warnings:
+            Do not override this method.
         """
-
-        self.runner()
-
-        if self.timer.wait(self.control_events.stop_event):
-            # stopping the process
-            return
+        try:
+            self.runner()
+        except RecoverableException as error:
+            self._log_recoverable(error)
+        self.timer.wait(self.control_events.stop_event)
 
     @abstractmethod
     def runner(self) -> None:

@@ -95,7 +95,7 @@ Enable `--allow-control` to expose Deployment scaling, Job cancellation, and cap
 
 The tools return the `data` object of the response documented in [Runtime Commands](/cli/runtime-commands). A command error — an unknown agent, a denied command — comes back to the model as a tool error carrying the orchestrator's code and message, for example `404: Agent ghost not found`.
 
-`scale_workload` and `cancel_job` are marked as not read-only. Whether you are asked to confirm a call depends on the client and its settings. `shutdown` is never exposed.
+`scale_workload` and `cancel_job` are marked as not read-only, and `cancel_job` as destructive too: a cancelled Job cannot be resumed. Whether you are asked to confirm a call depends on the client and its settings. `shutdown` is never exposed.
 
 Besides these, every capability an agent declares is a tool of its own, described below.
 

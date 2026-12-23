@@ -31,11 +31,13 @@ from PyOrchestrate.client import OrchestratorUnavailable, request
 logger = logging.getLogger(__name__)
 
 _READ_ONLY = ToolAnnotations(read_only_hint=True)
-# Not read-only, so MCP clients ask the user before calling them; idempotent
-# and not destructive: starting a running agent or stopping a stopped one
-# changes nothing, and a stopped agent can be started again.
-_CONTROL = ToolAnnotations(
+# Setting the same replica target twice changes nothing, and it can be set back.
+_SCALE = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=True
+)
+# A cancelled Job cannot be resumed: applying it again returns the same result.
+_CANCEL = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, idempotent_hint=True
 )
 # A capability with side effects changes the world in ways the server knows
 # nothing about, so clients are told to treat it as destructive.
@@ -289,12 +291,12 @@ def create_server(
 
     if allow_control:
 
-        @server.tool(name="scale_workload", annotations=_CONTROL)
+        @server.tool(name="scale_workload", annotations=_SCALE)
         def scale_workload(name: str, replicas: StrictInt) -> Dict[str, Any]:
             """Set a Deployment replica target."""
             return send("scale_workload", [name, replicas])
 
-        @server.tool(name="cancel_job", annotations=_CONTROL)
+        @server.tool(name="cancel_job", annotations=_CANCEL)
         def cancel_job(name: str) -> Dict[str, Any]:
             """Cancel a Job."""
             return send("cancel_job", [name])

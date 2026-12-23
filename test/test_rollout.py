@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 from queue import Queue
-from threading import Event
+from threading import Event, Thread
 import time
 
 import pytest
@@ -18,6 +18,7 @@ from PyOrchestrate import (
 )
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.capabilities import CapabilityError
+from PyOrchestrate.core.workloads.config_map import prepared_maps
 from PyOrchestrate.core.workloads.controller import WorkloadTypeError
 from PyOrchestrate.core.workloads.spec import prepare_spec
 from PyOrchestrate.core.workloads.state import RevisionCount
@@ -205,6 +206,26 @@ def test_min_ready_time_must_be_a_finite_duration(value):
     assert [item.field for item in results] == ["min_ready_time"]
 
 
+def test_rollout_continues_when_no_thread_can_be_started_to_stop(engine, monkeypatch):
+    """The error ended the controller thread, and every later call hung."""
+    deploy(engine, servers(value=1))
+    start = Thread.start
+    refused = []
+
+    def refuse_stops(thread):
+        if thread.name.startswith("Stop:"):
+            refused.append(thread.name)
+            raise RuntimeError("can't start new thread")
+        start(thread)
+
+    monkeypatch.setattr(Thread, "start", refuse_stops)
+    engine.apply(servers(value=2))
+    engine.rollout("app")
+
+    wait_for(lambda: rolled_out(engine, 2))
+    assert len(refused) == 3
+
+
 def test_second_rollout_supersedes_the_first(engine):
     deploy(engine, servers())
     for value in (1, 2):
@@ -302,7 +323,7 @@ def test_removed_config_map_leaves_running_replicas_alone(engine):
     deploy(engine, DeploymentSpec("app", template, 1))
     prepared = prepare_spec(
         DeploymentSpec("late", template, 1),
-        config_maps=engine._controller.config_maps,
+        config_maps=prepared_maps(engine.resources().config_maps),
     )
     engine.remove_config_map("settings")
     with pytest.raises(KeyError):

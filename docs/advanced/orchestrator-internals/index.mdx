@@ -18,3 +18,6 @@ Construction and launch run off the controller thread. Readiness can arrive
 before launch settles, and a capability endpoint becomes selectable once the
 attempt is both active and ready. Logical close withdraws readiness. Physical
 exit releases capacity and drives the workload result or retry.
+
+An error while the controller moves one workload is logged and that step is tried
+again after a second. The other workloads keep going.

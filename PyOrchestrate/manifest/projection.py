@@ -16,7 +16,7 @@ from PyOrchestrate.core.orchestrator.orchestrator import (
 )
 from PyOrchestrate.core.orchestrator.resources import Resources
 from PyOrchestrate.core.utilities.command_handler import CommandPermissions
-from PyOrchestrate.core.workloads.config_map import AcceptedConfigMap
+from PyOrchestrate.core.workloads.config_map import PreparedConfigMap, prepared_maps
 from PyOrchestrate.core.workloads.spec import (
     AgentTemplate,
     render_setting,
@@ -99,7 +99,7 @@ def _name_agents(
 def _deployment(
     item: AcceptedDeployment,
     agent: str,
-    maps: Mapping[str, AcceptedConfigMap],
+    maps: Mapping[str, PreparedConfigMap],
 ) -> tuple[_Document, AgentTemplate | None, frozenset[str], list[CodeOnly]]:
     declaration, base = item.declaration, item.declaration.base
     usable = resolve_refs(item.agent_class, declaration.refs, maps)
@@ -222,10 +222,11 @@ def project(
             name: json.loads(item.prepared.canonical_json)
             for name, item in resources.config_maps.items()
         }
+    maps = prepared_maps(resources.config_maps)
     deployments, bases, lost_refs = {}, {}, {}
     for name, item in resources.deployments.items():
         deployments[name], base, lost_refs[name], extra = _deployment(
-            item, name_of[item.agent_class], resources.config_maps
+            item, name_of[item.agent_class], maps
         )
         if base is not None:
             bases[name] = base

@@ -159,6 +159,9 @@ def test_control_tools_listed_with_allow_control_and_not_read_only(orchestrator)
 
     assert set(control) == CONTROL_TOOLS
     assert all(t.annotations.read_only_hint is False for t in control.values())
+    # Only the replica target can be set back.
+    assert control["scale_workload"].annotations.destructive_hint is False
+    assert control["cancel_job"].annotations.destructive_hint is True
 
 
 def test_control_denied_by_orchestrator_is_tool_error(production_orchestrator):

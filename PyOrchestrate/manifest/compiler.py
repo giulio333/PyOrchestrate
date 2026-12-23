@@ -11,11 +11,10 @@ from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator
 from PyOrchestrate.core.utilities.command_handler import CommandPermissions
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
 from PyOrchestrate.core.workloads.config_map import (
-    AcceptedConfigMap,
     ConfigMapRef,
-    ConfigMapSnapshot,
     ConfigMapSpec,
     ConfigValue,
+    PreparedConfigMap,
     prepare_config_map,
     validate_label,
 )
@@ -141,7 +140,7 @@ def _describe(error: Exception) -> str:
     return f"Config validation raised {type(error).__name__}"
 
 
-def _config_maps(value: object) -> dict[str, tuple[ConfigMapSpec, AcceptedConfigMap]]:
+def _config_maps(value: object) -> dict[str, tuple[ConfigMapSpec, PreparedConfigMap]]:
     maps = {}
     for name, data in _resources(value, "configMaps").items():
         path = f"configMaps.{name}"
@@ -149,11 +148,9 @@ def _config_maps(value: object) -> dict[str, tuple[ConfigMapSpec, AcceptedConfig
             raise ManifestError(f"{path}: must be a mapping")
         spec = ConfigMapSpec(name, data)
         try:
-            prepared = prepare_config_map(spec)
+            maps[name] = spec, prepare_config_map(spec)
         except ValueError as error:
             raise ManifestError(f"{path}: {error}") from error
-        snapshot = ConfigMapSnapshot(name, 1, tuple(data))
-        maps[name] = spec, AcceptedConfigMap(prepared, snapshot)
     return maps
 
 
@@ -182,7 +179,7 @@ def _deployment(
     name: str,
     value: object,
     agents: Mapping[str, type[AgentProtocol]],
-    maps: Mapping[str, AcceptedConfigMap],
+    maps: Mapping[str, PreparedConfigMap],
     base: AgentTemplate | None,
     opaque: bool,
 ) -> DeploymentSpec:
@@ -353,12 +350,12 @@ def compile_manifest(
     )
     commands = _commands(settings["commands"]) if "commands" in settings else None
     maps = _config_maps(root.get("configMaps", {}))
-    accepted = {name: item for name, (_, item) in maps.items()}
+    prepared = {name: item for name, (_, item) in maps.items()}
     bases = running.bases if running is not None else {}
     opaque = running.opaque if running is not None else frozenset()
     deployments = {
         name: _deployment(
-            name, value, agents, accepted, bases.get(name), name in opaque
+            name, value, agents, prepared, bases.get(name), name in opaque
         )
         for name, value in _resources(root["deployments"], "deployments").items()
     }

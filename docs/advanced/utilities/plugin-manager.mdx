@@ -19,17 +19,15 @@ The constructor stores the container but does not immediately extract plugins. D
 
 ## Discovery rules
 
-The current implementation builds a set of public attribute names from:
+Public attribute names are collected, in this order, from:
 
-- the concrete plugin container class;
+- the plugin container class and its parents, starting from the base class;
 - the container instance;
-- `_custom_attr`, when present.
+- `_custom_attr`, which holds the constructor's keyword arguments.
 
 It resolves every name with `getattr()`, so the container's own attribute-resolution rules determine precedence. Values are ignored when they are `None`, a function, method or class. Other public values are treated as plugin instances and are expected to implement the plugin protocol.
 
-<Note>
-Discovery order is derived from a Python `set`; do not rely on plugin initialization or finalization order.
-</Note>
+Plugins are initialized and finalized in the order their names are first found: the inherited ones, then those of the class, then those only the constructor adds. A subclass replaces an inherited plugin by assigning the same name, or removes it by assigning `None`.
 
 ## Lifecycle methods
 

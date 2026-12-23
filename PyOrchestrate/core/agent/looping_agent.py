@@ -165,8 +165,11 @@ class LoopingAgent(BaseAgent):
         """
         try:
             self.cycle()
-        except RecoverableException as e:
-            self.logger.error(f"Recoverable error: {e}")
+        except RecoverableException as error:
+            self._log_recoverable(error)
+
+    def _log_recoverable(self, error: RecoverableException) -> None:
+        self.logger.error(f"Recoverable error: {error}")
 
     @abstractmethod
     def cycle(self) -> None:

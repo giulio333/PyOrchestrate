@@ -37,15 +37,16 @@ class PluginManager:
                 return False
             return True
 
-        # Collect all potential attribute names from class and instance
-        all_keys: set[str] = set()
-        all_keys.update(plugins.__class__.__dict__.keys())
-        all_keys.update(vars(plugins).keys())
-        if hasattr(plugins, "_custom_attr"):
-            all_keys.update(plugins._custom_attr.keys())
+        # A dict, not a set: plugins start in the order they are defined, from
+        # the base class down, then the ones given to the constructor.
+        keys: dict[str, None] = {}
+        for klass in reversed(type(plugins).__mro__):
+            keys.update(dict.fromkeys(vars(klass)))
+        keys.update(dict.fromkeys(vars(plugins)))
+        keys.update(dict.fromkeys(getattr(plugins, "_custom_attr", ())))
 
         # Use getattr to resolve each attribute (respects __getattribute__ priority)
-        for key in all_keys:
+        for key in keys:
             if key.startswith("_"):
                 continue
             try:

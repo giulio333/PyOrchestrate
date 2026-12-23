@@ -44,7 +44,7 @@ Per condividere valori di configurazione non sensibili tra agent puoi usare una 
 
 Ogni tentativo riceve copie indipendenti della configurazione e dei plugin. Per eseguire agent in processi separati servono classi importabili e input compatibili con spawn; negli script, avvia l'orchestrator sotto `if __name__ == "__main__":`.
 
-Una volta assegnato a un Job o a un Deployment, un nome mantiene quel tipo per tutta la durata dell'orchestrator. Anche lo stato accettato rimane disponibile per la stessa durata.
+Una volta assegnato a un Job o a un Deployment, un nome mantiene quel tipo, e il suo stato rimane disponibile, finché non [rimuovi il workload](/it/learn/orchestrator/deployments#rimuovere-un-workload).
 
 ## Capacità e arresto
 

@@ -10,8 +10,7 @@ from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.utilities.validation import ValidationResult
 from PyOrchestrate.core.workloads.config_map import (
-    AcceptedConfigMap,
-    ConfigMapSnapshot,
+    PreparedConfigMap,
     prepare_config_map,
 )
 from PyOrchestrate.core.workloads.spec import prepare_spec
@@ -104,10 +103,9 @@ def inline(field: str, value: Any) -> dict[str, Any]:
     return document
 
 
-def accepted(key: str, value: Any) -> dict[str, AcceptedConfigMap]:
+def published(key: str, value: Any) -> dict[str, PreparedConfigMap]:
     name = "report-settings"
-    prepared = prepare_config_map(ConfigMapSpec(name, {key: value}))
-    return {name: AcceptedConfigMap(prepared, ConfigMapSnapshot(name, 1, (key,)))}
+    return {name: prepare_config_map(ConfigMapSpec(name, {key: value}))}
 
 
 def error_of(document: Any) -> str:
@@ -245,7 +243,7 @@ def test_inline_config_sets_the_fields_of_one_deployment():
 
     assert isinstance(first.template.config, ReportWorker.Config)
     assert first.template.config.timeout == 5.0
-    prepared = prepare_spec(first, config_maps=accepted("suffix", "shared"))
+    prepared = prepare_spec(first, config_maps=published("suffix", "shared"))
     config, _ = prepared.revision(1).copy_inputs()
     assert isinstance(config, ReportWorker.Config)
     assert (config.timeout, config.suffix) == (5.0, "shared")

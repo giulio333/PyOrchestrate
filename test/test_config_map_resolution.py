@@ -8,6 +8,7 @@ import pytest
 from PyOrchestrate import AgentTemplate, ConfigMapRef, ConfigMapSpec, DeploymentSpec
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.utilities.validation import ValidationResult
+from PyOrchestrate.core.workloads.config_map import prepare_config_map
 from PyOrchestrate.core.workloads.spec import prepare_spec
 from test import test_workload_lifecycle
 
@@ -49,8 +50,10 @@ def test_reference_overrides_only_its_typed_field(engine):
     }
     inline = Worker.Config(limit=2, delay=0.5)
     template = deployment(MappingProxyType(refs), config=inline)
-    prepared = prepare_spec(template, config_maps=engine._controller.config_maps)
-    assert prepared.config_map_versions == (("defaults", 1),)
+    prepared = prepare_spec(template, config_maps=published(engine))
+    assert prepared.config_maps == (
+        prepare_config_map(ConfigMapSpec("defaults", values)),
+    )
     assert prepared.spec.template.config_refs is None
     assert (inline.limit, inline.delay, inline.queues) == (2, 0.5, [])
     assert template.template.config_refs == refs
@@ -102,6 +105,25 @@ def test_invalid_resolved_config_keeps_previous_workload(engine, field, ref, err
         engine.apply(deployment({field: ref}, target=1))
     assert engine.workload("app") == original
     assert engine.worker_pool.occupied_count == 0
+
+
+def published(engine):
+    return {
+        name: item.prepared for name, item in engine.resources().config_maps.items()
+    }
+
+
+def test_apply_rejects_a_map_recreated_with_other_values(engine):
+    """The new map restarts from version 1, which the old one had too."""
+    engine.apply_config_map(ConfigMapSpec("defaults", {"batch": 1}))
+    spec = deployment({"limit": ConfigMapRef("defaults", "batch")})
+    stale = prepare_spec(spec, config_maps=published(engine))
+    engine.remove_config_map("defaults")
+    engine.apply_config_map(ConfigMapSpec("defaults", {"batch": 2}))
+
+    with pytest.raises(ValueError, match="defaults.*reapply"):
+        engine._accept(stale)
+    assert engine.workloads() == ()
 
 
 @pytest.mark.parametrize("changed", ["defaults", "other"])

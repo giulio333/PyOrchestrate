@@ -17,11 +17,7 @@ from typing import NoReturn
 
 from PyOrchestrate.core.agent.base_agent import AgentProtocol, BaseAgent
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
-from PyOrchestrate.core.workloads.config_map import (
-    AcceptedConfigMap,
-    ConfigMapSnapshot,
-    prepare_config_map,
-)
+from PyOrchestrate.core.workloads.config_map import prepare_config_map
 from PyOrchestrate.core.workloads.spec import prepare_spec
 from PyOrchestrate.manifest.compiler import (
     CommandsConfig,
@@ -144,18 +140,13 @@ def _admit(
 ) -> None:
     """Start the engine and hand it every resource, unless a stop arrives."""
     orchestrator.manifest_runtime = ManifestRuntime(orchestrator, manifest, agents)
-    accepted = {}
-    for config_map in manifest.config_maps:
-        snapshot = ConfigMapSnapshot(config_map.name, 1, tuple(config_map.data))
-        accepted[config_map.name] = AcceptedConfigMap(
-            prepare_config_map(config_map), snapshot
-        )
+    maps = {spec.name: prepare_config_map(spec) for spec in manifest.config_maps}
     deployments = []
     # Before taking the lock, because clients would wait for the validators.
     for deployment in manifest.deployments:
         if stopping():
             return
-        deployments.append(prepare_spec(deployment, config_maps=accepted))
+        deployments.append(prepare_spec(deployment, config_maps=maps))
     # As one change: a client sees all the resources, at generation 1.
     with orchestrator._changing():
         for service in manifest.services:

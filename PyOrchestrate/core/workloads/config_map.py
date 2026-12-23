@@ -52,6 +52,13 @@ class AcceptedConfigMap:
     snapshot: ConfigMapSnapshot
 
 
+def prepared_maps(
+    accepted: Mapping[str, AcceptedConfigMap],
+) -> dict[str, PreparedConfigMap]:
+    """Return the content of published ConfigMaps, as workloads resolve it."""
+    return {name: item.prepared for name, item in accepted.items()}
+
+
 def validate_label(value: str, field: str) -> None:
     if type(value) is not str or not value or value != value.strip():
         raise ValueError(
@@ -99,18 +106,18 @@ def prepare_config_map(spec: ConfigMapSpec) -> PreparedConfigMap:
 
 
 def resolve_map_value(
-    maps: Mapping[str, AcceptedConfigMap],
+    maps: Mapping[str, PreparedConfigMap],
     decoded: dict[str, dict[str, ConfigValue]],
     ref: ConfigMapRef,
     source: str,
-) -> tuple[ConfigValue, int]:
+) -> ConfigValue:
     validate_label(ref.name, f"{source} name")
     validate_label(ref.key, f"{source} key")
-    if (accepted := maps.get(ref.name)) is None:
+    if (prepared := maps.get(ref.name)) is None:
         raise ValueError(f"{source}: ConfigMap does not exist")
     if ref.name not in decoded:
-        decoded[ref.name] = json.loads(accepted.prepared.canonical_json)
+        decoded[ref.name] = json.loads(prepared.canonical_json)
     data = decoded[ref.name]
     if ref.key not in data:
         raise ValueError(f"{source}: key does not exist")
-    return data[ref.key], accepted.snapshot.version
+    return data[ref.key]

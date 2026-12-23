@@ -41,6 +41,8 @@ from PyOrchestrate.core.workloads.state import (
 logger = getLogger(__name__)
 _Result = TypeVar("_Result")
 
+_RETRY_AFTER_ERROR = 1.0
+
 
 class WorkloadTypeError(ValueError):
     """The operation does not apply to the existing workload type."""
@@ -172,11 +174,13 @@ class WorkloadController:
         spec = prepared.spec
 
         def apply():
-            for name, version in prepared.config_map_versions:
-                accepted = self.config_maps.get(name)
-                if accepted is None or accepted.snapshot.version != version:
+            for used in prepared.config_maps:
+                # By content: a map removed and created again restarts at version 1.
+                accepted = self.config_maps.get(used.name)
+                if accepted is None or accepted.prepared != used:
                     raise ValueError(
-                        f"ConfigMap {name!r} changed during validation; reapply the workload"
+                        f"ConfigMap {used.name!r} changed during validation; "
+                        "reapply the workload"
                     )
             state = self._states.get(spec.name)
             if state is not None:
@@ -367,7 +371,7 @@ class WorkloadController:
             (
                 deadline
                 for state in self._states.values()
-                if (deadline := self._reconcile(state, now)) is not None
+                if (deadline := self._try_reconcile(state, now)) is not None
             ),
             default=None,
         )
@@ -401,6 +405,19 @@ class WorkloadController:
         if not self._attempts:
             self.drained.set()
 
+    def _try_reconcile(self, state: WorkloadState, now: float) -> float | None:
+        """Reconcile one workload and return when to look at it again.
+
+        An error must not end the thread that moves every workload: the step is
+        tried again shortly after.
+        """
+        try:
+            return self._reconcile(state, now)
+        except Exception:
+            name = state.prepared.spec.name
+            logger.exception("Could not reconcile workload %r", name)
+            return now + _RETRY_AFTER_ERROR
+
     def _reconcile(self, state: WorkloadState, now: float) -> float | None:
         decision = reconcile(state, now, self._min_ready_time)
         for instance_id in decision.revoke:
@@ -408,8 +425,8 @@ class WorkloadController:
             del state.instances[instance_id]
         for key in decision.stop:
             _, instance = self._attempts[key]
-            instance.stopping = True
             self._stop(instance.name, key)
+            instance.stopping = True
         for item in state.instances.values():
             replaced = item.revision.number < state.minimum_revision
             if (
@@ -419,8 +436,8 @@ class WorkloadController:
                 and (replaced or state.removing)
             ):
                 # Its slot or its name is awaited: an ignored stop must end.
-                item.forced = True
                 self._terminate(item.name, item.key)
+                item.forced = True
         for _ in range(decision.create):
             instance_id = uuid4()
             name = state.prepared.spec.name
