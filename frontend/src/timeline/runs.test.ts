@@ -94,6 +94,19 @@ test('a replica whose start was forgotten and then replaced', () => {
     expect(agentsOf(arrange(runs, [web])[0])).toEqual([['web-a', 'web-b'], ['web-c']]);
 });
 
+test.each([
+    ['web-a', 'web-b'],
+    ['web-b', 'web-a'],
+])('rows without a start stay where they are, ps listing %s first', (first, second) => {
+    const agents = [live(first, 'web'), live(second, 'web')];
+    const places = (runs: Run[]) => arrange(runs, [web])[0]?.rows.map(row => row.runs[0]!.agent);
+    expect(places(buildRuns([], agents))).toEqual(['web-a', 'web-b']);
+    const past = log();
+    past.end(T, 'web-b', web);
+    const left = agents.filter(agent => agent.agent_name !== 'web-b');
+    expect(places(buildRuns(past.events, left))).toEqual(['web-a', 'web-b']);
+});
+
 test('an end without start nor workload is ignored, as a dead agent is', () => {
     const past = log();
     past.add(T, 'agent_terminated', 'web', { outcome: 'failed' });

@@ -116,3 +116,28 @@ test.each([
     const failed = job('report', { result: 'failed' });
     expect(tell(log(), T, workload('web', changes), later, failed)).toEqual({ note });
 });
+
+// Two replicas of which some are still on revision 1, everything in place.
+const behind: Partial<Workload> = {
+    template_revision: 2, desired_replicas: 2, active: 2, ready: 2, available: 2,
+    instance_revisions: [{ revision: 1, instances: 1 }, { revision: 2, instances: 1 }],
+};
+
+test('replicas only pinned to an older revision are not moving', () => {
+    const pinned = workload('web', {
+        ...behind, instance_revisions: [{ revision: 1, instances: 2 }],
+    });
+    expect(tell(log(), T, pinned)).toEqual(fine);
+    const api = workload('api', { desired_replicas: 2 });
+    expect(tell(log(), T, pinned, api)).toEqual({ note: 'api is starting 1 replica' });
+});
+
+test.each([
+    ['a replica starting', { active: 1, ready: 1, available: 1, starting: 1 }],
+    ['the pause after a new replica is ready', { available: 1 }],
+    ['a replica waiting for a slot', { active: 1, ready: 1, available: 1, queued: 1 }],
+    ['an old replica stopping', { active: 1, ready: 1, available: 1, stopping: 1 }],
+])('a rollout with %s is moving', (_, numbers) => {
+    expect(tell(log(), T, workload('web', { ...behind, ...numbers })))
+        .toEqual({ note: 'web is moving to revision 2' });
+});

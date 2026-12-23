@@ -77,7 +77,7 @@ interface Found {
     open: Map<string, Run>;
     known: Set<string>;
     started: Run[];
-    /** Ended runs whose start the history has forgotten, by their end. */
+    /** Ended runs whose start the history has forgotten. */
     orphans: Run[];
 }
 
@@ -114,10 +114,13 @@ function terminate(found: Found, event: HistoryEvent, agent: string): void {
     found.known.add(agent);
 }
 
+// The same order in every browser, whatever its language.
+const byAgent = (a: Run, b: Run) => (a.agent < b.agent ? -1 : a.agent > b.agent ? 1 : 0);
+
 /**
- * The runs the history tells of, then those of the agents it says nothing about.
- * First come the runs without a start, ended and then alive, then the others by
- * the `seq` of their registration.
+ * The runs the history tells of, and those of the agents it says nothing about.
+ * First come the runs without a start, by agent name so that one which ends
+ * keeps its row, then the others by the `seq` of their registration.
  */
 export function buildRuns(events: HistoryEvent[], agents: Agent[]): Run[] {
     const found: Found = { open: new Map(), known: new Set(), started: [], orphans: [] };
@@ -128,7 +131,8 @@ export function buildRuns(events: HistoryEvent[], agents: Agent[]): Run[] {
     }
     const alive = agents.filter((agent): agent is Agent & { workload: string } =>
         agent.alive && agent.workload !== null && !found.known.has(agent.agent_name));
-    return [...found.orphans, ...alive.map(unheard), ...found.started];
+    const startless = [...found.orphans, ...alive.map(unheard)].sort(byAgent);
+    return [...startless, ...found.started];
 }
 
 /** The workload of the run, also when the history has cut its name. */

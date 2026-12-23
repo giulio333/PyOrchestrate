@@ -49,12 +49,21 @@ function openFailure(workloads: Workload[], runs: Run[], now: number): Note | nu
     return latest && { note: `${latest.name} failed at ${time(latest.at, now)}`, tone: 'bad' };
 }
 
+/** Whether every replica asked for is in place and nothing else is going on. */
+function settled(workload: Workload): boolean {
+    const { desired_replicas, ready, available, active, queued, starting, stopping } = workload;
+    return [ready, available, active].every(count => count === desired_replicas)
+        && queued + starting + stopping === 0;
+}
+
 /** What a Deployment is still doing, null once it has settled. */
 function change(workload: Workload): string | null {
     const { name, template_revision, ready, stopping } = workload;
     if (workload.workload_type !== 'deployment') return null;
     const replicas = (count: number) => `${count} ${count === 1 ? 'replica' : 'replicas'}`;
-    if (workload.instance_revisions.some(item => item.revision < template_revision)) {
+    // Settled, older replicas are only pinned: no rollout has been asked for.
+    const behind = workload.instance_revisions.some(item => item.revision < template_revision);
+    if (behind && !settled(workload)) {
         return `${name} is moving to revision ${template_revision}`;
     }
     const missing = (workload.desired_replicas ?? 0) - ready;
