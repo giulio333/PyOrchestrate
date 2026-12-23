@@ -2,7 +2,8 @@
 
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, fields
+from copy import deepcopy
+from dataclasses import dataclass, fields, replace
 import json
 import re
 
@@ -18,8 +19,9 @@ from PyOrchestrate.core.utilities.command_handler import CommandPermissions
 from PyOrchestrate.core.workloads.config_map import AcceptedConfigMap
 from PyOrchestrate.core.workloads.spec import (
     AgentTemplate,
-    config_from_values,
+    render_setting,
     resolve_refs,
+    with_settings,
 )
 from PyOrchestrate.core.workloads.state import AcceptedDeployment
 from PyOrchestrate.manifest.compiler import CommandsConfig
@@ -52,6 +54,8 @@ class LiveManifest:
     """Every agent class a manifest applied to it may name."""
     bases: Mapping[str, AgentTemplate]
     """The settings a Deployment keeps although the document omits them."""
+    opaque: frozenset[str]
+    """The Deployments whose Config takes no value from the document."""
     lost_refs: Mapping[str, frozenset[str]]
     """The Config fields whose ConfigMap no longer provides a usable value."""
     code_only: tuple[CodeOnly, ...]
@@ -109,19 +113,20 @@ def _deployment(
         CodeOnly((*path, "config", field), text)
         for field, text in declaration.code_only.items()
     ]
+    if declaration.opaque:
+        extra.insert(0, CodeOnly((*path, "config")))
     if base is not None and base.plugin is not None:
         extra.append(CodeOnly((*path, "plugin")))
     if lost:
         extra += [
-            CodeOnly((*path, "config", field), json.dumps(value, ensure_ascii=False))
+            CodeOnly((*path, "config", field), render_setting(value))
             for field, value in lost.items()
         ]
         base = base or AgentTemplate(item.agent_class)
-        config = config_from_values(item.agent_class, lost, base.config)
-        base = AgentTemplate(item.agent_class, config, base.plugin)
+        base = replace(base, config=with_settings(item.agent_class, lost, base.config))
     entry: _Document = {"agent": agent, "replicas": item.replicas}
     if declaration.values:
-        entry["config"] = dict(declaration.values)
+        entry["config"] = deepcopy(dict(declaration.values))
     if usable:
         entry["configRefs"] = {
             field: {
@@ -138,19 +143,25 @@ def _deployment(
     return entry, base, frozenset(lost), extra
 
 
-def _can_express(
+def can_express(
     route: RouteSpec,
     services: Mapping[str, str],
-    deployments: Mapping[str, AcceptedDeployment],
+    agents: Mapping[str, type[AgentProtocol]],
 ) -> bool:
+    """Tell whether a manifest can hold a Route.
+
+    Args:
+        route: The Route.
+        services: The Deployment behind each Service a manifest can hold.
+        agents: The agent class of each Deployment.
+    """
     if (
         route.path is None
         or route.side_effect_capabilities
         or route.service not in services
     ):
         return False
-    agent = deployments[services[route.service]].agent_class
-    declared = collect_capabilities(agent)
+    declared = collect_capabilities(agents[services[route.service]])
     return all(
         name in declared and not declared[name].side_effects
         for name in route.capabilities
@@ -221,6 +232,7 @@ def project(
         code_only += extra
     document["deployments"] = deployments
 
+    classes = {name: item.agent_class for name, item in resources.deployments.items()}
     services: dict[str, str] = {}
     for name, service in resources.services.items():
         if service.workload in deployments:
@@ -233,7 +245,7 @@ def project(
         }
     routes = []
     for route in resources.routes:
-        if _can_express(route, services, resources.deployments):
+        if can_express(route, services, classes):
             routes.append(
                 {
                     "path": route.path,
@@ -246,4 +258,7 @@ def project(
             code_only.append(CodeOnly(("gateway", "routes", address), route.service))
     if routes and config.gateway is not None:
         document["gateway"] = {"port": config.gateway.port, "routes": routes}
-    return LiveManifest(document, names, bases, lost_refs, tuple(code_only))
+    opaque = frozenset(
+        name for name, item in resources.deployments.items() if item.declaration.opaque
+    )
+    return LiveManifest(document, names, bases, opaque, lost_refs, tuple(code_only))

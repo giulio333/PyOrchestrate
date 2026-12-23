@@ -27,7 +27,12 @@ from PyOrchestrate.manifest.compiler import (
     _describe,
     compile_manifest,
 )
-from PyOrchestrate.manifest.projection import LiveManifest, commands_of, project
+from PyOrchestrate.manifest.projection import (
+    LiveManifest,
+    can_express,
+    commands_of,
+    project,
+)
 from PyOrchestrate.manifest.yaml_loader import ManifestError
 from PyOrchestrate.web_interface.gateway_routes import RouteSpec
 
@@ -135,7 +140,7 @@ def _sources(declaration: Declaration, ignored: frozenset[str]) -> tuple[dict, .
     """Tell where each setting comes from."""
     return tuple(
         {name: value for name, value in part.items() if name not in ignored}
-        for part in (declaration.values, declaration.refs, declaration.code_only)
+        for part in (declaration.values, declaration.refs)
     )
 
 
@@ -247,24 +252,36 @@ class ManifestRuntime:
         if not self._lock.acquire(blocking=False):
             raise ManifestConflict("another apply is in progress")
         try:
+            engine = self.orchestrator
+            if engine._monitor_thread is None:
+                raise ManifestConflict("the orchestrator has not started yet")
             now, live = self._read()
             if expected_generation not in (None, now.generation):
                 raise ManifestConflict(
                     f"the generation is {now.generation}, not {expected_generation}"
                 )
             manifest = compile_manifest(document, live.agents, running=live)
+            created = [
+                spec.name
+                for spec in manifest.deployments
+                if spec.name not in now.deployments
+            ]
             steps = self._plan(manifest, document, now, live, prune)
             changes = tuple(step.change for step in steps)
             if dry_run or not steps:
                 return ApplyResult(now.generation, changes, dry_run)
-            with self.orchestrator._changing():
-                if self.generation != now.generation:
-                    raise ManifestConflict(
-                        "the resources changed while the manifest was being "
-                        "checked; try again"
-                    )
-                self._run(steps)
-            return ApplyResult(self.generation, changes, dry_run)
+            # The outer lock keeps other changes out of the number returned.
+            with engine._resources_lock:
+                with engine._changing():
+                    if self.generation != now.generation:
+                        raise ManifestConflict(
+                            "the resources changed while the manifest was being "
+                            "checked; try again"
+                        )
+                    for name in created:
+                        self._refuse_taken_name(name)
+                    self._run(steps)
+                return ApplyResult(self.generation, changes, dry_run)
         finally:
             self._lock.release()
 
@@ -281,7 +298,7 @@ class ManifestRuntime:
                 f"these fields only change with a restart: {', '.join(fields)}"
             )
         wanted = _prepare(manifest, now)
-        removals = self._removals(wanted, live)
+        removals = self._removals(wanted, now, live)
         if removals and not prune:
             names = ", ".join(f"{s.change.kind} {s.change.name}" for s in removals)
             raise ManifestConflict(f"removing resources requires prune: {names}")
@@ -374,7 +391,7 @@ class ManifestRuntime:
                 action, details = "create", [f"replicas {replicas}"]
             else:
                 lost = live.lost_refs[name] - _written_fields(document, name)
-                reason = self._rollout_reason(old, item)
+                reason = self._rollout_reason(old, item, name in live.bases)
                 rollout = reason is not None
                 action = "rollout" if rollout else "update"
                 details = [reason] if reason is not None else []
@@ -398,12 +415,14 @@ class ManifestRuntime:
         return steps
 
     @staticmethod
-    def _rollout_reason(old: AcceptedDeployment, new: PreparedSpec) -> str | None:
+    def _rollout_reason(
+        old: AcceptedDeployment, new: PreparedSpec, keeps_settings: bool
+    ) -> str | None:
         if old.template_key != new.template_key:
             agent_class = new.spec.template.agent_class
             if old.agent_class is agent_class:
                 return "config changed"
-            if old.declaration.base is not None:
+            if keeps_settings:
                 raise ManifestConflict(
                     f"deployment {old.name}: another agent would lose the settings "
                     "made in code"
@@ -461,21 +480,47 @@ class ManifestRuntime:
             steps.append(_Step(change, partial(self._set_route, path, route)))
         return steps
 
-    def _removals(self, wanted: _Wanted, live: LiveManifest) -> list[_Step]:
+    @staticmethod
+    def _expressible(wanted: _Wanted, now: Resources) -> tuple[list[str], list[str]]:
+        """Name the Services and the Routes in force the document should list.
+
+        They include those a new Deployment or Service makes expressible, which
+        would otherwise be missing only from the next apply.
+        """
+        classes = {
+            **{name: item.agent_class for name, item in now.deployments.items()},
+            **{
+                name: item.spec.template.agent_class
+                for name, item in wanted.deployments.items()
+            },
+        }
+        targets = {name: spec.workload for name, spec in now.services.items()}
+        listed = {name: item for name, item in targets.items() if item in classes}
+        after = {**listed, **{n: spec.workload for n, spec in wanted.services.items()}}
+        routes = [
+            str(route.path)
+            for route in now.routes
+            if can_express(route, listed, classes) or can_express(route, after, classes)
+        ]
+        return list(listed), routes
+
+    def _removals(
+        self, wanted: _Wanted, now: Resources, live: LiveManifest
+    ) -> list[_Step]:
         """Remove what the document no longer has, users before what they use."""
         engine = self.orchestrator
         document: dict = dict(live.document)
-        routes = document.get("gateway", {}).get("routes", ())
+        services, routes = self._expressible(wanted, now)
         groups: tuple[tuple[str, list[str], dict, Callable[[str], object]], ...] = (
             (
                 "route",
-                [route["path"] for route in routes],
+                routes,
                 wanted.routes,
                 lambda path: self._set_route(path, None),
             ),
             (
                 "service",
-                list(document.get("services", ())),
+                services,
                 wanted.services,
                 engine.remove_service,
             ),

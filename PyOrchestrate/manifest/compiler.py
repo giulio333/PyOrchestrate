@@ -184,6 +184,7 @@ def _deployment(
     agents: Mapping[str, type[AgentProtocol]],
     maps: Mapping[str, AcceptedConfigMap],
     base: AgentTemplate | None,
+    opaque: bool,
 ) -> DeploymentSpec:
     path = f"deployments.{name}"
     entry = _fields(value, path, ("agent", "replicas"), ("config", "configRefs"))
@@ -198,13 +199,13 @@ def _deployment(
             raise ManifestError(f"{path}.configRefs.{field}: already set in config")
     replicas = _integer(entry["replicas"], f"{path}.replicas", 0)
     agent_class = agents[agent]
-    if values and not has_defaults(getattr(agent_class, "Config")):
-        raise ManifestError(
-            f"{path}.config: the Config of {agent!r} requires arguments, so its "
-            "fields can only be set in code"
-        )
     if base is None or base.agent_class is not agent_class:
-        base = AgentTemplate(agent_class)
+        base, opaque = AgentTemplate(agent_class), False
+    if values and (opaque or not has_defaults(getattr(agent_class, "Config"))):
+        raise ManifestError(
+            f"{path}.config: this Config cannot be built from its defaults, so it "
+            "can only be set in code"
+        )
     try:
         config = base.config
         if values:
@@ -354,8 +355,11 @@ def compile_manifest(
     maps = _config_maps(root.get("configMaps", {}))
     accepted = {name: item for name, (_, item) in maps.items()}
     bases = running.bases if running is not None else {}
+    opaque = running.opaque if running is not None else frozenset()
     deployments = {
-        name: _deployment(name, value, agents, accepted, bases.get(name))
+        name: _deployment(
+            name, value, agents, accepted, bases.get(name), name in opaque
+        )
         for name, value in _resources(root["deployments"], "deployments").items()
     }
     _check_capacity(deployments, max_workers, running)

@@ -4,6 +4,8 @@ from collections.abc import Callable, Iterator
 import json
 from pathlib import Path
 import socket
+from typing import Any
+from uuid import uuid4
 
 import pytest
 
@@ -322,6 +324,7 @@ def test_a_config_with_required_arguments_takes_no_values(start):
     engine = start()
     required_arguments(engine)
     assert code_only(engine) == {
+        ("deployments", "app", "config"): None,
         ("deployments", "app", "config", "host"): None,
         ("deployments", "app", "config", "token"): None,
     }
@@ -499,3 +502,139 @@ def test_registered_agents_keep_their_names(start):
 def test_the_runtime_is_created_once(start):
     engine = start()
     assert runtime_of(engine) is runtime_of(engine) is engine.manifest_runtime
+
+
+class Special(Worker.Config):
+    label: str = "own-default"
+
+
+class Handler:
+    def __init__(self):
+        self._private = 1
+
+
+class Random(Worker):
+    class Config(Worker.Config):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.id = uuid4().hex
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        AgentTemplate(Worker, Special(ratio=2.0)),
+        AgentTemplate(Random),
+        AgentTemplate(Worker, Worker.Config(handler=Handler())),
+    ],
+)
+def test_a_replicas_change_keeps_an_unusual_config(start, template):
+    engine = start()
+    engine.apply(DeploymentSpec("app", template, 1))
+    before = engine.resources().deployments["app"]
+    document = document_of(engine)
+    assert runtime_of(engine).apply(document).changes == ()
+    document["deployments"]["app"]["replicas"] = 2
+    result = runtime_of(engine).apply(document)
+    assert [item.detail for item in result.changes] == ["replicas 1 -> 2"]
+    after = engine.resources().deployments["app"]
+    assert after.template_key == before.template_key
+
+
+def test_a_config_kept_whole_takes_no_values(start):
+    engine = start()
+    engine.apply(DeploymentSpec("app", AgentTemplate(Worker, Special()), 1))
+    assert code_only(engine) == {("deployments", "app", "config"): None}
+    document = document_of(engine)
+    document["deployments"]["app"]["config"] = {"ratio": 2.0}
+    with pytest.raises(ManifestError, match="can only be set in code"):
+        runtime_of(engine).apply(document)
+
+
+def test_a_service_that_starts_to_work_is_reported_at_once(start):
+    engine = start(PLAIN)
+    deploy(engine, "other")
+    engine.apply_service(ServiceSpec("app", "missing"))
+    document = document_of(engine)
+    document["deployments"]["missing"] = {"agent": "Worker", "replicas": 1}
+    with pytest.raises(ManifestConflict, match="prune: route /app, service app"):
+        runtime_of(engine).apply(document)
+    result = runtime_of(engine).apply(document, prune=True)
+    assert [(item.kind, item.action) for item in result.changes] == [
+        ("deployment", "create"),
+        ("route", "delete"),
+        ("service", "delete"),
+    ]
+    assert runtime_of(engine).apply(document, prune=True).changes == ()
+
+
+def test_a_lost_value_of_any_type_is_described(start):
+    class Loose(Worker):
+        class Config(Worker.Config):
+            target: Any = None
+
+            def validate(self):
+                self.target = Path(self.target or "/")
+                return []
+
+    engine = start()
+    engine.apply_config_map(ConfigMapSpec("shared", {"target": "/data"}))
+    refs = {"target": ConfigMapRef("shared", "target")}
+    engine.apply(DeploymentSpec("app", AgentTemplate(Loose, config_refs=refs), 1))
+    engine.remove_config_map("shared")
+    assert code_only(engine) == {("deployments", "app", "config", "target"): '"/data"'}
+    assert runtime_of(engine).apply(document_of(engine)).changes == ()
+
+
+def test_changing_the_agent_would_lose_a_value_without_its_config_map(start):
+    engine = start()
+    deploy(engine, "spare", agent=Other)
+    config_map_removed(engine)
+    document = document_of(engine)
+    document["deployments"]["app"]["agent"] = "Other"
+    with pytest.raises(ManifestConflict, match="settings made in code"):
+        runtime_of(engine).apply(document)
+
+
+def test_a_described_document_is_a_copy(start):
+    engine = start()
+
+    class Tagged(Worker):
+        class Config(Worker.Config):
+            tags: list[str] = []
+
+    deploy(engine, agent=Tagged, tags=["a"])
+    document_of(engine)["deployments"]["app"]["config"]["tags"].append("b")
+    assert document_of(engine)["deployments"]["app"]["config"] == {"tags": ["a"]}
+
+
+def test_a_name_taken_during_the_check_changes_nothing(start, monkeypatch):
+    engine = start()
+    deploy(engine)
+    runtime = runtime_of(engine)
+    document = document_of(engine)
+    document["configMaps"] = {"new": {"key": 1}}
+    document["deployments"]["job"] = {"agent": "Worker", "replicas": 1}
+    plan = runtime._plan
+
+    def plan_then_lose_the_name(*args):
+        steps = plan(*args)
+        only_a_job(engine)  # A Job does not change the generation.
+        return steps
+
+    monkeypatch.setattr(runtime, "_plan", plan_then_lose_the_name)
+    with pytest.raises(ManifestConflict, match="a Job has this name"):
+        runtime.apply(document)
+    assert engine.resources().config_maps == {}
+
+
+def test_an_orchestrator_that_has_not_started_is_refused():
+    engine = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+    try:
+        document = document_of(engine)
+        document["orchestrator"]["maxWorkers"] = 9
+        with pytest.raises(ManifestConflict, match="has not started"):
+            runtime_of(engine).apply(document)
+        assert engine.config.max_workers == 5
+    finally:
+        engine.shutdown()

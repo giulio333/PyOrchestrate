@@ -1,6 +1,7 @@
 """Differences between manifests, applied to a real orchestrator."""
 
 from collections.abc import Iterator
+from contextlib import contextmanager
 from copy import deepcopy
 from threading import Event, Thread
 from typing import Any
@@ -11,6 +12,7 @@ from PyOrchestrate import Orchestrator, RunMode
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.workloads.state import RevisionCount
+from PyOrchestrate.manifest import commands
 from PyOrchestrate.manifest.compiler import compile_manifest
 from PyOrchestrate.manifest.runtime import (
     ApplyResult,
@@ -18,6 +20,7 @@ from PyOrchestrate.manifest.runtime import (
     ManifestApplyError,
     ManifestConflict,
     ManifestRuntime,
+    runtime_of,
 )
 from PyOrchestrate.manifest.yaml_loader import ManifestError
 from test.test_workload_lifecycle import wait_for
@@ -480,3 +483,66 @@ def test_apply_after_the_shutdown_is_refused(runtime, document):
         runtime.apply(document)
     assert error.value.applied == ()
     assert runtime.generation == 1
+
+
+def test_the_generation_returned_is_the_one_of_the_apply(runtime, document):
+    """A change right after the apply must not pass for part of it."""
+    engine = runtime.orchestrator
+    changing = engine._changing
+    others = []
+
+    @contextmanager
+    def changing_then_scaled():
+        with changing():
+            yield
+        if not others and not engine._changes_open:
+            others.append(Thread(target=engine.scale, args=("workers", 3)))
+            others[0].start()
+            others[0].join(0.3)
+
+    document["configMaps"]["spare"]["key"] = 2
+    engine._changing = changing_then_scaled
+    try:
+        assert runtime.apply(document).generation == 2
+    finally:
+        del engine._changing
+        others[0].join(10)
+    assert engine.generation == 3
+
+
+def test_clients_are_answered_while_a_manifest_starts(document):
+    release.clear()
+    validating.clear()
+    orchestrator = Orchestrator(
+        Orchestrator.Config(
+            run_mode=RunMode.DAEMON,
+            enable_command_interface=False,
+            gateway=None,
+        )
+    )
+    del document["gateway"]
+    document["orchestrator"] = {}
+    release.set()
+    manifest = compile_manifest(document, AGENTS)
+    release.clear()
+    slow = manifest.deployments[1].template.config
+    slow.label = "blocking"
+    thread = Thread(
+        target=commands._admit, args=(orchestrator, manifest, AGENTS, lambda: False)
+    )
+    thread.start()
+    try:
+        assert validating.wait(5)
+        reading = Thread(
+            target=lambda: runtime_of(orchestrator).describe(), daemon=True
+        )
+        reading.start()
+        reading.join(2)
+        assert not reading.is_alive()
+        with pytest.raises(ManifestConflict, match="has not started"):
+            runtime_of(orchestrator).apply(document)
+    finally:
+        release.set()
+        thread.join(10)
+        assert orchestrator.generation == 1
+        assert orchestrator.shutdown() == []

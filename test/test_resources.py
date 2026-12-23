@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from uuid import uuid4
 
 import pytest
@@ -345,3 +345,145 @@ class Unprintable:
 def test_a_setting_that_cannot_be_shown_does_not_refuse_the_workload(engine):
     engine.apply(sample(handler=Unprintable()))
     assert "handler" in engine.resources().deployments["app"].declaration.code_only
+
+
+class Special(Sample.Config):
+    """Accepted for Sample, with defaults of its own."""
+
+    limit: int = 7
+    mode = "fast"
+
+
+class Conditional(Waiting):
+    class Config(BaseThreadAgent.Config):
+        mode: str
+
+        def __init__(self, mode="tcp", **kwargs):
+            super().__init__(**kwargs)
+            self.mode = mode
+            if mode == "tcp":
+                self.port = 80
+
+
+class Doubling(Waiting):
+    class Config(BaseThreadAgent.Config):
+        _level = 1
+
+        @property
+        def level(self):
+            return self._level
+
+        @level.setter
+        def level(self, value):
+            self._level = value * 2
+
+
+class Address(Waiting):
+    class Config(BaseThreadAgent.Config):
+        host: str = "localhost"
+
+        @property
+        def url(self):
+            return f"http://{self.host}"
+
+
+class Frozen(Waiting):
+    class Config(BaseThreadAgent.Config):
+        host: str
+
+        def __init__(self, host="localhost", tls=None, **kwargs):
+            super().__init__(**kwargs)
+            self.host = host
+            self.tls = tls
+            self._frozen = True
+
+        def __setattr__(self, name, value):
+            if getattr(self, "_frozen", False):
+                raise AttributeError("frozen")
+            object.__setattr__(self, name, value)
+
+
+class Locked(Waiting):
+    class Config(BaseThreadAgent.Config):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.lock = Lock()
+
+        def __deepcopy__(self, memo):
+            copy = object.__new__(type(self))
+            kept = {key: item for key, item in vars(self).items() if key != "lock"}
+            vars(copy).update(kept)
+            return copy
+
+
+UNUSUAL = [
+    AgentTemplate(Sample, Special(limit=8)),
+    AgentTemplate(Conditional, Conditional.Config("unix")),
+    AgentTemplate(Doubling, Doubling.Config(level=4)),
+    AgentTemplate(Address, Address.Config(url="http://override")),
+    AgentTemplate(Frozen, Frozen.Config("somewhere", tls="on")),
+    AgentTemplate(Frozen, Frozen.Config("somewhere")),
+]
+
+
+@pytest.mark.parametrize("template", UNUSUAL)
+def test_a_config_that_cannot_be_rebuilt_is_kept_whole(engine, template):
+    engine.apply(DeploymentSpec("app", template, 1))
+    declaration = engine.resources().deployments["app"].declaration
+    assert declaration.opaque
+    assert declaration.values == {}
+    assert set(declaration.code_only.values()) <= {None}
+    before = engine.resources()
+    again = replace(declaration.base, config_refs=None)
+    engine.apply(DeploymentSpec("app", again, 1))
+    assert engine.workload("app").template_revision == 1
+    assert engine.resources() == before
+
+
+def test_a_config_that_changes_when_copied_is_accepted(engine):
+    template = AgentTemplate(Locked, Locked.Config())
+    engine.apply(DeploymentSpec("app", template, 1))
+    engine.apply(DeploymentSpec("app", template, 1))
+    assert engine.generation == 1
+
+
+def test_a_random_default_is_drawn_once(engine):
+    engine.apply(DeploymentSpec("app", AgentTemplate(Derived), 1))
+    item = engine.resources().deployments["app"]
+    assert item.declaration.base.config.id == item.resolved.id
+
+
+class Handler:
+    def __init__(self):
+        self._private = 1
+
+
+def test_applying_the_same_template_again_does_not_count(engine):
+    # Its text holds a memory address, which differs in every copy.
+    spec = sample(handler=Handler())
+    engine.apply(spec)
+    engine.apply(spec)
+    assert engine.generation == 1
+
+
+def test_a_plugin_changed_by_the_caller_does_not_change_the_declaration():
+    plugin = Sample.Plugin()
+    declaration = describe_template(AgentTemplate(Sample, None, plugin))
+    plugin.added = 1
+    assert not hasattr(declaration.base.plugin, "added")
+
+
+def test_a_setting_that_holds_a_config_is_not_shown():
+    child = AgentTemplate(Sample, Sample.Config())
+    config = Sample.Config(workloads=[DeploymentSpec("child", child, 1)])
+    declaration = describe_template(AgentTemplate(Sample, config))
+    # Its defaults may hold a secret, and cannot be told from the choices.
+    assert declaration.code_only == {"workloads": None}
+
+
+def test_a_rollout_without_replicas_does_not_count(engine):
+    engine.apply(sample(0, limit=2))
+    engine.apply(sample(0, limit=3))
+    before = engine.generation
+    engine.rollout("app")
+    assert engine.generation == before

@@ -74,13 +74,20 @@ class Declaration:
     """The Config fields that plain data can set again."""
     refs: Mapping[str, ConfigMapRef]
     """The Config fields taken from a ConfigMap; they win over the others."""
-    code_only: Mapping[str, str | None]
+    code_only: Mapping[str, str | None] = field(compare=False)
     """The Config fields only code can set, as JSON text for a person to read.
 
     None when the value cannot be told from a default, which may be a secret.
+    Not compared: the text of an object may hold its memory address.
     """
     base: AgentTemplate | None = field(default=None, compare=False)
     """The class with the settings only code can make, or None without any."""
+    opaque: bool = False
+    """Whether the Config is kept whole, so data cannot set any of its fields.
+
+    Its settings cannot be told from the defaults, or do not rebuild it: it may
+    require arguments, be of a subclass, or compute some fields from others.
+    """
 
 
 @dataclass(frozen=True)
@@ -342,6 +349,18 @@ def _assign(config: BaseClass.Config, name: str, value: Any) -> None:
     setattr(config, name, deepcopy(value))
 
 
+def with_settings(
+    agent_class: type[AgentProtocol],
+    settings: Mapping[str, Any],
+    base: BaseClass.Config | None,
+) -> BaseClass.Config:
+    """Return a copy of a Config, or of the defaults, with fields of any type."""
+    config = getattr(agent_class, "Config")() if base is None else deepcopy(base)
+    for name, value in settings.items():
+        _assign(config, name, value)
+    return config
+
+
 def _own_settings(config: BaseClass.Config) -> dict[str, Any]:
     own = {key: value for key, value in vars(config).items() if key != "_custom_attr"}
     return {**own, **config._custom_attr}
@@ -366,49 +385,99 @@ def _is_plain(config_type: type[BaseClass.Config], name: str, value: Any) -> boo
     return True
 
 
-def _render(value: Any) -> str | None:
+def _holds_config(value: Any, depth: int = 0) -> bool:
+    if isinstance(value, (BaseClass.Config, BaseClass.Plugin)):
+        return True
+    if depth == 8:  # Deeper than anything a person would read.
+        return True
+    if isinstance(value, dict):
+        return any(_holds_config(item, depth + 1) for item in value.values())
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return any(_holds_config(item, depth + 1) for item in value)
+    if is_dataclass(value) and not isinstance(value, type):
+        return any(
+            _holds_config(getattr(value, item.name), depth + 1)
+            for item in fields(value)
+        )
+    return False
+
+
+def render_setting(value: Any) -> str | None:
+    """Return a setting as JSON text for a person to read, or None.
+
+    It only informs, so an odd object must not refuse a workload. A Config inside
+    the value is not shown: its defaults cannot be told from the choices.
+    """
     try:
+        if _holds_config(value):
+            return None
         return json.dumps(_as_serializable(value), ensure_ascii=False)
-    except Exception:  # It only informs: an odd object must not refuse a workload.
+    except Exception:
         return None
+
+
+def _whole_config(
+    template: AgentTemplate, config: BaseClass.Config, refs: Mapping[str, ConfigMapRef]
+) -> Declaration:
+    """Describe a Config whose settings cannot be taken apart."""
+    names = [name for name in _own_settings(config) if name not in refs]
+    return Declaration(
+        {},
+        refs,
+        {name: None for name in names if not name.startswith("_")},
+        AgentTemplate(template.agent_class, config, template.plugin),
+        opaque=True,
+    )
+
+
+def _take_apart(
+    template: AgentTemplate, config: BaseClass.Config, refs: Mapping[str, ConfigMapRef]
+) -> Declaration:
+    """Separate the settings from the defaults of a Config with plain behavior."""
+    agent_class = template.agent_class
+    config_type: type[BaseClass.Config] = getattr(agent_class, "Config")
+    base = config_type()
+    initial = _own_settings(base)
+    values: dict[str, ConfigValue] = {}
+    code: dict[str, Any] = {}
+    for name, value in _own_settings(config).items():
+        if name in refs or (name in initial and _same_setting(value, initial[name])):
+            continue
+        plain = _is_plain(config_type, name, value)
+        (values if plain else code)[name] = value
+    for name, value in code.items():
+        _assign(base, name, value)
+    rebuilt = config_from_values(agent_class, values, base)
+    ignored = frozenset(refs)
+    if type(rebuilt) is not type(config) or not _same_setting(
+        _settings(rebuilt, ignored), _settings(config, ignored)
+    ):
+        raise ValueError("the Config is not the sum of its settings")
+    kept = None
+    if code or template.plugin is not None:
+        kept = AgentTemplate(agent_class, base if code else None, template.plugin)
+    shown = {
+        name: render_setting(value)
+        for name, value in code.items()
+        if not name.startswith("_")
+    }
+    return Declaration(deepcopy(values), refs, shown, kept)
 
 
 def describe_template(template: AgentTemplate) -> Declaration:
     """Separate the settings a template makes from the defaults of its class."""
-    agent_class, config = template.agent_class, template.config
-    config_type: type[BaseClass.Config] = getattr(agent_class, "Config")
     refs = dict(template.config_refs or {})
-    values: dict[str, ConfigValue] = {}
-    code_only: dict[str, str | None] = {}
-    base = None
-    if config is not None:
-        try:
-            base = config_type()
-        except Exception:
-            # Without the defaults, any field may hold one.
-            names = [key for key in _own_settings(config) if not key.startswith("_")]
-            code_only = {name: None for name in names if name not in refs}
-            template = AgentTemplate(agent_class, deepcopy(config), template.plugin)
-            return Declaration({}, refs, code_only, template)
-        initial = _own_settings(base)
-        code: dict[str, Any] = {}
-        for name, value in _own_settings(config).items():
-            if name in refs or (
-                name in initial and _same_setting(value, initial[name])
-            ):
-                continue
-            plain = _is_plain(config_type, name, value)
-            (values if plain else code)[name] = deepcopy(value)
-        for name, value in code.items():
-            _assign(base, name, value)
-            if not name.startswith("_"):
-                code_only[name] = _render(value)
-        if not code:
-            base = None
-    if base is not None or template.plugin is not None:
-        kept = AgentTemplate(agent_class, base, deepcopy(template.plugin))
-        return Declaration(values, refs, code_only, kept)
-    return Declaration(values, refs, code_only)
+    # Nothing may change later through the objects of the caller.
+    owned = replace(
+        template, config=deepcopy(template.config), plugin=deepcopy(template.plugin)
+    )
+    if owned.config is None:
+        kept = owned if owned.plugin is not None else None
+        return Declaration({}, refs, {}, kept and replace(kept, config_refs=None))
+    try:
+        return _take_apart(owned, owned.config, refs)
+    except Exception:  # Any behavior is legal in a Config, which is user code.
+        return _whole_config(owned, owned.config, refs)
 
 
 def _resolve_bindings(
@@ -518,13 +587,20 @@ def prepare_spec(
         collect_capabilities(cls)
     except TypeError as error:
         raise ValueError(f"agent_class: {error}") from error
+    if spec.template.config is None:
+        # Built once: a constructor may draw a random or a current value.
+        try:
+            config = getattr(cls, "Config")()
+        except Exception as error:
+            raise ValueError(f"config cannot be prepared: {error}") from error
+        spec = replace(spec, template=replace(spec.template, config=config))
     process = issubclass(cls, BaseProcess)
     if process:
         _check_pickle(cls, "agent_class")
     template, key, versions = _prepare_template(
         spec.template, cls, config_maps or {}, process
     )
-    declaration = (
-        describe_template(spec.template) if isinstance(spec, DeploymentSpec) else None
-    )
+    declaration = None
+    if isinstance(spec, DeploymentSpec):
+        declaration = describe_template(spec.template)
     return PreparedSpec(replace(spec, template=template), key, versions, declaration)

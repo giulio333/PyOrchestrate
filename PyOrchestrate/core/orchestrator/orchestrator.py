@@ -663,8 +663,8 @@ class Orchestrator(BaseClass):
     def _changing(self) -> Iterator[None]:
         """Keep other changes out, and count the ones made inside as one.
 
-        Clients wait meanwhile. Once the orchestrator is serving them, do not run
-        agent validators inside: they are user code of any duration.
+        Clients wait meanwhile, so do not run agent validators inside: they are
+        user code of any duration.
         """
         with self._resources_lock:
             before = None if self._changes_open else self.resources()

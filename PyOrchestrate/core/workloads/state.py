@@ -59,11 +59,9 @@ class AcceptedDeployment:
     template_key: tuple[object, ...]
     declaration: Declaration
     revision: int
-    minimum_revision: int
-    """The revision last rolled out."""
     resolved: BaseClass.Config = field(compare=False)
     """The Config of the current revision, defaults included."""
-    outdated: bool = field(compare=False)
+    outdated: bool
     """Whether replicas stay on an older revision until a rollout."""
 
 
@@ -137,7 +135,6 @@ class WorkloadState:
             self.prepared.template_key,
             declaration,
             number,
-            self.minimum_revision,
             config,
             self.minimum_revision < number
             and any(item.revision.number < number for item in self.instances.values()),

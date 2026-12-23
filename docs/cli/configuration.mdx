@@ -219,11 +219,15 @@ removes them:
 
 - Jobs, plugins, and the `Config` fields without a supported type annotation or
   with a value of another type, such as `5` in a `float` field;
-- every field of a `Config` whose constructor requires arguments;
+- every field of a `Config` that cannot be rebuilt from its defaults: its
+  constructor requires arguments or computes some fields, or it is an instance of
+  a subclass of the agent's `Config`;
 - Services of a Job, and Routes with a hostname or with side effects;
 - the other settings of `Orchestrator.Config` and of the gateway.
 
-A file that names one of these Services, Routes or typed fields replaces it.
+A file that names one of these Services, Routes or typed fields replaces it. When
+the file adds the Deployment one of these Services was missing, the Service has to
+be listed too, or removed with `--prune`.
 Another `agent` is refused for a Deployment that would lose settings this way.
 The program itself does not change: when it restarts, it applies its own values.
 
