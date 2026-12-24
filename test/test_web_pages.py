@@ -16,6 +16,9 @@ PAGES = [
     "/manifest",
     "/workloads/collector",
     "/workloads/a/b%20c",
+    "/agents",
+    "/agents/app.Worker",
+    "/agents/app.made.%3Clocals%3E.Made%232",
 ]
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; "
@@ -121,7 +124,7 @@ def test_a_missing_build_says_how_to_make_it(tmp_path):
     app = FastAPI()
     add_page_routes(app, tmp_path)
     with TestClient(app) as client:
-        for path in ("/", "/history", "/manifest", "/workloads/a"):
+        for path in ("/", "/history", "/manifest", "/workloads/a", "/agents"):
             response = client.get(path)
             assert response.status_code == 503
             assert response.json()["detail"] == (

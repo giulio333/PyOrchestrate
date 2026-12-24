@@ -237,8 +237,8 @@ with an empty agent list. Runtime commands use ZeroMQ.
 | `shutdown` | shut the orchestrator down gracefully |
 
 `pyorchestrate-web` serves a web console (a timeline of the runs, the
-workloads with their replicas, the event history and, with `--allow-control`,
-scale, cancel and run again) and the same information as a JSON API (requires the `web`
+workloads with their replicas, how each agent class is made and what to correct in it,
+the event history and, with `--allow-control`, scale, cancel and run again) and the same information as a JSON API (requires the `web`
 extra). To try it: `uv run --extra web --extra manifest python examples/web_interface_example.py`.
 
 Beside an orchestrator that is already running, start only the console and open

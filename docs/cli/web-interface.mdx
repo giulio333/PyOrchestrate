@@ -74,10 +74,10 @@ pyorchestrate-web --socket tcp://127.0.0.1:6000
 />
 
 The server has these pages: the Overview at `/`, one page per workload at
-`/workloads/<name>`, the event history at `/history` and the
-[manifest](#edit-the-running-configuration) at `/manifest`. The pages hold no
-data, so they open without a token; the data comes from the
-[API](#available-endpoints). The header leads to History and Manifest, has a
+`/workloads/<name>`, the [agent classes](#agents) at `/agents`, the event history at
+`/history` and the [manifest](#edit-the-running-configuration) at `/manifest`. The
+pages hold no data, so they open without a token; the data comes from the
+[API](#available-endpoints). The header leads to Agents, History and Manifest, has a
 search over workload and agent names, and shows the address of the orchestrator.
 While a manifest is previewed or applied it says `Previewing` or `Applying`
 instead: until the orchestrator answers, every page stands still.
@@ -102,8 +102,8 @@ when the console saw it end, and if it did not, the time is not known.
 
 Time runs from left to right and ends at now, on the right edge. Choose how far
 back it goes: 15 minutes, 1 hour, 6 hours or 24 hours. The range stays in the
-address and is kept between the Overview, the workload pages and History. Each
-workload has a
+address and is kept from the Overview to the workload pages and back, whatever page
+you open in between. Each workload has a
 group of rows, and each line is one run of one agent, from its start to its end.
 A retry stays on the row of the run that failed.
 
@@ -161,8 +161,11 @@ On the right:
   [new run](/learn/orchestrator/jobs#run-a-job-again) at once, without asking, with
   the ConfigMap values of now. The button says `Starting` until the page has read
   the new run, which the timeline shows on the row of the one before.
-- **Settings**, for a Deployment: the agent class and its configuration, with the
-  ConfigMap a value comes from. They need the `manifest` extra.
+- **Settings**, for a Deployment: the agent class, which leads to
+  [its page](#agents), and its configuration, with the ConfigMap a value comes from.
+  They need the `manifest` extra.
+- **Agent**, for a Job, and for a Deployment without the `manifest` extra: the agent
+  class alone.
 
 Scale, Cancel and Run again need `--allow-control` on the web server and the
 [orchestrator's permission](#what-the-orchestrator-must-allow). Without them the
@@ -171,6 +174,62 @@ page says why nothing can be changed.
 ```bash
 pyorchestrate-web --allow-control
 ```
+
+### Agents
+
+<img
+  src="/images/console-agents-light.png"
+  alt="The Agents page: the agent classes in use with what was found in each, the workloads they belong to and the settings of the orchestrator"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-agents-dark.png"
+  alt="The Agents page: the agent classes in use with what was found in each, the workloads they belong to and the settings of the orchestrator"
+  className="hidden dark:block"
+/>
+
+`/agents` tells what the workloads are made of. It lists the agent classes in use, with
+their template, the first paragraph of their docstring and the worst thing found in how
+they use the template: first the classes with a mistake, then those with a warning. The
+line under the title says the most important of these. **How they are connected** goes
+from a [Route](/learn/agents/gateway) to its Service, workload and class; a Route or a
+Service that leads nowhere says so. **Orchestrator** shows the worker slots and the
+settings that [`status`](/cli/runtime-commands#status) tells. Of these only the worker
+slots can be changed while it runs, on the
+[Manifest page](#edit-the-running-configuration).
+
+<img
+  src="/images/console-agent-class-light.png"
+  alt="The page of an agent class: its life cycle, capabilities, methods and settings, what was found in it and the workloads that use it"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-agent-class-dark.png"
+  alt="The page of an agent class: its life cycle, capabilities, methods and settings, what was found in it and the workloads that use it"
+  className="hidden dark:block"
+/>
+
+The page of a class lets you understand an agent without opening its code:
+
+- **Life cycle**: the methods the template calls, in the order they run. A full dot is
+  one written in the class, an empty one comes from the template and a cross is one that
+  must not be overridden. The line after the method that repeats is green while an agent
+  of the class runs, unless a mistake takes the place of what repeats it.
+- **Capabilities**, with the addresses at which the gateway opens each one, **Methods of
+  its own**, **Settings** and **Attributes**. What a class has none of is left out.
+- **Checks**: what to correct, with the file and the line. The levels and the cases are
+  those of [`pyorchestrate agents`](/cli/runtime-commands#what-is-checked).
+- **Used by**: the workloads of the class. During a rollout to another class, the one
+  still run by older replicas says `Older revision`, and the new one says
+  `Not rolled out yet` until a replica has it.
+
+A docstring shows its first paragraph, and **More** opens the rest. A value written in
+the code is never shown, as it may be a secret: the page says `Set in code`. What else is
+missing is under [What Is Not Shown](/cli/runtime-commands#what-is-not-shown).
+
+These pages only read. They are read again when they are opened and when a workload is
+added, removed, changed or done with a rollout. The classes are those the orchestrator
+has loaded: after you edit a file, start it again.
 
 ### How Long a Change Lasts
 
@@ -267,6 +326,8 @@ console as to any client:
 | `commands` | Offering Scale, Cancel and Run again at all |
 | `stats` | Process, CPU and memory of the replicas. Without it those cells stay empty and the page says why |
 | `get_manifest` | The Settings of a Deployment and the Manifest page |
+| `agent_classes` | The Agents pages, and the link from a workload to its class. Without it the pages say what to allow |
+| `status` | The settings of the orchestrator on the Agents page. Without it only the worker slots are there |
 | `scale_workload` | Scale |
 | `cancel_job` | Cancel |
 | `rerun_job` | Run again |
@@ -416,12 +477,15 @@ Programs that send no `Origin`, such as `curl`, need nothing more.
 | `GET` | `/` | Open the Overview page of the console |
 | `GET` | `/workloads/{name}` | Open the page of one workload |
 | `GET` | `/history` | Open the event history page |
+| `GET` | `/agents` | Open the page of the agent classes in use |
+| `GET` | `/agents/{id}` | Open the page of one agent class |
 | `GET` | `/manifest` | Open the page that edits the running configuration |
 | `GET` | `/api/health` | Check the web service itself |
 | `GET` | `/api/console` | Read [what can be changed](#what-can-be-changed) from this server |
 | `GET` | `/api/orchestrator/status` | Read orchestrator status |
 | `GET` | `/api/agents` | List registered agents |
 | `GET` | `/api/agents/{agent_name}` | Read one agent's status |
+| `GET` | `/api/agent-classes` | Read how the agent classes in use are made, and what connects them |
 | `GET` | `/api/workloads` | List workload snapshots |
 | `GET` | `/api/workloads/{name}` | Inspect one workload |
 | `POST` | `/api/workloads/{name}/scale` | Set a Deployment target with `{"replicas": 0}` |
@@ -436,8 +500,8 @@ Programs that send no `Origin`, such as `curl`, need nothing more.
 | `POST` | `/api/manifest/apply` | Apply a YAML text |
 | `GET` | `/docs` | Open the generated FastAPI API reference |
 
-In a path, percent-encode the name of a workload that holds a slash or another
-reserved character: `a/b` is `/api/workloads/a%2Fb`.
+In a path, percent-encode the name of a workload, or the `id` of a class, that holds a
+slash or another reserved character: `a/b` is `/api/workloads/a%2Fb`.
 
 The interface does not expose agent start, stop, restart, or shutdown endpoints. To let an AI application inspect or control the orchestrator, see the [MCP server](/cli/mcp-server).
 
@@ -507,6 +571,16 @@ The correlation fields are omitted above; the full shape is in
 `/api/console` answers with the result alone, and with `{"detail": "..."}` when
 it fails: `503` when the orchestrator does not answer. A refused `commands`
 command is not a failure: the answer is a `200` that allows no change.
+
+`/api/agent-classes` answers with the
+[result of `agent_classes`](/cli/runtime-commands#json) alone, and with
+`{"detail": "..."}` when it fails:
+
+| Status | Meaning |
+|---|---|
+| `403` | The orchestrator does not allow `agent_classes`: add it to its [command permissions](/cli/configuration#command-permissions) |
+| `501` | The orchestrator is of an earlier version, which has no such command: update it. Where it does not allow `commands` either, the answer is `403` |
+| `503` | The orchestrator does not answer |
 
 The `/api/manifest` endpoints also answer with the result alone, and with
 `{"detail": "..."}` when they fail. Their status does report the failure:

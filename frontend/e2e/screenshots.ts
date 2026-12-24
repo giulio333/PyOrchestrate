@@ -1,4 +1,4 @@
-// The eight pictures of the console in the docs, all of one scene: `npm run screenshots`.
+// The pictures of the console in the docs, all of one scene: `npm run screenshots`.
 // It takes about eleven minutes, the port 5555 and an installed Chrome. Not a test.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -26,6 +26,15 @@ const PAGES = [
         name: 'workload', path: '/workloads/collector', height: 912,
         // The statistics come with a later reading than the replicas.
         shows: (page: Page) => page.getByRole('cell', { name: /MB$/ }).first(),
+    },
+    {
+        name: 'agents', path: '/agents', height: 1300,
+        // The settings of the orchestrator are read on their own.
+        shows: (page: Page) => page.getByText('Run mode', { exact: true }),
+    },
+    {
+        name: 'agent-class', path: '/agents/__main__.Sensor', height: 1415,
+        shows: (page: Page) => page.getByRole('heading', { name: 'Attributes' }),
     },
     {
         name: 'history', path: '/history', height: 850,

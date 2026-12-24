@@ -131,3 +131,122 @@ export interface ManifestChange {
     action: string;
     detail: string;
 }
+
+/** A workload of an agent class; not `current` during a rollout to another class. */
+export interface UsedBy {
+    name: string;
+    type: 'deployment' | 'job';
+    current: boolean;
+}
+
+/** A method that the user wrote. */
+export interface WrittenMethod {
+    name: string;
+    kind: 'method' | 'static' | 'class' | 'property';
+    /** The parameters, without their defaults; null for a property. */
+    signature: string | null;
+    returns: string | null;
+    doc: string | null;
+    internal: boolean;
+    /** The class that defines it, when it is not the one described. */
+    defined_in: string | null;
+    file: string;
+    line: number;
+}
+
+/** A method of the template, in the order they run. */
+export interface LifeCycleStep {
+    name: string;
+    summary: string;
+    /** `forbidden`: the template runs the agent with it, and it is overridden. */
+    status: 'written' | 'template' | 'forbidden';
+    required: boolean;
+    repeats: boolean;
+    method: WrittenMethod | null;
+}
+
+export interface DescribedCapability {
+    method: WrittenMethod;
+    description: string;
+    side_effects: boolean;
+    timeout: number;
+}
+
+/** A setting of the Config of an agent class. */
+export interface ClassSetting {
+    name: string;
+    type: string | null;
+    /** As JSON text, only for a plain value that the template gives. */
+    default: string | null;
+    /** The user wrote the default, which is not told. */
+    set_in_code: boolean;
+    origin: 'own' | 'template' | 'changed';
+    declared_by: string;
+}
+
+export interface NamedType {
+    name: string;
+    type: string | null;
+}
+
+/** Something to correct, or to make better, in an agent class. */
+export interface Check {
+    level: 'mistake' | 'warning' | 'tip';
+    code: string;
+    title: string;
+    text: string;
+    file: string | null;
+    line: number | null;
+}
+
+interface ClassInUse {
+    id: string;
+    name: string;
+    module: string;
+    workloads: UsedBy[];
+}
+
+export interface DescribedClass extends ClassInUse {
+    error: null;
+    file: string | null;
+    line: number | null;
+    doc: string | null;
+    template: string;
+    runs_in: 'process' | 'thread';
+    bases: string[];
+    life_cycle: LifeCycleStep[];
+    managed: string[];
+    capabilities: DescribedCapability[];
+    methods: WrittenMethod[];
+    settings: ClassSetting[];
+    attributes: NamedType[];
+    plugins: NamedType[];
+    checks: Check[];
+}
+
+export interface FailedClass extends ClassInUse {
+    /** The kind of exception that describing it raised. */
+    error: string;
+}
+
+export type ClassEntry = DescribedClass | FailedClass;
+
+/** How the agent classes in use are made, and what connects them. */
+export interface ClassesAnswer {
+    instance: string;
+    classes: ClassEntry[];
+    services: { name: string; workload: string }[];
+    routes: { address: string; service: string; capabilities: string[] }[];
+}
+
+/** What the console reads of `GET /api/orchestrator/status`. */
+export interface EngineStatus {
+    run_mode?: string;
+    /** `all`, or `custom` when only some commands are allowed. */
+    allowed?: string;
+    gateway?: string | null;
+    min_ready_time?: number;
+    agent_start_timeout?: number;
+    agent_stop_timeout?: number;
+    history_max_events?: number;
+}

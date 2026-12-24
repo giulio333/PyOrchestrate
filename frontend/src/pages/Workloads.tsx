@@ -29,27 +29,33 @@ interface RowProps {
     workload: Workload;
     /** No other workload has this name in another case. */
     alone: boolean;
-    /** Its name over the lines was pressed. */
+    /** Something else turns into the title of its page: here nothing moves. */
     pressed: boolean;
+    /** In place of the one it usually has. */
+    chip?: string;
 }
 
-function Deployment({ workload, alone, pressed, failing }: RowProps & { failing: boolean }) {
+export function Deployment(
+    { workload, alone, pressed, chip, failing }: RowProps & { failing: boolean },
+) {
     const { desired, ready, ...words } = deploymentRow(workload, failing);
     const href = useKeptRange()(workloadHref(workload.name));
     const morph = useMorph(href, alone) && !pressed;
     return (
         <WorkloadRow name={workload.name} href={href} morph={morph} {...words}
-            mark={<ReplicaRing desired={desired} ready={ready} />} />
+            chip={chip ?? words.chip} mark={<ReplicaRing desired={desired} ready={ready} />} />
     );
 }
 
-function Job({ workload, alone, pressed, runs, now }: RowProps & { runs: Run[]; now: number }) {
+export function Job(
+    { workload, alone, pressed, chip, runs, now }: RowProps & { runs: Run[]; now: number },
+) {
     const { mark, ...words } = jobRow(workload, runs, now);
     const href = useKeptRange()(workloadHref(workload.name));
     const morph = useMorph(href, alone) && !pressed;
     return (
         <WorkloadRow name={workload.name} href={href} morph={morph} {...words}
-            mark={<JobMark state={mark} />} />
+            chip={chip ?? words.chip} mark={<JobMark state={mark} />} />
     );
 }
 

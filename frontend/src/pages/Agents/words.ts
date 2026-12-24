@@ -1,0 +1,203 @@
+// What the Agents pages say of the classes, and in which order.
+import type { EngineState } from '../../api/state';
+import type {
+    Check, ClassEntry, ClassesAnswer, DescribedClass, LifeCycleStep, UsedBy, Workload,
+} from '../../api/types';
+import type { Note } from '../headline';
+
+export const agentHref = (id: string) => `/agents/${encodeURIComponent(id)}`;
+
+/** What a class is called before anything is known of it but its identifier. */
+export const lastPart = (id: string) => id.split('.').at(-1)!;
+
+/** `a`, `a and b`, `a, b and c`. */
+export const listed = (items: string[]) => (items.length < 2 ? items.join('')
+    : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
+
+const LEVELS = ['mistake', 'warning', 'tip'] as const;
+
+const has = (entry: ClassEntry, level: Check['level']) =>
+    entry.error === null && entry.checks.some(check => check.level === level);
+
+function rank(entry: ClassEntry): number {
+    if (entry.error !== null || has(entry, 'mistake')) return 0;
+    return has(entry, 'warning') ? 1 : 2;
+}
+
+const byText = (a: string, b: string) => a.localeCompare(b, 'en');
+
+/** What is wrong first, then what may be, then the rest; each by name. */
+export function orderClasses(classes: ClassEntry[]): ClassEntry[] {
+    return [...classes].sort((a, b) =>
+        rank(a) - rank(b) || byText(a.name, b.name) || byText(a.id, b.id));
+}
+
+/** What to call each class: its name, unless another of them has it too. */
+export function namedAmong(classes: ClassEntry[]): (entry: ClassEntry) => string {
+    const names = classes.map(entry => entry.name);
+    return ({ name, id }) => (names.indexOf(name) === names.lastIndexOf(name) ? name : id);
+}
+
+/** The worst that was found in a class; `moving` is the quietest tone. */
+export function outcome(entry: ClassEntry): { state: string; tone: 'bad' | 'plain' | 'moving' } {
+    if (entry.error !== null) return { state: 'Cannot be described', tone: 'bad' };
+    const worst = LEVELS.find(level => has(entry, level));
+    if (!worst) return { state: 'Nothing found', tone: 'moving' };
+    const count = entry.checks.filter(check => check.level === worst).length;
+    const tone = { mistake: 'bad', warning: 'plain', tip: 'moving' } as const;
+    return { state: `${count} ${worst}${count === 1 ? '' : 's'}`, tone: tone[worst] };
+}
+
+/** The one line under the title of Agents. */
+export function classesNote(classes: ClassEntry[]): Note {
+    const wrong = classes.filter(entry => has(entry, 'mistake'));
+    if (wrong.length) {
+        const note = wrong.length === 1
+            ? `${wrong[0]!.name} has a mistake in how it uses its template`
+            : `${wrong.length} classes have a mistake in how they use their template`;
+        return { note, tone: 'bad' };
+    }
+    const unknown = classes.filter(entry => entry.error !== null);
+    if (unknown.length) {
+        const who = unknown.length === 1 ? unknown[0]!.name : `${unknown.length} classes`;
+        return { note: `${who} cannot be described`, tone: 'bad' };
+    }
+    const count = classes.filter(entry => has(entry, 'warning')).length;
+    if (count) return { note: `${count} ${count === 1 ? 'class has' : 'classes have'} a warning` };
+    return { note: 'No mistakes found' };
+}
+
+/** The first paragraph of a docstring on one line, and the rest as it is. */
+export function firstParagraph(doc: string | null): [string, string] {
+    const [first = '', ...rest] = (doc ?? '').split(/\n(?:[^\S\n]*\n)+/);
+    const after = (doc ?? '').slice(first.length).replace(/^(?:[^\S\n]*\n)+/, '');
+    return [first.replace(/\s+/g, ' ').trim(), rest.length ? after : ''];
+}
+
+/** The one line under the title of a class. */
+export function classNote(entry: ClassEntry): Note {
+    if (entry.error !== null) return { note: 'It cannot be described', tone: 'bad' };
+    const mistake = entry.checks.find(check => check.level === 'mistake');
+    if (mistake) return { note: mistake.title, tone: 'bad' };
+    return { note: firstParagraph(entry.doc)[0] || 'No docstring' };
+}
+
+export const kindOf = ({ template, runs_in }: DescribedClass) =>
+    `${template} agent, in a ${runs_in}`;
+
+export function place({ file, line }: { file: string | null; line: number | null }): string {
+    return file === null ? '' : line === null ? file : `${file}:${line}`;
+}
+
+/** One way to a class, from the outside in; what there is not is empty. */
+export interface Connection {
+    route: string;
+    service: string;
+    workload: string;
+    /** It leads nowhere, and the last name says so. */
+    missing: boolean;
+    /** The class that a rollout is replacing. */
+    older: boolean;
+    entry?: ClassEntry;
+}
+
+interface Use extends UsedBy { entry: ClassEntry }
+
+/** Every workload with its classes, the one it has now first. */
+const uses = (classes: ClassEntry[]): Use[] => classes
+    .flatMap(entry => entry.workloads.map(used => ({ ...used, entry })))
+    .sort((a, b) => byText(a.name, b.name) || Number(b.current) - Number(a.current));
+
+/** Route → Service → workload → class: the Routes first, then what has none. */
+export function connections({ classes, services, routes }: ClassesAnswer): Connection[] {
+    const all = uses(classes);
+    const ends = (route: string, service: string, found: Use[]) => found.map(
+        ({ name, current, entry }): Connection =>
+            ({ route, service, workload: name, missing: false, older: !current, entry }));
+    const nowhere = (route: string, service: string, workload: string): Connection =>
+        ({ route, service, workload, missing: true, older: false });
+    const through = (route: string, { name, workload }: { name: string; workload: string }) => {
+        const found = ends(route, name, all.filter(item => item.name === workload));
+        return found.length ? found : [nowhere(route, name, 'No workload')];
+    };
+    const routed = routes.flatMap(({ address, service }) => {
+        const found = services.find(item => item.name === service);
+        return found ? through(address, found) : [nowhere(address, 'No Service', '')];
+    });
+    const reached = new Set(routes.map(item => item.service));
+    const served = new Set(services.map(item => item.workload));
+    return [
+        ...routed,
+        ...services.filter(item => !reached.has(item.name)).flatMap(item => through('', item)),
+        ...ends('', '', all.filter(item => !served.has(item.name))),
+    ];
+}
+
+/** The class a workload has now, not the one a rollout is replacing. */
+export function currentClass(
+    answer: ClassesAnswer | undefined, workload: string,
+): ClassEntry | undefined {
+    return answer?.classes.find(entry =>
+        entry.workloads.some(used => used.current && used.name === workload));
+}
+
+/** The addresses at which a capability of a class can be called over HTTP. */
+export function openAt(
+    { services, routes }: ClassesAnswer, entry: ClassEntry, capability: string,
+): string[] {
+    const workloads = new Set(entry.workloads.map(used => used.name));
+    const reaching = new Set(services
+        .filter(service => workloads.has(service.workload)).map(service => service.name));
+    return routes
+        .filter(route => reaching.has(route.service) && route.capabilities.includes(capability))
+        .map(route => route.address);
+}
+
+/** The other classes of a workload with the name of this one: a rollout between versions. */
+const sharesName = ({ classes }: ClassesAnswer, entry: ClassEntry, workload: string) =>
+    classes.some(other => other !== entry && other.name === entry.name
+        && other.workloads.some(used => used.name === workload));
+
+/** Whether an agent of the class is running. Agents tell the name of theirs alone. */
+export function isRunning(
+    answer: ClassesAnswer, entry: ClassEntry,
+    { agents, workloads }: Pick<EngineState, 'agents' | 'workloads'>,
+): boolean {
+    return agents.some(({ alive, class_name, workload, revision }) => {
+        const used = entry.workloads.find(item => item.name === workload);
+        if (!alive || !used || class_name !== entry.name) return false;
+        if (!sharesName(answer, entry, used.name)) return true;
+        const last = workloads.find(item => item.name === used.name)?.template_revision;
+        return used.current === (revision === last);
+    });
+}
+
+/** Whether the replicas of a workload are all of the class that this one is to replace. */
+export function notYet({ classes }: ClassesAnswer, entry: ClassEntry, workload: Workload): boolean {
+    const { name, template_revision, instance_revisions } = workload;
+    const is = (item: ClassEntry, current: boolean) =>
+        item.workloads.some(used => used.name === name && used.current === current);
+    return is(entry, true) && classes.some(other => is(other, false))
+        && !instance_revisions.some(({ revision }) => revision === template_revision);
+}
+
+/** Whether a mistake took the place of what repeats the work: nobody knows if it does. */
+export const loopReplaced = ({ checks }: DescribedClass) => checks.some(
+    ({ level, code }) => level === 'mistake' && code === 'final-overridden');
+
+/**
+ * What to say of a method: its docstring, or what the template does with it, and
+ * besides it what its author is to know.
+ */
+export function said(
+    { name, status, summary, method }: LifeCycleStep, runsIn: DescribedClass['runs_in'],
+): { doc: string | null; besides: string } {
+    const doc = method?.doc ?? null;
+    if (status !== 'written') return { doc: doc ?? summary, besides: '' };
+    if (doc === null) {
+        // Its author has done what the last sentence of some tells to do.
+        return { doc, besides: `No docstring yet. ${summary.replace(/ Override it .*$/, '')}` };
+    }
+    // It runs elsewhere than the rest of the agent, whatever the docstring says.
+    return { doc, besides: name === 'on_stop' && runsIn === 'process' ? summary : '' };
+}

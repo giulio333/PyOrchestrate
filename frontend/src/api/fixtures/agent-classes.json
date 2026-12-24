@@ -1,0 +1,614 @@
+{
+  "status": 200,
+  "body": {
+    "instance": "1e96b1e4279a4a57a768f16b3124968e",
+    "classes": [
+      {
+        "id": "__main__.Collector",
+        "workloads": [
+          {
+            "name": "collector",
+            "type": "deployment",
+            "current": true
+          }
+        ],
+        "name": "Collector",
+        "module": "__main__",
+        "file": "engine.py",
+        "line": 33,
+        "doc": "Collects the readings of a floor.",
+        "template": "Base",
+        "runs_in": "process",
+        "bases": [],
+        "life_cycle": [
+          {
+            "name": "setup",
+            "summary": "Waits for the orchestrator's go. Override it to prepare what the agent needs, calling super().setup() first.",
+            "status": "written",
+            "required": false,
+            "repeats": false,
+            "method": {
+              "name": "setup",
+              "kind": "method",
+              "signature": "()",
+              "returns": null,
+              "doc": null,
+              "internal": false,
+              "defined_in": null,
+              "file": "engine.py",
+              "line": 42
+            }
+          },
+          {
+            "name": "execute",
+            "summary": "The work of the agent, done once.",
+            "status": "written",
+            "required": true,
+            "repeats": false,
+            "method": {
+              "name": "execute",
+              "kind": "method",
+              "signature": "()",
+              "returns": null,
+              "doc": null,
+              "internal": false,
+              "defined_in": null,
+              "file": "engine.py",
+              "line": 46
+            }
+          },
+          {
+            "name": "on_stop",
+            "summary": "Called when the agent is asked to stop. When the orchestrator stops it, this runs in the orchestrator's process, on a copy of the agent: release resources in on_close().",
+            "status": "template",
+            "required": false,
+            "repeats": false,
+            "method": null
+          },
+          {
+            "name": "on_close",
+            "summary": "Called last, in the agent itself. Override it to release what setup() opened.",
+            "status": "template",
+            "required": false,
+            "repeats": false,
+            "method": null
+          }
+        ],
+        "managed": [
+          "run",
+          "stop"
+        ],
+        "capabilities": [],
+        "methods": [],
+        "settings": [
+          {
+            "name": "source",
+            "type": "str",
+            "default": null,
+            "set_in_code": true,
+            "origin": "own",
+            "declared_by": "Config"
+          },
+          {
+            "name": "interval",
+            "type": "float",
+            "default": null,
+            "set_in_code": true,
+            "origin": "own",
+            "declared_by": "Config"
+          },
+          {
+            "name": "logger_config",
+            "type": "LoggerConfig",
+            "default": null,
+            "set_in_code": false,
+            "origin": "template",
+            "declared_by": "Base"
+          },
+          {
+            "name": "validation_policy",
+            "type": "ValidationPolicy",
+            "default": null,
+            "set_in_code": false,
+            "origin": "template",
+            "declared_by": "Base"
+          }
+        ],
+        "attributes": [],
+        "plugins": [],
+        "checks": [
+          {
+            "level": "tip",
+            "code": "docstrings-missing",
+            "title": "Say what it does",
+            "text": "Add a docstring to: execute().",
+            "file": "engine.py",
+            "line": 46
+          }
+        ],
+        "error": null
+      },
+      {
+        "id": "__main__.Publisher",
+        "workloads": [
+          {
+            "name": "publisher",
+            "type": "deployment",
+            "current": true
+          }
+        ],
+        "name": "Publisher",
+        "module": "__main__",
+        "file": "engine.py",
+        "line": 51,
+        "doc": "Sends what was collected.",
+        "template": "Base",
+        "runs_in": "thread",
+        "bases": [],
+        "life_cycle": [
+          {
+            "name": "setup",
+            "summary": "Waits for the orchestrator's go. Override it to prepare what the agent needs, calling super().setup() first.",
+            "status": "template",
+            "required": false,
+            "repeats": false,
+            "method": null
+          },
+          {
+            "name": "execute",
+            "summary": "The work of the agent, done once.",
+            "status": "written",
+            "required": true,
+            "repeats": false,
+            "method": {
+              "name": "execute",
+              "kind": "method",
+              "signature": "()",
+              "returns": null,
+              "doc": "Wait to be stopped.",
+              "internal": false,
+              "defined_in": null,
+              "file": "engine.py",
+              "line": 54
+            }
+          },
+          {
+            "name": "on_stop",
+            "summary": "Called when the agent is asked to stop, by whoever stops it.",
+            "status": "template",
+            "required": false,
+            "repeats": false,
+            "method": null
+          },
+          {
+            "name": "on_close",
+            "summary": "Called last, in the agent itself. Override it to release what setup() opened.",
+            "status": "template",
+            "required": false,
+            "repeats": false,
+            "method": null
+          }
+        ],
+        "managed": [
+          "run",
+          "stop"
+        ],
+        "capabilities": [],
+        "methods": [],
+        "settings": [
+          {
+            "name": "logger_config",
+            "type": "LoggerConfig",
+            "default": null,
+            "set_in_code": false,
+            "origin": "template",
+            "declared_by": "Base"
+          },
+          {
+            "name": "validation_policy",
+            "type": "ValidationPolicy",
+            "default": null,
+            "set_in_code": false,
+            "origin": "template",
+            "declared_by": "Base"
+          }
+        ],
+        "attributes": [],
+        "plugins": [],
+        "checks": [],
+        "error": null
+      },
+      {
+        "id": "__main__.Report",
+        "workloads": [
+          {
+            "name": "nightly-report",
+            "type": "job",
+            "current": true
+          }
+        ],
+        "name": "Report",
+        "module": "__main__",
+        "file": "engine.py",
+        "line": 60,
+        "doc": "A Job that succeeds at once.",
+        "template": "Base",
+        "runs_in": "thread",
+        "bases": [],
+        "life_cycle": [
+          {
+            "name": "setup",
+            "summary": "Waits for the orchestrator's go. Override it to prepare what the agent needs, calling super().setup() first.",
+            "status": "template",
+            "required": false,
+            "repeats": false,
+            "method": null
+          },
+          {
+            "name": "execute",
+            "summary": "The work of the agent, done once.",
+            "status": "written",
+            "required": true,
+            "repeats": false,
+            "method": {
+              "name": "execute",
+              "kind": "method",
+              "signature": "()",
+              "returns": null,
+              "doc": null,
+              "internal": false,
+              "defined_in": null,
+              "file": "engine.py",
+              "line": 63
+            }
+          },
+          {
+            "name": "on_stop",
+            "summary": "Called when the agent is asked to stop, by whoever stops it.",
+            "status": "template",
+            "required": false,
+            "repeats": false,
+            "method": null
+          },
+          {
+            "name": "on_close",
+            "summary": "Called last, in the agent itself. Override it to release what setup() opened.",
+            "status": "template",
+            "required": false,
+            "repeats": false,
+            "method": null
+          }
+        ],
+        "managed": [
+          "run",
+          "stop"
+        ],
+        "capabilities": [],
+        "methods": [],
+        "settings": [
+          {
+            "name": "logger_config",
+            "type": "LoggerConfig",
+            "default": null,
+            "set_in_code": false,
+            "origin": "template",
+            "declared_by": "Base"
+          },
+          {
+            "name": "validation_policy",
+            "type": "ValidationPolicy",
+            "default": null,
+            "set_in_code": false,
+            "origin": "template",
+            "declared_by": "Base"
+          }
+        ],
+        "attributes": [],
+        "plugins": [],
+        "checks": [
+          {
+            "level": "tip",
+            "code": "docstrings-missing",
+            "title": "Say what it does",
+            "text": "Add a docstring to: execute().",
+            "file": "engine.py",
+            "line": 63
+          }
+        ],
+        "error": null
+      },
+      {
+        "id": "__main__.Cleanup",
+        "workloads": [
+          {
+            "name": "cleanup",
+            "type": "job",
+            "current": true
+          }
+        ],
+        "name": "Cleanup",
+        "module": "__main__",
+        "file": "engine.py",
+        "line": 67,
+        "doc": "Removes what is no longer needed.",
+        "template": "Base",
+        "runs_in": "thread",
+        "bases": [],
+        "life_cycle": [
+          {
+            "name": "setup",
+            "summary": "Waits for the orchestrator's go. Override it to prepare what the agent needs, calling super().setup() first.",
+            "status": "template",
+            "required": false,
+            "repeats": false,
+            "method": null
+          },
+          {
+            "name": "execute",
+            "summary": "The work of the agent, done once.",
+            "status": "written",
+            "required": true,
+            "repeats": false,
+            "method": {
+              "name": "execute",
+              "kind": "method",
+              "signature": "()",
+              "returns": null,
+              "doc": null,
+              "internal": false,
+              "defined_in": null,
+              "file": "engine.py",
+              "line": 70
+            }
+          },
+          {
+            "name": "on_stop",
+            "summary": "Called when the agent is asked to stop, by whoever stops it.",
+            "status": "template",
+            "required": false,
+            "repeats": false,
+            "method": null
+          },
+          {
+            "name": "on_close",
+            "summary": "Called last, in the agent itself. Override it to release what setup() opened.",
+            "status": "template",
+            "required": false,
+            "repeats": false,
+            "method": null
+          }
+        ],
+        "managed": [
+          "run",
+          "stop"
+        ],
+        "capabilities": [],
+        "methods": [],
+        "settings": [
+          {
+            "name": "logger_config",
+            "type": "LoggerConfig",
+            "default": null,
+            "set_in_code": false,
+            "origin": "template",
+            "declared_by": "Base"
+          },
+          {
+            "name": "validation_policy",
+            "type": "ValidationPolicy",
+            "default": null,
+            "set_in_code": false,
+            "origin": "template",
+            "declared_by": "Base"
+          }
+        ],
+        "attributes": [],
+        "plugins": [],
+        "checks": [
+          {
+            "level": "tip",
+            "code": "docstrings-missing",
+            "title": "Say what it does",
+            "text": "Add a docstring to: execute().",
+            "file": "engine.py",
+            "line": 70
+          }
+        ],
+        "error": null
+      },
+      {
+        "id": "__main__.Sampler",
+        "workloads": [
+          {
+            "name": "sampler",
+            "type": "deployment",
+            "current": true
+          }
+        ],
+        "name": "Sampler",
+        "module": "__main__",
+        "file": "engine.py",
+        "line": 100,
+        "doc": "Reads the sensors of a floor.\n\nIt keeps the last reading. <img src=x onerror=alert(1)>",
+        "template": "Periodic",
+        "runs_in": "thread",
+        "bases": [],
+        "life_cycle": [
+          {
+            "name": "setup",
+            "summary": "Creates the timer. Override it to prepare what the agent needs, calling super().setup() first.",
+            "status": "template",
+            "required": false,
+            "repeats": false,
+            "method": null
+          },
+          {
+            "name": "cycle",
+            "summary": "Belongs to the Periodic template: it must not be overridden.",
+            "status": "forbidden",
+            "required": false,
+            "repeats": false,
+            "method": {
+              "name": "cycle",
+              "kind": "method",
+              "signature": "()",
+              "returns": null,
+              "doc": "Takes the place of the template's, which is the mistake to show.",
+              "internal": false,
+              "defined_in": null,
+              "file": "engine.py",
+              "line": 112
+            }
+          },
+          {
+            "name": "runner",
+            "summary": "The work of the agent, repeated every execution_interval.",
+            "status": "written",
+            "required": true,
+            "repeats": true,
+            "method": {
+              "name": "runner",
+              "kind": "method",
+              "signature": "()",
+              "returns": null,
+              "doc": "Read every sensor once.",
+              "internal": false,
+              "defined_in": null,
+              "file": "engine.py",
+              "line": 116
+            }
+          },
+          {
+            "name": "on_stop",
+            "summary": "Called when the agent is asked to stop, by whoever stops it.",
+            "status": "template",
+            "required": false,
+            "repeats": false,
+            "method": null
+          },
+          {
+            "name": "on_close",
+            "summary": "Called last, in the agent itself. Override it to release what setup() opened.",
+            "status": "template",
+            "required": false,
+            "repeats": false,
+            "method": null
+          }
+        ],
+        "managed": [
+          "run",
+          "stop",
+          "execute",
+          "safe_cycle",
+          "cycle"
+        ],
+        "capabilities": [
+          {
+            "method": {
+              "name": "reading",
+              "kind": "method",
+              "signature": "(digits: int = ...)",
+              "returns": "float",
+              "doc": null,
+              "internal": false,
+              "defined_in": null,
+              "file": "engine.py",
+              "line": 120
+            },
+            "description": "The last reading",
+            "side_effects": false,
+            "timeout": 2.0
+          }
+        ],
+        "methods": [
+          {
+            "name": "average",
+            "kind": "method",
+            "signature": "(values: list[float])",
+            "returns": "float",
+            "doc": "Return the mean of some readings.",
+            "internal": false,
+            "defined_in": null,
+            "file": "engine.py",
+            "line": 124
+          }
+        ],
+        "settings": [
+          {
+            "name": "floor",
+            "type": "str",
+            "default": null,
+            "set_in_code": true,
+            "origin": "own",
+            "declared_by": "Config"
+          },
+          {
+            "name": "execution_interval",
+            "type": "float",
+            "default": "1",
+            "set_in_code": false,
+            "origin": "template",
+            "declared_by": "Periodic"
+          },
+          {
+            "name": "delay_compensation",
+            "type": "bool",
+            "default": "false",
+            "set_in_code": false,
+            "origin": "template",
+            "declared_by": "Periodic"
+          },
+          {
+            "name": "limit",
+            "type": "int",
+            "default": "-1",
+            "set_in_code": false,
+            "origin": "template",
+            "declared_by": "Looping"
+          },
+          {
+            "name": "logger_config",
+            "type": "LoggerConfig",
+            "default": null,
+            "set_in_code": false,
+            "origin": "template",
+            "declared_by": "Base"
+          },
+          {
+            "name": "validation_policy",
+            "type": "ValidationPolicy",
+            "default": null,
+            "set_in_code": false,
+            "origin": "template",
+            "declared_by": "Base"
+          }
+        ],
+        "attributes": [
+          {
+            "name": "latest",
+            "type": "float"
+          }
+        ],
+        "plugins": [],
+        "checks": [
+          {
+            "level": "mistake",
+            "code": "final-overridden",
+            "title": "cycle() must not be overridden",
+            "text": "It belongs to the Periodic template, and this version never calls super().cycle(). Move this code to runner().",
+            "file": "engine.py",
+            "line": 112
+          }
+        ],
+        "error": null
+      }
+    ],
+    "services": [
+      {
+        "name": "collector",
+        "workload": "collector"
+      }
+    ],
+    "routes": []
+  }
+}

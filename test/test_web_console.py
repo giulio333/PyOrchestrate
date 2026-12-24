@@ -2,15 +2,26 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+import json
 from tempfile import TemporaryDirectory
 import time
 
 from fastapi.testclient import TestClient
 import pytest
 
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator, __version__
-from PyOrchestrate.core.utilities.command_handler import CommandException
+from PyOrchestrate import (
+    AgentTemplate,
+    DeploymentSpec,
+    JobSpec,
+    Orchestrator,
+    __version__,
+)
+from PyOrchestrate.core.utilities.command_handler import (
+    CommandException,
+    CommandPermissions,
+)
 from PyOrchestrate.web_interface.server import WebServerConfig, create_app
+from test.test_rollout import Server
 from test.test_workload_commands import send
 from test.test_workload_lifecycle import Finite, wait_for
 
@@ -23,6 +34,14 @@ NOT_ALLOWED = (
 NOT_TOLD = (
     "The orchestrator does not say what it allows: add commands to its command "
     "permissions."
+)
+
+CLASSES_NOT_ALLOWED = (
+    "The orchestrator does not allow agent_classes: add it to its command permissions."
+)
+NO_CLASSES = (
+    "The orchestrator is of an earlier version, which has no agent_classes command: "
+    "update it."
 )
 
 
@@ -138,3 +157,51 @@ def test_history_carries_instance_and_clock():
         assert data["instance"] == engine.instance_id
         assert before <= data["now"] <= time.time()
         assert data["now"] >= data["events"][-1]["t_wall"]
+
+
+def test_agent_classes_are_the_answer_of_the_command():
+    with running() as engine:
+        engine.apply(DeploymentSpec("api", AgentTemplate(Server), 1))
+        with web(engine.config.command_zmq_address) as client:
+            response = client.get("/api/agent-classes")
+        # Through JSON, as over the wire: a tuple becomes a list.
+        expected = json.loads(json.dumps(send(engine, "agent_classes")))
+
+    assert response.status_code == 200, response.text
+    assert response.json() == expected
+    assert [item["name"] for item in expected["classes"]] == ["Server"]
+
+
+# Without `commands` it cannot tell a refusal from a command it does not have.
+@pytest.mark.parametrize("allowed", [{"commands", "ps"}, {"ps"}])
+def test_agent_classes_not_allowed(allowed):
+    with running(allowed) as engine:
+        with web(engine.config.command_zmq_address) as client:
+            response = client.get("/api/agent-classes")
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": CLASSES_NOT_ALLOWED}
+
+
+def test_agent_classes_of_an_earlier_orchestrator(monkeypatch):
+    earlier = CommandPermissions.ALL_COMMANDS - {"agent_classes"}
+    monkeypatch.setattr(CommandPermissions, "ALL_COMMANDS", earlier)
+    with running() as engine:
+        with web(engine.config.command_zmq_address) as client:
+            response = client.get("/api/agent-classes")
+
+    assert response.status_code == 501
+    assert response.json() == {"detail": NO_CLASSES}
+
+
+def test_agent_classes_need_the_token():
+    with running() as engine:
+        address = engine.config.command_zmq_address
+        with web(address, enable_auth=True, auth_token="secret") as client:
+            anonymous = client.get("/api/agent-classes")
+            known = client.get(
+                "/api/agent-classes", headers={"Authorization": "Bearer secret"}
+            )
+
+    assert anonymous.status_code == 401
+    assert known.status_code == 200, known.text

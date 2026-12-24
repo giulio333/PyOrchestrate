@@ -1,34 +1,6 @@
 import type { Page } from '@playwright/test';
+import { complaints } from './complaints';
 import { expect, test } from './server';
-
-/** Everything the browser complains about, from now on. */
-function complaints(page: Page): string[] {
-    const found: string[] = [];
-    page.on('console', message => {
-        if (['error', 'warning'].includes(message.type())) found.push(message.text());
-    });
-    page.on('pageerror', error => found.push(String(error)));
-    // Leaving a page aborts what it was still fetching: that is no complaint.
-    let left = '';
-    // A reading may also date from before a move within the application.
-    let leaving = false;
-    page.on('request', request => {
-        if (!request.isNavigationRequest()) return;
-        left = page.url();
-        leaving = true;
-    });
-    page.on('domcontentloaded', () => { leaving = false; });
-    page.on('requestfailed', request => {
-        const aborted = request.failure()?.errorText === 'net::ERR_ABORTED';
-        if (aborted && request.headers()['referer'] === left) return;
-        if (aborted && leaving && new URL(request.url()).pathname.startsWith('/api/')) return;
-        found.push(`failed ${request.url()}`);
-    });
-    page.on('response', response => {
-        if (response.status() >= 400) found.push(`${response.status()} ${response.url()}`);
-    });
-    return found;
-}
 
 const link = (page: Page, name: string) =>
     page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name });
@@ -39,7 +11,7 @@ test('the overview shows the header, with nothing to complain about', async ({ p
     const header = page.getByRole('banner');
     await expect(header.getByRole('link', { name: 'PyOrchestrate, overview' })).toBeVisible();
     await expect(header.getByRole('navigation').getByRole('link'))
-        .toHaveText(['Overview', 'History', 'Manifest']);
+        .toHaveText(['Overview', 'Agents', 'History', 'Manifest']);
     await expect(link(page, 'Overview')).toHaveAttribute('aria-current', 'page');
     await expect(link(page, 'History')).not.toHaveAttribute('aria-current');
     await page.waitForLoadState('networkidle');
@@ -72,6 +44,12 @@ test('the font and the favicon come from the console itself', async ({ page, con
 test('the pages of the header', async ({ page, console }) => {
     const found = complaints(page);
     await page.goto(console.url);
+    await link(page, 'Agents').click();
+    await expect(page).toHaveURL(`${console.url}/agents`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Agents');
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+    await expect(link(page, 'Agents')).toHaveAttribute('aria-current', 'page');
+    await expect(page).toHaveTitle('Agents | PyOrchestrate');
     await link(page, 'History').click();
     await expect(page).toHaveURL(`${console.url}/history`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('History');

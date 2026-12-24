@@ -12,6 +12,7 @@ import inspect
 import json
 from pathlib import Path
 import re
+import sys
 from types import FunctionType, UnionType
 from typing import (
     Annotated,
@@ -166,7 +167,13 @@ def _doc(value: object) -> str | None:
 
 def _name(value: object, name: str) -> str:
     module = getattr(value, "__module__", None)
-    return name if module in (None, "builtins") else f"{module}.{name}"
+    if module in (None, "builtins"):
+        return name
+    # What Python 3.13 defines in `pathlib._local` is imported from `pathlib`.
+    public = module.partition("._")[0]
+    if vars(sys.modules.get(public, sys)).get(name) is value:
+        module = public
+    return f"{module}.{name}"
 
 
 def _literal(value: object) -> str:

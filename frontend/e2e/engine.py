@@ -20,11 +20,21 @@ from PyOrchestrate import (
     JobSpec,
     Orchestrator,
     RunMode,
+    ServiceSpec,
 )
-from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
+from PyOrchestrate.core.agent import (
+    BaseProcessAgent,
+    BaseThreadAgent,
+    LoopingProcessAgent,
+    PeriodicThreadAgent,
+    PoolThreadAgent,
+)
+from PyOrchestrate.core.capabilities import capability
 
 
 class Collector(BaseProcessAgent):
+    """Collects the readings of a floor."""
+
     class Config(BaseProcessAgent.Config):
         source: str = "floor-1"
         interval: float = 1.0
@@ -41,7 +51,10 @@ class Collector(BaseProcessAgent):
 
 
 class Publisher(BaseThreadAgent):
+    """Sends what was collected."""  # The one class with nothing to correct.
+
     def execute(self):
+        """Wait to be stopped."""
         super().execute()
         self.control_events.stop_event.wait()
 
@@ -54,6 +67,8 @@ class Report(BaseThreadAgent):
 
 
 class Cleanup(BaseThreadAgent):
+    """Removes what is no longer needed."""
+
     def execute(self):
         super().execute()
         raise RuntimeError("disk full")
@@ -82,6 +97,126 @@ class Lingering(BaseThreadAgent):
         super().execute()
         self.control_events.stop_event.wait()
         time.sleep(6)
+
+
+class Sampler(PeriodicThreadAgent):
+    """Reads the sensors of a floor.
+
+    It keeps the last reading. <img src=x onerror=alert(1)>
+    """
+
+    class Config(PeriodicThreadAgent.Config):
+        floor: str = "default-secret"
+
+    config: Config
+    latest: float
+
+    def cycle(self):
+        """Takes the place of the template's, which is the mistake to show."""
+        self.control_events.stop_event.wait(0.2)
+
+    def runner(self):
+        """Read every sensor once."""
+        super().runner()
+
+    @capability(description="The last reading", timeout=2.0)
+    def reading(self, digits: int = 1) -> float:
+        return round(0.0, digits)
+
+    def average(self, values: list[float]) -> float:
+        """Return the mean of some readings."""
+        return sum(values) / len(values)
+
+
+class Counting(PeriodicThreadAgent):
+    """What another class is made of."""
+
+    def setup(self):
+        """Start from zero."""
+        super().setup()
+        self.count = 0
+
+    @staticmethod
+    def unit() -> str:
+        """Name what is counted."""
+        return "ticks"
+
+
+class Ticker(Counting):
+    """Counts. Its template is used as it should be."""
+
+    def runner(self):
+        """Count one more."""
+        super().runner()
+        self._add()
+
+    @property
+    def half(self) -> float:
+        """Half of the count."""
+        return self.count / 2
+
+    def _add(self) -> None:
+        self.count += 1
+
+
+def newer_ticker() -> type[PeriodicThreadAgent]:
+    """The same class once its file has changed: only a rollout brings it in."""
+
+    class NewerTicker(Ticker):
+        """Counts, in a newer way."""
+
+    NewerTicker.__name__ = "Ticker"
+    return NewerTicker
+
+
+class Drain(LoopingProcessAgent):
+    """Empties a queue."""
+
+    class Config(LoopingProcessAgent.Config):
+        longest_waiting_batches: (
+            dict[str, tuple[int, list[dict[str, float | None]]]] | None
+        ) = None
+
+    config: Config
+
+    def cycle(self):
+        super().cycle()
+        self.control_events.stop_event.wait(0.2)
+
+    def on_stop(self):
+        """Say that the queue is closed."""
+        super().on_stop()
+
+
+class Crew(PoolThreadAgent):
+    """Keeps some agents of its own at work."""
+
+    class Config(PoolThreadAgent.Config):
+        workloads = [DeploymentSpec("worker", AgentTemplate(Publisher), 1)]
+        orchestrator_config = Orchestrator.Config(
+            run_mode=RunMode.DAEMON, enable_command_interface=False
+        )
+
+    config: Config
+
+
+def made(doc: str) -> type[BaseThreadAgent]:
+    """Classes with one name: only their order tells them apart."""
+
+    class Made(BaseThreadAgent):
+        __doc__ = doc
+
+        def execute(self):
+            """Wait to be stopped."""
+            super().execute()
+            self.control_events.stop_event.wait()
+
+    return Made
+
+
+def add_classes(engine: Orchestrator) -> None:
+    engine.apply(DeploymentSpec("sampler", AgentTemplate(Sampler), 1))
+    engine.apply_service(ServiceSpec("collector", "collector"))
 
 
 def add_done_jobs(engine: Orchestrator) -> None:
@@ -119,6 +254,18 @@ EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
     "lingering": lambda engine: engine.apply(
         DeploymentSpec("lingering", AgentTemplate(Lingering), 1)
     ),
+    "classes": add_classes,
+    "ticker": lambda engine: engine.apply(
+        DeploymentSpec("ticker", AgentTemplate(Ticker), 1)
+    ),
+    "drain": lambda engine: engine.apply(
+        DeploymentSpec("drain", AgentTemplate(Drain), 1)
+    ),
+    "crew": lambda engine: engine.apply(DeploymentSpec("crew", AgentTemplate(Crew), 1)),
+    "namesakes": lambda engine: [
+        engine.apply(DeploymentSpec(name, AgentTemplate(made(doc)), 1))
+        for name, doc in (("made-a", "The first one."), ("made-b", "The second one."))
+    ],
     # Replicas started from now on take a while to be ready.
     "slow": lambda engine: os.environ.update(CONSOLE_SLOW_START="3"),
 }
@@ -148,13 +295,21 @@ def obey(engine: Orchestrator) -> None:
 
     ``remove <name>`` forgets a workload; ``swap <name>`` then creates it again
     with the other type; ``rollout collector`` replaces its replicas with those of
-    a new revision.
+    a new revision. ``replace <name>`` gives a Deployment another class, for ``ticker``
+    one of the same name, which its replicas take only with ``finish <name>``.
     """
     while received := os.read(sys.stdin.fileno(), 1024):
         for line in received.decode().splitlines():
             command, name = line.split(" ", 1)
             if command == "rollout":
                 engine.apply(DeploymentSpec(name, collector(interval=2.0), 3))
+                engine.rollout(name)
+                continue
+            if command == "replace":
+                agent = newer_ticker() if name == "ticker" else Lingering
+                engine.apply(DeploymentSpec(name, AgentTemplate(agent), 1))
+                continue
+            if command == "finish":
                 engine.rollout(name)
                 continue
             was_job = engine.workload(name).workload_type == "job"

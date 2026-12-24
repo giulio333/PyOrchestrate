@@ -514,6 +514,8 @@ test('remembers the range where there is no timeline', async ({ page, console })
     const home = nav.getByRole('link', { name: 'Overview' });
     await nav.getByRole('link', { name: 'History' }).click();
     await expect(page).toHaveURL(`${console.url}/history`);
+    // The focus the heading takes would close the search.
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
     const search = page.getByRole('combobox', { name: 'Search' });
     await search.fill('publisher');
     await page.getByRole('option', { name: 'publisher' }).click();

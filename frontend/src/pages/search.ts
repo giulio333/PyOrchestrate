@@ -11,11 +11,13 @@ export interface Found {
 export const workloadHref = (name: string) => `/workloads/${encodeURIComponent(name)}`;
 
 /**
- * The name the path of a workload's page asks for, null for another page. Read
+ * The name the path of a page of `kind` asks for, null for another page. Read
  * from the raw path: the router would take `%2F` in a name for a slash.
  */
-export function workloadName(pathname: string): { name: string; readable: boolean } | null {
-    const path = /^\/workloads\/(.*)$/is.exec(pathname)?.[1];
+export function nameIn(
+    pathname: string, kind: 'workloads' | 'agents',
+): { name: string; readable: boolean } | null {
+    const path = new RegExp(`^/${kind}/(.*)$`, 'is').exec(pathname)?.[1];
     if (path === undefined) return null;
     try {
         return { name: decodeURIComponent(path), readable: true };

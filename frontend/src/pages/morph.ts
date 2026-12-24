@@ -1,6 +1,5 @@
 // Which name on the Overview turns into the title of the page being opened.
 import { useViewTransitionState } from 'react-router';
-import type { Workload } from '../api/types';
 
 /**
  * Whether the name that leads to `href` is the one that moves. The router
@@ -11,9 +10,9 @@ export function useMorph(href: string, alone: boolean): boolean {
     return useViewTransitionState(href) && alone;
 }
 
-/** Says whether no other workload has a name in another case. */
-export function aloneAmong(workloads: Workload[]) {
-    const names = workloads.map(item => item.name.toLowerCase());
+/** Says whether no other of these has a name in another case. */
+export function aloneAmong(items: { name: string }[]) {
+    const names = items.map(item => item.name.toLowerCase());
     return (name: string) =>
         names.indexOf(name.toLowerCase()) === names.lastIndexOf(name.toLowerCase());
 }

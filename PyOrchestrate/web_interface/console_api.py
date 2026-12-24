@@ -23,6 +23,13 @@ _NOT_TOLD = (
     "The orchestrator does not say what it allows: add commands to its command "
     "permissions."
 )
+_CLASSES_NOT_ALLOWED = (
+    "The orchestrator does not allow agent_classes: add it to its command permissions."
+)
+_NO_CLASSES = (
+    "The orchestrator is of an earlier version, which has no agent_classes command: "
+    "update it."
+)
 
 
 def data_of(answer: dict[str, Any]) -> Any:
@@ -48,6 +55,16 @@ def _allowed_commands(client: "OrchestratorClient") -> list[str] | None:
     if answer.get("code") == 403:
         return None
     return data_of(answer)["allowed_commands"]
+
+
+def _refusal_of_classes(client: "OrchestratorClient") -> HTTPException:
+    """Say why ``agent_classes`` was refused: an unknown command is a 403 too."""
+    answer = client.send_command("commands")
+    # Without `commands` there is no telling: a missing permission is likelier.
+    if answer.get("code") != 403:
+        if "agent_classes" not in data_of(answer)["total_available_commands"]:
+            return HTTPException(501, _NO_CLASSES)
+    return HTTPException(403, _CLASSES_NOT_ALLOWED)
 
 
 def add_console_routes(
@@ -92,3 +109,11 @@ def add_console_routes(
             "can_rerun": can_rerun,
             "read_only": read_only,
         }
+
+    @app.get("/api/agent-classes", dependencies=protected)
+    def get_agent_classes() -> dict[str, Any]:
+        """Return how the agent classes in use are made and what connects them."""
+        answer = client.send_command("agent_classes")
+        if answer.get("code") == 403:
+            raise _refusal_of_classes(client)
+        return data_of(answer)

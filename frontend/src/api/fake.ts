@@ -1,9 +1,11 @@
 // A fetch that answers as pyorchestrate-web did when the fixtures were recorded.
 import { vi } from 'vitest';
+import agentClasses from './fixtures/agent-classes.json';
 import agents from './fixtures/agents.json';
 import consoleInfo from './fixtures/console.json';
 import recorded from './fixtures/history.json';
 import stats from './fixtures/stats.json';
+import status from './fixtures/status.json';
 import workloads from './fixtures/workloads.json';
 
 export interface Reply {
@@ -73,8 +75,10 @@ export interface Fake {
 const USUAL: Record<string, Reply> = {
     '/api/workloads': workloads,
     '/api/agents': agents,
+    '/api/agent-classes': agentClasses,
     '/api/console': consoleInfo,
     '/api/orchestrator/stats': stats,
+    '/api/orchestrator/status': status,
 };
 
 function reply({ status, body }: Reply): Response {
