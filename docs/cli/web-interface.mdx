@@ -77,8 +77,8 @@ The server has these pages: the Overview at `/`, one page per workload at
 `/workloads/<name>`, the event history at `/history` and the
 [manifest](#edit-the-running-configuration) at `/manifest`. The pages hold no
 data, so they open without a token; the data comes from the
-[API](#available-endpoints). The header has a search over workload and agent
-names, and the address of the orchestrator.
+[API](#available-endpoints). The header leads to History and Manifest, has a
+search over workload and agent names, and shows the address of the orchestrator.
 
 ### Overview
 
@@ -252,14 +252,16 @@ console as to any client:
 | `list_workloads`, `ps`, `history` | Everything. Without one of them the console shows the refusal instead of the data |
 | `commands` | Offering Scale and Cancel at all |
 | `stats` | Process, CPU and memory of the replicas. Without it those cells stay empty and the page says why |
-| `get_manifest` | The Settings of a Deployment |
+| `get_manifest` | The Settings of a Deployment and the Manifest page |
 | `scale_workload` | Scale |
 | `cancel_job` | Cancel |
+| `apply_manifest` | Preview and Apply on the Manifest page |
 
-Every preset allows all but the last two. `scale_workload` and `cancel_job` are in the
-`development` preset, and allowed when `allowed_commands` is not set. An
-orchestrator started from a manifest runs the `production` preset by default, so
-scale and cancel need `allow: development` under `orchestrator.commands`.
+Every preset allows all but the last three. `scale_workload`, `cancel_job` and
+`apply_manifest` are in the `development` preset, and allowed when
+`allowed_commands` is not set. An orchestrator started from a manifest runs the
+`production` preset by default, so these changes need `allow: development` under
+`orchestrator.commands`.
 `history-stats` is not used by the console.
 
 ### Limits
@@ -278,10 +280,21 @@ scale and cancel need `allow: development` under `orchestrator.commands`.
 
 ## Edit the Running Configuration
 
-`http://127.0.0.1:8000/manifest` shows the Deployments, ConfigMaps, Services,
-Routes and worker slots of the orchestrator, and changes them without a restart. It
-works the same way whether [`pyorchestrate run`](/cli/configuration#run-from-a-yaml-manifest)
-or a Python program started it. Install the `manifest` extra as well, and allow the
+<img
+  src="/images/console-manifest-light.png"
+  alt="The Manifest page: the form, and beside it the previewed changes, the button that applies them and Download YAML"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-manifest-dark.png"
+  alt="The Manifest page: the form, and beside it the previewed changes, the button that applies them and Download YAML"
+  className="hidden dark:block"
+/>
+
+`/manifest` shows the Deployments, ConfigMaps, Services, Routes and worker slots
+of the orchestrator, and changes them without a restart. It works the same way
+whether [`pyorchestrate run`](/cli/configuration#run-from-a-yaml-manifest) or a
+Python program started it. Install the `manifest` extra as well, and allow the
 changes. The orchestrator must allow them too: in a manifest,
 `orchestrator.commands` needs `allow: development`.
 
@@ -290,22 +303,40 @@ pip install "PyOrchestrate[web,manifest]"
 pyorchestrate-web --allow-control
 ```
 
-1. Edit the form, or switch to **YAML**. Both show the same draft, which stays in the
-   browser. An edit in the form drops the comments written in the YAML.
-2. **Preview** lists what would change, like `pyorchestrate apply --dry-run --prune`.
-3. **Apply** carries out exactly what was previewed. Removals need a confirmation.
-   The page then shows the replicas being replaced.
+1. Edit the form, or switch to **YAML**. Both show the same draft. An edit in the
+   form drops the comments written in the YAML.
+2. **Preview changes** lists what would change, one row for each resource, like
+   `pyorchestrate apply --dry-run --prune`.
+3. The same button now reads **Apply 2 changes**, with the number of the rows, and
+   carries out exactly what was previewed. A preview that removes something asks
+   to tick `Remove 1 resource` first.
+
+The line under the title says where things stand: that a draft changes nothing
+until you apply it, what is wrong with it, that it was applied, or why the page is
+read only. Beside a field, `Was 1.0` marks a change of the draft, `From a
+ConfigMap`, `Class default` and `Set in code` say where a value comes from, and
+`3 ready` or `1 of 3 ready` how the replicas are. **Take from a ConfigMap** and
+**Use a value instead** change where a value comes from.
+
+**Discard draft** drops the edits. After an apply, **Load previous version** makes
+a draft of what was running before it, to preview and apply like any other. The
+draft stays in the memory of the page: it survives a visit to the other pages and
+being asked for the token again, but not a reload.
 
 The page reads the orchestrator every two seconds, so a `scale`, an `apply` or a
 change made by Python code appears by itself. If you have a draft, it is left
-alone: the page lists what changed elsewhere and asks for a new preview.
+alone: the page lists what changed elsewhere and asks for a new preview. A draft
+is the whole configuration, so applying it also undoes those changes: the preview
+shows it.
 
 <Warning title="The file and the program do not change">
 An applied change lasts as long as the orchestrator runs: see
-[how to keep it](#how-long-a-change-lasts).
+[how to keep it](#how-long-a-change-lasts). **Download YAML** saves the draft, or
+what is running when there is none. Its first lines name what is set in code and
+is not in the file.
 </Warning>
 
-What a manifest cannot express is marked "set in code" and is kept as it is: see
+What a manifest cannot express is marked `Set in code` and is kept as it is: see
 [Orchestrators Started from Python](/cli/configuration#orchestrators-started-from-python).
 Where the page offers **Use a value instead**, a value takes its place. Jobs are
 listed but cannot be edited.
@@ -329,8 +360,7 @@ pyorchestrate-web \
 ```
 
 The console asks for the token. It is kept only in the memory of the page, never
-in storage, cookies or the address, so reloading the page or opening `/manifest`
-asks again.
+in storage, cookies or the address, so reloading the page asks again.
 
 Pass the token through `--auth-token`: the server does not read it from an environment variable.
 
@@ -359,6 +389,7 @@ Programs that send no `Origin`, such as `curl`, need nothing more.
 | `GET` | `/` | Open the Overview page of the console |
 | `GET` | `/workloads/{name}` | Open the page of one workload |
 | `GET` | `/history` | Open the event history page |
+| `GET` | `/manifest` | Open the page that edits the running configuration |
 | `GET` | `/api/health` | Check the web service itself |
 | `GET` | `/api/console` | Read [what can be changed](#what-can-be-changed) from this server |
 | `GET` | `/api/orchestrator/status` | Read orchestrator status |
@@ -371,7 +402,6 @@ Programs that send no `Origin`, such as `curl`, need nothing more.
 | `GET` | `/api/orchestrator/stats` | Read agent and orchestrator statistics |
 | `GET` | `/api/history` | Read event history |
 | `GET` | `/api/history/stats` | Read aggregated event statistics |
-| `GET` | `/manifest` | Open the page that edits the running configuration |
 | `GET` | `/api/manifest` | Read the running configuration as a manifest |
 | `POST` | `/api/manifest/draft` | Check a YAML text and carry out edits on it, without touching the orchestrator |
 | `POST` | `/api/manifest/preview` | Show what a YAML text would change |

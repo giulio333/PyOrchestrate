@@ -1,4 +1,4 @@
-// The six pictures of the console in the docs, all of one scene: `npm run screenshots`.
+// The eight pictures of the console in the docs, all of one scene: `npm run screenshots`.
 // It takes about eleven minutes, the port 5555 and an installed Chrome. Not a test.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -31,7 +31,23 @@ const PAGES = [
         name: 'history', path: '/history', height: 850,
         shows: (page: Page) => page.getByTestId('events'),
     },
+    {
+        name: 'manifest', path: '/manifest', height: 1000, shows: previewed,
+    },
 ];
+
+/** The page of the manifest with a change previewed, and nothing applied. */
+async function previewed(page: Page) {
+    const source = page.getByRole('textbox', { name: 'site source' });
+    await source.fill('floor-4');
+    await source.blur();
+    await page.getByRole('button', { name: 'Preview changes' }).click();
+    // The button waits a moment before it can be pressed, and the edit has scrolled the
+    // page to the field.
+    await page.locator('button:not([aria-disabled])', { hasText: /^Apply \d+ changes$/ }).waitFor();
+    await page.evaluate(() => scrollTo(0, 0));
+    return page.getByRole('heading', { level: 1 });
+}
 
 /** A free port, or `port` itself: an error if it is taken. */
 async function free(port = 0): Promise<number> {
@@ -80,7 +96,7 @@ async function shoot(url: string): Promise<void> {
             const page = await browser.newPage(
                 { viewport: { width: 1440, height }, timezoneId, reducedMotion: 'reduce' });
             await page.goto(url + path);
-            await shows(page).waitFor();
+            await (await shows(page)).waitFor();
             await page.evaluate(() => document.fonts.ready);
             for (const colorScheme of ['light', 'dark'] as const) {
                 await page.emulateMedia({ colorScheme });
