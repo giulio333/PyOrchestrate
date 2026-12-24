@@ -1,6 +1,6 @@
 // The page that changes the running configuration. Nothing changes before a preview
 // of it has been seen, and the draft is lost only by discarding it.
-import { useRef, useState } from 'react';
+import { Activity, memo, useRef, useState } from 'react';
 import { useEngine } from '../../api/queries';
 import type { EngineState } from '../../api/state';
 import type { ManifestState } from '../../api/types';
@@ -25,7 +25,7 @@ const VIEWS = [{ value: 'form', label: 'Form' }, { value: 'yaml', label: 'YAML' 
 
 function Elsewhere({ lines }: { lines: string[] }) {
     return (
-        <Notice title="The orchestrator changed while you were editing">
+        <Notice title="The orchestrator changed while you were editing" urgent>
             Your draft is untouched: preview it again to see what it would do now.
             <ul className={styles.elsewhere} aria-label="Changed elsewhere">
                 {lines.map((line, i) => <li key={`${i} ${line}`}>{line}</li>)}
@@ -34,7 +34,7 @@ function Elsewhere({ lines }: { lines: string[] }) {
     );
 }
 
-function Form({ live, data, shown }: { live: ManifestState; data: EngineState; shown: boolean }) {
+const Form = memo(function Form({ live, data }: { live: ManifestState; data: EngineState }) {
     const { state } = useDraft();
     const view = viewOf(state);
     const { workloads } = data;
@@ -42,7 +42,7 @@ function Form({ live, data, shown }: { live: ManifestState; data: EngineState; s
     return (
         // The form is of a text that can be read, and not while it is being applied.
         <fieldset className={`${styles.form} ${wrong ? styles.off : ''}`}
-            aria-label="Configuration" hidden={!shown} disabled={wrong || state.busy !== null}>
+            aria-label="Configuration" disabled={wrong || state.busy !== null}>
             <Deployments live={live} view={view} workloads={workloads} />
             <ConfigMaps live={live} view={view} />
             <Services live={live} view={view} />
@@ -51,7 +51,7 @@ function Form({ live, data, shown }: { live: ManifestState; data: EngineState; s
             <Jobs workloads={workloads} />
         </fieldset>
     );
-}
+});
 
 function Loaded({ live, data, refusal, answered }: {
     live: ManifestState; data: EngineState; refusal?: string; answered: boolean;
@@ -64,7 +64,8 @@ function Loaded({ live, data, refusal, answered }: {
     const { note, tone } = noteOf(state, answered && !refusal);
     // Just opened, the state may be of the last visit: it is not one to apply on.
     const current = answered && data.manifest !== null && !refusal;
-    const drafted = state.draft !== null || refusals(state) > 0;
+    // One column: on top, where a draft can be previewed and a reason is read.
+    const drafted = state.draft !== null || refusals(state) > 0 || state.failure !== null;
     return (
         <main className={`${styles.page} ${drafted ? styles.drafted : ''}`}>
             <div className={styles.top}>
@@ -84,11 +85,13 @@ function Loaded({ live, data, refusal, answered }: {
                 </div>
             </div>
             <div ref={body} className={styles.body}>
-                {/* Both stay: what is written to add something is in one of them. */}
-                <Form live={live} data={data} shown={shown === 'form'} />
+                {/* It stays, with what is open in it, and is not drawn at each key of the text. */}
+                <Activity mode={shown === 'form' ? 'visible' : 'hidden'}>
+                    <Form live={live} data={data} />
+                </Activity>
                 {shown === 'yaml' && <Yaml />}
             </div>
-            <Changes live={live} workloads={data.workloads} current={current} />
+            <Changes workloads={data.workloads} current={current} />
         </main>
     );
 }

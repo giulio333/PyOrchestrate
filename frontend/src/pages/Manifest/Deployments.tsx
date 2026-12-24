@@ -3,11 +3,11 @@ import type { ManifestState, ManifestView, Workload } from '../../api/types';
 import pages from '../Overview.module.css';
 import { Adder } from './Adder';
 import { changeAgent, lookUp, number, removeDeployment, setInCode, setString, setText } from './edits';
-import { allInCode, settingsOf } from './fields';
+import { allInCode } from './fields';
 import { Action, ChoiceField, Resource, Row, Section, TextField } from './Parts';
 import { SettingField } from './SettingField';
 import { useDraft } from './useDraft';
-import { readyHint, wasHint } from './words';
+import { hintedSettings, readyHint, wasHint } from './words';
 import { Fact } from '../../ui/Fact';
 
 const options = (names: string[]) => names.map(name => ({ value: name, label: name }));
@@ -38,8 +38,8 @@ function Deployment({ live, view, name, workload }: {
                     value={replicas} numeric build={text => () => [number(path('replicas'), text)]}
                     hint={wasHint(old && String(old.replicas), replicas) || readyHint(workload)} />
             </Row>
-            {settingsOf(live, view, name, state.overriding).map(row => (
-                <SettingField key={row.field} live={live} deployment={name} row={row} />
+            {hintedSettings(live, view, name, state.overriding).map(({ row, hint }) => (
+                <SettingField key={row.field} deployment={name} row={row} hint={hint} />
             ))}
             {allInCode(live, name) && (
                 <Fact label="Other fields" hint="Set in code">Or the defaults of the class</Fact>

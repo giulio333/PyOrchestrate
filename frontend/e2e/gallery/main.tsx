@@ -49,6 +49,7 @@ function Headers() {
             <Header current="History" address="127.0.0.1:5555" lost />
             <Header current="Manifest" address={`${LONG}:5555`} />
             <Header current="Overview" />
+            <Header current="Manifest" address="127.0.0.1:5555" doing="Applying" />
         </Shown>
     );
 }

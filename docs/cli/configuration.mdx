@@ -218,7 +218,9 @@ missing from it are removed, including those the program created.
 
 Some settings have no form in a manifest. They are kept, `--prune` never removes
 them, and the [Manifest page](/cli/web-interface#edit-the-running-configuration)
-marks them `Set in code`:
+shows them as what it cannot write: Jobs as `Read only`, the settings of the
+orchestrator and of the gateway by name alone, the others as `Set in code`. They
+are:
 
 - Jobs, plugins, and the `Config` fields without a supported type annotation or
   with a value of another type, such as `5` in a `float` field;

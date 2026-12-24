@@ -475,6 +475,26 @@ test('what is drawn stands still under the pointer, and the state does not', asy
     expect(told).toHaveBeenCalledTimes(1);
 });
 
+test('a press that never ends holds what is drawn for a few seconds only', async () => {
+    store.hold();
+    answers(drafted('two'));
+    void store.edit(setReplicas(2));
+    await tick(1000);
+    expect(yamlOf(store.shown())).toBe('live');
+    await tick(3000);
+    expect(yamlOf(store.shown())).toBe('two');
+    // One that begins later has its own few seconds.
+    store.hold();
+    store.release();
+    await tick(2000);
+    store.hold();
+    await tick(2000);
+    answers(drafted('three', withReplicas(3)));
+    void store.edit(setReplicas(3));
+    await tick(500);
+    expect(yamlOf(store.shown())).toBe('two');
+});
+
 test('what the person types or ticks is drawn at once, or the browser would put it back', () => {
     store.hold();
     store.type('mine');

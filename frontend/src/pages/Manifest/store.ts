@@ -18,6 +18,8 @@ const CHECK_MS = 400;
 // More than the server waits for the orchestrator: 5 s to find it, 30 s for its answer.
 const PATIENCE_MS = 40_000;
 const AGAIN = 'Enter the field and leave it to send it again';
+// A press that ends takes less; of one on a scrollbar the end may never be told.
+const HOLD_MS = 3000;
 // What a person does with a control: the click has ended, and the browser would put
 // back a control whose new state is not drawn at once.
 const DIRECT = new Set<DraftAction['type']>(['typed', 'adding', 'confirmed', 'overridden']);
@@ -32,6 +34,7 @@ export class DraftStore {
     state: DraftState = START;
     /** What the page shows while the pointer is down. */
     private held: DraftState | null = null;
+    private holding: ReturnType<typeof setTimeout> | undefined;
     private readonly listeners = new Set<() => void>();
     private queue: Promise<unknown> = Promise.resolve();
     private timer: ReturnType<typeof setTimeout> | undefined;
@@ -71,9 +74,14 @@ export class DraftStore {
     }
 
     /** Nothing moves under the pointer: a click needs its button where it began. */
-    readonly hold = () => { this.held ??= this.state; };
+    readonly hold = () => {
+        this.held ??= this.state;
+        clearTimeout(this.holding);
+        this.holding = setTimeout(this.release, HOLD_MS);
+    };
 
     readonly release = () => {
+        clearTimeout(this.holding);
         const { held } = this;
         this.held = null;
         if (held && held !== this.state) this.tell();

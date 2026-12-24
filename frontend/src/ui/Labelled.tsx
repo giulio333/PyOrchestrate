@@ -26,10 +26,12 @@ export function naming(id: string, { name, hint, error }: Partial<LabelledProps>
     };
 }
 
-/** Why the value of the control `id` is not taken, read as soon as it is there. */
-export function Problem({ id, children }: { id: string; children: ReactNode }) {
+/** Why the value of the control `id` is not taken; `quiet` when it is announced elsewhere. */
+export function Problem({ id, quiet, children }: {
+    id: string; quiet?: boolean; children: ReactNode;
+}) {
     return (
-        <div className={styles.error} id={`${id}error`} role="alert">
+        <div className={styles.error} id={`${id}error`} role={quiet ? undefined : 'alert'}>
             <Cross /><span>{children}</span>
         </div>
     );

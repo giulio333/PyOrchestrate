@@ -90,10 +90,6 @@
     transition: opacity var(--time-slide);
 }
 
-.form[hidden] {
-    display: none;
-}
-
 .off {
     opacity: 0.35;
 }
@@ -217,6 +213,11 @@
     font: 500 14px/22px var(--font-mono);
     overflow: auto hidden;
     resize: none;
+}
+
+/* The reason, under the text. */
+.yaml + * {
+    margin-top: var(--space-2);
 }
 
 .yaml[aria-invalid='true'] {

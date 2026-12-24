@@ -1,6 +1,5 @@
 // One field of the configuration of a Deployment, wherever its value comes from.
 import { useState } from 'react';
-import type { ManifestState } from '../../api/types';
 import { Fact } from '../../ui/Fact';
 import { Field } from '../../ui/Field';
 import { Select } from '../../ui/Select';
@@ -10,7 +9,6 @@ import { canTake, keyOf, type SettingRow, sourcesOf, textOf } from './fields';
 import { Action, ChoiceField, Row, TextField, useFocusOn } from './Parts';
 import { useDraft } from './useDraft';
 import { useKept } from './useSent';
-import { settingHint } from './words';
 
 const BOOLEANS = [
     { value: '', label: 'Class default' }, { value: 'true', label: 'true' },
@@ -117,13 +115,12 @@ function Editable({ deployment, row, hint, origin }: {
     );
 }
 
-export function SettingField({ live, deployment, row }: {
-    live: ManifestState; deployment: string; row: SettingRow;
+export function SettingField({ deployment, row, hint }: {
+    deployment: string; row: SettingRow; hint: string;
 }) {
-    const { store, state } = useDraft();
+    const { store } = useDraft();
     const { field } = row;
     const origin = useOrigin(deployment, row);
-    const hint = settingHint(live, viewOf(state), deployment, field, state.overriding);
     const label = `${deployment} ${field}`;
     const instead = (onPress: () => void) => (
         <Action name={`Use a value for ${label}`} onPress={onPress}>Use a value instead</Action>

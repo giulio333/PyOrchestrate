@@ -11,6 +11,7 @@ import { Header, type PageName } from '../ui/Header';
 import { ReadingProvider } from '../ui/motion';
 import { Notice } from '../ui/Notice';
 import { focusHeading } from './focus';
+import { useBusy } from './Manifest/useDraft';
 import { useKeptRange } from './runsOfEngine';
 import { workloadName } from './search';
 import { SearchBox } from './SearchBox';
@@ -18,6 +19,9 @@ import styles from './Shell.module.css';
 import { Token } from './Token';
 
 const PAGES: Record<string, PageName> = { '/history': 'History', '/manifest': 'Manifest' };
+
+/** Until it is done the orchestrator is asked nothing else, and every page stands still. */
+const DOING = { preview: 'Previewing', apply: 'Applying', reading: undefined };
 
 /** The title of the document, and the focus on the heading of another page. */
 function usePageName() {
@@ -92,6 +96,7 @@ export function Shell() {
     useFocusAfter(gate.asking);
     const shown = gate.asking ? undefined : data;
     const stale = Boolean(shown && error);
+    const busy = useBusy();
     // A refusal is an answer: the orchestrator is there.
     const lost = stale && isOffline(error);
     const page = shown ? (
@@ -105,7 +110,7 @@ export function Shell() {
     ) : <Connecting error={error} />;
     return (
         <ReadingProvider value={data?.clock.local}>
-            <Header current={current} home={home} lost={lost}
+            <Header current={current} home={home} lost={lost} doing={busy ? DOING[busy] : undefined}
                 address={shown && info?.socket.replace(/^tcp:\/\//, '')}
                 search={shown && <SearchBox workloads={shown.workloads} agents={shown.agents} />} />
             {gate.asking

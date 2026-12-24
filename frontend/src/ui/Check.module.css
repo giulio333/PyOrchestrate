@@ -5,6 +5,10 @@
     max-width: 100%;
 }
 
+.box > div {
+    flex: none;
+}
+
 .check {
     display: inline-flex;
     align-items: center;

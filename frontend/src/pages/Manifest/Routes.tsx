@@ -63,7 +63,8 @@ function Route({ live, view, route, known }: {
                         [setString([...place, 'service'], chosen)])}
                     hint={wasHint(old && String(old.service), service)} />
             </Row>
-            <Fact label="Capabilities" hint={chosen.length ? '' : 'Pick at least one'}>
+            <Fact label="Capabilities" name={`Capabilities of ${address}`}
+                hint={chosen.length ? '' : 'Pick at least one'}>
                 <span className={styles.checks}>
                     {names.map(name => (
                         <Capability key={name} known={known} name={name} names={names}

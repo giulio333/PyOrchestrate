@@ -8,6 +8,26 @@ export function useDraft() {
     return { store, state: useSyncExternalStore(store.subscribe, store.shown) };
 }
 
+/** What the orchestrator is at for this page; what else changes draws nothing. */
+export function useBusy() {
+    const store = storeOf(useQueryClient());
+    return useSyncExternalStore(store.subscribe, () => store.shown().busy);
+}
+
+/**
+ * Whether the press is on what the page shows, and may become a click. A scrollbar
+ * is of its element too, beside what that shows; that of the window is of no element
+ * of the page.
+ */
+function isOnContent({ target, clientX, clientY }: PointerEvent): boolean {
+    if (!(target instanceof Element) || !target.closest('main')) return false;
+    const { left, top } = target.getBoundingClientRect();
+    const { clientLeft, clientTop, clientWidth, clientHeight } = target;
+    // Inline, it has no width of its own, and no scrollbar.
+    return !clientWidth || (clientX - left - clientLeft < clientWidth
+        && clientY - top - clientTop < clientHeight);
+}
+
 /**
  * While the pointer is down what is drawn stands still. Leaving a field to press a
  * button sends an edit, and its answer may come before the click has ended.
@@ -17,7 +37,7 @@ export function useStillUnderPointer(store: DraftStore) {
         const down = (event: PointerEvent) => {
             // The list of a select covers the page, and may swallow the end of the press.
             const opens = event.target instanceof HTMLSelectElement;
-            if (event.button === 0 && !opens) store.hold();
+            if (event.button === 0 && !opens && isOnContent(event)) store.hold();
         };
         // After the click, which comes after the pointer is up.
         const up = () => setTimeout(store.release);

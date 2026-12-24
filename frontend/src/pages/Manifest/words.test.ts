@@ -7,7 +7,7 @@ import { keyOf } from './fields';
 import { type DraftAction, reduce } from './reduce';
 import { changeRows } from './rows';
 import {
-    fieldName, fileOf, jobState, noteOf, readyHint, settingHint, wasHint,
+    fieldName, fileOf, hintedSettings, jobState, noteOf, readyHint, wasHint,
 } from './words';
 
 const after = (...actions: DraftAction[]) => actions.reduce(reduce, START);
@@ -44,8 +44,6 @@ describe('the note says one thing', () => {
         expect(note(reduce(wrong,
             { type: 'checked', yaml: 'bad', view: null, error: 'line 2, column 1', unchecked: false })))
             .toEqual({ note: 'line 2, column 1', tone: 'bad' });
-        expect(note(after(...drafted(), { type: 'sent' }, { type: 'failed', detail: 'no answer' })))
-            .toEqual({ note: 'no answer', tone: 'bad' });
         expect(note(after(...drafted(), { type: 'sent' },
             { type: 'failed', key: LIMIT, value: '[', detail: 'to finish' })))
             .toEqual({ note: 'site limit: to finish', tone: 'bad' });
@@ -195,7 +193,7 @@ test('where a setting comes from, or what it was', () => {
     const live = manifest({ code_only: [
         { path: ['deployments', 'collector', 'config', 'limit'], text: '5' }] });
     const hint = (view: typeof TWO, field: string, overriding: string[] = [], name = 'collector') =>
-        settingHint(live, view, name, field, overriding);
+        hintedSettings(live, view, name, overriding).find(({ row }) => row.field === field)?.hint;
     expect(hint(VIEW, 'source')).toBe('From a ConfigMap');
     expect(hint(VIEW, 'interval')).toBe('');
     expect(hint(VIEW, 'limit')).toBe('Set in code');
@@ -238,11 +236,38 @@ test('the state of a Job', () => {
     expect(jobState(job('a', { result: null, active: 0, starting: 0, stopping: 0 }))).toBe('waiting');
 });
 
-test('the file to keep says what is not in it, whatever the names hold', () => {
-    const live = manifest({ code_only: [
-        { path: ['deployments', 'two\nlines', 'config', 'x'], text: null }] });
-    expect(fileOf('version: 1\n', live, [workload('app'), job('nightly')])).toBe(
-        '# Not in this file, set in code:\n'
-        + '#   "deployments.two\\nlines.config.x"\n#   "jobs.nightly"\nversion: 1\n');
-    expect(fileOf('version: 1\n', manifest(), [workload('app')])).toBe('version: 1\n');
+describe('the file to keep', () => {
+    const inCode = (...paths: string[][]) => paths.map(path => ({ path, text: null }));
+    const file = (state: DraftState, ...workloads: Parameters<typeof fileOf>[1]) =>
+        fileOf(state, workloads).split('\n').filter(line => line.startsWith('#   '));
+
+    test('says what is not in it, whatever the names hold', () => {
+        const live = after(received({ code_only: inCode(['deployments', 'two\nlines', 'config', 'x']) }));
+        expect(fileOf(live, [workload('app'), job('nightly')])).toBe(
+            '# Not in this file, set in code:\n'
+            + '#   "deployments.two\\nlines.config.x"\n#   "jobs.nightly"\nlive');
+        expect(fileOf(after(received()), [workload('app')])).toBe('live');
+    });
+
+    test('does not name what the draft has put in it', () => {
+        const place = ['deployments', 'collector', 'config'];
+        const code_only = inCode([...place, 'limit'], [...place, 'folder'], [...place, 'title'],
+            ['services', 'jobs'], ['gateway', 'routes', '/jobs'], ['gateway', 'routes', 'a.local'],
+            ['deployments', 'publisher', 'config'], ['orchestrator', 'run_id']);
+        const view = viewWith(all => {
+            const { collector, publisher } = all.deployments;
+            collector!.config = { limit: { text: '7' } };
+            collector!.configRefs = { title: { configMap: 'site', key: 'source' } };
+            // Set in code as a whole: a value or two do not make it all of it.
+            publisher!.config = { topic: { string: 'a' } };
+            all.services.jobs = { workload: 'collector' };
+            all.gateway.routes!.push({ path: '/jobs', service: 'jobs' });
+        });
+        const [first, ...rest] = [received({ code_only }), ...drafted(view).slice(1)];
+        expect(file(after(first!))).toHaveLength(8);
+        expect(file(after(first!, ...rest))).toEqual([
+            '#   "deployments.collector.config.folder"', '#   "gateway.routes.a.local"',
+            '#   "deployments.publisher.config"', '#   "orchestrator.run_id"',
+        ]);
+    });
 });

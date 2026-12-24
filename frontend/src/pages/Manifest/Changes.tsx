@@ -2,7 +2,7 @@
 import {
     type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState,
 } from 'react';
-import type { ManifestState, Workload } from '../../api/types';
+import type { Workload } from '../../api/types';
 import { Button } from '../../ui/Button';
 import { ChangeRow } from '../../ui/ChangeRow';
 import { Check } from '../../ui/Check';
@@ -12,6 +12,7 @@ import {
     canApply, canDiscard, canPreview, type DraftState, isEditing, isPreviewed, removals, yamlOf,
 } from './draft';
 import styles from './Manifest.module.css';
+import { Removable } from './Parts';
 import { changeRows, type Row } from './rows';
 import { useDraft } from './useDraft';
 import { fileOf } from './words';
@@ -115,7 +116,7 @@ function save(text: string) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function Keep({ live, workloads }: { live: ManifestState; workloads: Workload[] }) {
+function Keep({ workloads }: { workloads: Workload[] }) {
     const { store } = useDraft();
     return (
         <section aria-label="Keep it after a restart">
@@ -124,16 +125,14 @@ function Keep({ live, workloads }: { live: ManifestState; workloads: Workload[] 
                 Applying changes what is running, not your file. Download the YAML to start from
                 here next time.
             </p>
-            <Button wide onClick={() => save(fileOf(yamlOf(store.state), live, workloads))}>
+            <Button wide onClick={() => save(fileOf(store.state, workloads))}>
                 Download YAML
             </Button>
         </section>
     );
 }
 
-export function Changes({ live, workloads, current }: {
-    live: ManifestState; workloads: Workload[]; current: boolean;
-}) {
+export function Changes({ workloads, current }: { workloads: Workload[]; current: boolean }) {
     const { store, state } = useDraft();
     // Loading it over a draft would lose the draft.
     const canGoBack = state.previous !== null && state.previous !== yamlOf(state)
@@ -143,25 +142,33 @@ export function Changes({ live, workloads, current }: {
     return (
         <aside className={`${pages.aside} ${styles.aside}`}>
             <section aria-label="Changes">
-                <h2 ref={title} className={`${pages.heading} ${styles.title}`}>Changes</h2>
+                <h2 ref={title} className={`${pages.heading} ${styles.title}`} tabIndex={-1}>
+                    Changes
+                </h2>
                 {/* Here before what it announces. */}
                 <div aria-live="polite"><Previewed /></div>
                 <div className={styles.buttons}>
                     <Main current={current} />
                     {state.stopped && <Notice tone="bad">{state.stopped}</Notice>}
+                    {state.failure && <Notice tone="bad">{state.failure}</Notice>}
+                    {/* Pressed, each of them goes. */}
                     {canDiscard(state) && (
-                        <Button kind="plain" wide onClick={() => void store.discard()}>
-                            Discard draft
-                        </Button>
+                        <Removable>
+                            <Button kind="plain" wide onClick={() => void store.discard()}>
+                                Discard draft
+                            </Button>
+                        </Removable>
                     )}
                     {canGoBack && (
-                        <Button kind="plain" wide onClick={() => void store.loadPrevious()}>
-                            Load previous version
-                        </Button>
+                        <Removable>
+                            <Button kind="plain" wide onClick={() => void store.loadPrevious()}>
+                                Load previous version
+                            </Button>
+                        </Removable>
                     )}
                 </div>
             </section>
-            <Keep live={live} workloads={workloads} />
+            <Keep workloads={workloads} />
         </aside>
     );
 }

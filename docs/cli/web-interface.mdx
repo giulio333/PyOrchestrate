@@ -79,6 +79,8 @@ The server has these pages: the Overview at `/`, one page per workload at
 data, so they open without a token; the data comes from the
 [API](#available-endpoints). The header leads to History and Manifest, has a
 search over workload and agent names, and shows the address of the orchestrator.
+While a manifest is previewed or applied it says `Previewing` or `Applying`
+instead: until the orchestrator answers, every page stands still.
 
 ### Overview
 
@@ -320,7 +322,8 @@ ConfigMap`, `Class default` and `Set in code` say where a value comes from, and
 
 A value that is refused, or that got no answer, stays where you typed or chose it,
 marked and with the reason under it. Nothing can be previewed until it is accepted
-or put back as it was: enter the field and leave it to send it again.
+or put back as it was: enter the field and leave it to send it again. The reason
+why a YAML text is wrong is under the text.
 
 **Discard draft** drops the edits. After an apply, **Load previous version** makes
 a draft of what was running before it, to preview and apply like any other. The
@@ -340,10 +343,13 @@ what is running when there is none. Its first lines name what is set in code and
 is not in the file.
 </Warning>
 
-What a manifest cannot express is marked `Set in code` and is kept as it is: see
+What a manifest cannot express is kept as it is: see
 [Orchestrators Started from Python](/cli/configuration#orchestrators-started-from-python).
-Where the page offers **Use a value instead**, a value takes its place. Jobs are
-listed but cannot be edited.
+Settings of a Deployment, Services and Routes of this kind are marked
+`Set in code`; where the page offers **Use a value instead**, a value takes the
+place of the setting. Jobs are listed as `Read only`. The settings of the
+orchestrator and of the gateway are only named, in one line:
+`Also set in code: gateway.host`.
 
 A manifest needs at least one Deployment and, with a `gateway` section, one Route, so
 the last ones cannot be removed.

@@ -17,22 +17,21 @@ const PYTHON = process.env.PYTHON ?? `${ROOT}.venv/bin/python`;
 // The page reads every 2 s, and an apply replaces agents.
 export const expect = baseExpect.configure({ timeout: 15_000 });
 
-/** Every text whose words may change with the page, each in its old and new form. */
+/** The words that the page promises something with. */
 export const WORDS = {
-    preview: /^Preview( changes)?$/,
-    apply: /^Apply( \d+ changes?)?$/,
+    preview: 'Preview changes',
+    apply: /^Apply \d+ changes?$/,
     /** The checkbox that confirms removals. */
-    confirm: /remov/i,
-    removed: /delete|Removed/,
-    added: /create|Added/,
+    confirm: /^Remove \d+ resources?$/,
+    removed: 'Removed',
+    added: 'Added',
     /** A row of something that stays, and differs. */
-    changed: /update|from \S+ to/,
+    changed: /from \S+ to \S/,
     /** A change of the replicas, in a row of the preview. */
-    replicas: (from: number, to: number) => new RegExp(
-        `replicas\\s*(${from} -> ${to}|(, )?from ${from} to ${to})(?!\\d)`),
+    replicas: (from: number, to: number) => new RegExp(`replicas\\s*from ${from} to ${to}(?!\\d)`),
     /** The same change, made elsewhere. */
-    elsewhere: (from: number, to: number) => new RegExp(
-        `deployments\\.system-disk\\.replicas(: ${from} → ${to}|, from ${from} to ${to})$`),
+    elsewhere: (from: number, to: number) =>
+        `deployments.system-disk.replicas, from ${from} to ${to}`,
 };
 
 // ---------------------------------------------------------------- orchestrators
@@ -145,8 +144,8 @@ export async function stays(page: Page, holds: () => Promise<boolean>) {
 }
 
 /** The button may be there and disabled, or not be there at all. */
-const cannot = (page: Page, name: RegExp) => stays(page,
-    async () => await page.getByRole('button', { name, disabled: false }).count() === 0);
+const cannot = (page: Page, name: string | RegExp) => stays(page, async () =>
+    await page.getByRole('button', { name, exact: true, disabled: false }).count() === 0);
 
 export const cannotPreview = (page: Page) => cannot(page, WORDS.preview);
 export const cannotApply = (page: Page) => cannot(page, WORDS.apply);
@@ -184,6 +183,9 @@ export async function expectYaml(page: Page, pattern: RegExp, found = true) {
 export async function preview(page: Page) {
     await previewButton(page).click();
     await expect(changes(page).first()).toBeVisible();
+    // From what and to what is said in words.
+    await expect(page.getByRole('list', { name: 'Changes', exact: true }))
+        .not.toContainText(/->|→/);
 }
 
 export async function discard(page: Page) {

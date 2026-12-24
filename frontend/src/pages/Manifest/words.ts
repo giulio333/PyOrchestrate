@@ -2,9 +2,9 @@
 import type { ManifestState, ManifestView, Workload } from '../../api/types';
 import { type Note, settled } from '../headline';
 import { differences } from './differences';
-import { type DraftState, isPreviewed } from './draft';
-import { lookUp, type Path } from './edits';
-import { settingsOf } from './fields';
+import { type DraftState, isPreviewed, viewOf, yamlOf } from './draft';
+import { lookUp, type Path, routesOf } from './edits';
+import { type SettingRow, settingsOf } from './fields';
 import type { RouteIds } from './routeIds';
 import { described } from './rows';
 
@@ -17,12 +17,12 @@ export function fieldName(key: string, { known }: RouteIds): string {
 }
 
 /** What keeps the draft from being previewed, if anything does. */
-function trouble({ draft, failure, refused, routes }: DraftState): Note | null {
+function trouble({ draft, refused, routes }: DraftState): Note | null {
     if (draft?.error) return { note: draft.error, tone: 'bad' };
     if (draft && !draft.view) return { note: 'Checking your draft' };
     const [first] = Object.entries(refused);
-    if (first) return { note: `${fieldName(first[0], routes)}: ${first[1].detail}`, tone: 'bad' };
-    return failure ? { note: failure, tone: 'bad' } : null;
+    return first
+        ? { note: `${fieldName(first[0], routes)}: ${first[1].detail}`, tone: 'bad' } : null;
 }
 
 /** Only the server knows how many changes a draft makes, and says it in a preview. */
@@ -55,22 +55,31 @@ export function wasHint(was: string | undefined, is: string): string {
     return `Was ${was || 'empty'}`;
 }
 
-/** Where a setting of a Deployment comes from, or what it was. */
-export function settingHint(
-    live: ManifestState, view: ManifestView, name: string, field: string, overriding: string[],
+/** `given`: without what is taken over from the code. `old`: null for what is new. */
+function hintOf(
+    row: SettingRow, given: SettingRow | undefined, old: SettingRow | undefined | null,
 ): string {
-    const rowIn = (each: ManifestView, taken: string[] = []) =>
-        settingsOf(live, each, name, taken).find(item => item.field === field);
-    const row = rowIn(view, overriding);
-    const old = rowIn(live.view);
-    if (row?.is === 'value' && row.inCode) return described(rowIn(view), true);
+    if (row.is === 'value' && row.inCode) return described(given, true);
     // Told apart with quotes: the text 5 and the number 5 are not the same.
-    if (lookUp(live.view.deployments, name) && described(old) !== described(row)) {
+    if (old !== null && described(old) !== described(row)) {
         return `Was ${described(old, true) || 'empty'}`;
     }
-    if (row?.is === 'reference') return 'From a ConfigMap';
-    if (row?.is === 'code') return 'Set in code';
-    return row?.value ? '' : 'Class default';
+    if (row.is === 'reference') return 'From a ConfigMap';
+    if (row.is === 'code') return 'Set in code';
+    return row.value ? '' : 'Class default';
+}
+
+/** The settings of a Deployment, and where each comes from or what it was. */
+export function hintedSettings(
+    live: ManifestState, view: ManifestView, name: string, overriding: string[],
+): { row: SettingRow; hint: string }[] {
+    const rows = settingsOf(live, view, name, overriding);
+    const find = (from: SettingRow[], field: string) => from.find(item => item.field === field);
+    const given = overriding.length ? settingsOf(live, view, name, []) : rows;
+    const old = lookUp(live.view.deployments, name) && settingsOf(live, live.view, name, []);
+    return rows.map(row => ({
+        row, hint: hintOf(row, find(given, row.field), old ? find(old, row.field) : null),
+    }));
 }
 
 export function readyHint(workload: Workload | undefined): string {
@@ -85,10 +94,23 @@ export function jobState({ result, stopping, active, starting }: Workload): stri
     return active || starting ? 'running' : 'waiting';
 }
 
+/** Whether `view` has a value of its own for what the code sets at `path`. */
+function holds(view: ManifestView, path: string[]): boolean {
+    const [section, name = '', part, field] = path;
+    if (section === 'orchestrator') return lookUp(view.orchestrator, name) !== undefined;
+    if (section === 'services') return lookUp(view.services, name) !== undefined;
+    if (section === 'gateway') return routesOf(view).some(route => String(route?.path) === part);
+    // Of a whole configuration set in code, some values are not all of it.
+    if (field === undefined) return false;
+    const { config, configRefs } = lookUp(view.deployments, name) ?? {};
+    return (lookUp(config, field) ?? lookUp(configRefs, field)) !== undefined;
+}
+
 /** The YAML to start from next time, and what it does not hold. */
-export function fileOf(yaml: string, live: ManifestState, workloads: Workload[]): string {
+export function fileOf(state: DraftState, workloads: Workload[]): string {
+    const [yaml, view] = [yamlOf(state), viewOf(state)];
     const missing = [
-        ...live.code_only.map(item => item.path),
+        ...state.live!.code_only.map(item => item.path).filter(path => !holds(view, path)),
         ...workloads.filter(item => item.workload_type === 'job').map(item => ['jobs', item.name]),
     ];
     if (!missing.length) return yaml;
