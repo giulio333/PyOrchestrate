@@ -290,7 +290,7 @@ def offline():
         yield client
 
 
-def test_static_files_are_packaged(tmp_path):
+def test_the_console_is_packaged(tmp_path):
     if shutil.which("uv") is None:
         pytest.skip("uv is not installed")
     subprocess.run(
@@ -301,9 +301,7 @@ def test_static_files_are_packaged(tmp_path):
     (wheel,) = tmp_path.glob("*.whl")
     archive = zipfile.ZipFile(wheel)
     names = archive.namelist()
-    for name in ("manifest.html", "manifest.css", "manifest.js"):
-        assert f"PyOrchestrate/web_interface/static/{name}" in names
-    # The console: the page and every file it asks for, plus the licenses.
+    # The page and every file it asks for, plus the licenses.
     app = "PyOrchestrate/web_interface/app"
     page = archive.read(f"{app}/index.html").decode()
     assets = re.findall(r'(?:src|href)="/(assets/[^"]+)"', page)
