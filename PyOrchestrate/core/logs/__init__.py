@@ -5,4 +5,5 @@
 - ``wire``: the messages between the two sides.
 - ``collector``: the side of the orchestrator.
 - ``outlet``: the side of the agent.
+- ``command``: the answer of the ``logs`` command.
 """

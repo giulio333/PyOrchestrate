@@ -16,6 +16,7 @@ from PyOrchestrate.core.orchestrator.memory import AgentLifecycleState
 from typing import TYPE_CHECKING, Any, Dict, List, Set
 
 from PyOrchestrate.core.capabilities import CapabilityError
+from PyOrchestrate.core.logs.command import read_logs
 from PyOrchestrate.core.orchestrator.event_store import EventRecord
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
 
@@ -294,6 +295,8 @@ class CommandHandler:
             return self._cmd_capabilities(args)
         elif command == "agent_classes":
             return self._cmd_agent_classes(args)
+        elif command == "logs":
+            return self._cmd_logs(args)
         elif command == "invoke":
             return self._cmd_invoke(args, received_at)
         elif command == "shutdown":
@@ -761,6 +764,40 @@ class CommandHandler:
             ) from error
         except AmbiguousClassError as error:
             raise CommandException(str(error), code=409) from error
+
+    def _cmd_logs(self, args: list) -> dict:
+        """Return what the agents wrote with their logger.
+
+        Args:
+            args: Empty, or the filters of ``read_logs``, as an object or as JSON.
+
+        Raises:
+            CommandException: 400 on filters that make no sense, 409 when the
+                lines are collected by another orchestrator.
+        """
+        filters = args[0] if args else {}
+        if isinstance(filters, str):
+            try:
+                filters = json.loads(filters)
+            except ValueError:
+                filters = None
+        if len(args) > 1 or not isinstance(filters, dict):
+            raise CommandException("Usage: logs [filters], as a JSON object", 400)
+        collector = self.orchestrator._log_collector
+        if collector is None:
+            raise CommandException(
+                "The logs are collected by the orchestrator that runs this pool", 409
+            )
+        try:
+            answer = read_logs(collector, filters)
+        except ValueError as error:
+            raise CommandException(str(error), 400) from error
+        # The clock is read after the lines, so that none of them is ahead of it.
+        return {
+            **answer,
+            "instance": self.orchestrator.instance_id,
+            "now": time.time(),
+        }
 
     def _cmd_invoke(self, args: list, received_at: float | None = None) -> dict:
         """Call a capability of an agent and return its result.
