@@ -166,6 +166,7 @@
                   "advanced/orchestrator-internals/runtime-monitor",
                   "advanced/orchestrator-internals/event-bus",
                   "advanced/orchestrator-internals/message-router",
+                  "advanced/orchestrator-internals/log-collector",
                   "advanced/orchestrator-internals/command-interface"
                 ]
               },

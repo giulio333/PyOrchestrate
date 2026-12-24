@@ -92,6 +92,8 @@ class WorkloadController:
         """The same with the classes of the Jobs, in the order they came."""
         self.classes_in_use: tuple[ClassInUse, ...] = ()
         """Published with the snapshots."""
+        self.instance_names: frozenset[str] = frozenset()
+        """The agents that run or will run again, published with the snapshots."""
 
     def start(self) -> None:
         with self._gate:
@@ -441,6 +443,11 @@ class WorkloadController:
         )
         self.classes_in_use = tuple(
             item for state in self._states.values() for item in state.classes()
+        )
+        self.instance_names = frozenset(
+            item.name
+            for state in self._states.values()
+            for item in state.instances.values()
         )
         self.deployments = MappingProxyType(
             {

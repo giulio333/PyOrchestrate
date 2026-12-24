@@ -35,6 +35,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The orchestrator collects what its agents write with `self.logger`, and the new command
+  `logs` reads it, by workload, agent, level and text. An agent that crashed shows the files,
+  lines and functions the exception came from, and one that failed without writing, such as a
+  killed process, shows why. The lines are kept in memory, the last 1000 of each agent and its
+  last 100 errors, from `DEBUG` up: see `logs_level` and `logs_lines_per_agent` in
+  `Orchestrator.Config`. Agents, console and log files do not change. The command is allowed by
+  the `development` preset and when `allowed_commands` is not set: **then every client that
+  reaches the command interface can read the logs**. Without the permission nothing is
+  collected. See
+  [Logging](https://pyorchestrate.mintlify.app/learn/config_and_validation#read-the-logs-from-a-client).
+
 - An agent can have several `call_service` calls in progress at once, one for each
   of its threads, and so keep several replicas of a Service busy.
   `Orchestrator.Config.service_max_pending` (default 16) limits them; one more is

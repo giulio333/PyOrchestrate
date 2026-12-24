@@ -123,6 +123,28 @@ Gli stessi messaggi vanno anche sulla console, con un solo livello per tutto il 
 quello del primo logger creato. Per un agent in un thread è il livello
 dell'orchestrator.
 
+### Leggere i log da un client
+
+L'orchestrator raccoglie anche in memoria ciò che i suoi agent scrivono con `self.logger`,
+per il [comando `logs`](/advanced/orchestrator-internals/command-interface#read-the-logs-of-the-agents).
+Negli agent non c'è nulla da cambiare.
+
+- Raccoglie da `DEBUG` in su. Imposta `logs_level` in `Orchestrator.Config` per avere meno
+  righe; un agent con un proprio `level` più alto ne invia meno.
+- Conserva le ultime 1000 righe di ogni agent, o `logs_lines_per_agent`, e i suoi ultimi 100
+  errori. Si perdono quando l'orchestrator si ferma: la registrazione completa sono i file.
+- Non raccoglie `print()`, il modulo `logging` e i messaggi scritti con il `logger` di loguru
+  invece che con `self.logger`.
+
+```python
+from PyOrchestrate import Orchestrator
+
+config = Orchestrator.Config(logs_level="INFO", logs_lines_per_agent=5000)
+```
+
+Non viene raccolto nulla se nessun client può chiederlo: consulta
+[Command Permissions](/cli/configuration#command-permissions).
+
 Consulta l'API reference di [`LoggerConfig`](/api/base) e
 [`LoggerFactory`](/api/utilities).
 
