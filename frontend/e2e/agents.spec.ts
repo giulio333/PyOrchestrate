@@ -490,6 +490,31 @@ test.describe('the page of a class in a process', () => {
     }
 });
 
+test.describe('the page of a pool', () => {
+    test.use({ options: { extras: ['crew'] } });
+
+    test('a method left to the template keeps its empty dot while it runs', async ({
+        page, console,
+    }) => {
+        await page.emulateMedia({ colorScheme: 'light' });
+        await open(page, console, '/agents/__main__.Crew');
+        await expect(fact(page)).toHaveText('Pool agent, in a thread');
+        const dot = (name: string) => step(page, name).locator('span').first().evaluate(
+            element => {
+                const { backgroundColor, boxShadow } = getComputedStyle(element, '::after');
+                return { filled: backgroundColor !== 'rgba(0, 0, 0, 0)', ring: boxShadow };
+            });
+        await expect(step(page, 'pre_runner')).toContainText('Running now');
+        await expect(step(page, 'pre_runner')).toContainText('From Pool');
+        const { filled, ring } = await dot('pre_runner');
+        expect(filled).toBe(false);
+        expect(ring).toContain(GREEN);
+        expect((await dot('setup')).ring).not.toContain(GREEN);
+        await expect(box(page, 'Life cycle')).toContainText(
+            'The agents inside the pool are not shown.');
+    });
+});
+
 test.describe('the page of a class behind a gateway', () => {
     test.use({ options: { program: CODE_WITH_ROUTES } });
 

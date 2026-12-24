@@ -194,7 +194,10 @@ export function said(
 ): { doc: string | null; besides: string } {
     const doc = method?.doc ?? null;
     if (status !== 'written') return { doc: doc ?? summary, besides: '' };
-    if (doc === null) return { doc, besides: `No docstring yet. ${summary}` };
+    if (doc === null) {
+        // Its author has done what the last sentence of some tells to do.
+        return { doc, besides: `No docstring yet. ${summary.replace(/ Override it .*$/, '')}` };
+    }
     // It runs elsewhere than the rest of the agent, whatever the docstring says.
     return { doc, besides: name === 'on_stop' && runsIn === 'process' ? summary : '' };
 }

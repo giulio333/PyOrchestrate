@@ -27,6 +27,7 @@ from PyOrchestrate.core.agent import (
     BaseThreadAgent,
     LoopingProcessAgent,
     PeriodicThreadAgent,
+    PoolThreadAgent,
 )
 from PyOrchestrate.core.capabilities import capability
 
@@ -187,6 +188,18 @@ class Drain(LoopingProcessAgent):
         super().on_stop()
 
 
+class Crew(PoolThreadAgent):
+    """Keeps some agents of its own at work."""
+
+    class Config(PoolThreadAgent.Config):
+        workloads = [DeploymentSpec("worker", AgentTemplate(Publisher), 1)]
+        orchestrator_config = Orchestrator.Config(
+            run_mode=RunMode.DAEMON, enable_command_interface=False
+        )
+
+    config: Config
+
+
 def made(doc: str) -> type[BaseThreadAgent]:
     """Classes with one name: only their order tells them apart."""
 
@@ -248,6 +261,7 @@ EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
     "drain": lambda engine: engine.apply(
         DeploymentSpec("drain", AgentTemplate(Drain), 1)
     ),
+    "crew": lambda engine: engine.apply(DeploymentSpec("crew", AgentTemplate(Crew), 1)),
     "namesakes": lambda engine: [
         engine.apply(DeploymentSpec(name, AgentTemplate(made(doc)), 1))
         for name, doc in (("made-a", "The first one."), ("made-b", "The second one."))

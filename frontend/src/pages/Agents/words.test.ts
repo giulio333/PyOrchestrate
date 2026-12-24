@@ -242,6 +242,10 @@ test('what is said of a method, and what its author is to know', () => {
         doc: null,
         besides: 'No docstring yet. The work of the agent, repeated every execution_interval.',
     });
+    // Nobody is told to write what is written.
+    const setup = { ...bare, name: 'setup', summary: step('setup').summary };
+    expect(setup.summary).toContain('Override it to');
+    expect(said(setup, 'thread').besides).toBe('No docstring yet. Creates the timer.');
     expect(said({ ...bare, status: 'forbidden' }, 'thread')).toEqual({ doc: runner.summary, besides: '' });
     // Where it runs is a surprise, whatever its author wrote.
     const stop = { ...runner, name: 'on_stop', summary: 'On a copy.' };
