@@ -24,11 +24,12 @@ export function useKept(path: Path, value: string, build: (next: string) => Buil
             store.dispatch({ type: 'forgotten', key });
             return true;
         }
+        const edit = build(next);
         setSent({ value: next, ticket: store.ticket });
-        return store.edit(build(next), { key, value: next });
+        return store.edit(edit, { key, value: next });
     };
     /** Leaving a control whose value was not taken sends it again. */
-    const leave = () => { if (refusal && !waiting) void give(held); };
+    const leave = () => (refusal && !waiting ? give(held) : undefined);
     return { key, held, waiting, give, leave, error: refusal?.detail };
 }
 
@@ -52,7 +53,7 @@ export function useTyped(path: Path, value: string, build: (text: string) => Bui
     const leave = () => {
         setTyped(null);
         if (differs) void give(text);
-        else leaveHeld();
+        else void leaveHeld();
     };
 
     // The page may go with the field in it, when the token is asked for again.

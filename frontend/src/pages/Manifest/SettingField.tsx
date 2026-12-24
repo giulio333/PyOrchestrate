@@ -1,10 +1,11 @@
 // One field of the configuration of a Deployment, wherever its value comes from.
 import { useState } from 'react';
+import type { Kind, Setting } from '../../api/types';
 import { Fact } from '../../ui/Fact';
 import { Field } from '../../ui/Field';
 import { Select } from '../../ui/Select';
 import { viewOf } from './draft';
-import { replaceReference, takeFrom, valueEdits } from './edits';
+import { replaceReference, takeFrom, valueEdits, writeHere } from './edits';
 import { canTake, keyOf, type SettingRow, sourcesOf, textOf } from './fields';
 import { Action, ChoiceField, Row, TextField, useFocusOn } from './Parts';
 import { useDraft } from './useDraft';
@@ -37,9 +38,10 @@ function ValueField({ deployment, row, hint }: {
     return <TextField {...common} placeholder={value && 'Empty'} />;
 }
 
-/** `onGive` is told of each choice, which resolves to whether it was taken. */
-function Sources({ deployment, field, onGive }: {
-    deployment: string; field: string; onGive: (taken: Promise<boolean>) => void;
+/** `onGive` is told of each choice sent, which resolves to whether it was taken. */
+function Sources({ deployment, field, onGive, onBack }: {
+    deployment: string; field: string;
+    onGive: (taken: Promise<boolean>) => void; onBack: () => void;
 }) {
     const sources = sourcesOf(viewOf(useDraft().state)).map(({ map, key }) => (
         { value: JSON.stringify([map, key]), label: `${map}.${key}` }));
@@ -50,7 +52,12 @@ function Sources({ deployment, field, onGive }: {
         <Select label={field} name={`ConfigMap for ${deployment} ${field}`} value={held}
             // One on its way cannot be called back.
             options={waiting ? sources : [NO_SOURCE, ...sources]}
-            onChange={chosen => onGive(give(chosen))} onLeave={leave} error={error} />
+            onChange={chosen => (chosen ? onGive(give(chosen)) : onBack())}
+            onLeave={() => {
+                const taken = leave();
+                if (taken) onGive(taken);
+            }}
+            error={error} />
     );
 }
 
@@ -62,23 +69,37 @@ function useOrigin(deployment: string, row: SettingRow) {
         keyOf(pathOf(deployment, row.field, part))) as [string, string];
     // A choice that was not taken is there to be corrected, also back from another page.
     const picking = canTake(viewOf(state), row) && (asked || source in state.refused);
-    const { box, want } = useFocusOn(`${row.is} ${picking}`);
+    const drawn = (is: SettingRow['is'], picks = false) => `${is} ${picks}`;
+    const { box, want, unwant } = useFocusOn(drawn(row.is, picking));
+    /** Once it is taken no choice is open, wherever the value comes from next. */
+    const bring = async (is: SettingRow['is'], taken: Promise<boolean>) => {
+        want(drawn(is));
+        const done = await taken;
+        if (done) setAsked(false);
+        else unwant(drawn(is));
+        return done;
+    };
+    const forget = () => store.dispatch({ type: 'forgotten', key: source });
     return {
         box, picking,
-        pick: () => { want(); setAsked(true); },
-        write: () => {
-            want();
-            setAsked(false);
-            store.dispatch({ type: 'forgotten', key: source });
+        pick: () => { want(drawn('value', true)); setAsked(true); },
+        // Nothing was taken, so there is nothing to send, whatever is on its way.
+        back: () => { setAsked(true); forget(); },
+        choose: (taken: Promise<boolean>) => bring('reference', taken),
+        useValue: () => bring('value', store.edit(replaceReference(deployment, row.field))),
+        // Leaving a control to press one of these two may have sent what is in it.
+        write: async (value?: Setting) => {
+            if (await bring('value', store.edit(writeHere(deployment, row.field, value)))) forget();
         },
-        change: async (taken: Promise<boolean>) => {
-            want();
-            if (await taken) setAsked(false);
-            else want(false);
+        keep: async (kind: Kind | null) => {
+            const path = pathOf(deployment, row.field);
+            if (await bring('code', store.edit(valueEdits(path, kind, '')))) {
+                store.dispatch({ type: 'overridden', key: own, on: false });
+            }
         },
-        takeOver: (on: boolean) => {
-            want();
-            store.dispatch({ type: 'overridden', key: own, on });
+        takeOver: () => {
+            want(drawn('value'));
+            store.dispatch({ type: 'overridden', key: own, on: true });
         },
     };
 }
@@ -91,25 +112,25 @@ function Editable({ deployment, row, hint, origin }: {
 }) {
     const { field } = row;
     const label = `${deployment} ${field}`;
-    const { picking, pick, write, change, takeOver } = origin;
+    const { picking, pick, back, choose, write, keep } = origin;
     const takes = canTake(viewOf(useDraft().state), row);
     return (
         <Row actions={<>
             {row.inCode && (
-                <Action name={`Keep the value of ${label}`} onPress={() => takeOver(false)}>
+                <Action name={`Keep the value of ${label}`} onPress={() => void keep(row.kind)}>
                     Keep the one set in code
                 </Action>
             )}
             {takes && (
                 <Action name={picking ? `Write ${label} here` : `Take ${label} from a ConfigMap`}
-                    onPress={picking ? write : pick}>
+                    onPress={picking ? () => void write(row.value) : pick}>
                     {picking ? 'Write it here' : 'Take from a ConfigMap'}
                 </Action>
             )}
         </>}>
             {picking
                 ? <Sources deployment={deployment} field={field}
-                    onGive={taken => void change(taken)} />
+                    onGive={taken => void choose(taken)} onBack={back} />
                 : <ValueField deployment={deployment} row={row} hint={hint} />}
         </Row>
     );
@@ -118,7 +139,6 @@ function Editable({ deployment, row, hint, origin }: {
 export function SettingField({ deployment, row, hint }: {
     deployment: string; row: SettingRow; hint: string;
 }) {
-    const { store } = useDraft();
     const { field } = row;
     const origin = useOrigin(deployment, row);
     const label = `${deployment} ${field}`;
@@ -128,13 +148,12 @@ export function SettingField({ deployment, row, hint }: {
     return (
         <div ref={origin.box}>
             {row.is === 'reference' && (
-                <Row actions={row.value && instead(() =>
-                    void origin.change(store.edit(replaceReference(deployment, field))))}>
+                <Row actions={row.value && instead(() => void origin.useValue())}>
                     <Field label={field} name={label} value={row.source} hint={hint} />
                 </Row>
             )}
             {row.is === 'code' && (
-                <Row actions={row.replaceable && instead(() => origin.takeOver(true))}>
+                <Row actions={row.replaceable && instead(origin.takeOver)}>
                     <Fact label={field} hint={hint}>{row.text ?? 'Not shown'}</Fact>
                 </Row>
             )}

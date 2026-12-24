@@ -100,19 +100,24 @@ export function ChoiceField({ path, value, build, ...select }:
 }
 
 /**
- * The control that comes in the place of what was pressed gets the focus, once it is
- * drawn: not at once, because nothing is drawn while the pointer is down, and not from
- * whoever has gone on to something else meanwhile.
+ * The control that comes in the place of what was pressed gets the focus, once what is
+ * drawn is what is wanted: not at once, because nothing is drawn while the pointer is
+ * down, and not from whoever has gone on to something else meanwhile.
  */
-export function useFocusOn(drawn: unknown) {
+export function useFocusOn(drawn: string) {
     const box = useRef<HTMLDivElement>(null);
-    const wanted = useRef(false);
+    const wanted = useRef<string | null>(null);
     useEffect(() => {
-        if (!wanted.current) return;
-        wanted.current = false;
+        if (wanted.current !== drawn) return;
+        wanted.current = null;
         if (!focusLost() && !box.current?.contains(document.activeElement)) return;
         box.current?.querySelector<HTMLElement>('input:not([readonly]), textarea, select, button')
             ?.focus();
     }, [drawn]);
-    return { box, want: (on = true) => { wanted.current = on; } };
+    return {
+        box,
+        want: (next: string) => { wanted.current = next; },
+        /** What was to bring it was not taken; something else may be wanted by now. */
+        unwant: (next: string) => { if (wanted.current === next) wanted.current = null; },
+    };
 }

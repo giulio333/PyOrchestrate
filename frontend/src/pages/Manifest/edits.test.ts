@@ -3,6 +3,7 @@ import type { CodeOnly } from '../../api/types';
 import {
     addRoute, addValue, changeAgent, editFor, isData, newValue, Refused, removeDeployment,
     removeRoute, removeServices, renameRoute, replaceReference, routeEdit, takeFrom, valueEdits,
+    writeHere,
 } from './edits';
 import { manifest, VIEW, viewWith } from './fake';
 import { matched, NO_ROUTES } from './routeIds';
@@ -124,6 +125,16 @@ describe('the edits of a field', () => {
                 string: 'source' },
         ]);
         expect(() => takeFrom('gone', 'topic', 'site', 'source')(VIEW, known)).toThrow('gone');
+    });
+
+    test('a choice taken back leaves the value there was, if any', () => {
+        const [ref, config] = ['configRefs', 'config'].map(part =>
+            ['deployments', 'collector', part, 'source']);
+        expect(writeHere('collector', 'source', { text: '7' })(VIEW, known)).toEqual([
+            { op: 'remove', path: ref }, { op: 'set', path: config, text: '7' }]);
+        expect(writeHere('collector', 'source')(VIEW, known)).toEqual([{ op: 'remove', path: ref }]);
+        // It was never taken: what is written here may have changed meanwhile.
+        expect(writeHere('collector', 'interval', { text: '7' })(VIEW, known)).toEqual([]);
     });
 
     test('another agent drops the settings it does not have', () => {

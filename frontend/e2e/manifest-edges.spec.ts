@@ -2,12 +2,13 @@
 // come late, are a refusal or never come, and hands that are quicker than them.
 import type { Locator, Page } from '@playwright/test';
 import {
-    EXAMPLE, WORDS, cannotPreview, change, changed, discard, discardButton, elsewhere, expect, expectYaml,
+    CODE, EXAMPLE, WORDS, cannotPreview, change, changed, discard, discardButton, elsewhere, expect, expectYaml,
     field, holdDrafts, open, press, preview, previewButton, replicas, scale, set, shown, stays,
-    test, typeOver,
+    test, typeOver, yaml,
 } from './manifest-page';
 
 const DRAFT = '**/api/manifest/draft';
+const LIMIT = 'system-disk min_free_percent';
 const deploymentOf = (page: Page, service: string) => field(page, `${service} workload`);
 const pathOf = (page: Page, address: string) => field(page, `Route ${address} path`);
 
@@ -160,6 +161,104 @@ test.describe('a choice that is not taken', () => {
         await expect(previewButton(page)).toBeEnabled();
     });
 
+    /** A value written here, then one of a ConfigMap that got no answer; the server is back. */
+    async function loseSource(page: Page) {
+        await press(page, `Use a value for ${LIMIT}`);
+        await expect(field(page, LIMIT)).toBeEditable();
+        await set(page, LIMIT, '7');
+        await press(page, `Take ${LIMIT} from a ConfigMap`);
+        await lose(page);
+        const source = field(page, `ConfigMap for ${LIMIT}`);
+        await expect(source).toBeFocused();
+        await source.selectOption({ label: 'disk-defaults.min_free_percent' });
+        await expect(source).toHaveAttribute('aria-invalid', 'true');
+        await expect(source).toBeFocused();
+        await page.unroute(DRAFT);
+        return source;
+    }
+
+    for (const how of ['mouse', 'keyboard']) {
+        test(`gives way to what is written here, pressed with the ${how}`, async ({
+            page, console,
+        }) => {
+            await open(page, console);
+            await loseSource(page);
+            // Leaving the choice sends it again, and the answer comes after the press.
+            const release = await holdDrafts(page);
+            if (how === 'mouse') await press(page, `Write ${LIMIT} here`);
+            else {
+                await page.keyboard.press('Tab');
+                await page.keyboard.press('Enter');
+            }
+            await page.waitForTimeout(200);
+            release();
+            const value = field(page, LIMIT);
+            await expect(value).toHaveValue('7.0');
+            await expect(value).toBeFocused();
+            await stays(page, async () => await value.isEditable()
+                && await value.inputValue() === '7.0');
+            await expect(previewButton(page)).toBeEnabled();
+            await expectYaml(page, /min_free_percent: 7\.0/);
+        });
+    }
+
+    test('is put back also while another edit is on its way', async ({ page, console }) => {
+        await open(page, console);
+        const source = await loseSource(page);
+        let release = () => {};
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        // The choice, sent again on leaving it, is lost again; what follows waits.
+        await page.route(DRAFT, async route => {
+            const { edits } = route.request().postDataJSON() as { edits: { path: string[] }[] };
+            if (edits.some(({ path }) => path.includes('configRefs'))) return route.abort();
+            await gate;
+            await route.continue();
+        });
+        await field(page, 'temp-disk replicas').fill('2');
+        await page.keyboard.press('Enter');
+        await source.selectOption({ label: 'Pick a value of a ConfigMap' });
+        await expect(source).not.toHaveAttribute('aria-invalid');
+        await expect(source).toHaveValue('');
+        release();
+        await expect(previewButton(page)).toBeEnabled();
+        await expectYaml(page, /min_free_percent: 7\.0[^]*replicas: 2/);
+    });
+
+    test('taken by leaving it is as one taken at once', async ({ page, console }) => {
+        await open(page, console);
+        await loseSource(page);
+        await replicas(page).focus();
+        const value = field(page, LIMIT);
+        await expect(value).toHaveValue('disk-defaults.min_free_percent');
+        await expect(replicas(page)).toBeFocused();
+        await press(page, `Use a value for ${LIMIT}`);
+        await expect(value).toBeEditable();
+        await expect(value).toBeFocused();
+    });
+
+    test('taken while the YAML is looked at leaves no choice open behind', async ({
+        page, console,
+    }) => {
+        await open(page, console);
+        await loseSource(page);
+        const before = page.waitForResponse(DRAFT);
+        await press(page, 'YAML');
+        await before;
+        await expect(yaml(page)).toBeEditable();
+        const taken = await yaml(page).inputValue();
+        const text = changed(taken, `execution_interval: 5.0
+    configRefs:
+      min_free_percent:
+        configMap: disk-defaults
+`, `execution_interval: 5.0
+      min_free_percent: 8.0
+`);
+        await yaml(page).fill(text);
+        await press(page, 'Form');
+        await expect(field(page, LIMIT)).toHaveValue('8.0');
+        await expect(field(page, `ConfigMap for ${LIMIT}`)).toHaveCount(0);
+    });
+
     test('is what a box is too', async ({ page, console }) => {
         await open(page, console);
         const box = page.getByRole('checkbox', { name: 'status' }).first();
@@ -175,6 +274,24 @@ test.describe('a choice that is not taken', () => {
         await expect(box).not.toHaveAttribute('aria-invalid');
         await expect(previewButton(page)).toBeEnabled();
         await expect(discardButton(page)).toBeHidden();
+    });
+});
+
+test.describe('with values set in code', () => {
+    test.use({ options: { server: ['--allow-control'], program: CODE } });
+
+    test('one kept is not set by what was being typed', async ({ page, console }) => {
+        await open(page, console, 'reporter replicas');
+        await press(page, 'Use a value for reporter interval');
+        await typeOver(page, 'reporter interval', '7');
+        const release = await holdDrafts(page);
+        await press(page, 'Keep the value of reporter interval');
+        release();
+        const instead = page.getByRole('button',
+            { name: 'Use a value for reporter interval', exact: true });
+        await expect(instead).toBeFocused();
+        await expect(discardButton(page)).toBeHidden();
+        await expectYaml(page, /interval/, false);
     });
 });
 
