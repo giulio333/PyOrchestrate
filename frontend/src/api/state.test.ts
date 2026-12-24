@@ -69,6 +69,32 @@ test('reads the rest when the statistics are not allowed', async () => {
     expect(state.agents).toHaveLength(4);
 });
 
+test('reads the manifest last, and only when asked', async () => {
+    expect((await read()).manifest).toBeNull();
+    fake.calls.length = 0;
+    const before = performance.now();
+    const { manifest } = await readState(null, { stats: true, manifest: true });
+    expect(fake.paths()).toEqual(['/api/workloads', '/api/agents', '/api/history',
+        '/api/orchestrator/stats', '/api/manifest']);
+    expect(manifest).toMatchObject({ state: { generation: 1, yaml: 'version: 1' } });
+    expect(manifest!.asked).toBeGreaterThanOrEqual(before);
+});
+
+test.each([
+    [501, "This page requires the 'manifest' extra"], [403, 'not allowed'],
+    [404, 'no such command'], [500, 'boom'],
+])('reads the rest when the manifest is answered %i, and keeps what was said', async (status, detail) => {
+    fake.manifest = { status, body: { detail } };
+    const state = await readState(null, { stats: false, manifest: true });
+    expect(state.manifest).toMatchObject({ refusal: detail });
+    expect(state.agents).toHaveLength(4);
+});
+
+test.each([[401, 'locked'], [503, 'offline']])('fails whole when the manifest is answered %i', async (status, kind) => {
+    fake.manifest = { status, body: { detail: 'why' } };
+    await expect(readState(null, { stats: false, manifest: true })).rejects.toMatchObject({ kind });
+});
+
 test('keeps of an event what the console uses', async () => {
     fake.history = [history([event(1, { data: null })])];
     const [found] = (await read()).events;

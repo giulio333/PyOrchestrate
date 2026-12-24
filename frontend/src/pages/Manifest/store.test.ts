@@ -1,0 +1,416 @@
+import {
+    environmentManager, focusManager, QueryClient, QueryObserver,
+} from '@tanstack/react-query';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { setToken } from '../../api/client';
+import { type Answer, type Fake, fakeFetch } from '../../api/fake';
+import wrongToken from '../../api/fixtures/error-wrong-token.json';
+import { askForManifest, ENGINE_KEY, engineError, engineQuery } from '../../api/queries';
+import type { ManifestState, ManifestView } from '../../api/types';
+import { isPreviewed, viewOf, yamlOf } from './draft';
+import { setText } from './edits';
+import { manifest, VIEW, viewWith } from './fake';
+import { keyOf } from './fields';
+import { DraftStore } from './store';
+
+const LIMIT = ['configMaps', 'site', 'limit'];
+const REPLICAS = ['deployments', 'collector', 'replicas'];
+const CHANGE = { kind: 'deployment', name: 'collector', action: 'update', detail: '' };
+const REMOVAL = { kind: 'route', name: '/news', action: 'delete', detail: '' };
+
+let fake: Fake;
+let client: QueryClient;
+let store: DraftStore;
+let observer: ReturnType<typeof observe>;
+let away: () => void;
+
+const ok = (body: unknown): Answer => ({ status: 200, body });
+const said = (status: number, detail: string): Answer => ({ status, body: { detail } });
+const running = (changes: Partial<ManifestState> = {}) => ok(manifest(changes));
+const withReplicas = (count: number) =>
+    viewWith(view => { view.deployments.collector!.replicas = count; });
+const drafted = (yaml: string, view: ManifestView = withReplicas(2)) => ok({ yaml, view });
+const previewed = (...changes: object[]) => ok({ generation: 4, dry_run: true, changes });
+
+const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+const sent = (path: string) => fake.calls.filter(call => call.path === `/api/manifest${path}`)
+    .map(call => JSON.parse(String(call.init.body)) as Record<string, unknown>);
+const setReplicas = (count: number) => () => [setText(REPLICAS, String(count))];
+
+/** The next answers to a POST, in order; one may be waited for. */
+function answers(...list: (Answer | Promise<Answer>)[]) {
+    const plain = fetch;
+    vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
+        if (init.method !== 'POST' || !list.length) return plain(path, init);
+        fake.calls.push({ path, init });
+        const answer = await list.shift()!;
+        if (typeof answer === 'string') throw new TypeError('fetch failed');
+        return new Response(JSON.stringify(answer.body), { status: answer.status });
+    });
+}
+
+function later(): { answer: Promise<Answer>; give: (answer: Answer) => void } {
+    let give: (answer: Answer) => void = () => {};
+    const answer = new Promise<Answer>(resolve => { give = resolve; });
+    return { answer, give };
+}
+
+function observe() {
+    const found = new QueryObserver(client, engineQuery(client));
+    found.subscribe(() => {});
+    return found;
+}
+
+beforeEach(async () => {
+    environmentManager.setIsServer(() => false);
+    vi.useFakeTimers();
+    fake = fakeFetch();
+    fake.manifest = running();
+    client = new QueryClient();
+    client.mount();
+    away = askForManifest(client);
+    store = new DraftStore(client);
+    observer = observe();
+    await tick();
+});
+
+afterEach(() => {
+    client.unmount();
+    client.clear();
+    focusManager.setFocused(undefined);
+    setToken(null);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+});
+
+test('the state follows the readings', async () => {
+    expect(yamlOf(store.state)).toBe('live');
+    fake.manifest = running({ generation: 5, yaml: 'next' });
+    await tick(2000);
+    expect(yamlOf(store.state)).toBe('next');
+});
+
+describe('edits', () => {
+    test('go one at a time, each on what the one before left', async () => {
+        const first = later();
+        answers(first.answer, drafted('three', withReplicas(3)));
+        const seen: unknown[] = [];
+        void store.edit(setReplicas(2));
+        void store.edit(view => {
+            seen.push(view.deployments?.collector?.replicas);
+            return setReplicas(3)();
+        });
+        await tick();
+        expect(sent('/draft')).toHaveLength(1);
+        expect(store.state.pending).toBe(2);
+        first.give(drafted('two'));
+        await tick();
+        expect(seen).toEqual([2]);
+        expect(sent('/draft').map(body => body.yaml)).toEqual(['live', 'two']);
+        expect([yamlOf(store.state), store.state.pending]).toEqual(['three', 0]);
+    });
+
+    test('that are refused keep the value, and do not stop the next', async () => {
+        const key = keyOf(LIMIT);
+        answers(said(400, "edits[0]: line 1, column 7: expected ',' or ']'"), drafted('two'));
+        const refused = store.edit(() => [setText(LIMIT, '[1, 2')], { key, value: '[1, 2' });
+        const next = store.edit(setReplicas(2));
+        await tick();
+        expect([await refused, await next]).toEqual([false, true]);
+        expect(store.state.refused).toEqual({
+            [key]: { value: '[1, 2', detail: "line 1, column 7: expected ',' or ']'" } });
+        expect(yamlOf(store.state)).toBe('two');
+    });
+
+    test('without an answer say how to send the value again', async () => {
+        const key = keyOf(LIMIT);
+        answers('down');
+        void store.edit(() => [setText(LIMIT, '5')], { key, value: '5' });
+        await tick();
+        expect(store.state.refused[key]?.detail)
+            .toBe('The web server does not answer. Press Enter here to send it again');
+        answers('down');
+        void store.edit(setReplicas(2));
+        await tick();
+        expect(store.state.failure).toBe('The web server does not answer');
+    });
+
+    test('of what is gone are not made', async () => {
+        answers(drafted('gone', viewWith(view => { delete view.deployments.collector; })));
+        void store.edit(() => [{ op: 'remove', path: ['deployments', 'collector'] }]);
+        void store.edit(setReplicas(3), { key: keyOf(REPLICAS), value: '3' });
+        await tick();
+        expect(sent('/draft')).toHaveLength(1);
+        expect(store.state).toMatchObject({ pending: 0, refused: {},
+            failure: 'This edit cannot be made here: the field is no longer there' });
+        void store.edit(() => { throw new Error('the Route /news is no longer there'); });
+        await tick();
+        expect(store.state.failure)
+            .toBe('This edit cannot be made here: the Route /news is no longer there');
+    });
+
+    test('that change nothing are not sent', async () => {
+        void store.edit(() => []);
+        await tick();
+        expect(sent('/draft')).toEqual([]);
+        expect(store.state).toMatchObject({ pending: 0, draft: null });
+    });
+});
+
+test('discarding waits for the edit that leaving the field has just sent', async () => {
+    const first = later();
+    answers(first.answer);
+    void store.edit(setReplicas(2));
+    void store.discard();
+    await tick();
+    first.give(drafted('two'));
+    await tick();
+    expect(store.state).toMatchObject({ draft: null, pending: 0 });
+    expect(viewOf(store.state)).toEqual(VIEW);
+});
+
+describe('a text', () => {
+    test('is checked once the typing stops, and only the last one', async () => {
+        answers(ok({ yaml: 'ab', view: withReplicas(2) }));
+        store.type('a');
+        await tick(300);
+        store.type('ab');
+        await tick(399);
+        expect(sent('/draft')).toEqual([]);
+        await tick(1);
+        expect(sent('/draft')).toEqual([{ yaml: 'ab' }]);
+        expect(store.state.draft?.view).toEqual(withReplicas(2));
+    });
+
+    test('without an answer it is checked again at the next reading', async () => {
+        answers(said(503, 'later'));
+        store.type('new');
+        await tick(400);
+        expect(store.state.draft).toMatchObject({ yaml: 'new', error: 'later', unchecked: true });
+        answers(drafted('new'));
+        await tick(2000);
+        expect(store.state.draft).toMatchObject({ yaml: 'new', error: null, unchecked: false });
+    });
+
+    test('that is wrong is not checked again', async () => {
+        answers(said(400, 'line 1'));
+        store.type('bad');
+        await tick(400);
+        await tick(6000);
+        expect(sent('/draft')).toHaveLength(1);
+        expect(store.state.draft?.error).toBe('line 1');
+    });
+
+    test('is not typed over an edit that is on its way', async () => {
+        const first = later();
+        answers(first.answer);
+        void store.edit(setReplicas(2));
+        store.type('mine');
+        expect(store.state.draft).toBeNull();
+        first.give(drafted('two'));
+        await tick();
+        expect(yamlOf(store.state)).toBe('two');
+    });
+
+    test('discarded before it was checked is left alone', async () => {
+        store.type('new');
+        await store.discard();
+        await tick(1000);
+        expect(sent('/draft')).toEqual([]);
+    });
+});
+
+describe('preview and apply', () => {
+    const makeDraft = async (...changes: object[]) => {
+        answers(drafted('two'), previewed(...changes));
+        void store.edit(setReplicas(2));
+        void store.preview();
+        await tick();
+    };
+
+    test('a preview waits for the edits, and pressing twice asks once', async () => {
+        const first = later();
+        answers(first.answer, previewed(CHANGE));
+        void store.edit(setReplicas(2));
+        void store.preview();
+        void store.preview();
+        await tick();
+        expect(sent('/preview')).toEqual([]);
+        first.give(drafted('two'));
+        await tick();
+        expect(sent('/preview')).toEqual([{ yaml: 'two', expected_generation: 4 }]);
+        expect(isPreviewed(store.state)).toBe(true);
+    });
+
+    test('an apply sends what was previewed, and is read back at once', async () => {
+        await makeDraft(CHANGE);
+        answers(ok({ generation: 5 }));
+        fake.manifest = running({ generation: 5, yaml: 'read', view: withReplicas(2) });
+        void store.apply();
+        await tick();
+        expect(sent('/apply')).toEqual([{ yaml: 'two', expected_generation: 4, prune: false }]);
+        expect(store.state).toMatchObject(
+            { busy: null, draft: null, applied: true, previous: 'live' });
+        expect(yamlOf(store.state)).toBe('read');
+    });
+
+    test('an edit on its way is not applied unseen', async () => {
+        await makeDraft(CHANGE);
+        answers(drafted('three', withReplicas(3)));
+        void store.edit(setReplicas(3));
+        void store.apply();
+        await tick();
+        expect(sent('/apply')).toEqual([]);
+        expect(yamlOf(store.state)).toBe('three');
+    });
+
+    test('removals are applied only once confirmed', async () => {
+        await makeDraft(REMOVAL);
+        void store.apply();
+        await tick();
+        expect(sent('/apply')).toEqual([]);
+        store.dispatch({ type: 'confirmed', on: true });
+        answers(ok({ generation: 5 }));
+        void store.apply();
+        await tick();
+        expect(sent('/apply')).toMatchObject([{ prune: true }]);
+    });
+
+    test('nothing is read while the orchestrator is at it', async () => {
+        await makeDraft(CHANGE);
+        const slow = later();
+        answers(slow.answer);
+        void store.apply();
+        await tick();
+        const before = fake.calls.length;
+        await tick(29_000);
+        expect(fake.calls).toHaveLength(before);
+        expect(store.state.busy).toBe('apply');
+        slow.give(ok({ generation: 5 }));
+        fake.manifest = running({ generation: 5 });
+        await tick();
+        expect(store.state.busy).toBeNull();
+    });
+
+    test('the applied state is read back also when the page is left', async () => {
+        await makeDraft(CHANGE);
+        const slow = later();
+        answers(slow.answer);
+        void store.apply();
+        away();
+        slow.give(ok({ generation: 5 }));
+        fake.manifest = running({ generation: 5 });
+        await tick();
+        expect(store.state).toMatchObject({ busy: null, live: { generation: 5 } });
+        const read = fake.paths().filter(path => path === '/api/manifest').length;
+        await tick(4000);
+        expect(fake.paths().filter(path => path === '/api/manifest')).toHaveLength(read);
+    });
+
+    test('until it can be read back the page waits, unless it is refused', async () => {
+        await makeDraft(CHANGE);
+        answers(ok({ generation: 5 }));
+        fake.manifest = said(503, 'no answer');
+        void store.apply();
+        await tick();
+        expect(store.state.busy).toBe('reading');
+        fake.manifest = said(403, 'not allowed');
+        await tick(4000);
+        expect(store.state).toMatchObject({ busy: null, draft: { yaml: 'two' } });
+    });
+
+    test.each<[Answer, string]>([
+        [said(409, 'the generation is 5, not 4'),
+            'Something else changed the orchestrator (the generation is 5, not 4). Preview again.'],
+        [said(504, 'No answer within 30 s: the changes may have been applied'),
+            'No answer within 30 s: the changes may have been applied. '
+            + 'The page shows the actual state as soon as it answers.'],
+        ['down', 'The web server does not answer: the changes may have been applied. '
+            + 'The page shows the actual state as soon as it answers.'],
+        [said(400, 'deployments.collector: no'), 'deployments.collector: no'],
+    ])('an apply that fails says why and keeps the draft (%#)', async (answer, text) => {
+        await makeDraft(CHANGE);
+        answers(answer);
+        void store.apply();
+        await tick();
+        expect(store.state).toMatchObject({ busy: null, stopped: text, draft: { yaml: 'two' },
+            previewed: null });
+    });
+
+    test('a preview without an answer in time is no apply', async () => {
+        await makeDraft(CHANGE);
+        answers(drafted('three', withReplicas(3)), said(503, 'No answer within 30 s'));
+        void store.edit(setReplicas(3));
+        void store.preview();
+        await tick();
+        expect(store.state).toMatchObject({ stopped: 'No answer within 30 s', busy: null });
+    });
+});
+
+test('the previous version comes back as a draft, and takes the place of none', async () => {
+    answers(drafted('two'), previewed(CHANGE), ok({ generation: 5 }));
+    void store.edit(setReplicas(2));
+    void store.preview();
+    await tick();
+    fake.manifest = running({ generation: 5, yaml: 'read', view: withReplicas(2) });
+    void store.apply();
+    await tick();
+    answers(drafted('three', withReplicas(3)));
+    void store.edit(setReplicas(3));
+    void store.loadPrevious();
+    await tick();
+    expect(yamlOf(store.state)).toBe('three');
+    await store.discard();
+    answers(drafted('live', VIEW));
+    void store.loadPrevious();
+    await tick();
+    expect(store.state.draft).toMatchObject({ yaml: 'live', view: VIEW });
+});
+
+describe('a refused token', () => {
+    test('is asked for again, sent no more, and the draft is still there', async () => {
+        answers(drafted('two'), wrongToken);
+        void store.edit(setReplicas(2));
+        await tick();
+        const key = keyOf(LIMIT);
+        void store.edit(() => [setText(LIMIT, '5')], { key, value: '5' });
+        await tick();
+        expect(engineError(client, observer.getCurrentResult())).toMatchObject({ kind: 'locked' });
+        const before = fake.calls.length;
+        void store.edit(setReplicas(3));
+        await tick(10_000);
+        expect(fake.calls).toHaveLength(before);
+        expect(store.state).toMatchObject({ draft: { yaml: 'two' }, pending: 0,
+            refused: { [key]: { value: '5' } } });
+        expect(client.getQueryState(ENGINE_KEY)?.fetchStatus).toBe('idle');
+    });
+
+    test('that no header can hold is never sent', async () => {
+        setToken('abc’');
+        const before = fake.calls.length;
+        void store.edit(setReplicas(2));
+        await tick();
+        expect(fake.calls).toHaveLength(before);
+        expect(store.state.failure).toBe('The token has a character that cannot be sent');
+    });
+});
+
+test('what is drawn stands still under the pointer, and the state does not', async () => {
+    const drawn = store.shown();
+    const told = vi.fn();
+    store.subscribe(told);
+    store.hold();
+    answers(drafted('two'));
+    void store.edit(setReplicas(2));
+    await tick();
+    expect(store.shown()).toBe(drawn);
+    expect(told).not.toHaveBeenCalled();
+    expect(yamlOf(store.state)).toBe('two');
+    store.release();
+    expect(yamlOf(store.shown())).toBe('two');
+    expect(told).toHaveBeenCalledTimes(1);
+    // What is typed is always drawn, or it would be lost.
+    store.hold();
+    store.type('mine');
+    expect(yamlOf(store.shown())).toBe('mine');
+});

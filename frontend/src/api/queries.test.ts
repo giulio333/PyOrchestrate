@@ -9,8 +9,8 @@ import controlDisabled from './fixtures/error-control-disabled.json';
 import wrongToken from './fixtures/error-wrong-token.json';
 import workloads from './fixtures/workloads.json';
 import {
-    askForStats, cancelMutation, changeToken, consoleQuery, ENGINE_KEY, engineError, engineQuery,
-    retryDelay, scaleMutation,
+    askForManifest, askForStats, cancelMutation, changeToken, consoleQuery, ENGINE_KEY, engineError, engineQuery,
+    holdReadings, retryDelay, scaleMutation,
 } from './queries';
 
 let fake: Fake;
@@ -502,4 +502,62 @@ test('a token the engine refuses is not sent again for the console', async () =>
     focusManager.setFocused(true);
     await tick();
     expect(asked()).toBe(1);
+});
+
+const manifests = () => fake.paths().filter(path => path === '/api/manifest').length;
+
+test('the manifest is read at once when asked for, and until nobody asks', async () => {
+    const observer = watch();
+    await tick();
+    expect(manifests()).toBe(0);
+    const stop = askForManifest(client);
+    await tick();
+    expect([readings(), manifests()]).toEqual([2, 1]);
+    expect(observer.getCurrentResult().data?.manifest).toMatchObject({ state: { generation: 1 } });
+    // Another caller finds it there.
+    askForManifest(client)();
+    await tick();
+    expect(manifests()).toBe(1);
+    await tick(2000);
+    expect(manifests()).toBe(2);
+    stop();
+    await tick(4000);
+    expect(manifests()).toBe(2);
+    expect(observer.getCurrentResult().data?.manifest).toBeNull();
+});
+
+test('a manifest asked for with a refused token is not read', async () => {
+    watch();
+    await tick();
+    fake.every = wrongToken;
+    await tick(2000);
+    const before = fake.calls.length;
+    askForManifest(client);
+    await tick(10_000);
+    expect(fake.calls).toHaveLength(before);
+});
+
+test('readings wait while the orchestrator is busy with one command', async () => {
+    const observer = watch();
+    await tick();
+    fake.every = 'hang';
+    await tick(2000);
+    expect(readings()).toBe(2);
+    fake.every = null;
+    // The one under way is given up, without being a failure.
+    const release = holdReadings(client);
+    await tick();
+    expect(fake.calls.at(-1)!.init.signal?.aborted).toBe(true);
+    const before = fake.calls.length;
+    await tick(30_000);
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await tick(2000);
+    expect(fake.calls).toHaveLength(before);
+    expect(engineError(client, observer.getCurrentResult())).toBeNull();
+    release();
+    await tick();
+    expect(readings()).toBe(3);
+    await tick(2000);
+    expect(readings()).toBe(4);
 });

@@ -1,0 +1,254 @@
+// The draft lives here, outside the page: going to another page, or being asked for
+// the token again, does not lose it. Edits are carried out one at a time, in order.
+import type { QueryClient } from '@tanstack/react-query';
+import { ApiError, request } from '../../api/client';
+import { askForManifest, ENGINE_KEY, holdReadings, isRefusedToken, lock } from '../../api/queries';
+import type { EngineState, ManifestReading } from '../../api/state';
+import type { ManifestChange, ManifestView } from '../../api/types';
+import {
+    canApply, canPreview, type DraftAction, type DraftState, isEditing, reduce, START, viewOf,
+    yamlOf,
+} from './draft';
+import type { Build } from './edits';
+import { exists } from './fields';
+
+// After the last key, for the text as a whole.
+const CHECK_MS = 400;
+// More than the server waits for the orchestrator: 5 s to find it, 30 s for its answer.
+const PATIENCE_MS = 40_000;
+const LATER = 'The page shows the actual state as soon as it answers.';
+
+const isNetwork = (error: unknown) =>
+    error instanceof ApiError && error.kind === 'offline' && error.status === 0;
+
+function reasonOf(error: unknown): string {
+    if (isNetwork(error)) return 'The web server does not answer';
+    // The position among the edits sent says nothing to who made one.
+    return (error as Error).message.replace(/^edits\[\d+\]: /, '');
+}
+
+/** Only these are about what was sent. After any other failure it can be sent again. */
+const isWrong = (error: unknown) =>
+    error instanceof ApiError && (error.status === 400 || error.status === 422);
+
+function whyStopped(error: unknown, what: 'preview' | 'apply'): string {
+    const reason = reasonOf(error);
+    if (error instanceof ApiError && error.status === 409 && reason.startsWith('the generation is')) {
+        return `Something else changed the orchestrator (${reason}). Preview again.`;
+    }
+    if (what === 'preview') return reason;
+    if (isNetwork(error)) return `${reason}: the changes may have been applied. ${LATER}`;
+    return error instanceof ApiError && error.status === 504 ? `${reason}. ${LATER}` : reason;
+}
+
+/** The field an edit comes from, and what was typed in it. */
+export interface Typed {
+    key: string;
+    value: string;
+}
+
+export class DraftStore {
+    state: DraftState = START;
+    /** What the page shows while the pointer is down. */
+    private held: DraftState | null = null;
+    private readonly listeners = new Set<() => void>();
+    private queue: Promise<unknown> = Promise.resolve();
+    private timer: ReturnType<typeof setTimeout> | undefined;
+    private lastRead: ManifestReading | null = null;
+    private stopAsking: (() => void) | null = null;
+    private readonly client: QueryClient;
+
+    constructor(client: QueryClient) {
+        this.client = client;
+        client.getQueryCache().subscribe(() => this.look());
+        this.look();
+    }
+
+    readonly subscribe = (listener: () => void) => {
+        this.listeners.add(listener);
+        return () => { this.listeners.delete(listener); };
+    };
+
+    readonly shown = () => this.held ?? this.state;
+
+    readonly dispatch = (action: DraftAction) => {
+        const before = this.shown();
+        this.state = reduce(this.state, action);
+        if (this.state.busy === null) {
+            this.stopAsking?.();
+            this.stopAsking = null;
+        }
+        if (this.shown() !== before) this.tell();
+    };
+
+    private tell() {
+        for (const listener of this.listeners) listener();
+    }
+
+    /** Nothing moves under the pointer: a click needs its button where it began. */
+    readonly hold = () => { this.held ??= this.state; };
+
+    readonly release = () => {
+        const { held } = this;
+        this.held = null;
+        if (held && held !== this.state) this.tell();
+    };
+
+    private look() {
+        const { data } = this.client.getQueryState<EngineState>(ENGINE_KEY) ?? {};
+        const reading = data?.manifest;
+        if (!reading || reading === this.lastRead) return;
+        this.lastRead = reading;
+        const { asked } = reading;
+        if (!('state' in reading)) {
+            if (asked >= this.state.epoch) this.dispatch({ type: 'unread' });
+            return;
+        }
+        this.dispatch({ type: 'received', live: reading.state, asked });
+        const { draft } = this.state;
+        if (draft?.unchecked) void this.check(draft.yaml);
+    }
+
+    private async post<T>(path: string, body: unknown, patience?: number): Promise<T> {
+        // Known already: it is asked for, and must not be sent again meanwhile.
+        if (isRefusedToken(this.client)) throw new Error('The token was not accepted');
+        try {
+            return await request<T>(`/api/manifest${path}`, body, undefined, patience);
+        } catch (error) {
+            if (error instanceof ApiError && error.kind === 'locked') lock(this.client, error);
+            throw error;
+        }
+    }
+
+    // ------------------------------------------------------------ the draft
+
+    /**
+     * `build` gets the view the previous edit left, because the one the user saw may
+     * have moved on: positions and lists would be wrong. Resolves to whether the edit
+     * was accepted.
+     */
+    readonly edit = (build: Build, field?: Typed): Promise<boolean> => {
+        this.dispatch({ type: 'sent', key: field?.key });
+        const result = this.queue.then(() => this.carryOut(build, field));
+        this.queue = result;
+        return result;
+    };
+
+    private async carryOut(build: Build, field?: Typed): Promise<boolean> {
+        let edits;
+        try {
+            const { live } = this.state;
+            const view = viewOf(this.state);
+            if (field && live && !exists(live, view, field.key)) {
+                throw new Error('the field is no longer there');
+            }
+            edits = build(view);
+        } catch (error) {
+            const detail = `This edit cannot be made here: ${(error as Error).message}`;
+            this.dispatch({ type: 'failed', detail });
+            return false;
+        }
+        if (!edits.length) {
+            this.dispatch({ type: 'unneeded' });
+            return true;
+        }
+        try {
+            const { yaml, view } = await this.post<{ yaml: string; view: ManifestView }>(
+                '/draft', { yaml: yamlOf(this.state), edits });
+            this.dispatch({ type: 'edited', yaml, view, key: field?.key });
+            return true;
+        } catch (error) {
+            const again = field && !isWrong(error) ? '. Press Enter here to send it again' : '';
+            this.dispatch({ type: 'failed', detail: reasonOf(error) + again, ...field });
+            return false;
+        }
+    }
+
+    /** The YAML, as it is typed. An edit on its way would be made on another text. */
+    readonly type = (yaml: string) => {
+        if (this.state.busy || this.state.pending) return;
+        clearTimeout(this.timer);
+        this.held = null;
+        this.dispatch({ type: 'typed', yaml });
+        this.timer = setTimeout(() => void this.check(yaml), CHECK_MS);
+    };
+
+    private async check(yaml: string) {
+        if (this.state.draft?.yaml !== yaml) return;
+        this.dispatch({ type: 'checking' });
+        const checked = { type: 'checked', yaml, view: null, error: null, unchecked: false } as const;
+        try {
+            const { view } = await this.post<{ view: ManifestView }>('/draft', { yaml });
+            this.dispatch({ ...checked, view });
+        } catch (error) {
+            this.dispatch({ ...checked, error: reasonOf(error), unchecked: !isWrong(error) });
+        }
+    }
+
+    readonly discard = async () => {
+        await this.queue;  // Leaving a field to press the button may have sent one.
+        if (this.state.busy) return;
+        clearTimeout(this.timer);
+        this.dispatch({ type: 'discarded' });
+    };
+
+    readonly loadPrevious = async () => {
+        await this.queue;
+        const { previous, busy } = this.state;
+        if (previous === null || busy || isEditing(this.state)) return;
+        this.dispatch({ type: 'typed', yaml: previous });
+        await this.check(previous);
+    };
+
+    // ------------------------------------------------------------ preview and apply
+
+    /** Send something the orchestrator takes its time for, and read again after it. */
+    private async submit<T>(what: 'preview' | 'apply', body: object): Promise<T | null> {
+        this.dispatch({ type: 'submitted', what });
+        const release = holdReadings(this.client);
+        try {
+            const answer = await this.post<T>(`/${what}`, body, PATIENCE_MS);
+            // The state read back must have been asked after this moment.
+            if (what === 'apply') this.dispatch({ type: 'applied', at: performance.now() });
+            return answer;
+        } catch (error) {
+            const detail = whyStopped(error, what);
+            this.dispatch({ type: 'stopped', what, detail, at: performance.now() });
+            return null;
+        } finally {
+            release();
+        }
+    }
+
+    readonly preview = async () => {
+        await this.queue;
+        if (!canPreview(this.state)) return;
+        const { instance, generation } = this.state.live!;
+        const yaml = yamlOf(this.state);
+        const answer = await this.submit<{ changes: ManifestChange[] }>(
+            'preview', { yaml, expected_generation: generation });
+        if (!answer) return;
+        this.dispatch({ type: 'previewed', yaml, instance, generation, changes: answer.changes });
+    };
+
+    readonly apply = async () => {
+        await this.queue;
+        if (!canApply(this.state)) return;
+        const { previewed, confirmed } = this.state;
+        // Also when the page is left: what was applied has to be read back.
+        const stop = askForManifest(this.client);
+        const applied = this.submit('apply', {
+            yaml: previewed!.yaml, expected_generation: previewed!.generation, prune: confirmed,
+        });
+        this.stopAsking = stop;
+        await applied;
+    };
+}
+
+const stores = new WeakMap<QueryClient, DraftStore>();
+
+export function storeOf(client: QueryClient): DraftStore {
+    let store = stores.get(client);
+    if (!store) stores.set(client, store = new DraftStore(client));
+    return store;
+}

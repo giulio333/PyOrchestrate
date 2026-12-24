@@ -88,12 +88,15 @@ function options(headers: Headers, body: unknown, signal: AbortSignal): RequestI
 /**
  * GET a path, or POST a body to it.
  *
- * An abort of `signal` is thrown on as it is; no answer within 10 s is `offline`.
+ * An abort of `signal` is thrown on as it is; no answer within `patience`, in
+ * milliseconds, is `offline`.
  */
-export async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+export async function request<T>(
+    path: string, body?: unknown, signal?: AbortSignal, patience = TIMEOUT_MS,
+): Promise<T> {
     const headers = headersOf();
     const limit = new AbortController();
-    const timer = setTimeout(() => limit.abort(), TIMEOUT_MS);
+    const timer = setTimeout(() => limit.abort(), patience);
     const stop = signal ? AbortSignal.any([signal, limit.signal]) : limit.signal;
     let response: Response;
     let text: string;
