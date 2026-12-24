@@ -142,8 +142,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   explicit set of commands allows nothing new. The warning logged for a command
   interface reachable from other hosts now names `invoke` as well.
 
-### Changed
-
 - The access log of `pyorchestrate-web` leaves out the `GET` requests under
   `/api` that succeed: one open console made some 130 000 lines a day. Errors,
   changes and pages are still logged.
@@ -155,7 +153,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Origin` header must now have `Content-Type: application/json`, and is refused
   with `415` otherwise; a browser cannot send that type to another site without
   permission. A page of an allowed origin that cancels has to send the header
-  too. Programs without an `Origin`, such as `curl`, are not affected. See
+  too. Programs without an `Origin`, such as `curl`, are not affected. Released
+  versions have no cancel, so this concerns only those in between. See
   [Workload Page](https://pyorchestrate.mintlify.app/cli/web-interface#workload-page).
 
 ### Fixed

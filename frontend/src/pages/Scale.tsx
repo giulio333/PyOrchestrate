@@ -42,7 +42,7 @@ function useScaling(workload: Workload, readAt: number) {
     return { chosen, sent, choose, send, busy: scale.isPending, error: scale.error };
 }
 
-/** The button that sends the choice. None of the replicas is asked for twice. */
+/** The button that sends the choice; a scale to 0 is asked once more. */
 function Send({ view, question, still, onSend }: {
     view: ScaleView; question: string; still: boolean; onSend: (target: number) => void;
 }) {
