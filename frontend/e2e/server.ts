@@ -182,7 +182,11 @@ async function run(options: ConsoleOptions, use: (console: Console) => Promise<v
 
 export const test = base.extend<{ options: ConsoleOptions; console: Console }>({
     options: [{}, { option: true }],
-    console: async ({ options }, use) => run(options, use),
+    console: async ({ options, context }, use) => run(options, async console => {
+        await use(console);
+        // A reading that a test relays may still be under way when the server stops.
+        for (const page of context.pages()) await page.unrouteAll({ behavior: 'ignoreErrors' });
+    }),
 });
 
 export { expect };
