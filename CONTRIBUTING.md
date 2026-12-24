@@ -42,6 +42,7 @@ npm run dev      # proxies /api and /manifest to pyorchestrate-web on 127.0.0.1:
 npm run check    # types, lint, unit tests
 npm run build
 npm run e2e      # browser tests; needs Google Chrome and `uv sync --extra web`
+npm run screenshots  # the console pictures of the docs: 11 min, port 5555
 ```
 
 ## Before you open a pull request

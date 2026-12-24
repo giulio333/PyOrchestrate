@@ -6,7 +6,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "check": "tsc --noEmit && tsc -p tsconfig.node.json && oxlint --deny-warnings && vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "screenshots": "node --experimental-strip-types e2e/screenshots.ts"
   },
   "dependencies": {
     "@fontsource-variable/host-grotesk": "^5.3.1",
