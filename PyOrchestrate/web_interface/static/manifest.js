@@ -378,8 +378,8 @@ const find = key => [...$('form').querySelectorAll('[data-key]')]
     .find(element => element.dataset.key === key);
 
 // A new value has no type yet: the choice follows the text until the user makes it.
-function typedValue() {
-    const value = blank('Value');
+function typedValue(name) {
+    const value = blank('Value', name);
     const type = h('select', { 'aria-label': 'Read the value as' },
         h('option', { value: 'text' }, 'as text'),
         h('option', { value: 'data' }, 'as number, list or YAML'));
@@ -393,7 +393,8 @@ function typedValue() {
 const newValue = (path, value, type) =>
     (type === 'data' ? setText(path, value) : setString(path, value));
 
-const blank = label => h('input', { 'aria-label': label, placeholder: label, autocomplete: 'off' });
+const blank = (label, name = label) =>
+    h('input', { 'aria-label': name, placeholder: label, autocomplete: 'off' });
 const pick = (label, names) => h('select', { 'aria-label': label },
     ...names.map(name => h('option', { value: name }, name)));
 
@@ -418,7 +419,9 @@ function configMaps(document) {
                     now => Object.keys((now.configMaps || {})[name] || {}),
                     (_, key, value, type) => [newValue([...path, key], value, type)]));
         }),
-        adder('Add ConfigMap', [], [blank('Name'), blank('First key'), ...typedValue()],
+        adder('Add ConfigMap', [], [blank('Name', 'New ConfigMap name'),
+            blank('First key', 'New ConfigMap first key'),
+            ...typedValue('New ConfigMap value')],
             now => Object.keys(now.configMaps || {}),
             (_, name, key, value, type) => [newValue(['configMaps', name, key], value, type)]));
 }
@@ -535,7 +538,8 @@ function deployments(document) {
             inCode(...path, 'plugin').length
                 ? row('Plugin', h('span', { class: 'quiet' }, 'set in code')) : null);
         }),
-        names.length ? adder('Add Deployment', [], [blank('Name'), pick('Agent', names)],
+        names.length ? adder('Add Deployment', [], [blank('Name', 'New Deployment name'),
+            pick('Agent', names)],
             now => Object.keys(now.deployments || {}),
             (_, name, agent) => [
                 setString(['deployments', name, 'agent'], agent),

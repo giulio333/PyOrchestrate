@@ -37,7 +37,7 @@
     <section id="changed-elsewhere" class="notice warning" role="alert" hidden>
         <p>The orchestrator changed while you were editing. Your draft is untouched:
            preview it again to see what it would do now.</p>
-        <ul id="elsewhere-list"></ul>
+        <ul id="elsewhere-list" aria-label="Changed elsewhere"></ul>
     </section>
     <p id="draft-error" class="notice error" role="alert" hidden></p>
 
@@ -56,7 +56,7 @@
             </div>
             <p id="draft-state"></p>
             <p id="apply-error" class="error" role="alert" hidden></p>
-            <ul id="changes" aria-live="polite" hidden></ul>
+            <ul id="changes" aria-label="Changes" aria-live="polite" hidden></ul>
             <label id="confirm-row" hidden>
                 <input type="checkbox" id="confirm-removals">
                 Remove what is marked as deleted

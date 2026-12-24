@@ -1,0 +1,197 @@
+// The manifest page as a person meets it: what the tests find it by, and do with it.
+// Nothing here looks at a class, an id or a data-* attribute, so it holds for
+// whatever draws the page.
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
+import { copyFile, readFile, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import type { Page } from '@playwright/test';
+import { type Console, type Program, expect as baseExpect, test as base } from './server';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const PYTHON = process.env.PYTHON ?? `${ROOT}.venv/bin/python`;
+
+// The page reads every 2 s, and an apply replaces agents.
+export const expect = baseExpect.configure({ timeout: 15_000 });
+
+/** Every text whose words may change with the page, each in its old and new form. */
+export const WORDS = {
+    preview: /^Preview( changes)?$/,
+    apply: /^Apply( \d+ changes?)?$/,
+    /** The checkbox that confirms removals. */
+    confirm: /remov/i,
+    removed: /delete|Removed/,
+    /** A change of the replicas, in a row of the preview. */
+    replicas: (from: number, to: number) => new RegExp(
+        `replicas\\s*(${from} -> ${to}|${from}\\s+${to}\\b|, from ${from} to ${to})`),
+    /** The same change, made elsewhere. */
+    elsewhere: (from: number, to: number) => new RegExp(
+        `deployments\\.system-disk\\.replicas(: ${from} → ${to}|, from ${from} to ${to})$`),
+};
+
+// ---------------------------------------------------------------- orchestrators
+
+async function freePort(): Promise<number> {
+    const server = createServer().listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    server.close();
+    if (address === null || typeof address === 'string') throw new Error('no port');
+    return address.port;
+}
+
+export function changed(text: string, from: string, to: string): string {
+    if (!text.includes(from)) throw new Error(`${from} is not in the text`);
+    return text.replace(from, to);
+}
+
+/** `pyorchestrate run` on the example of the manifest, on ports of its own. */
+export const EXAMPLE: Program = {
+    prepare: async (folder, port) => {
+        const example = join(ROOT, 'examples', 'yaml_manifest');
+        await copyFile(join(example, 'agents.py'), join(folder, 'agents.py'));
+        const text = await readFile(join(example, 'orchestrator.yaml'), 'utf8');
+        const own = changed(changed(text, 'port: 5555', `port: ${port}`),
+            'port: 8001', `port: ${await freePort()}`);
+        await writeFile(join(folder, 'orchestrator.yaml'), own);
+        return ['-m', 'PyOrchestrate.cli', 'run', '-f', 'orchestrator.yaml', '--agents', 'agents'];
+    },
+    signalled: true,
+    workloads: { 'system-disk': 1, 'temp-disk': 1 },
+};
+
+/** A program that sets in code what a manifest cannot hold. */
+export const CODE: Program = {
+    prepare: async (_, port) => [`${ROOT}frontend/e2e/manifest_engine.py`, String(port)],
+    workloads: { reporter: 1, nightly: 1 },
+};
+
+export async function scale(console: Console, replicas: number) {
+    await promisify(execFile)(PYTHON, ['-m', 'PyOrchestrate.cli', 'scale', 'system-disk',
+        String(replicas), '--socket', console.engine.address], { cwd: ROOT });
+}
+
+// ---------------------------------------------------------------- what is on the page
+
+const button = (page: Page, name: string | RegExp) =>
+    page.getByRole('button', { name, exact: true });
+
+export const press = (page: Page, name: string | RegExp) => button(page, name).click();
+export const field = (page: Page, name: string) => page.getByLabel(name, { exact: true });
+export const replicas = (page: Page) => field(page, 'system-disk replicas');
+export const yaml = (page: Page) => page.getByRole('textbox', { name: 'Manifest as YAML' });
+/** A text that can be seen, wherever the page puts it. */
+export const shown = (page: Page, text: string | RegExp) =>
+    page.getByText(text).filter({ visible: true });
+export const discardButton = (page: Page) => button(page, 'Discard draft');
+export const previewButton = (page: Page) => button(page, WORDS.preview);
+export const applyButton = (page: Page) => button(page, WORDS.apply);
+export const changes = (page: Page) =>
+    page.getByRole('list', { name: 'Changes', exact: true }).getByRole('listitem');
+export const change = (page: Page, resource: string) =>
+    changes(page).filter({ hasText: resource });
+export const elsewhere = (page: Page) =>
+    page.getByRole('list', { name: 'Changed elsewhere' }).getByRole('listitem');
+
+/** The button may be there and disabled, or not be there at all. */
+async function cannot(page: Page, name: RegExp) {
+    await expect(page.getByRole('button', { name, disabled: false })).toHaveCount(0);
+}
+
+export const cannotPreview = (page: Page) => cannot(page, WORDS.preview);
+export const cannotApply = (page: Page) => cannot(page, WORDS.apply);
+
+// ---------------------------------------------------------------- what a person does
+
+export async function open(page: Page, console: Console, first = 'system-disk replicas') {
+    await page.goto(`${console.url}/manifest`);
+    await expect(field(page, first)).toBeVisible();
+}
+
+/** Writes a value and leaves the field, which sends it. */
+export async function set(page: Page, name: string, value: string) {
+    await field(page, name).fill(value);
+    await field(page, name).blur();
+}
+
+/** Types over a field and stays in it. */
+export async function typeOver(page: Page, name: string, text: string) {
+    await field(page, name).selectText();
+    await page.keyboard.insertText(text);
+}
+
+/** Looks at the YAML view, then goes back to the form. */
+export async function expectYaml(page: Page, pattern: RegExp, found = true) {
+    await press(page, 'YAML');
+    if (found) await expect(yaml(page)).toHaveValue(pattern);
+    else await expect(yaml(page)).not.toHaveValue(pattern);
+    await press(page, 'Form');
+}
+
+export async function preview(page: Page) {
+    await previewButton(page).click();
+    await expect(changes(page).first()).toBeVisible();
+}
+
+export async function discard(page: Page) {
+    await discardButton(page).click();
+    await expect(discardButton(page)).toBeHidden();
+}
+
+/** Holds the answers about the draft until the returned function is called. */
+export async function holdDrafts(page: Page): Promise<() => void> {
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/manifest/draft', async route => {
+        await gate;
+        await route.continue();
+    });
+    return release;
+}
+
+/** A real click, during which the answer to the edit it causes arrives. */
+export async function pressThroughAnEdit(page: Page, name: string | RegExp) {
+    await button(page, name).hover();
+    const answered = page.waitForResponse('**/api/manifest/draft');
+    await page.mouse.down();
+    await (await answered).finished();
+    // For the page to draw the answer before the pointer goes up.
+    await page.waitForTimeout(200);
+    await page.mouse.up();
+}
+
+export async function download(page: Page): Promise<string> {
+    const started = page.waitForEvent('download');
+    await press(page, 'Download YAML');
+    return readFile(await (await started).path(), 'utf8');
+}
+
+// ---------------------------------------------------------------- on every test
+
+const VIOLATION = 'Policy violation:';
+
+/** No test may leave behind an error of the page, a dialog or a policy violation. */
+export const test = base.extend<{ untroubled: void }>({
+    untroubled: [async ({ page }, use) => {
+        const troubles: string[] = [];
+        page.on('pageerror', error => troubles.push(String(error)));
+        page.on('dialog', dialog => {
+            troubles.push(`Dialog: ${dialog.message()}`);
+            void dialog.dismiss();
+        });
+        // Refused requests are logged too, and are part of the scenarios.
+        page.on('console', message => {
+            if (message.text().startsWith(VIOLATION)) troubles.push(message.text());
+        });
+        await page.addInitScript(prefix => {
+            document.addEventListener('securitypolicyviolation', event => {
+                console.error(`${prefix} ${event.violatedDirective} ${event.blockedURI}`);
+            });
+        }, VIOLATION);
+        await use();
+        expect(troubles).toEqual([]);
+    }, { auto: true }],
+});
