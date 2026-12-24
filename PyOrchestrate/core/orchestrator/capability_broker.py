@@ -479,7 +479,7 @@ class CapabilityBroker:
             del self._ready[agent_name]
 
     def agent_terminated(self, agent_name: str, key: AttemptKey) -> None:
-        """Forget readiness and fail pending calls for the exact attempt."""
+        """Forget readiness and the calls to and from the exact attempt."""
         with self._lock:
             self._stopping.discard(key)
             self._withdraw_readiness(agent_name, key)
@@ -495,6 +495,7 @@ class CapabilityBroker:
             for request_id, call in list(self._pending.items()):
                 if call.service_reply is not None and call.service_reply.caller == key:
                     del self._pending[request_id]
+            self._queued = [call for call in self._queued if call.reply.caller != key]
 
     def resolve(self, agent_name: str, payload: dict[str, Any]) -> None:
         """Hand an agent's answer to the call waiting for it.

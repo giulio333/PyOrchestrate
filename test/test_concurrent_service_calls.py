@@ -377,6 +377,80 @@ def test_waiting_calls_count_for_the_limit_of_the_caller(tmp_path, pool):
         assert "already has 2 Service calls pending" in str(error.value)
 
 
+def test_new_replica_takes_a_waiting_call(tmp_path, pool):
+    with reports_service(tmp_path, replicas=1) as engine:
+        caller = start_caller(engine)
+        hold(pool, caller, tmp_path, "a")
+        waiting = wait_in_line(pool, engine, caller, "b")
+        engine.scale("workers", 2)
+        wait_until((tmp_path / "b.started").exists, 10)
+        release(tmp_path, "b")
+        assert waiting.result(5) == "b"
+
+
+def test_waiting_call_is_served_by_a_replaced_replica(tmp_path, pool):
+    with reports_service(tmp_path, replicas=1) as engine:
+        caller = start_caller(engine)
+        hold(pool, caller, tmp_path, "a")
+        waiting = wait_in_line(pool, engine, caller, "b")
+        engine.scale("workers", 0)
+        release(tmp_path, "a")
+        wait_until(lambda: engine.memory.get_agent("workers") is None, 10)
+        assert not waiting.done()
+        engine.scale("workers", 1)
+        wait_until((tmp_path / "b.started").exists, 10)
+        release(tmp_path, "b")
+        assert waiting.result(5) == "b"
+
+
+def test_removed_service_ends_a_waiting_call(tmp_path, pool):
+    with reports_service(tmp_path, replicas=1) as engine:
+        caller = start_caller(engine)
+        hold(pool, caller, tmp_path, "a")
+        waiting = wait_in_line(pool, engine, caller, "b")
+        engine.remove_service("reports")
+        assert outcome_of(lambda: waiting.result(3)) == 404
+
+
+def test_stopped_caller_leaves_the_line(tmp_path, pool):
+    with reports_service(tmp_path, replicas=1) as engine:
+        deploy(engine, "other", Caller)
+        other = engine.memory.get_agent("other").instance
+        first = hold(pool, other, tmp_path, "a")
+        waiting = wait_in_line(pool, engine, start_caller(engine), "b")
+        engine.scale("caller", 0)
+        assert outcome_of(lambda: waiting.result(3)) == 503
+        wait_until(lambda: not engine.capability_broker._queued, 3)
+        release(tmp_path, "a")
+        assert first.result(5) == "a"
+        assert other.call_service("reports", "meet", {"expected": 1})
+        assert not (tmp_path / "b.started").exists()
+
+
+def test_killed_caller_leaves_the_line(tmp_path, pool):
+    with reports_service(tmp_path, replicas=1) as engine:
+        hold(pool, start_caller(engine), tmp_path, "held")
+        config = HoldingProcessCaller.Config(folder=tmp_path)
+        engine.apply(JobSpec("killed", AgentTemplate(HoldingProcessCaller, config)))
+        wait_until(lambda: len(engine.capability_broker._queued) == 3, 10)
+        engine.memory.get_agent("killed").instance.kill()
+        wait_until(lambda: not engine.capability_broker._queued, 10)
+        assert not (tmp_path / "a.started").exists()
+
+
+def test_shutdown_ends_a_waiting_call(tmp_path, pool):
+    with reports_service(tmp_path, replicas=1) as engine:
+        caller = start_caller(engine)
+        hold(pool, caller, tmp_path, "a")
+        waiting = wait_in_line(pool, engine, caller, "b")
+        threading.Timer(0.5, release, (tmp_path, "a")).start()
+        started = time.monotonic()
+        engine.shutdown()
+        assert time.monotonic() - started < 10
+        assert outcome_of(lambda: waiting.result(1)) == 503
+        assert engine.capability_broker._queued == []
+
+
 def test_replica_calling_its_own_service_times_out(tmp_path):
     with reports_service(tmp_path, SelfCallingWorker, replicas=1) as engine:
         caller = start_caller(engine)
