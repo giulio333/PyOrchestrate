@@ -102,9 +102,10 @@ The CLI (`pyorchestrate`, `PyOrchestrate/cli.py`) exposes `create`, `ps`,
 specs (`PyOrchestrate/manifest/`) and run it in the foreground. `apply` sends a
 changed manifest to that process, where `ManifestRuntime` applies the difference.
 `pyorchestrate-web` serves the FastAPI interface in
-`PyOrchestrate/web_interface/`. Its `/manifest` page (`static/manifest.js`, no
-framework and no build) keeps the draft as YAML text: a JSON number would lose the
-difference between `10.0` and `10`. `test/web_manifest_browser.cjs` drives it in Chrome.
+`PyOrchestrate/web_interface/`. The `/manifest` page of the console
+(`frontend/src/pages/Manifest/`) keeps the draft as YAML text: a JSON number would
+lose the difference between `10.0` and `10`. `frontend/e2e/manifest*.spec.ts` drive it
+in Chrome.
 
 ## Working on the code
 
@@ -151,7 +152,7 @@ ends up in it, run `npm run build` and commit the result with the change. From
 
 ```bash
 npm ci
-npm run dev      # proxies /api and /manifest to pyorchestrate-web on 127.0.0.1:8000
+npm run dev      # proxies /api to pyorchestrate-web on 127.0.0.1:8000
 npm run check    # types, lint, unit tests
 npm run build
 npm run e2e      # browser tests: a real orchestrator, installed Chrome
