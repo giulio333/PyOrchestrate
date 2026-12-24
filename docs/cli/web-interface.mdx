@@ -83,7 +83,8 @@ names, and the address of the orchestrator.
 ### Overview
 
 The heading counts the agents that run, with one line under it: the latest open
-failure, else what is changing (replicas starting or stopping, a rollout), else
+failure, else what is changing (replicas starting, waiting for a free worker slot
+or stopping, a rollout), else
 how many Jobs failed, else `All workloads are fine`. Below it are the
 [timeline](#read-the-timeline) and the latest events. On the right, each
 Deployment shows its ready replicas as a ring, its revision and its state, each
@@ -142,8 +143,9 @@ since when it runs.
 On the right:
 
 - **Scale**, for a Deployment. Choose a number, up to what the free worker slots
-  allow, and press `Scale to N`: nothing is sent before. The button then says
-  what is still starting or stopping.
+  allow, and press `Scale to N`: nothing is sent before. A scale to 0 asks once
+  more, and says when nothing else is left to run. The button then says what is
+  still starting or stopping, or that it is waiting for a slot.
 - **Cancel**, for a Job that has not ended. The page asks once more before
   sending it.
 - **Settings**, for a Deployment: the agent class and its configuration, with the
@@ -181,7 +183,9 @@ what your program or your manifest file says.
   to stop that. Manifests do not declare Jobs.
 
 Scaling every Deployment to zero ends an orchestrator that runs with
-`RunMode.STOP_ON_EMPTY`, once nothing else is left to run.
+`RunMode.STOP_ON_EMPTY`, once nothing else is left to run. Before a scale to 0
+with nothing else to run, the console warns that the orchestrator may end: it
+does not know the run mode.
 
 ### History
 

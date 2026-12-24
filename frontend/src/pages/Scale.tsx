@@ -6,9 +6,10 @@ import type { Workload } from '../api/types';
 import { Button } from '../ui/Button';
 import { Notice } from '../ui/Notice';
 import { Stepper } from '../ui/Stepper';
+import { Confirm } from './Confirm';
 import { useHeadingAfter } from './focus';
 import { settled } from './headline';
-import { refusal, scaleView } from './workloadPage';
+import { refusal, type ScaleView, scaleView, zeroQuestion } from './workloadPage';
 import styles from './Workload.module.css';
 
 interface Asked {
@@ -41,6 +42,26 @@ function useScaling(workload: Workload, readAt: number) {
     return { chosen, sent, choose, send, busy: scale.isPending, error: scale.error };
 }
 
+/** The button that sends the choice. None of the replicas is asked for twice. */
+function Send({ view, question, still, onSend }: {
+    view: ScaleView; question: string; still: boolean; onSend: (target: number) => void;
+}) {
+    const [asking, setAsking] = useState(false);
+    const { value, ready, label } = view;
+    // Another choice, or a reading, has taken away what was asked about.
+    if (asking && (value !== 0 || !ready)) setAsking(false);
+    return (
+        <Confirm asking={asking} question={question} yes="Scale to 0" no="Keep them"
+            blocked={still} onNo={() => setAsking(false)}
+            onYes={() => { setAsking(false); onSend(0); }}>
+            <Button kind="main" wide blocked={still || !ready}
+                onClick={() => (value === 0 ? setAsking(true) : onSend(value))}>
+                {label}
+            </Button>
+        </Confirm>
+    );
+}
+
 export function Scale({ workload, data, live }: {
     workload: Workload; data: EngineState; live: boolean;
 }) {
@@ -59,9 +80,8 @@ export function Scale({ workload, data, live }: {
                     min={still ? value : 0} max={still ? value : max}
                     unit={value === 1 ? 'replica' : 'replicas'} />
             </div>
-            <Button kind="main" wide blocked={still || !view.ready} onClick={() => send(value)}>
-                {view.label}
-            </Button>
+            <Send view={view} question={zeroQuestion(workload, workloads)} still={still}
+                onSend={send} />
             {error && (
                 <div className={styles.refused}>
                     <Notice tone="bad">{refusal(error)}</Notice>

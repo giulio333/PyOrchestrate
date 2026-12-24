@@ -90,12 +90,25 @@ export interface ScaleView {
     ready: boolean;
 }
 
+/** What is asked before the last replicas of a Deployment go. */
+export function zeroQuestion({ name }: Workload, workloads: Workload[]): string {
+    const question = `Scale ${name} to 0? None of its replicas will run.`;
+    const others = workloads.some(item => item.name !== name && (
+        item.workload_type === 'job' ? item.result === null : (item.desired_replicas ?? 0) > 0));
+    // `may`: whether it ends is up to its run mode, which the console is not told.
+    return others ? question
+        : `${question} Nothing else is running, so the orchestrator may end.`;
+}
+
 /** What is going on after a scale, from what the orchestrator reports. */
-function progress({ desired_replicas, ready, active, stopping }: Workload): string {
+function progress(workload: Workload): string {
+    const { desired_replicas, ready, active, stopping } = workload;
     const desired = desired_replicas ?? 0;
     const ending = Math.max(stopping, active - desired);
     if (ending > 0) return `Stopping ${plural(ending)}`;
-    return desired > ready ? `Starting ${plural(desired - ready)}` : 'Scale';
+    if (desired <= ready) return 'Scale';
+    const starting = desired - ready - slotWaiters(workload);
+    return starting > 0 ? `Starting ${plural(starting)}` : 'Waiting for a slot';
 }
 
 function slotsLeft(count: number): string {

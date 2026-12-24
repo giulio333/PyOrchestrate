@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../api/client';
-import { workload } from '../timeline/fake';
+import { job, workload } from '../timeline/fake';
 import type { Group, Run } from '../timeline/runs';
 import { settingsOf } from './settingLines';
-import { deploymentNote, jobWords, refusal, scaleView } from './workloadPage';
+import { deploymentNote, jobWords, refusal, scaleView, zeroQuestion } from './workloadPage';
 
 const NOW = new Date(2026, 11, 23, 14, 12).getTime() / 1000;
 const deployment = (more: Parameters<typeof workload>[1] = {}) => workload('collector', {
@@ -97,6 +97,34 @@ describe('scaleView', () => {
         expect(view({ desired_replicas: 1, stopping: 2 }, null, sent).label)
             .toBe('Stopping 2 replicas');
         expect(view({}, null, sent)).toMatchObject({ label: 'Scale', ready: false });
+    });
+
+    it('tells the replicas that wait for a slot from those starting', () => {
+        const sent = { target: 5, read: true };
+        const waiting = { desired_replicas: 5, queued: 2 };
+        expect(view(waiting, null, sent).label).toBe('Waiting for a slot');
+        expect(view({ desired_replicas: 5, starting: 1, queued: 1 }, null, sent).label)
+            .toBe('Starting 1 replica');
+        expect(view({ ...waiting, next_retry_delay: 3 }, null, sent).label)
+            .toBe('Starting 2 replicas');
+    });
+});
+
+describe('zeroQuestion', () => {
+    const question = 'Scale collector to 0? None of its replicas will run.';
+    const ends = `${question} Nothing else is running, so the orchestrator may end.`;
+    const ask = (...others: ReturnType<typeof workload>[]) =>
+        zeroQuestion(deployment(), [deployment(), ...others]);
+
+    it('says when nothing else is left to run', () => {
+        expect(ask()).toBe(ends);
+        expect(ask(workload('publisher', { desired_replicas: 0 }),
+            job('report', { result: 'succeeded' }), job('old', { result: 'failed' }))).toBe(ends);
+    });
+
+    it('asks only, while something else is to run', () => {
+        expect(ask(workload('publisher'))).toBe(question);
+        expect(ask(job('export'))).toBe(question);
     });
 });
 

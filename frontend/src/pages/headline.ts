@@ -1,7 +1,7 @@
 // The one line under the title: an open failure, else what is going on, else
 // that all is well.
 import type { Workload } from '../api/types';
-import { type Group, type Row, type Run, sameId } from '../timeline/runs';
+import { type Group, type Row, type Run, sameId, slotWaiters } from '../timeline/runs';
 import { time } from '../ui/format';
 
 // Seconds a failure stays open, and a retry must last to close it.
@@ -79,7 +79,12 @@ function change(workload: Workload): string | null {
         return `${name} is moving to revision ${template_revision}`;
     }
     const missing = (workload.desired_replicas ?? 0) - ready;
-    if (missing > 0) return `${name} is starting ${replicas(missing)}`;
+    const waiting = Math.min(slotWaiters(workload), Math.max(0, missing));
+    if (missing > waiting) return `${name} is starting ${replicas(missing - waiting)}`;
+    if (waiting > 0) {
+        const are = waiting === 1 ? 'is' : 'are';
+        return `${replicas(waiting)} of ${name} ${are} waiting for a slot`;
+    }
     return stopping > 0 ? `${name} is stopping ${replicas(stopping)}` : null;
 }
 

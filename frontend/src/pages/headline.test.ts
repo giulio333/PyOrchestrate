@@ -60,13 +60,13 @@ function recovered(): Log {
 }
 
 test.each([
-    ['a free slot', true, { active: 2, ready: 1 }],
-    ['no free slot', false, { queued: 1 }],
-])('a crash loop of yesterday stays resolved after a scale with %s', (_, launched, numbers) => {
+    ['a free slot', true, { active: 2, ready: 1 }, 'web is starting 1 replica'],
+    ['no free slot', false, { queued: 1 }, '1 replica of web is waiting for a slot'],
+])('a crash loop of yesterday stays resolved after a scale with %s', (_, launched, numbers, note) => {
     const past = recovered();
     if (launched) past.start(T - 5, 'web-b', web);
     const scaled = workload('web', { desired_replicas: 2, ...numbers });
-    expect(tell(past, T, scaled)).toEqual({ note: 'web is starting 1 replica' });
+    expect(tell(past, T, scaled)).toEqual({ note });
 });
 
 test('a failure that nothing followed is told for an hour of a shortfall', () => {
@@ -213,4 +213,17 @@ test.each([
 ])('a rollout with %s is moving', (_, numbers) => {
     expect(tell(log(), T, workload('web', { ...behind, ...numbers })))
         .toEqual({ note: 'web is moving to revision 2' });
+});
+
+test.each([
+    [{ ready: 0, active: 0, queued: 1 }, '1 replica of web is waiting for a slot'],
+    [{ desired_replicas: 4, ready: 1, active: 1, queued: 3 },
+        '3 replicas of web are waiting for a slot'],
+    // Some start and some wait: the ones starting are told.
+    [{ desired_replicas: 4, ready: 1, active: 1, starting: 2, queued: 1 },
+        'web is starting 2 replicas'],
+    // In the pause before a retry what is queued waits for its time.
+    [{ ready: 0, active: 0, queued: 1, next_retry_delay: 3 }, 'web is starting 1 replica'],
+])('a deployment short of replicas: %o', (changes, note) => {
+    expect(tell(log(), T, workload('web', changes))).toEqual({ note });
 });

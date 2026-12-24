@@ -160,6 +160,56 @@ test.describe('with slow replicas', () => {
 test.describe('with control', () => {
     test.use({ options: CONTROL });
 
+    test('asks once more before a scale to 0', async ({ page, console }) => {
+        await open(page, console, 'collector');
+        for (let value = 2; value >= 0; value -= 1) await less(page).click();
+        const scaleToZero = button(page, 'Scale to 0');
+        const keep = button(page, 'Keep them');
+        const question = scaleBox(page).getByRole('group', {
+            name: 'Scale collector to 0? None of its replicas will run.',
+        });
+        await scaleToZero.click();
+        await expect(question).toBeVisible();
+        await expect(keep).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(question).toBeHidden();
+        await expect(scaleToZero).toBeFocused();
+        await scaleToZero.press('Enter');
+        await keep.click();
+        await expect(scaleToZero).toBeFocused();
+        await expect(stepper(page)).toHaveText('0 replicas');
+        expect(await desired(console, 'collector')).toBe(3);
+        // Another choice takes the question away, and leaves the focus alone.
+        await scaleToZero.click();
+        await more(page).click();
+        await expect(question).toBeHidden();
+        await expect(more(page)).toBeFocused();
+        await less(page).click();
+        await expect(question).toBeHidden();
+        await scaleToZero.click();
+        await scaleToZero.click();
+        await expect(question).toBeHidden();
+        await expect(main(page)).toBeFocused();
+        await fact(page, 'No replicas');
+        expect(await desired(console, 'collector')).toBe(0);
+    });
+
+    test('says when the orchestrator may end', async ({ page, console }) => {
+        await cli(console, 'scale', 'publisher', '0');
+        await open(page, console, 'collector');
+        for (let value = 2; value >= 0; value -= 1) await less(page).click();
+        await button(page, 'Scale to 0').click();
+        await expect(scaleBox(page)).toContainText(
+            'Scale collector to 0? None of its replicas will run. '
+            + 'Nothing else is running, so the orchestrator may end.');
+    });
+
+    test('says that replicas wait for a slot', async ({ page, console }) => {
+        await open(page, console, 'collector');
+        await cli(console, 'scale', 'collector', '14');
+        await expect(note(page)).toHaveText('3 replicas of collector are waiting for a slot');
+    });
+
     test('stops at the last free slot', async ({ page, console }) => {
         await open(page, console, 'collector');
         await expect(scaleBox(page)).toContainText('8 worker slots left for other workloads');
