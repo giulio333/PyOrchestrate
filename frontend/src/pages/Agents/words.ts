@@ -215,3 +215,11 @@ export function lifeGroups(steps: LifeCycleStep[]): { title: string; steps: Life
         },
     ].filter(group => group.steps.length);
 }
+
+/** What the sign of a method means. */
+export function signMeans({ status, required }: LifeCycleStep, running: boolean): string {
+    if (status === 'forbidden') return 'Written in the code, where it must not be';
+    if (status === 'written') return `Written in the code${running ? ', and running now' : ''}`;
+    if (required) return 'Required, and not written';
+    return `Not written: the template's own is ${running ? 'running' : 'used'}`;
+}

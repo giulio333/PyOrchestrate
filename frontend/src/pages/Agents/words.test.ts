@@ -4,7 +4,7 @@ import { ANSWER, described, failed, sampler } from './fake';
 import {
     agentHref, classesNote, classNote, connections, currentClass, firstParagraph, kindOf, lastPart,
     isRunning, lifeGroups, listed, loopReplaced, namedAmong, notYet, openAt, orderClasses, outcome,
-    place, said,
+    place, said, signMeans,
 } from './words';
 import { live, workload } from '../../timeline/fake';
 
@@ -278,4 +278,15 @@ describe('the methods of a life', () => {
             { title: 'You can also write', steps: [setup, stop] },
         ]);
     });
+});
+
+test('what the sign of a method means', () => {
+    const [setup, cycle, runner] = sampler.life_cycle as
+        [LifeCycleStep, LifeCycleStep, LifeCycleStep];
+    expect(signMeans(runner, true)).toBe('Written in the code, and running now');
+    expect(signMeans(runner, false)).toBe('Written in the code');
+    expect(signMeans(setup, false)).toBe("Not written: the template's own is used");
+    expect(signMeans(setup, true)).toBe("Not written: the template's own is running");
+    expect(signMeans({ ...runner, status: 'template' }, false)).toBe('Required, and not written');
+    expect(signMeans(cycle, false)).toBe('Written in the code, where it must not be');
 });

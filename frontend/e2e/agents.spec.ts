@@ -478,6 +478,27 @@ test.describe('the page of a class made of another', () => {
         await expect(box(page, 'Used by').getByRole('link')).toContainText('Stopped');
     });
 
+    test('a sign says what it means under the pointer', async ({ page, console }) => {
+        await open(page, console, '/agents/__main__.Ticker');
+        await expect(step(page, 'runner')).toContainText('Running now');
+        const means = {
+            runner: 'Written in the code, and running now',
+            setup: 'Written in the code',
+            on_close: "Not written: the template's own is used",
+        };
+        for (const [name, words] of Object.entries(means)) {
+            const tip = step(page, name).getByText(words, { exact: true });
+            await expect(tip).toBeHidden();
+            await step(page, name).locator('span').first().hover();
+            await expect(tip).toBeVisible();
+            // It stays for who goes on to it.
+            await tip.hover();
+            await expect(tip).toBeVisible();
+            await heading(page).hover();
+            await expect(tip).toBeHidden();
+        }
+    });
+
     test('a newer version of the class is not said to run before its rollout', async ({
         page, console,
     }) => {

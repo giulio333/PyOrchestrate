@@ -7,20 +7,21 @@ import hidden from '../../ui/hidden.module.css';
 import pages from '../Overview.module.css';
 import styles from './Agents.module.css';
 import { Doc } from './Doc';
-import { lifeGroups, loopReplaced, place, said } from './words';
+import { lifeGroups, loopReplaced, place, said, signMeans } from './words';
+
+const SIGNS = { written: styles.written, template: styles.open, forbidden: '' };
 
 /** The sign of a step; the title over it, or the chip beside it, says the same. */
-function Sign({ status, running }: { status: LifeCycleStep['status']; running: boolean }) {
-    if (status === 'forbidden') {
-        return <span className={styles.sign} aria-hidden="true"><Cross /></span>;
-    }
-    const written = status === 'written';
+function Sign({ step, running }: { step: LifeCycleStep; running: boolean }) {
+    const { status } = step;
     return (
-        <span className={`${styles.mark} ${written ? styles.written : ''} ${
-            running ? styles.running : ''}`} aria-hidden="true">
-            {written && (
+        <span className={`${styles.mark} ${SIGNS[status]} ${running ? styles.running : ''}`}
+            aria-hidden="true">
+            {status === 'forbidden' && <Cross />}
+            {status === 'written' && (
                 <svg width="16" height="16" viewBox="0 0 16 16"><path d="M4.8 8.3l2.2 2.2 4.2-4.6" /></svg>
             )}
+            <span className={styles.tip}>{signMeans(step, running)}</span>
         </span>
     );
 }
@@ -33,7 +34,7 @@ function Step({ step, entry, on }: { step: LifeCycleStep; entry: DescribedClass;
     const { doc, besides } = said(step, runs_in);
     return (
         <li className={status === 'template' ? styles.left : undefined}>
-            <Sign status={status} running={running} />
+            <Sign step={step} running={running} />
             <div className={styles.line}>
                 <b>{name}()</b>
                 {status === 'forbidden' && <Chip>Must not be overridden</Chip>}
