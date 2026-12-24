@@ -67,15 +67,64 @@ export interface ConsoleInfo {
 /** A value of the configuration, as the string it is or as the YAML of another. */
 export type Setting = { string: string } | { text: string };
 
+/** A Deployment as a manifest writes it: what a person wrote may have any shape. */
+export interface DeploymentView {
+    agent?: unknown;
+    replicas?: unknown;
+    config?: Record<string, Setting>;
+    configRefs?: Record<string, { configMap?: unknown; key?: unknown }>;
+}
+
+export interface RouteView {
+    path?: unknown;
+    service?: unknown;
+    capabilities?: unknown[];
+}
+
+/** A manifest with the values of its configuration marked with their type. */
+export interface ManifestView {
+    orchestrator?: Record<string, unknown>;
+    configMaps?: Record<string, Record<string, Setting>>;
+    deployments?: Record<string, DeploymentView>;
+    services?: Record<string, { workload?: unknown }>;
+    gateway?: { routes?: RouteView[] };
+}
+
+/** What a manifest cannot hold: only the program sets it. */
+export interface CodeOnly {
+    path: string[];
+    /** null when the value is not to be shown. */
+    text: string | null;
+}
+
+/** `boolean`, `integer`, `float`, `string`, or `yaml` for any other type. */
+export type Kind = string;
+
+export interface AgentClass {
+    config: Record<string, Kind>;
+    /** Whether each one has side effects. */
+    capabilities: Record<string, boolean>;
+}
+
 /** What the console reads of `GET /api/manifest`. */
 export interface ManifestState {
-    view: {
-        configMaps?: Record<string, Record<string, Setting>>;
-        deployments?: Record<string, {
-            agent: string;
-            config?: Record<string, Setting>;
-            configRefs?: Record<string, { configMap: string; key?: string }>;
-        }>;
-    };
-    code_only: { path: string[]; text: string | null }[];
+    instance: string;
+    generation: number;
+    yaml: string;
+    view: ManifestView;
+    agents: Record<string, AgentClass>;
+    code_only: CodeOnly[];
+    can_apply: boolean;
+    /** Why nothing can be applied. */
+    read_only: string | null;
+}
+
+/** One difference between a manifest and what is running, as the server tells it. */
+export interface ManifestChange {
+    /** `orchestrator`, `configMap`, `deployment`, `service` or `route`. */
+    kind: string;
+    name: string;
+    /** `create`, `update`, `delete`, or `rollout` when replicas are replaced. */
+    action: string;
+    detail: string;
 }
