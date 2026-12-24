@@ -1,0 +1,347 @@
+{
+  "status": 200,
+  "body": {
+    "status": "success",
+    "error": null,
+    "code": 0,
+    "data": {
+      "events": [
+        {
+          "seq": 1,
+          "t_wall": 1798049058.428894,
+          "timestamp": "2026-12-23T19:04:18.428894",
+          "t_mono_ns": 54909004357208,
+          "category": "orchestrator",
+          "event_name": "INIT",
+          "agent": null,
+          "severity": "INFO",
+          "data": {
+            "run_mode": "daemon"
+          }
+        },
+        {
+          "seq": 2,
+          "t_wall": 1798049058.4305038,
+          "timestamp": "2026-12-23T19:04:18.430504",
+          "t_mono_ns": 54909005961291,
+          "category": "orchestrator",
+          "event_name": "agent_registered",
+          "agent": "collector",
+          "severity": "INFO",
+          "data": {
+            "workload": "collector",
+            "workload_id": "09e32f41-e9bc-4607-8f9a-97aa71424e88",
+            "workload_type": "deployment",
+            "revision": "1"
+          }
+        },
+        {
+          "seq": 3,
+          "t_wall": 1798049058.430986,
+          "timestamp": "2026-12-23T19:04:18.430986",
+          "t_mono_ns": 54909006442625,
+          "category": "orchestrator",
+          "event_name": "agent_registered",
+          "agent": "collector-d3fe365dfcb34e90bd5493ad1373b1c3",
+          "severity": "INFO",
+          "data": {
+            "workload": "collector",
+            "workload_id": "09e32f41-e9bc-4607-8f9a-97aa71424e88",
+            "workload_type": "deployment",
+            "revision": "1"
+          }
+        },
+        {
+          "seq": 4,
+          "t_wall": 1798049058.431249,
+          "timestamp": "2026-12-23T19:04:18.431249",
+          "t_mono_ns": 54909006705791,
+          "category": "orchestrator",
+          "event_name": "agent_registered",
+          "agent": "collector-63b5e7804e534d6a8e6ec9490112c5c8",
+          "severity": "INFO",
+          "data": {
+            "workload": "collector",
+            "workload_id": "09e32f41-e9bc-4607-8f9a-97aa71424e88",
+            "workload_type": "deployment",
+            "revision": "1"
+          }
+        },
+        {
+          "seq": 5,
+          "t_wall": 1798049058.432022,
+          "timestamp": "2026-12-23T19:04:18.432022",
+          "t_mono_ns": 54909007478250,
+          "category": "orchestrator",
+          "event_name": "agent_registered",
+          "agent": "publisher",
+          "severity": "INFO",
+          "data": {
+            "workload": "publisher",
+            "workload_id": "2a4014fd-e3e6-4836-853e-c22551d67510",
+            "workload_type": "deployment",
+            "revision": "1"
+          }
+        },
+        {
+          "seq": 6,
+          "t_wall": 1798049058.437239,
+          "timestamp": "2026-12-23T19:04:18.437239",
+          "t_mono_ns": 54909012697791,
+          "category": "orchestrator",
+          "event_name": "agent_started",
+          "agent": "publisher",
+          "severity": "INFO",
+          "data": {}
+        },
+        {
+          "seq": 7,
+          "t_wall": 1798049058.4380748,
+          "timestamp": "2026-12-23T19:04:18.438075",
+          "t_mono_ns": 54909013531875,
+          "category": "orchestrator",
+          "event_name": "agent_ready",
+          "agent": "publisher",
+          "severity": "INFO",
+          "data": {}
+        },
+        {
+          "seq": 8,
+          "t_wall": 1798049058.456297,
+          "timestamp": "2026-12-23T19:04:18.456297",
+          "t_mono_ns": 54909031753666,
+          "category": "orchestrator",
+          "event_name": "agent_registered",
+          "agent": "nightly-report",
+          "severity": "INFO",
+          "data": {
+            "workload": "nightly-report",
+            "workload_id": "b8262b5c-84e3-4200-9f2b-e054b73c6deb",
+            "workload_type": "job",
+            "revision": "1"
+          }
+        },
+        {
+          "seq": 9,
+          "t_wall": 1798049058.462934,
+          "timestamp": "2026-12-23T19:04:18.462934",
+          "t_mono_ns": 54909038390750,
+          "category": "orchestrator",
+          "event_name": "agent_started",
+          "agent": "nightly-report",
+          "severity": "INFO",
+          "data": {}
+        },
+        {
+          "seq": 10,
+          "t_wall": 1798049058.4633422,
+          "timestamp": "2026-12-23T19:04:18.463342",
+          "t_mono_ns": 54909038798958,
+          "category": "orchestrator",
+          "event_name": "agent_registered",
+          "agent": "cleanup",
+          "severity": "INFO",
+          "data": {
+            "workload": "cleanup",
+            "workload_id": "b847ab31-f677-46af-86d5-aa0e4962c9d6",
+            "workload_type": "job",
+            "revision": "1"
+          }
+        },
+        {
+          "seq": 11,
+          "t_wall": 1798049058.464947,
+          "timestamp": "2026-12-23T19:04:18.464947",
+          "t_mono_ns": 54909040403541,
+          "category": "orchestrator",
+          "event_name": "agent_ready",
+          "agent": "nightly-report",
+          "severity": "INFO",
+          "data": {}
+        },
+        {
+          "seq": 12,
+          "t_wall": 1798049058.47375,
+          "timestamp": "2026-12-23T19:04:18.473750",
+          "t_mono_ns": 54909049207416,
+          "category": "orchestrator",
+          "event_name": "agent_started",
+          "agent": "cleanup",
+          "severity": "INFO",
+          "data": {}
+        },
+        {
+          "seq": 13,
+          "t_wall": 1798049058.4739342,
+          "timestamp": "2026-12-23T19:04:18.473934",
+          "t_mono_ns": 54909049391250,
+          "category": "orchestrator",
+          "event_name": "agent_ready",
+          "agent": "cleanup",
+          "severity": "INFO",
+          "data": {}
+        },
+        {
+          "seq": 14,
+          "t_wall": 1798049058.4839401,
+          "timestamp": "2026-12-23T19:04:18.483940",
+          "t_mono_ns": 54909059396500,
+          "category": "orchestrator",
+          "event_name": "agent_terminated",
+          "agent": "nightly-report",
+          "severity": "INFO",
+          "data": {
+            "workload": "nightly-report",
+            "workload_id": "b8262b5c-84e3-4200-9f2b-e054b73c6deb",
+            "workload_type": "job",
+            "revision": "1",
+            "instance_id": "94ad94c4-2379-4f1e-821e-ed86fb041ebe",
+            "generation_id": "1",
+            "outcome": "succeeded"
+          }
+        },
+        {
+          "seq": 15,
+          "t_wall": 1798049058.484166,
+          "timestamp": "2026-12-23T19:04:18.484166",
+          "t_mono_ns": 54909059622416,
+          "category": "orchestrator",
+          "event_name": "agent_error",
+          "agent": "cleanup",
+          "severity": "ERROR",
+          "data": {
+            "error_message": "RuntimeError: disk full",
+            "workload": "cleanup",
+            "workload_id": "b847ab31-f677-46af-86d5-aa0e4962c9d6",
+            "workload_type": "job",
+            "revision": "1",
+            "instance_id": "384713d3-eb97-4625-b48b-2aa94c73b416",
+            "generation_id": "1",
+            "outcome": "failed",
+            "reason": "RuntimeError: disk full"
+          }
+        },
+        {
+          "seq": 16,
+          "t_wall": 1798049058.484179,
+          "timestamp": "2026-12-23T19:04:18.484179",
+          "t_mono_ns": 54909059636166,
+          "category": "orchestrator",
+          "event_name": "agent_terminated",
+          "agent": "cleanup",
+          "severity": "INFO",
+          "data": {
+            "workload": "cleanup",
+            "workload_id": "b847ab31-f677-46af-86d5-aa0e4962c9d6",
+            "workload_type": "job",
+            "revision": "1",
+            "instance_id": "384713d3-eb97-4625-b48b-2aa94c73b416",
+            "generation_id": "1",
+            "outcome": "failed",
+            "reason": "RuntimeError: disk full"
+          }
+        },
+        {
+          "seq": 17,
+          "t_wall": 1798049058.6159968,
+          "timestamp": "2026-12-23T19:04:18.615997",
+          "t_mono_ns": 54909191454708,
+          "category": "orchestrator",
+          "event_name": "agent_started",
+          "agent": "collector-63b5e7804e534d6a8e6ec9490112c5c8",
+          "severity": "INFO",
+          "data": {}
+        },
+        {
+          "seq": 18,
+          "t_wall": 1798049058.616717,
+          "timestamp": "2026-12-23T19:04:18.616717",
+          "t_mono_ns": 54909192174458,
+          "category": "orchestrator",
+          "event_name": "agent_ready",
+          "agent": "collector-63b5e7804e534d6a8e6ec9490112c5c8",
+          "severity": "INFO",
+          "data": {}
+        },
+        {
+          "seq": 19,
+          "t_wall": 1798049058.638929,
+          "timestamp": "2026-12-23T19:04:18.638929",
+          "t_mono_ns": 54909214386458,
+          "category": "orchestrator",
+          "event_name": "agent_started",
+          "agent": "collector-d3fe365dfcb34e90bd5493ad1373b1c3",
+          "severity": "INFO",
+          "data": {}
+        },
+        {
+          "seq": 20,
+          "t_wall": 1798049058.6397069,
+          "timestamp": "2026-12-23T19:04:18.639707",
+          "t_mono_ns": 54909215164250,
+          "category": "orchestrator",
+          "event_name": "agent_ready",
+          "agent": "collector-d3fe365dfcb34e90bd5493ad1373b1c3",
+          "severity": "INFO",
+          "data": {}
+        },
+        {
+          "seq": 21,
+          "t_wall": 1798049058.643611,
+          "timestamp": "2026-12-23T19:04:18.643611",
+          "t_mono_ns": 54909219068958,
+          "category": "orchestrator",
+          "event_name": "agent_started",
+          "agent": "collector",
+          "severity": "INFO",
+          "data": {}
+        },
+        {
+          "seq": 22,
+          "t_wall": 1798049058.644562,
+          "timestamp": "2026-12-23T19:04:18.644562",
+          "t_mono_ns": 54909220018583,
+          "category": "orchestrator",
+          "event_name": "agent_ready",
+          "agent": "collector",
+          "severity": "INFO",
+          "data": {}
+        }
+      ],
+      "count": 22,
+      "filters": {
+        "last": 1000000,
+        "agent": null,
+        "event_name": null,
+        "after_seq": null
+      },
+      "capacity_info": {
+        "stores": {
+          "__default__": {
+            "capacity": 5000,
+            "current_size": 22,
+            "oldest_seq": 1,
+            "newest_seq": 22
+          },
+          "agent_heartbeat": {
+            "per_agent_capacity": 2,
+            "agents_known": 0,
+            "approx_total_capacity": 0,
+            "current_size": 0,
+            "oldest_seq": 0,
+            "newest_seq": 0
+          }
+        },
+        "summary": {
+          "total_stores": 2,
+          "total_events_approx": 22
+        }
+      },
+      "instance": "82ee7436b8c949e1a738c0d08bac0adc",
+      "now": 1798049060.9303172
+    },
+    "request_id": "e327b669-86db-4ab7-b91e-b7e6b819fdda",
+    "timestamp": "2026-12-23T19:04:20.930320",
+    "protocol_version": "1.0"
+  }
+}

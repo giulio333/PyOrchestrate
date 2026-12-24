@@ -1,0 +1,60 @@
+// Which of the events held the History page shows.
+import type { HistoryEvent } from '../api/types';
+
+const PAGE = 200;
+
+/** A name between double quotes is one asked for whole. */
+export const isQuoted = (text: string): boolean =>
+    text.length > 1 && text.startsWith('"') && text.endsWith('"');
+
+/**
+ * How a name is tested: one that has `text` in it, whatever the case, or between
+ * double quotes the whole name, as it is.
+ */
+export function named(text: string): (name: string) => boolean {
+    if (isQuoted(text)) {
+        const whole = text.slice(1, -1);
+        return name => name === whole;
+    }
+    const part = text.toLowerCase();
+    return name => name.toLowerCase().includes(part);
+}
+
+/** The events of the agents asked for by `agent`, and of that type. */
+export function matching(
+    events: HistoryEvent[], agent: string, type: string | null,
+): HistoryEvent[] {
+    if (!agent && type === null) return events;
+    const matches = named(agent);
+    return events.filter(item => (type === null || item.event_name === type)
+        && (!agent || (item.agent !== null && matches(item.agent))));
+}
+
+/** How many events of each type, in an order that does not move with them. */
+export function typeCounts(events: HistoryEvent[], chosen: string | null): [string, number][] {
+    const counts = new Map<string, number>(chosen === null ? [] : [[chosen, 0]]);
+    for (const { event_name } of events) {
+        counts.set(event_name, (counts.get(event_name) ?? 0) + 1);
+    }
+    // Whatever the case, and the same in every browser.
+    const before = (a: string, b: string) => {
+        const [x, y] = [a.toLowerCase(), b.toLowerCase()];
+        return x === y ? a < b : x < y;
+    };
+    return [...counts].sort(([a], [b]) => (before(a, b) ? -1 : 1));
+}
+
+/**
+ * Where what is shown begins, in rows held oldest first. `from` is the `seq` of
+ * the oldest one shown, so that newer rows add to the list and drop nothing.
+ */
+export function shownFrom(rows: { seq: number }[], from: number | null): number {
+    if (from === null) return Math.max(0, rows.length - PAGE);
+    const at = rows.findIndex(item => item.seq >= from);
+    return at < 0 ? rows.length : at;
+}
+
+/** The `seq` to show from to have the older rows before `start` as well. */
+export function older(rows: { seq: number }[], start: number): number {
+    return rows[Math.max(0, start - PAGE)]!.seq;
+}

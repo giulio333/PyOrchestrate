@@ -1,0 +1,12 @@
+.chip {
+    display: inline-block;
+    max-width: 100%;
+    padding: 1px 6px;
+    border-radius: var(--radius-chip);
+    background: var(--surface);
+    color: var(--ink-soft);
+    font-size: 13px;
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}

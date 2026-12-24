@@ -1,0 +1,64 @@
+.field {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px var(--space-3);
+}
+
+.field label {
+    flex: 0 0 150px;
+    color: var(--ink-soft);
+    overflow-wrap: anywhere;
+}
+
+.box {
+    flex: 1 1 200px;
+}
+
+.box input {
+    width: 100%;
+    height: var(--size-field);
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--radius-field);
+    background: var(--surface);
+}
+
+.box input::placeholder {
+    color: var(--ink-soft);
+    opacity: 1;
+}
+
+.box input[aria-invalid='true'] {
+    box-shadow: inset 0 0 0 2px var(--bad);
+}
+
+.hint {
+    flex: 0 0 118px;
+    color: var(--ink-soft);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.error {
+    display: flex;
+    flex: 1 0 100%;
+    align-items: center;
+    gap: 6px;
+    color: var(--bad);
+    font-size: 14px;
+}
+
+/* On a phone the label goes above. */
+@media (max-width: 600px) {
+    .field label {
+        flex-basis: 100%;
+    }
+}
+
+/* As wide as `Workload`, so that the field stays where it is under another label. */
+@media (max-width: 899.98px) {
+    .field.bare label {
+        flex-basis: 68px;
+    }
+}

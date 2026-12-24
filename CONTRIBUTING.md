@@ -28,6 +28,23 @@ uv run pytest
 Target Python is the version in `.python-version` (3.13). CI runs the suite on
 3.11, 3.12 and 3.13, so avoid syntax newer than 3.11.
 
+### Web console
+
+The pages of `pyorchestrate-web` are built from `frontend/` with the Node
+version in `frontend/.nvmrc`. The build in `PyOrchestrate/web_interface/app/`
+is committed, so users need no Node: when you change `frontend/`, rebuild and
+commit both together. CI fails if they differ.
+
+```bash
+cd frontend
+npm ci
+npm run dev      # proxies /api and /manifest to pyorchestrate-web on 127.0.0.1:8000
+npm run check    # types, lint, unit tests
+npm run build
+npm run e2e      # browser tests; needs Google Chrome and `uv sync --extra web`
+npm run screenshots  # the console pictures of the docs: 11 min, port 5555
+```
+
 ## Before you open a pull request
 
 Run what CI runs:
@@ -53,18 +70,6 @@ depend on which black version your machine has.
 Prefer integration tests over mocks: start a real orchestrator with real
 agents and assert on the observable outcome. Tests live in `test/`.
 
-The optional browser regression also executes the monitoring page's JavaScript
-highlighter with hostile payloads. With Node.js, Playwright and its Chromium
-browser installed, run it from the repository root:
-
-```bash
-PYTHON=.venv/bin/python node --test test/web_html_browser.cjs
-```
-
-Set `BROWSER_CHANNEL=chrome` to use an installed Google Chrome instead of
-Playwright's Chromium. These browser tools are only needed for this optional
-check; the Python suite needs no additional dependencies.
-
 ## Dependencies
 
 Core dependencies are only what the package actually imports. Before adding
@@ -81,6 +86,10 @@ uv export --format requirements-txt --all-extras --no-dev --no-emit-project \
 
 `requirements.txt` is generated, never edited by hand. Dependabot reads both it
 and `uv.lock`, so an updated lock with a stale export leaves alerts open.
+
+Dependabot also reads `frontend/package-lock.json`. The build of the web console
+is committed: after an update that changes the bundle, and after a merge that
+touches `frontend/`, run `npm run build` in `frontend/` and commit the result.
 
 ## Documentation
 

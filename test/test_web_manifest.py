@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -16,11 +17,7 @@ from PyOrchestrate.manifest.compiler import compile_manifest
 from PyOrchestrate.manifest.runtime import ManifestRuntime
 from PyOrchestrate.manifest.strict_yaml import format_mapping, parse_mapping
 from PyOrchestrate.web_interface import manifest_api
-from PyOrchestrate.web_interface.server import (
-    WebServerConfig,
-    create_app,
-    create_html_response,
-)
+from PyOrchestrate.web_interface.server import WebServerConfig, create_app
 from test.test_manifest_runtime import AGENTS, DOCUMENT, admit, release
 from test.test_workload_lifecycle import wait_for
 
@@ -314,11 +311,6 @@ def test_script_never_writes_html(offline):
         assert name not in script
 
 
-def test_every_page_links_to_the_manifest():
-    page = create_html_response("Workloads", {}, "/api/workloads")
-    assert b'href="/manifest"' in page.body
-
-
 def test_static_files_are_packaged(tmp_path):
     if shutil.which("uv") is None:
         pytest.skip("uv is not installed")
@@ -328,9 +320,18 @@ def test_static_files_are_packaged(tmp_path):
         capture_output=True,
     )
     (wheel,) = tmp_path.glob("*.whl")
-    names = zipfile.ZipFile(wheel).namelist()
+    archive = zipfile.ZipFile(wheel)
+    names = archive.namelist()
     for name in ("manifest.html", "manifest.css", "manifest.js"):
         assert f"PyOrchestrate/web_interface/static/{name}" in names
+    # The console: the page and every file it asks for, plus the licenses.
+    app = "PyOrchestrate/web_interface/app"
+    page = archive.read(f"{app}/index.html").decode()
+    assets = re.findall(r'(?:src|href)="/(assets/[^"]+)"', page)
+    assert assets
+    assert {f"{app}/{name}" for name in assets} <= set(names)
+    assert any(name.endswith(".woff2") for name in names)
+    assert f"{app}/THIRD_PARTY_LICENSES.txt" in names
 
 
 def test_control_also_needs_the_permission_of_the_orchestrator(engine, monkeypatch):

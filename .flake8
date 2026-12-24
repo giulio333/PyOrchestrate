@@ -4,4 +4,4 @@
 # sources and none of them are yours, so the command documented in
 # CONTRIBUTING.md does not reproduce CI. `extend-exclude` adds to flake8's
 # default list rather than replacing it.
-extend-exclude = .venv,venv,build,dist
+extend-exclude = .venv,venv,build,dist,node_modules

@@ -1,0 +1,12 @@
+{
+  "status": 404,
+  "body": {
+    "status": "error",
+    "error": "Unknown workload 'nothing'",
+    "code": 404,
+    "data": {},
+    "request_id": "82ebc08d-5962-41df-8b39-366387f0e6cd",
+    "timestamp": "2026-12-23T19:04:22.458442",
+    "protocol_version": "1.0"
+  }
+}

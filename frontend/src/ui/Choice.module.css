@@ -1,0 +1,50 @@
+/* `--option` around it makes room for longer words, all the options alike. */
+.choice {
+    position: relative;
+    display: inline-flex;
+    gap: var(--space-1);
+    /* Its first word lines up with the page. */
+    margin-left: calc(-1 * var(--space-3));
+}
+
+.selection {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--option, 68px);
+    border-radius: var(--radius-choice);
+    background: var(--surface);
+    transform: translateX(calc(var(--index) * (var(--option, 68px) + var(--space-1))));
+    transition: transform var(--time-slide) var(--ease-settle);
+}
+
+.choice button {
+    position: relative;
+    width: var(--option, 68px);
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-choice);
+    background: none;
+    color: var(--ink-soft);
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition:
+        color var(--time-press),
+        transform var(--time-press) var(--ease-settle);
+}
+
+/* It answers over a field of height; it looks 36px high all the same. */
+.choice button::before {
+    content: '';
+    position: absolute;
+    inset: calc((36px - var(--size-field)) / 2) 0;
+}
+
+.choice button[aria-pressed='true'] {
+    color: var(--ink);
+}
+
+.choice button:active {
+    transform: scale(0.96);
+}

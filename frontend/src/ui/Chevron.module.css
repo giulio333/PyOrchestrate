@@ -1,0 +1,11 @@
+.chevron {
+    display: block;
+    flex: none;
+}
+
+.chevron path {
+    fill: none;
+    stroke: var(--ink-soft);
+    stroke-width: 2;
+    stroke-linecap: round;
+}

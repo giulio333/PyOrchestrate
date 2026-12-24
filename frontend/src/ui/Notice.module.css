@@ -1,0 +1,23 @@
+.notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 14px var(--space-4);
+    border-radius: var(--radius-field);
+    background: var(--surface);
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+.notice > div {
+    min-width: 0;
+}
+
+.notice strong {
+    display: block;
+    font-weight: 700;
+}
+
+.notice svg {
+    margin-top: var(--space-1);
+}

@@ -10,7 +10,11 @@ description = "Framework to orchestrate multi-process and multi-thread Python ap
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = [
+    "LICENSE",
+    # Of the libraries bundled in the built web console.
+    "PyOrchestrate/web_interface/app/THIRD_PARTY_LICENSES.txt",
+]
 authors = [{ name = "giulio333", email = "digiagiulio@gmail.com" }]
 keywords = [
     "orchestration",
@@ -36,7 +40,7 @@ classifiers = [
 # without appearing in any import under PyOrchestrate/ (the examples use it),
 # and it pulled in urllib3 and idna along with their advisories.
 # These are floors, not pins: exact versions live in `uv.lock` and
-# `requirements.txt`, the two files Dependabot reads.
+# `requirements.txt`, the two Python files Dependabot reads.
 dependencies = [
     "loguru>=0.7.3",
     "psutil>=7.0.0",
@@ -141,7 +145,7 @@ check_untyped_defs = true
 ignore_missing_imports = true
 
 [tool.setuptools.package-data]
-PyOrchestrate = ["py.typed", "web_interface/static/*"]
+PyOrchestrate = ["py.typed", "web_interface/static/*", "web_interface/app/**/*"]
 
 [tool.setuptools.packages.find]
 include = ["PyOrchestrate*"]

@@ -37,3 +37,7 @@ htmlcov/
 # docs
 node_modules/
 .mint/
+
+# console
+frontend/test-results/
+frontend/playwright-report/

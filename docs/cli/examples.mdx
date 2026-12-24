@@ -190,9 +190,7 @@ http://127.0.0.1:8000
 Request machine-readable data:
 
 ```bash
-curl \
-  -H "Accept: application/json" \
-  http://127.0.0.1:8000/api/orchestrator/status
+curl http://127.0.0.1:8000/api/orchestrator/status
 ```
 
 ## Authenticated Web Monitoring
@@ -211,7 +209,6 @@ pyorchestrate-web \
 ```bash
 curl \
   -H "Authorization: Bearer $AUTH_TOKEN" \
-  -H "Accept: application/json" \
   http://127.0.0.1:8000/api/agents
 ```
 

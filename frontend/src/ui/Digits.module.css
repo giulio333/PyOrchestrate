@@ -1,0 +1,34 @@
+.digits {
+    position: relative;
+    display: inline-flex;
+    vertical-align: top;
+    font-variant-numeric: tabular-nums;
+}
+
+.figure {
+    display: inline-block;
+    height: 1lh;
+    overflow: hidden;
+    user-select: none;
+}
+
+.roll {
+    display: block;
+    transform: translateY(calc(var(--figure) * -10%));
+}
+
+.roll span {
+    display: block;
+    height: 1lh;
+}
+
+.digits[data-settled] .roll {
+    transition: transform var(--time-figure) var(--ease-settle);
+}
+
+/* A figure that is new rolls in from 0. */
+@starting-style {
+    .digits[data-settled] .roll {
+        transform: translateY(0);
+    }
+}

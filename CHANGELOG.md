@@ -13,7 +13,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Use `workloads`, `workload-status`, `scale`, and `cancel` to operate workloads.
   `PoolAgent.Config.workloads` declares the inner engine's Jobs and Deployments.
 
+- **Breaking:** every `/api` endpoint of `pyorchestrate-web` answers JSON only.
+  The HTML views of agents, status, statistics and history are gone, so opening
+  `/api/agents` in a browser shows JSON, and a script that read their HTML has to
+  read the JSON instead. The new web console shows the workloads, their replicas
+  with process, uptime, CPU and memory, and the event history. It does not show
+  the aggregated statistics of the history, nor the threads and the memory share
+  of each agent: those are in the API (`/api/history/stats`,
+  `/api/orchestrator/stats`) and in the CLI (`history-stats`, `stats`).
+  The `Accept` header changes nothing. The functions `create_html_response` and
+  `create_json_response` of `PyOrchestrate.web_interface.server`, which were in
+  the API reference, are gone too. See
+  [Web Interface](https://pyorchestrate.mintlify.app/cli/web-interface#responses).
+
 ### Added
+
+- `pyorchestrate-web` serves a web console: an Overview at `/` with a timeline of
+  the runs, a page for each workload at `/workloads/<name>` with its replicas and,
+  with `--allow-control`, Scale and Cancel, and the event history at `/history`.
+  Installing it needs no Node. `examples/web_interface_example.py` now starts an
+  orchestrator with some workloads together with the console. See
+  [Web Console](https://pyorchestrate.mintlify.app/cli/web-interface#web-console).
 
 - `ps` and `stats` name the `workload` of each agent and the template `revision`
   it runs, `null` outside a workload. In the history, the `data` of an
@@ -122,7 +142,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   explicit set of commands allows nothing new. The warning logged for a command
   interface reachable from other hosts now names `invoke` as well.
 
+- The access log of `pyorchestrate-web` leaves out the `GET` requests under
+  `/api` that succeed: one open console made some 130 000 lines a day. Errors,
+  changes and pages are still logged.
+
+### Security
+
+- Any web page open in the browser of someone using `pyorchestrate-web` with
+  `--allow-control` and without a token could cancel a Job. A `POST` with an
+  `Origin` header must now have `Content-Type: application/json`, and is refused
+  with `415` otherwise; a browser cannot send that type to another site without
+  permission. A page of an allowed origin that cancels has to send the header
+  too. Programs without an `Origin`, such as `curl`, are not affected. Released
+  versions have no cancel, so this concerns only those in between. See
+  [Authentication](https://pyorchestrate.mintlify.app/cli/web-interface#authentication).
+
 ### Fixed
+
+- The HTML monitoring pages of `pyorchestrate-web` let the content of agents and
+  events, and query parameters, inject HTML and script, in 0.3.0 too. Those pages
+  are gone: the API answers JSON, and the web console shows the values as text,
+  under a Content Security Policy that allows no inline script.
+
+- `pyorchestrate-web` answered `404` on `/api/workloads/{name}`, `scale` and
+  `cancel` included, when the name of the workload has a slash. Percent-encode the
+  slash as `%2F`.
 
 - A `PeriodicAgent` whose `runner()` raised a `RecoverableException` skipped the
   wait and ran again at once: with a service down it retried thousands of times a
@@ -178,10 +222,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `pyorchestrate create` protects an existing `starter.py`. A newly generated
   starter runs in daemon mode so CLI commands work even before agents are registered.
-
-- The web monitoring pages escape inline-script data, metadata and filter
-  values so agent/event content and query parameters cannot inject HTML or
-  terminate the page script. JSON responses retain the original values.
 
 - Web monitoring requests no longer block the HTTP event loop while waiting
   for ZeroMQ replies. Health checks remain responsive during a slow or

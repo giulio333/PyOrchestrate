@@ -1,0 +1,82 @@
+.row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    /* Or, in a grid, a long reason on one line would widen the column. */
+    min-width: 0;
+    color: inherit;
+    text-decoration: none;
+    transition: transform var(--time-press) var(--ease-settle);
+}
+
+a.row {
+    cursor: pointer;
+}
+
+/* A row that opens says so as the underlined links do. */
+a.row:hover .name,
+a.row:focus-visible .name {
+    text-decoration: underline;
+}
+
+a.row:active {
+    transform: scale(0.985);
+}
+
+.text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.name {
+    display: block;
+    /* As wide as its words, like the title it becomes. */
+    width: fit-content;
+    max-width: 100%;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.detail {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: 3px;
+    font-size: 13px;
+}
+
+/* The chip keeps to one line: the words beside it are what gives way. */
+.detail > :not(.words) {
+    flex: none;
+}
+
+/* A long reason stays on one line; the whole of it is in the title. */
+.words {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.state {
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.good {
+    color: var(--good);
+}
+
+.bad {
+    color: var(--bad);
+}
+
+.moving {
+    color: var(--ink-soft);
+}
+
+.row[data-settled] .state {
+    transition: color var(--time-slide);
+}

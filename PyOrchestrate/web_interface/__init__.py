@@ -1,6 +1,7 @@
 """
 PyOrchestrate Web Interface
 
-HTTP server that provides read-only web access to orchestrator data
-through the orchestrator ZeroMQ command interface.
+HTTP server that monitors an orchestrator through its ZeroMQ command
+interface and, when control is allowed, changes its workloads and
+configuration.
 """

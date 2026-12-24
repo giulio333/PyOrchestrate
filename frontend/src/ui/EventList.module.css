@@ -1,0 +1,46 @@
+.events {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    list-style: none;
+}
+
+.events li {
+    flex: none;
+    height: 40px;
+    overflow: hidden;
+}
+
+.events li > div {
+    display: flex;
+    gap: 20px;
+    padding-top: var(--space-3);
+    white-space: nowrap;
+}
+
+.events time {
+    flex: none;
+    min-width: 44px;
+    color: var(--ink-soft);
+    font-variant-numeric: tabular-nums;
+}
+
+.events span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.events[data-settled] li {
+    transition:
+        height var(--time-row) var(--ease-settle),
+        opacity var(--time-row) var(--ease-settle);
+}
+
+@starting-style {
+    .events[data-settled] li {
+        height: 0;
+        opacity: 0;
+    }
+}

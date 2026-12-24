@@ -1,0 +1,27 @@
+.disc {
+    flex: none;
+}
+
+.disc circle {
+    fill: var(--action);
+}
+
+.disc path {
+    fill: none;
+    stroke: var(--on-action);
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.failed circle {
+    fill: var(--bad);
+}
+
+.failed path {
+    stroke: var(--on-bad);
+}
+
+.disc[data-settled] circle {
+    transition: fill var(--time-slide);
+}

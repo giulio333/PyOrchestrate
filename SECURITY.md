@@ -35,13 +35,16 @@ Worth reporting:
 
 - the CLI's command socket or the ZeroMQ endpoint accepting commands from a
   peer that should not be able to send them;
-- the web interface (`pyorchestrate-web`) exposing data beyond its read-only
-  contract, or its authentication being bypassable when enabled;
+- the web interface (`pyorchestrate-web`) exposing data beyond what its API
+  documents, changing anything without `--allow-control`, or its authentication
+  being bypassable when enabled;
 - code execution triggered by data that a user would reasonably treat as
   untrusted.
 
 Out of scope, because they are documented behaviour rather than flaws:
 
+- the pages of the web console opening without the token. They hold no data:
+  everything they show comes from the `/api` endpoints, which ask for it.
 - binding the orchestrator or the web interface to a public interface. Both
   default to `127.0.0.1`; exposing them to a network is the operator's
   decision, and they carry no transport encryption.
@@ -53,5 +56,8 @@ Out of scope, because they are documented behaviour rather than flaws:
 ## Dependencies
 
 Dependency versions are pinned in `uv.lock` and mirrored in
-`requirements.txt`, both of which Dependabot scans. Advisories are addressed by
-upgrading the lock rather than by patching vendored code.
+`requirements.txt`, both of which Dependabot scans. It also scans
+`frontend/package-lock.json`, the dependencies of the web console: its build is
+committed, so an update that changes it needs `npm run build` and the result
+committed. Advisories are addressed by upgrading the lock rather than by patching
+vendored code.

@@ -1,0 +1,12 @@
+{
+  "status": 200,
+  "body": {
+    "status": "error",
+    "error": "Agent nothing not found",
+    "code": 404,
+    "data": {},
+    "request_id": "79e90fa4-74da-4ff5-8c43-430fc7642517",
+    "timestamp": "2026-12-23T19:04:22.462302",
+    "protocol_version": "1.0"
+  }
+}

@@ -1,0 +1,420 @@
+/* `--shift` is how far the clock has gone past the drawing, in percent of the
+   width of a line; only the tracks, and the labels of the axis, follow it. */
+/* Not inherited by itself: written at each frame, it would have the browser
+   style every line again. Only the way down to what moves passes it on. */
+@property --shift {
+    syntax: '<number>';
+    inherits: false;
+    initial-value: 0;
+}
+
+.group,
+.row,
+.clip,
+.ends,
+.track,
+.axis,
+.ticks,
+.tick {
+    --shift: inherit;
+}
+
+.group {
+    margin-bottom: var(--space-4);
+}
+
+.name {
+    display: flex;
+    gap: var(--space-3);
+    height: 20px;
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* The name of a workload that has a page, as wide as its words. */
+a.title {
+    color: inherit;
+    text-decoration: none;
+}
+
+a.title:hover,
+a.title:focus-visible {
+    text-decoration: underline;
+}
+
+/* Or the ring of the focus would be cut; only opening and closing need the clip. */
+.name:focus-within {
+    overflow: visible;
+}
+
+.since {
+    margin: var(--space-3) 0 0;
+    color: var(--ink-soft);
+    font-size: 13px;
+}
+
+.waiting,
+.more {
+    color: var(--ink-soft);
+    font-size: 13px;
+}
+
+.more {
+    display: block;
+    height: 20px;
+    overflow: hidden;
+}
+
+/* Room for its words, and none once closed: the name can use it. */
+.waiting {
+    flex: none;
+    max-width: 20em;
+    overflow: hidden;
+}
+
+.waiting.closed {
+    max-width: 0;
+    margin-left: calc(-1 * var(--space-3));
+}
+
+/* Hidden too at the end of the way out, or it would still be read. */
+.closed {
+    visibility: hidden;
+    opacity: 0;
+}
+
+.more.closed {
+    height: 0;
+}
+
+.row {
+    position: relative;
+    height: 20px;
+    margin-right: 10px;
+}
+
+/* Clipped at the sides only, or the focus ring would be cut. */
+.clip {
+    position: absolute;
+    inset: 0;
+    overflow-x: clip;
+}
+
+/* The ends are cut only on the left, where they pass out of the range. */
+.ends {
+    position: absolute;
+    inset: 0;
+    clip-path: inset(-6px -12px -6px 0);
+    pointer-events: none;
+}
+
+.track {
+    position: absolute;
+    inset: 0;
+    transform: translateX(calc(var(--shift) * -1%));
+    /* Its own layer, or the browser would move it a whole pixel at a time. */
+    will-change: transform;
+}
+
+.run {
+    position: absolute;
+    top: 0;
+    height: 20px;
+    padding: 9px 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+}
+
+/* The area that answers the pointer: 12px at least, whatever the line. */
+.run::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: min(0px, calc(50% - 6px));
+    right: min(0px, calc(50% - 6px));
+}
+
+/* The cross and the dot of an end belong to it. */
+.run[data-outcome='failed']::before,
+.run[data-outcome='done']::before {
+    right: min(-6px, calc(50% - 6px));
+}
+
+.current {
+    color: var(--good);
+}
+
+.past {
+    color: var(--run-past);
+}
+
+.job {
+    color: var(--ink);
+}
+
+.line {
+    display: block;
+    height: 2px;
+    border-radius: var(--radius-line);
+    background: currentColor;
+}
+
+.run:hover .line,
+.run:focus-visible .line {
+    box-shadow: 0 0 0 1px currentColor;
+}
+
+/* The ring of a line that runs past an edge is closed there, under the dot. */
+.row:has(.run:not([data-outcome]):focus-visible)::after,
+.row:has(.run[data-cut]:focus-visible)::before {
+    content: '';
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    width: 2px;
+    background: var(--focus);
+}
+
+.row:has(.run:focus-visible)::after {
+    right: 0;
+}
+
+.row:has(.run:focus-visible)::before {
+    left: 0;
+}
+
+.wait {
+    position: absolute;
+    top: 9px;
+    border-top: 2px dotted var(--run-past);
+    pointer-events: none;
+}
+
+.end {
+    position: absolute;
+}
+
+.end.done {
+    top: 7px;
+    width: 6px;
+    height: 6px;
+    margin-left: -3px;
+    border-radius: 3px;
+    background: var(--ink);
+}
+
+.end.failed {
+    top: 4px;
+    margin-left: -6px;
+    background: var(--page);
+}
+
+/* The dot of now, still at the right edge. */
+.dot {
+    position: absolute;
+    top: 1px;
+    right: -9px;
+    width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    /* Above the closing side of a focus ring. */
+    z-index: 1;
+    background: var(--good-halo);
+    pointer-events: none;
+    scale: 0;
+}
+
+.dot::before {
+    content: '';
+    position: absolute;
+    inset: 6px;
+    border-radius: 3px;
+    background: currentColor;
+}
+
+.dot.past,
+.dot.job {
+    background: var(--surface);
+}
+
+.dot.on {
+    scale: 1;
+}
+
+.axis {
+    position: relative;
+    height: 20px;
+    margin-top: var(--space-2);
+    color: var(--ink-soft);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.ticks {
+    position: absolute;
+    inset: 0 10px 0 0;
+    overflow-x: clip;
+}
+
+/* A label fades as it leaves on the left or reaches the one of now. */
+.tick {
+    position: absolute;
+    white-space: nowrap;
+    opacity: calc(min(var(--edge, 85) - var(--at) + var(--shift), var(--at) - var(--shift) + 1));
+}
+
+.tick.gone {
+    opacity: 0;
+}
+
+.now {
+    position: absolute;
+    right: 0;
+    padding-left: 12px;
+    background: var(--page);
+    color: var(--ink);
+    font-weight: 800;
+}
+
+.row.leaving {
+    height: 0;
+    overflow: clip;
+    opacity: 0;
+}
+
+.group.leaving {
+    margin-bottom: 0;
+}
+
+.group.leaving > .name,
+.group.leaving > .more {
+    height: 0;
+    overflow: hidden;
+    opacity: 0;
+}
+
+/* Nothing below moves until the first drawing is on screen. */
+.timeline[data-settled] .group {
+    transition: margin-bottom var(--time-row) var(--ease-settle);
+}
+
+.timeline[data-settled] .name,
+.timeline[data-settled] .row {
+    transition:
+        height var(--time-row) var(--ease-settle),
+        opacity var(--time-row) var(--ease-settle);
+}
+
+.timeline[data-settled] .more {
+    transition:
+        height var(--time-row) var(--ease-settle),
+        opacity var(--time-row) var(--ease-settle),
+        visibility var(--time-row);
+}
+
+.timeline[data-settled] .waiting {
+    transition:
+        max-width var(--time-row) var(--ease-settle),
+        margin-left var(--time-row) var(--ease-settle),
+        opacity var(--time-row) var(--ease-settle),
+        visibility var(--time-row);
+}
+
+.timeline[data-settled] .run {
+    transition:
+        color var(--time-figure) var(--ease-settle),
+        opacity var(--time-row) var(--ease-settle);
+}
+
+.timeline[data-settled] .wait {
+    transition: opacity var(--time-row) var(--ease-settle);
+}
+
+.timeline[data-settled] .end {
+    transition: scale var(--time-row) var(--ease-pop);
+}
+
+.timeline[data-settled] .dot {
+    transition:
+        scale var(--time-row) var(--ease-pop),
+        color var(--time-figure) var(--ease-settle),
+        background-color var(--time-figure) var(--ease-settle);
+}
+
+/* Another range: everything on the drawing rescales together. */
+.timeline[data-sliding] .run {
+    transition:
+        left var(--time-slide) var(--ease-settle),
+        width var(--time-slide) var(--ease-settle),
+        color var(--time-figure) var(--ease-settle),
+        /* What enters waits for the others to be nearly in place. */
+        opacity var(--time-row) var(--ease-settle) var(--time-press);
+}
+
+.timeline[data-sliding] .wait {
+    transition:
+        left var(--time-slide) var(--ease-settle),
+        width var(--time-slide) var(--ease-settle),
+        opacity var(--time-row) var(--ease-settle) var(--time-press);
+}
+
+.timeline[data-sliding] .end {
+    transition:
+        left var(--time-slide) var(--ease-settle),
+        scale var(--time-row) var(--ease-pop) var(--time-press);
+}
+
+.timeline[data-sliding] .tick {
+    transition:
+        left var(--time-slide) var(--ease-settle),
+        /* A new label comes in once those of before are out of its way. */
+        opacity var(--time-press) var(--ease-settle) var(--time-press);
+}
+
+.timeline[data-sliding] .tick.gone {
+    transition:
+        left var(--time-slide) var(--ease-settle),
+        opacity var(--time-press) var(--ease-settle);
+}
+
+@starting-style {
+    .timeline[data-settled] .group {
+        margin-bottom: 0;
+    }
+
+    .timeline[data-settled] .name,
+    .timeline[data-settled] .more,
+    .timeline[data-settled] .row {
+        height: 0;
+        opacity: 0;
+    }
+
+    .timeline[data-settled] .waiting,
+    .timeline[data-settled] .run,
+    .timeline[data-settled] .wait {
+        opacity: 0;
+    }
+
+    .timeline[data-sliding] .tick {
+        opacity: 0;
+    }
+
+    .timeline[data-settled] .end,
+    .timeline[data-settled] .dot.on {
+        scale: 0;
+    }
+}
+
+.empty {
+    margin: 0;
+    color: var(--ink-soft);
+}

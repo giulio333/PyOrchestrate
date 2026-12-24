@@ -1,0 +1,84 @@
+{
+  "status": 200,
+  "body": {
+    "status": "success",
+    "error": null,
+    "code": 0,
+    "data": {
+      "events": [
+        {
+          "seq": 23,
+          "t_wall": 1798049060.9456708,
+          "timestamp": "2026-12-23T19:04:20.945671",
+          "t_mono_ns": 54911521129500,
+          "category": "orchestrator",
+          "event_name": "agent_registered",
+          "agent": "publisher-952dc439d1434c61b8be6238eb983ad5",
+          "severity": "INFO",
+          "data": {
+            "workload": "publisher",
+            "workload_id": "2a4014fd-e3e6-4836-853e-c22551d67510",
+            "workload_type": "deployment",
+            "revision": "1"
+          }
+        },
+        {
+          "seq": 24,
+          "t_wall": 1798049060.950171,
+          "timestamp": "2026-12-23T19:04:20.950171",
+          "t_mono_ns": 54911525629750,
+          "category": "orchestrator",
+          "event_name": "agent_started",
+          "agent": "publisher-952dc439d1434c61b8be6238eb983ad5",
+          "severity": "INFO",
+          "data": {}
+        },
+        {
+          "seq": 25,
+          "t_wall": 1798049060.95061,
+          "timestamp": "2026-12-23T19:04:20.950610",
+          "t_mono_ns": 54911526069041,
+          "category": "orchestrator",
+          "event_name": "agent_ready",
+          "agent": "publisher-952dc439d1434c61b8be6238eb983ad5",
+          "severity": "INFO",
+          "data": {}
+        }
+      ],
+      "count": 3,
+      "filters": {
+        "last": 1000000,
+        "agent": null,
+        "event_name": null,
+        "after_seq": 22
+      },
+      "capacity_info": {
+        "stores": {
+          "__default__": {
+            "capacity": 5000,
+            "current_size": 25,
+            "oldest_seq": 1,
+            "newest_seq": 25
+          },
+          "agent_heartbeat": {
+            "per_agent_capacity": 2,
+            "agents_known": 0,
+            "approx_total_capacity": 0,
+            "current_size": 0,
+            "oldest_seq": 0,
+            "newest_seq": 0
+          }
+        },
+        "summary": {
+          "total_stores": 2,
+          "total_events_approx": 25
+        }
+      },
+      "instance": "82ee7436b8c949e1a738c0d08bac0adc",
+      "now": 1798049062.454649
+    },
+    "request_id": "a6c30cb3-6582-4d7b-ae93-3359fd74dc9c",
+    "timestamp": "2026-12-23T19:04:22.454653",
+    "protocol_version": "1.0"
+  }
+}

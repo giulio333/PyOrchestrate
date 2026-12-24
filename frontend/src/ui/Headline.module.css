@@ -1,0 +1,73 @@
+/* As wide as its words: the name that moves to it keeps its shape. */
+.headline h1 {
+    width: fit-content;
+    max-width: 100%;
+}
+
+/* The "title" type style, twice: the number is never bigger than the title. */
+.fact {
+    font-size: 32px;
+    line-height: 42px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+}
+
+.note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 20px;
+    margin-top: var(--space-3);
+    color: var(--ink-soft);
+    font-size: 14px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.note span {
+    min-width: 0;
+}
+
+.note.good {
+    color: var(--good);
+}
+
+.note.bad {
+    color: var(--bad);
+}
+
+.headline[data-settled] .note {
+    transition: color var(--time-slide);
+}
+
+/* What is read lies over the page's own, on one line. */
+.fact,
+.notes {
+    position: relative;
+}
+
+/* The margin of the note stays inside. */
+.notes {
+    display: flow-root;
+}
+
+.unseen {
+    visibility: hidden;
+}
+
+.over {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.note.over span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

@@ -1,0 +1,49 @@
+.button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: var(--size-button);
+    overflow-wrap: anywhere;
+    /* Room for a label on several lines; one line stays within the height. */
+    padding: var(--space-3) var(--space-6);
+    border: 0;
+    border-radius: var(--radius-button);
+    font-weight: 700;
+    cursor: pointer;
+    transition:
+        transform var(--time-press) var(--ease-settle),
+        background-color var(--time-press),
+        opacity var(--time-press);
+}
+
+.button:active:not(:disabled, [aria-disabled='true']) {
+    transform: scale(0.96);
+}
+
+.button:disabled,
+.button[aria-disabled='true'] {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.main {
+    background: var(--action);
+    color: var(--on-action);
+}
+
+.quiet {
+    background: var(--surface);
+}
+
+.quiet:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--surface-hover);
+}
+
+.plain {
+    background: none;
+}
+
+.wide {
+    width: 100%;
+}
