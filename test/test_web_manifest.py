@@ -1,5 +1,7 @@
 """The manifest endpoints of the web interface, over a real orchestrator."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
 import re
@@ -35,12 +37,13 @@ def web(address, **config) -> TestClient:
     return TestClient(create_app(WebServerConfig(socket_path=address, **config)))
 
 
-@pytest.fixture(params=["manifest", "code"])
-def engine(request):
-    """The same resources, admitted by a manifest or by a program."""
+@contextmanager
+def started(source: str = "manifest", label: str = "own") -> Iterator[Orchestrator]:
+    """An orchestrator at generation 1, admitted by a manifest or by a program."""
     release.set()
     document = deepcopy(DOCUMENT)
     document["configMaps"]["shared"]["ratio"] = 10.0
+    document["deployments"]["standalone"]["config"]["label"] = label
     manifest = compile_manifest(document, AGENTS)
     orchestrator = Orchestrator(
         Orchestrator.Config(
@@ -51,7 +54,7 @@ def engine(request):
         )
     )
     try:
-        if request.param == "manifest":
+        if source == "manifest":
             orchestrator.manifest_runtime = ManifestRuntime(
                 orchestrator, manifest, AGENTS
             )
@@ -62,6 +65,13 @@ def engine(request):
     finally:
         release.set()
         assert orchestrator.shutdown() == []
+
+
+@pytest.fixture(params=["manifest", "code"])
+def engine(request):
+    """The same resources, admitted by a manifest or by a program."""
+    with started(request.param) as orchestrator:
+        yield orchestrator
 
 
 @pytest.fixture
@@ -168,6 +178,26 @@ def test_a_change_in_between_is_a_conflict(engine, client):
     assert response.status_code == 409
     assert "the generation is 2, not 1" in response.json()["detail"]
     assert engine.workload("workers").desired_replicas == 3
+
+
+def test_a_preview_of_another_instance_is_not_applied():
+    """As after a restart: the same generation, with other settings."""
+    with started() as engine, started(label="edited") as restarted:
+        with web(engine.config.command_zmq_address, allow_control=True) as client:
+            seen = read(client)
+            text = drafted(client, seen["yaml"], set_replicas(2))
+            instance = {"expected_instance": seen["instance"]}
+            assert post(client, "preview", text, 1, **instance).status_code == 200
+        with web(restarted.config.command_zmq_address, allow_control=True) as client:
+            now = read(client)
+            assert now["generation"] == seen["generation"] == 1
+            for response in (
+                post(client, "preview", text, 1, **instance),
+                post(client, "apply", text, 1, prune=True, **instance),
+            ):
+                assert response.status_code == 409, response.text
+                assert "was started again" in response.json()["detail"]
+            assert read(client)["yaml"] == now["yaml"]
 
 
 def test_draft_without_edits_keeps_the_text(client):
