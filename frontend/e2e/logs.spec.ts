@@ -171,6 +171,40 @@ test.describe('with an agent that writes', () => {
         await expect.poll(() => fromTheEnd(page)).toBeLessThan(2);
     });
 
+    test('Resume goes to the end also while the lines still move', async ({ page, console }) => {
+        await open(page, console);
+        console.tell('flood 200');
+        await expect(line(page, /Line 200$/)).toBeInViewport();
+        for (let time = 0; time < 6; time += 1) {
+            await box(page).focus();
+            await page.keyboard.press('PageUp');
+            // The key moves the box for a while, and this comes in the middle.
+            await button(page, 'Resume').click();
+            await page.waitForTimeout(600);
+            expect(await fromTheEnd(page)).toBeLessThan(2);
+            await expect(button(page, 'Pause')).toBeVisible();
+        }
+    });
+
+    test('to scroll up right after Resume is to pause again', async ({ page, console }) => {
+        await open(page, console);
+        console.tell('flood 200');
+        await expect(line(page, /Line 200$/)).toBeInViewport();
+        const again = [
+            async () => { await box(page).hover(); await page.mouse.wheel(0, -300); },
+            async () => { await box(page).focus(); await page.keyboard.press('PageUp'); },
+        ];
+        for (const scroll of again) {
+            await button(page, 'Pause').click();
+            await button(page, 'Resume').click();
+            await scroll();
+            await expect(button(page, 'Resume')).toBeVisible();
+            await page.waitForTimeout(600);
+            expect(await fromTheEnd(page)).toBeGreaterThan(200);
+            await button(page, 'Resume').click();
+        }
+    });
+
     test('to scroll up slowly is to pause too', async ({ page, console }) => {
         await open(page, console);
         console.tell('flood 200');

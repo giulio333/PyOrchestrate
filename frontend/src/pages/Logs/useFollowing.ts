@@ -6,6 +6,12 @@ import { type LogFilters, type LogsState, newSince } from '../../api/logs';
 const NEAR = 24;
 
 /**
+ * For how long a scroll under way may still move the box once it is let go, in
+ * milliseconds: that of a key goes on by itself, and setting `scrollTop` does not stop it.
+ */
+const LEFTOVER_MS = 500;
+
+/**
  * What to show in `box`, which scrolls: `state`, always at its end, or what there was
  * when it was held still. `filters` are those chosen, which `state` may not have yet:
  * others let go of what is held, and so does another reading than the one held.
@@ -43,14 +49,23 @@ export function useFollowing(
         return () => observer.disconnect();
     }, [box, paused, drawn, toEnd]);
 
+    // Until then the box is moved by what is left of a scroll, and not by someone.
+    const leftover = useRef(0);
     const pause = () => setHeld({ filters, state: shown });
+    const resume = () => {
+        leftover.current = performance.now() + LEFTOVER_MS;
+        setHeld(null);
+    };
     const onScroll = () => {
         const { scrollTop, scrollHeight, clientHeight } = box.current!;
-        const away = scrollHeight - clientHeight - scrollTop > NEAR;
-        if (!paused && away && scrollTop < end.current) pause();
+        if (paused || scrollTop >= end.current) return;
+        if (performance.now() < leftover.current) toEnd();
+        else if (scrollHeight - clientHeight - scrollTop > NEAR) pause();
     };
+    /** Someone moves the box again, with the wheel, a key or the pointer. */
+    const onReach = () => { leftover.current = 0; };
     return {
-        shown, paused, fresh: kept ? newSince(kept, state) : 0, onScroll,
-        toggle: paused ? () => setHeld(null) : pause,
+        shown, paused, fresh: kept ? newSince(kept, state) : 0, onScroll, onReach,
+        toggle: paused ? resume : pause,
     };
 }

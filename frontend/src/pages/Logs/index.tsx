@@ -85,7 +85,7 @@ function Read({ state, stale, filters, onFilter, data }: {
     data: EngineState;
 }) {
     const box = useRef<HTMLDivElement>(null);
-    const { shown, paused, fresh, toggle, onScroll } = useFollowing(box, state, filters);
+    const { shown, paused, fresh, toggle, onScroll, onReach } = useFollowing(box, state, filters);
     // Those of the filters before are there until the others are read.
     const waiting = stale || !sameFilters(state.filters, filters);
     // The clock of a later reading changes only how the days are named.
@@ -98,7 +98,8 @@ function Read({ state, stale, filters, onFilter, data }: {
                 onToggle={toggle} />
             <div className={styles.read} data-waiting={waiting || undefined}>
                 {shown.items.length
-                    ? <Lines box={box} state={shown} today={today} onScroll={onScroll} />
+                    ? <Lines box={box} state={shown} today={today} onScroll={onScroll}
+                        onReach={onReach} />
                     : <Empty state={shown} data={data} onClear={() => onFilter(NONE)} />}
             </div>
         </>

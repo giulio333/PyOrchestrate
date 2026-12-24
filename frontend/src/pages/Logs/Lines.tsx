@@ -45,18 +45,21 @@ function RowOf({ row }: { row: Row }) {
     return <li className={styles.note}>{row.kind === 'gap' ? gapWords(row) : row.text}</li>;
 }
 
-export function Lines({ box, state, today, onScroll }: {
+export function Lines({ box, state, today, onScroll, onReach }: {
     box: RefObject<HTMLDivElement | null>;
     state: LogsState;
     /** A time of today, to name the days. */
     today: number;
     onScroll: () => void;
+    /** The wheel, a key or the pointer is used on the lines. */
+    onReach: () => void;
 }) {
     const rows = useMemo(() => withDays(state.items, today), [state.items, today]);
     return (
         // Hundreds of lines a second may come: none of them is announced.
         <div ref={box} className={styles.box} role="log" aria-live="off" aria-label="Lines"
-            tabIndex={0} onScroll={onScroll} onCopy={event => copy(event, rows)}>
+            tabIndex={0} onScroll={onScroll} onCopy={event => copy(event, rows)}
+            onWheel={onReach} onKeyDown={onReach} onPointerDown={onReach}>
             <div>
                 {topWords(state).map(words => (
                     <p key={words} className={styles.note}>{words}</p>
