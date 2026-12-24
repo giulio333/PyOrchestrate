@@ -91,9 +91,9 @@
     outline-offset: -2px;
 }
 
-/* Never cut: the agent beside it is. */
+/* Never cut, the agent beside it is; and one width, so that the names are in line. */
 .parts li > button > .what {
-    flex: 0 0 auto;
+    flex: 0 0 8ch;
     margin-right: var(--space-3);
 }
 
