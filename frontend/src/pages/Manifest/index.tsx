@@ -8,6 +8,7 @@ import { Choice } from '../../ui/Choice';
 import { Digits } from '../../ui/Digits';
 import { Headline } from '../../ui/Headline';
 import { Notice } from '../../ui/Notice';
+import { useHeadingAfter } from '../focus';
 import { Changes } from './Changes';
 import { ConfigMaps } from './ConfigMaps';
 import { Deployments } from './Deployments';
@@ -96,6 +97,20 @@ function Loaded({ live, data, refusal, answered }: {
     );
 }
 
+/** Before the configuration is read, or when it cannot be. */
+function Waiting({ refusal }: { refusal?: string }) {
+    const page = useRef<HTMLElement>(null);
+    useHeadingAfter(page);
+    return (
+        <main ref={page}>
+            <Headline title="Manifest">
+                {refusal ? 'Not available here' : 'Reading the configuration'}
+            </Headline>
+            {refusal && <div className={styles.notice}><Notice>{refusal}</Notice></div>}
+        </main>
+    );
+}
+
 export function Manifest() {
     const { data, error } = useEngine({ manifest: true });
     const { live } = useDraft().state;
@@ -104,12 +119,5 @@ export function Manifest() {
     const { manifest } = data;
     const refusal = manifest && 'refusal' in manifest ? manifest.refusal : undefined;
     if (live) return <Loaded live={live} data={data} refusal={refusal} answered={!error} />;
-    return (
-        <main>
-            <Headline title="Manifest">
-                {refusal ? 'Not available here' : 'Reading the configuration'}
-            </Headline>
-            {refusal && <div className={styles.notice}><Notice>{refusal}</Notice></div>}
-        </main>
-    );
+    return <Waiting refusal={refusal} />;
 }
