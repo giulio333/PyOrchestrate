@@ -211,17 +211,22 @@ Deployment that start or stop one right after the other, within five seconds,
 are one line: `collector stopped 5 replicas`. A rollout is one line too,
 `collector replaced 3 replicas, now on revision 2`, and its number grows while it
 goes on: starts of a newer revision take the place of the replicas stopped. Its
-steps may be up to a minute apart, because each waits for the replica before it to
-be ready: with slower agents, or a longer
-[`min_ready_time`](/api/orchestrator), it is told in more lines.
+steps may be up to a minute apart, because
+[each waits](/learn/orchestrator/deployments#roll-out-a-revision) for the new
+replicas to be ready, `min_ready_time` included: with slower agents it is told in
+more lines.
+
+A replica counts as replaced when it stops and one of a newer revision starts within
+a minute of it. The others are told as a scale, also when one change does both: a
+Deployment moved to a new revision and raised from 2 to 5 replicas reads
+`collector started 3 replicas` and `collector replaced 2 replicas, now on revision 2`.
+Until the stop it goes with has come, a start is told as a start.
 
 What other Deployments and Jobs do in between separates nothing: two Deployments
 rolled out together, as after a change of the ConfigMap they both read, are two
-lines, each in the place of its first event. A Deployment scaled during a rollout
-has a line for that too: a rollout replaces one replica at a time, so what starts or
-stops beyond that is `collector started 9 replicas`. A failure and a Job always
-have a line of their own, and a Job that was run again has those of each run. The
-latest events of the Overview are the same lines.
+lines, each in the place of its first event. A failure and a Job always have a line
+of their own, and a Job that was run again has those of each run. The latest events
+of the Overview are the same lines.
 
 Open a line to read the data its event carries. One that joins several lists
 them first, each with its time and its agent, and in a rollout with `started` or

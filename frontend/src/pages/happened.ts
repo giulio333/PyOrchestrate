@@ -1,8 +1,9 @@
 // What happened, told from the events that have a sentence: History and the
 // Overview say the same words of the same events.
 import type { HistoryEvent } from '../api/types';
-import { outcomeOf, sameId } from '../timeline/runs';
+import { sameId } from '../timeline/runs';
 import { event, replaced } from '../ui/format';
+import { isStart, outcome, replacements } from './replacements';
 import { isQuoted, named } from './shownEvents';
 import { GIVE_WAY_S } from './workloadPage';
 
@@ -10,8 +11,6 @@ import { GIVE_WAY_S } from './workloadPage';
 const TOGETHER = 5;
 // A step of a rollout waits for the replica before it to be ready.
 const ROLLOUT = GIVE_WAY_S;
-// A rollout stops one replica at a time and starts another, in whichever order.
-const LEAD = 1;
 
 /** One line of a list of events; most are of one event. */
 export interface Row {
@@ -22,10 +21,7 @@ export interface Row {
 }
 
 /** Whether the event is the end of a run that failed. */
-export const hasFailed = (item: HistoryEvent): boolean =>
-    outcomeOf(item.data.outcome ?? '') === 'failed';
-
-const isStart = (item: HistoryEvent): boolean => item.event_name === 'agent_registered';
+export const hasFailed = (item: HistoryEvent): boolean => outcome(item) === 'failed';
 
 /** The name may have gone to another workload meanwhile. */
 function sameWorkload({ data: a }: HistoryEvent, { data: b }: HistoryEvent): boolean {
@@ -41,67 +37,59 @@ function near(item: HistoryEvent, next: HistoryEvent): boolean {
         && Math.abs(next.t_wall - item.t_wall) <= ROLLOUT;
 }
 
-/**
- * Whether `end` is that of a replica `start` takes the place of: stopped, and of an
- * older revision. False when either event names no revision.
- */
-function replaces(start: HistoryEvent, end: HistoryEvent): boolean {
-    return outcomeOf(end.data.outcome ?? '') === 'stopped'
-        && Number(end.data.revision) < Number(start.data.revision);
-}
-
 /** Whether two starts, or two ends, are of one scale. */
 const together = (item: HistoryEvent, next: HistoryEvent): boolean =>
-    Math.abs(next.t_wall - item.t_wall) <= TOGETHER
+    Math.abs(next.t_wall - item.t_wall) <= TOGETHER && isStart(item) === isStart(next)
     && (isStart(item) ? item.data.revision === next.data.revision
-        : outcomeOf(item.data.outcome ?? '') === outcomeOf(next.data.outcome ?? ''));
+        : outcome(item) === outcome(next));
 
-/** A row while it may still grow, and how many of its events are starts. */
-interface Growing {
-    row: Row;
-    starts: number;
-}
-
-/**
- * Whether `next` belongs to a row of its workload: of starts, of ends, or of a
- * rollout, which has both. What a rollout does not do by itself is of a scale, and
- * has a row of its own.
- */
-function joins({ row: { events }, starts }: Growing, next: HistoryEvent): boolean {
-    const last = events.at(-1)!;
-    if (!near(last, next)) return false;
-    const ends = events.length - starts;
-    if (!(isStart(next) ? ends : starts)) return together(last, next);
-    const lead = starts - ends;
-    if (Math.abs(lead) > LEAD || Math.abs(lead + (isStart(next) ? 1 : -1)) > LEAD) return false;
-    // One of the first two: a row that has both begins with one of each.
-    const start = events.slice(0, 2).find(isStart);
-    if (!isStart(next)) return replaces(start!, next);
-    return start ? start.data.revision === next.data.revision : replaces(next, last);
-}
-
-/**
- * The rows of `events`, in the order of their first ones. An event joins the last row
- * of its own workload, whatever others did in between.
- */
-export function happened(events: HistoryEvent[]): Row[] {
-    const rows: Row[] = [];
-    const last = new Map<string, Growing>();
-    for (const item of events) {
-        if (event(item) === null) continue;
-        const workload = item.data.workload!;
-        const growing = last.get(workload);
-        const starts = isStart(item) ? 1 : 0;
-        if (growing && joins(growing, item)) {
-            growing.row.events.push(item);
-            growing.starts += starts;
-        } else {
-            const row = { seq: item.seq, events: [item] };
-            rows.push(row);
-            last.set(workload, { row, starts });
+/** By workload what follows each other, with nothing in between that ends its rows. */
+function stretchesOf(told: HistoryEvent[]): HistoryEvent[][] {
+    const all: HistoryEvent[][] = [];
+    const last = new Map<string, HistoryEvent[]>();
+    for (const item of told) {
+        const stretch = last.get(item.data.workload!);
+        const before = stretch?.at(-1);
+        // A run that ended by itself ends them too.
+        if (before && near(before, item)
+            && (outcome(before) === 'done') === (outcome(item) === 'done')) {
+            stretch!.push(item);
+            continue;
         }
+        const next = [item];
+        all.push(next);
+        last.set(item.data.workload!, next);
+    }
+    return all;
+}
+
+/** The rows of a stretch: of the pairs of each rollout, and of what is left of a scale. */
+function rowsOf(stretch: HistoryEvent[]): Row[] {
+    const rows: Row[] = [];
+    const last = new Map<string | undefined, Row>();
+    const paired = replacements(stretch, ROLLOUT);
+    for (const item of stretch) {
+        const brings = paired.get(item);
+        const row = last.get(brings);
+        const joins = brings === undefined ? together : near;
+        if (row && joins(row.events.at(-1)!, item)) {
+            row.events.push(item);
+            continue;
+        }
+        const next = { seq: item.seq, events: [item] };
+        rows.push(next);
+        last.set(brings, next);
     }
     return rows;
+}
+
+/**
+ * The rows of `events`, in the order of their first ones, whatever other workloads did
+ * between two of one row.
+ */
+export function happened(events: HistoryEvent[]): Row[] {
+    return stretchesOf(events.filter(item => event(item) !== null))
+        .flatMap(rowsOf).sort((a, b) => a.seq - b.seq);
 }
 
 /** `happened(events).slice(-count)`, reading no further back than that takes. */

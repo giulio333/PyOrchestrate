@@ -764,22 +764,24 @@ test('an open row that becomes a rollout keeps what is open, and says which is w
 test.describe('of a manifest', () => {
     test.use({ options: { server: ['--allow-control'], program: EXAMPLE } });
 
-    test('two rollouts that go on together are a row each', async ({ page, console }) => {
+    test('two rollouts and a scale that go on together are a row each', async ({ page, console }) => {
         test.setTimeout(90_000);
         const set = (text: string, ...path: string[]) => ({ op: 'set', path, text });
         const names = ['system-disk', 'temp-disk'];
-        await applyElsewhere(console, [set('5', 'orchestrator', 'maxWorkers'),
+        await applyElsewhere(console, [set('9', 'orchestrator', 'maxWorkers'),
             ...names.map(name => set('2', 'deployments', name, 'replicas'))]);
         await openTold(page, console);
         // Both read the ConfigMap. Two more seconds are for the replicas to be available.
         await page.waitForTimeout(5000);
-        await applyElsewhere(console, [set('12.0', 'configMaps', 'disk-defaults', 'min_free_percent')]);
+        await applyElsewhere(console, [set('5', 'deployments', 'temp-disk', 'replicas'),
+            set('12.0', 'configMaps', 'disk-defaults', 'min_free_percent')]);
         for (const name of names) {
             await expect(row(page, `${name} replaced 2 replicas, now on revision 2`))
                 .toHaveCount(1, { timeout: 40_000 });
             await expect(row(page, `${name} replaced`)).toHaveCount(1);
             await expect(row(page, `${name} stopped`)).toHaveCount(0);
         }
+        await expect(row(page, 'temp-disk started 3 replicas')).toHaveCount(1);
     });
 });
 

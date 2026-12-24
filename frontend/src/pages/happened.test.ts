@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { HistoryEvent } from '../api/types';
 import {
-    about, happened, hasFailed, latest, namesNone, rememberRows, sentence,
+    about, happened, hasFailed, latest, namesNone, rememberRows, type Row, sentence,
 } from './happened';
 
 type Data = Record<string, string>;
@@ -154,7 +154,9 @@ test('the number of a rollout grows, and the row stays the same one', () => {
     expect(told.map(rows => rows.map(row => [row.seq, sentence(row)]))).toEqual([
         [[9, 'collector started a replica']],
         [[9, 'collector replaced a replica, now on revision 2']],
-        [[9, 'collector replaced a replica, now on revision 2']],
+        // Of a scale, for all one can tell before the stop comes.
+        [[9, 'collector replaced a replica, now on revision 2'],
+            [11, 'collector started a replica']],
         [[9, 'collector replaced 2 replicas, now on revision 2']],
     ]);
 });
@@ -164,8 +166,9 @@ test('without a revision on both sides the two stay apart', () => {
         .toEqual(['collector started a replica', 'collector stopped a replica']);
     expect(sentences([down(1, 0, 1), up(2, 0)]))
         .toEqual(['collector stopped a replica', 'collector started a replica']);
-    expect(sentences([down(1, 0, 1), down(2, 0), up(3, 0, 2)]))
-        .toEqual(['collector stopped 2 replicas', 'collector started a replica']);
+    // One of the two is of an older revision, the other of nobody knows which.
+    expect(sentences([down(1, 0, 1), down(2, 0), up(3, 0, 2)])).toEqual([
+        'collector replaced a replica, now on revision 2', 'collector stopped a replica']);
 });
 
 test('only starts of a newer revision replace, and only what was stopped', () => {
@@ -245,51 +248,96 @@ test('the steps of a rollout may be a minute apart, a scale not', () => {
     ]);
 });
 
-describe('a scale is not hidden in a rollout', () => {
-    /** Of a rollout that begins `at`, each a start and then a stop, or the other way round. */
-    const steps = (count: number, at = 0, stopFirst = false): HistoryEvent[] =>
-        Array.from({ length: count }, (_, i) => {
-            const [seq, t] = [100 * at + 2 * i, at + 3 * i];
-            return stopFirst ? [down(seq, t, 1), up(seq + 1, t, 2)]
-                : [up(seq, t, 2), down(seq + 1, t, 1)];
-        }).flat();
-    const many = (count: number, make: (seq: number) => HistoryEvent) =>
-        Array.from({ length: count }, (_, i) => make(9000 + i));
+describe('a scale and a rollout that come together', () => {
+    /** The events one after the other, as they were recorded. */
+    const numbered = (events: HistoryEvent[]) => events.map((item, i) => ({ ...item, seq: i + 1 }));
+    const told = (...events: HistoryEvent[][]) => sentences(numbered(events.flat()));
+    const replacedBy = (count: number) =>
+        `collector replaced ${count === 1 ? 'a replica' : `${count} replicas`}, now on revision 2`;
+    const started = (count: number) =>
+        `collector started ${count === 1 ? 'a replica' : `${count} replicas`}`;
+    const stopped = (count: number) =>
+        `collector stopped ${count === 1 ? 'a replica' : `${count} replicas`}`;
+    const ups = (count: number, at: number, revision = 2) =>
+        Array.from({ length: count }, () => up(0, at, revision));
+    const downs = (count: number, at: number, revision = 1) =>
+        Array.from({ length: count }, () => down(0, at, revision));
+    /** A rollout that begins `at`: each start just before the stop it causes. */
+    const steps = (count: number, at: number) => Array.from({ length: count }, (_, i) =>
+        [...ups(1, at + 3 * i), ...downs(1, at + 3 * i)]).flat();
+    /** Without a free slot, each stop makes room for a start. */
+    const stopFirst = (count: number, at: number) => Array.from({ length: count }, (_, i) =>
+        [...downs(1, at + 3 * i), ...ups(1, at + 3 * i)]).flat();
 
-    test('up, right after it', () => {
-        // The first of the ten may be a step more of it: nobody can tell.
-        expect(sentences([...steps(3), ...many(10, seq => up(seq, 8, 2))])).toEqual([
-            'collector replaced 3 replicas, now on revision 2', 'collector started 9 replicas']);
+    // One change raises the replicas and moves them: the new ones come first.
+    test.each([[1, 2], [1, 3], [2, 5]])('raised from %i to %i by the change itself', (from, to) => {
+        const both = [started(to - from), replacedBy(from)];
+        expect(told(ups(to - from, 0), steps(from, 3))).toEqual(both);
+        expect(told(ups(to - from, 0), stopFirst(from, 3))).toEqual(both);
     });
 
-    test('up, in the middle of it', () => {
-        expect(sentences([...steps(1), ...many(4, seq => up(seq, 1, 2)), ...steps(2, 4, true)]))
-            .toEqual(['collector replaced a replica, now on revision 2',
-                'collector started 3 replicas',
-                'collector replaced 2 replicas, now on revision 2']);
+    test('lowered by the change itself', () => {
+        expect(told(downs(2, 0), steps(3, 0))).toEqual([stopped(2), replacedBy(3)]);
     });
 
-    test('down, right after it', () => {
-        expect(sentences([...steps(3), ...many(2, seq => down(seq, 8, 2))])).toEqual([
-            'collector replaced 3 replicas, now on revision 2', 'collector stopped 2 replicas']);
+    test('replicas that are not ready are replaced at once', () => {
+        expect(told(ups(3, 0), downs(3, 1))).toEqual([replacedBy(3)]);
+        expect(told(downs(3, 0), ups(3, 1))).toEqual([replacedBy(3)]);
+        expect(told(downs(1, 0), ups(3, 0), downs(2, 1))).toEqual([replacedBy(3)]);
     });
 
-    test('down, in the middle of it', () => {
-        expect(sentences([...steps(1), ...many(4, seq => down(seq, 1, 1))])).toEqual([
-            'collector replaced a replica, now on revision 2', 'collector stopped 3 replicas']);
+    test('a stop that takes longer than the next step waits is still of its own start', () => {
+        const slow = [0, 8, 16].flatMap(at => [...ups(1, at), ...downs(1, at + 5)]);
+        expect(told(slow)).toEqual([replacedBy(3)]);
+        expect(told(ups(1, 0), slow.slice(2))).toEqual([started(1), replacedBy(2)]);
     });
 
-    test('before it, up or down', () => {
-        expect(sentences([...many(3, seq => up(seq, 0, 1)), ...steps(2, 1)])).toEqual([
-            'collector started 3 replicas', 'collector replaced 2 replicas, now on revision 2']);
-        expect(sentences([...many(3, seq => down(seq, 0, 1)), ...steps(2, 1)])).toEqual([
-            'collector stopped 3 replicas', 'collector replaced 2 replicas, now on revision 2']);
+    test('a scale up before, during and after', () => {
+        expect(told(ups(3, 0, 1), steps(2, 1))).toEqual([started(3), replacedBy(2)]);
+        expect(told(steps(1, 0), ups(4, 1), steps(2, 4)))
+            .toEqual([replacedBy(3), started(4)]);
+        expect(told(steps(1, 0), ups(10, 1))).toEqual([replacedBy(1), started(10)]);
+        expect(told(stopFirst(2, 0), ups(1, 4))).toEqual([replacedBy(2), started(1)]);
     });
 
-    test('made by the change that starts it', () => {
-        // From 2 replicas to 5: the new ones come first, and are more than it runs at once.
-        expect(sentences([...many(3, seq => up(seq, 0, 2)), ...steps(2, 3, true)])).toEqual([
-            'collector started 3 replicas', 'collector replaced 2 replicas, now on revision 2']);
+    test('a scale down before, during and after', () => {
+        expect(told(downs(1, 0), steps(2, 0))).toEqual([stopped(1), replacedBy(2)]);
+        expect(told(downs(1, 0), steps(2, 40))).toEqual([stopped(1), replacedBy(2)]);
+        expect(told(steps(1, 0), downs(2, 1), steps(1, 4)))
+            .toEqual([replacedBy(2), stopped(2)]);
+        // The newest go first, which are of the new revision.
+        expect(told(steps(2, 0), downs(2, 4, 2))).toEqual([replacedBy(2), stopped(2)]);
+    });
+
+    test('a failure in the middle ends the row, and what starts again is a start', () => {
+        const failed = on(2, end(0, 4, 'collector', 'failed', 'boom'));
+        expect(told(steps(2, 0), [failed], ups(1, 5), steps(1, 8))).toEqual([
+            replacedBy(2), 'collector failed, boom', started(1), replacedBy(1)]);
+    });
+
+    test('a start already told leaves its row for the stop it causes', () => {
+        const events = numbered([...ups(4, 0), ...downs(1, 3)]);
+        const rows = (length: number) => happened(events.slice(0, length))
+            .map(row => [row.seq, sentence(row)]);
+        expect(rows(4)).toEqual([[1, started(4)]]);
+        expect(rows(5)).toEqual([[1, started(3)], [4, replacedBy(1)]]);
+    });
+
+    test('whatever comes, the numbers add up', () => {
+        const events = long(3000);
+        const count = (rows: Row[], what: RegExp) => rows.reduce((sum, row) => {
+            const [, many] = what.exec(sentence(row)) ?? [];
+            return sum + (many ? Number(many.replace(/^a .*/, '1').replace(/ .*/, '')) : 0);
+        }, 0);
+        const rows = happened(events).filter(({ events: [first] }) =>
+            first!.data.workload_type === 'deployment');
+        const of = (name: string) => events.filter(({ event_name, data }) =>
+            event_name === name && data.workload_type === 'deployment'
+            && data.outcome !== 'failed').length;
+        const pairs = count(rows, /replaced (.+), now/);
+        expect(pairs).toBeGreaterThan(100);
+        expect(pairs + count(rows, /started (.+)/)).toBe(of('agent_registered'));
+        expect(pairs + count(rows, /stopped (.+)/)).toBe(of('agent_terminated'));
     });
 });
 
