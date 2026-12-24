@@ -11,6 +11,7 @@ import { Header, type PageName } from '../ui/Header';
 import { ReadingProvider } from '../ui/motion';
 import { Notice } from '../ui/Notice';
 import { focusHeading } from './focus';
+import { useKeptRange } from './runsOfEngine';
 import { workloadName } from './search';
 import { SearchBox } from './SearchBox';
 import styles from './Shell.module.css';
@@ -84,6 +85,7 @@ export function Shell() {
     const { data, error } = useEngine();
     const info = useConsoleInfo().data;
     const current = usePageName();
+    const home = useKeptRange()('/');
     const gate = useTokenGate(data, error);
     useFocusAfter(gate.asking);
     const shown = gate.asking ? undefined : data;
@@ -101,7 +103,7 @@ export function Shell() {
     ) : <Connecting error={error} />;
     return (
         <ReadingProvider value={data?.clock.local}>
-            <Header current={current} lost={lost}
+            <Header current={current} home={home} lost={lost}
                 address={shown && info?.socket.replace(/^tcp:\/\//, '')}
                 search={shown && <SearchBox workloads={shown.workloads} agents={shown.agents} />} />
             {gate.asking

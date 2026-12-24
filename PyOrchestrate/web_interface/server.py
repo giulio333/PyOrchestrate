@@ -8,6 +8,7 @@ so the event loop remains available for health checks and other requests.
 """
 
 import json
+import logging
 from typing import Dict, Any, Optional, List
 from fastapi import FastAPI, HTTPException, Depends, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -58,6 +59,19 @@ async def _refuse_other_sites(
         if media_type.strip().lower() != "application/json":
             return JSONResponse({"detail": _NOT_JSON}, status_code=415)
     return await call_next(request)
+
+
+def _worth_logging(record: logging.LogRecord) -> bool:
+    """Leave out of the access log the readings of the API that succeed.
+
+    One open console makes some 130 000 of them a day. ``record.args`` is what
+    uvicorn gives: client, method, path with its query, HTTP version and status.
+    """
+    if not isinstance(record.args, tuple) or len(record.args) != 5:
+        return True
+    _, method, path, _, status = record.args
+    reading = method == "GET" and str(path).startswith("/api/")
+    return not (reading and isinstance(status, int) and status < 400)
 
 
 class ScaleRequest(BaseModel):
@@ -324,6 +338,7 @@ class PyOrchestrateWebServer:
 
     def run(self):
         """Run the web server."""
+        logging.getLogger("uvicorn.access").addFilter(_worth_logging)
         uvicorn.run(
             self.app, host=self.config.host, port=self.config.port, log_level="info"
         )

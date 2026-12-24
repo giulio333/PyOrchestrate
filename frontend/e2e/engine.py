@@ -84,9 +84,18 @@ class Lingering(BaseThreadAgent):
         time.sleep(6)
 
 
+def add_done_jobs(engine: Orchestrator) -> None:
+    """Jobs that end after cleanup has failed."""
+    while engine.workload("cleanup").result is None:
+        time.sleep(0.01)
+    for number in range(1, 7):
+        engine.apply(JobSpec(f"done-{number}", AgentTemplate(Report)))
+
+
 # What only one test needs, added with --extra <name>.
 EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
     "export": lambda engine: engine.apply(JobSpec("export", AgentTemplate(Export))),
+    "done": add_done_jobs,
     "odd": lambda engine: engine.apply(
         DeploymentSpec("a/b <i>x</i>", AgentTemplate(Publisher), 1)
     ),

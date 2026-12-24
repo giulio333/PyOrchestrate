@@ -49,6 +49,9 @@ Default settings:
 
 The option is named `--socket` for compatibility, but it expects a ZeroMQ TCP address.
 
+The access log leaves out the `GET` requests under `/api` that succeed, which an
+open console makes every two seconds. Errors, changes and pages are logged.
+
 Connect to a custom orchestrator endpoint:
 
 ```bash
@@ -89,7 +92,9 @@ how many Jobs failed, else `All workloads are fine`. Below it are the
 [timeline](#read-the-timeline) and the latest events. On the right, each
 Deployment shows its ready replicas as a ring, its revision and its state, each
 Job its result or what it is waiting for, and the worker slots show how many are
-in use. A name opens the page of the workload.
+in use. Jobs without a result come first, then the ended ones, the latest first:
+beyond five, the older ones are folded, but not one that failed in the last hour.
+A name opens the page of the workload, which keeps the range of the timeline.
 
 ### Read the Timeline
 

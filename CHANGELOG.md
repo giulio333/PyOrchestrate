@@ -140,6 +140,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   explicit set of commands allows nothing new. The warning logged for a command
   interface reachable from other hosts now names `invoke` as well.
 
+### Changed
+
+- The access log of `pyorchestrate-web` leaves out the `GET` requests under
+  `/api` that succeed: one open console made some 130 000 lines a day. Errors,
+  changes and pages are still logged.
+
 ### Security
 
 - Any web page open in the browser of someone using `pyorchestrate-web` with

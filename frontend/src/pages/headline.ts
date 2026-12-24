@@ -7,7 +7,7 @@ import { time } from '../ui/format';
 // Seconds a failure stays open, and a retry must last to close it.
 const OPEN_S = 300;
 // Seconds beyond which no failure is told by name, a failed Job's included.
-const TOLD_S = 3600;
+export const TOLD_S = 3600;
 
 export interface Note {
     note: string;

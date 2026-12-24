@@ -3,6 +3,7 @@ import type { MouseEvent } from 'react';
 import { Link } from 'react-router';
 import { MORPH, useReducedMotion } from '../ui/motion';
 import { useMorph } from './morph';
+import { useKeptRange } from './runsOfEngine';
 import { workloadHref } from './search';
 
 interface TimelineNameProps {
@@ -20,7 +21,7 @@ const leaves = (event: MouseEvent) => event.button === 0
 
 export function TimelineName({ name, className, alone, pressed, onPress }: TimelineNameProps) {
     const reduced = useReducedMotion();
-    const href = workloadHref(name);
+    const href = useKeptRange()(workloadHref(name));
     const morph = useMorph(href, alone) && pressed;
     return (
         <Link to={href} viewTransition={!reduced} className={className}

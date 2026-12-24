@@ -15,7 +15,7 @@ import { useHeadingAfter } from './focus';
 import pages from './Overview.module.css';
 import { readRun } from './reading';
 import { Replicas } from './Replicas';
-import { RANGES, useRange, useRuns } from './runsOfEngine';
+import { RANGES, useKeptRange, useRange, useRuns } from './runsOfEngine';
 import { workloadHref, workloadName } from './search';
 import { Settings } from './Settings';
 import { deploymentNote, jobWords, noReplicas } from './workloadPage';
@@ -85,6 +85,7 @@ function Loaded({ data, live, workload }: {
 
 function Unknown({ name }: { name: string }) {
     const reduced = useReducedMotion();
+    const kept = useKeptRange();
     // The workload may be created again under the focus.
     const page = useRef<HTMLElement>(null);
     useHeadingAfter(page);
@@ -92,7 +93,7 @@ function Unknown({ name }: { name: string }) {
         <main ref={page}>
             <h1 tabIndex={-1}>There is no workload called &quot;{name}&quot;</h1>
             <p className={pages.hint}>
-                <Link to="/" viewTransition={!reduced}>Overview</Link>
+                <Link to={kept('/')} viewTransition={!reduced}>Overview</Link>
             </p>
         </main>
     );

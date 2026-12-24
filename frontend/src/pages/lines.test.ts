@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
 import type { Workload } from '../api/types';
 import { job, log, T, workload } from '../timeline/fake';
 import { buildRuns } from '../timeline/runs';
-import { deploymentRow, jobRow } from './lines';
+import { deploymentRow, jobRow, orderJobs } from './lines';
 
 beforeEach(() => vi.stubEnv('TZ', 'UTC'));
 afterEach(() => vi.unstubAllEnvs());
@@ -107,4 +107,46 @@ test('does not take the run of a Job that had the name before', () => {
     past.start(T, 'report', report({ workload_id: 'aaaa' }));
     const runs = buildRuns(past.events, []);
     expect(jobRow(report({ workload_id: 'bbbb' }), runs, T).chip).toBeUndefined();
+});
+
+describe('orderJobs', () => {
+    const done = (name: string) => job(name, { result: 'succeeded' });
+    /** Ended jobs, each with its end as so many seconds before T. */
+    const order = (ends: Record<string, number>, ...jobs: Workload[]) => {
+        const past = log();
+        for (const item of jobs) {
+            const ago = ends[item.name];
+            if (ago === undefined) continue;
+            past.start(T - ago - 10, item.name, item);
+            past.end(T - ago, item.name, item, 'stopped');
+        }
+        const { shown, older } = orderJobs(jobs, buildRuns(past.events, []), T);
+        const names = (list: Workload[]) => list.map(item => item.name);
+        return [names(shown), names(older)];
+    };
+    const six = ['a', 'b', 'c', 'd', 'e', 'f'];
+
+    it('puts those without a result first, then the newest end', () => {
+        const jobs = [done('old'), done('new'), job('running'), job('waiting', { queued: 1 })];
+        expect(order({ old: 500, new: 100 }, ...jobs))
+            .toEqual([['running', 'waiting', 'new', 'old'], []]);
+    });
+
+    it('folds what is beyond five ended ones', () => {
+        const ends = Object.fromEntries(six.map((name, i) => [name, 100 * (i + 1)]));
+        expect(order(ends, job('running'), ...six.map(done)))
+            .toEqual([['running', 'a', 'b', 'c', 'd', 'e'], ['f']]);
+    });
+
+    it('never folds a job that failed less than an hour ago', () => {
+        const ends = Object.fromEntries(six.map((name, i) => [name, 100 * (i + 1)]));
+        const failed = (name: string) => job(name, { result: 'failed' });
+        const jobs = [...six.map(done), failed('lately'), failed('long-ago')];
+        expect(order({ ...ends, lately: 3599, 'long-ago': 3600 }, ...jobs))
+            .toEqual([['a', 'b', 'c', 'd', 'e', 'lately'], ['f', 'long-ago']]);
+    });
+
+    it('takes a job whose end is not known for the oldest', () => {
+        expect(order({ a: 9000 }, done('forgotten'), done('a'))[0]).toEqual(['a', 'forgotten']);
+    });
 });

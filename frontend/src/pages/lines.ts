@@ -2,7 +2,7 @@
 import type { Workload } from '../api/types';
 import { type Run, sameId, slotWaiters } from '../timeline/runs';
 import { duration, time } from '../ui/format';
-import { settled } from './headline';
+import { settled, TOLD_S } from './headline';
 
 export interface DeploymentLine {
     desired: number;
@@ -86,4 +86,26 @@ export function jobRow(workload: Workload, runs: Run[], now: number): JobLine {
         line.detail = duration(to - run!.from);
     }
     return line;
+}
+
+// Ended Jobs shown before the rest is folded.
+const SHOWN_ENDED = 5;
+
+/**
+ * The Jobs as listed: those without a result, then the ended ones, newest first.
+ * The older ones are folded, but not a failure of the last hour.
+ */
+export function orderJobs(jobs: Workload[], runs: Run[], now: number) {
+    // An end the history no longer holds counts as the oldest.
+    const ended = jobs.filter(job => job.result !== null)
+        .map(job => ({ job, end: lastRun(job, runs)?.to ?? -Infinity }))
+        .sort((a, b) => (a.end === b.end ? 0 : a.end > b.end ? -1 : 1));
+    const recent = ({ job, end }: (typeof ended)[number]) =>
+        job.result === 'failed' && now - end < TOLD_S;
+    const listed = ended.filter((item, i) => i < SHOWN_ENDED || recent(item));
+    const names = new Set(listed.map(item => item.job));
+    return {
+        shown: [...jobs.filter(job => job.result === null), ...listed.map(item => item.job)],
+        older: ended.filter(item => !names.has(item.job)).map(item => item.job),
+    };
 }

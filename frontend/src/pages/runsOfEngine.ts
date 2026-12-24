@@ -22,6 +22,13 @@ export function useRange() {
     return { range, choose };
 }
 
+/** The address with the range shown now, which the default needs not say. */
+export function useKeptRange() {
+    const { range } = useRange();
+    return (path: string) =>
+        (range === RANGES[0] ? path : `${path}?range=${range.value}`);
+}
+
 /** The runs, built again only when an event or an agent that matters is new. */
 export function useRuns({ events, agents }: EngineState): Run[] {
     const alive = agents.filter(agent => agent.alive && agent.workload !== null);

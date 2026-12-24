@@ -5,9 +5,10 @@ import { JobMark } from '../ui/JobMark';
 import { ReplicaRing } from '../ui/ReplicaRing';
 import { Slots } from '../ui/Slots';
 import { WorkloadRow } from '../ui/WorkloadRow';
-import { deploymentRow, jobRow } from './lines';
+import { deploymentRow, jobRow, orderJobs } from './lines';
 import { aloneAmong, useMorph } from './morph';
 import styles from './Overview.module.css';
+import { useKeptRange } from './runsOfEngine';
 import { workloadHref } from './search';
 
 interface WorkloadsProps {
@@ -31,7 +32,7 @@ interface RowProps {
 
 function Deployment({ workload, alone, pressed, failing }: RowProps & { failing: boolean }) {
     const { desired, ready, ...words } = deploymentRow(workload, failing);
-    const href = workloadHref(workload.name);
+    const href = useKeptRange()(workloadHref(workload.name));
     const morph = useMorph(href, alone) && !pressed;
     return (
         <WorkloadRow name={workload.name} href={href} morph={morph} {...words}
@@ -41,11 +42,37 @@ function Deployment({ workload, alone, pressed, failing }: RowProps & { failing:
 
 function Job({ workload, alone, pressed, runs, now }: RowProps & { runs: Run[]; now: number }) {
     const { mark, ...words } = jobRow(workload, runs, now);
-    const href = workloadHref(workload.name);
+    const href = useKeptRange()(workloadHref(workload.name));
     const morph = useMorph(href, alone) && !pressed;
     return (
         <WorkloadRow name={workload.name} href={href} morph={morph} {...words}
             mark={<JobMark state={mark} />} />
+    );
+}
+
+function Jobs({ jobs, alone, pressed, runs, now }: {
+    jobs: Workload[];
+    alone: (name: string) => boolean;
+    pressed: string | null;
+    runs: Run[];
+    now: number;
+}) {
+    const { shown, older } = orderJobs(jobs, runs, now);
+    const row = (item: Workload) => (
+        <Job key={item.name} workload={item} alone={alone(item.name)}
+            pressed={pressed === item.name} runs={runs} now={now} />
+    );
+    return (
+        <section>
+            <h2 className={styles.heading}>Jobs</h2>
+            <div className={styles.rows}>{shown.map(row)}</div>
+            {older.length > 0 && (
+                <details className={styles.older}>
+                    <summary>{older.length} older {older.length === 1 ? 'job' : 'jobs'}</summary>
+                    <div className={styles.rows}>{older.map(row)}</div>
+                </details>
+            )}
+        </section>
     );
 }
 
@@ -69,15 +96,7 @@ export function Workloads(props: WorkloadsProps) {
                 </section>
             )}
             {jobs.length > 0 && (
-                <section>
-                    <h2 className={styles.heading}>Jobs</h2>
-                    <div className={styles.rows}>
-                        {jobs.map(item => (
-                            <Job key={item.name} workload={item} alone={alone(item.name)}
-                                pressed={pressed === item.name} runs={runs} now={now} />
-                        ))}
-                    </div>
-                </section>
+                <Jobs jobs={jobs} alone={alone} pressed={pressed} runs={runs} now={now} />
             )}
             <section>
                 <h2 className={styles.heading}>Worker slots</h2>

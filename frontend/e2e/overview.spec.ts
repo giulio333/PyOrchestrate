@@ -464,3 +464,59 @@ test('the name of a workload that is gone is plain, and the focus stays in its r
         await expect(timeline(page).getByText('publisher', { exact: true })).toBeVisible();
         await expect(lines(page, 'publisher')).toBeFocused();
     });
+
+test.describe('with many jobs that have ended', () => {
+    test.use({ options: { extras: ['export', 'done'] } });
+
+    test('folds the older ones, never a recent failure', async ({ page, console }) => {
+        await page.goto(console.url);
+        const jobs = aside(page).locator('section').filter({
+            has: page.getByRole('heading', { name: 'Jobs' }),
+        });
+        const shown = jobs.locator('a:visible');
+        // The one that runs, the five that ended last, and the failure of a moment ago.
+        await expect(shown).toHaveCount(7, { timeout: 20_000 });
+        await expect(shown.first()).toContainText('export');
+        await expect(shown.last()).toContainText('cleanup');
+        const older = jobs.locator('details');
+        await expect(older).not.toHaveAttribute('open');
+        await older.getByText('2 older jobs', { exact: true }).click();
+        await expect(shown).toHaveCount(9);
+        await expect(older.locator('a').last()).toContainText('nightly-report');
+        // The readings that follow leave it open.
+        await page.waitForTimeout(2500);
+        await expect(older).toHaveAttribute('open', '');
+    });
+});
+
+test('keeps the range between the Overview and a workload', async ({ page, console }) => {
+    await open(page, `${console.url}/?range=1h`);
+    const row = aside(page).getByRole('link', { name: /collector/ });
+    const home = page.getByRole('navigation').getByRole('link', { name: 'Overview' });
+    await row.click();
+    await expect(page).toHaveURL(`${console.url}/workloads/collector?range=1h`);
+    await home.click();
+    await expect(page).toHaveURL(`${console.url}/?range=1h`);
+    await timeline(page).getByRole('link', { name: 'collector' }).click();
+    await expect(page).toHaveURL(`${console.url}/workloads/collector?range=1h`);
+    await page.getByRole('link', { name: 'PyOrchestrate, overview' }).click();
+    await expect(page).toHaveURL(`${console.url}/?range=1h`);
+    // The focus moves with the page, and would close a list opened before.
+    await expect(heading(page)).toBeFocused();
+    const search = page.getByRole('combobox', { name: 'Search' });
+    await search.fill('publisher');
+    await page.getByRole('option', { name: 'publisher' }).click();
+    await expect(page).toHaveURL(`${console.url}/workloads/publisher?range=1h`);
+    await expect(heading(page)).toBeFocused();
+    // The page already open: the focus goes to its heading, range or not.
+    await search.fill('publisher');
+    await page.getByRole('option', { name: 'publisher' }).click();
+    await expect(heading(page)).toBeFocused();
+    await page.goto(`${console.url}/workloads/ghost?range=6h`);
+    await main(page).getByRole('link', { name: 'Overview' }).click();
+    await expect(page).toHaveURL(`${console.url}/?range=6h`);
+    // The default is not written.
+    await page.getByRole('button', { name: '15 min', exact: true }).click();
+    await row.click();
+    await expect(page).toHaveURL(`${console.url}/workloads/collector`);
+});

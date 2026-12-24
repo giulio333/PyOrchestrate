@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router';
 import type { Agent, Workload } from '../api/types';
 import { useReducedMotion } from '../ui/motion';
 import { focusHeading } from './focus';
+import { useKeptRange } from './runsOfEngine';
 import { type Found, search, workloadName } from './search';
 import styles from './SearchBox.module.css';
 
@@ -14,10 +15,11 @@ function useGoTo() {
     const navigate = useNavigate();
     const { pathname } = useLocation();
     const reduced = useReducedMotion();
+    const kept = useKeptRange();
     return (href: string) => {
         // The path does not change, so nothing else would take the focus of the option.
         if (workloadName(pathname)?.name === workloadName(href)?.name) focusHeading();
-        void navigate(href, { viewTransition: !reduced });
+        void navigate(kept(href), { viewTransition: !reduced });
     };
 }
 

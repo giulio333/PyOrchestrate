@@ -60,3 +60,21 @@
 .slots {
     margin-top: 22px;
 }
+
+.older {
+    margin-top: 26px;
+}
+
+.older summary {
+    min-height: var(--size-field);
+    cursor: pointer;
+    color: var(--ink-soft);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: var(--size-field);
+}
+
+/* The space under the summary is its own height. */
+.older .rows {
+    margin-top: var(--space-2);
+}
