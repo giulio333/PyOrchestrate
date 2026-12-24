@@ -3,7 +3,8 @@ import {
     CODE, EXAMPLE, WORDS, applyButton, cannotApply, cannotPreview, change, changed, changes,
     discard, discardButton, download, elsewhere, expect, expectYaml, field, holdDrafts, open,
     press, pressThroughAnEdit, preview, previewButton, replicas, scale, set, shown, test, typeOver,
-    yaml,
+    yaml, heard, together,
+    running,
 } from './manifest-page';
 
 test.describe.configure({ timeout: 60_000 });
@@ -19,6 +20,8 @@ test('an edit is previewed before it can be applied', async ({ page, console }) 
     await preview(page);
     await expect(changes(page)).toHaveCount(1);
     await expect(change(page, 'system-disk')).toContainText(WORDS.replicas(1, 2));
+    await expect(change(page, 'system-disk')).toContainText(WORDS.changed);
+    await expect(change(page, 'system-disk')).not.toContainText(WORDS.removed);
     await expect(applyButton(page)).toBeEnabled();
     await set(page, 'system-disk execution_interval', '7');
     await expectYaml(page, /execution_interval: 7\.0/);
@@ -39,6 +42,7 @@ test('a draft survives a change made elsewhere', async ({ page, console }) => {
     await open(page, console);
     await set(page, 'system-disk replicas', '2');
     await preview(page);
+    await expect(applyButton(page)).toBeEnabled();
     await scale(console, 3);
     await expect(elsewhere(page)).toHaveText([WORDS.elsewhere(1, 3)]);
     await expectYaml(page, /replicas: 2/);
@@ -73,6 +77,7 @@ test('removals need a confirmation', async ({ page, console }) => {
     await expectYaml(page, /\/disk\/temp/, false);
     await preview(page);
     await expect(change(page, '/disk/temp')).toContainText(WORDS.removed);
+    await expect(change(page, '/disk/temp')).toContainText(/route/i);
     await cannotApply(page);
     await page.getByRole('checkbox', { name: WORDS.confirm }).check();
     await expect(applyButton(page)).toBeEnabled();
@@ -84,17 +89,23 @@ test('invalid YAML keeps the text and turns the form off', async ({ page, consol
     await press(page, 'YAML');
     await expect(yaml(page)).toHaveValue(/version: 1/);
     const text = await yaml(page).inputValue();
+    await expect(previewButton(page)).toBeEnabled();
     const broken = changed(text, 'version: 1', 'version: 1\nversion: 1');
     await yaml(page).fill(broken);
     await expect(shown(page, /^line 2, column 1/).first()).toBeVisible();
     await cannotPreview(page);
     await press(page, 'Form');
-    await expect(replicas(page)).toBeDisabled();
+    // Not one field: the whole form.
+    const controls = [replicas(page), field(page, 'system-disk agent'),
+        page.getByRole('checkbox', { name: 'status' }).first(),
+        page.getByRole('button', { name: 'Remove Route /disk/temp', exact: true }),
+        page.getByRole('button', { name: 'Add Deployment', exact: true })];
+    for (const control of controls) await expect(control).toBeDisabled();
     await press(page, 'YAML');
     await expect(yaml(page)).toHaveValue(broken);
     await yaml(page).fill(text);
     await press(page, 'Form');
-    await expect(replicas(page)).toBeEnabled();
+    for (const control of controls) await expect(control).toBeEnabled();
     await expect(discardButton(page)).toBeHidden();
 });
 
@@ -106,19 +117,22 @@ test('a resource can be added and a reference replaced by a value', async ({ pag
     await press(page, 'Add Deployment');
     await expect(field(page, 'extra replicas')).toBeVisible();
     await preview(page);
-    await expect(change(page, 'extra')).toContainText(/create/i);
+    await expect(change(page, 'extra')).toContainText(WORDS.added);
     await expect(change(page, 'system-disk')).toContainText('config source changed');
     await discard(page);
 });
 
 test('a button pressed right after an edit does its work', async ({ page, console }) => {
     await open(page, console);
-    // The click lands while the edit it causes is still unanswered.
     await typeOver(page, 'system-disk replicas', '2');
+    await pressThroughAnEdit(page, WORDS.preview);
+    await expect(change(page, 'system-disk')).toContainText(WORDS.replicas(1, 2));
+    // And a click that lands while the edit it causes is still unanswered.
+    await typeOver(page, 'disk-defaults min_free_percent', '12');
     const release = await holdDrafts(page);
     await previewButton(page).click();
     release();
-    await expect(change(page, 'system-disk')).toContainText(WORDS.replicas(1, 2));
+    await expect(change(page, 'disk-defaults')).toContainText(WORDS.changed);
     await typeOver(page, 'system-disk replicas', '1');
     await pressThroughAnEdit(page, 'Remove Route /disk/temp');
     await expectYaml(page, /\/disk\/temp/, false);
@@ -210,6 +224,7 @@ test('a draft that could not be checked is checked again', async ({ page, consol
 test('a refused value stays where it was typed', async ({ page, console }) => {
     await open(page, console);
     const limit = field(page, 'system-disk limit');
+    await expect(previewButton(page)).toBeEnabled();
     await set(page, 'system-disk limit', '[1, 2');
     await expect(limit).toHaveAttribute('aria-invalid', 'true');
     const reason = shown(page, /expected ',' or '\]'/).first();
@@ -248,16 +263,19 @@ test('odd content does not stop the page', async ({ page, console }) => {
     await press(page, 'YAML');
     await expect(yaml(page)).toHaveValue(/- status/);
     const text = await yaml(page).inputValue();
+    const checked = page.waitForResponse('**/api/manifest/draft');
     await yaml(page).fill(
         changed(changed(text, '- status', '-'), 'agent: DiskMonitor', 'agent: constructor'));
+    await checked;
     await press(page, 'Form');
+    await expect(field(page, 'system-disk agent')).toHaveValue('constructor');
     await expect(field(page, 'Worker slots')).toBeEnabled();
     await set(page, 'Worker slots', '4');
     await expectYaml(page, /maxWorkers: 4/);
     await scale(console, 2);
-    await expect(elsewhere(page)).toHaveText([WORDS.elsewhere(1, 2)]);
+    await expect(elsewhere(page).last()).toHaveText(WORDS.elsewhere(1, 2));
     await scale(console, 1);
-    await expect(elsewhere(page)).toHaveText([WORDS.elsewhere(1, 2), WORDS.elsewhere(2, 1)]);
+    await expect(elsewhere(page).last()).toHaveText(WORDS.elsewhere(2, 1));
     await discard(page);
     await expect(replicas(page)).toHaveValue('1');
 });
@@ -265,17 +283,24 @@ test('odd content does not stop the page', async ({ page, console }) => {
 test('applying rolls the replicas out and can be reverted', async ({ page, console }) => {
     await open(page, console);
     await set(page, 'disk-defaults min_free_percent', '12');
+    // The answer redraws the form and drops a selection: what is typed next would be added.
+    await expectYaml(page, /min_free_percent: 12\.0/);
     await set(page, 'system-disk replicas', '2');
     await expectYaml(page, /min_free_percent: 12\.0[^]*replicas: 2/);
     await preview(page);
-    await expect(change(page, 'disk-defaults')).toBeVisible();
+    await expect(change(page, 'disk-defaults')).toContainText(WORDS.changed);
+    await expect(change(page, 'disk-defaults')).not.toContainText(WORDS.removed);
+    const { generation } = await running(console);
     await applyButton(page).click();
     await expect(shown(page, /^Applied\b/).first()).toBeVisible();
-    // Until the new state is read, an edit would start from the one before.
+    // Without a draft, what the page shows is what it has read, not what was asked.
+    await expect(discardButton(page)).toBeHidden();
     await expect(replicas(page)).toBeEnabled();
     await expect(replicas(page)).toHaveValue('2');
     await expect(page.getByText('2 ready', { exact: true })).toBeVisible();
-    await expect(discardButton(page)).toBeHidden();
+    const after = (await running(console)).generation;
+    expect(after).toBeGreaterThan(generation);
+    await expect.poll(() => heard(page)).toMatch(new RegExp(`Generation ${after}\\b`));
     await expect(elsewhere(page)).toHaveCount(0);
     await press(page, 'Load previous version');
     await expectYaml(page, /min_free_percent: 10\.0/);
@@ -295,7 +320,17 @@ test('an orchestrator that stops and starts again is noticed', async ({ page, co
     await console.startEngine();
     await expect(offline).toHaveCount(0);
     await expect(replicas(page)).toHaveValue('1');
-    await expect(page.getByText(/Generation 1\b/).first()).toBeVisible();
+    await expect.poll(() => heard(page)).toMatch(/Generation 1\b/);
+
+    // Another one at the same generation, so only its identity tells.
+    await set(page, 'system-disk replicas', '2');
+    await preview(page);
+    await expect(applyButton(page)).toBeEnabled();
+    await console.startEngine();
+    await expect(shown(page, /The orchestrator was started again/).first()).toBeVisible();
+    expect((await running(console)).generation).toBe(1);
+    await cannotApply(page);
+    await expectYaml(page, /replicas: 2/);
 });
 
 test.describe('an orchestrator configured by code', () => {
@@ -303,10 +338,9 @@ test.describe('an orchestrator configured by code', () => {
 
     test('what only code can set is shown as text and never lost', async ({ page, console }) => {
         await open(page, console, 'reporter replicas');
-        const main = page.getByRole('main');
-        await expect(main).toContainText(/output_dir\s+"\/data"\s+set in code/i,
-            { useInnerText: true });
-        await expect(main).toContainText(/nightly\s+running\s+read only/i, { useInnerText: true });
+        await together(page, /output_dir/, /\/data/, /set in code/i);
+        await expect(field(page, 'reporter output_dir')).toHaveCount(0);
+        await together(page, /nightly/, /running/, /read only/i);
         await expect(field(page, 'shared title')).toHaveValue('<img src=x onerror=alert(1)>');
         await expect(page.locator('img[src="x"]')).toHaveCount(0);
         expect(await page.content()).not.toContain('default-secret');

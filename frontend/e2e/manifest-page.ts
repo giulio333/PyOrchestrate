@@ -24,9 +24,12 @@ export const WORDS = {
     /** The checkbox that confirms removals. */
     confirm: /remov/i,
     removed: /delete|Removed/,
+    added: /create|Added/,
+    /** A row of something that stays, and differs. */
+    changed: /update|from \S+ to/,
     /** A change of the replicas, in a row of the preview. */
     replicas: (from: number, to: number) => new RegExp(
-        `replicas\\s*(${from} -> ${to}|${from}\\s+${to}\\b|, from ${from} to ${to})`),
+        `replicas\\s*(${from} -> ${to}|(, )?from ${from} to ${to})`),
     /** The same change, made elsewhere. */
     elsewhere: (from: number, to: number) => new RegExp(
         `deployments\\.system-disk\\.replicas(: ${from} → ${to}|, from ${from} to ${to})$`),
@@ -69,6 +72,43 @@ export const CODE: Program = {
     workloads: { reporter: 1, nightly: 1 },
 };
 
+/** The same program, with Routes of which only one can be written in a manifest. */
+export const CODE_WITH_ROUTES: Program = {
+    prepare: async (_, port) => [`${ROOT}frontend/e2e/manifest_engine.py`, String(port),
+        String(await freePort())],
+    workloads: CODE.workloads,
+};
+
+interface Running {
+    yaml: string;
+    generation: number;
+    view: { configMaps?: Record<string, Record<string, { string?: string; text?: string }>> };
+    code_only: { path: string[]; text: string | null }[];
+}
+
+/** What the orchestrator says is running, asked past the page. */
+export async function running(console: Console): Promise<Running> {
+    const response = await fetch(`${console.url}/api/manifest`);
+    expect(response.ok).toBe(true);
+    return await response.json() as Running;
+}
+
+/** A change made elsewhere, of the kind the form makes. */
+export async function applyElsewhere(console: Console, edits: unknown[]) {
+    const post = async (path: string, body: unknown) => {
+        const response = await fetch(`${console.url}/api/manifest/${path}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        const answer = await response.json() as { yaml: string };
+        expect(response.ok, JSON.stringify(answer)).toBe(true);
+        return answer;
+    };
+    const live = await running(console);
+    const { yaml: text } = await post('draft', { yaml: live.yaml, edits });
+    await post('apply', { yaml: text, expected_generation: live.generation, prune: true });
+}
+
 export async function scale(console: Console, replicas: number) {
     await promisify(execFile)(PYTHON, ['-m', 'PyOrchestrate.cli', 'scale', 'system-disk',
         String(replicas), '--socket', console.engine.address], { cwd: ROOT });
@@ -96,10 +136,17 @@ export const change = (page: Page, resource: string) =>
 export const elsewhere = (page: Page) =>
     page.getByRole('list', { name: 'Changed elsewhere' }).getByRole('listitem');
 
-/** The button may be there and disabled, or not be there at all. */
-async function cannot(page: Page, name: RegExp) {
-    await expect(page.getByRole('button', { name, disabled: false })).toHaveCount(0);
+/** Holds true now and for a moment: nothing that only comes true later passes. */
+export async function stays(page: Page, holds: () => Promise<boolean>) {
+    for (let look = 0; look < 6; look++) {
+        expect(await holds(), `look ${look + 1}`).toBe(true);
+        await page.waitForTimeout(150);
+    }
 }
+
+/** The button may be there and disabled, or not be there at all. */
+const cannot = (page: Page, name: RegExp) => stays(page,
+    async () => await page.getByRole('button', { name, disabled: false }).count() === 0);
 
 export const cannotPreview = (page: Page) => cannot(page, WORDS.preview);
 export const cannotApply = (page: Page) => cannot(page, WORDS.apply);
@@ -126,8 +173,11 @@ export async function typeOver(page: Page, name: string, text: string) {
 /** Looks at the YAML view, then goes back to the form. */
 export async function expectYaml(page: Page, pattern: RegExp, found = true) {
     await press(page, 'YAML');
-    if (found) await expect(yaml(page)).toHaveValue(pattern);
-    else await expect(yaml(page)).not.toHaveValue(pattern);
+    // An empty text holds nothing, and proves nothing.
+    await expect.poll(async () => {
+        const text = await yaml(page).inputValue();
+        return text !== '' && pattern.test(text) === found;
+    }, `the YAML ${found ? 'holds' : 'has lost'} ${pattern}`).toBe(true);
     await press(page, 'Form');
 }
 
@@ -158,9 +208,41 @@ export async function pressThroughAnEdit(page: Page, name: string | RegExp) {
     const answered = page.waitForResponse('**/api/manifest/draft');
     await page.mouse.down();
     await (await answered).finished();
-    // For the page to draw the answer before the pointer goes up.
-    await page.waitForTimeout(200);
+    // Two frames: the page has read the answer and drawn what it draws.
+    await page.evaluate(() => new Promise(drawn => {
+        requestAnimationFrame(() => requestAnimationFrame(drawn));
+    }));
     await page.mouse.up();
+}
+
+/** Holds the readings of the running state; resolves once one is being held. */
+export async function holdReadings(page: Page): Promise<() => void> {
+    let release = () => {};
+    let held = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const asked = new Promise<void>(resolve => { held = resolve; });
+    await page.route('**/api/manifest', async route => {
+        held();
+        await gate;
+        await route.continue();
+    });
+    await asked;
+    return release;
+}
+
+/** What a screen reader is told of the page: rolling figures are one number. */
+export const heard = (page: Page) => page.locator('body').ariaSnapshot();
+
+/** Some three lines in a row hold all of these, in whatever order. */
+export async function together(page: Page, ...patterns: RegExp[]) {
+    await expect.poll(async () => {
+        const lines = (await page.getByRole('main').innerText()).split('\n')
+            .filter(line => line.trim() !== '');
+        return lines.some((_, at) => {
+            const near = lines.slice(at, at + 3).join(' ');
+            return patterns.every(pattern => pattern.test(near));
+        });
+    }, `together: ${patterns.join(' ')}`).toBe(true);
 }
 
 export async function download(page: Page): Promise<string> {
