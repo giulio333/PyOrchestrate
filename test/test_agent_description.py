@@ -5,6 +5,7 @@ from dataclasses import asdict
 import functools
 from importlib import import_module
 import json
+from pathlib import Path
 import runpy
 import sys
 from typing import (
@@ -357,6 +358,9 @@ class Box(Generic[Token]):
         (Box[int], "Box[int]"),
         (Token, "Token"),
         (type[Probe], "type[Probe]"),
+        # Python 3.13 defines it in `pathlib._local`.
+        (Path, "pathlib.Path"),
+        (dict[str, Path], "dict[str, pathlib.Path]"),
         (ForwardRef("Later"), "Later"),
         (Any, "Any"),
         (None, "None"),
