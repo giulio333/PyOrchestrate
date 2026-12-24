@@ -13,6 +13,7 @@ from test.test_web_manifest import free_port
 PAGES = [
     "/",
     "/history",
+    "/logs",
     "/manifest",
     "/workloads/collector",
     "/workloads/a/b%20c",

@@ -68,6 +68,7 @@ def test_a_line_and_what_comes_with_it(engine):
                 "seq": 1,
                 "t": 12.5,
                 "level": "ERROR",
+                "level_no": 40,
                 "agent": "report",
                 "workload": "report",
                 "instance_id": "2" * 32,
