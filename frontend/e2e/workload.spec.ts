@@ -610,13 +610,21 @@ test.describe('of Jobs that ended', () => {
     });
 
     test('runs again one that ends before the next reading', async ({ page, console }) => {
+        const report = () => api<{ workload_id: string; result: string | null }>(
+            console, 'workloads/nightly-report');
+        const first = await report();
         await open(page, console, 'nightly-report');
-        for (const count of [2, 3]) {
-            await button(page, 'Run again').click();
-            await expect(runs(page)).toHaveCount(count);
-            await fact(page, 'Done');
-            await expect(button(page, 'Run again')).not.toHaveAttribute('aria-disabled', 'true');
-        }
+        const readings = await held(page, '**/api/workloads');
+        await button(page, 'Run again').click();
+        await expect.poll(async () => {
+            const { workload_id, result } = await report();
+            return workload_id !== first.workload_id && result;
+        }).toBe('succeeded');
+        await expect(button(page, 'Starting')).toBeVisible();
+        readings();
+        // Never seen running: the button is back all the same.
+        await expect(button(page, 'Run again')).not.toHaveAttribute('aria-disabled', 'true');
+        await fact(page, 'Done');
         await expect(page.getByRole('alert')).toHaveCount(0);
     });
 

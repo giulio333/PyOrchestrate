@@ -52,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `history` also returns `instance`, which changes when the orchestrator is
   restarted, and `now`, its clock, comparable with the events' `t_wall`.
   `pyorchestrate-web` has a new `GET /api/console` endpoint that says which
-  orchestrator it talks to and whether it can scale and cancel. See
+  orchestrator it talks to and whether it can scale, cancel and rerun. See
   [What Can Be Changed](https://pyorchestrate.mintlify.app/cli/web-interface#what-can-be-changed).
 
 - `pyorchestrate validate` and `pyorchestrate run` check and run a YAML manifest
