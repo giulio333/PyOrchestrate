@@ -81,7 +81,8 @@ longer to show a problem. The snapshot's `available` counts the replicas past it
 `rollout()` again to go back. Every replica needs a worker slot: a queued one
 is not ready, so it holds the rollout.
 
-A replaced process that ignores its stop for `agent_stop_timeout` is terminated.
+A replaced process that ignores its stop for `agent_stop_timeout` is terminated,
+with the processes it started.
 A thread cannot be: until it returns it keeps its slot and holds the rollout.
 The same applies to a removed workload.
 

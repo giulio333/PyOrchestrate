@@ -7,7 +7,6 @@ from dataclasses import replace
 from importlib import import_module
 import inspect
 import multiprocessing
-from multiprocessing import resource_tracker
 from multiprocessing.process import BaseProcess
 import os
 from pathlib import Path
@@ -114,29 +113,6 @@ def _stop_signals() -> Iterator[Callable[[], bool]]:
             signal.signal(signum, handler)
 
 
-@contextmanager
-def _sigint_blocked() -> Iterator[None]:
-    """Block SIGINT in the threads started meanwhile, and in their children.
-
-    Ctrl+C reaches every process in the terminal's foreground group. An agent
-    killed by it skips ``on_stop``, and one waiting on its stop event leaves the
-    event locked, so the engine hangs setting it. Agents are launched by the
-    engine's threads and inherit their mask: only this process gets the signal.
-    """
-    if not hasattr(signal, "pthread_sigmask"):  # Windows
-        yield
-        return
-    if multiprocessing.get_start_method() != "fork":
-        # Python 3.11 unblocks SIGINT in the thread that starts the tracker. It
-        # must not be the one that launches the first agent.
-        resource_tracker.ensure_running()
-    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
-    try:
-        yield
-    finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
-
-
 def _admit(
     orchestrator: Orchestrator,
     manifest: CompiledManifest,
@@ -156,8 +132,7 @@ def _admit(
     with orchestrator._changing():
         for service in manifest.services:
             orchestrator.apply_service(service)
-        with _sigint_blocked():
-            orchestrator.start()
+        orchestrator.start()
         for config_map in manifest.config_maps:
             orchestrator.apply_config_map(config_map)
         for prepared in deployments:

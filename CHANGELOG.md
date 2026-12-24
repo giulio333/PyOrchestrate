@@ -193,6 +193,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or a conclusively abandoned launch. A nonrecoverable loop error or failed
   cleanup is recorded as an attempt failure.
 
+- **Breaking:** Ctrl+C makes `Orchestrator.join()` stop the agents and return, as the
+  `shutdown` command does. It no longer raises `KeyboardInterrupt`: move what an
+  `except KeyboardInterrupt` around it did to after the call. The code of a process agent
+  does not get a `KeyboardInterrupt` either: use `on_close()`. A second Ctrl+C terminates
+  the process agents that have not stopped yet. A program that waits somewhere else,
+  catches `KeyboardInterrupt` and never calls `shutdown()` now waits at its end for its
+  process agents, until the next Ctrl+C: it used to end because the signal killed them. See
+  [Ctrl+C](https://pyorchestrate.mintlify.app/cli/configuration#interrupting-from-the-terminal).
+
+- A process agent terminated because it ignored its stop takes with it the processes it
+  started, such as the agents of a pool, which used to be left running. Those in a process
+  group of their own are left alone.
+
 - The CLI, the web interface and the MCP server send their commands through a
   single function, `PyOrchestrate.client.request`, instead of two copies of
   the same code in `cli.CommandClient` and `web_interface.server.OrchestratorClient`.
@@ -244,6 +257,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Authentication](https://pyorchestrate.mintlify.app/cli/web-interface#authentication).
 
 ### Fixed
+
+- Ctrl+C killed the process agents in the middle of their work, each with a
+  `Lifecycle failed` line and a traceback, and `on_stop()` did not run. With thread
+  agents, the program never ended. The signal now reaches only the main program, which
+  stops the agents, as `pyorchestrate run` already did.
 
 - The values of `LoggerFactory.set_defaults()` did not reach an agent that runs in a
   process of its own, where processes start with `spawn` (macOS, Windows): its log

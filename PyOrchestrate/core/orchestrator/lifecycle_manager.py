@@ -1,11 +1,15 @@
 """Agent lifecycle management for registration, startup, and termination."""
 
+import os
 import threading
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+import psutil
 
 from PyOrchestrate.core.attempt import AttemptKey, AttemptOutcome, OutcomeKind
 from PyOrchestrate.core.orchestrator.runtime_monitor import RuntimeMonitor
@@ -42,6 +46,34 @@ class LifecycleStartResult:
     @property
     def started(self) -> bool:
         return self.status is LifecycleStartStatus.STARTED
+
+
+def _started_by(pid: int | None) -> list[psutil.Process]:
+    """Return the processes that ``pid`` started and Ctrl+C was meant for."""
+    if pid is None or not hasattr(os, "getpgid"):  # Windows
+        return []
+    started: list[psutil.Process] = []
+    with suppress(psutil.Error, OSError):
+        group = os.getpgid(pid)
+        for process in psutil.Process(pid).children(recursive=True):
+            with suppress(OSError):
+                if os.getpgid(process.pid) == group:
+                    started.append(process)
+    return started
+
+
+def _terminate(instance: Any) -> None:
+    """Terminate a process agent and the processes it started.
+
+    A terminated agent cannot end them itself, and the agents of a pool ignore
+    Ctrl+C: they would outlive the program. A process in a group of its own is
+    left alone, being meant to stay.
+    """
+    started = _started_by(getattr(instance, "pid", None))
+    instance.terminate()
+    for process in started:
+        with suppress(psutil.Error):
+            process.terminate()
 
 
 class AgentLifecycleManager:
@@ -324,7 +356,7 @@ class AgentLifecycleManager:
                 f"Force-terminating failed process agent '{agent.name}'."
             )
             try:
-                terminate()
+                _terminate(instance)
                 agent._join_instance(
                     timeout=self._FAILED_START_CLEANUP_TIMEOUT,
                     attempt=attempt,
@@ -411,7 +443,7 @@ class AgentLifecycleManager:
                 f"Force-terminating process agent '{agent_name}', which did not stop."
             )
             try:
-                getattr(handle, "terminate")()
+                _terminate(handle)
             except Exception as error:
                 self.logger.error(f"Failed to terminate '{agent_name}': {error}")
 
@@ -499,7 +531,7 @@ class AgentLifecycleManager:
                 f"Force-terminating process agent '{agent.name}' during shutdown."
             )
             try:
-                terminate()
+                _terminate(instance)
                 agent._join_instance(timeout=self._FAILED_START_CLEANUP_TIMEOUT)
             except Exception as error:
                 self.logger.error(

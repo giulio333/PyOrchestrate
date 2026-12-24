@@ -134,7 +134,4 @@ if __name__ == "__main__":
     garden = build_orchestrator()
     garden.start()
     print(f"Garden orchestrator listening on {ADDRESS}. Ctrl+C to stop.")
-    try:
-        garden.join()
-    except KeyboardInterrupt:
-        garden.shutdown()
+    garden.join()
