@@ -1,6 +1,8 @@
 """What the orchestrator collects of what its agents write."""
 
+import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -89,6 +91,51 @@ class SilencingProcess(Silencing, BaseProcessAgent):
 
 class SilencingThread(Silencing, BaseThreadAgent):
     pass
+
+
+class Unbuildable:
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        raise RuntimeError("no way")
+
+    def execute(self) -> None: ...
+
+
+class UnbuildableProcess(Unbuildable, BaseProcessAgent):
+    pass
+
+
+class UnbuildableThread(Unbuildable, BaseThreadAgent):
+    pass
+
+
+class Sleeping:
+    def execute(self) -> None:
+        super().execute()  # type: ignore[misc]
+        self.logger.info("asleep")  # type: ignore[attr-defined]
+        self.control_events.stop_event.wait()  # type: ignore[attr-defined]
+
+
+class SleepingProcess(Sleeping, BaseProcessAgent):
+    pass
+
+
+class SleepingThread(Sleeping, BaseThreadAgent):
+    pass
+
+
+class LeavingProcess(BaseProcessAgent):
+    def execute(self) -> None:
+        super().execute()
+        sys.exit(3)
+
+
+class SlowToBuild(BaseThreadAgent):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        time.sleep(1)
+
+    def execute(self) -> None: ...
 
 
 class Remembering(BaseThreadAgent):
@@ -319,3 +366,74 @@ def test_a_deployment_that_waits_to_start_again_is_alive(engine):
     wait_for(lambda: lines(engine, min_level_no=40) != [])
 
     assert "breaking" in engine._controller.instance_names
+
+
+# Agents that fail without a word
+
+
+def reasons(engine: Orchestrator) -> set[str]:
+    """What History says of the agents that failed."""
+    errors = engine.event_bus.get_history(event_type="agent_error")
+    return {event.data["error_message"] for event in errors if event.data}
+
+
+@both(UnbuildableProcess, UnbuildableThread)
+def test_a_constructor_that_fails_is_an_error(engine, agent):
+    engine.apply(JobSpec("unbuildable", agent, max_attempts=2))
+    wait_for(lambda: engine.workload("unbuildable").result is not None)
+    wait_for(lambda: len(lines(engine)) == 2)
+
+    first, second = lines(engine)
+    assert "no way" in first.message
+    assert ({first.message}, first.level) == (reasons(engine), "ERROR")
+    assert first.by_orchestrator
+    assert (first.source.agent, first.source.workload) == ("unbuildable",) * 2
+    assert [first.source.generation, second.source.generation] == [1, 2]
+
+
+def test_a_killed_process_is_an_error(engine):
+    engine.apply(DeploymentSpec("sleeping", SleepingProcess, 1))
+    wait_for(lambda: "asleep" in messages(engine))
+    entry = engine.memory.get_agent("sleeping")
+    os.kill(entry.instance.pid, signal.SIGKILL)
+    wait_for(lambda: lines(engine, min_level_no=40) != [])
+
+    line = lines(engine, min_level_no=40)[0]
+    assert line.message == (
+        "Process exited unexpectedly with exit code -9 (its last lines may be missing)"
+    )
+    assert (line.by_orchestrator, line.source.generation) == (True, 1)
+
+
+def test_a_start_that_takes_too_long_is_an_error():
+    with running(agent_start_timeout=0.2) as engine:
+        engine.apply(JobSpec("slow", SlowToBuild))
+        wait_for(lambda: lines(engine, min_level_no=40) != [])
+
+        assert set(messages(engine, min_level_no=40)) == reasons(engine)
+
+
+@both(BreakingProcess, BreakingThread)
+def test_a_failure_the_agent_told_is_not_told_twice(engine, agent):
+    run_job(engine, "breaking", agent)
+    time.sleep(1.3)  # What the orchestrator adds may come a second later.
+
+    assert messages(engine, min_level_no=30) == ["[breaking] Lifecycle failed: 'path'"]
+
+
+def test_an_exit_from_the_code_is_told_once(engine):
+    assert run_job(engine, "leaving", LeavingProcess) is OutcomeKind.FAILED
+    time.sleep(1.3)
+
+    assert messages(engine, min_level_no=30) == ["[leaving] Lifecycle failed: 3"]
+
+
+@both(SleepingProcess, SleepingThread)
+def test_a_replica_asked_to_stop_leaves_no_error(engine, agent):
+    engine.apply(DeploymentSpec("sleeping", agent, 1))
+    wait_for(lambda: "asleep" in messages(engine))
+    engine.scale("sleeping", 0)
+    wait_for(lambda: engine.memory.get_agent("sleeping") is None)
+    time.sleep(1.3)
+
+    assert messages(engine, min_level_no=30) == []

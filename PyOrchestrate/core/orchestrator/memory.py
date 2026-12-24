@@ -398,6 +398,11 @@ class AgentEntry:
                 and self._instance_generation_id == attempt.generation_id
             )
 
+    def log_source(self, key: AttemptKey) -> LogSource:
+        """Return who writes the lines of an attempt."""
+        instance = str(key.instance_id)
+        return LogSource(self.name, self.workload_name, instance, key.generation)
+
     @property
     def instance(self) -> AgentProtocol:
         """
@@ -656,12 +661,7 @@ class AgentEntry:
                 if self.log_target is not None:
                     instance._logs = logs_for(
                         self.log_target,
-                        LogSource(
-                            self.name,
-                            self.workload_name,
-                            str(attempt.key.instance_id),
-                            attempt.key.generation,
-                        ),
+                        self.log_source(attempt.key),
                         process=instance.a_type == "process",
                     )
                 if self.workload_name is not None:

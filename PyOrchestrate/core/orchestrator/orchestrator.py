@@ -642,6 +642,7 @@ class Orchestrator(BaseClass):
             with self._history_lock:
                 if not self._monitor_closing.is_set():
                     self._publish_terminal(entry, terminal)
+            self._end_logs(entry, terminal)
         except Exception as error:
             self.logger.error(f"Failed to record termination for '{name}': {error}")
         finally:
@@ -1128,6 +1129,16 @@ class Orchestrator(BaseClass):
             if self._monitor_closing.is_set() and self.worker_pool.occupied_count == 0:
                 return
             time.sleep(min(self.config.check_interval, 0.05))
+
+    def _end_logs(self, entry: AgentEntry, terminal: TerminalAttempt) -> None:
+        """Say in the logs why an agent failed, if it could not."""
+        if self._log_collector is None:
+            return
+        outcome = terminal.outcome
+        failure = None
+        if outcome.kind is OutcomeKind.FAILED and not terminal.failure_reported:
+            failure = outcome.reason or "Agent failed"
+        self._log_collector.ended(entry.log_source(terminal.key), failure)
 
     def _publish_terminal(self, entry: AgentEntry, terminal: TerminalAttempt) -> None:
         data: dict[str, object] = {
