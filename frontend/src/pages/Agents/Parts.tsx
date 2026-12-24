@@ -37,7 +37,7 @@ export function Capabilities({ answer, entry }: { answer: ClassesAnswer; entry: 
                 <Signature method={method}>
                     <Chip>{side_effects ? 'Side effects' : 'No side effects'}</Chip>
                 </Signature>
-                <p className={`${styles.does} ${styles.doc}`}>{description}</p>
+                <p className={`${styles.does} ${styles.code}`}>{description}</p>
                 <Doc doc={method.doc} of={`${method.name}()`} />
                 <p className={styles.does}>
                     Answers within {timeout} s.

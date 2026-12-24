@@ -3,8 +3,8 @@ import styles from './Agents.module.css';
 import { firstParagraph } from './words';
 
 /**
- * A docstring: its first paragraph, and the rest once opened. It is between quotes, as
- * in the code, because beside it there may be words of PyOrchestrate.
+ * A docstring: its first paragraph, and the rest once opened. The line beside it tells it
+ * from the words of PyOrchestrate.
  */
 export function Doc({ doc, of, otherwise, told = false }: {
     doc: string | null;
@@ -16,21 +16,21 @@ export function Doc({ doc, of, otherwise, told = false }: {
     told?: boolean;
 }) {
     const [first, rest] = firstParagraph(doc);
-    const quote = (at: string) => (told ? '' : `${styles.doc} ${at}`);
+    if (!first) return otherwise && <p className={styles.does}>{otherwise}</p>;
+    if (told && !rest) return null;
     return (
-        <>
-            {!told && first && (
-                <p className={`${styles.does} ${quote(styles.opens!)} ${rest ? '' : styles.closes}`}>
+        <div className={told ? undefined : styles.doc}>
+            {!told && (
+                <p className={styles.does}>
                     <span className={hidden.hidden}>Docstring: </span>{first}
                 </p>
             )}
-            {!first && otherwise && <p className={styles.does}>{otherwise}</p>}
             {rest && (
                 <details className={styles.more}>
                     <summary aria-label={`More about ${of}`}>More</summary>
-                    <p className={quote(styles.closes!)}>{rest}</p>
+                    <p>{rest}</p>
                 </details>
             )}
-        </>
+        </div>
     );
 }
