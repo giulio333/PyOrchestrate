@@ -241,8 +241,8 @@ each field does. Unlike the other runtime commands it prints errors on stderr an
 exits with `1` when it fails.
 
 On the wire the command is `apply_manifest`, and its arguments are the manifest as
-JSON data and an object with the optional keys `dry_run`, `prune` and
-`expected_generation`. It answers with the changes:
+JSON data and an object with the optional keys `dry_run`, `prune`,
+`expected_generation` and `expected_instance`. It answers with the changes:
 
 ```json
 {
@@ -261,12 +261,17 @@ JSON data and an object with the optional keys `dry_run`, `prune` and
 
 `action` is `create`, `update`, `rollout` or `delete`.
 
+To apply only over the state you read, pass the `generation` and the `instance`
+that `get_manifest` returned. Both are needed: an orchestrator that is started
+again counts its generations from the start, so the same number can stand for
+another configuration. When either differs the answer is `409` and nothing changes.
+
 `get_manifest`, which has no CLI command, takes no arguments and reads what is
 running. Like `ps` it returns configuration values, and every preset allows it:
 
 | Field | Meaning |
 |---|---|
-| `instance` | Changes when the orchestrator is started again |
+| `instance` | Changes when the orchestrator is started again. Pass it as `expected_instance` |
 | `generation` | Grows with every change to the resources, `scale` included. Pass it as `expected_generation` |
 | `document` | The manifest of what is running now, however it was started |
 | `code_only` | The `path` and the `text` of [what a manifest cannot express](/cli/configuration#orchestrators-started-from-python) |

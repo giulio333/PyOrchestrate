@@ -459,6 +459,7 @@ class CommandHandler:
             "dry_run": False,
             "prune": False,
             "expected_generation": None,
+            "expected_instance": None,
         }
         if unknown := args[1].keys() - options.keys():
             raise CommandException(f"Unknown options: {sorted(unknown)}", 400)
@@ -468,6 +469,8 @@ class CommandHandler:
                 raise CommandException(f"{name} must be a boolean", 400)
         if type(options["expected_generation"]) not in (int, type(None)):
             raise CommandException("expected_generation must be an integer", 400)
+        if not isinstance(options["expected_instance"], (str, type(None))):
+            raise CommandException("expected_instance must be a string", 400)
         try:
             document = check_document(args[0])
             runtime = runtime_of(self.orchestrator)

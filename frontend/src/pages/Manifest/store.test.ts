@@ -289,7 +289,8 @@ describe('preview and apply', () => {
         expect(sent('/preview')).toEqual([]);
         first.give(drafted('two'));
         await tick();
-        expect(sent('/preview')).toEqual([{ yaml: 'two', expected_generation: 4 }]);
+        expect(sent('/preview')).toEqual([
+            { yaml: 'two', expected_generation: 4, expected_instance: 'one' }]);
         expect(isPreviewed(store.state)).toBe(true);
     });
 
@@ -299,7 +300,8 @@ describe('preview and apply', () => {
         fake.manifest = running({ generation: 5, yaml: 'read', view: withReplicas(2) });
         void store.apply();
         await tick();
-        expect(sent('/apply')).toEqual([{ yaml: 'two', expected_generation: 4, prune: false }]);
+        expect(sent('/apply')).toEqual([{
+            yaml: 'two', expected_generation: 4, expected_instance: 'one', prune: false }]);
         expect(store.state).toMatchObject(
             { busy: null, draft: null, applied: true, previous: 'live' });
         expect(yamlOf(store.state)).toBe('read');
@@ -373,6 +375,8 @@ describe('preview and apply', () => {
     test.each<[Answer, string]>([
         [said(409, 'the generation is 5, not 4'),
             'Something else changed the orchestrator (the generation is 5, not 4). Preview again.'],
+        [said(409, 'the orchestrator was started again: the instance is two, not one'),
+            'The orchestrator was started again. Preview again.'],
         [said(504, 'No answer within 30 s: the changes may have been applied'),
             'No answer within 30 s: the changes may have been applied. '
             + 'The page shows the actual state as soon as it answers.'],

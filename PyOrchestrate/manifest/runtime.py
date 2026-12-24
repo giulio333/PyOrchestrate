@@ -203,6 +203,7 @@ class ManifestRuntime:
         dry_run: bool = False,
         prune: bool = False,
         expected_generation: int | None = None,
+        expected_instance: str | None = None,
     ) -> ApplyResult:
         """Bring the orchestrator to the state a manifest describes.
 
@@ -216,6 +217,9 @@ class ManifestRuntime:
             prune: Allow removing the resources missing from the document. What
                 a manifest cannot express, such as a Job, is never removed.
             expected_generation: Refuse to apply over any other generation.
+            expected_instance: Refuse to apply to any other orchestrator, by the
+                ``instance`` of ``describe``. One that is started again counts
+                its generations from the start, so the same number may come back.
 
         Returns:
             The changes and the resulting generation, which grows by one when
@@ -225,8 +229,9 @@ class ManifestRuntime:
             ManifestConflict: If resources would be removed without ``prune``, a
                 changed field needs a restart, a name is taken by a Job or by a
                 Deployment still stopping, a new agent would lose settings made in
-                code, the generation is another one or changes meanwhile, or
-                another call is in progress. Nothing has changed.
+                code, the instance or the generation is another one, the
+                resources change meanwhile, or another call is in progress.
+                Nothing has changed.
             ManifestError: If the document is invalid. Nothing has changed.
             ManifestApplyError: If the orchestrator refused a change, for example
                 because it is shutting down. Apply the manifest again to finish.
@@ -237,6 +242,11 @@ class ManifestRuntime:
             engine = self.orchestrator
             if engine._monitor_thread is None:
                 raise ManifestConflict("the orchestrator has not started yet")
+            if expected_instance not in (None, engine.instance_id):
+                raise ManifestConflict(
+                    "the orchestrator was started again: the instance is "
+                    f"{engine.instance_id}, not {expected_instance}"
+                )
             now, live = self._read()
             if expected_generation not in (None, now.generation):
                 raise ManifestConflict(

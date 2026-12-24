@@ -211,6 +211,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the lock of the logger, or that of stdout or stderr, while another thread held
   it. Threads of your own can still cause this. See
   [Programs with their own threads](https://pyorchestrate.mintlify.app/learn/agents/types#programs-with-their-own-threads).
+- The Manifest page of the web console could apply a draft to an orchestrator that
+  was started again after the preview, and overwrite a configuration nobody had
+  seen: the generation, the only thing compared, starts over with it. The page now
+  sends the instance too, and asks for a new preview. `apply_manifest`,
+  `ManifestRuntime.apply()` and the `preview` and `apply` endpoints take it as the
+  optional `expected_instance`. See
+  [`apply`](https://pyorchestrate.mintlify.app/cli/runtime-commands#apply).
 - `stats` gave the orchestrator's own uptime to a process agent not started yet.
 - The MCP server marked `cancel_job` as not destructive, although a cancelled Job
   cannot be resumed.

@@ -439,6 +439,24 @@ def test_expected_generation_and_concurrent_apply_conflict(runtime, document):
     assert runtime.generation == 2
 
 
+def test_a_manifest_checked_on_another_instance_is_refused(runtime, document):
+    """The generation alone repeats: every orchestrator counts from the start."""
+    document["orchestrator"]["maxWorkers"] = 5
+    before = state(runtime)
+    for dry_run in (True, False):
+        with pytest.raises(ManifestConflict, match="was started again"):
+            runtime.apply(
+                document,
+                dry_run=dry_run,
+                expected_generation=1,
+                expected_instance="another",
+            )
+    assert state(runtime) == before
+    instance = runtime.describe()["instance"]
+    result = runtime.apply(document, expected_generation=1, expected_instance=instance)
+    assert result.generation == 2
+
+
 def test_replicas_and_max_workers_grow_and_shrink_together(runtime, document):
     document["orchestrator"]["maxWorkers"] = 6
     document["deployments"]["workers"]["replicas"] = 5
