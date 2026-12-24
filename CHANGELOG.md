@@ -30,7 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `pyorchestrate-web` serves a web console: an Overview at `/` with a timeline of
   the runs, a page for each workload at `/workloads/<name>` with its replicas and,
-  with `--allow-control`, Scale and Cancel, and the event history at `/history`.
+  with `--allow-control`, Scale and Cancel, and the event history at `/history`,
+  where the replicas that start, stop or are replaced together are one line.
   Installing it needs no Node. `examples/web_interface_example.py` now starts an
   orchestrator with some workloads together with the console. See
   [Web Console](https://pyorchestrate.mintlify.app/cli/web-interface#web-console).

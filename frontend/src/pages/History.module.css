@@ -91,6 +91,12 @@
     outline-offset: -2px;
 }
 
+/* Never cut: the agent beside it is. */
+.parts li > button > .what {
+    flex: 0 0 auto;
+    margin-right: var(--space-3);
+}
+
 .day time {
     flex: 0 0 var(--time);
     margin-right: var(--gap);

@@ -2,7 +2,7 @@
 import type { HistoryEvent } from '../api/types';
 import { Button } from '../ui/Button';
 import { clock } from '../ui/format';
-import type { Row } from './happened';
+import { isRollout, type Row } from './happened';
 import styles from './History.module.css';
 
 export interface RecordedProps {
@@ -54,6 +54,8 @@ interface DetailsProps extends Omit<RecordedProps, 'event'> {
 export function Details({ row, event, onEvent, ...rest }: DetailsProps) {
     const { events } = row;
     const several = events.length > 1;
+    // In a rollout the time and the agent do not say which of the two happened.
+    const both = isRollout(row);
     // The same elements for one and for more, so that the data of the one is still
     // there, with its focus and its selection, when another joins it.
     return (
@@ -69,6 +71,12 @@ export function Details({ row, event, onEvent, ...rest }: DetailsProps) {
                                 onClick={click => onEvent(open ? null : item.seq, item.seq,
                                     click.currentTarget)}>
                                 <time>{clock(item.t_wall, true)}</time>
+                                {both && (
+                                    <span className={styles.what}>
+                                        {item.event_name === 'agent_registered'
+                                            ? 'started' : 'stopped'}
+                                    </span>
+                                )}
                                 <span>{item.agent}</span>
                             </button>
                         )}

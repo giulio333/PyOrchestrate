@@ -206,11 +206,17 @@ does not know the run mode.
 `/history` tells what happened, the newest first and by day: what started, what
 stopped, what ended and what failed, with a cross and the reason. Replicas of a
 Deployment that start or stop one right after the other, within five seconds,
-are one line: `collector stopped 5 replicas`. A failure and a Job always have a
-line of their own. The latest events of the Overview are the same lines.
+are one line: `collector stopped 5 replicas`. A rollout is one line too,
+`collector replaced 3 replicas, now on revision 2`, and its number grows while it
+goes on: starts of a newer revision take the place of the replicas stopped. It is
+told in two lines or more when its steps are more than five seconds apart, for
+instance with slow agents or a long
+[`min_ready_time`](/api/orchestrator). A failure and a Job always have a line of
+their own. The latest events of the Overview are the same lines.
 
 Open a line to read the data its event carries. One that joins several lists
-them first, each with its time and its agent. `Every event of this agent` goes
+them first, each with its time and its agent, and in a rollout with `started` or
+`stopped`. `Every event of this agent` goes
 from there to all that agent did. Going back to **What happened** then takes that
 name out of the field, unless a workload has the same one.
 

@@ -2,9 +2,9 @@
 import { memo, useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { HistoryEvent } from '../api/types';
 import { Button } from '../ui/Button';
-import { day } from '../ui/format';
+import { day, event } from '../ui/format';
 import { useSettled } from '../ui/motion';
-import type { Row } from './happened';
+import { type Row, sentence } from './happened';
 import styles from './History.module.css';
 import { HistoryRow, type Open, rowAt } from './HistoryRow';
 import pages from './Overview.module.css';
@@ -120,12 +120,17 @@ export const HistoryList = memo(function HistoryList(props: HistoryListProps) {
                         {day(own[0]!.events[0]!.t_wall, today)}
                     </h2>
                     <ol aria-labelledby={`${id}${at}`}>
-                        {own.map(({ seq, events }) => (
-                            <HistoryRow key={seq} first={events[0]!} count={events.length} all={all}
-                                opened={opened?.row.seq === seq ? opened : null}
-                                entering={seq > newest && entering.has(seq)}
-                                onOpen={choose} onOnly={only} />
-                        ))}
+                        {own.map(row => {
+                            const { seq, events } = row;
+                            return (
+                                <HistoryRow key={seq} first={events[0]!} count={events.length}
+                                    // One alone may have none, among every event.
+                                    sentence={events.length > 1 ? sentence(row) : event(events[0]!)}
+                                    all={all} opened={opened?.row.seq === seq ? opened : null}
+                                    entering={seq > newest && entering.has(seq)}
+                                    onOpen={choose} onOnly={only} />
+                            );
+                        })}
                     </ol>
                 </section>
             ))}

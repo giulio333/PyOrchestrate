@@ -2,7 +2,7 @@
 // Overview say the same words of the same events.
 import type { HistoryEvent } from '../api/types';
 import { outcomeOf } from '../timeline/runs';
-import { event } from '../ui/format';
+import { event, replaced } from '../ui/format';
 import { isQuoted, named } from './shownEvents';
 
 /** Seconds from one event to the next for the two to be one row. */
@@ -20,13 +20,36 @@ export interface Row {
 export const hasFailed = (item: HistoryEvent): boolean =>
     outcomeOf(item.data.outcome ?? '') === 'failed';
 
-/** Whether `next`, the one right after `item`, says the same of another replica. */
-function joins(item: HistoryEvent, next: HistoryEvent): boolean {
-    return item.event_name === next.event_name
-        && item.data.workload === next.data.workload
+const isStart = (item: HistoryEvent): boolean => item.event_name === 'agent_registered';
+
+/** Whether the two tell of one Deployment at one moment, neither of them of a failure. */
+function near(item: HistoryEvent, next: HistoryEvent): boolean {
+    return item.data.workload === next.data.workload
         && item.data.workload_type !== 'job' && next.data.workload_type !== 'job'
         && !hasFailed(item) && !hasFailed(next)
         && Math.abs(next.t_wall - item.t_wall) <= TOGETHER;
+}
+
+/**
+ * Whether `end` is that of a replica `start` takes the place of: stopped, and of an
+ * older revision. False when either event names no revision.
+ */
+function replaces(start: HistoryEvent, end: HistoryEvent): boolean {
+    return outcomeOf(end.data.outcome ?? '') === 'stopped'
+        && Number(end.data.revision) < Number(start.data.revision);
+}
+
+/**
+ * Whether `next` belongs to the row of `events`. A row is of starts of one
+ * revision, of ends, or of a rollout: both, the ends replaced by the starts.
+ */
+function joins(events: HistoryEvent[], next: HistoryEvent): boolean {
+    if (!near(events.at(-1)!, next)) return false;
+    const start = events.find(isStart);
+    if (!isStart(next)) return !start || replaces(start, next);
+    if (start) return start.data.revision === next.data.revision;
+    // Once for a row, which has a start from then on.
+    return events.every(end => replaces(next, end));
 }
 
 /** The rows of `events`, oldest first, those that start or stop together in one. */
@@ -35,7 +58,7 @@ export function happened(events: HistoryEvent[]): Row[] {
     for (const item of events) {
         if (event(item) === null) continue;
         const last = rows.at(-1);
-        if (last && joins(last.events.at(-1)!, item)) last.events.push(item);
+        if (last && joins(last.events, item)) last.events.push(item);
         else rows.push({ seq: item.seq, events: [item] });
     }
     return rows;
@@ -44,18 +67,19 @@ export function happened(events: HistoryEvent[]): Row[] {
 /** `happened(events).slice(-count)`, reading no further back than that takes. */
 export function latest(events: HistoryEvent[], count: number): Row[] {
     const back: HistoryEvent[] = [];
-    let rows = 0;
+    // No row goes across two that are not near, so each of these runs has one or more.
+    let runs = 0;
     for (let i = events.length - 1; i >= 0; i -= 1) {
         const item = events[i]!;
         if (event(item) === null) continue;
         const after = back.at(-1);
-        if (!after || !joins(item, after)) {
-            if (rows === count) break;
-            rows += 1;
+        if (!after || !near(item, after)) {
+            if (runs === count) break;
+            runs += 1;
         }
         back.push(item);
     }
-    return happened(back.reverse());
+    return happened(back.reverse()).slice(-count);
 }
 
 /**
@@ -75,7 +99,19 @@ export function rememberRows(): (events: HistoryEvent[]) => Row[] {
     };
 }
 
-export const sentence = ({ events }: Row): string => event(events[0]!, events.length)!;
+/** Whether the row is of a rollout: it has both starts and ends. */
+export const isRollout = ({ events }: Row): boolean =>
+    events.some(isStart) && !events.every(isStart);
+
+/** The sentence of a row. A rollout counts the replicas that have both happened. */
+export function sentence(row: Row): string {
+    const { events } = row;
+    if (!isRollout(row)) return event(events[0]!, events.length)!;
+    const starts = events.filter(isStart);
+    const { workload, revision } = starts[0]!.data;
+    return replaced(workload!, Math.min(starts.length, events.length - starts.length),
+        revision!);
+}
 
 /** The rows about the workloads asked for by `text`, each as it is without it. */
 export function about(rows: Row[], text: string): Row[] {

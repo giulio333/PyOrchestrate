@@ -19,6 +19,15 @@ const ready = (seq: number, at: number) => told(seq, at, 'agent_ready', {});
 
 const sentences = (events: HistoryEvent[]) => happened(events).map(sentence);
 
+const on = (revision: number | undefined, item: HistoryEvent): HistoryEvent => ({
+    ...item,
+    data: { ...item.data, ...(revision !== undefined && { revision: String(revision) }) },
+});
+const up = (seq: number, at: number, revision?: number, workload = 'collector') =>
+    on(revision, start(seq, at, workload));
+const down = (seq: number, at: number, revision?: number, workload = 'collector') =>
+    on(revision, end(seq, at, workload, 'cancelled'));
+
 test('a scale of five is one row, which keeps its events', () => {
     const events = [0, 1, 2, 3, 4].map(i => end(i + 7, i, 'collector', 'cancelled'));
     const rows = happened(events);
@@ -114,7 +123,80 @@ test('the rows are the same ones while the events that have a sentence are', () 
     expect(rowsOf(more)).toEqual(happened(more));
 });
 
-/** Scales, failures, Jobs, quiet events and pauses, as they come. */
+test('a rollout is one row, whichever of the two comes first', () => {
+    const startFirst = [up(1, 0, 2), down(2, 0, 1), up(3, 3, 2), down(4, 3, 1), up(5, 6, 2),
+        down(6, 6, 1)];
+    expect(happened(startFirst)).toEqual([{ seq: 1, events: startFirst }]);
+    expect(sentences(startFirst)).toEqual(['collector replaced 3 replicas, now on revision 2']);
+    const stopFirst = [down(1, 0, 1), up(2, 0, 2), down(3, 3, 1), up(4, 3, 2)];
+    expect(sentences(stopFirst)).toEqual(['collector replaced 2 replicas, now on revision 2']);
+});
+
+test('the number of a rollout grows, and the row stays the same one', () => {
+    const events = [up(9, 0, 2), down(10, 0, 1), up(11, 3, 2), down(12, 3, 1)];
+    const told = [1, 2, 3, 4].map(length => happened(events.slice(0, length)));
+    expect(told.map(rows => rows.map(row => [row.seq, sentence(row)]))).toEqual([
+        [[9, 'collector started a replica']],
+        [[9, 'collector replaced a replica, now on revision 2']],
+        [[9, 'collector replaced a replica, now on revision 2']],
+        [[9, 'collector replaced 2 replicas, now on revision 2']],
+    ]);
+});
+
+test('without a revision on both sides the two stay apart', () => {
+    expect(sentences([up(1, 0, 2), down(2, 0)]))
+        .toEqual(['collector started a replica', 'collector stopped a replica']);
+    expect(sentences([down(1, 0, 1), up(2, 0)]))
+        .toEqual(['collector stopped a replica', 'collector started a replica']);
+    expect(sentences([down(1, 0, 1), down(2, 0), up(3, 0, 2)]))
+        .toEqual(['collector stopped 2 replicas', 'collector started a replica']);
+});
+
+test('only starts of a newer revision replace, and only what was stopped', () => {
+    expect(sentences([up(1, 0, 2), down(2, 0, 2)]))
+        .toEqual(['collector started a replica', 'collector stopped a replica']);
+    expect(sentences([down(1, 0, 3), up(2, 0, 2)]))
+        .toEqual(['collector stopped a replica', 'collector started a replica']);
+    expect(sentences([up(1, 0, 2), on(1, end(2, 0, 'collector', 'succeeded'))]))
+        .toEqual(['collector started a replica', 'collector stopped a replica']);
+    // Numbers, not words: 10 comes after 9.
+    expect(sentences([down(1, 0, 9), up(2, 0, 10)]))
+        .toEqual(['collector replaced a replica, now on revision 10']);
+});
+
+test('a rollout does not take in a failure, another workload, a Job or a pause', () => {
+    const half = 'collector replaced a replica, now on revision 2';
+    const failed = on(1, end(3, 1, 'collector', 'failed', 'boom'));
+    expect(sentences([up(1, 0, 2), down(2, 0, 1), failed, up(4, 2, 2), down(5, 2, 1)]))
+        .toEqual([half, 'collector failed, boom', half]);
+    expect(sentences([up(1, 0, 2), down(2, 0, 1, 'web')]))
+        .toEqual(['collector started a replica', 'web stopped a replica']);
+    expect(sentences([up(1, 0, 2), down(2, 0, 1), up(3, 6, 2), down(4, 6, 1)]))
+        .toEqual([half, half]);
+    expect(sentences([
+        on(2, start(1, 0, 'cleanup', 'job')), on(1, end(2, 0, 'cleanup', 'cancelled')),
+    ])).toEqual(['cleanup started', 'cleanup stopped a replica']);
+});
+
+test('a rollout after a rollout is a row of its own', () => {
+    expect(sentences([up(1, 0, 2), down(2, 0, 1), up(3, 2, 3), down(4, 2, 2)])).toEqual([
+        'collector replaced a replica, now on revision 2',
+        'collector replaced a replica, now on revision 3',
+    ]);
+});
+
+test('starts of two revisions are not one row', () => {
+    expect(sentences([up(1, 0, 1), up(2, 1, 1), up(3, 2, 2), down(4, 2, 1)])).toEqual([
+        'collector started 2 replicas', 'collector replaced a replica, now on revision 2',
+    ]);
+});
+
+test('a rollout that also scales counts what was replaced', () => {
+    expect(sentences([up(1, 0, 2), up(2, 0, 2), up(3, 0, 2), down(4, 1, 1)]))
+        .toEqual(['collector replaced a replica, now on revision 2']);
+});
+
+/** Scales, rollouts, failures, Jobs, quiet events and pauses, as they come. */
 function long(count: number): HistoryEvent[] {
     let at = 0;
     return Array.from({ length: count }, (_, i) => {
@@ -122,7 +204,9 @@ function long(count: number): HistoryEvent[] {
         const workload = ['web', 'web', 'web', 'mail'][Math.floor(i / 7) % 4]!;
         if (i % 3 === 0) return ready(i + 1, at);
         if (i % 29 === 0) return end(i + 1, at, workload, 'failed', 'boom');
-        return start(i + 1, at, workload, i % 41 === 0 ? 'job' : 'deployment');
+        const revision = Math.floor(i / 11) % 3 + 1;
+        if (i % 5 === 0) return on(revision - 1, end(i + 1, at, workload, 'cancelled'));
+        return on(revision, start(i + 1, at, workload, i % 41 === 0 ? 'job' : 'deployment'));
     });
 }
 

@@ -686,6 +686,23 @@ test('tells what happened, in sentences', async ({ page, console }) => {
     await expect(latest.getByRole('listitem').locator('span')).toHaveText(told.slice(0, 5));
 });
 
+test('tells a rollout in one line', async ({ page, console }) => {
+    await openTold(page, console);
+    console.tell('rollout collector');
+    const rolled = row(page, 'collector replaced 3 replicas, now on revision 2');
+    await expect(rolled).toBeVisible({ timeout: 20_000 });
+    // Below it only the start of the first revision: nothing of the rollout is apart.
+    await expect(row(page, /collector (started|stopped)/)).toHaveText(
+        [/collector started 3 replicas/]);
+    await rolled.click();
+    await expect(parts(page)).toHaveCount(6);
+    await expect(parts(page).filter({ hasText: 'started' })).toHaveCount(3);
+    await expect(parts(page).filter({ hasText: 'stopped' })).toHaveCount(3);
+    await page.goto(console.url);
+    const latest = page.locator('section', { has: page.getByRole('heading', { name: 'Latest events' }) });
+    await expect(latest).toContainText('collector replaced 3 replicas, now on revision 2');
+});
+
 test('the view is in the address, and the name asked for survives it', async (
     { page, console },
 ) => {
