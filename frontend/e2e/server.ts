@@ -2,11 +2,11 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test as base } from '@playwright/test';
+import { freePort } from './ports';
 
 const E2E = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = resolve(E2E, '../..');
@@ -64,15 +64,6 @@ interface Workload {
 // A bare name is looked up in PATH; a path counts from where npm was run.
 function interpreter(value: string): string {
     return value.includes('/') ? resolve(value) : value;
-}
-
-async function freePort(): Promise<number> {
-    const server = createServer().listen(0, '127.0.0.1');
-    await once(server, 'listening');
-    const address = server.address();
-    server.close();
-    if (address === null || typeof address === 'string') throw new Error('no port');
-    return address.port;
 }
 
 function start(args: string[], folder: string): Started {

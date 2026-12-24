@@ -2,13 +2,12 @@
 // Nothing here looks at a class, an id or a data-* attribute, so it holds for
 // whatever draws the page.
 import { execFile } from 'node:child_process';
-import { once } from 'node:events';
 import { copyFile, readFile, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { Page } from '@playwright/test';
+import { freePort } from './ports';
 import { type Console, type Program, expect as baseExpect, test as base } from './server';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -35,15 +34,6 @@ export const WORDS = {
 };
 
 // ---------------------------------------------------------------- orchestrators
-
-async function freePort(): Promise<number> {
-    const server = createServer().listen(0, '127.0.0.1');
-    await once(server, 'listening');
-    const address = server.address();
-    server.close();
-    if (address === null || typeof address === 'string') throw new Error('no port');
-    return address.port;
-}
 
 export function changed(text: string, from: string, to: string): string {
     if (!text.includes(from)) throw new Error(`${from} is not in the text`);
