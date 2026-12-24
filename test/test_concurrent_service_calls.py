@@ -1,0 +1,465 @@
+"""Several `call_service` calls in progress at once from one agent."""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import signal
+import threading
+import time
+
+import pytest
+
+from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, ServiceSpec
+from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
+from PyOrchestrate.core.attempt import OutcomeKind
+from PyOrchestrate.core.capabilities import CapabilityError, capability
+from PyOrchestrate.core.capabilities.service import ServiceClient
+from PyOrchestrate.core.utilities.event import OrchestratorEvent
+from PyOrchestrate.core.utilities.messaging import MessageChannel
+from test.test_internal_service import deploy, running_engine
+from test.test_workload_lifecycle import wait_for
+
+# Agents and tests meet through files, so that the same test covers threads and
+# processes. The agents are at module level because a process agent is pickled.
+
+
+def wait_until(condition, timeout):
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() >= deadline:
+            raise TimeoutError("condition did not become true")
+        time.sleep(0.01)
+
+
+def write_json(path, value):
+    partial = path.with_suffix(".partial")
+    partial.write_text(json.dumps(value))
+    partial.rename(path)
+
+
+class Holding:
+    def execute(self):
+        super().execute()
+        self.control_events.stop_event.wait(60)
+
+    @capability(description="Return once enough replicas are here", timeout=30)
+    def meet(self, expected: int) -> str:
+        folder = self.config.folder
+        (folder / f"{self.name}.in").touch()
+        wait_until(lambda: len(list(folder.glob("*.in"))) >= expected, 10)
+        return self.name
+
+    @capability(description="Return the key once it is released", timeout=30)
+    def hold(self, key: str) -> str:
+        folder = self.config.folder
+        (folder / f"{key}.started").touch()
+        gates = (folder / f"{key}.release", folder / "all.release")
+        wait_until(lambda: any(gate.exists() for gate in gates), 25)
+        return key
+
+
+class ThreadWorker(Holding, BaseThreadAgent):
+    class Config(BaseThreadAgent.Config):
+        folder: Path
+
+    config: Config
+
+
+class ProcessWorker(Holding, BaseProcessAgent):
+    class Config(BaseProcessAgent.Config):
+        folder: Path
+
+    config: Config
+
+
+class MeetingCaller:
+    def execute(self):
+        super().execute()
+        with ThreadPoolExecutor(3) as pool:
+            calls = [
+                pool.submit(
+                    self.call_service, "reports", "meet", {"expected": 3}, timeout=15
+                )
+                for _ in range(3)
+            ]
+            names = [call.result() for call in calls]
+        write_json(self.config.folder / "outcome", sorted(names))
+
+
+class MeetingThreadCaller(MeetingCaller, BaseThreadAgent):
+    class Config(BaseThreadAgent.Config):
+        folder: Path
+
+    config: Config
+
+
+class MeetingProcessCaller(MeetingCaller, BaseProcessAgent):
+    class Config(BaseProcessAgent.Config):
+        folder: Path
+
+    config: Config
+
+
+def outcome_of(call):
+    try:
+        return call()
+    except CapabilityError as error:
+        return error.code
+
+
+class HoldingCaller:
+    """Make three held calls and record how each one ends."""
+
+    def execute(self):
+        super().execute()
+
+        def held(key):
+            return outcome_of(
+                lambda: self.call_service("reports", "hold", {"key": key}, timeout=20)
+            )
+
+        with ThreadPoolExecutor(3) as pool:
+            outcomes = list(pool.map(held, "abc"))
+        write_json(self.config.folder / "outcome", outcomes)
+
+
+class HoldingThreadCaller(HoldingCaller, BaseThreadAgent):
+    class Config(BaseThreadAgent.Config):
+        folder: Path
+
+    config: Config
+
+
+class HoldingProcessCaller(HoldingCaller, BaseProcessAgent):
+    class Config(BaseProcessAgent.Config):
+        folder: Path
+
+    config: Config
+
+
+class LateCaller(BaseThreadAgent):
+    """Call a Service only after the stop request."""
+
+    class Config(BaseThreadAgent.Config):
+        folder: Path
+
+    config: Config
+
+    def execute(self):
+        super().execute()
+        self.control_events.stop_event.wait(60)
+        outcome = outcome_of(
+            lambda: self.call_service("reports", "hold", {"key": "late"})
+        )
+        write_json(self.config.folder / "outcome", outcome)
+
+
+class UncaughtCaller(BaseThreadAgent):
+    def execute(self):
+        super().execute()
+        self.call_service("reports", "hold", {"key": "a"}, timeout=20)
+
+
+class ClosingCaller(BaseThreadAgent):
+    """Call a Service from `on_close`, after a natural end or a stop."""
+
+    class Config(BaseThreadAgent.Config):
+        folder: Path
+        until_stopped: bool = False
+
+    config: Config
+
+    def execute(self):
+        super().execute()
+        if self.config.until_stopped:
+            self.control_events.stop_event.wait(60)
+
+    def on_close(self):
+        outcome = outcome_of(
+            lambda: self.call_service("reports", "meet", {"expected": 1})
+        )
+        write_json(self.config.folder / "outcome", outcome)
+
+
+class Caller(BaseThreadAgent):
+    """An idle agent: the tests use its `call_service` from their own threads."""
+
+    def execute(self):
+        super().execute()
+        self.control_events.stop_event.wait(60)
+
+    @capability(description="Hold through the Service", timeout=30)
+    def relay(self, key: str) -> str:
+        return self.call_service("reports", "hold", {"key": key}, timeout=15)
+
+
+@contextmanager
+def reports_service(folder, worker=ThreadWorker, replicas=2, **config):
+    with running_engine(max_workers=8, **config) as engine:
+        engine.apply_service(ServiceSpec("reports", "workers"))
+        template = AgentTemplate(worker, worker.Config(folder=folder))
+        engine.apply(DeploymentSpec("workers", template, replicas))
+        wait_for(lambda: engine.workload("workers").ready == replicas)
+        try:
+            yield engine
+        finally:
+            (folder / "all.release").touch()
+
+
+@pytest.fixture
+def pool():
+    with ThreadPoolExecutor(4) as executor:
+        yield executor
+
+
+def start_caller(engine):
+    deploy(engine, "caller", Caller)
+    return engine.memory.get_agent("caller").instance
+
+
+def deploy_template(engine, template):
+    engine.apply(DeploymentSpec("caller", template, 1))
+    wait_for(lambda: engine.capability_broker.is_ready("caller"))
+
+
+def hold(pool, caller, folder, key, timeout=15):
+    """Start a held call and return its future once a replica is running it."""
+    call = pool.submit(
+        caller.call_service, "reports", "hold", {"key": key}, timeout=timeout
+    )
+    wait_until(lambda: (folder / f"{key}.started").exists() or call.done(), 5)
+    assert not call.done(), call.exception()
+    return call
+
+
+def release(folder, key):
+    (folder / f"{key}.release").touch()
+
+
+@pytest.mark.parametrize(
+    "caller, worker",
+    [(MeetingThreadCaller, ThreadWorker), (MeetingProcessCaller, ProcessWorker)],
+    ids=["thread", "process"],
+)
+def test_one_agent_keeps_several_replicas_busy(tmp_path, caller, worker):
+    with reports_service(tmp_path, worker, replicas=3) as engine:
+        template = AgentTemplate(caller, caller.Config(folder=tmp_path))
+        engine.apply(JobSpec("caller", template))
+        wait_until(lambda: engine.workload("caller").result is not None, 20)
+        assert engine.workload("caller").result is OutcomeKind.SUCCEEDED
+    names = json.loads((tmp_path / "outcome").read_text())
+    assert len(set(names)) == 3
+
+
+def test_replies_in_reverse_order_reach_their_callers(tmp_path, pool):
+    with reports_service(tmp_path) as engine:
+        caller = start_caller(engine)
+        first = hold(pool, caller, tmp_path, "a")
+        second = hold(pool, caller, tmp_path, "b")
+        release(tmp_path, "b")
+        assert second.result(5) == "b"
+        assert not first.done()
+        release(tmp_path, "a")
+        assert first.result(5) == "a"
+
+
+def test_late_reply_does_not_affect_other_calls(tmp_path, pool):
+    with reports_service(tmp_path) as engine:
+        caller = start_caller(engine)
+        late = hold(pool, caller, tmp_path, "a", timeout=0.5)
+        other = hold(pool, caller, tmp_path, "b")
+        with pytest.raises(CapabilityError) as error:
+            late.result(5)
+        assert error.value.code == 504
+        release(tmp_path, "a")
+        wait_for(lambda: len(engine.capability_broker._executing) == 1)
+        release(tmp_path, "b")
+        assert other.result(5) == "b"
+
+
+def test_caller_over_the_limit_is_refused(tmp_path, pool):
+    with reports_service(tmp_path, replicas=3, service_max_pending=2) as engine:
+        caller = start_caller(engine)
+        first = hold(pool, caller, tmp_path, "a")
+        hold(pool, caller, tmp_path, "b")
+        with pytest.raises(CapabilityError) as error:
+            caller.call_service("reports", "hold", {"key": "c"})
+        assert error.value.code == 429
+        assert "already has 2 Service calls pending" in str(error.value)
+        release(tmp_path, "a")
+        assert first.result(5) == "a"
+        hold(pool, caller, tmp_path, "d")
+
+
+def test_calls_beyond_the_free_replicas_are_refused(tmp_path, pool):
+    with reports_service(tmp_path, replicas=2) as engine:
+        caller = start_caller(engine)
+        held = [hold(pool, caller, tmp_path, key) for key in ("a", "b")]
+        with pytest.raises(CapabilityError) as error:
+            caller.call_service("reports", "hold", {"key": "c"})
+        assert error.value.code == 429
+        assert "has no free replica" in str(error.value)
+        release(tmp_path, "all")
+        assert [call.result(5) for call in held] == ["a", "b"]
+
+
+def test_invalid_arguments_leave_other_calls_waiting(tmp_path, pool):
+    with reports_service(tmp_path) as engine:
+        caller = start_caller(engine)
+        held = hold(pool, caller, tmp_path, "a")
+        with pytest.raises(CapabilityError) as error:
+            caller.call_service("reports", "hold", {"key": object()})
+        assert error.value.code == 400
+        release(tmp_path, "a")
+        assert held.result(5) == "a"
+
+
+def test_capability_and_execute_call_a_service_together(tmp_path, pool):
+    with reports_service(tmp_path) as engine:
+        caller = start_caller(engine)
+        direct = hold(pool, caller, tmp_path, "a")
+        relayed = pool.submit(
+            engine.capability_broker.invoke,
+            "caller",
+            "relay",
+            {"key": "b"},
+            allow_side_effects=False,
+        )
+        wait_until(lambda: (tmp_path / "b.started").exists() or relayed.done(), 5)
+        release(tmp_path, "all")
+        assert (direct.result(5), relayed.result(5)) == ("a", "b")
+
+
+def test_reply_at_the_deadline_is_returned(pool):
+    agent = Caller("caller")
+    client = ServiceClient(agent, MessageChannel("thread"))
+    call = pool.submit(
+        client.call, "reports", "hold", {}, timeout=0.3, allow_side_effects=False
+    )
+    request = agent.msg_channel.receive(timeout=5)
+    with client._lock:
+        # The reader takes the slot while the caller is giving up.
+        time.sleep(0.5)
+        client._waiting.pop(request.payload["request_id"]).set_result("in time")
+    assert call.result(5) == "in time"
+    client.close()
+
+
+@pytest.mark.skipif(not hasattr(signal, "setitimer"), reason="needs setitimer")
+def test_interrupted_wait_leaves_nothing_behind():
+    class Interrupted(Exception):
+        pass
+
+    def interrupt(*_):
+        raise Interrupted
+
+    client = ServiceClient(Caller("caller"), MessageChannel("thread"))
+    previous = signal.signal(signal.SIGALRM, interrupt)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, 0.2)
+        with pytest.raises(Interrupted):
+            client.call("reports", "hold", {}, timeout=5, allow_side_effects=False)
+        assert client._waiting == {}
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+        client.close()
+
+
+def read_outcome(folder, timeout):
+    path = folder / "outcome"
+    wait_until(path.exists, timeout)
+    return json.loads(path.read_text())
+
+
+@pytest.mark.parametrize(
+    "caller, worker",
+    [(HoldingThreadCaller, ThreadWorker), (HoldingProcessCaller, ProcessWorker)],
+    ids=["thread", "process"],
+)
+def test_stop_fails_waiting_calls_at_once(tmp_path, caller, worker):
+    with reports_service(tmp_path, worker, replicas=3) as engine:
+        template = AgentTemplate(caller, caller.Config(folder=tmp_path))
+        engine.apply(DeploymentSpec("caller", template, 1))
+        wait_until(lambda: len(list(tmp_path.glob("*.started"))) == 3, 10)
+        engine.scale("caller", 0)
+        assert read_outcome(tmp_path, timeout=3) == [503, 503, 503]
+        wait_until(lambda: engine.memory.get_agent("caller") is None, 5)
+
+
+def test_call_after_a_stop_is_refused(tmp_path):
+    with reports_service(tmp_path) as engine:
+        template = AgentTemplate(LateCaller, LateCaller.Config(folder=tmp_path))
+        deploy_template(engine, template)
+        engine.scale("caller", 0)
+        assert read_outcome(tmp_path, timeout=3) == 503
+    assert not (tmp_path / "late.started").exists()
+
+
+def test_uncaught_stop_error_is_a_cancellation(tmp_path):
+    with reports_service(tmp_path) as engine:
+        errors = []
+        engine.register_event(
+            OrchestratorEvent.AGENT_ERROR, lambda **data: errors.append(data)
+        )
+        engine.apply(JobSpec("caller", AgentTemplate(UncaughtCaller)))
+        wait_until((tmp_path / "a.started").exists, 5)
+        engine.cancel("caller")
+        wait_until(lambda: engine.workload("caller").result is not None, 3)
+        assert engine.workload("caller").result is OutcomeKind.CANCELLED
+        wait_until(lambda: engine.memory.get_agent("caller") is None, 5)
+    # The engine has shut down: every event has been published.
+    assert errors == []
+
+
+def test_on_close_can_call_a_service_after_a_natural_end(tmp_path):
+    with reports_service(tmp_path) as engine:
+        config = ClosingCaller.Config(folder=tmp_path)
+        engine.apply(JobSpec("caller", AgentTemplate(ClosingCaller, config)))
+        assert read_outcome(tmp_path, timeout=5).startswith("workers")
+        wait_until(lambda: engine.workload("caller").result is not None, 5)
+        assert engine.workload("caller").result is OutcomeKind.SUCCEEDED
+        alive = {thread.name for thread in threading.enumerate()}
+        assert "caller-service-replies" not in alive
+
+
+def test_on_close_cannot_call_a_service_after_a_stop(tmp_path):
+    with reports_service(tmp_path) as engine:
+        config = ClosingCaller.Config(folder=tmp_path, until_stopped=True)
+        deploy_template(engine, AgentTemplate(ClosingCaller, config))
+        engine.scale("caller", 0)
+        assert read_outcome(tmp_path, timeout=3) == 503
+
+
+def test_replaced_caller_can_call_again(tmp_path, pool):
+    with reports_service(tmp_path) as engine:
+        interrupted = hold(pool, start_caller(engine), tmp_path, "a")
+        engine.scale("caller", 0)
+        with pytest.raises(CapabilityError) as error:
+            interrupted.result(3)
+        assert error.value.code == 503
+        wait_until(lambda: engine.memory.get_agent("caller") is None, 5)
+        engine.scale("caller", 1)
+        wait_for(lambda: engine.capability_broker.is_ready("caller"))
+        call = hold(pool, engine.memory.get_agent("caller").instance, tmp_path, "b")
+        release(tmp_path, "b")
+        assert call.result(5) == "b"
+
+
+def test_stop_fails_the_service_call_of_a_running_capability(tmp_path, pool):
+    with reports_service(tmp_path) as engine:
+        start_caller(engine)
+        relayed = pool.submit(
+            engine.capability_broker.invoke,
+            "caller",
+            "relay",
+            {"key": "a"},
+            allow_side_effects=False,
+        )
+        wait_until((tmp_path / "a.started").exists, 5)
+        engine.scale("caller", 0)
+        with pytest.raises(CapabilityError) as error:
+            relayed.result(3)
+        assert error.value.code == 500
+        assert "AgentStoppingError" in str(error.value)

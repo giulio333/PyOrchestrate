@@ -26,9 +26,11 @@ from test.test_workload_lifecycle import wait_for
 
 
 @contextmanager
-def running_engine():
+def running_engine(max_workers=4, **config):
     engine = Orchestrator(
-        Orchestrator.Config(enable_command_interface=False, max_workers=4)
+        Orchestrator.Config(
+            enable_command_interface=False, max_workers=max_workers, **config
+        )
     )
     engine.start()
     try:

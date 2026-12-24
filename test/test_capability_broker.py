@@ -484,7 +484,10 @@ def test_capability_result_is_not_an_unknown_event(orch):
     assert not [line for line in warnings if "Unknown agent event" in line]
 
 
-@pytest.mark.parametrize("field", ["capability_max_pending", "command_invoke_workers"])
+@pytest.mark.parametrize(
+    "field",
+    ["capability_max_pending", "service_max_pending", "command_invoke_workers"],
+)
 def test_config_rejects_non_positive_capability_limits(field):
     with pytest.raises(ConfigValidationError):
         Orchestrator(

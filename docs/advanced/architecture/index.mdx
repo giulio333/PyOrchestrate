@@ -142,38 +142,41 @@ The shared queue also carries the other agent messages, such as readiness. The
 hands requests and results to the capability broker. The broker remembers who is
 waiting for each result and which replicas are busy.
 
-### One call at a time for each caller
+### Several calls from one caller
 
-`call_service` blocks until the result arrives, and an agent can have one such
-call in progress. A second one, made from another thread of the same agent, is
-refused at once with `429`.
+`call_service` blocks the thread that calls it until the result arrives. To have
+several calls in progress, an agent makes them from several threads.
 
-The reason is the reply queue: the calling thread reads it directly, and drops
-an answer that belongs to another request. With two threads reading, one could
-drop the answer the other is waiting for, which would then time out although the
-work was done.
+All their answers come back on the same reply queue. One thread of the agent,
+started by the first call, is the only one that reads it, and hands each answer to
+the call waiting for it, in whatever order the answers arrive. An answer to a call
+that has already timed out is dropped.
 
-This limit is on the caller. Each replica has one of its own: it runs one Service
-call at a time. The three cases below show how the two combine.
+An agent can have `service_max_pending` calls in progress at once, 16 unless you
+[change it](/cli/configuration). One more is refused at once with `429`. When the
+agent is asked to stop, the calls in progress fail at once with `503`: the replicas
+finish their work, but the results are lost.
+
+Each replica has a limit of its own: it runs one Service call at a time. The three
+cases below show how the two sides combine.
 
 #### One till, two baristas
 
-The till sends one request and waits. Until the result is back it cannot send the
-next one, so the second barista has nothing to do:
+A till with two threads sends two requests, and each goes to a free barista. With
+one thread it would wait for the first coffee before asking for the second, and
+barista 2 would stay idle:
 
 ```mermaid
 flowchart LR
-    T1["<b>till</b><br/>one call at a time"] --> S[("<b>SHARED</b><br/>only one")]
+    T1["<b>till</b><br/>two threads"] -->|"two requests"| S[("<b>SHARED</b><br/>only one")]
     S --> O["<b>Orchestrator</b>"]
     O --> R1[("<b>REQUEST</b><br/>of barista 1")] --> B1["<b>barista 1</b><br/>working"]
-    O -.- R2[("<b>REQUEST</b><br/>empty")] -.- B2["<b>barista 2</b><br/>idle"]
+    O --> R2[("<b>REQUEST</b><br/>of barista 2")] --> B2["<b>barista 2</b><br/>working"]
 
     classDef shared fill:#fde68a,stroke:#b45309,color:#1f2937
     classDef request fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
-    classDef idle fill:#e5e7eb,stroke:#6b7280,color:#1f2937,stroke-dasharray:4
     class S shared
-    class R1 request
-    class R2,B2 idle
+    class R1,R2 request
 ```
 
 #### Two tills, one barista
@@ -239,10 +242,11 @@ flowchart LR
     class P1,P2,PN reply
 ```
 
-The calls that run together are therefore at most as many as the callers or the
-free replicas, whichever are fewer. Adding replicas does not speed up a single
-agent that calls the Service in a loop. The [HTTP gateway](/learn/agents/gateway)
-does not use a reply queue, so its requests can keep many replicas busy.
+The calls that run together are therefore at most as many as the calling threads or
+the free replicas, whichever are fewer. Adding replicas does not speed up an agent
+that calls the Service in a loop from one thread. The
+[HTTP gateway](/learn/agents/gateway) does not use a reply queue, and
+`service_max_pending` does not apply to it.
 
 ## Continue exploring
 

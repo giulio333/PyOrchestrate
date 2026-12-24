@@ -39,9 +39,34 @@ compatible replica with capacity in instance-name order. A replica has one
 execution slot for Service admission. Direct calls can still queue, and
 queued direct work also makes that replica busy for Service routing.
 
-Each calling agent generation can have one Service call pending
-([why](/advanced/architecture/index#one-call-at-a-time-for-each-caller)). The broker
-also applies the target's `capability_max_pending` reply limit. A timeout ends
+`call_service` waits for the result. To keep several replicas busy, call it from
+several threads of the agent:
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+
+with ThreadPoolExecutor(max_workers=4) as pool:
+    calls = [
+        pool.submit(self.call_service, "reports", "summarize", {"title": title})
+        for title in ("North", "South", "East", "West")
+    ]
+    summaries = [call.result() for call in calls]
+```
+
+A request does not wait for a busy replica, so use at most as many threads as there
+are replicas, or handle the `429`. An agent can have
+[`service_max_pending`](/cli/configuration) calls in progress, 16 by default. See
+[Several calls from one caller](/advanced/architecture/index#several-calls-from-one-caller).
+
+When the calling agent is asked to stop, its calls in progress fail at once with
+`503`, and so does any call it makes later, `on_close()` included. If `setup()` or
+`execute()` does not catch the error, the agent is recorded as cancelled, not failed.
+Catch it in `on_close()`: an error that escapes the cleanup is a failure. The replica
+finishes its work and the result is lost. In an agent that ends by itself, `on_close()` can
+still call a Service. A `PoolAgent` stops itself when its work is done, so its
+`on_close()` cannot.
+
+The broker also applies the target's `capability_max_pending` reply limit. A timeout ends
 the caller's wait. The replica remains busy until it finishes, discards an
 expired queued request or exits. The broker never retries a forwarded call.
 A call that timed out may already have taken effect.
@@ -52,10 +77,10 @@ A call that timed out may already have taken effect.
 | 403 | The capability requires `allow_side_effects=True` |
 | 404 | Unknown Service or capability |
 | 409 | No replica is ready |
-| 429 | Compatible replicas are busy or the caller already has a pending Service call |
+| 429 | Compatible replicas are busy, or the caller already has `service_max_pending` calls in progress; the message says which |
 | 500 | The capability failed |
 | 502 | The selected replica exited or its queue closed |
-| 503 | The orchestrator is shutting down or the caller is unmanaged |
+| 503 | The orchestrator is shutting down, the caller is stopping or the caller is unmanaged |
 | 504 | The caller or capability deadline elapsed |
 
 Failures raise `CapabilityError`. The caller's default timeout is five
@@ -265,6 +290,8 @@ At most `capability_max_pending` calls (default `4`) may wait for one agent at o
 ## Stopping During a Call
 
 **Stopping an attempt** by scaling down its Deployment or cancelling its Job stops admission of new calls. Queued requests are discarded and their callers get `502`. The agent waits for the running call up to its deadline, with a short margin to send the reply. If the call is still running, agent teardown can proceed and the caller may already have received `504`. A side effect can still be in progress at that point.
+
+A running call that is itself waiting for a Service does not complete: its `call_service` fails at once with `503`, as [for any agent that stops](#calling-a-service-from-an-agent). Unless the capability catches the error, its caller gets `500`. A rollout stops the old replicas in the same way.
 
 **Shutting down the orchestrator** is bounded by `agent_stop_timeout`. The calls still waiting when the agents have been stopped fail with `503`, and so does every call that arrives afterwards. A thread agent still busy with a call past `agent_stop_timeout` is quarantined and finishes the call on its own, after its caller has received `503`. A process agent still alive by then is force-terminated, so its call does not finish.
 

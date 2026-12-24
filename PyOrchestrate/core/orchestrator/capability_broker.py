@@ -97,6 +97,7 @@ class CapabilityBroker:
         event_store: EventStore,
         logger: Logger,
         max_pending: int = 4,
+        service_max_pending: int = 16,
     ) -> None:
         """Create a broker with no agent ready and no call pending.
 
@@ -107,11 +108,14 @@ class CapabilityBroker:
             max_pending: Calls one agent may have waiting for an answer at
                 once; beyond it `invoke` answers 429. A call answered 504
                 stops counting, even if the agent is still running it.
+            service_max_pending: Service calls one agent may have in progress
+                at once; beyond it `route_service` answers 429.
         """
         self.memory = memory
         self.event_store = event_store
         self.logger = logger
         self.max_pending = max_pending
+        self.service_max_pending = service_max_pending
         # One lock for readiness, the pending calls and the closed flag: a
         # call is registered and a termination fails calls atomically, so no
         # call can be registered for an agent that has just ended.
@@ -248,11 +252,14 @@ class CapabilityBroker:
         if not isinstance(args, dict):
             raise CapabilityError("Expected capability arguments by name", 400)
         self._expire_services_unlocked(now)
-        if any(
-            call.service_reply and call.service_reply.caller == reply.caller
+        pending = sum(
+            call.service_reply is not None and call.service_reply.caller == reply.caller
             for call in self._pending.values()
-        ):
-            raise CapabilityError("This agent already has a Service call pending", 429)
+        )
+        if pending >= self.service_max_pending:
+            raise CapabilityError(
+                f"This agent already has {pending} Service calls pending", 429
+            )
         self._dispatch_service_unlocked(
             service,
             capability,

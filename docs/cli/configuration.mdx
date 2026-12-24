@@ -33,6 +33,7 @@ orchestrator = Orchestrator(config=config)
 | `history_max_events` | `int` | `5000` | Event history capacity |
 | `history_payload_bytes` | `int` | `256` | Maximum stored payload size for each event |
 | `capability_max_pending` | `int` | `4` | [Capability](/learn/agents/capabilities) calls one agent may have waiting at once; one more is refused with `429` |
+| `service_max_pending` | `int` | `16` | [Service calls](/learn/agents/capabilities#calling-a-service-from-an-agent) one agent may have in progress at once; one more is refused with `429` |
 | `command_invoke_workers` | `int` | `8` | Worker threads serving `invoke`, that is the capability calls that can be waiting at once |
 
 The CLI client connects to `tcp://127.0.0.1:5555` by default. Its `--socket` option accepts a ZeroMQ address:

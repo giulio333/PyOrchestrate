@@ -25,7 +25,7 @@ from PyOrchestrate.core.utilities.process_event import ProcessEvent
 from PyOrchestrate.core.capabilities.declaration import collect_capabilities
 from PyOrchestrate.core.capabilities.server import CapabilityServer
 from PyOrchestrate.core.capabilities.service import ServiceClient
-from PyOrchestrate.core.capabilities.errors import CapabilityError
+from PyOrchestrate.core.capabilities.errors import AgentStoppingError, CapabilityError
 
 
 class AgentTerminationStatus(Enum):
@@ -294,8 +294,13 @@ class BaseAgent(BaseClass, ABC):
     ) -> Any:
         """Invoke a capability by Service name and return its JSON-ready result.
 
+        The call blocks its thread. Several threads of the agent can call at the
+        same time, up to ``Orchestrator.Config.service_max_pending``.
+
         The broker caps the caller's timeout at the capability's own limit.
-        A timeout may occur after execution started.
+        A timeout may occur after execution started. When the agent is asked to
+        stop, the calls in progress fail at once with 503, and so does any call
+        made later; the capability may still complete.
         """
         client = self._service_client
         if client is None:
@@ -356,8 +361,15 @@ class BaseAgent(BaseClass, ABC):
             ):
                 outcome = AttemptOutcome(OutcomeKind.CANCELLED)
         except BaseException as error:
-            outcome = AttemptOutcome.failure(error)
-            self._report_runtime_failure(error)
+            if (
+                isinstance(error, AgentStoppingError)
+                and self.control_events.stop_event.is_set()
+            ):
+                # The stop itself ended a Service call nobody caught.
+                outcome = AttemptOutcome(OutcomeKind.CANCELLED)
+            else:
+                outcome = AttemptOutcome.failure(error)
+                self._report_runtime_failure(error)
             if not isinstance(error, Exception):
                 raise
         finally:
@@ -376,10 +388,12 @@ class BaseAgent(BaseClass, ABC):
     def _finish_runtime(
         self, server: CapabilityServer | None, outcome: AttemptOutcome
     ) -> tuple[AttemptOutcome, BaseException | None]:
+        client = self._service_client
         # Stop capability work before the resources it may still be using.
         cleanup = (
             server.stop if server is not None else None,
             self.on_close,
+            client.close if client is not None else None,
             partial(self.plugin_manager.finalize_plugins, raise_errors=True),
             self._handle_stop,
         )
