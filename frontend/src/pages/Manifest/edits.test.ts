@@ -141,7 +141,9 @@ describe('the edits of a field', () => {
 });
 
 describe('a Route is found by its number', () => {
-    const inCode: CodeOnly[] = [{ path: ['gateway', 'routes', 'app.localhost'], text: 'app' }];
+    const code_only: CodeOnly[] = [{ path: ['gateway', 'routes', 'app.localhost'], text: 'app' }];
+    const inCode = manifest({ code_only });
+    const plain = manifest();
     const at = (index: number) => ({ op: 'remove', path: ['gateway', 'routes', index] });
     const [capacity, news] = known as [typeof known[0], typeof known[0]];
 
@@ -168,7 +170,7 @@ describe('a Route is found by its number', () => {
         const both = [capacity!, { ...news!, path: '/capacity' }];
         const edit = routeEdit(both[1]!, place => [{ op: 'remove', path: place }]);
         expect(edit(twins, both)).toEqual([at(1)]);
-        expect(removeRoute(both[0]!, [])(twins, both)).toEqual([at(0)]);
+        expect(removeRoute(both[0]!, plain)(twins, both)).toEqual([at(0)]);
     });
 
     test('one that is gone is not removed again', () => {
@@ -177,7 +179,7 @@ describe('a Route is found by its number', () => {
     });
 
     test('the last ones are removed first, so that no position moves', () => {
-        expect(removeServices(VIEW, [], ['app', 'news']).slice(0, 2)).toEqual([at(1), at(0)]);
+        expect(removeServices(VIEW, plain, ['app', 'news']).slice(0, 2)).toEqual([at(1), at(0)]);
     });
 
     test('when all go and some are in the code, their section goes', () => {
@@ -186,19 +188,36 @@ describe('a Route is found by its number', () => {
         expect(removeServices({}, inCode, [])).toEqual([]);
     });
 
+    test('when the only ones are of the draft, their section goes as it came', () => {
+        const { gateway: _, ...view } = VIEW;
+        const bare = manifest({ view });
+        const section = { op: 'remove', path: ['gateway'] };
+        expect(removeServices(VIEW, bare, ['app', 'news'])[0]).toEqual(section);
+        expect(removeRoute(capacity!, bare)(VIEW, known)).toEqual([at(0)]);
+        // Those that run cannot all go without a restart: the server says so.
+        expect(removeServices(VIEW, plain, ['app', 'news'])).not.toContainEqual(section);
+    });
+
     test('what needs a Service goes before it, and before its Deployment', () => {
-        expect(removeServices(VIEW, [], ['news'])).toEqual([
+        expect(removeServices(VIEW, plain, ['news'])).toEqual([
             at(1), { op: 'remove', path: ['services', 'news'] }]);
-        expect(removeDeployment('collector', [])(VIEW, known)).toEqual([
+        expect(removeDeployment('collector', plain)(VIEW, known)).toEqual([
             at(0), { op: 'remove', path: ['services', 'app'] },
             { op: 'remove', path: ['deployments', 'collector'] },
         ]);
     });
 
     test('a new one goes after the others there are at that moment', () => {
-        const add = addRoute('/more', 'app');
+        const add = addRoute('/more', 'app', 8001);
         const place = (view: typeof VIEW) => add(view, known)[0]!.path;
         expect(place(VIEW)).toEqual(['gateway', 'routes', 2, 'path']);
-        expect(place({})).toEqual(['gateway', 'routes', 0, 'path']);
+        expect(place({ gateway: {} })).toEqual(['gateway', 'routes', 0, 'path']);
+    });
+
+    test('the first one brings the port of the gateway, which cannot change', () => {
+        const ports = (view: typeof VIEW, port: number) => addRoute('/more', 'app', port)(view, [])
+            .filter(edit => edit.path[1] === 'port');
+        expect(ports({}, 0)).toEqual([{ op: 'set', path: ['gateway', 'port'], text: '0' }]);
+        expect(ports(VIEW, 8123)).toEqual([]);
     });
 });

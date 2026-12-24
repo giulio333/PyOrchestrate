@@ -375,6 +375,31 @@ def test_a_gateway_with_only_code_routes(start):
     assert engine.resources().routes == (CODE_ROUTES[0],)
 
 
+def test_a_gateway_without_routes_is_told_from_none(start, port):
+    assert runtime_of(start()).describe()["gateway"] is None
+    engine = start(gateway=GatewayConfig(routes=(), port=port))
+    deploy(engine)
+    engine.apply_service(ServiceSpec("app", "app"))
+    described = runtime_of(engine).describe()
+    assert "gateway" not in described["document"]
+    assert described["gateway"] == {"port": port}
+    address = engine.gateway_address
+    routes = [{"path": "/new", "service": "app", "capabilities": ["read"]}]
+    gateway = {**described["gateway"], "routes": routes}
+    runtime_of(engine).apply({**described["document"], "gateway": gateway})
+    assert engine.resources().routes == (route(path="/new"),)
+    assert engine.gateway_address == address
+    engine.shutdown()
+    assert runtime_of(engine).describe()["gateway"] is None
+
+
+def test_the_port_of_a_gateway_is_the_one_a_manifest_repeats(start):
+    """Port 0 asks for any free one: the port it got would be a change."""
+    engine = start(gateway=GatewayConfig(routes=(), port=0))
+    assert engine.gateway_address[1] != 0
+    assert runtime_of(engine).describe()["gateway"] == {"port": 0}
+
+
 def test_drift_is_a_change(start):
     engine = start()
     with_reference(engine)

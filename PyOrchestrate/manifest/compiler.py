@@ -21,6 +21,7 @@ from PyOrchestrate.core.workloads.config_map import (
 from PyOrchestrate.core.workloads.spec import (
     AgentTemplate,
     DeploymentSpec,
+    PreparedSpec,
     config_from_values,
     has_defaults,
     prepare_spec,
@@ -57,6 +58,15 @@ class CompiledManifest:
     max_workers: int
     gateway: GatewayConfig | None
     commands: CommandsConfig | None = None
+
+
+@dataclass(frozen=True)
+class _Compiled:
+    """A manifest, with its resources already prepared for the orchestrator."""
+
+    manifest: CompiledManifest
+    config_maps: Mapping[str, PreparedConfigMap]
+    deployments: Mapping[str, PreparedSpec]
 
 
 def _fields(
@@ -182,7 +192,7 @@ def _deployment(
     maps: Mapping[str, PreparedConfigMap],
     base: AgentTemplate | None,
     opaque: bool,
-) -> DeploymentSpec:
+) -> tuple[DeploymentSpec, PreparedSpec]:
     path = f"deployments.{name}"
     entry = _fields(value, path, ("agent", "replicas"), ("config", "configRefs"))
     agent = _string(entry["agent"], f"{path}.agent")
@@ -209,10 +219,9 @@ def _deployment(
             config = config_from_values(agent_class, values, config)
         template = replace(base, config=config, config_refs=refs or None)
         spec = DeploymentSpec(name, template, replicas)
-        prepare_spec(spec, config_maps=maps)
+        return spec, prepare_spec(spec, config_maps=maps)
     except Exception as error:
         raise ManifestError(f"{path}: {_describe(error)}") from error
-    return spec
 
 
 def _services(
@@ -330,6 +339,15 @@ def compile_manifest(
         ManifestError: At the first invalid resource. The message starts with
             its path in the document and leaves configuration values out.
     """
+    return _compile(document, agents, running).manifest
+
+
+def _compile(
+    document: Mapping[str, object],
+    agents: Mapping[str, type[AgentProtocol]],
+    running: "LiveManifest | None" = None,
+) -> _Compiled:
+    """Do the work of ``compile_manifest``, and keep what it prepared."""
     root = _fields(
         document,
         "",
@@ -353,22 +371,26 @@ def compile_manifest(
     prepared = {name: item for name, (_, item) in maps.items()}
     bases = running.bases if running is not None else {}
     opaque = running.opaque if running is not None else frozenset()
-    deployments = {
+    compiled = {
         name: _deployment(
             name, value, agents, prepared, bases.get(name), name in opaque
         )
         for name, value in _resources(root["deployments"], "deployments").items()
     }
+    deployments = {name: spec for name, (spec, _) in compiled.items()}
     _check_capacity(deployments, max_workers, running)
     services = _services(root.get("services", {}), deployments)
     gateway = (
         _gateway(root["gateway"], services, deployments) if "gateway" in root else None
     )
-    return CompiledManifest(
+    manifest = CompiledManifest(
         tuple(spec for spec, _ in maps.values()),
         tuple(deployments.values()),
         tuple(services.values()),
         max_workers,
         gateway,
         commands,
+    )
+    return _Compiled(
+        manifest, prepared, {name: item for name, (_, item) in compiled.items()}
     )

@@ -1,11 +1,12 @@
 // What the page takes care of, beyond what it shows.
 import type { Page } from '@playwright/test';
 import {
-    CODE, CODE_WITH_ROUTES, EXAMPLE, WORDS, applyButton, applyElsewhere, cannotApply,
-    cannotPreview, change, changed, changes, discardButton, download, elsewhere, expect,
+    CODE, CODE_WITH_ROUTES, CODE_WITHOUT_ROUTES, EXAMPLE, WORDS, applyButton, applyElsewhere,
+    cannotApply, cannotPreview, change, changed, changes, discardButton, download, elsewhere, expect,
     expectYaml, field, holdReadings, open, press, preview, previewButton, replicas, running,
     scale, set, shown, stays, test, together, yaml,
 } from './manifest-page';
+import type { Console } from './server';
 
 const CONTROL = ['--allow-control'];
 const confirm = (page: Page) => page.getByRole('checkbox', { name: WORDS.confirm });
@@ -16,6 +17,16 @@ async function apply(page: Page) {
     await applyButton(page).click();
     await expect(shown(page, /^Applied\b/).first()).toBeVisible();
     await expect(replicas(page).or(field(page, 'reporter replicas'))).toBeEnabled();
+}
+
+/** On a gateway that runs, and that the configuration does not name. */
+async function addFirstRoute(page: Page, console: Console) {
+    await field(page, 'New Route path').fill('/first');
+    await press(page, 'Add Route');
+    await page.getByRole('checkbox', { name: 'status', exact: true }).check();
+    await preview(page);
+    await apply(page);
+    expect((await running(console)).yaml).toContain('/first');
 }
 
 test.describe.configure({ timeout: 60_000 });
@@ -199,6 +210,35 @@ test.describe('what the page takes care of', () => {
             const after = await running(console);
             expect(after.yaml).not.toContain('/status');
             expect(after.code_only.map(item => item.path)).toContainEqual(kept);
+            await addFirstRoute(page, console);
+        });
+    });
+
+    test.describe('with a gateway that has no Route', () => {
+        test.use({ options: { server: CONTROL, program: CODE_WITHOUT_ROUTES } });
+
+        test('the first one is added without a restart', async ({ page, console }) => {
+            await open(page, console, 'reporter replicas');
+            await addFirstRoute(page, console);
+        });
+
+        test('taken back before an apply, it leaves nothing', async ({ page, console }) => {
+            await open(page, console, 'reporter replicas');
+            await field(page, 'New Route path').fill('/first');
+            await press(page, 'Add Route');
+            await expect(discardButton(page)).toBeVisible();
+            await press(page, 'Remove Route /first');
+            await expect(discardButton(page)).toBeHidden();
+        });
+    });
+
+    test.describe('without a gateway', () => {
+        test.use({ options: { server: CONTROL, program: CODE } });
+
+        test('it says that it is off, and takes no Route', async ({ page, console }) => {
+            await open(page, console, 'reporter replicas');
+            await expect(shown(page, /The HTTP gateway is off/)).toBeVisible();
+            await expect(page.getByRole('button', { name: 'Add Route' })).toBeHidden();
         });
     });
 });

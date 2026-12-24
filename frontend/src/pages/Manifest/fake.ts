@@ -37,6 +37,6 @@ export function manifest(changes: Partial<ManifestState> = {}): ManifestState {
             },
             Publisher: { config: { topic: 'string' }, capabilities: { read: false } },
         },
-        code_only: [], can_apply: true, read_only: null, ...changes,
+        code_only: [], gateway: { port: 8001 }, can_apply: true, read_only: null, ...changes,
     };
 }

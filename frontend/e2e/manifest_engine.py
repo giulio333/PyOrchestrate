@@ -1,10 +1,10 @@
 """An orchestrator configured by code, for the browser tests of the manifest page.
 
 It has what only a program can set. It runs until its standard input is closed:
-``python manifest_engine.py <zmq port> [<gateway port>]``
+``python manifest_engine.py <zmq port> [<gateway port> [<Routes>]]``
 
 With a gateway port it also has a Service and two Routes, of which the one by
-hostname cannot be written in a manifest.
+hostname cannot be written in a manifest. With 0 Routes the gateway has none.
 """
 
 import multiprocessing
@@ -44,12 +44,12 @@ class Reporter(BaseThreadAgent):
         return "done"
 
 
-def gateway(port: int) -> GatewayConfig:
+def gateway(port: int, routes: int = 2) -> GatewayConfig:
     plain = RouteSpec(service="reporter", capabilities=("status",), path="/status")
     by_hostname = RouteSpec(
         service="reporter", capabilities=("status",), hostname="reporter.localhost"
     )
-    return GatewayConfig(routes=(plain, by_hostname), port=port)
+    return GatewayConfig(routes=(plain, by_hostname)[:routes], port=port)
 
 
 def add_workloads(engine: Orchestrator) -> None:
@@ -65,18 +65,18 @@ def add_workloads(engine: Orchestrator) -> None:
 
 
 def main() -> None:
-    port, *gateway_port = (int(value) for value in sys.argv[1:])
+    port, *gateway_options = (int(value) for value in sys.argv[1:])
     engine = Orchestrator(
         Orchestrator.Config(
             run_mode=RunMode.DAEMON,
             command_zmq_address=f"tcp://127.0.0.1:{port}",
-            gateway=gateway(gateway_port[0]) if gateway_port else None,
+            gateway=gateway(*gateway_options) if gateway_options else None,
         )
     )
     engine.start()
     try:
         add_workloads(engine)
-        if gateway_port:
+        if gateway_options:
             engine.apply_service(ServiceSpec("reporter", "reporter"))
         # Not sys.stdin.read(), for the reason given in engine.py.
         while os.read(sys.stdin.fileno(), 1024):

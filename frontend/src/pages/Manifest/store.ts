@@ -222,7 +222,7 @@ export class DraftStore {
         const { instance, generation } = this.state.live!;
         const yaml = yamlOf(this.state);
         const answer = await this.submit<{ changes: ManifestChange[] }>(
-            'preview', { yaml, expected_generation: generation });
+            'preview', { yaml, expected_generation: generation, expected_instance: instance });
         if (!answer) return;
         this.dispatch({ type: 'previewed', yaml, instance, generation, changes: answer.changes });
     };
@@ -234,7 +234,8 @@ export class DraftStore {
         // Also when the page is left: what was applied has to be read back.
         const stop = askForManifest(this.client);
         const applied = this.submit('apply', {
-            yaml: previewed!.yaml, expected_generation: previewed!.generation, prune: confirmed,
+            yaml: previewed!.yaml, expected_generation: previewed!.generation,
+            expected_instance: previewed!.instance, prune: confirmed,
         });
         this.stopAsking = stop;
         await applied;

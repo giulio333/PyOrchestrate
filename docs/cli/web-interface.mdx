@@ -348,7 +348,8 @@ The page reads the orchestrator every two seconds, so a `scale`, an `apply` or a
 change made by Python code appears by itself. If you have a draft, it is left
 alone: the page lists what changed elsewhere and asks for a new preview. A draft
 is the whole configuration, so applying it also undoes those changes: the preview
-shows it.
+shows it. A preview is also of one run of the orchestrator: if it is started again
+in the meantime, nothing is applied and the page asks for a new preview.
 
 <Warning title="The file and the program do not change">
 An applied change lasts as long as the orchestrator runs: see
@@ -366,7 +367,9 @@ orchestrator and of the gateway are only named, in one line:
 `Also set in code: gateway.host`.
 
 A manifest needs at least one Deployment and, with a `gateway` section, one Route, so
-the last ones cannot be removed.
+the last ones cannot be removed. A gateway started without Routes takes its first one
+here, without a restart. When the gateway is off the page says so: turning it on needs
+a restart.
 
 The page shows configuration values, ConfigMaps included, to anyone who can open the
 server. Keep secrets out of them and let the agent read them from its environment.
@@ -512,7 +515,7 @@ The `/api/manifest` endpoints also answer with the result alone, and with
 |---|---|
 | `400` | The YAML or the manifest is not valid. A YAML error gives its line and column |
 | `403` | The server runs without `--allow-control`, or the orchestrator does not allow the command |
-| `409` | The manifest cannot be applied as things are now: something changed in the meantime, a removal was not confirmed, or a field needs a restart |
+| `409` | The manifest cannot be applied as things are now: something changed or the orchestrator was started again in the meantime, a removal was not confirmed, or a field needs a restart |
 | `422` | The request body does not have the expected shape |
 | `501` | The `manifest` extra is not installed |
 | `503` | The orchestrator does not answer, or a preview took more than 30 seconds |

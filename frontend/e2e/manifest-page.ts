@@ -68,6 +68,13 @@ export const CODE_WITH_ROUTES: Program = {
     workloads: CODE.workloads,
 };
 
+/** The same program, with a gateway that has no Route yet. */
+export const CODE_WITHOUT_ROUTES: Program = {
+    prepare: async (_, port) => [`${ROOT}frontend/e2e/manifest_engine.py`, String(port),
+        String(await freePort()), '0'],
+    workloads: CODE.workloads,
+};
+
 interface Running {
     yaml: string;
     generation: number;

@@ -115,6 +115,8 @@ export interface ManifestState {
     view: ManifestView;
     agents: Record<string, AgentClass>;
     code_only: CodeOnly[];
+    /** The HTTP gateway while it runs, also without any Route; null when it is off. */
+    gateway: { port: number } | null;
     can_apply: boolean;
     /** Why nothing can be applied. */
     read_only: string | null;

@@ -264,6 +264,7 @@ def test_apply_manifest_tells_a_conflict_from_an_invalid_document(manifest_handl
     other = {"version": 1, "deployments": {"other": {"agent": "Worker", "replicas": 1}}}
     assert refusal(manifest_handler, other, {})[0] == 409
     assert refusal(manifest_handler, MANIFEST, {"expected_generation": 9})[0] == 409
+    assert refusal(manifest_handler, MANIFEST, {"expected_instance": "x"})[0] == 409
     assert refusal(manifest_handler, {"version": 2, "deployments": {}}, {})[0] == 400
 
 
@@ -289,6 +290,7 @@ def test_apply_manifest_after_the_shutdown_is_a_server_error(manifest_handler):
         [MANIFEST, {"prune": "yes"}],
         [MANIFEST, {"expected_generation": True}],
         [MANIFEST, {"expected_generation": "1"}],
+        [MANIFEST, {"expected_instance": 1}],
     ],
 )
 def test_apply_manifest_rejects_malformed_arguments(manifest_handler, args):

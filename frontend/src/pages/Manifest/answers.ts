@@ -18,8 +18,14 @@ export const isWrong = (error: unknown) =>
 
 export function whyStopped(error: unknown, what: 'preview' | 'apply'): string {
     const reason = reasonOf(error);
-    if (error instanceof ApiError && error.status === 409 && reason.startsWith('the generation is')) {
-        return `Something else changed the orchestrator (${reason}). Preview again.`;
+    if (error instanceof ApiError && error.status === 409) {
+        if (reason.startsWith('the generation is')) {
+            return `Something else changed the orchestrator (${reason}). Preview again.`;
+        }
+        // Which one it is now says nothing to who is looking at the page.
+        if (reason.startsWith('the orchestrator was started again')) {
+            return 'The orchestrator was started again. Preview again.';
+        }
     }
     if (what === 'preview') return reason;
     if (isNetwork(error)) return `${reason}: the changes may have been applied. ${LATER}`;

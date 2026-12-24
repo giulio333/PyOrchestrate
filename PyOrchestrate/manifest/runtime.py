@@ -12,19 +12,18 @@ from PyOrchestrate.core.orchestrator.resources import Resources
 from PyOrchestrate.core.workloads.config_map import (
     ConfigMapSpec,
     PreparedConfigMap,
-    prepare_config_map,
 )
 from PyOrchestrate.core.workloads.spec import (
     Declaration,
     PreparedSpec,
-    prepare_spec,
 )
 from PyOrchestrate.core.workloads.state import AcceptedDeployment
 from PyOrchestrate.manifest.catalog import describe_agents
 from PyOrchestrate.manifest.compiler import (
     CompiledManifest,
+    _Compiled,
+    _compile,
     _describe,
-    compile_manifest,
 )
 from PyOrchestrate.manifest.projection import (
     LiveManifest,
@@ -98,21 +97,13 @@ class _Step:
     run: Callable[[], object]
 
 
-def _prepare(manifest: CompiledManifest) -> _Wanted:
-    maps = {spec.name: prepare_config_map(spec) for spec in manifest.config_maps}
-    deployments = {}
-    for spec in manifest.deployments:
-        try:
-            deployments[spec.name] = prepare_spec(spec, config_maps=maps)
-        except Exception as error:  # A validator that refuses only at times.
-            raise ManifestError(
-                f"deployments.{spec.name}: {_describe(error)}"
-            ) from error
+def _wanted(compiled: _Compiled) -> _Wanted:
+    manifest, maps = compiled.manifest, compiled.config_maps
     routes = manifest.gateway.routes if manifest.gateway else ()
     return _Wanted(
         manifest.max_workers,
         {spec.name: (spec, maps[spec.name]) for spec in manifest.config_maps},
-        deployments,
+        dict(compiled.deployments),
         {spec.name: spec for spec in manifest.services},
         {str(route.path): route for route in routes},
     )
@@ -183,9 +174,13 @@ class ManifestRuntime:
             changed; ``document``, the manifest of what is running; ``agents``, the
             classes a manifest may name, as ``describe_agents`` lists them;
             ``code_only``, the ``path`` and the ``text`` of what the document
-            cannot express.
+            cannot express; ``gateway``, the ``port`` a ``gateway`` section has to
+            repeat, None when no gateway is running. The document has that
+            section only when there are Routes to list.
         """
         resources, live = self._read()
+        gateway = self.orchestrator.config.gateway
+        listening = self.orchestrator.gateway_address is not None
         return {
             "instance": self.orchestrator.instance_id,
             "generation": resources.generation,
@@ -194,6 +189,7 @@ class ManifestRuntime:
             "code_only": [
                 {"path": list(item.path), "text": item.text} for item in live.code_only
             ],
+            "gateway": {"port": gateway.port} if gateway and listening else None,
         }
 
     def apply(
@@ -203,6 +199,7 @@ class ManifestRuntime:
         dry_run: bool = False,
         prune: bool = False,
         expected_generation: int | None = None,
+        expected_instance: str | None = None,
     ) -> ApplyResult:
         """Bring the orchestrator to the state a manifest describes.
 
@@ -216,6 +213,9 @@ class ManifestRuntime:
             prune: Allow removing the resources missing from the document. What
                 a manifest cannot express, such as a Job, is never removed.
             expected_generation: Refuse to apply over any other generation.
+            expected_instance: Refuse to apply to any other orchestrator, by the
+                ``instance`` of ``describe``. One that is started again counts
+                its generations from the start, so the same number may come back.
 
         Returns:
             The changes and the resulting generation, which grows by one when
@@ -225,8 +225,9 @@ class ManifestRuntime:
             ManifestConflict: If resources would be removed without ``prune``, a
                 changed field needs a restart, a name is taken by a Job or by a
                 Deployment still stopping, a new agent would lose settings made in
-                code, the generation is another one or changes meanwhile, or
-                another call is in progress. Nothing has changed.
+                code, the instance or the generation is another one, the
+                resources change meanwhile, or another call is in progress.
+                Nothing has changed.
             ManifestError: If the document is invalid. Nothing has changed.
             ManifestApplyError: If the orchestrator refused a change, for example
                 because it is shutting down. Apply the manifest again to finish.
@@ -237,18 +238,23 @@ class ManifestRuntime:
             engine = self.orchestrator
             if engine._monitor_thread is None:
                 raise ManifestConflict("the orchestrator has not started yet")
+            if expected_instance not in (None, engine.instance_id):
+                raise ManifestConflict(
+                    "the orchestrator was started again: the instance is "
+                    f"{engine.instance_id}, not {expected_instance}"
+                )
             now, live = self._read()
             if expected_generation not in (None, now.generation):
                 raise ManifestConflict(
                     f"the generation is {now.generation}, not {expected_generation}"
                 )
-            manifest = compile_manifest(document, live.agents, running=live)
+            compiled = _compile(document, live.agents, live)
             created = [
                 spec.name
-                for spec in manifest.deployments
+                for spec in compiled.manifest.deployments
                 if spec.name not in now.deployments
             ]
-            steps = self._plan(manifest, document, now, live, prune)
+            steps = self._plan(compiled, document, now, live, prune)
             changes = tuple(step.change for step in steps)
             if dry_run or not steps:
                 return ApplyResult(now.generation, changes, dry_run)
@@ -269,17 +275,17 @@ class ManifestRuntime:
 
     def _plan(
         self,
-        manifest: CompiledManifest,
+        compiled: _Compiled,
         document: Mapping[str, object],
         now: Resources,
         live: LiveManifest,
         prune: bool,
     ) -> list[_Step]:
-        if fields := self._restart_fields(manifest, live):
+        if fields := self._restart_fields(compiled.manifest, live):
             raise ManifestConflict(
                 f"these fields only change with a restart: {', '.join(fields)}"
             )
-        wanted = _prepare(manifest)
+        wanted = _wanted(compiled)
         removals = self._removals(wanted, now, live)
         if removals and not prune:
             names = ", ".join(f"{s.change.kind} {s.change.name}" for s in removals)
