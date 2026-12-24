@@ -75,6 +75,18 @@ class AcceptedDeployment:
     """Whether replicas stay on an older revision until a rollout."""
 
 
+@dataclass(frozen=True)
+class ClassInUse:
+    """An agent class that a workload runs."""
+
+    workload: str
+    kind: str
+    """``"deployment"`` or ``"job"``."""
+    agent_class: type[AgentProtocol]
+    current: bool
+    """False when only replicas of an older revision still run it."""
+
+
 @dataclass
 class Instance:
     id: UUID
@@ -154,6 +166,19 @@ class WorkloadState:
             config,
             self.minimum_revision < number
             and any(item.revision.number < number for item in self.instances.values()),
+        )
+
+    def classes(self) -> tuple[ClassInUse, ...]:
+        """Return the current class, then the ones older replicas still run."""
+        name, _, kind = self.ref
+        current = self.revision.template.agent_class
+        older = dict.fromkeys(
+            item.revision.template.agent_class for item in self.instances.values()
+        )
+        older.pop(current, None)
+        return (
+            ClassInUse(name, kind, current, True),
+            *(ClassInUse(name, kind, cls, False) for cls in older),
         )
 
     @property
