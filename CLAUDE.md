@@ -151,7 +151,7 @@ ends up in it, run `npm run build` and commit the result with the change. From
 
 ```bash
 npm ci
-npm run dev      # proxies /api to pyorchestrate-web on 127.0.0.1:8000
+npm run dev      # proxies /api and /manifest to pyorchestrate-web on 127.0.0.1:8000
 npm run check    # types, lint, unit tests
 npm run build
 npm run e2e      # browser tests: a real orchestrator, installed Chrome
@@ -208,9 +208,11 @@ at zero warnings.
   mypy, pylint, coverage, sphinx. `uv` installs it by default, so `uv run pytest`
   needs no flags. It replaced `requirements-dev.txt`.
 - `requirements.txt` is **generated**, never hand-edited. Regenerate it after
-  every `uv lock` with the command annotated on its first line. It is one of
-  the two files Dependabot reads (the other is `uv.lock`), so an updated lock
-  with a stale export leaves alerts open.
+  every `uv lock` with the command annotated on its first line. Dependabot reads
+  it and `uv.lock`, so an updated lock with a stale export leaves alerts open.
+- Dependabot also reads `frontend/package-lock.json`. An update that changes the
+  bundle, like any merge that touches `frontend/`, needs `npm run build` and the
+  result committed: see [Web console](#web-console).
 
 ## One place for the conventions
 

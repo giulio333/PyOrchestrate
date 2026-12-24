@@ -21,7 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the aggregated statistics of the history, nor the threads and the memory share
   of each agent: those are in the API (`/api/history/stats`,
   `/api/orchestrator/stats`) and in the CLI (`history-stats`, `stats`).
-  The `Accept` header changes nothing. See
+  The `Accept` header changes nothing. The functions `create_html_response` and
+  `create_json_response` of `PyOrchestrate.web_interface.server`, which were in
+  the API reference, are gone too. See
   [Web Interface](https://pyorchestrate.mintlify.app/cli/web-interface#responses).
 
 ### Added
@@ -157,6 +159,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Workload Page](https://pyorchestrate.mintlify.app/cli/web-interface#workload-page).
 
 ### Fixed
+
+- The HTML monitoring pages of `pyorchestrate-web` let the content of agents and
+  events, and query parameters, inject HTML and script, in 0.3.0 too. Those pages
+  are gone: the API answers JSON, and the web console shows the values as text,
+  under a Content Security Policy that allows no inline script.
 
 - `pyorchestrate-web` answered `404` on `/api/workloads/{name}`, `scale` and
   `cancel` included, when the name of the workload has a slash. Percent-encode the

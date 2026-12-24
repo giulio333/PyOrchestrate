@@ -56,5 +56,8 @@ Out of scope, because they are documented behaviour rather than flaws:
 ## Dependencies
 
 Dependency versions are pinned in `uv.lock` and mirrored in
-`requirements.txt`, both of which Dependabot scans. Advisories are addressed by
-upgrading the lock rather than by patching vendored code.
+`requirements.txt`, both of which Dependabot scans. It also scans
+`frontend/package-lock.json`, the dependencies of the web console: its build is
+committed, so an update that changes it needs `npm run build` and the result
+committed. Advisories are addressed by upgrading the lock rather than by patching
+vendored code.

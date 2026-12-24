@@ -38,7 +38,7 @@ commit both together. CI fails if they differ.
 ```bash
 cd frontend
 npm ci
-npm run dev      # proxies /api to pyorchestrate-web on 127.0.0.1:8000
+npm run dev      # proxies /api and /manifest to pyorchestrate-web on 127.0.0.1:8000
 npm run check    # types, lint, unit tests
 npm run build
 npm run e2e      # browser tests; needs Google Chrome and `uv sync --extra web`
@@ -85,6 +85,10 @@ uv export --format requirements-txt --all-extras --no-dev --no-emit-project \
 
 `requirements.txt` is generated, never edited by hand. Dependabot reads both it
 and `uv.lock`, so an updated lock with a stale export leaves alerts open.
+
+Dependabot also reads `frontend/package-lock.json`. The build of the web console
+is committed: after an update that changes the bundle, and after a merge that
+touches `frontend/`, run `npm run build` in `frontend/` and commit the result.
 
 ## Documentation
 
