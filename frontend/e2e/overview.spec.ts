@@ -16,6 +16,11 @@ async function scale(console: Console, replicas: number) {
         String(replicas), '--socket', console.engine.address], { cwd: ROOT });
 }
 
+async function cancel(console: Console, job: string) {
+    await promisify(execFile)(PYTHON, ['-m', 'PyOrchestrate.cli', 'cancel', job,
+        '--socket', console.engine.address], { cwd: ROOT });
+}
+
 /** What a screen reader is told of the element: the rolling figures are left out. */
 function said(locator: Locator) {
     return locator.evaluate(element => {
@@ -487,6 +492,46 @@ test.describe('with many jobs that have ended', () => {
         await page.waitForTimeout(2500);
         await expect(older).toHaveAttribute('open', '');
     });
+
+    test('keeps the focus on a row that is folded, and opens what holds it', async (
+        { page, console },
+    ) => {
+        await page.goto(console.url);
+        const older = aside(page).locator('details');
+        const row = aside(page).getByRole('link', { name: /done-2/ });
+        await row.focus({ timeout: 20_000 });
+        await expect(older).not.toHaveAttribute('open');
+        // One more end among the five that are shown: done-2 is the sixth now.
+        await cancel(console, 'export');
+        await expect(older.getByRole('link', { name: /done-2/ })).toBeFocused();
+        await expect(older).toHaveAttribute('open', '');
+    });
+});
+
+test('remembers the range where there is no timeline', async ({ page, console }) => {
+    await open(page, `${console.url}/?range=1h`);
+    const nav = page.getByRole('navigation');
+    const home = nav.getByRole('link', { name: 'Overview' });
+    await nav.getByRole('link', { name: 'History' }).click();
+    await expect(page).toHaveURL(`${console.url}/history`);
+    const search = page.getByRole('combobox', { name: 'Search' });
+    await search.fill('publisher');
+    await page.getByRole('option', { name: 'publisher' }).click();
+    await expect(page).toHaveURL(`${console.url}/workloads/publisher?range=1h`);
+    await nav.getByRole('link', { name: 'History' }).click();
+    await home.click();
+    await expect(page).toHaveURL(`${console.url}/?range=1h`);
+    // The default chosen is remembered as any other.
+    await page.getByRole('button', { name: '15 min', exact: true }).click();
+    await nav.getByRole('link', { name: 'History' }).click();
+    await expect(home).toHaveAttribute('href', '/');
+});
+
+test('takes the range of the address over the one it remembers', async ({ page, console }) => {
+    await open(page, `${console.url}/?range=1h`);
+    const home = page.getByRole('navigation').getByRole('link', { name: 'Overview' });
+    await page.goto(`${console.url}/history?range=6h`);
+    await expect(home).toHaveAttribute('href', '/?range=6h');
 });
 
 test('keeps the range between the Overview and a workload', async ({ page, console }) => {

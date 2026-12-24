@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { HistoryEvent } from '../api/types';
-import { about, happened, hasFailed, sentence } from './happened';
+import { about, happened, hasFailed, namesNone, sentence } from './happened';
 
 type Data = Record<string, string>;
 
@@ -86,4 +86,15 @@ test('finds by the name of the workload, whole between quotes, and joins no more
     expect(seqs('LECTOR')).toEqual([1, 2, 3]);
     expect(seqs('"collector"')).toEqual([1, 3]);
     expect(seqs('a-1')).toEqual([]);
+});
+
+test('a name between quotes that no workload has is not one to keep', () => {
+    const names = ['collector', 'web'];
+    expect(namesNone('"collector-9a16"', names)).toBe(true);
+    expect(namesNone('"Web"', names)).toBe(true);
+    expect(namesNone('"web"', names)).toBe(false);
+    // Without quotes it is a part that is being typed.
+    expect(namesNone('nobody', names)).toBe(false);
+    expect(namesNone('"', names)).toBe(false);
+    expect(namesNone('', names)).toBe(false);
 });

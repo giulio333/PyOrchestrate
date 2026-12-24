@@ -1,4 +1,5 @@
 // The right column of the Overview.
+import { type FocusEvent, useLayoutEffect, useRef } from 'react';
 import type { Workload } from '../api/types';
 import type { Run } from '../timeline/runs';
 import { JobMark } from '../ui/JobMark';
@@ -20,6 +21,8 @@ interface WorkloadsProps {
     slots: { used: number; total: number };
     /** The workload whose name over the lines was pressed: its row does not move. */
     pressed: string | null;
+    /** By workload_id, when a Job was seen to end. */
+    endedSeen: Record<string, number>;
 }
 
 interface RowProps {
@@ -50,20 +53,52 @@ function Job({ workload, alone, pressed, runs, now }: RowProps & { runs: Run[]; 
     );
 }
 
-function Jobs({ jobs, alone, pressed, runs, now }: {
+/**
+ * A row that is folded, or unfolded, is another element, and the focus would fall
+ * off the page with the old one: it goes to the new one, opening what hides it.
+ */
+function useFocusKept(names: string[]) {
+    const section = useRef<HTMLElement>(null);
+    const focused = useRef<string | null>(null);
+    const rows = () => [...section.current!.querySelectorAll('a')];
+    useLayoutEffect(() => {
+        const at = names.indexOf(focused.current!);
+        const { activeElement, body } = document;
+        if (at < 0 || (activeElement && activeElement !== body)) return;
+        const row = rows()[at]!;
+        const fold = row.closest('details');
+        if (fold) fold.open = true;
+        row.focus({ preventScroll: true });
+    });
+    return {
+        ref: section,
+        onFocus: ({ target }: FocusEvent) => {
+            focused.current = names[rows().indexOf(target as HTMLAnchorElement)] ?? null;
+        },
+        // Not called for a row that React takes away, and a window that is left
+        // keeps the focus where it was.
+        onBlur: ({ target }: FocusEvent) => {
+            if (document.activeElement !== target) focused.current = null;
+        },
+    };
+}
+
+function Jobs({ jobs, alone, pressed, runs, seen, now }: {
     jobs: Workload[];
+    seen: Record<string, number>;
     alone: (name: string) => boolean;
     pressed: string | null;
     runs: Run[];
     now: number;
 }) {
-    const { shown, older } = orderJobs(jobs, runs, now);
+    const { shown, older } = orderJobs(jobs, runs, seen, now);
+    const kept = useFocusKept([...shown, ...older].map(item => item.name));
     const row = (item: Workload) => (
         <Job key={item.name} workload={item} alone={alone(item.name)}
             pressed={pressed === item.name} runs={runs} now={now} />
     );
     return (
-        <section>
+        <section {...kept}>
             <h2 className={styles.heading}>Jobs</h2>
             <div className={styles.rows}>{shown.map(row)}</div>
             {older.length > 0 && (
@@ -77,7 +112,7 @@ function Jobs({ jobs, alone, pressed, runs, now }: {
 }
 
 export function Workloads(props: WorkloadsProps) {
-    const { workloads, runs, failing, now, slots, pressed } = props;
+    const { workloads, runs, failing, now, slots, pressed, endedSeen } = props;
     const deployments = workloads.filter(item => item.workload_type === 'deployment');
     const jobs = workloads.filter(item => item.workload_type === 'job');
     const alone = aloneAmong(workloads);
@@ -96,7 +131,8 @@ export function Workloads(props: WorkloadsProps) {
                 </section>
             )}
             {jobs.length > 0 && (
-                <Jobs jobs={jobs} alone={alone} pressed={pressed} runs={runs} now={now} />
+                <Jobs jobs={jobs} alone={alone} pressed={pressed} runs={runs}
+                    seen={endedSeen} now={now} />
             )}
             <section>
                 <h2 className={styles.heading}>Worker slots</h2>

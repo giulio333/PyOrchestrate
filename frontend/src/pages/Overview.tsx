@@ -63,7 +63,7 @@ function Loaded({ data, live }: { data: EngineState; live: boolean }) {
                 <LatestEvents events={data.events} now={now} since={since} />
             </main>
             <Workloads workloads={workloads} runs={runs} failing={failure?.name} now={now}
-                slots={data.slots} pressed={pressed} />
+                slots={data.slots} pressed={pressed} endedSeen={data.endedSeen} />
         </div>
     );
 }

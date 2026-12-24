@@ -716,6 +716,31 @@ test('the view is in the address, and the name asked for survives it', async (
     await expect(type(page, 'agent_ready')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('what happened drops the name of a replica, and back restores it', async (
+    { page, console },
+) => {
+    await openTold(page, console);
+    await row(page, 'publisher started a replica').click();
+    await button(page, 'Every event of this agent').click();
+    await expect(page).toHaveURL(`${console.url}/history?agent=%22publisher%22&view=all`);
+    // That is the name of a workload too, and it stays.
+    await view(page, 'What happened').click();
+    await expect(page).toHaveURL(`${console.url}/history?agent=%22publisher%22`);
+    await workload(page).fill('');
+    await row(page, 'collector started 3 replicas').click();
+    // The first replica has the name of the workload, the others one of their own.
+    await parts(page).nth(2).click();
+    await button(page, 'Every event of this agent').click();
+    await expect(agent(page)).toHaveValue(/^"collector-.+"$/);
+    const quoted = await agent(page).inputValue();
+    await view(page, 'What happened').click();
+    await expect(page).toHaveURL(`${console.url}/history`);
+    await expect(workload(page)).toHaveValue('');
+    await expect(rows(page)).toHaveCount(6);
+    await page.goBack();
+    await expect(agent(page)).toHaveValue(quoted);
+});
+
 test('a type alone in the address means every event', async ({ page, console }) => {
     await open(page, console, '?type=agent_error');
     await expect(view(page, 'Every event')).toHaveAttribute('aria-pressed', 'true');

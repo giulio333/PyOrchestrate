@@ -92,14 +92,18 @@ how many Jobs failed, else `All workloads are fine`. Below it are the
 [timeline](#read-the-timeline) and the latest events. On the right, each
 Deployment shows its ready replicas as a ring, its revision and its state, each
 Job its result or what it is waiting for, and the worker slots show how many are
-in use. Jobs without a result come first, then the ended ones, the latest first:
-beyond five, the older ones are folded, but not one that failed in the last hour.
-A name opens the page of the workload, which keeps the range of the timeline.
+in use. A name opens the page of the workload.
+
+Jobs without a result come first, then the ended ones, the latest first: beyond
+five, the older ones are folded, but never one that failed in the last hour or at
+a time not known. A Job ended when its run in the history did; without that run,
+when the console saw it end, and if it did not, the time is not known.
 
 ### Read the Timeline
 
 Time runs from left to right and ends at now, on the right edge. Choose how far
-back it goes: 15 minutes, 1 hour, 6 hours or 24 hours. Each workload has a
+back it goes: 15 minutes, 1 hour, 6 hours or 24 hours. The range stays in the
+address and is kept from one page of the console to another. Each workload has a
 group of rows, and each line is one run of one agent, from its start to its end.
 A retry stays on the row of the run that failed.
 

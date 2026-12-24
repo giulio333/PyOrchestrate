@@ -93,16 +93,19 @@ const SHOWN_ENDED = 5;
 
 /**
  * The Jobs as listed: those without a result, then the ended ones, newest first.
- * The older ones are folded, but not a failure of the last hour.
+ * A Job ended when its run in the history did, else when the console saw it end
+ * (`seen`, by workload_id); one with neither time goes last. Beyond five the ended
+ * ones are folded, but never a failure of the last hour or of unknown time.
  */
-export function orderJobs(jobs: Workload[], runs: Run[], now: number) {
-    // An end the history no longer holds counts as the oldest.
+export function orderJobs(
+    jobs: Workload[], runs: Run[], seen: Record<string, number>, now: number,
+) {
     const ended = jobs.filter(job => job.result !== null)
-        .map(job => ({ job, end: lastRun(job, runs)?.to ?? -Infinity }))
-        .sort((a, b) => (a.end === b.end ? 0 : a.end > b.end ? -1 : 1));
-    const recent = ({ job, end }: (typeof ended)[number]) =>
-        job.result === 'failed' && now - end < TOLD_S;
-    const listed = ended.filter((item, i) => i < SHOWN_ENDED || recent(item));
+        .map(job => ({ job, end: lastRun(job, runs)?.to ?? seen[job.workload_id] ?? null }))
+        .sort((a, b) => (b.end ?? 0) - (a.end ?? 0));
+    const kept = ({ job, end }: (typeof ended)[number]) =>
+        job.result === 'failed' && (end === null || now - end < TOLD_S);
+    const listed = ended.filter((item, i) => i < SHOWN_ENDED || kept(item));
     const names = new Set(listed.map(item => item.job));
     return {
         shown: [...jobs.filter(job => job.result === null), ...listed.map(item => item.job)],

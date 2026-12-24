@@ -3,7 +3,7 @@
 import type { HistoryEvent } from '../api/types';
 import { outcomeOf } from '../timeline/runs';
 import { event } from '../ui/format';
-import { named } from './shownEvents';
+import { isQuoted, named } from './shownEvents';
 
 /** Seconds from one event to the next for the two to be one row. */
 const TOGETHER = 5;
@@ -48,6 +48,14 @@ export function about(rows: Row[], text: string): Row[] {
     if (!text) return rows;
     const matches = named(text);
     return rows.filter(({ events }) => matches(events[0]!.data.workload!));
+}
+
+/**
+ * Whether `text` asks, between quotes, for a name that none of `names` is: that
+ * of an agent, which is no name of a workload.
+ */
+export function namesNone(text: string, names: string[]): boolean {
+    return isQuoted(text) && !names.some(named(text));
 }
 
 /** In place of the rows; `since` is not null once older events have been dropped. */

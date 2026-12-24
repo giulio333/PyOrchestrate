@@ -1,6 +1,6 @@
 // What the pages share of the runs: the range shown and the runs themselves.
-import { useMemo } from 'react';
-import { useSearchParams } from 'react-router';
+import { useEffect, useMemo } from 'react';
+import { useLocation, useSearchParams } from 'react-router';
 import type { EngineState } from '../api/state';
 import { buildRuns, type Run } from '../timeline/runs';
 
@@ -22,9 +22,17 @@ export function useRange() {
     return { range, choose };
 }
 
-/** The address with the range shown now, which the default needs not say. */
+// The range of the last page with a timeline, for History, which has none.
+let remembered = RANGES[0]!;
+
+/** The address with the range shown last, which the default needs not say. */
 export function useKeptRange() {
-    const { range } = useRange();
+    const shown = useRange().range;
+    const [params] = useSearchParams();
+    const { pathname } = useLocation();
+    // Where there is a timeline, an address without a range means the default.
+    const range = pathname === '/history' && !params.has('range') ? remembered : shown;
+    useEffect(() => { remembered = range; }, [range]);
     return (path: string) =>
         (range === RANGES[0] ? path : `${path}?range=${range.value}`);
 }

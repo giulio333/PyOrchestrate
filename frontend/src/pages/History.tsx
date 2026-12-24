@@ -11,7 +11,7 @@ import { Headline } from '../ui/Headline';
 import hidden from '../ui/hidden.module.css';
 import { useFilters } from './filters';
 import { useHeadingAfter } from './focus';
-import { about, happened, nothing, type Row } from './happened';
+import { about, happened, namesNone, nothing, type Row } from './happened';
 import { HistoryFilters } from './HistoryFilters';
 import { HistoryList } from './HistoryList';
 import type { Open } from './HistoryRow';
@@ -87,6 +87,13 @@ function Loaded({ data, now, away }: { data: EngineState; now: number; away?: st
     const [open, setOpen] = useState<Open | null>(null);
     const key = JSON.stringify([view, agent, type]);
     const filtered = any && Boolean(agent || type !== null);
+    const choose = (value: string) => {
+        if (value === 'all') return set({ view: value });
+        // The name of a replica asks for nothing here. A removed workload has rows yet.
+        const names = [...data.workloads.map(item => item.name),
+            ...events.flatMap(item => item.data.workload ?? [])];
+        set({ view: null, ...(namesNone(agent, names) && { agent: null }) });
+    };
     return (
         <main className={styles.page}>
             <div className={styles.head}>
@@ -96,8 +103,7 @@ function Loaded({ data, now, away }: { data: EngineState; now: number; away?: st
                 </Headline>
                 <Said filters={key} words={words(size, filtered)} />
                 <div className={styles.view}>
-                    <Choice label="View" options={VIEWS} value={view}
-                        onChange={value => set({ view: value === 'all' ? value : null })} />
+                    <Choice label="View" options={VIEWS} value={view} onChange={choose} />
                 </div>
             </div>
             <HistoryFilters filters={filters} counts={counts} />

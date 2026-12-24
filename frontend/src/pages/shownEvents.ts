@@ -3,12 +3,16 @@ import type { HistoryEvent } from '../api/types';
 
 const PAGE = 200;
 
+/** A name between double quotes is one asked for whole. */
+export const isQuoted = (text: string): boolean =>
+    text.length > 1 && text.startsWith('"') && text.endsWith('"');
+
 /**
  * How a name is tested: one that has `text` in it, whatever the case, or between
  * double quotes the whole name, as it is.
  */
 export function named(text: string): (name: string) => boolean {
-    if (text.length > 1 && text.startsWith('"') && text.endsWith('"')) {
+    if (isQuoted(text)) {
         const whole = text.slice(1, -1);
         return name => name === whole;
     }
