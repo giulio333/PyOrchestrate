@@ -65,6 +65,184 @@ separate adapters. Agent messages are handled by the
 history and dispatches callbacks. Communication plugins provide additional
 messaging patterns between application components.
 
+## How a Service call travels
+
+A Service call never goes straight from one agent to another. When an agent runs
+`self.call_service("bar", "brew", {})`, the request and the answer both pass
+through the orchestrator, which knows the replicas and which of them is free.
+In this example a `till` agent asks for a coffee. `bar` is the Service, backed by
+the replicas of a `barista` Deployment, and `brew` is the capability that makes
+the coffee.
+
+The call is synchronous: the thread that makes it stops there until the result has
+come all the way back.
+
+```mermaid
+sequenceDiagram
+    participant T as till
+    participant O as Orchestrator
+    participant B as barista
+    T->>+O: request: a coffee
+    Note over T: call_service<br/>waits here
+    O->>+B: request: a coffee
+    Note over B: runs brew()
+    B-->>-O: result: coffee ready
+    O-->>-T: result: coffee ready
+    Note over T: goes on with<br/>the result
+```
+
+Every arrow above goes through a queue. This is the same trip with the queues
+drawn:
+
+```mermaid
+flowchart TB
+    T["<b>till</b><br/>calls the Service"]
+    B["<b>barista</b><br/>a free replica, runs brew()"]
+    S[("<b>SHARED QUEUE</b><br/>from every agent")]
+    O["<b>Orchestrator</b><br/>picks the replica"]
+    P[("<b>REPLY QUEUE</b><br/>of till")]
+    R[("<b>REQUEST QUEUE</b><br/>of this barista")]
+
+    T -->|"1. request: a coffee"| S
+    B -->|"3. result: coffee ready"| S
+    S --> O
+    O -->|"2. request: a coffee"| R
+    O -->|"4. result: coffee ready"| P
+    R --> B
+    P --> T
+
+    classDef shared fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef request fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
+    classDef reply fill:#bbf7d0,stroke:#15803d,color:#1f2937
+    class S shared
+    class R request
+    class P reply
+```
+
+1. `till` writes the request to the shared queue, then waits on its reply queue.
+2. The orchestrator picks a ready, free replica and passes the request to its request queue.
+3. The replica runs `brew()` and writes the result to the shared queue.
+4. The orchestrator writes the result to the reply queue of `till`, which goes on.
+
+Three kinds of queue carry these messages:
+
+| Queue | Written by | Read by | How many |
+|---|---|---|---|
+| Shared | Every agent | The orchestrator | One per orchestrator |
+| Request | The orchestrator | One agent | One per agent that declares capabilities |
+| Reply | The orchestrator | One agent | One per agent of a workload |
+
+For example, one till and three baristas use eight queues: the shared one, three
+request queues (one per barista) and four reply queues (one per agent). Each new
+barista adds two. The till has no request queue because it declares no capability.
+
+The shared queue also carries the other agent messages, such as readiness. The
+[message router](/advanced/orchestrator-internals/message-router) reads it and
+hands requests and results to the capability broker. The broker remembers who is
+waiting for each result and which replicas are busy.
+
+### One call at a time for each caller
+
+`call_service` blocks until the result arrives, and an agent can have one such
+call in progress. A second one, made from another thread of the same agent, is
+refused at once with `429`.
+
+The reason is the reply queue: the calling thread reads it directly, and drops
+an answer that belongs to another request. With two threads reading, one could
+drop the answer the other is waiting for, which would then time out although the
+work was done.
+
+This limit is on the caller. Each replica has one of its own: it runs one Service
+call at a time. The three cases below show how the two combine.
+
+#### One till, two baristas
+
+The till sends one request and waits. Until the result is back it cannot send the
+next one, so the second barista has nothing to do:
+
+```mermaid
+flowchart LR
+    T1["<b>till</b><br/>one call at a time"] --> S[("<b>SHARED</b><br/>only one")]
+    S --> O["<b>Orchestrator</b>"]
+    O --> R1[("<b>REQUEST</b><br/>of barista 1")] --> B1["<b>barista 1</b><br/>working"]
+    O -.- R2[("<b>REQUEST</b><br/>empty")] -.- B2["<b>barista 2</b><br/>idle"]
+
+    classDef shared fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef request fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
+    classDef idle fill:#e5e7eb,stroke:#6b7280,color:#1f2937,stroke-dasharray:4
+    class S shared
+    class R1 request
+    class R2,B2 idle
+```
+
+#### Two tills, one barista
+
+Now the replica is the limit. It makes one coffee at a time, and a Service call
+does not wait for a busy replica: the second till is refused at once with `429`,
+through its reply queue, and has to try again later:
+
+```mermaid
+flowchart LR
+    T1["<b>till 1</b>"] --> S[("<b>SHARED</b><br/>only one")]
+    T2["<b>till 2</b>"] --> S
+    S --> O["<b>Orchestrator</b>"]
+    O --> R1[("<b>REQUEST</b><br/>of the barista")] --> B1["<b>barista</b><br/>working for till 1"]
+    O --> P2[("<b>REPLY</b><br/>of till 2")] --> X2["<b>till 2</b><br/>refused: 429"]
+
+    classDef shared fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef request fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
+    classDef reply fill:#bbf7d0,stroke:#15803d,color:#1f2937
+    classDef refused fill:#fecaca,stroke:#b91c1c,color:#1f2937
+    class S shared
+    class R1 request
+    class P2 reply
+    class X2 refused
+```
+
+#### N tills, N baristas
+
+With a free barista for each till, all the calls run together:
+
+```mermaid
+flowchart LR
+    T1["<b>till 1</b>"] --> S[("<b>SHARED</b><br/>only one")]
+    T2["<b>till 2</b>"] --> S
+    TN["<b>till N</b>"] --> S
+    S --> O["<b>Orchestrator</b>"]
+    O --> R1[("<b>REQUEST</b><br/>of barista 1")] --> B1["<b>barista 1</b><br/>working"]
+    O --> R2[("<b>REQUEST</b><br/>of barista 2")] --> B2["<b>barista 2</b><br/>working"]
+    O --> RN[("<b>REQUEST</b><br/>of barista N")] --> BN["<b>barista N</b><br/>working"]
+
+    classDef shared fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef request fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
+    class S shared
+    class R1,R2,RN request
+```
+
+The results come back through the same shared queue, and each till reads only its
+own reply queue. No answer can end up with the wrong till:
+
+```mermaid
+flowchart LR
+    B1["<b>barista 1</b>"] --> S[("<b>SHARED</b><br/>only one")]
+    B2["<b>barista 2</b>"] --> S
+    BN["<b>barista N</b>"] --> S
+    S --> O["<b>Orchestrator</b>"]
+    O --> P1[("<b>REPLY</b><br/>of till 1")] --> T1["<b>till 1</b>"]
+    O --> P2[("<b>REPLY</b><br/>of till 2")] --> T2["<b>till 2</b>"]
+    O --> PN[("<b>REPLY</b><br/>of till N")] --> TN["<b>till N</b>"]
+
+    classDef shared fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef reply fill:#bbf7d0,stroke:#15803d,color:#1f2937
+    class S shared
+    class P1,P2,PN reply
+```
+
+The calls that run together are therefore at most as many as the callers or the
+free replicas, whichever are fewer. Adding replicas does not speed up a single
+agent that calls the Service in a loop. The [HTTP gateway](/learn/agents/gateway)
+does not use a reply queue, so its requests can keep many replicas busy.
+
 ## Continue exploring
 
 - Start with the [introduction](/learn/introduction/index) and runnable

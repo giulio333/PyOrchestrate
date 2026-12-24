@@ -14,6 +14,8 @@ title: MessageRouter
 | `agent_ready` | `OrchestratorEvent.AGENT_READY` | `agent_name` |
 | `agent_close` | Withdraw readiness for a managed attempt | — |
 | `agent_heartbeat` | `OrchestratorEvent.AGENT_HEARTBEAT` | `agent_name` |
+| `service_request` | None: handed to the `CapabilityBroker` | — |
+| `capability_result` | None: handed to the `CapabilityBroker` | — |
 | `agent_error` (or legacy `ERROR`) | `OrchestratorEvent.AGENT_ERROR` | `agent_name`, `error_message` |
 
 Messages whose top-level type is not `STATUS`, and unknown event values, are logged and ignored.
@@ -22,8 +24,10 @@ The router also feeds the orchestrator's `CapabilityBroker`, which serves the
 [capability](/learn/agents/capabilities) calls: `agent_ready` tells it that the
 agent's generation is serving its capabilities, a terminated generation fails
 the calls still waiting on it with `502`, and `capability_result` — the answer
-to one call — is handed to the call waiting for it. `capability_result` emits no
-event.
+to one call — is handed to the call waiting for it. `service_request` is a
+`call_service` made by an agent: the broker picks a replica, or answers with an
+error. Neither emits an event. See
+[How a Service call travels](/advanced/architecture/index#how-a-service-call-travels).
 
 `agent_close` withdraws a managed attempt from capability admission. Late
 readiness for that key stays withdrawn, and admitted calls can still reply.

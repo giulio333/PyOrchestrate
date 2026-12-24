@@ -33,7 +33,7 @@ summary = self.call_service("reports", "summarize", {"title": "Weekly report"})
 
 Il Service può essere registrato prima del suo workload. Applicare di nuovo lo stesso nome aggiorna la destinazione delle chiamate future. Il broker seleziona la prima replica pronta e compatibile con capacità disponibile, in ordine di nome dell'istanza. Una replica dispone di uno slot di esecuzione per l'ammissione delle chiamate al Service. Le chiamate dirette possono comunque essere messe in coda e anche il lavoro diretto in coda rende la replica occupata per l'instradamento del Service.
 
-Ogni generazione dell'agent chiamante può avere una sola chiamata a un Service in attesa. Il broker applica anche il limite `capability_max_pending` della destinazione per le risposte. Un timeout termina l'attesa del chiamante. La replica resta occupata finché non termina, scarta una richiesta in coda scaduta o esce. Il broker non riprova mai una chiamata inoltrata. Una chiamata scaduta potrebbe aver già avuto effetto.
+Ogni generazione dell'agent chiamante può avere una sola chiamata a un Service in attesa ([perché, in inglese](/advanced/architecture/index#one-call-at-a-time-for-each-caller)). Il broker applica anche il limite `capability_max_pending` della destinazione per le risposte. Un timeout termina l'attesa del chiamante. La replica resta occupata finché non termina, scarta una richiesta in coda scaduta o esce. Il broker non riprova mai una chiamata inoltrata. Una chiamata scaduta potrebbe aver già avuto effetto.
 
 | Codice | Significato |
 | --- | --- |

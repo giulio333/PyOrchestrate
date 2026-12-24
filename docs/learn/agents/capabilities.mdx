@@ -39,7 +39,8 @@ compatible replica with capacity in instance-name order. A replica has one
 execution slot for Service admission. Direct calls can still queue, and
 queued direct work also makes that replica busy for Service routing.
 
-Each calling agent generation can have one Service call pending. The broker
+Each calling agent generation can have one Service call pending
+([why](/advanced/architecture/index#one-call-at-a-time-for-each-caller)). The broker
 also applies the target's `capability_max_pending` reply limit. A timeout ends
 the caller's wait. The replica remains busy until it finishes, discards an
 expired queued request or exits. The broker never retries a forwarded call.
