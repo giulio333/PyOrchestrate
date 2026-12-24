@@ -124,21 +124,21 @@ class ServiceClient:
         )
         reply = self._register(request_id)
         try:
-            self._agent.send_message(msg)
-        except BaseException as error:
-            self._forget(request_id)
-            if isinstance(error, (EOFError, OSError, ValueError)):
+            try:
+                self._agent.send_message(msg)
+            except (EOFError, OSError, ValueError) as error:
                 raise _channel_closed() from error
-            raise
-        try:
-            return reply.result(max(0.0, deadline - time()))
-        except TimeoutError:
-            if self._forget(request_id):
-                raise CapabilityError(
-                    f"Service '{service}' call timed out", 504
-                ) from None
-        # The reader took the call just before the deadline.
-        return reply.result()
+            try:
+                return reply.result(max(0.0, deadline - time()))
+            except TimeoutError:
+                if self._forget(request_id):
+                    raise CapabilityError(
+                        f"Service '{service}' call timed out", 504
+                    ) from None
+            # The reader took the call just before the deadline.
+            return reply.result()
+        finally:
+            self._forget(request_id)
 
     def _register(self, request_id: str) -> "Future[Any]":
         with self._lock:

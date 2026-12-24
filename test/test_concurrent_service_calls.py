@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import json
 from pathlib import Path
+import signal
 import threading
 import time
 
@@ -345,6 +346,27 @@ def test_reply_at_the_deadline_is_returned(pool):
     client.close()
 
 
+@pytest.mark.skipif(not hasattr(signal, "setitimer"), reason="needs setitimer")
+def test_interrupted_wait_leaves_nothing_behind():
+    class Interrupted(Exception):
+        pass
+
+    def interrupt(*_):
+        raise Interrupted
+
+    client = ServiceClient(Caller("caller"), MessageChannel("thread"))
+    previous = signal.signal(signal.SIGALRM, interrupt)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, 0.2)
+        with pytest.raises(Interrupted):
+            client.call("reports", "hold", {}, timeout=5, allow_side_effects=False)
+        assert client._waiting == {}
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+        client.close()
+
+
 def read_outcome(folder, timeout):
     path = folder / "outcome"
     wait_until(path.exists, timeout)
@@ -423,3 +445,21 @@ def test_replaced_caller_can_call_again(tmp_path, pool):
         call = hold(pool, engine.memory.get_agent("caller").instance, tmp_path, "b")
         release(tmp_path, "b")
         assert call.result(5) == "b"
+
+
+def test_stop_fails_the_service_call_of_a_running_capability(tmp_path, pool):
+    with reports_service(tmp_path) as engine:
+        start_caller(engine)
+        relayed = pool.submit(
+            engine.capability_broker.invoke,
+            "caller",
+            "relay",
+            {"key": "a"},
+            allow_side_effects=False,
+        )
+        wait_until((tmp_path / "a.started").exists, 5)
+        engine.scale("caller", 0)
+        with pytest.raises(CapabilityError) as error:
+            relayed.result(3)
+        assert error.value.code == 500
+        assert "AgentStoppingError" in str(error.value)

@@ -48,7 +48,7 @@ with ThreadPoolExecutor(max_workers=4) as pool:
 
 Una richiesta non attende una replica occupata: usa al massimo tanti thread quante sono le repliche, oppure gestisci il `429`. Un agent può avere [`service_max_pending`](/cli/configuration) chiamate in corso, 16 come valore predefinito. Vedi [Più chiamate da un solo chiamante, in inglese](/advanced/architecture/index#several-calls-from-one-caller).
 
-Quando all'agent chiamante viene chiesto di fermarsi, le sue chiamate in corso falliscono subito con `503`, e così ogni chiamata successiva, anche in `on_close()`. Se l'agent non intercetta l'errore, risulta annullato e non fallito. La replica termina il lavoro e il risultato va perso. In un agent che finisce da solo, `on_close()` può ancora chiamare un Service. Un `PoolAgent` si ferma da sé quando il lavoro è finito, quindi il suo `on_close()` non può farlo.
+Quando all'agent chiamante viene chiesto di fermarsi, le sue chiamate in corso falliscono subito con `503`, e così ogni chiamata successiva, anche in `on_close()`. Se `setup()` o `execute()` non intercetta l'errore, l'agent risulta annullato e non fallito. Intercettalo in `on_close()`: un errore che esce dalla pulizia è un fallimento. La replica termina il lavoro e il risultato va perso. In un agent che finisce da solo, `on_close()` può ancora chiamare un Service. Un `PoolAgent` si ferma da sé quando il lavoro è finito, quindi il suo `on_close()` non può farlo.
 
 Il broker applica anche il limite `capability_max_pending` della destinazione per le risposte. Un timeout termina l'attesa del chiamante. La replica resta occupata finché non termina, scarta una richiesta in coda scaduta o esce. Il broker non riprova mai una chiamata inoltrata. Una chiamata scaduta potrebbe aver già avuto effetto.
 
@@ -268,6 +268,8 @@ Al massimo `capability_max_pending` chiamate (valore predefinito `4`) possono at
 ## Arresto durante una chiamata
 
 **L'arresto di un tentativo**, riducendo le repliche del suo Deployment o cancellando il suo Job, impedisce l'ammissione di nuove chiamate. Le richieste in coda vengono scartate e i chiamanti ricevono `502`. L'agent attende la chiamata in esecuzione fino alla sua scadenza, con un breve margine per inviare la risposta. Se la chiamata è ancora in corso, la chiusura dell'agent può proseguire e il chiamante potrebbe aver già ricevuto `504`. Un effetto collaterale potrebbe essere ancora in corso a quel punto.
+
+Una chiamata in esecuzione che a sua volta attende un Service non viene completata: la sua `call_service` fallisce subito con `503`, come [per ogni agent che si ferma](#chiamare-un-service-da-un-agent). Se la capability non intercetta l'errore, il suo chiamante riceve `500`. Un rollout ferma le vecchie repliche allo stesso modo.
 
 **L'arresto dell'orchestrator** è limitato da `agent_stop_timeout`. Le chiamate ancora in attesa quando gli agent sono stati arrestati falliscono con `503`, così come ogni chiamata successiva. Un agent basato su thread ancora impegnato in una chiamata oltre `agent_stop_timeout` viene messo in quarantena e termina la chiamata autonomamente, dopo che il chiamante ha ricevuto `503`. Un agent basato su processo ancora attivo a quel punto viene terminato forzatamente, quindi la sua chiamata non viene completata.
 
