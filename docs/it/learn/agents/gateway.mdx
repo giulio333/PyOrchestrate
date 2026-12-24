@@ -127,7 +127,7 @@ Gli errori restituiscono un codice stabile in `{"error":{"code":"..."}}`.
 | 405 | `method_not_allowed` | Il gateway accetta POST |
 | 409 | `no_ready_replica` | Il Service non ha repliche pronte |
 | 413 / 415 | `body_too_large` / `unsupported_media_type` | Corpo troppo grande o tipo di contenuto non supportato |
-| 429 | `replicas_busy` | Le repliche compatibili non hanno capacità libera |
+| 429 | `replicas_busy` | Le repliche compatibili non hanno capacità libera; a differenza di `call_service`, una richiesta non la aspetta |
 | 500 | `invocation_failed` | La capability è fallita o ha restituito un risultato non valido |
 | 502 | `replica_lost` | La replica selezionata è terminata o la sua coda è stata chiusa |
 | 503 | `service_unavailable` | Il broker è stato chiuso |

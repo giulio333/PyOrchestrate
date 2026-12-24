@@ -53,9 +53,13 @@ with ThreadPoolExecutor(max_workers=4) as pool:
     summaries = [call.result() for call in calls]
 ```
 
-A request does not wait for a busy replica, so use at most as many threads as there
-are replicas, or handle the `429`. An agent can have
-[`service_max_pending`](/cli/configuration) calls in progress, 16 by default. See
+When every compatible replica is busy, the call waits its turn, in order of arrival.
+`timeout` covers the wait too: if no replica is free in time the call ends with `504`
+and the capability does not run. Raise it when the calls ahead can be long. Two
+Services that call each other can wait for each other in this way, until the timeout.
+
+An agent can have [`service_max_pending`](/cli/configuration) calls in progress or
+waiting, 16 by default. See
 [Several calls from one caller](/advanced/architecture/index#several-calls-from-one-caller).
 
 When the calling agent is asked to stop, its calls in progress fail at once with
@@ -76,15 +80,16 @@ A call that timed out may already have taken effect.
 | 400 | Invalid arguments or request |
 | 403 | The capability requires `allow_side_effects=True` |
 | 404 | Unknown Service or capability |
-| 409 | No replica is ready |
-| 429 | Compatible replicas are busy, or the caller already has `service_max_pending` calls in progress; the message says which |
+| 409 | No replica is ready when the call arrives |
+| 429 | The caller already has `service_max_pending` calls in progress or waiting |
 | 500 | The capability failed |
 | 502 | The selected replica exited or its queue closed |
 | 503 | The orchestrator is shutting down, the caller is stopping or the caller is unmanaged |
-| 504 | The caller or capability deadline elapsed |
+| 504 | The caller or capability deadline elapsed, or no replica was free before the caller's |
 
 Failures raise `CapabilityError`. The caller's default timeout is five
-seconds and the capability's own timeout caps the wait.
+seconds. The capability's own timeout starts when a replica takes the call and caps
+the wait from there.
 
 The runnable example uses `enable_command_interface=False`. Run it with
 `uv run python examples/example_internal_service.py`.

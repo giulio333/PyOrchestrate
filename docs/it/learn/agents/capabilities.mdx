@@ -46,7 +46,9 @@ with ThreadPoolExecutor(max_workers=4) as pool:
     summaries = [call.result() for call in calls]
 ```
 
-Una richiesta non attende una replica occupata: usa al massimo tanti thread quante sono le repliche, oppure gestisci il `429`. Un agent può avere [`service_max_pending`](/cli/configuration) chiamate in corso, 16 come valore predefinito. Vedi [Più chiamate da un solo chiamante, in inglese](/advanced/architecture/index#several-calls-from-one-caller).
+Quando tutte le repliche compatibili sono occupate, la chiamata aspetta il suo turno, in ordine di arrivo. `timeout` comprende anche l'attesa: se nessuna replica si libera in tempo, la chiamata finisce con `504` e la capability non viene eseguita. Aumentalo quando le chiamate davanti possono essere lunghe. Due Service che si chiamano a vicenda possono aspettarsi così, fino al timeout.
+
+Un agent può avere [`service_max_pending`](/cli/configuration) chiamate in corso o in attesa, 16 come valore predefinito. Vedi [Più chiamate da un solo chiamante, in inglese](/advanced/architecture/index#several-calls-from-one-caller).
 
 Quando all'agent chiamante viene chiesto di fermarsi, le sue chiamate in corso falliscono subito con `503`, e così ogni chiamata successiva, anche in `on_close()`. Se `setup()` o `execute()` non intercetta l'errore, l'agent risulta annullato e non fallito. Intercettalo in `on_close()`: un errore che esce dalla pulizia è un fallimento. La replica termina il lavoro e il risultato va perso. In un agent che finisce da solo, `on_close()` può ancora chiamare un Service. Un `PoolAgent` si ferma da sé quando il lavoro è finito, quindi il suo `on_close()` non può farlo.
 
@@ -57,14 +59,14 @@ Il broker applica anche il limite `capability_max_pending` della destinazione pe
 | 400 | Argomenti o richiesta non validi |
 | 403 | La capability richiede `allow_side_effects=True` |
 | 404 | Service o capability sconosciuti |
-| 409 | Nessuna replica è pronta |
-| 429 | Le repliche compatibili sono occupate, oppure il chiamante ha già `service_max_pending` chiamate in corso; il messaggio dice quale dei due |
+| 409 | Nessuna replica è pronta quando arriva la chiamata |
+| 429 | Il chiamante ha già `service_max_pending` chiamate in corso o in attesa |
 | 500 | La capability è fallita |
 | 502 | La replica selezionata è terminata o la sua coda è stata chiusa |
 | 503 | L'orchestrator si sta arrestando, il chiamante si sta fermando o il chiamante non è gestito |
-| 504 | Il tempo disponibile per il chiamante o la capability è scaduto |
+| 504 | Il tempo disponibile per il chiamante o la capability è scaduto, oppure nessuna replica si è liberata prima della scadenza del chiamante |
 
-Gli errori sollevano `CapabilityError`. Il timeout predefinito del chiamante è di cinque secondi e il timeout della capability limita la durata dell'attesa.
+Gli errori sollevano `CapabilityError`. Il timeout predefinito del chiamante è di cinque secondi. Quello della capability parte quando una replica prende la chiamata e da lì limita la durata dell'attesa.
 
 L'esempio eseguibile usa `enable_command_interface=False`. Avvialo con `uv run python examples/example_internal_service.py`.
 [Visualizza l'esempio di Service interno](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_internal_service.py)

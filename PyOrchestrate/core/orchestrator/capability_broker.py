@@ -99,6 +99,10 @@ class CapabilityBroker:
     generation, through `resolve`; readiness and termination come from it as
     well, through `agent_ready` and `agent_terminated`.
 
+    A Service call of an agent that finds every replica busy waits its turn.
+    `advance_services`, called by the router after every read, hands it to the
+    first replica that is free. `invoke_service` never waits for a replica.
+
     Every `invoke` is recorded in the `EventStore`, errors included.
     """
 
@@ -120,7 +124,7 @@ class CapabilityBroker:
                 once; beyond it `invoke` answers 429. A call answered 504
                 stops counting, even if the agent is still running it.
             service_max_pending: Service calls one agent may have in progress
-                at once; beyond it `route_service` answers 429.
+                or waiting at once; beyond it `route_service` answers 429.
         """
         self.memory = memory
         self.event_store = event_store
@@ -214,7 +218,7 @@ class CapabilityBroker:
     def route_service(
         self, sender: str, key: AttemptKey, payload: dict[str, Any]
     ) -> None:
-        """Admit an agent request without waiting on the selected replica."""
+        """Send an agent request to a replica or put it in line, without blocking."""
         with self._lock:
             entry = self.memory.get_agent(sender)
             if (

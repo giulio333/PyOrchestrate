@@ -123,7 +123,7 @@ Errors return a stable code in `{"error":{"code":"..."}}`.
 | 405 | `method_not_allowed` | The gateway accepts POST |
 | 409 | `no_ready_replica` | The Service has no ready replica |
 | 413 / 415 | `body_too_large` / `unsupported_media_type` | Body too large or unsupported content type |
-| 429 | `replicas_busy` | Compatible replicas have no free capacity |
+| 429 | `replicas_busy` | Compatible replicas have no free capacity; unlike `call_service`, a request does not wait for one |
 | 500 | `invocation_failed` | Capability failed or returned an invalid result |
 | 502 | `replica_lost` | The selected replica exited or its queue closed |
 | 503 | `service_unavailable` | The broker has closed |

@@ -323,8 +323,12 @@ class BaseAgent(BaseClass, ABC):
         The call blocks its thread. Several threads of the agent can call at the
         same time, up to ``Orchestrator.Config.service_max_pending``.
 
-        The broker caps the caller's timeout at the capability's own limit.
-        A timeout may occur after execution started. When the agent is asked to
+        When every replica is busy the call waits its turn, in order of arrival.
+        ``timeout`` covers the wait too: a call that runs out of time before a
+        replica takes it is never executed. From then on the capability's own
+        limit applies as well, and a timeout may occur after execution started.
+
+        When the agent is asked to
         stop, the calls in progress fail at once with 503, and so does any call
         made later; the capability may still complete.
         """

@@ -118,8 +118,9 @@ class OrchestratorConfig(BaseClass.Config):
         capability_max_pending (int): Capability calls one agent may have waiting for
             an answer at once; beyond it a call is refused with 429. A call answered
             504 stops counting, even if the agent is still running it. Defaults to 4.
-        service_max_pending (int): Service calls one agent may have in progress at once;
-            beyond it a call is refused with 429. Defaults to 16.
+        service_max_pending (int): Service calls one agent may have in progress or
+            waiting for a replica at once; beyond it a call is refused with 429.
+            Defaults to 16.
         command_invoke_workers (int): Worker threads the command interface uses to
             serve ``invoke`` commands. Defaults to 8.
         logs_level (str): Lowest level collected of what the agents write with their
@@ -163,7 +164,7 @@ class OrchestratorConfig(BaseClass.Config):
     capability_max_pending: int = 4
     """Capability calls one agent may have waiting at once; beyond it, 429."""
     service_max_pending: int = 16
-    """Service calls one agent may have in progress at once; beyond it, 429."""
+    """Service calls one agent may have in progress or waiting at once; beyond it, 429."""
     command_invoke_workers: int = 8
     """Worker threads the command interface uses to serve ``invoke`` commands."""
     logs_level: str = "DEBUG"
@@ -223,7 +224,7 @@ class OrchestratorConfig(BaseClass.Config):
             min_ready_time (float | None, optional): Seconds a replica must stay ready before a
                 rollout replaces the next one. Defaults to None, which keeps 3.0.
             service_max_pending (int | None, optional): Service calls one agent may have in
-                progress at once. Defaults to None, which keeps 16.
+                progress or waiting for a replica at once. Defaults to None, which keeps 16.
             logs_level (str | None, optional): Lowest level collected of what the agents write.
                 Defaults to None, which keeps "DEBUG".
             logs_lines_per_agent (int | None, optional): Lines kept in memory of each agent.

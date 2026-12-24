@@ -159,8 +159,8 @@ started by the first call, is the only one that reads it, and hands each answer 
 the call waiting for it, in whatever order the answers arrive. An answer to a call
 that has already timed out is dropped.
 
-An agent can have `service_max_pending` calls in progress at once, 16 unless you
-[change it](/cli/configuration). One more is refused at once with `429`. When the
+An agent can have `service_max_pending` calls in progress or waiting for a replica at
+once, 16 unless you [change it](/cli/configuration). One more is refused at once with `429`. When the
 agent is asked to stop, the calls in progress fail at once with `503`: the replicas
 finish their work, but the results are lost.
 
@@ -188,26 +188,29 @@ flowchart LR
 
 #### Two tills, one barista
 
-Now the replica is the limit. It makes one coffee at a time, and a Service call
-does not wait for a busy replica: the second till is refused at once with `429`,
-through its reply queue, and has to try again later:
+Now the replica is the limit. It makes one coffee at a time, so the request of the
+second till waits in the orchestrator, behind those that arrived before it. The barista
+gets it as soon as the first coffee is done:
 
 ```mermaid
 flowchart LR
     T1["<b>till 1</b>"] --> S1[("<b>PIPE</b><br/>of till 1")] --> O["<b>Orchestrator</b>"]
     T2["<b>till 2</b>"] --> S2[("<b>PIPE</b><br/>of till 2")] --> O
     O --> R1[("<b>REQUEST</b><br/>of the barista")] --> B1["<b>barista</b><br/>working for till 1"]
-    O --> P2[("<b>REPLY</b><br/>of till 2")] --> X2["<b>till 2</b><br/>refused: 429"]
+    O --> L[("<b>WAITING</b><br/>request of till 2")]
+    L -.->|"when the barista is free"| R1
 
     classDef pipe fill:#fde68a,stroke:#b45309,color:#1f2937
     classDef request fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
-    classDef reply fill:#bbf7d0,stroke:#15803d,color:#1f2937
-    classDef refused fill:#fecaca,stroke:#b91c1c,color:#1f2937
+    classDef waiting fill:#e5e7eb,stroke:#4b5563,color:#1f2937
     class S1,S2 pipe
     class R1 request
-    class P2 reply
-    class X2 refused
+    class L waiting
 ```
+
+The second till waits up to the `timeout` of its call. If the time runs out first, the
+call ends with `504` and the barista never sees the request. The request also leaves the
+line when the till stops or dies. If the barista is replaced, the new one takes it.
 
 #### N tills, N baristas
 
@@ -247,10 +250,11 @@ flowchart LR
 ```
 
 The calls that run together are therefore at most as many as the calling threads or
-the free replicas, whichever are fewer. Adding replicas does not speed up an agent
+the free replicas, whichever are fewer, and the others wait. Adding replicas does not speed up an agent
 that calls the Service in a loop from one thread. The
 [HTTP gateway](/learn/agents/gateway) does not use a reply queue, and
-`service_max_pending` does not apply to it.
+`service_max_pending` does not apply to it. Its requests do not wait for a busy
+replica either: they are refused at once with `429`.
 
 ## Continue exploring
 
