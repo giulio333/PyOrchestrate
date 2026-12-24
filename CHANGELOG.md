@@ -76,10 +76,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `429`. The requests of the HTTP gateway still do not wait.
   `Orchestrator.Config.service_max_pending` (default 16) limits the calls of an agent
   in progress or waiting; one more is refused with `429`. When the agent is asked to
-  stop, its calls fail at once with `503`: those in progress finish on their replicas and
-  the result is lost, those waiting never run. No released version has `call_service`;
-  code written against `main`, where a call in progress outlived the stop, has to expect
-  the `503`. See
+  stop, its calls fail at once with `503`, and the replicas finish work whose result is
+  lost. No released version has `call_service`; code written against `main`, where a call
+  in progress outlived the stop, has to expect the `503`. See
   [Calling a Service from an Agent](https://pyorchestrate.mintlify.app/learn/agents/capabilities#calling-a-service-from-an-agent).
 
 - `pyorchestrate agents` shows how the agent classes in use are made: the methods of the

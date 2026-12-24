@@ -42,9 +42,10 @@ def capability(
         description: What the capability does, shown to the AI client.
         side_effects: Whether calling it changes the world (not just reads).
         timeout: Seconds the caller waits for the result, counted from when
-            the request reaches the orchestrator; past it the caller gets a
-            504. A call not started by then is never started; one already
-            running is not interrupted and runs to its end. Must be positive.
+            the request reaches the orchestrator or, for a Service call, from
+            when a replica takes it; past it the caller gets a 504. A call not
+            started by then is never started; one already running is not
+            interrupted and runs to its end. Must be positive.
 
     Returns:
         A decorator that attaches the metadata to the method.

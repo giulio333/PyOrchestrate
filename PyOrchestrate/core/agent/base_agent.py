@@ -328,9 +328,8 @@ class BaseAgent(BaseClass, ABC):
         replica takes it is never executed. From then on the capability's own
         limit applies as well, and a timeout may occur after execution started.
 
-        When the agent is asked to
-        stop, the calls in progress fail at once with 503, and so does any call
-        made later; the capability may still complete.
+        When the agent is asked to stop, the calls in progress fail at once with
+        503, and so does any call made later; the capability may still complete.
         """
         client = self._service_client
         if client is None:

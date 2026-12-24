@@ -46,7 +46,7 @@ with ThreadPoolExecutor(max_workers=4) as pool:
     summaries = [call.result() for call in calls]
 ```
 
-Quando tutte le repliche compatibili sono occupate, la chiamata aspetta il suo turno, in ordine di arrivo. `timeout` comprende anche l'attesa: se nessuna replica si libera in tempo, la chiamata finisce con `504` e la capability non viene eseguita. Aumentalo quando le chiamate davanti possono essere lunghe. Due Service che si chiamano a vicenda possono aspettarsi così, fino al timeout.
+Quando tutte le repliche compatibili sono occupate, la chiamata aspetta il suo turno, in ordine di arrivo tra le chiamate `call_service`. Le chiamate dirette, come `pyorchestrate invoke`, vanno subito all'agent che indicano e non entrano in questa fila. `timeout` comprende anche l'attesa: se nessuna replica si libera in tempo, la chiamata finisce con `504` e la capability non viene eseguita. Aumentalo quando le chiamate davanti possono essere lunghe. Due Service che si chiamano a vicenda possono aspettarsi così, fino al timeout.
 
 Un agent può avere [`service_max_pending`](/cli/configuration) chiamate in corso o in attesa, 16 come valore predefinito. Vedi [Più chiamate da un solo chiamante, in inglese](/advanced/architecture/index#several-calls-from-one-caller).
 

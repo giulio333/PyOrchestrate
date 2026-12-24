@@ -53,7 +53,9 @@ with ThreadPoolExecutor(max_workers=4) as pool:
     summaries = [call.result() for call in calls]
 ```
 
-When every compatible replica is busy, the call waits its turn, in order of arrival.
+When every compatible replica is busy, the call waits its turn, in order of arrival
+among the `call_service` calls. Direct calls, such as `pyorchestrate invoke`, go straight
+to the agent they name and do not join this line.
 `timeout` covers the wait too: if no replica is free in time the call ends with `504`
 and the capability does not run. Raise it when the calls ahead can be long. Two
 Services that call each other can wait for each other in this way, until the timeout.

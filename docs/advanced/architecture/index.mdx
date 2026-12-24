@@ -210,7 +210,8 @@ flowchart LR
 
 The second till waits up to the `timeout` of its call. If the time runs out first, the
 call ends with `504` and the barista never sees the request. The request also leaves the
-line when the till stops or dies. If the barista is replaced, the new one takes it.
+line when the orchestrator stops the till, or when the till dies. If the barista is
+replaced, the new one takes it.
 
 #### N tills, N baristas
 

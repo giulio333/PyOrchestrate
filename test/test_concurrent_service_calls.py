@@ -190,6 +190,26 @@ class ClosingCaller(BaseThreadAgent):
         write_json(self.config.folder / "outcome", outcome)
 
 
+class FarewellCaller(BaseThreadAgent):
+    """Call a Service from `on_stop`, which runs before the stop is signalled."""
+
+    class Config(BaseThreadAgent.Config):
+        folder: Path
+
+    config: Config
+
+    def execute(self):
+        super().execute()
+        self.control_events.stop_event.wait(60)
+
+    def on_stop(self):
+        super().on_stop()
+        outcome = outcome_of(
+            lambda: self.call_service("reports", "hold", {"key": "late"}, timeout=20)
+        )
+        write_json(self.config.folder / "outcome", outcome)
+
+
 class Caller(BaseThreadAgent):
     """An idle agent: the tests use its `call_service` from their own threads."""
 
@@ -427,6 +447,18 @@ def test_stopped_caller_leaves_the_line(tmp_path, pool):
         assert not (tmp_path / "b.started").exists()
 
 
+def test_call_from_on_stop_does_not_wait_in_line(tmp_path, pool):
+    with reports_service(tmp_path, replicas=1) as engine:
+        hold(pool, start_caller(engine), tmp_path, "a")
+        config = FarewellCaller.Config(folder=tmp_path)
+        template = AgentTemplate(FarewellCaller, config)
+        engine.apply(DeploymentSpec("leaving", template, 1))
+        wait_for(lambda: engine.capability_broker.is_ready("leaving"))
+        engine.scale("leaving", 0)
+        assert read_outcome(tmp_path, timeout=3) == 503
+        wait_until(lambda: engine.memory.get_agent("leaving") is None, 5)
+
+
 def test_killed_caller_leaves_the_line(tmp_path, pool):
     with reports_service(tmp_path, replicas=1) as engine:
         hold(pool, start_caller(engine), tmp_path, "held")
@@ -449,6 +481,39 @@ def test_shutdown_ends_a_waiting_call(tmp_path, pool):
         assert time.monotonic() - started < 10
         assert outcome_of(lambda: waiting.result(1)) == 503
         assert engine.capability_broker._queued == []
+
+
+def out_of_threads(*_):
+    raise RuntimeError("can't start new thread")
+
+
+def test_failed_send_ends_the_call_and_frees_the_replica(tmp_path, monkeypatch):
+    with reports_service(tmp_path, replicas=1) as engine:
+        caller = start_caller(engine)
+        requests = engine.memory.get_agent("workers").capability_channel
+
+        def call():
+            return caller.call_service("reports", "meet", {"expected": 1}, timeout=2)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(requests, "send", out_of_threads)
+            assert outcome_of(call) == 502
+        assert call() == "workers"
+
+
+def test_failed_reply_does_not_hold_the_line(tmp_path, pool, monkeypatch):
+    with reports_service(tmp_path, replicas=1) as engine:
+        deploy(engine, "other", Caller)
+        other = engine.memory.get_agent("other").instance
+        caller = start_caller(engine)
+        hold(pool, caller, tmp_path, "a")
+        wait_in_line(pool, engine, caller, "b")
+        waiting = wait_in_line(pool, engine, other, "c")
+        replies = engine.memory.get_agent("caller").service_replies
+        with monkeypatch.context() as patch:
+            patch.setattr(replies, "send", out_of_threads)
+            engine.remove_service("reports")
+            assert outcome_of(lambda: waiting.result(3)) == 404
 
 
 def test_replica_calling_its_own_service_times_out(tmp_path):

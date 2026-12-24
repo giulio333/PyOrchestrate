@@ -53,8 +53,9 @@ class _ServiceReply:
         )
         try:
             self.channel.send("", response)
-        except (OSError, ValueError):
-            # The caller generation has already retired.
+        except Exception:
+            # The caller generation has already retired, or its queue is broken:
+            # nobody to tell, and the calls of the others must go on.
             pass
 
 
@@ -410,8 +411,13 @@ class CapabilityBroker:
         unavailable: set[tuple[str, str]] = set()
         waiting = []
         for call in self._queued:
-            if call.reply.deadline <= now or call.reply.caller in self._stopping:
+            if call.reply.deadline <= now:
                 # The caller has given up and raised the error on its own side.
+                continue
+            if call.reply.caller in self._stopping:
+                # It may still wait for the answer, in `on_stop()`.
+                error = CapabilityError("The calling agent is stopping", 503)
+                call.reply.send(error=error)
                 continue
             target = (call.service, call.capability)
             if target not in unavailable:
@@ -646,7 +652,7 @@ class CapabilityBroker:
                     request_id, spec.name, args, deadline, acknowledge_expiry=True
                 ),
             )
-        except (OSError, ValueError) as error:
+        except Exception as error:
             self._executing.pop(request_id, None)
             self._fail_unlocked([request_id], f"agent queue closed: {error}", 502)
 
