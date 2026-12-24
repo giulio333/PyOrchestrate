@@ -200,18 +200,14 @@ export function said(
     return { doc, besides: name === 'on_stop' && runsIn === 'process' ? summary : '' };
 }
 
-/** The methods that are written, then those that can be: each group in the order they run. */
+/** The methods written for the agent, then those that can be: each group in the order they run. */
 export function lifeGroups(steps: LifeCycleStep[]): { title: string; steps: LifeCycleStep[] }[] {
     // One that must not be written is, all the same.
     const written = steps.filter(({ status }) => status !== 'template');
     const left = steps.filter(({ status }) => status === 'template');
     const missing = left.filter(({ required }) => required);
-    const inherits = written.some(({ method }) => method?.defined_in);
     return [
-        {
-            title: `Written in this class${inherits ? ' and what it extends' : ''}`,
-            steps: written,
-        },
+        { title: 'Used by this agent', steps: written },
         { title: 'Still to write', steps: missing },
         {
             title: written.length || missing.length ? 'You can also write' : 'You can write',

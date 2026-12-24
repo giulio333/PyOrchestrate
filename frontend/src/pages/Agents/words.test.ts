@@ -259,7 +259,7 @@ describe('the methods of a life', () => {
 
     test('are those that are written and those that can be, each in the order they run', () => {
         expect(lifeGroups(sampler.life_cycle)).toEqual([
-            { title: 'Written in this class', steps: [cycle, runner] },
+            { title: 'Used by this agent', steps: [cycle, runner] },
             { title: 'You can also write', steps: [setup, stop, close] },
         ]);
     });
@@ -267,7 +267,7 @@ describe('the methods of a life', () => {
     test('are one group when all of them are written, or none', () => {
         const written = (step: LifeCycleStep) => ({ ...step, status: 'written' as const });
         const all = [setup, runner, stop, close].map(written);
-        expect(lifeGroups(all)).toEqual([{ title: 'Written in this class', steps: all }]);
+        expect(lifeGroups(all)).toEqual([{ title: 'Used by this agent', steps: all }]);
         expect(lifeGroups([setup, stop])).toEqual([{ title: 'You can write', steps: [setup, stop] }]);
     });
 
@@ -277,11 +277,5 @@ describe('the methods of a life', () => {
             { title: 'Still to write', steps: [missing] },
             { title: 'You can also write', steps: [setup, stop] },
         ]);
-    });
-
-    test('may be written in a class that this one extends', () => {
-        const inherited = { ...runner, method: { ...runner.method!, defined_in: 'Counting' } };
-        expect(lifeGroups([setup, inherited])[0]!.title)
-            .toBe('Written in this class and what it extends');
     });
 });

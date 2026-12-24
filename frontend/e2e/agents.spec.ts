@@ -269,8 +269,8 @@ test.describe('the page of a class', () => {
     }) => {
         await open(page, console, SAMPLER);
         await expect(box(page, 'Life cycle').getByRole('heading', { level: 3 }))
-            .toHaveText(['Written in this class', 'You can also write']);
-        await expect(under(page, 'Written in this class')).toHaveText(['cycle()', 'runner()']);
+            .toHaveText(['Used by this agent', 'You can also write']);
+        await expect(under(page, 'Used by this agent')).toHaveText(['cycle()', 'runner()']);
         await expect(under(page, 'You can also write'))
             .toHaveText(['setup()', 'on_stop()', 'on_close()']);
         expect((await signOf(page, 'runner')).full).not.toBe(NONE);
@@ -326,13 +326,23 @@ test.describe('the page of a class', () => {
         await expect(page.locator('body')).not.toContainText('default-secret');
     });
 
+    test('a tip has its sign, lighter than the one of a mistake', async ({ page, console }) => {
+        await open(page, console, '/agents/__main__.Collector');
+        const tip = box(page, 'Checks').getByRole('listitem').filter({ hasText: 'Tip' });
+        await expect(tip).toHaveCount(1);
+        const { width, ring } = await tip.locator('span[aria-hidden]').evaluate(sign => {
+            const dot = getComputedStyle(sign, '::after');
+            return { width: dot.width, ring: dot.boxShadow };
+        });
+        expect(width).toBe('8px');
+        expect(ring).not.toBe('none');
+    });
+
     test('a class with nothing to say has no empty boxes', async ({ page, console }) => {
         await open(page, console, '/agents/__main__.Publisher');
         await expect(note(page)).toHaveText('Sends what was collected.');
-        await expect(box(page, 'Checks')).toContainText(
-            'No mistakes found in how the template is used');
         await expect(steps(page)).toHaveCount(4);
-        for (const name of ['Capabilities', 'Methods of its own', 'Attributes']) {
+        for (const name of ['Checks', 'Capabilities', 'Methods of its own', 'Attributes']) {
             await expect(box(page, name)).toHaveCount(0);
         }
     });
@@ -461,7 +471,7 @@ test.describe('the page of a class made of another', () => {
 
     test('says where each method is from, and of what kind it is', async ({ page, console }) => {
         await open(page, console, '/agents/__main__.Ticker');
-        await expect(under(page, 'Written in this class and what it extends'))
+        await expect(under(page, 'Used by this agent'))
             .toHaveText(['setup()', 'runner()']);
         await expect(step(page, 'setup')).toContainText('In Counting');
         await expect(box(page, 'Class')).toContainText('ExtendsCounting');
