@@ -225,9 +225,11 @@ The page of a class lets you understand an agent without opening its code:
   still run by older replicas says `Older revision`, and the new one says
   `Not rolled out yet` until a replica has it.
 
-A docstring shows its first paragraph, and **More** opens the rest. A value written in
-the code is never shown, as it may be a secret: the page says `Set in code`. What else is
-missing is under [What Is Not Shown](/cli/runtime-commands#what-is-not-shown).
+A docstring is between triple quotes, as in the code, except for the one under the title.
+In the life cycle, the words without quotes come from PyOrchestrate. A docstring shows its
+first paragraph, and **More** opens the rest. A value written in the code is never shown,
+as it may be a secret: the page says `Set in code`. What else is missing is under
+[What Is Not Shown](/cli/runtime-commands#what-is-not-shown).
 
 These pages only read. They are read again when they are opened and when a workload is
 added, removed, changed or done with a rollout. The classes are those the orchestrator

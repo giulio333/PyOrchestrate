@@ -105,6 +105,20 @@
     overflow-wrap: anywhere;
 }
 
+/* Written in the code, like the names in black: what PyOrchestrate says is soft. */
+.does.doc,
+.more .doc {
+    color: var(--ink);
+}
+
+.opens::before,
+.closes::after {
+    content: '"""';
+    /* Already said, in a word. */
+    content: '"""' / '';
+    color: var(--ink-soft);
+}
+
 /* The rest of the docstring of the class, close to what it goes on from. */
 .about {
     margin-top: var(--space-1);

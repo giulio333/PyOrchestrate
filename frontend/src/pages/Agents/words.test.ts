@@ -234,19 +234,19 @@ test('a mistake that replaces the loop of the template leaves it unknown', () =>
     expect(loopReplaced(works)).toBe(false);
 });
 
-test('what is said of a method, and what its author is to know', () => {
+test('what the docstring of a method says, and what PyOrchestrate says of it', () => {
     const step = (name: string) => sampler.life_cycle.find(item => item.name === name)!;
-    expect(said(step('setup'), 'thread')).toEqual({ doc: step('setup').summary, besides: '' });
-    expect(said(step('runner'), 'thread')).toEqual({ doc: 'Read every sensor once.', besides: '' });
     const runner = step('runner');
+    const { summary } = step('setup');
+    expect(said(step('setup'), 'thread')).toEqual({ doc: null, besides: summary });
+    expect(said(runner, 'thread')).toEqual({ doc: 'Read every sensor once.', besides: '' });
     const bare = { ...runner, method: { ...runner.method!, doc: null } };
-    // Without a docstring, what the template does with it.
-    expect(said(bare, 'thread')).toEqual({ doc: runner.summary, besides: '' });
+    expect(said(bare, 'thread')).toEqual({ doc: null, besides: runner.summary });
     // Nobody is told to write what is written.
-    const setup = { ...bare, name: 'setup', summary: step('setup').summary };
-    expect(setup.summary).toContain('Override it to');
-    expect(said(setup, 'thread').doc).toBe('Creates the timer.');
-    expect(said({ ...bare, status: 'forbidden' }, 'thread')).toEqual({ doc: runner.summary, besides: '' });
+    expect(summary).toContain('Override it to');
+    expect(said({ ...bare, name: 'setup', summary }, 'thread').besides).toBe('Creates the timer.');
+    expect(said({ ...bare, status: 'forbidden' }, 'thread'))
+        .toEqual({ doc: null, besides: runner.summary });
     // Where it runs is a surprise, whatever its author wrote.
     const stop = { ...runner, name: 'on_stop', summary: 'On a copy.' };
     expect(said(stop, 'process')).toEqual({ doc: 'Read every sensor once.', besides: 'On a copy.' });

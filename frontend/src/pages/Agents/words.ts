@@ -185,19 +185,19 @@ export function notYet({ classes }: ClassesAnswer, entry: ClassEntry, workload: 
 export const loopReplaced = ({ checks }: DescribedClass) => checks.some(
     ({ level, code }) => level === 'mistake' && code === 'final-overridden');
 
-/**
- * What to say of a method: its docstring, or what the template does with it, and
- * besides it what its author is to know.
- */
+/** What the docstring of a method says, and what PyOrchestrate has to say besides it. */
 export function said(
     { name, status, summary, method }: LifeCycleStep, runsIn: DescribedClass['runs_in'],
 ): { doc: string | null; besides: string } {
     const doc = method?.doc ?? null;
-    if (status !== 'written') return { doc: doc ?? summary, besides: '' };
-    // Its author has done what the last sentence of some tells to do.
-    if (doc === null) return { doc: summary.replace(/ Override it .*$/, ''), besides: '' };
+    const written = status === 'written';
+    if (doc === null) {
+        // Its author has done what the last sentence of some tells to do.
+        return { doc, besides: written ? summary.replace(/ Override it .*$/, '') : summary };
+    }
     // It runs elsewhere than the rest of the agent, whatever the docstring says.
-    return { doc, besides: name === 'on_stop' && runsIn === 'process' ? summary : '' };
+    const elsewhere = written && name === 'on_stop' && runsIn === 'process';
+    return { doc, besides: elsewhere ? summary : '' };
 }
 
 /** The methods written for the agent, then those that can be: each group in the order they run. */

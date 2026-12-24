@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { complaints } from './complaints';
 import { CODE_WITH_ROUTES, EXAMPLE } from './manifest-page';
 import { type Console, expect, test } from './server';
@@ -242,6 +242,14 @@ const signOf = (page: Page, name: string) => step(page, name).locator('span').fi
         return { full: backgroundColor, ring: boxShadow };
     });
 const NONE = 'rgba(0, 0, 0, 0)';
+/** The colour of some words, and the quotes that a docstring has around it. */
+const quoted = (words: Locator) => words.evaluate(element => {
+    const mark = (at: string) => getComputedStyle(element, at).content.replace(/ \/.*/, '');
+    return [getComputedStyle(element).color, mark('::before'), mark('::after')];
+});
+const INK = 'rgb(0, 0, 0)';
+const SOFT = 'rgb(102, 106, 112)';
+const QUOTES = String.raw`"\"\"\""`;
 const GREEN = 'rgb(18, 135, 60)';
 
 test.describe('the page of a class', () => {
@@ -345,6 +353,23 @@ test.describe('the page of a class', () => {
         for (const name of ['Checks', 'Capabilities', 'Methods of its own', 'Attributes']) {
             await expect(box(page, name)).toHaveCount(0);
         }
+    });
+
+    test('what is in the code is black, and a docstring ends where it ends', async ({
+        page, console,
+    }) => {
+        await page.emulateMedia({ colorScheme: 'light' });
+        await open(page, console, '/agents/__main__.Sampler');
+        const about = page.getByRole('main').locator('p').filter({ hasText: 'Reads the sensors' });
+        expect(await quoted(about)).toEqual([INK, QUOTES, 'none']);
+        const rest = page.getByRole('main').getByText('It keeps the last reading.');
+        expect(await quoted(rest)).toEqual([INK, 'none', QUOTES]);
+        const own = box(page, 'Methods of its own').locator('p');
+        expect(await quoted(own)).toEqual([INK, QUOTES, QUOTES]);
+        // The description of a capability is in the code too, and is no docstring.
+        const [description, answers] = await box(page, 'Capabilities').locator('p').all();
+        expect(await quoted(description!)).toEqual([INK, 'none', 'none']);
+        expect(await quoted(answers!)).toEqual([SOFT, 'none', 'none']);
     });
 
     test('a docstring opens, and is only text', async ({ page, console }) => {
@@ -487,6 +512,19 @@ test.describe('the page of a class made of another', () => {
 
 test.describe('the page of a class in a process', () => {
     test.use({ options: { extras: ['drain'] } });
+
+    test('tells a docstring from what PyOrchestrate says', async ({ page, console }) => {
+        await page.emulateMedia({ colorScheme: 'light' });
+        await open(page, console, '/agents/__main__.Drain');
+        const words = (name: string) => step(page, name).locator('p');
+        await expect(words('on_stop')).toHaveCount(2);
+        await expect(words('on_stop').first()).toHaveText('Docstring: Say that the queue is closed.');
+        expect(await quoted(words('on_stop').first())).toEqual([INK, QUOTES, QUOTES]);
+        for (const name of ['on_stop', 'cycle', 'setup']) {
+            await expect(words(name).last()).not.toContainText('Docstring');
+            expect(await quoted(words(name).last())).toEqual([SOFT, 'none', 'none']);
+        }
+    });
 
     test('says where on_stop() runs, also when it is written', async ({ page, console }) => {
         await open(page, console, '/agents/__main__.Drain');
