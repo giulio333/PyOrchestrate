@@ -163,7 +163,7 @@ def test_a_class_that_cannot_be_described(engine, monkeypatch):
 
     def fails_for_one(cls: type):
         if cls is Server:
-            raise RuntimeError("no way")
+            raise RuntimeError("s3cr3t")
         return describe(cls)
 
     monkeypatch.setattr(agent_classes, "describe_agent_class", fails_for_one)
@@ -173,7 +173,7 @@ def test_a_class_that_cannot_be_described(engine, monkeypatch):
         "name": "Server",
         "module": "test.test_rollout",
         "workloads": [{"name": "web", "type": "deployment", "current": True}],
-        "error": "RuntimeError: no way",
+        "error": "RuntimeError",
     }
     assert whole["doc"] == "Answers over HTTP."
 

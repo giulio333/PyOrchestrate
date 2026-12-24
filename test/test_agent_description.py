@@ -3,9 +3,21 @@
 from collections import UserDict
 from dataclasses import asdict
 import functools
+from importlib import import_module
 import json
 import runpy
-from typing import Any
+import sys
+from typing import (
+    Annotated,
+    Any,
+    Callable,
+    ForwardRef,
+    Generic,
+    List,
+    Literal,
+    Optional,
+    TypeVar,
+)
 
 import pytest
 from zmq import PUSH
@@ -23,6 +35,7 @@ from PyOrchestrate.core.agent import (
 from PyOrchestrate.core.agent.description import (
     NamedType,
     Setting,
+    annotation_text,
     describe_agent_class,
 )
 from PyOrchestrate.core.agent.template_info import template_of, user_classes
@@ -228,6 +241,52 @@ def test_package_named_like_the_framework():
     assert user_classes(extra) == (extra, Shared)
 
 
+def test_a_mixin_after_the_template_is_not_used():
+    class Service:
+        def setup(self) -> None:
+            return None
+
+        def stop(self) -> None:
+            return None
+
+        def on_close(self) -> None:
+            return None
+
+        def helper(self) -> None:
+            return None
+
+    class After(Shared, Service):
+        pass
+
+    # What Python takes when the agent runs.
+    assert After.setup is not Service.setup and After.stop is not Service.stop
+    statuses = {name: step.status for name, step in steps_of(After).items()}
+    assert statuses == {
+        "setup": "template",
+        "runner": "written",
+        "on_stop": "template",
+        "on_close": "template",
+    }
+    assert set(methods_of(After)) == {"helper"}
+    assert describe_agent_class(After).bases == ("Shared", "Service")
+
+
+def test_a_module_named_like_one_of_the_standard_library(tmp_path, monkeypatch):
+    (tmp_path / "sched.py").write_text(
+        "from PyOrchestrate.core.agent import PeriodicThreadAgent\n"
+        "class Worker(PeriodicThreadAgent):\n"
+        "    def runner(self): pass\n"
+        "class Empty(Worker): pass\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.delitem(sys.modules, "sched", raising=False)
+    worker, empty = (getattr(import_module("sched"), n) for n in ("Worker", "Empty"))
+    assert steps_of(worker)["runner"].status == "written"
+    assert user_classes(empty) == (empty, worker)
+    assert describe_agent_class(empty).file == "sched.py"
+    monkeypatch.delitem(sys.modules, "sched")
+
+
 def test_classes_of_the_standard_library_are_not_the_users():
     class Listed(Shared, UserDict):
         pass
@@ -264,6 +323,49 @@ def test_annotations_as_text():
     assert methods["guess"].returns == "Unknown"
     assert methods["own"].signature == "(other: Probe | None)"
     assert methods["own"].returns == "list[Probe]"
+
+
+class Field:
+    """Stands for the metadata of a library, which holds a value."""
+
+    def __init__(self, default: object) -> None:
+        self.default = default
+
+    def __repr__(self) -> str:
+        raise AssertionError("printed")
+
+
+Token = TypeVar("Token")
+
+
+class Box(Generic[Token]):
+    pass
+
+
+@pytest.mark.parametrize(
+    ("annotation", "text"),
+    [
+        (Annotated[str, Field("s3cr3t")], "str"),
+        (dict[str, Annotated[int, Field(1)]], "dict[str, int]"),
+        (Annotated[str, Field("s3cr3t")] | None, "str | None"),
+        (Optional[Probe], "Probe | None"),
+        (List[int], "list[int]"),
+        (Callable[[int, str], None], "Callable[[int, str], None]"),
+        (Callable[..., Any], "Callable[..., Any]"),
+        (tuple[int, ...], "tuple[int, ...]"),
+        (Literal["fast", 3, None], "Literal['fast', 3, None]"),
+        (Box[int], "Box[int]"),
+        (Token, "Token"),
+        (type[Probe], "type[Probe]"),
+        (ForwardRef("Later"), "Later"),
+        (Any, "Any"),
+        (None, "None"),
+        (Field("s3cr3t"), "Field(...)"),
+        ("Missing | None", "Missing | None"),
+    ],
+)
+def test_annotation_is_written_without_printing_objects(annotation, text):
+    assert annotation_text(annotation, __name__) == text
 
 
 def test_decorated_method_is_described():
@@ -357,6 +459,29 @@ def test_settings_tell_where_they_come_from():
         "logger_config",
         "validation_policy",
     ]
+
+
+def test_a_setting_the_user_computes_has_no_default_of_the_template():
+    class Computed(Shared):
+        class Config(PeriodicThreadAgent.Config):
+            @property
+            def execution_interval(self) -> float:  # type: ignore[override]
+                return 30
+
+        config: Config
+
+    class Given(Shared):
+        class Config(PeriodicThreadAgent.Config):
+            def __init__(self, **options: Any) -> None:
+                super().__init__(**{"execution_interval": 30, **options})
+
+        config: Config
+
+    for cls in (Computed, Given):
+        assert settings_of(cls)["execution_interval"] == Setting(
+            "execution_interval", "float", None, True, "changed", "Periodic"
+        )
+        assert settings_of(cls)["limit"].default == "-1"
 
 
 def test_settings_of_a_pool():

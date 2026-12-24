@@ -9,13 +9,13 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 import inspect
 from pathlib import Path
-from types import CodeType, FunctionType
+from types import FunctionType
 
 from PyOrchestrate.core.agent.class_parts import (
-    MISSING,
     file_of,
     function_of,
     members,
+    names_in,
     parts,
     written,
 )
@@ -67,39 +67,6 @@ NEEDS_SUPER = {
 _LEVELS = ("mistake", "warning", "tip")
 
 
-def names_in(function: object, _seen: set[int] | None = None) -> set[str]:
-    """Return every name a function mentions, looking under its decorators.
-
-    Args:
-        function: The function; anything else mentions nothing.
-    """
-    seen = set() if _seen is None else _seen
-    if not isinstance(function, FunctionType) or id(function) in seen:
-        return set()
-    seen.add(id(function))
-    found: set[str] = set()
-    codes = [function.__code__]
-    while codes:
-        code = codes.pop()
-        found.update(code.co_names)
-        for constant in code.co_consts:
-            if isinstance(constant, CodeType):
-                codes.append(constant)
-            elif isinstance(constant, str):
-                found.add(constant)
-            elif isinstance(constant, tuple):  # The keywords of a call.
-                found.update(item for item in constant if isinstance(item, str))
-    under: list[object] = [getattr(function, "__wrapped__", None)]
-    for cell in function.__closure__ or ():
-        try:
-            under.append(cell.cell_contents)
-        except ValueError:  # Not assigned yet.
-            pass
-    for item in under:
-        found |= names_in(item, seen)
-    return found
-
-
 def _place(value: object) -> tuple[str | None, int | None]:
     found = function_of(value)
     if found is None:
@@ -112,16 +79,50 @@ def _place_of(cls: type) -> tuple[str | None, int | None]:
     return file_of(cls), vars(cls).get("__firstlineno__")
 
 
+def _mentions(cls: type, function: FunctionType) -> tuple[set[str], list[object]]:
+    """Return what a method names, and the values of those that are global.
+
+    The methods of the agent and the functions of the same module that it names are
+    looked into as well: the call to the template may be there.
+    """
+    names: set[str] = set()
+    values: list[object] = []
+    owners, todo, seen = written(cls), [function], {id(function)}
+    while todo:
+        current = todo.pop()
+        found = names_in(current)
+        names |= found
+        for name in found:
+            value = current.__globals__.get(name)
+            values.append(value)
+            method = vars(owners[name])[name] if name in owners else None
+            for item in (value, method):
+                if (
+                    isinstance(item, FunctionType)
+                    and item.__module__ == function.__module__
+                    and id(item) not in seen
+                ):
+                    seen.add(id(item))
+                    todo.append(item)
+    return names, values
+
+
 def _breaks_chain(cls: type, name: str) -> object | None:
-    """Return the first override that does not call the next one, if any does not."""
-    for base in cls.__mro__:
+    """Return the first override that never calls the next one, if there is one."""
+    for i, base in enumerate(cls.__mro__):
         if name not in vars(base):
             continue
         value = vars(base)[name]
         if is_framework(base) or not isinstance(value, FunctionType):
             return None
-        if name not in names_in(value):
+        names, values = _mentions(cls, value)
+        # With getattr() the name may be made while it runs.
+        if name not in names and not {"super", "getattr"} <= names:
             return value
+        # `Template.setup(self)` goes to a class of its choice, not to the next one.
+        for later in cls.__mro__[i + 1 :]:
+            if later.__name__ in names or any(item is later for item in values):
+                return None
     return None
 
 
@@ -164,10 +165,10 @@ def _config(cls: type, template: Template) -> Iterator[Check]:
     wanted, given = parts(base, "Config"), parts(cls, "Config")
     if not given or not wanted or wanted[0] in given:
         return
-    # A value given in __init__ counts as well.
+    # A property and a value given in __init__ count as well.
     have = set().union(
         *(names_in(vars(part).get("__init__")) for part in given),
-        *({k for k, v in members(part).items() if v is not MISSING} for part in given),
+        *(vars(part) for part in given),
     )
     needed = dict.fromkeys(name for part in wanted for name in members(part))
     missing = [name for name in needed if name not in have]
@@ -210,7 +211,8 @@ def _annotations(cls: type) -> Iterator[Check]:
     for part, field in (("Config", "config"), ("Plugin", "plugin")):
         for base in user_classes(cls):
             value = vars(base).get(part)
-            if not isinstance(value, type) or is_framework(value):
+            used = value is inspect.getattr_static(cls, part, None)
+            if not isinstance(value, type) or is_framework(value) or not used:
                 continue
             if field not in inspect.get_annotations(base):
                 yield Check(

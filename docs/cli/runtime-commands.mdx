@@ -419,7 +419,8 @@ their [template](/learn/agents/types), without opening their code:
 pyorchestrate agents [CLASS_NAME] [--socket ZMQ_ADDRESS] [--format {table,json}]
 ```
 
-Without a name it lists the classes, those with something to correct first:
+Without a name it lists the classes, those with a mistake first, then those with a
+warning:
 
 ```text
 CLASS        TEMPLATE  RUNS IN  WORKLOADS               CHECKS
@@ -508,8 +509,10 @@ until the orchestrator starts again.
   setting is `set in code`, that of a parameter is `...`, and attributes and plugins
   have only a name and a type. Docstrings, names and annotations are shown as they are.
 - A method that is written is not necessarily called.
+- The line of the class itself needs Python 3.13. Those of its methods are always there.
 - Attributes made inside a method, and settings made only in the `__init__` of a
-  `Config`, are missing.
+  `Config`, are missing. A setting of the template to which `__init__` or a property gives
+  a value is `set in code`.
 - Settings and plugins are those of the class. An
   [`AgentTemplate`](/learn/orchestrator/index#configure-the-agent) may give a workload
   others, and the orchestrator may add a heartbeat plugin.
@@ -528,7 +531,8 @@ until the orchestrator starts again.
 An entry of `classes` has `id`, `workloads` (each with `name`, `type` and `current`,
 false when only older replicas run the class), `error` and what
 [`describe_agent_class`](/api/agent) returns. When a class cannot be described, `error`
-says why and only `id`, `name`, `module` and `workloads` come with it.
+is the kind of exception, whose text is in the log of the orchestrator, and only `id`,
+`name`, `module` and `workloads` come with it.
 
 ## `history`
 

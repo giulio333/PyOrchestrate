@@ -7,11 +7,14 @@ of the templates are for whoever writes one.
 from collections.abc import Callable
 from dataclasses import dataclass
 from multiprocessing.process import BaseProcess
+import os
+from pathlib import Path
 import sys
 from types import FunctionType
 from typing import Generic, Protocol
 
 _FRAMEWORK = "PyOrchestrate"
+_STANDARD_LIBRARY = Path(os.__file__).parent
 
 
 @dataclass(frozen=True)
@@ -136,12 +139,20 @@ def template_of(cls: type) -> Template:
     raise TypeError(f"{cls.__name__} is not an agent class")
 
 
+def is_standard_module(name: str) -> bool:
+    """Tell whether a module is of the standard library, and not one named like it."""
+    path = getattr(sys.modules.get(name), "__file__", None)
+    return name.partition(".")[0] in sys.stdlib_module_names and (
+        path is None or Path(path).is_relative_to(_STANDARD_LIBRARY)
+    )
+
+
 def _is_standard(cls: type) -> bool:
     # Looked up as well: `type()` puts a class with an abstract base in `abc`.
-    module = cls.__module__
+    module = sys.modules.get(cls.__module__)
     return (
-        module.partition(".")[0] in sys.stdlib_module_names
-        and getattr(sys.modules.get(module), cls.__name__, None) is cls
+        is_standard_module(cls.__module__)
+        and getattr(module, cls.__name__, None) is cls
     )
 
 
