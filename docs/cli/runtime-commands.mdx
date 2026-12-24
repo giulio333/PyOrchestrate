@@ -453,7 +453,7 @@ Used by
   temp-disk
 
 Life cycle
-  setup()     from the template  Creates the timer. Override it to prepare what the agent needs, calling super().setup() first.
+  setup()     from the template  Called once, before the work starts. Override it to initialize what the agent needs, calling super().setup() first.
   runner()    agents.py:27       No docstring.
   on_stop()   from the template  Called when the agent is asked to stop, by whoever stops it.
   on_close()  from the template  Called last, in the agent itself. Override it to release what setup() opened.

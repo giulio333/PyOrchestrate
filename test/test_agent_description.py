@@ -411,6 +411,15 @@ def test_table_matches_the_templates(agent):
     assert set(template.managed) == final - {"validate_config"}
 
 
+@pytest.mark.parametrize("agent", TEMPLATES, ids=lambda cls: cls.__name__)
+def test_setup_tells_what_to_use_it_for(agent):
+    setup = next(hook for hook in template_of(agent).hooks if hook.name == "setup")
+    assert setup.summary == (
+        "Called once, before the work starts. Override it to initialize what the "
+        "agent needs, calling super().setup() first."
+    )
+
+
 def test_a_class_without_a_template_is_refused():
     with pytest.raises(TypeError, match="not an agent"):
         describe_agent_class(dict)

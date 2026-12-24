@@ -23,7 +23,7 @@
         "life_cycle": [
           {
             "name": "setup",
-            "summary": "Waits for the orchestrator's go. Override it to prepare what the agent needs, calling super().setup() first.",
+            "summary": "Called once, before the work starts. Override it to initialize what the agent needs, calling super().setup() first.",
             "status": "written",
             "required": false,
             "repeats": false,
@@ -148,7 +148,7 @@
         "life_cycle": [
           {
             "name": "setup",
-            "summary": "Waits for the orchestrator's go. Override it to prepare what the agent needs, calling super().setup() first.",
+            "summary": "Called once, before the work starts. Override it to initialize what the agent needs, calling super().setup() first.",
             "status": "template",
             "required": false,
             "repeats": false,
@@ -238,7 +238,7 @@
         "life_cycle": [
           {
             "name": "setup",
-            "summary": "Waits for the orchestrator's go. Override it to prepare what the agent needs, calling super().setup() first.",
+            "summary": "Called once, before the work starts. Override it to initialize what the agent needs, calling super().setup() first.",
             "status": "template",
             "required": false,
             "repeats": false,
@@ -337,7 +337,7 @@
         "life_cycle": [
           {
             "name": "setup",
-            "summary": "Waits for the orchestrator's go. Override it to prepare what the agent needs, calling super().setup() first.",
+            "summary": "Called once, before the work starts. Override it to initialize what the agent needs, calling super().setup() first.",
             "status": "template",
             "required": false,
             "repeats": false,
@@ -436,7 +436,7 @@
         "life_cycle": [
           {
             "name": "setup",
-            "summary": "Creates the timer. Override it to prepare what the agent needs, calling super().setup() first.",
+            "summary": "Called once, before the work starts. Override it to initialize what the agent needs, calling super().setup() first.",
             "status": "template",
             "required": false,
             "repeats": false,

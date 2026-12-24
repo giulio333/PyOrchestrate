@@ -289,7 +289,7 @@ test.describe('the page of a class', () => {
         expect(setup.full).toBe(NONE);
         expect(setup.ring).not.toBe('none');
         await expect(step(page, 'setup').locator('svg')).toHaveCount(0);
-        await expect(step(page, 'setup')).toContainText('Creates the timer.');
+        await expect(step(page, 'setup')).toContainText('Override it to initialize what the agent needs');
         await expect(step(page, 'cycle')).toContainText('Must not be overridden');
         await expect(step(page, 'cycle').locator('svg')).toBeVisible();
         await expect(step(page, 'runner')).toContainText('Required');

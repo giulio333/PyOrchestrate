@@ -240,7 +240,7 @@ test('what PyOrchestrate says of a method', () => {
     expect(explained(setup)).toBe(setup.summary);
     // Nobody is told to write what is written.
     expect(setup.summary).toContain('Override it to');
-    expect(explained({ ...setup, status: 'written' })).toBe('Creates the timer.');
+    expect(explained({ ...setup, status: 'written' })).toBe('Called once, before the work starts.');
     // A docstring does not take its place.
     expect(step('runner').method!.doc).toBe('Read every sensor once.');
     expect(explained(step('runner'))).toBe('The work of the agent, repeated every execution_interval.');
