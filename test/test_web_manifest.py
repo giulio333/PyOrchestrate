@@ -290,28 +290,7 @@ def offline():
         yield client
 
 
-def test_page_loads_only_its_own_files_and_needs_no_token(offline):
-    page = offline.get("/manifest")
-    assert page.status_code == 200
-    assert page.headers["content-security-policy"] == (
-        "default-src 'none'; script-src 'self'; style-src 'self'; "
-        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
-    )
-    assert "<script>" not in page.text and "style=" not in page.text
-    for name, kind in (("manifest.css", "text/css"), ("manifest.js", "javascript")):
-        assert f"/manifest/{name}" in page.text
-        file = offline.get(f"/manifest/{name}")
-        assert file.status_code == 200
-        assert kind in file.headers["content-type"]
-
-
-def test_script_never_writes_html(offline):
-    script = offline.get("/manifest/manifest.js").text
-    for name in ("innerHTML", "outerHTML", "insertAdjacentHTML", "eval("):
-        assert name not in script
-
-
-def test_static_files_are_packaged(tmp_path):
+def test_the_console_is_packaged(tmp_path):
     if shutil.which("uv") is None:
         pytest.skip("uv is not installed")
     subprocess.run(
@@ -322,9 +301,7 @@ def test_static_files_are_packaged(tmp_path):
     (wheel,) = tmp_path.glob("*.whl")
     archive = zipfile.ZipFile(wheel)
     names = archive.namelist()
-    for name in ("manifest.html", "manifest.css", "manifest.js"):
-        assert f"PyOrchestrate/web_interface/static/{name}" in names
-    # The console: the page and every file it asks for, plus the licenses.
+    # The page and every file it asks for, plus the licenses.
     app = "PyOrchestrate/web_interface/app"
     page = archive.read(f"{app}/index.html").decode()
     assets = re.findall(r'(?:src|href)="/(assets/[^"]+)"', page)

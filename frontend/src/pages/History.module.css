@@ -91,6 +91,12 @@
     outline-offset: -2px;
 }
 
+/* Never cut, the agent beside it is; and one width, so that the names are in line. */
+.parts li > button > .what {
+    flex: 0 0 8ch;
+    margin-right: var(--space-3);
+}
+
 .day time {
     flex: 0 0 var(--time);
     margin-right: var(--gap);
@@ -361,6 +367,51 @@
  * wide for one event as for several, and keys above their values.
  */
 @media (max-width: 600px) {
+    /*
+     * A sentence has a second line when it needs one. How high a row is, is known only
+     * once it is laid out: where the browser does not hold what is read in its place,
+     * as Safari, the rows out of sight would move it.
+     */
+    .told {
+        content-visibility: visible;
+    }
+
+    .told .row {
+        align-items: baseline;
+        height: auto;
+        padding-block: var(--space-3);
+        interpolate-size: allow-keywords;
+    }
+
+    .day .told.entering > .row {
+        transition-property: height, opacity, padding-block;
+    }
+
+    @starting-style {
+        .day .told.entering > .row {
+            padding-block: 0;
+        }
+    }
+
+    .told .sentence {
+        display: -webkit-box;
+        overflow-wrap: anywhere;
+        white-space: normal;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+    }
+
+    /* In the middle of the first line. */
+    .told .row > svg {
+        flex: none;
+        align-self: flex-start;
+        margin-top: 4px;
+    }
+
+    .told .row > svg[data-chevron] {
+        margin-top: 2px;
+    }
+
     .told .parts {
         padding-left: var(--space-4);
     }

@@ -1,12 +1,12 @@
 // A real orchestrator and a real pyorchestrate-web for each test.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:net';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test as base } from '@playwright/test';
+import { freePort } from './ports';
 
 const E2E = fileURLToPath(new URL('.', import.meta.url));
 const ROOT = resolve(E2E, '../..');
@@ -33,7 +33,22 @@ export interface ConsoleOptions {
     historyMaxEvents?: number;
     /** allowed_commands of the orchestrator: a preset, or names with commas. */
     commands?: string;
+    /** pyorchestrate-web as installed without the `manifest` extra. */
+    withoutYaml?: boolean;
+    /** Another orchestrator than engine.py, which then ignores the options above. */
+    program?: Program;
 }
+
+export interface Program {
+    /** Writes what it needs in the folder, once, and returns the arguments of Python. */
+    prepare: (folder: string, port: number) => Promise<string[]>;
+    /** It ends on SIGTERM, not when its input closes. */
+    signalled?: boolean;
+    /** Every workload it creates, with the replicas that must be ready. */
+    workloads: Record<string, number>;
+}
+
+const NO_YAML = "raise ModuleNotFoundError(\"No module named 'yaml'\", name='yaml')\n";
 
 interface Started {
     child: ChildProcess;
@@ -49,15 +64,6 @@ interface Workload {
 // A bare name is looked up in PATH; a path counts from where npm was run.
 function interpreter(value: string): string {
     return value.includes('/') ? resolve(value) : value;
-}
-
-async function freePort(): Promise<number> {
-    const server = createServer().listen(0, '127.0.0.1');
-    await once(server, 'listening');
-    const address = server.address();
-    server.close();
-    if (address === null || typeof address === 'string') throw new Error('no port');
-    return address.port;
 }
 
 function start(args: string[], folder: string): Started {
@@ -92,7 +98,8 @@ async function stop({ child }: Started, ask: () => void): Promise<void> {
     }
 }
 
-const stopEngine = (engine: Started) => stop(engine, () => engine.child.stdin?.end());
+const stopEngine = (engine: Started, signalled = false) => stop(engine,
+    () => (signalled ? engine.child.kill('SIGTERM') : engine.child.stdin?.end()));
 const stopServer = (server: Started) => stop(server, () => server.child.kill('SIGTERM'));
 
 function authorization(args: string[]): Record<string, string> {
@@ -108,11 +115,21 @@ async function workloads(url: string, args: string[]): Promise<Workload[]> {
     return body.data?.workloads ?? [];
 }
 
-/** Wait until the workloads of the mockup are as the tests expect them. */
+/** The replicas ready of each workload, once the manifest can be read too. */
+async function served(url: string, args: string[]) {
+    const manifest = await fetch(`${url}/api/manifest`, { headers: authorization(args) })
+        .then(response => response.ok, () => false);
+    const found = await workloads(url, args).catch(() => []);
+    return manifest && Object.fromEntries(found.map(item => [item.name, item.ready]));
+}
+
+/** Wait until the workloads of the program, or of the mockup, are as expected. */
 async function ready(
-    url: string, args: string[], empty: boolean, processes: Started[],
+    url: string, args: string[], { empty = false, program }: ConsoleOptions,
+    processes: Started[],
 ): Promise<void> {
     const state = async () => {
+        if (program) return served(url, args);
         // Without workloads there is only the answer to wait for.
         if (empty) return workloads(url, args).then(found => found.length, () => -1);
         const found = await workloads(url, args).catch(() => []);
@@ -124,8 +141,8 @@ async function ready(
             cleanup: of('cleanup')?.result,
         };
     };
-    const expected = empty
-        ? 0 : { collector: 3, publisher: 1, report: 'succeeded', cleanup: 'failed' };
+    const mockup = { collector: 3, publisher: 1, report: 'succeeded', cleanup: 'failed' };
+    const expected = program?.workloads ?? (empty ? 0 : mockup);
     try {
         await expect.poll(state, { timeout: 20_000 }).toEqual(expected);
     } catch (error) {
@@ -148,22 +165,26 @@ async function run(options: ConsoleOptions, use: (console: Console) => Promise<v
     const [port, zmq] = [await freePort(), await freePort()];
     const address = `tcp://127.0.0.1:${zmq}`;
     const url = `http://127.0.0.1:${port}`;
-    const startEngine = () => start(
-        [join(E2E, 'engine.py'), String(zmq), ...engineArguments(options)], folder);
+    const program = await options.program?.prepare(folder, zmq)
+        ?? [join(E2E, 'engine.py'), String(zmq), ...engineArguments(options)];
+    // `-m` looks in the folder it is run from first, a script in its own.
+    if (options.withoutYaml) await writeFile(join(folder, 'yaml.py'), NO_YAML);
+    const startEngine = () => start(program, folder);
+    const halt = () => stopEngine(engine, options.program?.signalled);
     const startServer = () => start(['-m', 'PyOrchestrate.web_interface.server',
         '--port', String(port), '--socket', address, ...args], folder);
     let server = startServer();
     let engine = startEngine();
-    const wait = () => ready(url, args, options.empty ?? false, [engine, server]);
+    const wait = () => ready(url, args, options, [engine, server]);
     try {
         await wait();
         await use({
             url,
             engine: { address },
             tell: command => { engine.child.stdin?.write(`${command}\n`); },
-            stopEngine: () => stopEngine(engine),
+            stopEngine: halt,
             startEngine: async () => {
-                await stopEngine(engine);
+                await halt();
                 engine = startEngine();
                 await wait();
             },
@@ -175,7 +196,7 @@ async function run(options: ConsoleOptions, use: (console: Console) => Promise<v
             },
         });
     } finally {
-        await Promise.all([stopEngine(engine), stopServer(server)]);
+        await Promise.all([halt(), stopServer(server)]);
         await rm(folder, { recursive: true, force: true });
     }
 }

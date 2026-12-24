@@ -1,5 +1,6 @@
 // The first page: what runs, what failed and what is changing.
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router';
 import { useEngine } from '../api/queries';
 import type { EngineState } from '../api/state';
 import { arrange, collapse, visible } from '../timeline/runs';
@@ -20,7 +21,7 @@ function NoWorkloads() {
             <OverviewHeadline count={null} />
             <p className={styles.hint}>
                 One appears when the orchestrator is given a Deployment or a Job, from your
-                code or from a file written in <a href="/manifest">Manifest</a>.
+                code or from a file written in <Link to="/manifest">Manifest</Link>.
             </p>
         </main>
     );

@@ -124,12 +124,14 @@ EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
 }
 
 
+def collector(**config: float) -> AgentTemplate:
+    refs = {"source": ConfigMapRef("site", "source")}
+    return AgentTemplate(Collector, Collector.Config(**config), config_refs=refs)
+
+
 def add_workloads(engine: Orchestrator) -> None:
     engine.apply_config_map(ConfigMapSpec("site", {"source": "floor-2"}))
-    collector = AgentTemplate(
-        Collector, config_refs={"source": ConfigMapRef("site", "source")}
-    )
-    engine.apply(DeploymentSpec("collector", collector, 3))
+    engine.apply(DeploymentSpec("collector", collector(), 3))
     engine.apply(DeploymentSpec("publisher", AgentTemplate(Publisher), 1))
     engine.apply(JobSpec("nightly-report", AgentTemplate(Report)))
     engine.apply(JobSpec("cleanup", AgentTemplate(Cleanup)))
@@ -145,11 +147,16 @@ def obey(engine: Orchestrator) -> None:
     """Do what the test writes, one command a line, until the input is closed.
 
     ``remove <name>`` forgets a workload; ``swap <name>`` then creates it again
-    with the other type.
+    with the other type; ``rollout collector`` replaces its replicas with those of
+    a new revision.
     """
     while received := os.read(sys.stdin.fileno(), 1024):
         for line in received.decode().splitlines():
             command, name = line.split(" ", 1)
+            if command == "rollout":
+                engine.apply(DeploymentSpec(name, collector(interval=2.0), 3))
+                engine.rollout(name)
+                continue
             was_job = engine.workload(name).workload_type == "job"
             forget(engine, name)
             if command == "swap" and was_job:
@@ -178,6 +185,8 @@ def main() -> None:
             command_zmq_address=f"tcp://127.0.0.1:{args.port}",
             max_workers=12,
             history_max_events=args.history,
+            # So that the steps of a rollout stay well within what the page joins.
+            min_ready_time=0.5,
             allowed_commands=commands,
         )
     )

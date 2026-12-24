@@ -78,6 +78,9 @@ test('the pages of the header', async ({ page, console }) => {
     await expect(link(page, 'History')).toHaveAttribute('aria-current', 'page');
     await link(page, 'Manifest').click();
     await expect(page).toHaveURL(`${console.url}/manifest`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Manifest');
+    await expect(link(page, 'Manifest')).toHaveAttribute('aria-current', 'page');
+    await expect(page).toHaveTitle('Manifest | PyOrchestrate');
     await link(page, 'Overview').click();
     await expect(page).toHaveURL(`${console.url}/`);
     await expect(page.getByRole('banner')).toBeVisible();
@@ -93,8 +96,11 @@ test('a reading cut off by leaving for another document is no complaint', async 
     await page.route('**/api/workloads', () => {});
     await page.waitForRequest('**/api/workloads');
     await link(page, 'History').click();
-    await link(page, 'Manifest').click();
-    await expect(page).toHaveURL(`${console.url}/manifest`);
+    // Every page is in this application now: only an address leaves the document.
+    await page.evaluate(() => { location.href = '/manifest'; });
+    await page.waitForURL('**/manifest');
+    await page.unroute('**/api/workloads');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Manifest');
     await page.waitForLoadState('networkidle');
     expect(found).toEqual([]);
 });
@@ -139,8 +145,10 @@ test.describe('on a phone that is touched', () => {
             .toHaveCSS('font-size', '16px');
         await expect(page.getByRole('textbox', { name: 'Workload' }))
             .toHaveCSS('font-size', '16px');
-        await page.goto(`${console.url}/manifest`);
-        await expect(page.locator('#yaml')).toBeAttached();
+        await link(page, 'Manifest').click();
+        await page.getByRole('button', { name: 'YAML', exact: true }).click();
+        await expect(page.getByLabel('Manifest as YAML')).toBeVisible();
+        // The form is there too, hidden: its fields have the same rule.
         expect(await sizes(page)).toEqual(['16px']);
     });
 });

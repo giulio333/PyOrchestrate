@@ -30,7 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `pyorchestrate-web` serves a web console: an Overview at `/` with a timeline of
   the runs, a page for each workload at `/workloads/<name>` with its replicas and,
-  with `--allow-control`, Scale and Cancel, and the event history at `/history`.
+  with `--allow-control`, Scale and Cancel, and the event history at `/history`,
+  where the replicas that start, stop or are replaced together are one line.
   Installing it needs no Node. `examples/web_interface_example.py` now starts an
   orchestrator with some workloads together with the console. See
   [Web Console](https://pyorchestrate.mintlify.app/cli/web-interface#web-console).
@@ -78,10 +79,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `replace_routes()` the gateway Routes while the engine runs. `apply()` still
   leaves existing replicas on their revision.
 
-- `pyorchestrate-web` has a page, `/manifest`, that shows the running configuration
+- The web console has a page, `/manifest`, that shows the running configuration
   and edits it as a form or as YAML, with a preview before applying. It follows the
-  changes made elsewhere and never overwrites a draft. It needs the `manifest` extra,
-  and `--allow-control` to change anything. See
+  changes made elsewhere, never overwrites a draft and keeps it while you visit the
+  other pages. A value that is not accepted stays where it was typed or chosen, with
+  the reason, and stops the preview. The page needs the `manifest` extra, and
+  `--allow-control` to change anything. See
   [Edit the Running Configuration](https://pyorchestrate.mintlify.app/cli/web-interface#edit-the-running-configuration).
 
 - `pyorchestrate apply` compares the file with what is running instead of the

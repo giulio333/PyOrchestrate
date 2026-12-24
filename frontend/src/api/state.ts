@@ -1,6 +1,6 @@
 // Read the whole state of the engine, adding to the history already held.
 import { ApiError, request } from './client';
-import type { Agent, AgentStats, HistoryEvent, Workload } from './types';
+import type { Agent, AgentStats, HistoryEvent, ManifestState, Workload } from './types';
 
 const MAX_EVENTS = 20_000;
 // The orchestrator keeps the last two of each agent, apart from the other events.
@@ -8,6 +8,14 @@ const HEARTBEAT = 'agent_heartbeat';
 const HEARTBEATS_KEPT = 2;
 // More than the orchestrator can hold: by default it answers the last 100 only.
 const EVERY_EVENT = 1_000_000;
+
+export type ManifestReading = {
+    /** When it was asked, on `performance.now()`: a change made since is not in it. */
+    asked: number;
+} & ({ state: ManifestState } | {
+    /** Why there is none, as the server says it. */
+    refusal: string;
+});
 
 export interface EngineState {
     workloads: Workload[];
@@ -26,6 +34,8 @@ export interface EngineState {
     slots: { used: number; total: number };
     /** The statistics were asked and the orchestrator does not allow them. */
     statsRefused: boolean;
+    /** null when nobody asked for it. */
+    manifest: ManifestReading | null;
     /** The highest seq read, also once its event has been forgotten. */
     lastSeq: number;
 }
@@ -138,9 +148,22 @@ async function readStats(signal?: AbortSignal): Promise<AgentStats[] | null> {
     }
 }
 
+/** A refusal is an answer too, for instance without the `manifest` extra. */
+async function readManifest(signal?: AbortSignal): Promise<ManifestReading> {
+    const asked = performance.now();
+    try {
+        return { asked, state: await request<ManifestState>('/api/manifest', undefined, signal) };
+    } catch (error) {
+        const answered = error instanceof ApiError
+            && (error.kind === 'refused' || error.kind === 'failed');
+        if (!answered) throw error;
+        return { asked, refusal: error.message };
+    }
+}
+
 export async function readState(
     previous: EngineState | null,
-    options: { stats: boolean },
+    options: { stats: boolean; manifest?: boolean },
     signal?: AbortSignal,
 ): Promise<EngineState> {
     const get = <T>(path: string) => request<T>(path, undefined, signal);
@@ -157,10 +180,11 @@ export async function readState(
     }
     const stats = options.stats ? await readStats(signal) : null;
     const statsRefused = options.stats && stats === null;
+    const manifest = options.manifest ? await readManifest(signal) : null;
     const { instance } = answer;
     const endedSeen = endsSeen(previous, workloads, clock.engine);
     return {
-        workloads, agents, slots, stats, statsRefused, instance, clock, endedSeen,
+        workloads, agents, slots, stats, statsRefused, manifest, instance, clock, endedSeen,
         ...remember(previous, answer),
     };
 }

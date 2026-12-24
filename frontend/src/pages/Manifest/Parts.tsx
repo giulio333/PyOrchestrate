@@ -1,0 +1,130 @@
+// The pieces every section of the form is made of.
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
+import { Field } from '../../ui/Field';
+import { Select, type SelectProps } from '../../ui/Select';
+import { focusHeading, focusLost } from '../focus';
+import pages from '../Overview.module.css';
+import type { Build, Path } from './edits';
+import styles from './Manifest.module.css';
+import { useKept, useTyped } from './useSent';
+
+/** What can be done to a field or to a resource; `name` says to which. */
+export function Action({ name, blocked, onPress, children }: {
+    name: string;
+    /** As disabled, but the focus stays on it. */
+    blocked?: boolean;
+    onPress: () => void;
+    children: ReactNode;
+}) {
+    return (
+        <button type="button" className={styles.action} aria-label={name}
+            aria-disabled={blocked || undefined}
+            // The second of a double click is on what the first one brought there.
+            onClick={event => { if (!blocked && event.detail < 2) onPress(); }}
+            // Held down, a key would remove one thing after the other.
+            onKeyDown={event => { if (event.repeat) event.preventDefault(); }}>
+            {children}
+        </button>
+    );
+}
+
+/** A field and, under it, what can be done to it. */
+export function Row({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
+    return (
+        <div className={styles.row}>
+            {children}
+            {actions && <div className={styles.actions}>{actions}</div>}
+        </div>
+    );
+}
+
+export function Section({ title, children }: { title: string; children: ReactNode }) {
+    return (
+        <section className={styles.section} aria-label={title}>
+            <h2 className={pages.heading} tabIndex={-1}>{title}</h2>
+            {children}
+        </section>
+    );
+}
+
+/** When it goes with the focus in it, the focus goes to the title of its section. */
+export function Removable({ className, children }: { className?: string; children: ReactNode }) {
+    const box = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const element = box.current!;
+        const title = element.closest('section')?.querySelector('h2');
+        return () => {
+            if (!element.contains(document.activeElement)) return;
+            queueMicrotask(() => {
+                if (document.activeElement !== document.body) return;
+                if (title?.isConnected) title.focus({ preventScroll: true });
+                else focusHeading();
+            });
+        };
+    }, []);
+    return <div ref={box} className={className}>{children}</div>;
+}
+
+export function Resource({ name, action, children }: {
+    name: string; action: ReactNode; children?: ReactNode;
+}) {
+    return (
+        <Removable className={styles.resource}>
+            <div className={styles.head}><h3>{name}</h3>{action}</div>
+            {children}
+        </Removable>
+    );
+}
+
+interface TextProps {
+    path: Path;
+    label: string;
+    name: string;
+    value: string;
+    /** The edits that a new text makes. */
+    build: (text: string) => Build;
+    hint?: string;
+    placeholder?: string;
+    numeric?: boolean;
+}
+
+export function TextField({ path, value, build, ...field }: TextProps) {
+    const { text, change, leave, error, multiline } = useTyped(path, value, build);
+    return (
+        <Field {...field} value={text} onChange={change} onLeave={leave} error={error}
+            multiline={multiline} />
+    );
+}
+
+/** One of several, sent as soon as it is chosen. */
+export function ChoiceField({ path, value, build, ...select }:
+    Omit<SelectProps, 'onChange'> & { path: Path; build: (value: string) => Build }) {
+    const { held, give, leave, error } = useKept(path, value, build);
+    return (
+        <Select {...select} value={held} onChange={next => void give(next)} onLeave={leave}
+            error={error} />
+    );
+}
+
+/**
+ * The control that comes in the place of what was pressed gets the focus, once what is
+ * drawn is what is wanted: not at once, because nothing is drawn while the pointer is
+ * down, and not from whoever has gone on to something else meanwhile. A field before a
+ * button, also if it is read only: a key pressed once more must do nothing there.
+ */
+export function useFocusOn(drawn: string) {
+    const box = useRef<HTMLDivElement>(null);
+    const wanted = useRef<string | null>(null);
+    useEffect(() => {
+        if (wanted.current !== drawn) return;
+        wanted.current = null;
+        if (!focusLost() && !box.current?.contains(document.activeElement)) return;
+        box.current?.querySelector<HTMLElement>('input, textarea, select, button')?.focus();
+    }, [drawn]);
+    return {
+        box,
+        want: (next: string) => { wanted.current = next; },
+        /** What was to bring it was not taken; something else may be wanted by now. */
+        unwant: (next: string) => { if (wanted.current === next) wanted.current = null; },
+    };
+}

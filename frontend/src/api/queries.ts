@@ -20,6 +20,9 @@ export function retryDelay(failures: number): number {
 interface Polling {
     failures: number;
     statsCallers: number;
+    manifestCallers: number;
+    /** Until it resolves nothing is read. */
+    held: Promise<void> | null;
     error: Error | null;
 }
 
@@ -28,7 +31,7 @@ const pollings = new WeakMap<QueryClient, Polling>();
 function pollingOf(client: QueryClient): Polling {
     let polling = pollings.get(client);
     if (!polling) {
-        polling = { failures: 0, statsCallers: 0, error: null };
+        polling = { failures: 0, statsCallers: 0, manifestCallers: 0, held: null, error: null };
         pollings.set(client, polling);
     }
     return polling;
@@ -41,12 +44,40 @@ export function askForStats(client: QueryClient): () => void {
     return () => { polling.statsCallers -= 1; };
 }
 
+/** Have the manifest read, at once if it was not, until the returned function is called. */
+export function askForManifest(client: QueryClient): () => void {
+    const polling = pollingOf(client);
+    polling.manifestCallers += 1;
+    const { data } = client.getQueryState<EngineState>(ENGINE_KEY) ?? {};
+    if (data?.manifest === null && !refusesToken(polling.error)) readAgain(client);
+    return () => { polling.manifestCallers -= 1; };
+}
+
+/**
+ * Read nothing until the returned function is called, then read at once. The
+ * orchestrator carries out one command at a time: during a long one a reading would
+ * get no answer, and the pages would say that nothing answers.
+ */
+export function holdReadings(client: QueryClient): () => void {
+    const polling = pollingOf(client);
+    let release = () => {};
+    polling.held = new Promise(resolve => { release = resolve; });
+    void client.cancelQueries({ queryKey: ENGINE_KEY });
+    return () => {
+        polling.held = null;
+        release();
+        if (!refusesToken(polling.error)) readAgain(client);
+    };
+}
+
 async function read(client: QueryClient, signal: AbortSignal): Promise<EngineState> {
     const polling = pollingOf(client);
+    await polling.held;
+    signal.throwIfAborted();
     const previous = client.getQueryData<EngineState>(ENGINE_KEY) ?? null;
     try {
-        const stats = polling.statsCallers > 0;
-        const state = await readState(previous, { stats }, signal);
+        const [stats, manifest] = [polling.statsCallers > 0, polling.manifestCallers > 0];
+        const state = await readState(previous, { stats, manifest }, signal);
         const failed = polling.failures > 0;
         Object.assign(polling, { failures: 0, error: null });
         // The server may have been started again, allowing other things.
@@ -119,10 +150,13 @@ export function changeToken(client: QueryClient, token: string | null): void {
 }
 
 /** The one polling of the engine, however many components call this. */
-export function useEngine({ stats = false }: { stats?: boolean } = {}) {
+export function useEngine(
+    { stats = false, manifest = false }: { stats?: boolean; manifest?: boolean } = {},
+) {
     const client = useQueryClient();
     // Declared before the query, so the first reading already knows.
     useEffect(() => (stats ? askForStats(client) : undefined), [client, stats]);
+    useEffect(() => (manifest ? askForManifest(client) : undefined), [client, manifest]);
     const { data, error, dataUpdatedAt } = useQuery(engineQuery(client));
     return { data, dataUpdatedAt, error: engineError(client, { data, error }) };
 }
@@ -179,8 +213,11 @@ function readAgain(client: QueryClient): void {
         .then(() => client.invalidateQueries({ queryKey: ENGINE_KEY }));
 }
 
+/** Whether the token is known to be refused: nothing is to be sent with it. */
+export const isRefusedToken = (client: QueryClient) => refusesToken(pollingOf(client).error);
+
 /** A change found the token refused: nothing more is sent with it. */
-function lock(client: QueryClient, error: Error): void {
+export function lock(client: QueryClient, error: Error): void {
     pollingOf(client).error = error;
     const engine = client.getQueryCache().find({ queryKey: ENGINE_KEY });
     void client.cancelQueries({ queryKey: ENGINE_KEY })

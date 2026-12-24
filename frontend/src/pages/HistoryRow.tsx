@@ -4,7 +4,7 @@ import type { HistoryEvent } from '../api/types';
 import { Chevron } from '../ui/Chevron';
 import { Chip } from '../ui/Chip';
 import { Cross } from '../ui/Cross';
-import { clock, event as sentenceOf } from '../ui/format';
+import { clock } from '../ui/format';
 import hidden from '../ui/hidden.module.css';
 import { useNeighbourAfter } from './focus';
 import { hasFailed, type Row } from './happened';
@@ -38,9 +38,11 @@ function Recorded({ event, sentence }: { event: HistoryEvent; sentence: string |
 }
 
 export interface HistoryRowProps {
-    /** The first event of the row, and how many it has: the rest only when open. */
+    /** The first event of the row, how many it has and what they say: the rest only when open. */
     first: HistoryEvent;
     count: number;
+    /** Null for an event no sentence is written for. */
+    sentence: string | null;
     /** As it was recorded, and not as what happened. */
     all: boolean;
     opened: { row: Row; event: number | null } | null;
@@ -52,12 +54,11 @@ export interface HistoryRowProps {
 }
 
 export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
-    const { first, count, all, opened, entering, onOpen, onOnly } = props;
+    const { first, count, sentence, all, opened, entering, onOpen, onOnly } = props;
     const { seq } = first;
     // An old heartbeat is forgotten, also with the focus on it.
     const item = useRef<HTMLLIElement>(null);
     useNeighbourAfter(item, 'li[data-seq]');
-    const sentence = sentenceOf(first, count);
     const title = [clock(first.t_wall, true), all && first.agent, sentence, all && first.event_name]
         .filter(Boolean).join(' · ');
     const classes = [

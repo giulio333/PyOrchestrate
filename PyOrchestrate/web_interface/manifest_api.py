@@ -8,11 +8,10 @@ converted here. Requires the ``web`` and ``manifest`` extras.
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 import json
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StrictBool, StrictInt, StrictStr
 
 from PyOrchestrate.manifest.yaml_loader import MAX_BYTES, ManifestError
@@ -22,14 +21,6 @@ if TYPE_CHECKING:
     from PyOrchestrate.web_interface.server import OrchestratorClient
 
 CHECK_TIMEOUT = 5.0
-_STATIC = Path(__file__).parent / "static"
-_PAGE_HEADERS = {
-    "Content-Security-Policy": (
-        "default-src 'none'; script-src 'self'; style-src 'self'; "
-        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
-    ),
-    "Cache-Control": "no-cache",
-}
 APPLY_TIMEOUT = 30.0
 
 
@@ -130,14 +121,13 @@ def add_manifest_routes(
     allow_control: bool,
     auth: Callable | None,
 ) -> None:
-    """Register the page and the endpoints it uses.
+    """Register the endpoints of the Manifest page.
 
     Args:
         app: The web interface.
         client: Sends the commands to the orchestrator.
         allow_control: Whether to allow previews and changes.
-        auth: The dependency that checks the token, if any. The page itself is
-            open, because it holds no data, and asks for the token.
+        auth: The dependency that checks the token, if any.
     """
     protected = [Depends(auth)] if auth is not None else []
 
@@ -167,18 +157,6 @@ def add_manifest_routes(
             raise HTTPException(
                 504, f"{late}: the changes may have been applied"
             ) from error
-
-    @app.get("/manifest", include_in_schema=False)
-    def page() -> FileResponse:
-        return FileResponse(_STATIC / "manifest.html", headers=_PAGE_HEADERS)
-
-    @app.get("/manifest/manifest.css", include_in_schema=False)
-    def style() -> FileResponse:
-        return FileResponse(_STATIC / "manifest.css", headers=_PAGE_HEADERS)
-
-    @app.get("/manifest/manifest.js", include_in_schema=False)
-    def script() -> FileResponse:
-        return FileResponse(_STATIC / "manifest.js", headers=_PAGE_HEADERS)
 
     @app.get("/api/manifest", dependencies=protected)
     def get_manifest() -> _Answer:

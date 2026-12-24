@@ -1,0 +1,28 @@
+.select {
+    position: relative;
+}
+
+.select select {
+    width: 100%;
+    height: var(--size-field);
+    padding: 0 40px 0 14px;
+    border: 0;
+    border-radius: var(--radius-field);
+    background: var(--surface);
+    text-overflow: ellipsis;
+    appearance: none;
+    cursor: pointer;
+}
+
+.select select:disabled {
+    opacity: 1;
+    cursor: default;
+}
+
+.select svg {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    transform: rotate(90deg);
+    pointer-events: none;
+}

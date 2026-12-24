@@ -14,10 +14,12 @@ export interface HeaderProps {
     address?: string;
     /** Set when the orchestrator stops answering. */
     lost?: boolean;
+    /** What the orchestrator is at, in place of its address: nothing else is asked of it. */
+    doing?: string;
     search?: ReactNode;
 }
 
-export function Header({ current, home = '/', address, lost, search }: HeaderProps) {
+export function Header({ current, home = '/', address, lost, doing, search }: HeaderProps) {
     const mark = (name: PageName) => (current === name ? 'page' : undefined);
     const moves = !useReducedMotion();
     return (
@@ -29,12 +31,11 @@ export function Header({ current, home = '/', address, lost, search }: HeaderPro
             <nav className={styles.pages} aria-label="Pages">
                 <Link to={home} viewTransition={moves} aria-current={mark('Overview')}>Overview</Link>
                 <Link to="/history" aria-current={mark('History')}>History</Link>
-                {/* Served apart from this application, so it loads as a page. */}
-                <a href="/manifest">Manifest</a>
+                <Link to="/manifest" aria-current={mark('Manifest')}>Manifest</Link>
             </nav>
-            {address && (
+            {(address || doing) && (
                 <div className={`${styles.link} ${lost ? styles.lost : ''}`}>
-                    <span>{lost ? 'Not answering' : address}</span>
+                    <span>{lost ? 'Not answering' : doing ?? address}</span>
                 </div>
             )}
         </header>

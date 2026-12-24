@@ -83,6 +83,17 @@ describe('a request', () => {
         expect(await found).toMatchObject({ kind: 'offline', status: 0 });
     });
 
+    test('can be given longer, for an apply', async () => {
+        vi.useFakeTimers();
+        fake.every = 'hang';
+        const found = request('/api/manifest/apply', {}, undefined, 40_000)
+            .catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(39_999);
+        expect(fake.calls[0]?.init.signal?.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(await found).toMatchObject({ kind: 'offline', status: 0 });
+    });
+
     test('cancelled by the caller is not a failure of the server', async () => {
         fake.every = 'hang';
         const cancel = new AbortController();

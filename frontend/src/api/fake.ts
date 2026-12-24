@@ -67,6 +67,7 @@ export interface Fake {
     /** Replaces the usual answer of every path. */
     every: Answer | null;
     post: Answer;
+    manifest: Answer;
 }
 
 const USUAL: Record<string, Reply> = {
@@ -89,6 +90,7 @@ export function fakeFetch(): Fake {
         history: [history()],
         every: null,
         post: { status: 200, body: { status: 'success', data: {} } },
+        manifest: { status: 200, body: { instance: INSTANCE, generation: 1, yaml: 'version: 1' } },
     };
     const next = (path: string, method?: string): Answer => {
         if (fake.every) return fake.every;
@@ -96,6 +98,7 @@ export function fakeFetch(): Fake {
         if (path.startsWith('/api/history')) {
             return fake.history.length > 1 ? fake.history.shift()! : fake.history[0]!;
         }
+        if (path === '/api/manifest') return fake.manifest;
         return USUAL[path] ?? { status: 404, body: { detail: 'Not Found' } };
     };
     vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {

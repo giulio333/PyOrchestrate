@@ -51,6 +51,10 @@ export function duration(seconds: number): string {
 
 const replicas = (count: number) => (count === 1 ? 'a replica' : `${count} replicas`);
 
+/** The sentence of a rollout, `count` replicas into it. */
+export const replaced = (workload: string, count: number, revision: string) =>
+    `${workload} replaced ${replicas(count)}, now on revision ${revision}`;
+
 interface End {
     isJob: boolean;
     outcome: Run['outcome'];

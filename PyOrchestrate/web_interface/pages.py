@@ -38,6 +38,7 @@ def add_page_routes(app: FastAPI, folder: Path = _APP) -> None:
 
     @get("/")
     @get("/history")
+    @get("/manifest")
     @get("/workloads/{name:path}")
     def page() -> FileResponse:
         index = folder / "index.html"

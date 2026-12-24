@@ -2,7 +2,8 @@ import { type RefObject, useLayoutEffect } from 'react';
 
 export const focusHeading = () => document.querySelector('h1')?.focus();
 
-function focusLost(): boolean {
+/** Nothing has it: what did is gone, or never took it. */
+export function focusLost(): boolean {
     const { activeElement, body } = document;
     return !activeElement || activeElement === body;
 }
