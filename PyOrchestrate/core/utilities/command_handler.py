@@ -48,6 +48,7 @@ class CommandPermissions:
         "shutdown",
         "commands",
         "capabilities",
+        "agent_classes",
         "invoke",
         # A permission, not a command: it lets `invoke` call capabilities that
         # declare side effects. `execute_command` never runs it by itself.
@@ -66,6 +67,7 @@ class CommandPermissions:
         "history-stats",
         "commands",
         "capabilities",
+        "agent_classes",
         "invoke",
     }
 
@@ -82,6 +84,7 @@ class CommandPermissions:
         "history-stats",
         "commands",
         "capabilities",
+        "agent_classes",
         "invoke",
     }
 
@@ -96,6 +99,7 @@ class CommandPermissions:
         "history-stats",
         "commands",
         "capabilities",
+        "agent_classes",
     }
 
     @classmethod
@@ -286,6 +290,8 @@ class CommandHandler:
             return self._cmd_allowed_commands()
         elif command == "capabilities":
             return self._cmd_capabilities(args)
+        elif command == "agent_classes":
+            return self._cmd_agent_classes(args)
         elif command == "invoke":
             return self._cmd_invoke(args, received_at)
         elif command == "shutdown":
@@ -514,9 +520,24 @@ class CommandHandler:
     def _cmd_orchestrator_status(
         self,
     ) -> dict:
-        """Get overall orchestrator status."""
+        """Get overall orchestrator status, and the settings it runs with."""
         try:
+            config = self.orchestrator.config
+            allowed = config.allowed_commands
+            gateway = self.orchestrator.gateway_address
             return {
+                "run_mode": config.run_mode.value,
+                "check_interval": config.check_interval,
+                "min_ready_time": config.min_ready_time,
+                "agent_start_timeout": config.agent_start_timeout,
+                "agent_stop_timeout": config.agent_stop_timeout,
+                "history_max_events": config.history_max_events,
+                "allowed": (
+                    "all"
+                    if allowed is None
+                    else allowed.lower() if isinstance(allowed, str) else "custom"
+                ),
+                "gateway": f"{gateway[0]}:{gateway[1]}" if gateway else None,
                 "total_agents": len(self.orchestrator.memory.agents),
                 "running_agents": sum(
                     item.active for item in self.orchestrator.workloads()
@@ -711,6 +732,33 @@ class CommandHandler:
                 if entry.capabilities
             ]
         }
+
+    def _cmd_agent_classes(self, args: list) -> dict:
+        """Tell how the agent classes in use are made.
+
+        Args:
+            args: Empty, or the name or identifier of one class.
+
+        Raises:
+            CommandException: 400 on malformed arguments, 404 on a class that is
+                not in use, 409 on a name that several classes have.
+        """
+        # Imported here: it reads the agents, which import this package.
+        from PyOrchestrate.core.orchestrator.agent_classes import (
+            AmbiguousClassError,
+            list_agent_classes,
+        )
+
+        if len(args) > 1 or (args and not isinstance(args[0], str)):
+            raise CommandException("Usage: agent_classes [class_name]", code=400)
+        try:
+            return list_agent_classes(self.orchestrator, *args)
+        except KeyError as error:
+            raise CommandException(
+                f"No agent class in use is called {args[0]!r}", code=404
+            ) from error
+        except AmbiguousClassError as error:
+            raise CommandException(str(error), code=409) from error
 
     def _cmd_invoke(self, args: list, received_at: float | None = None) -> dict:
         """Call a capability of an agent and return its result.

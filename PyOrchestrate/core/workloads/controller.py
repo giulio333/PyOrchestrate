@@ -32,6 +32,7 @@ from PyOrchestrate.core.workloads.spec import (
 )
 from PyOrchestrate.core.workloads.state import (
     AcceptedDeployment,
+    ClassInUse,
     Instance,
     RevisionCount,
     WorkloadRef,
@@ -87,6 +88,10 @@ class WorkloadController:
         """Published with the snapshots, without the ones being removed."""
         self.agent_classes: tuple[type[AgentProtocol], ...] = ()
         """The classes of every Deployment accepted, removed ones included."""
+        self.accepted_classes: tuple[type[AgentProtocol], ...] = ()
+        """The same with the classes of the Jobs, in the order they came."""
+        self.classes_in_use: tuple[ClassInUse, ...] = ()
+        """Published with the snapshots."""
 
     def start(self) -> None:
         with self._gate:
@@ -215,6 +220,8 @@ class WorkloadController:
 
     def _remember_class(self, spec: WorkloadSpec) -> None:
         agent_class = spec.template.agent_class
+        if agent_class not in self.accepted_classes:
+            self.accepted_classes = (*self.accepted_classes, agent_class)
         if isinstance(spec, DeploymentSpec) and agent_class not in self.agent_classes:
             self.agent_classes = (*self.agent_classes, agent_class)
 
@@ -431,6 +438,9 @@ class WorkloadController:
                 self._close()
         self.snapshots = tuple(
             self._snapshot(state, now) for state in self._states.values()
+        )
+        self.classes_in_use = tuple(
+            item for state in self._states.values() for item in state.classes()
         )
         self.deployments = MappingProxyType(
             {
