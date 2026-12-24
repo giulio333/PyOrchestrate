@@ -103,6 +103,9 @@ def _life_cycle(entry: dict[str, Any]) -> list[str]:
         else:
             where = _place(method)
             text = _first_paragraph(method and method["doc"]) or "No docstring."
+            if step["name"] == "on_stop" and entry["runs_in"] == "process":
+                # It runs elsewhere than the rest of the agent.
+                text = f"{text} {step['summary']}"
         if step["status"] == "forbidden":
             where, text = "not to be overridden", f"{_place(method)}  {text}"
         rows.append((f"{step['name']}()", where, text))
