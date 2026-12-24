@@ -20,7 +20,12 @@ from PyOrchestrate.core.base.base import BaseClass
 from PyOrchestrate.core.utilities.event import AgentEvent
 from PyOrchestrate.core.plugins.plugin_manager import PluginManager
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
-from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
+from PyOrchestrate.core.utilities.agent_inbox import AgentPipe
+from PyOrchestrate.core.utilities.messaging import (
+    MessageChannel,
+    MessageSender,
+    ServiceMessage,
+)
 from PyOrchestrate.core.utilities.process_event import ProcessEvent
 from PyOrchestrate.core.capabilities.declaration import collect_capabilities
 from PyOrchestrate.core.capabilities.server import CapabilityServer
@@ -175,7 +180,7 @@ class BaseAgent(BaseClass, ABC):
         a_type: Literal["process", "thread"] = "process",
         control_events: Optional[ControlEvents] = None,
         state_events: Optional[StateEvents] = None,
-        msg_channel: Optional[MessageChannel] = None,
+        msg_channel: Optional[MessageSender] = None,
         generation_id: int = 0,
         capability_channel: Optional[MessageChannel] = None,
         outcome_writer: OutcomeWriter | None = None,
@@ -205,7 +210,7 @@ class BaseAgent(BaseClass, ABC):
             a_type (Literal["process", "thread"]): The agent type.
             control_events (ControlEvents, optional): Events for external command handling.
             state_events (StateEvents, optional): Events for internal state management.
-            msg_channel (MessageChannel, optional): Message channel for service communication.
+            msg_channel (MessageSender, optional): Where the messages of the agent go.
             generation_id (int): Lifecycle generation assigned by the orchestrator.
             capability_channel (MessageChannel, optional): Queue of capability
                 requests for this generation. Only passed for a class that
@@ -281,7 +286,7 @@ class BaseAgent(BaseClass, ABC):
 
         self.plugin_manager = PluginManager(self.plugin)
         """Plugin manager for managing plugins."""
-        self.msg_channel = msg_channel or MessageChannel(self.a_type)
+        self.msg_channel: MessageSender = msg_channel or MessageChannel(self.a_type)
         """Message channel for service communication."""
         self._service_replies: MessageChannel | None = None
         self._service_client: ServiceClient | None = None
@@ -408,6 +413,8 @@ class BaseAgent(BaseClass, ABC):
             client.close if client is not None else None,
             partial(self.plugin_manager.finalize_plugins, raise_errors=True),
             self._handle_stop,
+            # Its own: any other channel may be in use by someone else.
+            self.msg_channel.close if isinstance(self.msg_channel, AgentPipe) else None,
         )
         fatal_error: BaseException | None = None
         for action in cleanup:

@@ -4,7 +4,7 @@ title: MessageRouter
 
 # MessageRouter
 
-`MessageRouter` owns a background `ChannelHandler` that reads agent `STATUS` messages from the orchestrator's process-backed `MessageChannel` and emits corresponding callbacks through an `EventManager`.
+`MessageRouter` owns a background `ChannelHandler` that reads agent `STATUS` messages from the orchestrator's `AgentInbox` and emits corresponding callbacks through an `EventManager`. Each process agent writes to a pipe of its own, so one that dies while it writes cannot stop the router or the other agents: see [From the agents to the orchestrator](/advanced/utilities/message-channel#from-the-agents-to-the-orchestrator).
 
 ## Current mapping
 
@@ -65,8 +65,8 @@ interpreter alive. Two rules keep that thread from turning a normal exit into a
 crash — they apply to every handler, including the one the
 [CommandInterface](/advanced/orchestrator-internals/command-interface) owns:
 
-- **A closed channel ends the loop.** When `receive()` raises because the queue
-  handle or the ZeroMQ socket is gone, the handler leaves the loop and logs a
+- **A closed channel ends the loop.** When `receive()` raises because the inbox,
+  the queue handle or the ZeroMQ socket is gone, the handler leaves the loop and logs a
   single `debug` line. It does not log an error and try again, which would
   repeat the same failure once per poll.
 - **`atexit` stops whatever is left.** A handler still running when the
@@ -90,6 +90,11 @@ Each managed status message carries the `AttemptKey` for its sender.
 The lifecycle manager activates that key when preparing the launch. The key
 combines instance ID and generation, so late status messages and capability
 replies from older attempts cannot affect the current one.
+
+When an attempt has exited, the orchestrator waits until the router has handled
+the messages it left, for one second at most, and then retires its key. Its last
+messages, such as readiness or the result of a capability, are not taken for late
+ones.
 
 Legacy messages without a generation are accepted only when no active
 generation has been registered for that name.
@@ -141,4 +146,5 @@ that key to filter agent status messages before dispatch.
 
 - `PyOrchestrate/core/orchestrator/message_router.py`
 - `PyOrchestrate/core/orchestrator/channel_handler.py`
+- `PyOrchestrate/core/utilities/agent_inbox.py`
 - `PyOrchestrate/core/utilities/messaging.py`

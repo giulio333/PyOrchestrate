@@ -19,10 +19,10 @@ flowchart TD
     O["OrchestratorEventBus"] --> E["EventManager"]
     O --> S["EventStore"]
     R["MessageRouter"] --> E
-    R --> M["MessageChannel (process)"]
+    R --> M["AgentInbox"]
     C["CommandInterface"] --> Z["MessageChannel (zmq_router)"]
     A["BaseAgent"] --> P["PluginManager"]
-    A --> M
+    A -->|"a pipe for each process"| M
 ```
 
 `MessageRouter` receives the `OrchestratorEventBus`, so its lifecycle events pass through both the callback dispatch and the event-store recording path.

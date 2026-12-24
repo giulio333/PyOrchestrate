@@ -27,8 +27,10 @@ agent in a thread              ---------------^
 - Each message carries a random code made when the orchestrator starts. Without it a
   message is ignored: another program of the machine cannot add lines.
 
-The lines do not travel on the channel of the agent messages, which all agents share: a
-process killed while it writes there can leave it locked for the others.
+The lines do not travel on the
+[pipe of the agent messages](/advanced/utilities/message-channel#from-the-agents-to-the-orchestrator):
+that one keeps every message until it is written, while lines are dropped when there are
+too many.
 
 ## An agent never waits
 

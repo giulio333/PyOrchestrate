@@ -14,7 +14,7 @@ from typing import Callable, Optional
 
 import zmq
 
-from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
+from PyOrchestrate.core.utilities.messaging import MessageReceiver, ServiceMessage
 
 # Time each orphaned handler is given to leave its loop during the atexit
 # backstop. Handlers are signalled first and joined afterwards, so the waits
@@ -48,7 +48,7 @@ def _channel_is_gone(error: BaseException) -> bool:
     None of them can be recovered from by polling again.
 
     Args:
-        error (BaseException): Exception raised by ``MessageChannel.receive()``.
+        error (BaseException): Exception raised by ``MessageReceiver.receive()``.
 
     Returns:
         bool: True if the channel can no longer produce messages.
@@ -84,7 +84,7 @@ class ChannelHandler:
 
     Encapsulates thread lifecycle management for message processing,
     providing a clean interface for starting, stopping, and handling
-    messages from a MessageChannel.
+    messages from a MessageReceiver: a MessageChannel or the AgentInbox.
 
     This class follows the Single Responsibility Principle by managing
     only the thread lifecycle and message polling, delegating message
@@ -97,7 +97,7 @@ class ChannelHandler:
     when the interpreter starts exiting.
 
     Attributes:
-        channel (MessageChannel): The message channel to monitor.
+        channel (MessageReceiver): The message channel to monitor.
         message_handler (Callable): Callback function to process received messages.
         name (str): Thread name for identification and logging.
         logger: Logger instance for debugging and error tracking.
@@ -119,7 +119,7 @@ class ChannelHandler:
 
     def __init__(
         self,
-        channel: MessageChannel,
+        channel: MessageReceiver,
         message_handler: Callable[[ServiceMessage], None],
         name: str = "ChannelHandler",
         logger=None,
@@ -130,7 +130,7 @@ class ChannelHandler:
         Initialize the channel handler.
 
         Args:
-            channel (MessageChannel): MessageChannel instance to monitor.
+            channel (MessageReceiver): Where the messages are read from.
             message_handler (Callable): Callback function to process received messages.
                                        Must accept a ServiceMessage as argument.
             name (str): Thread name for identification. Defaults to "ChannelHandler".

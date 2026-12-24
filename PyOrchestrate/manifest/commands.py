@@ -7,6 +7,7 @@ from dataclasses import replace
 from importlib import import_module
 import inspect
 import multiprocessing
+from multiprocessing import resource_tracker
 from multiprocessing.process import BaseProcess
 import os
 from pathlib import Path
@@ -125,6 +126,10 @@ def _sigint_blocked() -> Iterator[None]:
     if not hasattr(signal, "pthread_sigmask"):  # Windows
         yield
         return
+    if multiprocessing.get_start_method() != "fork":
+        # Python 3.11 unblocks SIGINT in the thread that starts the tracker. It
+        # must not be the one that launches the first agent.
+        resource_tracker.ensure_running()
     previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
     try:
         yield
