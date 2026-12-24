@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Optional, Set
 
 from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.utilities.event import AgentEvent, OrchestratorEvent
-from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
+from PyOrchestrate.core.utilities.messaging import MessageReceiver, ServiceMessage
 
 if TYPE_CHECKING:
     from loguru import Logger
@@ -25,7 +25,7 @@ class MessageRouter:
     def __init__(
         self,
         event_bus: "OrchestratorEventBus",
-        message_channel: MessageChannel,
+        message_channel: MessageReceiver,
         logger: "Logger",
     ):
         # The bus, not the bare EventManager: routed lifecycle events must

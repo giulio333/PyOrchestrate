@@ -288,6 +288,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their events as
   [`ProcessEvent`](https://pyorchestrate.mintlify.app/api/utilities), which has
   the methods of `multiprocessing.Event` but never waits for a dead process.
+- A process agent that died while it was writing to the orchestrator (`os._exit`,
+  `SIGKILL`, out of memory, a forced termination) could block everything else for
+  good: the process agents started later never became ready nor exited, capability
+  calls to the running ones timed out, and `shutdown()` hung. All the agents wrote to
+  one queue, and the dead one left its lock taken or half a message in it. Each
+  process agent now writes to a pipe of its own, and a message cut short is dropped.
+  What an agent sent before it exited is handled before its termination is
+  published. `Orchestrator.msg_channel` is now an `AgentInbox` instead of a
+  `MessageChannel`, and `send_message()` raises if the payload cannot be pickled,
+  where it used to print a traceback and lose the message. See
+  [Message Channel](https://pyorchestrate.mintlify.app/advanced/utilities/message-channel#from-the-agents-to-the-orchestrator).
 - `cli.CommandClient.send_command()` never closed its ZeroMQ channel, so every
   command left a context and a socket open for the life of the process. It
   now closes it before returning.

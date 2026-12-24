@@ -28,23 +28,23 @@ PATIENCE = 8
 
 
 class HoldsTheLock(BaseProcessAgent):
-    """Dies as if its feeder thread had just taken the lock to write."""
+    """Dies with the lock of its channel taken."""
 
     def execute(self):
         super().execute()
-        self.msg_channel._queue._wlock.acquire()
+        self.msg_channel._lock.acquire()
         os._exit(7)
 
 
 class LeavesHalfAMessage(BaseProcessAgent):
-    """Dies as if its feeder thread had written only the start of a message."""
+    """Dies as if it had written only the start of a message."""
 
     def execute(self):
         super().execute()
-        time.sleep(0.3)  # Let the feeder thread write what it has.
+        time.sleep(0.3)  # Let the thread that writes finish what it has.
         os.write(
-            self.msg_channel._queue._writer.fileno(),
-            struct.pack("!i", 1_000_000) + b"half",
+            self.msg_channel._connection.fileno(),
+            struct.pack("!Q", 1_000_000) + b"half",
         )
         os._exit(7)
 
