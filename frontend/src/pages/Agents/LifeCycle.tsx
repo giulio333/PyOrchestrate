@@ -31,6 +31,8 @@ function Step({ step, entry, on }: { step: LifeCycleStep; entry: DescribedClass;
     const { template } = entry;
     const repeats = step.repeats && !loopReplaced(entry);
     const running = repeats && on;
+    const alone = entry.checks.some(
+        check => check.code === 'super-not-called' && check.method === name);
     return (
         <li className={status === 'template' ? styles.left : undefined}>
             <Sign step={step} running={running} />
@@ -39,6 +41,7 @@ function Step({ step, entry, on }: { step: LifeCycleStep; entry: DescribedClass;
                 {status === 'forbidden' && <Chip>Must not be overridden</Chip>}
                 {required && <Chip>Required</Chip>}
                 {repeats && template === 'Periodic' && <Chip>Every execution_interval</Chip>}
+                {alone && <span className={styles.wrong}><Cross /> super() not called</span>}
                 {method?.defined_in && <Chip>In {method.defined_in}</Chip>}
                 {/* Not that it is at this instant: nobody tells. */}
                 {running && <span className={hidden.hidden}>An agent is running</span>}
@@ -58,7 +61,7 @@ export function LifeCycle({ entry, on }: {
     const { template, life_cycle } = entry;
     return (
         <section className={styles.first} aria-labelledby="life-cycle">
-            <h2 id="life-cycle" className={pages.heading}>Life cycle</h2>
+            <h2 id="life-cycle" className={pages.heading}>Methods PyOrchestrate calls</h2>
             {lifeGroups(life_cycle).map(({ title, steps }, at) => (
                 <Fragment key={title}>
                     <h3 id={`life-cycle-${at}`} className={styles.group}>{title}</h3>

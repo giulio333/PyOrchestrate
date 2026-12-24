@@ -9,7 +9,7 @@ import {
 import { live, workload } from '../../timeline/fake';
 
 const check = (level: 'mistake' | 'warning' | 'tip') => ({
-    level, code: 'x', title: `A ${level}`, text: 'Do this.', file: 'app.py', line: 3,
+    level, code: 'x', title: `A ${level}`, text: 'Do this.', file: 'app.py', line: 3, method: null,
 });
 const made = (name: string, ...levels: ('mistake' | 'warning' | 'tip')[]) =>
     described({ id: `app.${name}`, name, checks: levels.map(check) });

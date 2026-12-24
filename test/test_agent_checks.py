@@ -124,6 +124,7 @@ def test_the_text_says_that_the_call_is_required():
     check = only(agent(PeriodicThreadAgent, setup=silent))
     assert check.title == "setup() does not call super().setup()"
     assert check.text == "The call is required: the template does its part in setup()."
+    assert check.method == "setup"
     assert (check.file, check.line) == (
         "test_agent_checks.py",
         silent.__code__.co_firstlineno,
@@ -222,6 +223,7 @@ def test_a_final_method_overridden():
     mistake = only(agent(PeriodicThreadAgent, cycle=silent))
     assert (mistake.level, mistake.code) == ("mistake", FINAL)
     assert mistake.title == "cycle() must not be overridden"
+    assert mistake.method == "cycle"
     assert mistake.text == (
         "It belongs to the Periodic template, and this version never calls "
         "super().cycle(). Move this code to runner()."
@@ -385,6 +387,7 @@ def test_config_and_plugin_are_to_be_annotated():
     config, plugin = check_agent_class(Untyped)
     assert (config.level, config.code) == ("tip", "annotation-missing")
     assert config.title == "Config is not declared"
+    assert config.method is None
     assert config.text == (
         "Add config: Config to the class, so that a type checker knows it."
     )

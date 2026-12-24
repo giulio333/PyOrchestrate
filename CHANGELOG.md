@@ -47,9 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The web console has an Agents page, at `/agents`: the agent classes in use with what to
   correct in each, how they are connected to Routes, Services and workloads, and the
-  settings of the orchestrator. The page of a class shows its life cycle, capabilities,
-  methods, settings and docstrings, and the workloads that use it; the page of a workload
-  leads to it. They read the new `GET /api/agent-classes`, which needs the permission
+  settings of the orchestrator. The page of a class shows the methods PyOrchestrate calls,
+  its own, capabilities, settings and docstrings, and the workloads that use it; the
+  page of a workload leads to it. They read the new `GET /api/agent-classes`, which needs the permission
   `agent_classes`. See
   [Agents](https://pyorchestrate.mintlify.app/cli/web-interface#agents).
 

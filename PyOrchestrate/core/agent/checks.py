@@ -42,6 +42,8 @@ class Check:
     text: str
     file: str | None = None
     line: int | None = None
+    method: str | None = None
+    """The method of the life cycle that it is about, if it is about one."""
 
 
 _LEVELS = ("mistake", "warning", "tip")
@@ -130,6 +132,7 @@ def _final_overridden(
             f"{name}() must not be overridden",
             text,
             *_place(broken or value),
+            method=name,
         )
 
 
@@ -142,7 +145,10 @@ def _super_not_called(cls: type, template: Template) -> Iterator[Check]:
         if broken := _breaks_chain(cls, hook.name):
             title = f"{hook.name}() does not call super().{hook.name}()"
             text = f"The call is required: the template does its part in {hook.name}()."
-            yield Check("mistake", "super-not-called", title, text, *_place(broken))
+            place = _place(broken)
+            yield Check(
+                "mistake", "super-not-called", title, text, *place, method=hook.name
+            )
 
 
 def _config(cls: type, template: Template) -> Iterator[Check]:

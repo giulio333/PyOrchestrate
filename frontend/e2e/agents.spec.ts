@@ -226,9 +226,10 @@ test('the range chosen is still there after the pages without a timeline', async
 });
 
 const SAMPLER = '/agents/__main__.Sampler';
-const steps = (page: Page) => box(page, 'Life cycle').getByRole('listitem');
-/** The names of the methods under a title of the life cycle. */
-const under = (page: Page, title: string) => box(page, 'Life cycle')
+const CALLED = 'Methods PyOrchestrate calls';
+const steps = (page: Page) => box(page, CALLED).getByRole('listitem');
+/** The names of the methods under one of its titles. */
+const under = (page: Page, title: string) => box(page, CALLED)
     .getByRole('list', { name: title, exact: true }).getByRole('listitem').locator('b');
 const step = (page: Page, name: string) =>
     steps(page).filter({ has: page.getByText(`${name}()`, { exact: true }) });
@@ -278,7 +279,7 @@ test.describe('the page of a class', () => {
         page, console,
     }) => {
         await open(page, console, SAMPLER);
-        await expect(box(page, 'Life cycle').getByRole('heading', { level: 3 }))
+        await expect(box(page, CALLED).getByRole('heading', { level: 3 }))
             .toHaveText(['Used by this agent', 'You can also write']);
         await expect(under(page, 'Used by this agent')).toHaveText(['cycle()', 'runner()']);
         await expect(under(page, 'You can also write'))
@@ -297,7 +298,7 @@ test.describe('the page of a class', () => {
         await expect(step(page, 'runner')).toContainText('Read every sensor once.');
         await expect(step(page, 'runner')).toContainText('The work of the agent, repeated every');
         // Those of the template are told only to who writes one.
-        await expect(box(page, 'Life cycle')).not.toContainText('safe_cycle()');
+        await expect(box(page, CALLED)).not.toContainText('safe_cycle()');
     });
 
     test('a method that a mistake keeps from running is not said to run', async ({
@@ -441,7 +442,7 @@ test.describe('the page of a class', () => {
         await expect(page.getByRole('main')).toContainText(
             'This class cannot be described (ValueError). '
             + 'The log of the orchestrator says why.');
-        await expect(box(page, 'Life cycle')).toHaveCount(0);
+        await expect(box(page, CALLED)).toHaveCount(0);
         await expect(box(page, 'Checks')).toHaveCount(0);
         await expect(box(page, 'Used by').getByRole('link')).toContainText('sampler');
         await expect(box(page, 'Class')).toContainText('__main__');
@@ -580,6 +581,22 @@ test.describe('the page of a class in a process', () => {
     }
 });
 
+test.describe('the page of a class that forgets a call to its template', () => {
+    test.use({ options: { extras: ['hasty'] } });
+
+    test('says so beside the method, and among the checks', async ({ page, console }) => {
+        await page.emulateMedia({ colorScheme: 'light' });
+        await open(page, console, '/agents/__main__.Hasty');
+        const words = step(page, 'setup').getByText('super() not called', { exact: true });
+        await expect(words).toBeVisible();
+        await expect(words).toHaveCSS('color', 'rgb(217, 45, 32)');
+        await expect(step(page, 'cycle')).not.toContainText('not called');
+        const check = box(page, 'Checks').getByRole('listitem');
+        await expect(check).toContainText('Mistake');
+        await expect(check).toContainText('setup() does not call super().setup()');
+    });
+});
+
 test.describe('the page of a pool', () => {
     test.use({ options: { extras: ['crew'] } });
 
@@ -597,7 +614,7 @@ test.describe('the page of a pool', () => {
         expect(full).toBe(NONE);
         expect(ring).toContain(GREEN);
         expect((await signOf(page, 'setup')).ring).not.toContain(GREEN);
-        await expect(box(page, 'Life cycle')).toContainText(
+        await expect(box(page, CALLED)).toContainText(
             'The agents inside the pool are not shown.');
     });
 });

@@ -180,6 +180,15 @@
     overflow-wrap: anywhere;
 }
 
+.wrong {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--bad);
+    font-size: 13px;
+    font-weight: 700;
+}
+
 .where,
 .place {
     color: var(--ink-soft);

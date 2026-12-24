@@ -104,7 +104,7 @@ def test_agents_card(run):
         "Periodic agent, in a thread",
         "Checks",
         "Used by",
-        "Life cycle",
+        "Methods PyOrchestrate calls",
         "Capabilities",
         "Settings",
         "Attributes",
