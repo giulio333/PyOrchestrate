@@ -27,6 +27,24 @@ const refuse = (page: Page, detail: string) =>
     page.route(DRAFT, route => route.fulfill({ status: 400, json: { detail } }));
 const lose = (page: Page) => page.route(DRAFT, route => route.abort());
 
+/** As `holdDrafts`, but once released there is no answer. */
+async function holdThenLose(page: Page): Promise<() => void> {
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route(DRAFT, async route => {
+        await gate;
+        await route.abort();
+    });
+    return release;
+}
+
+async function leavePage(page: Page) {
+    await page.getByRole('link', { name: 'History', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'History' })).toBeVisible();
+}
+const comeBack = (page: Page) =>
+    page.getByRole('link', { name: 'Manifest', exact: true }).click();
+
 /** It holds what was chosen or typed, marked, says why, and stops the preview. */
 async function expectKept(page: Page, control: Locator, value: string, why: string) {
     await expect(control).toHaveAttribute('aria-invalid', 'true');
@@ -158,9 +176,8 @@ test.describe('a choice that is not taken', () => {
         await source(page).selectOption({ label: FIRST });
         await take(page).click();
         await expect(source(page)).toHaveAttribute('aria-invalid', 'true');
-        await page.getByRole('link', { name: 'History', exact: true }).click();
-        await expect(page.getByRole('heading', { level: 1, name: 'History' })).toBeVisible();
-        await page.getByRole('link', { name: 'Manifest', exact: true }).click();
+        await leavePage(page);
+        await comeBack(page);
         await expect(source(page)).toHaveAttribute('aria-invalid', 'true');
         await expect(source(page).locator('option:checked')).toHaveText(FIRST);
         await cannotPreview(page);
@@ -256,6 +273,34 @@ test.describe('a value of a ConfigMap', () => {
         await stays(page, async () => await value.inputValue() === 'disk-defaults.zone');
         await expectYaml(page, /configMap: disk-defaults\n +key: zone\n/);
         await expectYaml(page, /min_free_percent: 99/, false);
+    });
+
+    test('is taken once by a double click', async ({ page, console }) => {
+        await applyElsewhere(console,
+            [{ op: 'set', path: ['configMaps', 'disk-defaults', 'home'], string: '/usr' }]);
+        await open(page, console);
+        // The first field stays in its place once it is taken, and so do its buttons.
+        const first = 'system-disk path';
+        await press(page, `Take ${first} from a ConfigMap`);
+        await field(page, `ConfigMap for ${first}`)
+            .selectOption({ label: 'disk-defaults.home' });
+        const button = page.getByRole('button',
+            { name: `Take this value for ${first}`, exact: true });
+        const [x, y] = [40, 8];
+        await button.hover({ position: { x, y } });
+        const box = (await button.boundingBox())!;
+        await page.mouse.down();
+        await page.mouse.up();
+        // Under the pointer there is by now the button that would write the value here.
+        await expect.poll(() => page.evaluate(([left, top]) =>
+            document.elementFromPoint(left!, top!)?.getAttribute('aria-label'),
+        [box.x + x, box.y + y])).toBe(`Use a value for ${first}`);
+        await page.mouse.down({ clickCount: 2 });
+        await page.mouse.up({ clickCount: 2 });
+        const value = field(page, first);
+        await stays(page, async () => !await value.isEditable()
+            && await value.inputValue() === 'disk-defaults.home');
+        await expectYaml(page, /path:\n +configMap: disk-defaults\n +key: home\n/);
     });
 
     test('can be looked for by its name, and another chosen before it is taken', async ({
@@ -393,6 +438,52 @@ test.describe('a value of a ConfigMap', () => {
         await expect(field(page, LIMIT)).toBeFocused();
         release();
         await expectWritten(page, '8.0');
+    });
+
+    for (const lost of [false, true]) {
+        test(`on its way is waited for after a visit to another page, ${
+            lost ? 'and lost' : 'and taken'}`, async ({ page, console }) => {
+            await open(page, console);
+            await openPicker(page);
+            const release = await (lost ? holdThenLose(page) : holdDrafts(page));
+            await source(page).selectOption({ label: FIRST });
+            await take(page).click();
+            await leavePage(page);
+            await comeBack(page);
+            await expect(source(page)).toBeDisabled();
+            await expect(source(page).locator('option:checked')).toHaveText(FIRST);
+            await expect(take(page)).toHaveAttribute('aria-disabled', 'true');
+            await write(page).click({ force: true });
+            await stays(page, () => source(page).isVisible());
+            release();
+            if (!lost) {
+                await expect(field(page, LIMIT)).toHaveValue(FIRST);
+                await expectYaml(page, /min_free_percent: 7/, false);
+                return;
+            }
+            await expect(source(page)).toHaveAttribute('aria-invalid', 'true');
+            await write(page).click();
+            await expectWritten(page, '7.0');
+        });
+    }
+
+    test('lost while another page is shown can be taken again', async ({ page, console }) => {
+        await open(page, console);
+        await openPicker(page);
+        const release = await holdThenLose(page);
+        await source(page).selectOption({ label: FIRST });
+        await take(page).click();
+        await leavePage(page);
+        const failed = page.waitForEvent('requestfailed');
+        release();
+        await failed;
+        await page.unroute(DRAFT);
+        await comeBack(page);
+        await expect(source(page)).toHaveAttribute('aria-invalid', 'true');
+        await expect(source(page)).toBeEnabled();
+        await take(page).click();
+        await expect(field(page, LIMIT)).toHaveValue(FIRST);
+        await expect(previewButton(page)).toBeEnabled();
     });
 
     test('taken while the YAML is looked at leaves no form open behind', async ({

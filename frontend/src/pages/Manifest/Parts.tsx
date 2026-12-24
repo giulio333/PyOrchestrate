@@ -18,7 +18,9 @@ export function Action({ name, blocked, onPress, children }: {
 }) {
     return (
         <button type="button" className={styles.action} aria-label={name}
-            aria-disabled={blocked || undefined} onClick={blocked ? undefined : onPress}
+            aria-disabled={blocked || undefined}
+            // The second of a double click is on what the first one brought there.
+            onClick={event => { if (!blocked && event.detail < 2) onPress(); }}
             // Held down, a key would remove one thing after the other.
             onKeyDown={event => { if (event.repeat) event.preventDefault(); }}>
             {children}

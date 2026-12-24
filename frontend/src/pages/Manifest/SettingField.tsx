@@ -9,7 +9,6 @@ import { replaceReference, takeFrom, valueEdits } from './edits';
 import { canTake, keyOf, type SettingRow, sourcesOf, textOf } from './fields';
 import { Action, ChoiceField, Row, TextField, useFocusOn } from './Parts';
 import { useDraft } from './useDraft';
-import { useKept } from './useSent';
 
 const BOOLEANS = [
     { value: '', label: 'Class default' }, { value: 'true', label: 'true' },
@@ -40,15 +39,14 @@ function ValueField({ deployment, row, hint }: {
 /** What is done to where the value comes from; the control it brings gets the focus. */
 function useOrigin(deployment: string, row: SettingRow) {
     const { store, state } = useDraft();
-    const [own, ref] = [pathOf(deployment, row.field), pathOf(deployment, row.field, 'configRefs')];
-    const { held, waiting, error, give, forget } = useKept(ref, '',
-        chosen => takeFrom(deployment, row.field, ...JSON.parse(chosen) as [string, string]),
-        'Press Take this value to send it again');
+    const own = pathOf(deployment, row.field);
+    const key = keyOf(pathOf(deployment, row.field, 'configRefs'));
     // Kept as what is written to add something, which it is until the button is pressed.
-    const [filled] = state.adding[keyOf(ref)] ?? [];
-    const fill = (...values: string[]) =>
-        store.dispatch({ type: 'adding', key: keyOf(ref), values });
-    const picking = canTake(viewOf(state), row) && (filled !== undefined || error !== undefined);
+    // That it was sent is beside it: the answer may come after a visit to another page.
+    const [chosen, sent] = state.adding[key] ?? [];
+    const fill = (...values: string[]) => store.dispatch({ type: 'adding', key, values });
+    const forget = () => store.dispatch({ type: 'forgotten', key });
+    const picking = canTake(viewOf(state), row) && chosen !== undefined;
     const drawn = (is: SettingRow['is'], picks = false) => `${is} ${picks}`;
     const { box, want, unwant } = useFocusOn(drawn(row.is, picking));
     /** Once it is taken no picker is open, wherever the value comes from next. */
@@ -59,14 +57,20 @@ function useOrigin(deployment: string, row: SettingRow) {
         else unwant(drawn(is));
         return done;
     };
-    const chosen = waiting || error !== undefined ? held : filled ?? '';
     const overridden = (on: boolean) =>
         store.dispatch({ type: 'overridden', key: keyOf(own), on });
     return {
-        box, picking, chosen, waiting, error,
+        box, picking, chosen: chosen ?? '', waiting: sent !== undefined,
+        error: state.refused[key]?.detail,
         open: () => { want(drawn('value', true)); fill(''); },
         choose: (next: string) => { fill(next); forget(); },
-        take: () => bring('reference', give(chosen)),
+        take: async (value: string) => {
+            const [map, name] = JSON.parse(value) as [string, string];
+            fill(value, 'sent');
+            const taken = store.edit(takeFrom(deployment, row.field, map, name),
+                { key, value, again: 'Press Take this value to send it again' });
+            if (!await bring('reference', taken)) fill(value);
+        },
         close: () => { want(drawn('value')); fill(); forget(); },
         useValue: () => bring('value', store.edit(replaceReference(deployment, row.field))),
         keep: async (kind: Kind | null) => {
@@ -86,7 +90,7 @@ function Picker({ field, label, origin }: { field: string; label: string; origin
         { value: JSON.stringify([map, key]), label: `${map}.${key}` }));
     return (
         <Row actions={<>
-            <Button label={`Take this value for ${label}`} onClick={() => void take()}
+            <Button label={`Take this value for ${label}`} onClick={() => void take(chosen)}
                 // What was chosen may be gone from the ConfigMap by now.
                 blocked={waiting || !sources.some(({ value }) => value === chosen)}>
                 Take this value

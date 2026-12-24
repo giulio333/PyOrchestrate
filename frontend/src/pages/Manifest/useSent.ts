@@ -8,9 +8,7 @@ import { useDraft } from './useDraft';
  * A value given is held until its edit has been answered and drawn; not taken, it
  * stays with the reason, until another is or the one there was is given back.
  */
-export function useKept(
-    path: Path, value: string, build: (next: string) => Build, again?: string,
-) {
+export function useKept(path: Path, value: string, build: (next: string) => Build) {
     const { store, state } = useDraft();
     const key = keyOf(path);
     const refusal = state.refused[key];
@@ -18,24 +16,21 @@ export function useKept(
     const waiting = sent !== null && sent.ticket > state.answered;
     const held = waiting ? sent.value : refusal?.value ?? value;
 
-    const forget = () => {
-        setSent(null);
-        store.dispatch({ type: 'forgotten', key });
-    };
     /** Resolves to whether it was taken. */
     const give = async (next: string): Promise<boolean> => {
         // Only of what is drawn can it be said that nothing changes.
         if (next === value && store.isDrawn) {
-            forget();
+            setSent(null);
+            store.dispatch({ type: 'forgotten', key });
             return true;
         }
         const edit = build(next);
         setSent({ value: next, ticket: store.ticket });
-        return store.edit(edit, { key, value: next, again });
+        return store.edit(edit, { key, value: next });
     };
     /** Leaving a control whose value was not taken sends it again. */
     const leave = () => { if (refusal && !waiting) void give(held); };
-    return { key, held, waiting, give, forget, leave, error: refusal?.detail };
+    return { key, held, give, leave, error: refusal?.detail };
 }
 
 /**
