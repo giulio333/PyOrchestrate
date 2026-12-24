@@ -180,8 +180,10 @@ export const removeDeployment = (name: string, codeOnly: CodeOnly[]): Build => v
     return [...removeServices(view, codeOnly, users), remove(inDeployment(name))];
 };
 
-export const addRoute = (address: string, service: string): Build => view => {
+/** `port` is the one of the gateway: a section without it would ask for the default. */
+export const addRoute = (address: string, service: string, port: number): Build => view => {
     const place = ['gateway', 'routes', routesOf(view).length];
-    return [setString([...place, 'path'], address), setString([...place, 'service'], service),
+    return [...(view.gateway ? [] : [setText(['gateway', 'port'], String(port))]),
+        setString([...place, 'path'], address), setString([...place, 'service'], service),
         { op: 'set', path: [...place, 'capabilities'], strings: [] }];
 };

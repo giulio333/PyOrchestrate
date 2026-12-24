@@ -44,7 +44,7 @@ test('and takes away that one alone, also of two of one path', () => {
 test('no number is used twice, also after the last one went', () => {
     const first = of('/a', '/b');
     const less = after(first, [{ op: 'remove', path: ['gateway', 'routes', 1] }], '/a');
-    const more = after(less, addRoute('/c', 'app')(viewOf('/a'), less.known), '/a', '/c');
+    const more = after(less, addRoute('/c', 'app', 8001)(viewOf('/a'), less.known), '/a', '/c');
     expect(ids(more)).toEqual([1, 3]);
     expect(ids(matched(more, viewOf('/a', '/b')))).toEqual([1, 4]);
 });

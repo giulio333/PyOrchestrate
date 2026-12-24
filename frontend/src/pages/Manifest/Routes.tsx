@@ -79,6 +79,8 @@ function Route({ live, view, route, known }: {
 export function Routes({ live, view }: { live: ManifestState; view: ManifestView }) {
     const inCode = setInCode(live.code_only, 'gateway', 'routes');
     const services = options(Object.keys(view.services ?? {}));
+    // Without Routes to list, the configuration does not name a gateway that runs.
+    const { gateway } = live;
     // The same, unless the draft is a text that cannot be read: the form is then of others.
     const { known } = matched(useDraft().state.routes, view);
     return (
@@ -89,14 +91,14 @@ export function Routes({ live, view }: { live: ManifestState; view: ManifestView
             {inCode.map(({ path, text }) => (
                 <Fact key={path.join()} label={path[2] ?? ''} hint="Set in code">Calls {text}</Fact>
             ))}
-            {view.gateway && services.length > 0 && (
+            {gateway && services.length > 0 && (
                 <Adder title="New Route" label="Add Route"
                     parts={[{ label: 'Path', name: 'New Route path' },
                         { label: 'Service', name: 'New Route Service', options: services }]}
                     taken={now => routesOf(now).map(route => String(route?.path))}
-                    add={(path, service) => addRoute(path!, service!)} />
+                    add={(path, service) => addRoute(path!, service!, gateway.port)} />
             )}
-            {!view.gateway && !inCode.length && (
+            {!gateway && (
                 <p className={pages.hint}>
                     The HTTP gateway is off. Turning it on needs a restart.
                 </p>

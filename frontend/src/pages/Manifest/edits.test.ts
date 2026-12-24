@@ -196,9 +196,16 @@ describe('a Route is found by its number', () => {
     });
 
     test('a new one goes after the others there are at that moment', () => {
-        const add = addRoute('/more', 'app');
+        const add = addRoute('/more', 'app', 8001);
         const place = (view: typeof VIEW) => add(view, known)[0]!.path;
         expect(place(VIEW)).toEqual(['gateway', 'routes', 2, 'path']);
-        expect(place({})).toEqual(['gateway', 'routes', 0, 'path']);
+        expect(place({ gateway: {} })).toEqual(['gateway', 'routes', 0, 'path']);
+    });
+
+    test('the first one brings the port of the gateway, which cannot change', () => {
+        const ports = (view: typeof VIEW, port: number) => addRoute('/more', 'app', port)(view, [])
+            .filter(edit => edit.path[1] === 'port');
+        expect(ports({}, 0)).toEqual([{ op: 'set', path: ['gateway', 'port'], text: '0' }]);
+        expect(ports(VIEW, 8123)).toEqual([]);
     });
 });

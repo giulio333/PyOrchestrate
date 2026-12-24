@@ -275,6 +275,7 @@ running. Like `ps` it returns configuration values, and every preset allows it:
 | `generation` | Grows with every change to the resources, `scale` included. Pass it as `expected_generation` |
 | `document` | The manifest of what is running now, however it was started |
 | `code_only` | The `path` and the `text` of [what a manifest cannot express](/cli/configuration#orchestrators-started-from-python) |
+| `gateway` | The `port` of the HTTP gateway while it runs, `null` when it is off. `document` has a `gateway` section only when there are Routes to list: to add the first one, write this port in it |
 | `workloads` | The same list as `list_workloads`, Jobs included |
 | `agents` | For each agent class, the type of its `config` fields, and its `capabilities` with whether they have side effects. Class defaults are not included |
 

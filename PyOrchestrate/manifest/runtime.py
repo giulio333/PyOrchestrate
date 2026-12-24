@@ -183,9 +183,13 @@ class ManifestRuntime:
             changed; ``document``, the manifest of what is running; ``agents``, the
             classes a manifest may name, as ``describe_agents`` lists them;
             ``code_only``, the ``path`` and the ``text`` of what the document
-            cannot express.
+            cannot express; ``gateway``, the ``port`` a ``gateway`` section has to
+            repeat, None when no gateway is running. The document has that
+            section only when there are Routes to list.
         """
         resources, live = self._read()
+        gateway = self.orchestrator.config.gateway
+        listening = self.orchestrator.gateway_address is not None
         return {
             "instance": self.orchestrator.instance_id,
             "generation": resources.generation,
@@ -194,6 +198,7 @@ class ManifestRuntime:
             "code_only": [
                 {"path": list(item.path), "text": item.text} for item in live.code_only
             ],
+            "gateway": {"port": gateway.port} if gateway and listening else None,
         }
 
     def apply(
