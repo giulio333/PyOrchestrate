@@ -51,6 +51,12 @@ class SpeakingThread(Speaking, BaseThreadAgent):
     pass
 
 
+class WorkingThread(BaseThreadAgent):
+    def execute(self) -> None:
+        super().execute()
+        self.logger.info("all is well")
+
+
 class Breaking:
     def execute(self) -> None:
         super().execute()  # type: ignore[misc]
@@ -670,6 +676,17 @@ def test_the_children_that_ended_make_room(engine):
 
     kept = {line.source.agent for line in lines(engine)} - {"pool"}
     assert 20 <= len(kept) <= 25  # The last twenty, and those at work with the last.
+
+
+def test_the_lines_of_a_job_that_succeeded_outlive_the_failed_ones(engine):
+    for number in range(20):
+        run_job(engine, f"failed-{number}", BreakingThread)
+    run_job(engine, "succeeded", WorkingThread)
+    run_job(engine, "another", WorkingThread)
+    wait_for(lambda: "all is well" in messages(engine, agent="another"))
+
+    assert "all is well" in messages(engine, agent="succeeded")
+    assert messages(engine, agent="failed-0")
 
 
 def test_a_pool_whose_logs_are_not_collected_has_silent_children():

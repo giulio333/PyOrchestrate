@@ -11,7 +11,7 @@ from PyOrchestrate.core.logs.line import ERROR_NO, WARNING_NO, LogLine, LogSourc
 ERRORS_PER_AGENT = 100
 """Errors kept of each agent apart from its other lines."""
 ENDED_AGENTS = 20
-"""Agents whose lines are kept after they ended."""
+"""Agents that ended whose lines are kept: so many with errors, and so many without."""
 
 
 @dataclass(frozen=True)
@@ -102,7 +102,8 @@ class MemoryLogStore(LogStore):
 
     An agent has a space of its own: one that writes a lot takes nothing from
     the others, nor from its own errors. The spaces of the agents that ended are
-    dropped as others come, those without errors first.
+    dropped as others come, from the oldest. Those with errors and those without
+    are counted apart: neither takes the place of the other.
     """
 
     def __init__(
@@ -144,12 +145,17 @@ class MemoryLogStore(LogStore):
         ended = [
             space for space in self._spaces.values() if not self._alive(space.source)
         ]
-        ended.sort(key=lambda space: (bool(space.errors), space.lines[-1][0]))
-        for space in ended[: max(0, len(ended) - ENDED_AGENTS)]:
-            del self._spaces[space.source.agent]
-            workload = space.source.workload
-            if all(item.source.workload != workload for item in self._spaces.values()):
-                self._workloads.pop(workload, None)
+        ended.sort(key=lambda space: space.lines[-1][0])
+        for failed in (True, False):
+            alike = [space for space in ended if bool(space.errors) is failed]
+            for space in alike[:-ENDED_AGENTS]:
+                self._drop(space)
+
+    def _drop(self, space: _Space) -> None:
+        del self._spaces[space.source.agent]
+        workload = space.source.workload
+        if all(item.source.workload != workload for item in self._spaces.values()):
+            self._workloads.pop(workload, None)
 
     def read(self, query: LogQuery) -> LogPage:
         """Return the newest lines a query finds."""

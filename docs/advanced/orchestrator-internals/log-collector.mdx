@@ -70,7 +70,7 @@ All of it still goes where that logger writes.
 |---|---|
 | Lines of each agent | The last 1000, or `logs_lines_per_agent` |
 | Errors of each agent | The last 100 besides, from `ERROR` up |
-| Agents that ended | The last 20; those without errors leave first |
+| Agents that ended | The last 20 with errors, and the last 20 without |
 | A message, and a trace | 8192 characters each; `cut` says that there was more |
 
 Every agent has a space of its own, so one that writes a lot takes nothing from the others,
