@@ -14,44 +14,66 @@
     grid-area: head;
 }
 
+.view {
+    --option: 128px;
+    margin-top: var(--space-6);
+}
+
 .page .filters {
     grid-area: filters;
     gap: var(--space-8);
 }
 
+/* Its width says how a recorded event is laid out, whatever is beside it. */
 .list {
+    container-type: inline-size;
     grid-area: list;
 }
 
-/* Lines of one height: time, agent, sentence, name. */
-.events {
-    --time: 64px;
-    /* Room for the focus ring, the words still in line with the page. */
-    margin: 0 calc(-1 * var(--space-2));
+.day + .day {
+    margin-top: var(--space-8);
+}
+
+.day ol,
+.parts {
+    margin: 0;
     padding: 0;
     list-style: none;
 }
 
-.events.dated {
-    --time: 126px;
+/* Room for the focus ring, the words still in line with the page. */
+.day > ol {
+    margin: var(--space-2) calc(-1 * var(--space-2)) 0;
 }
 
-/* Thousands may be held: what is out of sight is not laid out. */
-.events li {
+/*
+ * Thousands may be held: what is out of sight is not laid out. The height is that of
+ * a closed row, and not `auto`: Safari would give one just closed that of before.
+ */
+.told,
+.recorded {
     content-visibility: auto;
-    contain-intrinsic-block-size: auto var(--size-field);
+    contain-intrinsic-block-size: var(--size-field);
 }
 
-.events li.open {
+.day .open {
     content-visibility: visible;
 }
 
+/* As in the latest events of the Overview: the time, then the sentence. */
+.told {
+    --time: 44px;
+    --gap: 20px;
+}
+
+.recorded {
+    --time: 66px;
+    --gap: var(--space-3);
+}
+
 .row {
-    display: grid;
-    grid-template-columns: var(--time) minmax(0, 1fr) minmax(0, 1.6fr) 180px;
-    grid-template-areas: 'time agent sentence kind';
+    display: flex;
     align-items: center;
-    column-gap: var(--space-4);
     width: 100%;
     height: var(--size-field);
     padding: 0 var(--space-2);
@@ -63,63 +85,113 @@
 }
 
 /* Inside the row, which clips what is around it. */
-.row:focus-visible {
+.row:focus-visible,
+.parts li > button:focus-visible {
     outline-offset: -2px;
 }
 
-.row time {
-    grid-area: time;
+.day time {
+    flex: 0 0 var(--time);
+    margin-right: var(--gap);
     color: var(--ink-soft);
     font-variant-numeric: tabular-nums;
 }
 
 .agent,
 .sentence,
-.kind > span:last-child {
+.kind > span:last-child,
+.parts li > button > span {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.agent {
-    grid-area: agent;
+/* The sign of a failure hangs before the sentence, in line with the others. */
+.told .row > svg {
+    margin: 0 4px 0 -16px;
 }
 
-.sentence {
-    grid-area: sentence;
+/* Beside the words, for the rows that hold more than one event. */
+.told .row > svg[data-chevron] {
+    margin: 0 0 0 var(--space-1);
+    transform: rotate(90deg);
+}
+
+.told.open .row > svg[data-chevron] {
+    transform: rotate(-90deg);
+}
+
+/* Word by word: time, agent, sentence, name. */
+.recorded .row {
+    display: grid;
+    grid-template-columns: var(--time) minmax(0, 1fr) minmax(0, 1.6fr) 180px;
+    column-gap: var(--gap);
+}
+
+.recorded time {
+    margin: 0;
 }
 
 .kind {
     display: flex;
-    grid-area: kind;
     align-items: center;
     gap: 6px;
     min-width: 0;
 }
 
 /* On the rows: an attribute on the list would have thousands restyled. */
-.events .entering > .row {
+.day .entering > .row {
     transition:
         height var(--time-row) var(--ease-settle),
         opacity var(--time-row) var(--ease-settle);
 }
 
 @starting-style {
-    .events .entering > .row {
+    .day .entering > .row {
         height: 0;
         opacity: 0;
     }
 }
 
-/* Under the name of the agent. */
+/* Under the words of the row. */
+.told .parts,
+.day li > .details {
+    padding-left: calc(var(--time) + var(--gap) + var(--space-2));
+}
+
+.parts {
+    padding-bottom: var(--space-3);
+}
+
+.parts li {
+    --time: 66px;
+    --gap: var(--space-4);
+}
+
+.parts li > button {
+    display: flex;
+    align-items: center;
+    width: calc(100% + var(--space-2));
+    height: var(--size-field);
+    margin-left: calc(-1 * var(--space-2));
+    padding: 0 var(--space-2);
+    border: 0;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+}
+
 .details {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: var(--space-3);
-    padding: var(--space-2) var(--space-2) var(--space-6)
-        calc(var(--time) + var(--space-4) + var(--space-2));
+    padding: var(--space-2) var(--space-2) var(--space-6) 0;
+}
+
+.day .parts li > .details {
+    padding-left: 0;
 }
 
 .details dl {
@@ -201,6 +273,35 @@
     transform: scale(0.96);
 }
 
+.folded summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    width: fit-content;
+    max-width: 100%;
+    min-height: var(--size-field);
+    overflow-wrap: anywhere;
+    list-style: none;
+    cursor: pointer;
+}
+
+/* The marker of Safari. */
+.folded summary::-webkit-details-marker {
+    display: none;
+}
+
+.folded summary svg {
+    transform: rotate(90deg);
+}
+
+.folded[open] summary svg {
+    transform: rotate(-90deg);
+}
+
+.folded .types {
+    margin-top: 0;
+}
+
 /* One column: the filters before the list, or nobody finds them. */
 @media (max-width: 899.98px) {
     .page {
@@ -210,44 +311,56 @@
             'head'
             'filters'
             'list';
+        row-gap: var(--space-6);
     }
 
-    .types {
-        flex-direction: row;
-        flex-wrap: wrap;
-        column-gap: var(--space-6);
+    .page .filters {
+        gap: var(--space-2);
+        padding-top: 0;
     }
 }
 
-/* On a phone the sentence has a line of its own. */
-@media (max-width: 600px) {
-    .events,
-    .events.dated {
-        --time: 62px;
+/* Without the room for four columns the sentence has a line of its own. */
+@container (max-width: 640px) {
+    .recorded:not(.brief) {
+        contain-intrinsic-block-size: 60px;
     }
 
-    /* The date goes above the time, or the agent has no room. */
-    .events.dated .row {
-        grid-template-areas:
-            'time agent kind'
-            'time sentence sentence';
-    }
-
-    .events li {
-        contain-intrinsic-block-size: auto 60px;
-    }
-
-    .row {
+    .recorded .row {
         grid-template-columns: var(--time) minmax(0, 1fr) minmax(0, auto);
         grid-template-areas:
             'time agent kind'
             '. sentence sentence';
         align-content: center;
-        column-gap: var(--space-3);
+    }
+
+    .recorded:not(.brief) .row {
         height: 60px;
     }
 
-    .details {
+    .recorded time {
+        grid-area: time;
+    }
+
+    .agent {
+        grid-area: agent;
+    }
+
+    .sentence {
+        grid-area: sentence;
+    }
+
+    .kind {
+        grid-area: kind;
+    }
+}
+
+@media (max-width: 600px) {
+    .day li > .details {
         padding-left: var(--space-2);
+    }
+
+    .details dt {
+        flex-basis: 104px;
     }
 }
