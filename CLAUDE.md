@@ -155,6 +155,7 @@ npm run dev      # proxies /api and /manifest to pyorchestrate-web on 127.0.0.1:
 npm run check    # types, lint, unit tests
 npm run build
 npm run e2e      # browser tests: a real orchestrator, installed Chrome
+npm run screenshots  # the pictures of the docs, from a real orchestrator
 ```
 
 The CSP of the pages allows no inline script or style and no `data:` URL.

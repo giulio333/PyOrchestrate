@@ -211,8 +211,8 @@ line of their own. The latest events of the Overview are the same lines.
 
 Open a line to read the data its event carries. One that joins several lists
 them first, each with its time and its agent. `Every event of this agent` goes
-from there to all that agent did, and going back to **What happened** then takes
-the name of a replica out of the field, since no workload has it.
+from there to all that agent did. Going back to **What happened** then takes that
+name out of the field, unless a workload has the same one.
 
 **Every event** shows what the orchestrator recorded, word by word: the agent, the
 internal name such as `agent_error`, with a cross on errors, and the events that
@@ -326,7 +326,7 @@ The console asks for the token. It is kept only in the memory of the page, never
 in storage, cookies or the address, so reloading the page or opening `/manifest`
 asks again.
 
-The token must be passed through `--auth-token`; the command does not currently read an authentication token from an environment variable automatically.
+Pass the token through `--auth-token`: the server does not read it from an environment variable.
 
 Authenticated request:
 
@@ -457,16 +457,16 @@ The `/api/manifest` endpoints also answer with the result alone, and with
 | `503` | The orchestrator does not answer, or a preview took more than 30 seconds |
 | `504` | The orchestrator received the manifest but did not answer within 30 seconds. The changes may have been applied: read the manifest again |
 
-On every endpoint, a `POST` with an `Origin` header and a `Content-Type` other
-than `application/json` is a `415`, with the reason in `detail`.
+On every endpoint, `415` is the answer to a `POST` from a browser that is not
+JSON, as [Authentication](#authentication) explains.
 
 ZeroMQ requests run in worker threads. A slow or unreachable orchestrator does not block the web event loop, so `/api/health` can still respond while monitoring requests wait for their five-second timeout. The command interface may still process commands sequentially.
 
 ## History Filters
 
-The endpoint reads the same store as the CLI `history` command, which includes the agent lifecycle events routed by `MessageRouter`.
+`GET /api/history` reads the same store as the CLI `history` command, which includes the agent lifecycle events routed by `MessageRouter`.
 
-The history endpoint accepts:
+It accepts:
 
 | Query parameter | Description |
 |---|---|
@@ -506,7 +506,7 @@ pyorchestrate-web \
   --auth-token "$AUTH_TOKEN"
 ```
 
-Here the shell expands `AUTH_TOKEN`; `pyorchestrate-web` itself does not read the variable.
+Here the shell expands `AUTH_TOKEN`.
 
 ## Troubleshooting
 
@@ -515,9 +515,12 @@ Here the shell expands `AUTH_TOKEN`; `pyorchestrate-web` itself does not read th
 Confirm the HTTP listener:
 
 ```bash
-curl -f http://127.0.0.1:8000/api/health
+curl -i http://127.0.0.1:8000/api/health
 lsof -nP -iTCP:8000 -sTCP:LISTEN
 ```
+
+With `--enable-auth` the health endpoint asks for the token too: a `401` means that the
+server is up.
 
 ### Orchestrator data cannot be loaded
 
