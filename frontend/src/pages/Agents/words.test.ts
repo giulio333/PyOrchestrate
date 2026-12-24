@@ -2,9 +2,9 @@ import { describe, expect, test } from 'vitest';
 import type { LifeCycleStep } from '../../api/types';
 import { ANSWER, described, failed, sampler } from './fake';
 import {
-    agentHref, classesNote, classNote, connections, currentClass, firstParagraph, kindOf, lastPart,
+    agentHref, classesNote, classNote, connections, currentClass, explained, firstParagraph, kindOf, lastPart,
     isRunning, lifeGroups, listed, loopReplaced, namedAmong, notYet, openAt, orderClasses, outcome,
-    place, said, signMeans,
+    place, signMeans,
 } from './words';
 import { live, workload } from '../../timeline/fake';
 
@@ -234,23 +234,17 @@ test('a mistake that replaces the loop of the template leaves it unknown', () =>
     expect(loopReplaced(works)).toBe(false);
 });
 
-test('what the docstring of a method says, and what PyOrchestrate says of it', () => {
+test('what PyOrchestrate says of a method', () => {
     const step = (name: string) => sampler.life_cycle.find(item => item.name === name)!;
-    const runner = step('runner');
-    const { summary } = step('setup');
-    expect(said(step('setup'), 'thread')).toEqual({ doc: null, besides: summary });
-    expect(said(runner, 'thread')).toEqual({ doc: 'Read every sensor once.', besides: '' });
-    const bare = { ...runner, method: { ...runner.method!, doc: null } };
-    expect(said(bare, 'thread')).toEqual({ doc: null, besides: runner.summary });
+    const setup = step('setup');
+    expect(explained(setup)).toBe(setup.summary);
     // Nobody is told to write what is written.
-    expect(summary).toContain('Override it to');
-    expect(said({ ...bare, name: 'setup', summary }, 'thread').besides).toBe('Creates the timer.');
-    expect(said({ ...bare, status: 'forbidden' }, 'thread'))
-        .toEqual({ doc: null, besides: runner.summary });
-    // Where it runs is a surprise, whatever its author wrote.
-    const stop = { ...runner, name: 'on_stop', summary: 'On a copy.' };
-    expect(said(stop, 'process')).toEqual({ doc: 'Read every sensor once.', besides: 'On a copy.' });
-    expect(said(stop, 'thread')).toEqual({ doc: 'Read every sensor once.', besides: '' });
+    expect(setup.summary).toContain('Override it to');
+    expect(explained({ ...setup, status: 'written' })).toBe('Creates the timer.');
+    // A docstring does not take its place.
+    expect(step('runner').method!.doc).toBe('Read every sensor once.');
+    expect(explained(step('runner'))).toBe('The work of the agent, repeated every execution_interval.');
+    expect(explained(step('cycle'))).toBe(step('cycle').summary);
 });
 
 describe('the methods of a life', () => {

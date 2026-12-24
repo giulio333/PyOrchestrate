@@ -7,7 +7,7 @@ import hidden from '../../ui/hidden.module.css';
 import pages from '../Overview.module.css';
 import styles from './Agents.module.css';
 import { Doc } from './Doc';
-import { lifeGroups, loopReplaced, place, said, signMeans } from './words';
+import { explained, lifeGroups, loopReplaced, place, signMeans } from './words';
 
 const SIGNS = { written: styles.written, template: styles.open, forbidden: '' };
 
@@ -28,10 +28,9 @@ function Sign({ step, running }: { step: LifeCycleStep; running: boolean }) {
 
 function Step({ step, entry, on }: { step: LifeCycleStep; entry: DescribedClass; on: boolean }) {
     const { name, status, required, method } = step;
-    const { template, runs_in } = entry;
+    const { template } = entry;
     const repeats = step.repeats && !loopReplaced(entry);
     const running = repeats && on;
-    const { doc, besides } = said(step, runs_in);
     return (
         <li className={status === 'template' ? styles.left : undefined}>
             <Sign step={step} running={running} />
@@ -45,8 +44,8 @@ function Step({ step, entry, on }: { step: LifeCycleStep; entry: DescribedClass;
                 {running && <span className={hidden.hidden}>An agent is running</span>}
                 {method && <span className={styles.where}>{place(method)}</span>}
             </div>
-            <Doc doc={doc} of={`${name}()`} />
-            {besides && <p className={styles.does}>{besides}</p>}
+            <p className={styles.does}>{explained(step)}</p>
+            <Doc doc={method?.doc ?? null} of={`${name}()`} />
         </li>
     );
 }

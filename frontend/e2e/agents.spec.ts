@@ -293,6 +293,7 @@ test.describe('the page of a class', () => {
         await expect(step(page, 'runner')).toContainText('Required');
         await expect(step(page, 'runner')).toContainText(/engine\.py:\d+/);
         await expect(step(page, 'runner')).toContainText('Read every sensor once.');
+        await expect(step(page, 'runner')).toContainText('The work of the agent, repeated every');
         // Those of the template are told only to who writes one.
         await expect(box(page, 'Life cycle')).not.toContainText('safe_cycle()');
     });
@@ -538,12 +539,13 @@ test.describe('the page of a class in a process', () => {
         await page.emulateMedia({ colorScheme: 'light' });
         await open(page, console, '/agents/__main__.Drain');
         const words = (name: string) => step(page, name).locator('p');
+        // What PyOrchestrate says is always there, and first.
         await expect(words('on_stop')).toHaveCount(2);
-        await expect(words('on_stop').first()).toHaveText('Docstring: Say that the queue is closed.');
-        expect(await quoted(words('on_stop').first())).toEqual([INK, QUOTES, QUOTES]);
+        await expect(words('on_stop').last()).toHaveText('Docstring: Say that the queue is closed.');
+        expect(await quoted(words('on_stop').last())).toEqual([INK, QUOTES, QUOTES]);
         for (const name of ['on_stop', 'cycle', 'setup']) {
-            await expect(words(name).last()).not.toContainText('Docstring');
-            expect(await quoted(words(name).last())).toEqual([SOFT, 'none', 'none']);
+            await expect(words(name).first()).not.toContainText('Docstring');
+            expect(await quoted(words(name).first())).toEqual([SOFT, 'none', 'none']);
         }
     });
 
