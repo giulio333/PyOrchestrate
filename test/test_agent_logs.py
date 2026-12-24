@@ -1,5 +1,7 @@
 """What the orchestrator collects of what its agents write."""
 
+import errno
+import logging
 import os
 from pathlib import Path
 import signal
@@ -10,7 +12,9 @@ import threading
 import time
 from typing import Any, ClassVar
 
+import loguru
 import pytest
+import zmq
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, Orchestrator
 from PyOrchestrate.core.agent import (
@@ -23,6 +27,7 @@ from PyOrchestrate.core.attempt import OutcomeKind
 from PyOrchestrate.core.base.utilities import LoggerConfig
 from PyOrchestrate.core.logs.line import LogLine
 from PyOrchestrate.core.logs.store import LogQuery
+from PyOrchestrate.core.orchestrator import orchestrator as orchestrator_module
 from PyOrchestrate.utilities.logguru import LoggerFactory
 from test.test_agent_classes_command import refusal, running, send
 from test.test_workload_lifecycle import wait_for
@@ -143,6 +148,55 @@ class SlowToBuild(BaseThreadAgent):
     def execute(self) -> None: ...
 
 
+class OwnLogger:
+    """Has a logger of its own, which the framework accepts."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.logger = logging.getLogger("own")
+
+    def execute(self) -> None:
+        super().execute()  # type: ignore[misc]
+        self.logger.info("mine")
+        if self.config.logger_config.filename:  # type: ignore[attr-defined]
+            raise ValueError("why")
+
+
+class OwnLoggerProcess(OwnLogger, BaseProcessAgent):
+    pass
+
+
+class OwnLoggerThread(OwnLogger, BaseThreadAgent):
+    pass
+
+
+class OwnAttribute:
+    """Uses for itself a name the framework might want."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._logs: list[str] = []
+
+    def execute(self) -> None:
+        super().execute()  # type: ignore[misc]
+        self._logs.append("mine")
+
+
+class OwnAttributeProcess(OwnAttribute, BaseProcessAgent):
+    pass
+
+
+class OwnAttributeThread(OwnAttribute, BaseThreadAgent):
+    pass
+
+
+class ResettingProcess(BaseProcessAgent):
+    def execute(self) -> None:
+        super().execute()
+        loguru.logger.remove()
+        raise ValueError("why")
+
+
 CHILDREN = [
     JobSpec("process", SpeakingProcess),
     JobSpec("thread", SpeakingThread),
@@ -195,7 +249,7 @@ class Remembering(BaseThreadAgent):
 
     def execute(self) -> None:
         super().execute()
-        self.logs.append(self._logs)
+        self.logs.append(self._pyorchestrate_logs)
 
 
 def both(process: type, thread: type) -> pytest.MarkDecorator:
@@ -359,6 +413,41 @@ def test_nothing_is_collected_when_nobody_may_read_it(options):
         assert not any(item.name == "LogCollector" for item in threading.enumerate())
 
 
+@both(OwnLoggerProcess, OwnLoggerThread)
+@pytest.mark.parametrize("allowed", [{"logs"}, {"ps"}], ids=str)
+def test_an_agent_with_a_logger_of_its_own_works_as_before(agent, allowed):
+    failing = agent.Config(logger_config=LoggerConfig(filename="fail"))
+    with running(allowed_commands=allowed) as engine:
+        assert run_job(engine, "fine", agent) is OutcomeKind.SUCCEEDED
+        run_job(engine, "failing", AgentTemplate(agent, failing))
+        wait_for(lambda: reasons(engine))
+
+        assert reasons(engine) == {"ValueError: why"}
+        if engine._log_collector is not None:
+            wait_for(lambda: lines(engine) != [])
+            assert messages(engine) == ["ValueError: why"]
+
+
+@both(OwnAttributeProcess, OwnAttributeThread)
+@pytest.mark.parametrize("allowed", [{"logs"}, {"ps"}], ids=str)
+def test_an_agent_can_have_an_attribute_called_logs(agent, allowed):
+    with running(allowed_commands=allowed) as engine:
+        assert run_job(engine, "own", agent) is OutcomeKind.SUCCEEDED
+
+
+def test_an_orchestrator_that_cannot_collect_works_all_the_same(monkeypatch):
+    def refuse(*_: object) -> None:
+        raise zmq.ZMQError(errno.EACCES)
+
+    monkeypatch.setattr(orchestrator_module, "LogCollector", refuse)
+    with running() as engine:
+        assert run_job(engine, "speaking", SpeakingThread) is OutcomeKind.SUCCEEDED
+        error = refusal(lambda: send(engine, "logs"))
+
+    assert error.code == 503
+    assert str(error).startswith("The logs are not collected: ")
+
+
 @pytest.mark.parametrize("allowed", [None, "development", {"logs"}], ids=str)
 def test_who_may_read_the_logs_has_them_collected(allowed):
     with running(allowed_commands=allowed) as engine:
@@ -410,7 +499,7 @@ def test_an_agent_used_alone_sends_nothing():
     agent.start()
     agent.join(10)
 
-    assert agent._logs is None
+    assert agent._pyorchestrate_logs is None
 
 
 def test_a_deployment_that_waits_to_start_again_is_alive(engine):
@@ -441,6 +530,34 @@ def test_a_constructor_that_fails_is_an_error(engine, agent):
     assert first.by_orchestrator
     assert (first.source.agent, first.source.workload) == ("unbuildable",) * 2
     assert [first.source.generation, second.source.generation] == [1, 2]
+
+
+@both(SpeakingProcess, SpeakingThread)
+def test_an_agent_that_cannot_open_its_file_is_an_error(engine, agent):
+    config = agent.Config(logger_config=LoggerConfig(filename="/dev/null/x"))
+    run_job(engine, "speaking", AgentTemplate(agent, config))
+    wait_for(lambda: lines(engine) != [])
+
+    assert set(messages(engine, min_level_no=40)) == reasons(engine)
+
+
+@both(BreakingProcess, BreakingThread)
+def test_a_crash_the_level_of_the_agent_hides_is_an_error(engine, agent):
+    config = agent.Config(logger_config=LoggerConfig("CRITICAL"))
+    run_job(engine, "breaking", AgentTemplate(agent, config))
+    wait_for(lambda: lines(engine) != [])
+
+    assert messages(engine) == ["KeyError: 'path'"]
+
+
+def test_a_crash_after_the_agent_reset_loguru_is_an_error(engine):
+    run_job(engine, "resetting", ResettingProcess)
+    wait_for(lambda: lines(engine, min_level_no=40) != [])
+
+    assert messages(engine, min_level_no=30) == [
+        "The agent removed the sinks of loguru: what it wrote later is not here",
+        "ValueError: why",
+    ]
 
 
 def test_a_killed_process_is_an_error(engine):

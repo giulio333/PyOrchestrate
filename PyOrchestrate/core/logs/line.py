@@ -47,6 +47,8 @@ class LogLine:
     """Whether the message or the trace was longer than what is kept."""
     not_received: int = 0
     """Lines of the agent that were lost just before this one."""
+    crash: bool = False
+    """Whether it says why the agent failed."""
     by_orchestrator: bool = False
 
 
@@ -95,6 +97,15 @@ def _steps(error: BaseException) -> Iterator[str]:
         yield f"{os.path.basename(code.co_filename)}:{line} in {code.co_name}"
 
 
+def _blocks(error: BaseException) -> Iterator[str]:
+    for item in _chain(error):
+        if isinstance(item, BaseExceptionGroup):
+            # Its own message only says how many there are.
+            for inner in item.exceptions:
+                yield from _blocks(inner)
+        yield "\n".join([*_steps(item), _said_by(item)])
+
+
 def trace_of(error: BaseException) -> str:
     """Tell where an exception came from, and those that caused it.
 
@@ -105,10 +116,10 @@ def trace_of(error: BaseException) -> str:
         error: The exception.
 
     Returns:
-        One block for each exception, the first that happened first.
+        One block for each exception, the first that happened first. Those inside
+        a group come before the group.
     """
-    blocks = ("\n".join([*_steps(item), _said_by(item)]) for item in _chain(error))
-    return _encodable("\n\n".join(blocks))
+    return _encodable("\n\n".join(_blocks(error)))
 
 
 def _error_in(record: "Record") -> BaseException | None:
@@ -139,4 +150,5 @@ def line_of(record: "Record", source: LogSource) -> LogLine:
         # The end of a trace says what went wrong.
         trace=None if trace is None else trace[-TEXT_LIMIT:],
         cut=max(len(message), len(trace or "")) > TEXT_LIMIT,
+        crash=isinstance(record["extra"].get("crash"), Crash),
     )

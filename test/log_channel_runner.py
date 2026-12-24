@@ -14,6 +14,7 @@ import time
 
 from loguru import logger
 
+from PyOrchestrate.core.logs import outlet
 from PyOrchestrate.core.logs.collector import LogAddress, LogCollector
 from PyOrchestrate.core.logs.line import LogLine, LogSource
 from PyOrchestrate.core.logs.outlet import logs_for
@@ -184,6 +185,46 @@ def tail(collector: LogCollector, store: GatedStore) -> object:
     return {"accounted": accounted}
 
 
+def forked(collector: LogCollector, store: GatedStore) -> object:
+    """Fork from an agent, as its own code may do, while the store is busy."""
+    logger.remove()
+    logs = logs_for(collector, source("agent"), process=False)
+    log = logs.attach(logger, "DEBUG")
+    log.info("here")
+    with store._lock:
+        child = os.fork()
+        if child == 0:
+            log.info("of a process the collector knows nothing of")
+            os._exit(0)
+    gone = 0
+    deadline = time.monotonic() + 5
+    while not gone and time.monotonic() < deadline:
+        gone, _ = os.waitpid(child, os.WNOHANG)
+        time.sleep(0.005)
+    if not gone:
+        os.kill(child, signal.SIGKILL)
+    logs.close()
+    return {"heard": received(store, "agent"), "ended": bool(gone)}
+
+
+def held(collector: LogCollector, store: GatedStore) -> object:
+    """Fork an agent while another thread holds the lock of the connections."""
+    taken = threading.Event()
+
+    def hold() -> None:
+        with outlet._outlets_lock:
+            taken.set()
+            time.sleep(0.5)
+
+    threading.Thread(target=hold, daemon=True).start()
+    taken.wait()
+    writer = start(once, collector, "agent")
+    writer.join(5)
+    ended = not writer.is_alive()
+    writer.kill()
+    return {"heard": received(store, "agent"), "ended": ended}
+
+
 def account(store: GatedStore, query: LogQuery) -> int:
     """Count the lines that came and those that are said to be lost."""
     lines = [line for _, line in store.read(query).lines]
@@ -204,7 +245,9 @@ def received(store: GatedStore, agent: str) -> int:
     return store.read(LogQuery(agent=agent)).count
 
 
-CASES = {case.__name__: case for case in (order, kill, starts, full, tail)}
+CASES = {
+    case.__name__: case for case in (order, kill, starts, full, tail, forked, held)
+}
 
 
 def main(case: str, method: str) -> None:

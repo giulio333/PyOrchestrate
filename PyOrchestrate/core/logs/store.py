@@ -43,6 +43,8 @@ class LogPage:
     skipped: int
     """Lines of the chosen agents, at any level, that arrived after the reading
     before and are no longer kept, and those left out by the limit."""
+    not_received: int
+    """Lines of the chosen agents lost so far before they arrived."""
     errors: int
     """Errors received so far from the chosen agents."""
     warnings: int
@@ -59,11 +61,13 @@ class LogStore(Protocol):
 @dataclass
 class _Tally:
     count: int = 0
+    not_received: int = 0
     errors: int = 0
     warnings: int = 0
 
     def add(self, line: LogLine) -> None:
         self.count += 1
+        self.not_received += line.not_received
         if line.level_no >= ERROR_NO:
             self.errors += 1
         elif line.level_no >= WARNING_NO:
@@ -157,7 +161,8 @@ class MemoryLogStore(LogStore):
                 space for space in self._spaces.values() if _is_chosen(space, query)
             ]
             tally = self._tally_of(query, chosen)
-            count, errors, warnings = tally.count, tally.errors, tally.warnings
+            count, lost = tally.count, tally.not_received
+            errors, warnings = tally.errors, tally.warnings
             kept = [item for space in chosen for item in space.kept()]
         after = query.after_seq or 0
         fresh = sorted(
@@ -168,7 +173,7 @@ class MemoryLogStore(LogStore):
         skipped = len(found) - len(lines)
         if query.after_count is not None:
             skipped += max(0, count - query.after_count - len(fresh))
-        return LogPage(lines, last_seq, count, skipped, errors, warnings)
+        return LogPage(lines, last_seq, count, skipped, lost, errors, warnings)
 
     def _tally_of(self, query: LogQuery, chosen: list[_Space]) -> _Tally:
         if query.agent is not None:

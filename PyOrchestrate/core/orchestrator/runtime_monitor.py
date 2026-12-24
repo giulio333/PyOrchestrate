@@ -18,8 +18,6 @@ class TerminalAttempt:
     key: AttemptKey
     outcome: AttemptOutcome
     exit_code: int | None = None
-    failure_reported: bool = False
-    """Whether the agent itself said that it failed, and so could write why."""
 
 
 class ThreadOutcome:
@@ -139,8 +137,7 @@ class RuntimeAttempt:
                     if self.stop_requested.is_set()
                     else OutcomeKind.UNCONFIRMED
                 )
-        told = reported is not None and reported.kind is OutcomeKind.FAILED
-        return TerminalAttempt(self.key, outcome, exit_code, told)
+        return TerminalAttempt(self.key, outcome, exit_code)
 
 
 class RuntimeMonitor:

@@ -27,7 +27,6 @@ from PyOrchestrate.core.capabilities.server import CapabilityServer
 from PyOrchestrate.core.capabilities.service import ServiceClient
 from PyOrchestrate.core.capabilities.errors import AgentStoppingError, CapabilityError
 from PyOrchestrate.core.base.base import _logging_level
-from PyOrchestrate.core.logs.line import Crash
 from PyOrchestrate.core.logs.outlet import AgentLogs
 from PyOrchestrate.utilities.logguru import _LoggerDefaults
 
@@ -222,7 +221,8 @@ class BaseAgent(BaseClass, ABC):
         self.generation_id = generation_id
         self._attempt_key: AttemptKey | None = None
         self._outcome_writer = outcome_writer
-        self._logs: AgentLogs | None = None
+        # A name that an agent would not choose for an attribute of its own.
+        self._pyorchestrate_logs: AgentLogs | None = None
         self._execution_completed = False
 
         self.start_time = 0
@@ -346,9 +346,9 @@ class BaseAgent(BaseClass, ABC):
             if self._service_replies is not None:
                 self._service_client = ServiceClient(self, self._service_replies)
             self.setup_logger()
-            if self._logs is not None:
+            if self._pyorchestrate_logs is not None:
                 level = _logging_level(self.config.logger_config.level)
-                self.logger = self._logs.attach(self.logger, level)
+                self.logger = self._pyorchestrate_logs.attach(self.logger, level)
             self._handle_start()
             if self.state_events is not None:
                 self.state_events.start_event.set()
@@ -392,8 +392,8 @@ class BaseAgent(BaseClass, ABC):
                     writer.publish(outcome)
                 finally:
                     writer.close()
-            if self._logs is not None:
-                self._logs.close()
+            if self._pyorchestrate_logs is not None:
+                self._pyorchestrate_logs.close()
             if fatal_cleanup_error is not None:
                 raise fatal_cleanup_error
 
@@ -433,9 +433,10 @@ class BaseAgent(BaseClass, ABC):
             else AgentTerminationStatus.CRITICAL
         )
         if hasattr(self, "logger"):
-            self.logger.bind(crash=Crash(error)).error(
-                f"[{self.name}] Lifecycle failed: {error}"
-            )
+            logs, log = self._pyorchestrate_logs, self.logger
+            if logs is not None:
+                log = logs.with_crash(log, error)
+            log.error(f"[{self.name}] Lifecycle failed: {error}")
         # For managed attempts the monitor publishes this failure once, after
         # physical exit. Standalone agents still report through their channel.
         if self._outcome_writer is None:

@@ -8,10 +8,18 @@ from threading import Lock
 import time
 from typing import TYPE_CHECKING, TypeAlias
 
+from loguru import logger
 import zmq
 
 from PyOrchestrate.core.logs.collector import QUEUE_LIMIT, LogAddress, LogCollector
-from PyOrchestrate.core.logs.line import ERROR_NO, LogLine, LogSource, line_of
+from PyOrchestrate.core.logs.line import (
+    ERROR_NO,
+    WARNING_NO,
+    Crash,
+    LogLine,
+    LogSource,
+    line_of,
+)
 from PyOrchestrate.core.logs.wire import GOODBYE, Ended, Finished, pack
 
 if TYPE_CHECKING:
@@ -24,6 +32,7 @@ CLOSE_TIMEOUT = 1.0
 _ENDED_TIMEOUT = 0.2
 """Seconds the orchestrator of a pool waits for room to say that a child ended."""
 _ATTEMPT = "pyorchestrate_attempt"
+_RESET = "The agent removed the sinks of loguru: what it wrote later is not here"
 
 LogTarget: TypeAlias = LogCollector | LogAddress
 """Where lines go: straight to the collector in its own process, else its address."""
@@ -161,68 +170,88 @@ class AgentLogs:
     """The lines of one attempt, on their way to the collector.
 
     It is made by the orchestrator and travels with the agent, so until
-    ``attach`` it holds nothing that cannot be pickled.
+    ``attach`` it holds nothing that cannot be pickled. Nothing it does raises: the
+    outcome of the agent does not depend on its logs.
     """
 
     def __init__(self, source: LogSource, target: LogTarget) -> None:
         self.source = source
         self.target = target
         self._sink: int | None = None
+        self._deliver: Callable[[LogLine], None] | None = None
         self._outlet: _ProcessOutlet | None = None
-        self._logger: "Logger | None" = None
+        self._pid = 0
 
-    def attach(self, logger: "Logger", level: str | int) -> "Logger":
+    def attach(self, log: "Logger", level: str | int) -> "Logger":
         """Send what is written from now on with the logger that is returned.
 
         Args:
-            logger: The logger of the agent.
+            log: The logger of the agent.
             level: The level of the agent. The collector may ask for a higher one.
 
         Returns:
             The logger the agent has to use. What others write is not sent. It is
-            the same one if there is no way to send anything.
+            the same one if its lines cannot be sent, as those of a logger of
+            another library that the agent chose for itself.
         """
+        if not isinstance(log, type(logger)):
+            return log
+        try:
+            return self._attach(log, level)
+        except Exception:
+            if self._outlet is not None and isinstance(self.target, LogAddress):
+                _leave_outlet(self.target, 0)
+            return log
+
+    def _attach(self, log: "Logger", level: str | int) -> "Logger":
+        number = level if isinstance(level, int) else logger.level(level).no
         target = self.target
         if isinstance(target, LogAddress):
             lowest = target.level_no
-            try:
-                self._outlet = _join_outlet(target)
-            except zmq.ZMQError:
-                return logger
+            self._outlet = _join_outlet(target)
             deliver = self._outlet.put
         else:
             lowest = target.address.level_no
             deliver = target.put
         source = self.source
         attempt = f"{source.agent} {source.instance_id} {source.generation}"
+        pid = os.getpid()
 
         def write(message: "Message") -> None:
-            deliver(line_of(message.record, source))
+            # A process that the agent forks has a copy of the locks, which may be
+            # held, and of the connection, which it cannot use.
+            if os.getpid() == pid:
+                deliver(line_of(message.record, source))
 
-        self._logger = logger
         self._sink = logger.add(
             write,
-            level=max(
-                lowest, level if isinstance(level, int) else logger.level(level).no
-            ),
+            level=max(lowest, number),
             filter=lambda record: record["extra"].get(_ATTEMPT) == attempt,
             format=lambda _: "",
             backtrace=False,
             diagnose=False,
         )
-        return logger.bind(**{_ATTEMPT: attempt})
+        self._deliver, self._pid = deliver, pid
+        return log.bind(**{_ATTEMPT: attempt})
+
+    def with_crash(self, log: "Logger", error: BaseException) -> "Logger":
+        """Return the logger to say with that the agent failed, and why."""
+        if self._sink is None or not isinstance(log, type(logger)):
+            return log
+        return log.bind(crash=Crash(error))
 
     def close(self) -> None:
-        """Send what is left, for one second at most. It never raises."""
-        if self._sink is None or self._logger is None:
+        """Send what is left, for one second at most."""
+        if self._sink is None or self._deliver is None or os.getpid() != self._pid:
             return
         deadline = time.monotonic() + CLOSE_TIMEOUT
+        sink, self._sink = self._sink, None
         try:
-            self._logger.remove(self._sink)
-        except ValueError:
-            pass  # LoggerFactory.close_all() took it away.
-        self._sink = None
-        try:
+            try:
+                logger.remove(sink)
+            except ValueError:
+                # With logger.remove() or LoggerFactory.close_all().
+                self._deliver(_warning(self.source, _RESET))
             if isinstance(self.target, LogAddress):
                 assert self._outlet is not None
                 self._outlet.finish(self.source, deadline)
@@ -230,7 +259,11 @@ class AgentLogs:
             else:
                 self.target.finish(self.source)
         except Exception:
-            pass  # The outcome of the agent does not depend on its logs.
+            pass
+
+
+def _warning(source: LogSource, message: str) -> LogLine:
+    return LogLine(source, time.time(), "WARNING", WARNING_NO, message)
 
 
 def tell_ended(target: LogTarget, source: LogSource, failure: str | None) -> None:
@@ -239,7 +272,7 @@ def tell_ended(target: LogTarget, source: LogSource, failure: str | None) -> Non
     Args:
         target: Where the lines of this process go.
         source: The attempt.
-        failure: Why it failed, if the agent could not tell.
+        failure: Why it failed, None if it did not.
     """
     if isinstance(target, LogCollector):
         target.ended(source, failure)

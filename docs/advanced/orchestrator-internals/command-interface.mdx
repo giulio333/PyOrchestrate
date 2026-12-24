@@ -142,6 +142,7 @@ The answer is:
   "last_seq": 7,
   "count": 7,
   "skipped": 0,
+  "not_received": 0,
   "errors": 1,
   "warnings": 0,
   "level": "DEBUG",
@@ -153,7 +154,8 @@ The answer is:
 - `t` is when the agent wrote the line, in seconds. `seq` is the order of arrival.
 - `last_seq` is the number of the last line received, whatever the filters.
 - `count`, `errors` and `warnings` count every line received from the chosen workload or
-  agent since the orchestrator started, whatever `min_level` and `text` are.
+  agent since the orchestrator started, whatever `min_level` and `text` are. `not_received`
+  counts in the same way the lines the agents had to drop.
 - `skipped` counts the lines left out by the limits of an answer and, with `after_count`,
   those that arrived since and are no longer kept. An answer has about a million characters
   at most.
@@ -165,7 +167,7 @@ The answer is:
 | `400` | A filter is unknown or makes no sense |
 | `403` | `logs` is not among the `allowed_commands` |
 | `409` | This orchestrator is inside a pool, and the one that runs the pool collects the lines |
-| `503` | The orchestrator was created and `start()` was not called yet |
+| `503` | `start()` was not called yet, or the port for the lines could not be opened |
 
 ## Lifecycle command routing
 

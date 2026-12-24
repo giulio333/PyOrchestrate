@@ -29,7 +29,7 @@ class Ended:
 
     source: LogSource
     failure: str | None
-    """Why it failed, if the agent could not tell."""
+    """Why it failed, None if it did not."""
 
 
 def pack(message: LogLine | Finished | Ended) -> bytes:
@@ -41,7 +41,8 @@ def pack(message: LogLine | Finished | Ended) -> bytes:
         return json.dumps(["ended", source, message.failure]).encode()
     line = message
     text = (line.level, line.level_no, line.message, line.trace, line.cut)
-    return json.dumps(["line", source, line.t, *text, line.not_received]).encode()
+    fields = (line.t, *text, line.not_received, line.crash)
+    return json.dumps(["line", source, *fields]).encode()
 
 
 def unpack(data: bytes) -> LogLine | Finished | Ended:

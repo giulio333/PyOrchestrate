@@ -1,6 +1,7 @@
 """How the lines of an agent reach the orchestrator."""
 
 import json
+import logging
 import multiprocessing
 from pathlib import Path
 import pickle
@@ -227,6 +228,15 @@ def test_an_agent_that_cannot_connect_keeps_its_logger():
     logs.close()
 
 
+def test_closing_does_not_wait_for_longer_than_it_has_to(collector):
+    logs = logs_for(collector.address, SOURCE, process=True)
+    logs.attach(logger, "INFO").info("here")
+    started = time.monotonic()
+    logs.close()
+
+    assert time.monotonic() - started < 0.5
+
+
 def test_closing_without_a_collector_takes_one_second_at_most(store):
     collector = LogCollector(store, "DEBUG")
     logs = logs_for(collector.address, SOURCE, process=True)
@@ -238,3 +248,81 @@ def test_closing_without_a_collector_takes_one_second_at_most(store):
     logs.close()
 
     assert time.monotonic() - started < 1.5
+
+
+class FailingStore(MemoryLogStore):
+    """Fails on some lines, as one that writes to a full disk would."""
+
+    def add(self, line: LogLine) -> None:
+        if line.message == "bad":
+            raise OSError("no space left")
+        super().add(line)
+
+
+def test_a_store_that_fails_stops_neither_the_collector_nor_its_end():
+    store = FailingStore(1000, lambda _: True)
+    collector = LogCollector(store, "DEBUG")
+    logs = logs_for(collector.address, SOURCE, process=True)
+    log = logs.attach(logger, "INFO")
+    log.info("bad")
+    log.info("good")
+    wait_for_lines(store, 1)
+    logs.close()
+    closing = threading.Thread(target=collector.close, daemon=True)
+    closing.start()
+    closing.join(3)
+
+    assert [line.message for line in lines(store)] == ["good"]
+    assert not closing.is_alive()
+
+
+def test_the_children_of_a_pool_that_died_are_forgotten(store, collector):
+    """Also those of a pool that is itself the child of another."""
+    inner = LogSource("outer/inner", "outer", "1" * 32, 1, "outer")
+    child = LogSource("outer/inner/child", "outer", "2" * 32, 1, "outer")
+    other = LogSource("outer/innermost", "outer", "3" * 32, 1, "outer")
+    for source in (inner, child, other):
+        collector.put(LogLine(source, 0.0, "INFO", 20, "here"))
+    collector.ended(inner, "Process exited unexpectedly with exit code -9")
+    wait_for_lines(store, 4)
+
+    assert not collector.is_writing(inner.agent)
+    assert not collector.is_writing(child.agent)
+    assert collector.is_writing(other.agent)
+
+
+@pytest.mark.skipif(
+    "fork" not in multiprocessing.get_all_start_methods(), reason="nothing to fork"
+)
+@pytest.mark.parametrize("case", ["forked", "held"])
+def test_a_fork_does_not_inherit_a_lock_that_is_held(case):
+    assert run(case, "fork") == {"heard": 1, "ended": True}
+
+
+@pytest.mark.parametrize("reset", [True, False])
+def test_a_logger_reset_by_the_agent_is_told(store, collector, reset):
+    logs = logs_for(collector.address, SOURCE, process=True)
+    log = logs.attach(logger, "INFO")
+    log.info("before")
+    if reset:
+        assert logs._sink is not None
+        logger.remove(logs._sink)  # As logger.remove() does with every sink.
+    log.info("after")
+    logs.close()
+    wait_for_lines(store, 2)
+
+    told = "The agent removed the sinks of loguru: what it wrote later is not here"
+    assert [line.message for line in lines(store)] == [
+        "before",
+        told if reset else "after",
+    ]
+
+
+def test_a_logger_of_another_library_is_left_alone(collector):
+    own = logging.getLogger("own")
+    for target in (collector, collector.address):
+        logs = logs_for(target, SOURCE, process=False)
+
+        assert logs.attach(own, "INFO") is own
+        assert logs.with_crash(own, ValueError("no")) is own
+        logs.close()

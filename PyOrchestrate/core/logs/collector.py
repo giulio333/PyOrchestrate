@@ -1,5 +1,6 @@
 """The side of the orchestrator: it receives the lines and keeps them."""
 
+from collections import defaultdict
 from dataclasses import dataclass, field
 import hmac
 import secrets
@@ -31,6 +32,17 @@ class LogAddress:
     """Lines below it are not sent."""
 
 
+@dataclass
+class _Attempt:
+    """What is known of an attempt that is not over yet."""
+
+    wrote: bool = False
+    crashed: bool = False
+    """It said itself why it failed."""
+    finished: bool = False
+    """It said that it wrote its last line."""
+
+
 class LogCollector:
     """Receives the lines of the agents and hands them to a store.
 
@@ -48,12 +60,11 @@ class LogCollector:
         self.store = store
         self.level = level
         self._lock = Lock()
-        self._wrote: set[LogSource] = set()
-        self._finished: set[LogSource] = set()
+        self._attempts: defaultdict[LogSource, _Attempt] = defaultdict(_Attempt)
         self._ended: list[tuple[float, Ended]] = []
         """The attempts that are over, with how long to wait for their lines."""
-        self._children: dict[str, str] = {}
-        """The children of pools that are writing, each with its outermost pool."""
+        self._children: set[str] = set()
+        """The children of pools that are writing."""
         self._closing = Event()
 
         self._context = zmq.Context()
@@ -75,9 +86,11 @@ class LogCollector:
             return
         source = line.source
         with self._lock:
-            self._wrote.add(source)
+            attempt = self._attempts[source]
+            attempt.wrote = True
+            attempt.crashed |= line.crash
             if source.pool is not None:
-                self._children[source.agent] = source.pool
+                self._children.add(source.agent)
         self.store.add(line)
 
     def finish(self, source: LogSource, lost: int = 0) -> None:
@@ -90,8 +103,8 @@ class LogCollector:
         if self._closing.is_set():
             return
         with self._lock:
-            self._finished.add(source)
-            self._children.pop(source.agent, None)
+            self._attempts[source].finished = True
+            self._children.discard(source.agent)
         if lost:
             self._add(source, "WARNING", "The last lines were not received", lost)
 
@@ -103,7 +116,8 @@ class LogCollector:
 
         Args:
             source: The attempt.
-            failure: Why it failed, if the agent could not tell.
+            failure: Why it failed, None if it did not. It is told if the agent
+                did not tell it, or could not.
         """
         if self._closing.is_set():
             return
@@ -138,11 +152,14 @@ class LogCollector:
         )
 
     def _run(self) -> None:
-        while not self._closing.is_set():
-            if self._socket.poll(_POLL_MS):
-                self._receive_waiting()
-            self._settle()
-        self._socket.close()
+        try:
+            while not self._closing.is_set():
+                if self._socket.poll(_POLL_MS):
+                    self._receive_waiting()
+                self._settle()
+        finally:
+            # Left open, it would keep close() waiting for ever.
+            self._socket.close()
 
     def _receive_waiting(self) -> None:
         """Receive what is waiting, but look up now and then."""
@@ -164,48 +181,51 @@ class LogCollector:
             return
         try:
             message = unpack(data)
-        except (ValueError, TypeError):
-            return
-        if isinstance(message, LogLine):
-            self.put(message)
-        elif isinstance(message, Finished):
-            self.finish(message.source, message.lost)
-        else:
-            self.ended(message.source, message.failure)
+            if isinstance(message, LogLine):
+                self.put(message)
+            elif isinstance(message, Finished):
+                self.finish(message.source, message.lost)
+            else:
+                self.ended(message.source, message.failure)
+        except Exception:
+            pass  # Neither what cannot be read nor what cannot be kept stops the others.
 
     def _settle(self) -> None:
         """Say what the attempts that are over could not."""
         with self._lock:
             now = time.monotonic()
             due = [
-                ended
+                (ended, self._attempts[ended.source])
                 for deadline, ended in self._ended
-                if ended.source in self._finished or now >= deadline
+                if self._attempts[ended.source].finished or now >= deadline
             ]
-            self._ended = [item for item in self._ended if item[1] not in due]
-            cut_short = {
-                ended.source
-                for ended in due
-                if ended.source in self._wrote and ended.source not in self._finished
-            }
-            for ended in due:
+            settled = [ended for ended, _ in due]
+            self._ended = [item for item in self._ended if item[1] not in settled]
+            for ended in settled:
                 self._forget(ended.source)
-        for ended in due:
-            source, failure = ended.source, ended.failure
-            if failure is not None:
-                missing = " (its last lines may be missing)"
-                message = failure + (missing if source in cut_short else "")
-                self._add(source, "ERROR", message)
-            elif source in cut_short:
-                self._add(source, "WARNING", "The last lines may be missing")
+        for ended, attempt in due:
+            try:
+                self._conclude(ended, attempt)
+            except Exception:
+                pass  # It could not be kept: the others still have to be told.
+
+    def _conclude(self, ended: Ended, attempt: _Attempt) -> None:
+        cut_short = attempt.wrote and not attempt.finished
+        if ended.failure is not None and not attempt.crashed:
+            missing = " (its last lines may be missing)" if cut_short else ""
+            self._add(ended.source, "ERROR", ended.failure + missing)
+        elif cut_short:
+            self._add(ended.source, "WARNING", "The last lines may be missing")
 
     def _forget(self, source: LogSource) -> None:
-        """Drop what was noted of an attempt, and of its children if it is a pool."""
-        gone = {source}
-        if source.pool is None:
-            gone |= {item for item in self._wrote if item.pool == source.agent}
-            gone |= {item for item in self._finished if item.pool == source.agent}
-        self._wrote -= gone
-        self._finished -= gone
-        for item in gone:
-            self._children.pop(item.agent, None)
+        """Drop what is known of an attempt, and of its children if it is a pool."""
+        inside = f"{source.agent}/"
+        self._attempts.pop(source, None)
+        for item in list(self._attempts):
+            if item.pool is not None and item.agent.startswith(inside):
+                del self._attempts[item]
+        self._children -= {
+            name
+            for name in self._children
+            if name == source.agent or name.startswith(inside)
+        }

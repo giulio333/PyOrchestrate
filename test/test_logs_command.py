@@ -82,6 +82,7 @@ def test_a_line_and_what_comes_with_it(engine):
         "last_seq": 1,
         "count": 1,
         "skipped": 0,
+        "not_received": 3,
         "errors": 1,
         "warnings": 0,
         "level": "DEBUG",

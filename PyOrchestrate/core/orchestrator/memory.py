@@ -666,7 +666,7 @@ class AgentEntry:
                 )
                 instance._attempt_key = attempt.key
                 if self.log_target is not None:
-                    instance._logs = logs_for(
+                    instance._pyorchestrate_logs = logs_for(
                         self.log_target,
                         self.log_source(attempt.key),
                         process=instance.a_type == "process",

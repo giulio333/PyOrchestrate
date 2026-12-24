@@ -10,6 +10,7 @@ from enum import Enum
 from uuid import uuid4
 
 from loguru import logger
+import zmq
 
 from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.logs.collector import LogCollector
@@ -495,6 +496,8 @@ class Orchestrator(BaseClass):
         self._log_collector: LogCollector | None = None
         self._log_target: LogTarget | None = None
         self._log_pool: LogSource | None = None
+        self._logs_refusal = (503, "The orchestrator has not started yet")
+        """What to answer to who asks for the logs when they are not collected here."""
         self._monitor_closing = Event()
         self._history_lock = Lock()
         self._monitor_thread: Thread | None = None
@@ -709,6 +712,10 @@ class Orchestrator(BaseClass):
         Called by the pool before ``start()``. Nothing is collected here, even if
         this orchestrator has a command interface.
         """
+        self._logs_refusal = (
+            409,
+            "The logs are collected by the orchestrator that runs this pool",
+        )
         self._log_pool = pool.source
         self._log_target = pool.target
 
@@ -731,7 +738,14 @@ class Orchestrator(BaseClass):
             self.config.logs_lines_per_agent,
             is_alive,
         )
-        self._log_collector = collector = LogCollector(store, self.config.logs_level)
+        try:
+            collector = LogCollector(store, self.config.logs_level)
+        except zmq.ZMQError as error:
+            # To read the logs is a help: the agents can work without.
+            self._logs_refusal = (503, f"The logs are not collected: {error}")
+            self.logger.warning(f"The logs of the agents are not collected: {error}")
+            return
+        self._log_collector = collector
         self._log_target = collector
 
     def _stop_logs(self) -> None:
@@ -1148,13 +1162,12 @@ class Orchestrator(BaseClass):
             time.sleep(min(self.config.check_interval, 0.05))
 
     def _end_logs(self, entry: AgentEntry, terminal: TerminalAttempt) -> None:
-        """Say in the logs why an agent failed, if it could not."""
+        """Let the logs say why an agent failed, if it did not itself."""
         if self._log_target is None:
             return
         outcome = terminal.outcome
-        failure = None
-        if outcome.kind is OutcomeKind.FAILED and not terminal.failure_reported:
-            failure = outcome.reason or "Agent failed"
+        failed = outcome.kind is OutcomeKind.FAILED
+        failure = (outcome.reason or "Agent failed") if failed else None
         tell_ended(self._log_target, entry.log_source(terminal.key), failure)
 
     def _publish_terminal(self, entry: AgentEntry, terminal: TerminalAttempt) -> None:

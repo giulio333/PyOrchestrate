@@ -92,6 +92,18 @@ def test_the_cause_comes_first():
     assert second.endswith("ValueError: b")
 
 
+def test_a_group_tells_the_errors_inside_it():
+    # As a failure in an asyncio.TaskGroup, whose own message says nothing.
+    group = ExceptionGroup("unhandled errors", [caught(crashed), ValueError("b")])
+
+    trace = trace_of(group)
+
+    assert "KeyError: 'path'" in trace
+    assert " in crashed\n" in trace
+    assert "ValueError: b" in trace
+    assert trace.splitlines()[-1].startswith("ExceptionGroup: unhandled errors")
+
+
 def test_an_endless_recursion_keeps_the_last_steps():
     trace = trace_of(caught(endless))
 
@@ -312,6 +324,18 @@ def test_the_totals_are_of_the_chosen_agents_at_any_level():
 
     assert (of_a.errors, of_a.warnings, of_a.count) == (1, 2, 3)
     assert (of_all.errors, of_all.warnings, of_all.count) == (5, 2, 7)
+
+
+def test_the_total_of_the_lines_not_received_outlives_the_line_that_told_it():
+    agents = Agents("a", "b", lines=10)
+    source = LogSource("a", "a", "0" * 32, 1)
+    agents.store.add(LogLine(source, 0.0, "INFO", 20, "late", not_received=7))
+    agents.write("a", 50)
+    agents.write("b", 1)
+
+    assert agents.read(min_level_no=40).not_received == 7
+    assert agents.read(agent="a", text="nothing").not_received == 7
+    assert agents.read(workload="b").not_received == 0
 
 
 def test_the_last_seq_moves_also_when_nothing_matches():

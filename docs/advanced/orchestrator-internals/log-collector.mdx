@@ -37,7 +37,7 @@ waiting on each side, the agent drops the new ones and counts them. Up to 100 er
 set aside instead, and sent as soon as there is room.
 
 The next line that arrives says how many were lost before it, in `not_received`. Those lost
-at the end are told by a line of the orchestrator.
+at the end are told by a line of the orchestrator. The answer of `logs` has the total.
 
 An agent that ends takes up to one second to deliver what is left. It closes the
 connection once the collector has confirmed that it read everything.
@@ -45,11 +45,22 @@ connection once the collector has confirmed that it read everything.
 ## Agents that fail without a word
 
 A constructor that raises, a start that takes too long and a killed process leave no line of
-the agent. The orchestrator adds one in its name, an `ERROR` with the reason that the
-history has, marked `by_orchestrator`. If the process ended before it could say that it was
-done, the line adds that its last lines may be missing.
+the agent. The same goes for an agent that cannot open its log file, or whose own level hides
+errors. For every attempt that failed without the agent saying so in its lines, the
+orchestrator adds one in its name: an `ERROR` with the reason that the history has, marked
+`by_orchestrator`. If the process ended before it could say that it was done, the line adds
+that its last lines may be missing.
 
-A failure that the agent reported itself is not told twice.
+## What is not collected
+
+- `print()`, the `logging` module and messages written with the `logger` of loguru instead of
+  `self.logger`.
+- The lines of an agent that sets a `self.logger` of another library for itself.
+- What an agent writes after it removed the sinks of loguru, with `logger.remove()` or
+  `LoggerFactory.close_all()`. A `WARNING` says so when the agent ends.
+- What is written by a process that the agent itself forks.
+
+All of it still goes where that logger writes.
 
 ## What is kept
 
@@ -68,7 +79,8 @@ complete record.
 
 A line written with `logger.exception()`, and the one of an agent that crashed, have a
 `trace`: the exceptions, the first that happened first, each with the files, the lines and the
-functions it went through. The text of the code and the values of the variables are left out,
+functions it went through. Those inside an `ExceptionGroup`, such as the one of a failed
+`asyncio.TaskGroup`, come before it. The text of the code and the values of the variables are left out,
 since they may be secrets. The message of the exception is there as it was written.
 
 ## Children of a pool

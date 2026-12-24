@@ -107,8 +107,8 @@ class PoolAgent(PeriodicAgent):
             or OrchestratorConfig(enable_command_interface=False),
         )
 
-        if self._logs is not None:
-            self.orchestrator._send_logs_with(self._logs)
+        if self._pyorchestrate_logs is not None:
+            self.orchestrator._send_logs_with(self._pyorchestrate_logs)
         self.orchestrator.start()
         for config_map in self.config.config_maps:
             self.orchestrator.apply_config_map(config_map)
