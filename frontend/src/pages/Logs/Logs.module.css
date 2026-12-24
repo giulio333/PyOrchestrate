@@ -2,24 +2,35 @@
  * As tall as the window: only the lines scroll, so that the counts and the filters
  * stay in sight.
  */
-:global(#root):has(.page) {
-    display: flex;
-    flex-direction: column;
-    height: 100dvh;
-}
-
-:global(#root):has(.page) > div:has(.page) {
-    display: flex;
-    flex: 1 0 auto;
-    flex-direction: column;
-    height: 0;
-}
-
 .page {
     display: flex;
     flex: 1;
     flex-direction: column;
     min-height: 0;
+}
+
+/* With the header, where there is room for it too. */
+@media (min-width: 700px) and (min-height: 600px) {
+    :global(#root):has(.page) {
+        display: flex;
+        flex-direction: column;
+        height: 100dvh;
+    }
+
+    :global(#root):has(.page) > div:has(.page) {
+        display: flex;
+        flex: 1 0 auto;
+        flex-direction: column;
+        height: 0;
+    }
+}
+
+/* On a phone alone: the page opens on it, and the header is one scroll up. */
+@media (max-width: 699.98px), (max-height: 599.98px) {
+    .page {
+        height: calc(100dvh - 2 * var(--space-3));
+        scroll-margin-top: var(--space-3);
+    }
 }
 
 .head {
@@ -66,6 +77,24 @@
     flex: 0 0 168px;
 }
 
+.notice {
+    margin-top: var(--space-4);
+}
+
+/* The lines, or why there are none. */
+.read {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+}
+
+/* Not at once: other filters are most often answered before it is seen. */
+.read[data-waiting] {
+    opacity: 0.6;
+    transition: opacity 0s 400ms;
+}
+
 .empty > p {
     margin: 0;
 }
@@ -81,11 +110,10 @@
 /* The room at the sides is for the line beside an error, and for the focus. */
 .box {
     flex: 1 1 0;
-    min-height: 240px;
+    min-height: 160px;
     margin: 0 calc(-1 * var(--space-3));
     padding: 0 var(--space-3);
     overflow: hidden auto;
-    overscroll-behavior: contain;
 }
 
 .box:focus-visible {
@@ -193,12 +221,8 @@
     overflow-wrap: anywhere;
 }
 
-/* On a phone what a line is of goes above what it says. */
-@media (max-width: 899.98px) {
-    :global(#root):has(.page) > header {
-        margin-bottom: var(--space-6);
-    }
-
+/* Without room for columns, what a line is of goes above what it says. */
+@media (max-width: 699.98px) {
     .bar {
         margin: var(--space-3) 0;
     }

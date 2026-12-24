@@ -129,13 +129,134 @@ test.describe('with an agent that writes', () => {
         await expect.poll(() => fromTheEnd(page)).toBeLessThan(2);
     });
 
+    test('to scroll up slowly is to pause too', async ({ page, console }) => {
+        await open(page, console);
+        console.tell('flood 200');
+        await expect(line(page, /Line 200$/)).toBeInViewport();
+        // As a light touch does, one pixel at a time.
+        await box(page).evaluate(async element => {
+            for (let step = 0; step < 100; step += 1) {
+                element.scrollTop -= 1;
+                await new Promise(requestAnimationFrame);
+            }
+        });
+        await expect(button(page, 'Resume')).toBeVisible();
+        console.tell('say INFO after');
+        await expect(button(page, '1 new line')).toBeVisible();
+        expect(await fromTheEnd(page)).toBeGreaterThan(90);
+    });
+
+    test('other filters let go of what was held still', async ({ page, console }) => {
+        await open(page, console);
+        // More than the first reading of any filters has.
+        for (let time = 0; time < 2; time += 1) {
+            console.tell('flood 900');
+            await expect(line(page, /Line 900$/)).toHaveCount(time + 1);
+        }
+        await button(page, 'Pause').click();
+        await button(page, '1 error').click();
+        await expect(box(page).locator('li')).toHaveCount(1);
+        await expect(button(page, 'Pause')).toBeVisible();
+        await page.goBack();
+        await expect(line(page, /Line 900$/)).not.toHaveCount(0);
+        await expect(button(page, 'Pause')).toBeVisible();
+        console.tell('say INFO after');
+        await expect(line(page, 'after')).toBeInViewport();
+    });
+
+    test('what is held before the answer to other filters is not theirs', async ({ page, console }) => {
+        await open(page, console);
+        console.tell('flood 300');
+        await expect(line(page, /Line 300$/)).toBeInViewport();
+        let answer = () => {};
+        const answered = new Promise<void>(done => { answer = done; });
+        await page.route('**/api/logs?*level=ERROR*', async route => {
+            await answered;
+            await route.continue().catch(() => {});
+        });
+        await choice(page, 'Level').selectOption('Errors');
+        await button(page, 'Pause').click();
+        await expect(button(page, 'Resume')).toBeVisible();
+        // Still those of before, which are not told as if they were the errors.
+        await expect(line(page, /Line 300$/)).toHaveCount(1);
+        await expect(page.locator('[data-waiting]')).toHaveCount(1);
+        answer();
+        await expect(box(page).locator('li')).toHaveCount(1);
+        await expect(button(page, 'Pause')).toBeVisible();
+        await expect(page.locator('[data-waiting]')).toHaveCount(0);
+    });
+
+    test('while the logs alone cannot be read, the page says so', async ({ page, console }) => {
+        await open(page, console);
+        console.tell('flood 100');
+        await expect(line(page, /Line 100$/)).toBeInViewport();
+        const words = 'The logs cannot be read now';
+        for (const status of [500, 503]) {
+            await button(page, 'Pause').click();
+            await page.route('**/api/logs*', route => route.fulfill(
+                { status, json: { detail: 'Communication error' } }));
+            await expect(page.getByText(words)).toBeVisible();
+            await expect(page.getByText('Communication error')).toBeVisible();
+            // The lines stay, and so does the pause.
+            await expect(line(page, /Line 100$/)).toHaveCount(1);
+            await expect(page.locator('[data-waiting]')).toHaveCount(1);
+            await page.unroute('**/api/logs*');
+            await expect(page.getByText(words)).toHaveCount(0, { timeout: 12_000 });
+            await expect(page.locator('[data-waiting]')).toHaveCount(0);
+            await button(page, 'Resume').click();
+        }
+    });
+
+    test('a list that was empty stays at the end as well', async ({ page, console }) => {
+        await open(page, console, '/logs?text=nothing+like+it');
+        console.tell('flood 100');
+        await expect(page.getByText('No lines match')).toBeVisible();
+        await button(page, 'Clear filters').click();
+        await expect(line(page, /Line 100$/)).toBeInViewport();
+        await page.setViewportSize({ width: 1280, height: 620 });
+        await expect(line(page, /Line 100$/)).toBeInViewport({ ratio: 1 });
+        await expect.poll(() => fromTheEnd(page)).toBeLessThan(2);
+    });
+
+    test('lines are copied as lines', async ({ page, console }) => {
+        await open(page, console);
+        console.tell('say INFO Read 120 values');
+        console.tell('say WARNING Slow answer');
+        await expect(line(page, 'Slow answer')).toHaveCount(1);
+        const copied = (from: string, to: string) => box(page).evaluate((element, [first, last]) => {
+            const find = (text: string) => [...element.querySelectorAll('li')]
+                .find(item => item.textContent!.includes(text))!;
+            const range = document.createRange();
+            range.setStart(find(first!), 0);
+            range.setEnd(find(last!), find(last!).childNodes.length);
+            getSelection()!.removeAllRanges();
+            getSelection()!.addRange(range);
+            const event = new ClipboardEvent('copy',
+                { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+            find(first!).dispatchEvent(event);
+            return { text: event.clipboardData!.getData('text/plain'), ours: event.defaultPrevented };
+        }, [from, to]);
+        const { text } = await copied('Read 120 values', 'Slow answer');
+        expect(text).toMatch(
+            /^\d\d:\d\d:\d\d INFO writer Read 120 values\n\d\d:\d\d:\d\d WARNING writer Slow answer$/);
+        // Part of one message is copied as it is.
+        const part = await line(page, 'Slow answer').locator('p').first().evaluate(element => {
+            getSelection()!.selectAllChildren(element);
+            const event = new ClipboardEvent('copy',
+                { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+            element.dispatchEvent(event);
+            return event.defaultPrevented;
+        });
+        expect(part).toBe(false);
+    });
+
     test('it stays at the end by itself, whatever comes', async ({ page, console }) => {
         await open(page, console);
         for (const command of ['flood 50', 'long 5000', 'flood 1500', 'say ERROR no', 'flood 700']) {
             console.tell(command);
             await page.waitForTimeout(700);
         }
-        await page.setViewportSize({ width: 700, height: 500 });
+        await page.setViewportSize({ width: 760, height: 620 });
         await page.waitForTimeout(1500);
         await expect(button(page, 'Pause')).toBeVisible();
         expect(await fromTheEnd(page)).toBeLessThan(2);
@@ -339,6 +460,43 @@ test('an earlier orchestrator is to be updated', async ({ page, console }) => {
         { status: 501, json: { detail: EARLIER } }));
     await open(page, console);
     await expect(page.getByText(EARLIER)).toBeVisible();
+});
+
+for (const [name, width, height] of [
+    ['a phone', 375, 667], ['a phone on its side', 740, 375],
+] as const) {
+    test(`on ${name} the lines have the screen, and the menu is above`, async ({ page, console }) => {
+        await page.setViewportSize({ width, height });
+        await page.goto(console.url);
+        await link(page, 'Logs').click();
+        await expect(box(page).locator('li').last()).toBeInViewport({ ratio: 1 });
+        await expect(heading(page)).toBeInViewport({ ratio: 1 });
+        await expect(button(page, 'Pause')).toBeInViewport({ ratio: 1 });
+        await expect(link(page, 'Overview')).not.toBeInViewport();
+        const share = await box(page).evaluate(item => item.clientHeight / innerHeight);
+        expect(share).toBeGreaterThan(height > 600 ? 0.6 : 0.45);
+        // The menu is one scroll away, and what is below is still the end.
+        await page.evaluate(() => scrollTo(0, 0));
+        await expect(link(page, 'Overview')).toBeInViewport({ ratio: 1 });
+        await link(page, 'History').click();
+        await expect(heading(page)).toHaveText('History');
+        await expect(heading(page)).toBeInViewport();
+    });
+}
+
+test('where there is room each line is on one row, and all is in sight', async ({ page, console }) => {
+    const rowsOf = () => line(page, 'Lifecycle failed').evaluate(item => new Set(
+        [...item.children].map(child => Math.round(child.getBoundingClientRect().top))).size);
+    await page.setViewportSize({ width: 768, height: 900 });
+    await open(page, console);
+    await expect(line(page, 'Lifecycle failed')).toHaveCount(1);
+    expect(await rowsOf()).toBe(1);
+    for (const shown of [link(page, 'Overview'), heading(page), box(page).locator('li').last()]) {
+        await expect(shown).toBeInViewport({ ratio: 1 });
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
+    await page.setViewportSize({ width: 600, height: 900 });
+    expect(await rowsOf()).toBe(2);
 });
 
 test('in the dark, on a phone, without movement', async ({ page, console }) => {

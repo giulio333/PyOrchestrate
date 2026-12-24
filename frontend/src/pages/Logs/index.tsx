@@ -1,15 +1,15 @@
 // What the agents write, as it comes.
-import { useMemo, useRef } from 'react';
-import { isOffline } from '../../api/client';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { LogFilters, LogsState } from '../../api/logs';
 import { useEngine, useLogs } from '../../api/queries';
 import { type EngineState, engineNow } from '../../api/state';
 import { Button } from '../../ui/Button';
 import hidden from '../../ui/hidden.module.css';
+import { Notice } from '../../ui/Notice';
 import { useHeadingAfter } from '../focus';
 import pages from '../Overview.module.css';
 import { Bar } from './Bar';
-import { useLogFilters } from './filters';
+import { sameFilters, useLogFilters } from './filters';
 import { Lines } from './Lines';
 import styles from './Logs.module.css';
 import { useFollowing } from './useFollowing';
@@ -39,12 +39,12 @@ function Counts({ last, onErrors }: { last?: LogsState['last']; onErrors: () => 
 }
 
 /** In place of the lines. It goes with the focus that its button may have. */
-function Empty({ state, filters, data, onClear }: {
-    state: LogsState; filters: LogFilters; data: EngineState; onClear: () => void;
+function Empty({ state, data, onClear }: {
+    state: LogsState; data: EngineState; onClear: () => void;
 }) {
     const box = useRef<HTMLDivElement>(null);
     useHeadingAfter(box);
-    const { text, hint, clear } = emptyWords(state, filters, data);
+    const { text, hint, clear } = emptyWords(state, data);
     return (
         <div ref={box} className={styles.empty}>
             <p>{text}</p>
@@ -54,12 +54,18 @@ function Empty({ state, filters, data, onClear }: {
     );
 }
 
-function Read({ state, filters, onFilter, data }: {
-    state: LogsState; filters: LogFilters; onFilter: SetFilters; data: EngineState;
+function Read({ state, stale, filters, onFilter, data }: {
+    state: LogsState;
+    /** Nobody knows what came after, and the Shell does not say so. */
+    stale: boolean;
+    filters: LogFilters;
+    onFilter: SetFilters;
+    data: EngineState;
 }) {
     const box = useRef<HTMLDivElement>(null);
-    const { shown, paused, fresh, toggle, onScroll } =
-        useFollowing(box, state, JSON.stringify(filters));
+    const { shown, paused, fresh, toggle, onScroll } = useFollowing(box, state, filters);
+    // Those of the filters before are there until the others are read.
+    const waiting = stale || !sameFilters(state.filters, filters);
     // The clock of a later reading changes only how the days are named.
     const now = engineNow(data);
     const day = new Date(now * 1000).toDateString();
@@ -68,36 +74,49 @@ function Read({ state, filters, onFilter, data }: {
         <>
             <Bar filters={filters} onFilter={onFilter} data={data} paused={paused} fresh={fresh}
                 onToggle={toggle} />
-            {shown.items.length
-                ? <Lines box={box} state={shown} filters={filters} today={today} onScroll={onScroll} />
-                : <Empty state={shown} filters={filters} data={data} onClear={() => onFilter(NONE)} />}
+            <div className={styles.read} data-waiting={waiting || undefined}>
+                {shown.items.length
+                    ? <Lines box={box} state={shown} today={today} onScroll={onScroll} />
+                    : <Empty state={shown} data={data} onClear={() => onFilter(NONE)} />}
+            </div>
         </>
     );
 }
 
 export function Logs() {
-    const { data } = useEngine();
+    const { data, error: away } = useEngine();
+    // Past the header, where it takes the room of the lines: elsewhere nothing scrolls.
+    const page = useRef<HTMLElement>(null);
+    // What it returns, a promise in some browsers, is not for React.
+    useLayoutEffect(() => { void page.current?.scrollIntoView({ behavior: 'instant' }); }, []);
     const { filters, set } = useLogFilters();
-    const { data: state, error } = useLogs(filters);
+    const { data: state, refusal, failure } = useLogs(filters);
     // The Shell shows the page only with data. Not made again for another orchestrator, as
     // others are: the reading would be lost, and what it says of a new start with it.
     if (!data) return null;
-    const refusal = error && !isOffline(error) ? error.message : undefined;
     return (
-        <main className={styles.page}>
+        <main ref={page} className={styles.page}>
             <div className={styles.head}>
                 <h1 tabIndex={-1}>Logs</h1>
                 <Counts last={state?.last} onErrors={() => set({ level: 'error' })} />
             </div>
-            {refusal !== undefined && (
+            {refusal !== null && (
                 <div className={styles.empty}>
                     <p>The logs cannot be shown</p>
                     <p className={pages.hint}>{refusal}</p>
                 </div>
             )}
-            {state && <Read state={state} filters={filters} onFilter={set} data={data} />}
-            {/* Without an answer it is asked again, and the Shell says that nothing answers. */}
-            {!state && refusal === undefined && (
+            {/* When nothing answers it is the Shell that says so. */}
+            {failure !== null && !away && (
+                <div className={styles.notice}>
+                    <Notice title="The logs cannot be read now">{failure}</Notice>
+                </div>
+            )}
+            {state && (
+                <Read state={state} stale={failure !== null && !away} filters={filters}
+                    onFilter={set} data={data} />
+            )}
+            {!state && refusal === null && (
                 <div className={styles.empty}><p>Reading the lines</p></div>
             )}
         </main>

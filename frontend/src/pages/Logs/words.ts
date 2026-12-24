@@ -2,7 +2,7 @@
 import type { Gap, Item, LogFilters, LogsState } from '../../api/logs';
 import type { EngineState } from '../../api/state';
 import type { LogLine } from '../../api/types';
-import { day } from '../../ui/format';
+import { clock, day } from '../../ui/format';
 
 export const isError = (line: LogLine) => line.level_no >= 40;
 export const isWarning = (line: LogLine) => line.level_no >= 30 && !isError(line);
@@ -21,13 +21,13 @@ export function gapWords({ why, count, agent }: Gap): string {
 }
 
 /** What to know before the first line. */
-export function topWords({ restarted, earlier }: LogsState, { level }: LogFilters): string[] {
+export function topWords({ restarted, earlier, filters }: LogsState): string[] {
     const words = [];
     if (restarted) {
         words.push('The orchestrator was started again. The lines from before are in the log files');
     }
     if (earlier) {
-        words.push(level === 'error'
+        words.push(filters.level === 'error'
             ? 'The last 100 errors of each agent are kept. The others are in the log files'
             : 'Earlier lines are in the log files');
     }
@@ -52,6 +52,20 @@ export function withDays(items: Item[], now: number): Row[] {
     return rows;
 }
 
+/** What to say of a line longer than what is kept; the trace of a crash is in no file. */
+export function cutWords({ cut, trace }: LogLine): string | null {
+    if (!cut) return null;
+    return trace === null ? 'Shortened. The log file has all of it' : 'Shortened';
+}
+
+/** A row as text: on the page it is in pieces, and the name of its agent is cut. */
+export function copied(row: Row): string {
+    if (row.kind === 'gap') return gapWords(row);
+    if (row.kind === 'day') return row.text;
+    const { t, level, agent, message, trace } = row.line;
+    return [`${clock(t, true)} ${level} ${agent} ${message}`, trace].filter(Boolean).join('\n');
+}
+
 export interface Empty {
     text: string;
     hint?: string;
@@ -60,9 +74,8 @@ export interface Empty {
 }
 
 /** Why there is no line. */
-export function emptyWords(
-    { last }: LogsState, { workload, agent }: LogFilters, { agents }: EngineState,
-): Empty {
+export function emptyWords({ last, filters }: LogsState, { agents }: EngineState): Empty {
+    const { workload, agent } = filters;
     if (last.count > 0) return { text: 'No lines match', clear: true };
     const chosen = agent || workload;
     const collected = `Agents write here with self.logger. Lines from ${last.level} up are collected`;

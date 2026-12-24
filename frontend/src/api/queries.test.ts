@@ -727,6 +727,23 @@ test('why there are no logs is still known while they are asked again', async ()
     expect(reason()).toBe(refusal.body.detail);
 });
 
+test('the logs are read at once when the orchestrator answers again', async () => {
+    watch();
+    watchLogs();
+    await tick();
+    fake.every = 'down';
+    // The logs have just failed again, and would wait 15 s; the engine is asked in half a one.
+    await tick(28_500);
+    fake.every = null;
+    const before = logReadings().length;
+    await tick(400);
+    expect(logReadings()).toHaveLength(before);
+    await tick(200);
+    expect(logReadings()).toHaveLength(before + 1);
+    await tick(1000);
+    expect(logReadings()).toHaveLength(before + 2);
+});
+
 test('no logs are asked with a token that is refused, until it is another', async () => {
     fake.logs = [wrongToken];
     watchLogs();

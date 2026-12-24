@@ -50,7 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   workload leads to it, and so do the name of each replica and an event of the History. It reads
   the new `GET /api/logs`, which needs the permission `logs`: with a manifest, `allow:
   development`. **Whoever can open the console can read what the agents write**: on an address
-  that other machines can reach, `pyorchestrate-web` now warns when it asks for no token. See
+  that other machines can reach, `pyorchestrate-web` now warns when it asks for no token, and
+  that others could change things too with `--allow-control`. See
   [Logs](https://pyorchestrate.mintlify.app/cli/web-interface#logs).
 
 - The orchestrator collects what its agents write with `self.logger`, and the new command

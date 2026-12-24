@@ -41,8 +41,8 @@ class WebServerConfig(BaseModel):
 
 _OPEN_TO_OTHERS = (
     "Warning: other machines can reach this address and no token is asked. Whoever "
-    "does can read the orchestrator, and what the agents write if it allows logs. Add "
-    "--enable-auth to ask for one."
+    "does can read the orchestrator, and what the agents write if it allows logs{more}. "
+    "Add --enable-auth to ask for one."
 )
 _NOT_JSON = (
     "A POST from a browser needs Content-Type: application/json, which another "
@@ -424,7 +424,8 @@ def main():
     if config.enable_auth:
         print("Authentication: ENABLED")
     if _is_open_to_others(config):
-        print(_OPEN_TO_OTHERS)
+        more = ", and change its workloads and configuration"
+        print(_OPEN_TO_OTHERS.format(more=more if config.allow_control else ""))
 
     try:
         server.run()

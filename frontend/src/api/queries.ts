@@ -92,7 +92,10 @@ async function read(client: QueryClient, signal: AbortSignal): Promise<EngineSta
         const failed = polling.failures > 0;
         Object.assign(polling, { failures: 0, error: null });
         // The server may have been started again, allowing other things.
-        if (failed) askConsoleAgain(client);
+        if (failed) {
+            askConsoleAgain(client);
+            askLogsAgain(client);
+        }
         return state;
     } catch (error) {
         // A reading given up for a newer one has not failed.
@@ -120,6 +123,14 @@ const consoleLocked = (client: QueryClient, query: { state: { error: Error | nul
 function askConsoleAgain(client: QueryClient): void {
     void client.invalidateQueries(
         { queryKey: ['console'], predicate: query => !consoleLocked(client, query) });
+}
+
+/** They wait longer and longer without an answer, and now there is one. */
+function askLogsAgain(client: QueryClient): void {
+    const { logs } = pollingOf(client);
+    if (refusesToken(logs.error)) return;
+    logs.failures = 0;
+    void client.invalidateQueries({ queryKey: LOGS_KEY });
 }
 
 export function engineQuery(client: QueryClient) {
@@ -319,18 +330,28 @@ export function logsError(
     return error ?? (data === undefined ? pollingOf(client).logs.error : null);
 }
 
-/**
- * The lines that match. Those of before stay until the ones of other filters are read,
- * also when there is no answer.
- */
-export function useLogs(filters: LogFilters): { data?: LogsState; error: Error | null } {
+/** The orchestrator, or its version, gives no logs: what was read before is no use. */
+const givesNoLogs = (error: Error | null): error is ApiError =>
+    error instanceof ApiError && (error.kind === 'refused' || error.status === 501);
+
+export interface Logs {
+    /** Those of the filters before stay, with their filters, until there are others. */
+    data?: LogsState;
+    /** Why there are none to show. */
+    refusal: string | null;
+    /** Why the last reading failed, while the one before is still shown. */
+    failure: string | null;
+}
+
+export function useLogs(filters: LogFilters): Logs {
     const client = useQueryClient();
     const result = useQuery(logsQuery(client, filters));
     const { data } = result;
     const error = logsError(client, result);
     const [last, setLast] = useState(data);
     if (data && data !== last) setLast(data);
-    return { data: !error || isOffline(error) ? data ?? last : undefined, error };
+    if (givesNoLogs(error)) return { refusal: error.message, failure: null };
+    return { data: data ?? last, refusal: null, failure: error && error.message };
 }
 
 // A reading in flight may predate the change: it is aborted, not joined.

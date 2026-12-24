@@ -14,6 +14,9 @@ export function filtersOf(params: URLSearchParams): LogFilters {
     };
 }
 
+export const sameFilters = (one: LogFilters, other: LogFilters) =>
+    NAMES.every(name => one[name] === other[name]);
+
 /** The address with those values, '' for none. An agent goes with its workload. */
 export function withFilters(
     before: URLSearchParams, values: Partial<LogFilters>,

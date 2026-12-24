@@ -116,6 +116,16 @@ test('the new lines of a page held still are counted, those that went too', () =
     expect(newSince(held, other)).toBe(2);
 });
 
+test('a reading knows its filters, one object from its start to its end', () => {
+    const filters = { ...ANY, level: 'error' } as const;
+    const start = joined(null, logs([line(1)]), filters);
+    expect(start.filters).toEqual(filters);
+    // Another object with the same choice, as each drawing of the page may give.
+    expect(joined(start, logs([line(2)]), { ...filters }).filters).toBe(start.filters);
+    // The same choice made again is another reading.
+    expect(joined(null, logs([line(1)]), filters).filters).not.toBe(start.filters);
+});
+
 test('the address asks for what is chosen, and goes on from the reading before', () => {
     const query = (path: string) => Object.fromEntries(new URL(path, 'http://x').searchParams);
     expect(logsPath(ANY, null)).toBe('/api/logs');
@@ -144,6 +154,8 @@ test('another orchestrator is read from the start, and the page says it was rest
         '/api/logs', '/api/logs?after_seq=9&after_count=9', '/api/logs']);
     expect(told(after)).toEqual([1, 2, 3, 4]);
     expect(after).toMatchObject({ restarted: true, arrived: 4 });
+    // It goes on being the same reading, which may be held still.
+    expect(after.filters).toBe(before.filters);
     // It goes on saying so.
     expect(await readLogs(after, ANY, signal)).toMatchObject({ restarted: true, arrived: 5 });
 });

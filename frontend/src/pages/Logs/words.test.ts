@@ -4,7 +4,9 @@ import agents from '../../api/fixtures/agents.json';
 import { joined, type LogFilters } from '../../api/logs';
 import type { EngineState } from '../../api/state';
 import type { LogsAnswer } from '../../api/types';
-import { emptyWords, gapWords, isError, isWarning, levelNames, topWords, withDays } from './words';
+import {
+    copied, cutWords, emptyWords, gapWords, isError, isWarning, levelNames, topWords, withDays,
+} from './words';
 
 const ANY: LogFilters = { workload: '', agent: '', level: '', text: '' };
 const NOW = new Date(2026, 11, 24, 15, 0).getTime() / 1000;
@@ -25,14 +27,14 @@ test('what is missing, in words', () => {
 });
 
 test('what is said on top, and nothing when there is nothing to say', () => {
-    expect(topWords(state(), ANY)).toEqual([]);
+    expect(topWords(state())).toEqual([]);
     const more = { ...state(), earlier: true };
-    expect(topWords(more, ANY)).toEqual(['Earlier lines are in the log files']);
-    expect(topWords(more, { ...ANY, level: 'error' })).toEqual([
+    expect(topWords(more)).toEqual(['Earlier lines are in the log files']);
+    expect(topWords({ ...more, filters: { ...ANY, level: 'error' } })).toEqual([
         'The last 100 errors of each agent are kept. The others are in the log files']);
     const again = 'The orchestrator was started again. The lines from before are in the log files';
-    expect(topWords({ ...state(), restarted: true }, ANY)).toEqual([again]);
-    expect(topWords({ ...more, restarted: true }, ANY))
+    expect(topWords({ ...state(), restarted: true })).toEqual([again]);
+    expect(topWords({ ...more, restarted: true }))
         .toEqual([again, 'Earlier lines are in the log files']);
 });
 
@@ -49,25 +51,25 @@ test('a day is named where it is not today, or not that of the line before', () 
 });
 
 const COLLECTED = 'Agents write here with self.logger. Lines from INFO up are collected';
-const nothing = (changes: Partial<LogsAnswer> = {}) =>
-    state([], { count: 0, level: 'INFO', ...changes });
+const nothing = (filters: Partial<LogFilters> = {}, changes: Partial<LogsAnswer> = {}) =>
+    state([], { count: 0, level: 'INFO', ...changes }, { ...ANY, ...filters });
 
 test('why there is no line', () => {
-    expect(emptyWords(nothing(), ANY, data))
+    expect(emptyWords(nothing(), data))
         .toEqual({ text: 'No lines yet', hint: COLLECTED, clear: false });
     // Chosen and running: a line under the level collected may have been written.
-    for (const filters of [{ ...ANY, workload: 'collector' }, { ...ANY, agent: 'collector' }]) {
-        expect(emptyWords(nothing(), filters, data))
+    for (const filters of [{ workload: 'collector' }, { agent: 'collector' }]) {
+        expect(emptyWords(nothing(filters), data))
             .toEqual({ text: 'No lines of collector yet', hint: COLLECTED, clear: false });
     }
-    expect(emptyWords(nothing(), { ...ANY, workload: 'collector', agent: 'gone-1' }, data)).toEqual({
+    expect(emptyWords(nothing({ workload: 'collector', agent: 'gone-1' }), data)).toEqual({
         text: 'No lines of gone-1 are kept',
         hint: 'Those of an agent that ended a while ago are only in its log file', clear: true,
     });
-    expect(emptyWords(nothing({ count: 9 }), { ...ANY, level: 'error' }, data))
+    expect(emptyWords(nothing({ level: 'error' }, { count: 9 }), data))
         .toEqual({ text: 'No lines match', clear: true });
     // Nothing was written at all: the level that is asked for is not the reason.
-    expect(emptyWords(nothing(), { ...ANY, level: 'error' }, data).text).toBe('No lines yet');
+    expect(emptyWords(nothing({ level: 'error' }), data).text).toBe('No lines yet');
 });
 
 test('a level of the user is told by its number', () => {
@@ -76,6 +78,27 @@ test('a level of the user is told by its number', () => {
     expect([isError(alert), isWarning(alert)]).toEqual([true, false]);
     expect([isError(audit), isWarning(audit)]).toEqual([false, true]);
     expect([isError(line(1)), isWarning(line(1))]).toEqual([false, false]);
+});
+
+test('what was shortened is in the log file only when it is the message', () => {
+    expect(cutWords(line(1))).toBeNull();
+    expect(cutWords(line(1, { cut: true }))).toBe('Shortened. The log file has all of it');
+    // The trace of a crash is not written there.
+    expect(cutWords(line(1, { cut: true, trace: 'a.py:1 in f' }))).toBe('Shortened');
+});
+
+test('a line is copied as one, with the whole name of its agent', () => {
+    const t = new Date(2026, 11, 24, 9, 5, 7).getTime() / 1000;
+    const agent = 'collector-8d92c4432a8f4df1a8801806c6700ee3';
+    const rows = withDays(state([
+        line(1, { t, agent, message: 'Read 120 values' }),
+        line(2, { t, agent: 'report', level: 'ERROR', level_no: 40, message: 'No file',
+            trace: 'report.py:9 in run\nKeyError', not_received: 2 }),
+    ]).items, NOW);
+    expect(rows.map(copied)).toEqual([
+        `09:05:07 INFO ${agent} Read 120 values`, '2 lines of report not received',
+        '09:05:07 ERROR report No file\nreport.py:9 in run\nKeyError',
+    ]);
 });
 
 test('the levels to choose from', () => {

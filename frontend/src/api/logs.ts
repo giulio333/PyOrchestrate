@@ -24,6 +24,8 @@ export interface Gap {
 export type Item = { kind: 'line'; id: string; line: LogLine } | Gap;
 
 export interface LogsState {
+    /** One object from the first reading on: the same choice made again is another. */
+    filters: LogFilters;
     /** The oldest first. The same array until something is new. */
     items: Item[];
     /** Lines read so far, those that went too. */
@@ -117,6 +119,7 @@ export function joined(
     const same = previous && all.length === previous.items.length
         && all.every((item, at) => item === previous.items[at]);
     return {
+        filters: previous?.filters ?? { ...filters },
         items: same ? previous.items : items,
         arrived: (previous?.arrived ?? 0) + lines.length,
         restarted: previous?.restarted ?? false,
@@ -136,7 +139,8 @@ export async function readLogs(
         return joined(previous, answer, filters);
     }
     // Another orchestrator counts from the start: its first lines may have been left out.
-    return { ...joined(null, await ask(null), filters), restarted: true };
+    const state = joined(null, await ask(null), filters);
+    return { ...state, filters: previous.filters, restarted: true };
 }
 
 /** How many lines came after `held` was shown. */

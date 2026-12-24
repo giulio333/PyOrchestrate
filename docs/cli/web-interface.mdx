@@ -348,7 +348,8 @@ children of a [`PoolAgent`](/learn/agents/built-in-agents/poolagent) are named `
 and go with the workload of the pool.
 
 **Pause** holds the lines still, and so does scrolling up. The button then says how many
-lines are new, and goes back to the end. The errors are counted all the same.
+lines are new, and goes back to the end, as other filters do. The errors are counted all the
+same.
 
 What is missing is told where it is missing:
 
@@ -357,11 +358,12 @@ What is missing is told where it is missing:
 | `340 lines of sensors not received` | The agent wrote faster than the orchestrator could receive, and dropped them: it never waits |
 | `340 lines skipped` | More lines came than the page could read, a thousand at a time, or while its tab was hidden |
 | `Earlier lines are in the log files` | The orchestrator keeps the last 1000 lines of each agent, and its last 100 errors besides; the page holds 5000 |
-| `Added by the orchestrator` | The agent failed without a word, for instance because its process was killed: the line has the reason that the history has |
+| `Added by the orchestrator` | The agent could not say it itself: why it failed, for instance because its process was killed, or that its last lines were lost or may be missing |
 
-The log files of the agents are the complete record. The lines are kept in memory, and lost
-when the orchestrator stops: after a new start the page begins again, and says so. For how
-long they are kept, and for what is not collected, such as `print()`, see
+The lines are kept in memory, and lost when the orchestrator stops: after a new start the
+page begins again, and says so. The log files have all that the agents wrote, but neither
+where a crash came from nor the lines added by the orchestrator. For how long the lines are
+kept, and for what is not collected, such as `print()`, see
 [LogCollector](/advanced/orchestrator-internals/log-collector#what-is-kept).
 
 ### Connection

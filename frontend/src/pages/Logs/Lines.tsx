@@ -1,18 +1,35 @@
 // The lines, the oldest first, and what stands among them.
-import { memo, type RefObject, useMemo } from 'react';
-import type { LogFilters, LogsState } from '../../api/logs';
+import { type ClipboardEvent, memo, type RefObject, useMemo } from 'react';
+import type { LogsState } from '../../api/logs';
 import type { LogLine } from '../../api/types';
 import { AgentName } from '../../ui/AgentName';
 import { clock } from '../../ui/format';
 import styles from './Logs.module.css';
-import { gapWords, isError, isWarning, type Row, topWords, withDays } from './words';
+import {
+    copied, cutWords, gapWords, isError, isWarning, type Row, topWords, withDays,
+} from './words';
 
 function toneOf(line: LogLine) {
     if (isError(line)) return styles.error;
     return isWarning(line) ? styles.warning : undefined;
 }
 
+/** What is selected goes as whole lines, unless it is a part of one message. */
+function copy(event: ClipboardEvent, rows: Row[]) {
+    const selection = getSelection();
+    const list = event.currentTarget.querySelector('ol')!;
+    const { anchorNode, focusNode } = selection ?? {};
+    const within = [...list.querySelectorAll(`.${styles.said}`)]
+        .some(said => said.contains(anchorNode ?? null) && said.contains(focusNode ?? null));
+    if (!selection || within) return;
+    const chosen = rows.filter((_, at) => selection.containsNode(list.children[at]!, true));
+    if (!chosen.length) return;
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', chosen.map(copied).join('\n'));
+}
+
 const Line = memo(function Line({ line }: { line: LogLine }) {
+    const cut = cutWords(line);
     return (
         <li className={`${styles.line} ${toneOf(line) ?? ''}`}>
             <time>{clock(line.t, true)}</time>
@@ -21,7 +38,7 @@ const Line = memo(function Line({ line }: { line: LogLine }) {
             <div className={styles.said}>
                 <p>{line.message}</p>
                 {line.trace && <p className={styles.trace}>{line.trace}</p>}
-                {line.cut && <p className={styles.soft}>Shortened. The log file has all of it</p>}
+                {cut && <p className={styles.soft}>{cut}</p>}
                 {line.by_orchestrator && <p className={styles.soft}>Added by the orchestrator</p>}
             </div>
         </li>
@@ -33,10 +50,9 @@ function RowOf({ row }: { row: Row }) {
     return <li className={styles.note}>{row.kind === 'gap' ? gapWords(row) : row.text}</li>;
 }
 
-export function Lines({ box, state, filters, today, onScroll }: {
+export function Lines({ box, state, today, onScroll }: {
     box: RefObject<HTMLDivElement | null>;
     state: LogsState;
-    filters: LogFilters;
     /** A time of today, to name the days. */
     today: number;
     onScroll: () => void;
@@ -45,9 +61,9 @@ export function Lines({ box, state, filters, today, onScroll }: {
     return (
         // Hundreds of lines a second may come: none of them is announced.
         <div ref={box} className={styles.box} role="log" aria-live="off" aria-label="Lines"
-            tabIndex={0} onScroll={onScroll}>
+            tabIndex={0} onScroll={onScroll} onCopy={event => copy(event, rows)}>
             <div>
-                {topWords(state, filters).map(words => (
+                {topWords(state).map(words => (
                     <p key={words} className={styles.note}>{words}</p>
                 ))}
                 <ol>{rows.map(row => <RowOf key={row.id} row={row} />)}</ol>

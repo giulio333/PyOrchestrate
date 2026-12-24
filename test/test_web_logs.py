@@ -178,3 +178,15 @@ def test_the_server_warns_when_others_can_read(monkeypatch, capsys, arguments, w
     said = capsys.readouterr().out
     assert ("what the agents write" in said) is warns
     assert ("--enable-auth" in said) is warns
+    assert "change" not in said
+
+
+def test_the_warning_tells_that_others_can_change_things_too(monkeypatch, capsys):
+    monkeypatch.setattr(server.PyOrchestrateWebServer, "run", lambda self: None)
+    arguments = ["--host", "0.0.0.0", "--allow-control"]
+    monkeypatch.setattr(sys, "argv", ["pyorchestrate-web", *arguments])
+
+    server.main()
+
+    said = capsys.readouterr().out
+    assert "change its workloads and configuration" in said

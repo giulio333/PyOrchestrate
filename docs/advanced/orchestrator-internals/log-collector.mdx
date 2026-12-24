@@ -75,8 +75,8 @@ All of it still goes where that logger writes.
 | A message, and a trace | 8192 characters each; `cut` says that there was more |
 
 Every agent has a space of its own, so one that writes a lot takes nothing from the others,
-nor from its own errors. Everything is lost when the orchestrator stops: the files are the
-complete record.
+nor from its own errors. Everything is lost when the orchestrator stops: the files have all
+that the agents wrote, but neither the `trace` of a crash nor the lines the orchestrator adds.
 
 ## Exceptions
 
