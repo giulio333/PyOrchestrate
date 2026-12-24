@@ -207,6 +207,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The values of `LoggerFactory.set_defaults()` did not reach an agent that runs in a
+  process of its own, where processes start with `spawn` (macOS, Windows): its log
+  file went to the default directory, with the built-in rotation, retention and
+  compression. The agent now takes the values in force when it starts, and so do the
+  agents of a `PoolAgent`. A script that set `log_path` finds there the files that
+  used to be in `site-packages/logs`. See
+  [Logging](https://pyorchestrate.mintlify.app/learn/config_and_validation#logging).
+
+- `LoggerConfig(level="TRACE")` and `LoggerConfig(level="SUCCESS")` were both taken as
+  `DEBUG`: the first lost the `TRACE` messages, the second also wrote `DEBUG` and
+  `INFO`.
+
 - The HTML monitoring pages of `pyorchestrate-web` let the content of agents and
   events, and query parameters, inject HTML and script, in 0.3.0 too. Those pages
   are gone: the API answers JSON, and the web console shows the values as text,

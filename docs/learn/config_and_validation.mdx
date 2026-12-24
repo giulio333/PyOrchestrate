@@ -70,6 +70,60 @@ include JSON scalar types, `Any`, unions, `Literal`, `list[T]` and `dict[str, T]
 Scalar types match exactly. For example, binding `true` to an `int` field
 fails validation. See [ConfigMaps](/learn/orchestrator/config-maps).
 
+## Logging
+
+The orchestrator and each agent write a log file of their own, `<name>.log`.
+
+- `logger_config`, in the `Config` of each one, sets the `level` and, with
+  `filename`, another name for the file. The levels are `TRACE`, `DEBUG` (the
+  default), `INFO`, `SUCCESS`, `WARNING`, `ERROR` and `CRITICAL`: the file has the
+  messages of that level and of the ones after it.
+- `LoggerFactory.set_defaults()` sets the directory, the rotation, the retention and
+  the compression of all the files.
+
+```python
+from PyOrchestrate import JobSpec, Orchestrator
+from PyOrchestrate.core.agent import BaseProcessAgent
+from PyOrchestrate.core.base.utilities import LoggerConfig
+from PyOrchestrate.utilities.logguru import LoggerFactory
+
+
+class Report(BaseProcessAgent):
+    class Config(BaseProcessAgent.Config):
+        logger_config = LoggerConfig(level="TRACE")
+
+    config: Config
+
+    def execute(self):
+        super().execute()
+        self.logger.trace("Written to logs/report.log")
+
+
+if __name__ == "__main__":
+    LoggerFactory.set_defaults(log_path="logs", retention="30 days")
+
+    orchestrator = Orchestrator()
+    orchestrator.start()
+    orchestrator.apply(JobSpec("report", Report))
+    orchestrator.join()
+```
+
+Call `set_defaults()` before you create the orchestrator, which opens its file at
+once: a file that is already open keeps its settings. An agent in a process of its own
+takes the values in force when it starts, and so do the agents of a `PoolAgent`.
+
+<Tip>
+Always set `log_path`. Without it the files go to a `logs` directory next to the
+`PyOrchestrate` package, which is `site-packages/logs` once the package is installed.
+</Tip>
+
+The same messages go to the console, with one level for the whole process: the level of
+the first logger created there. For an agent in a thread it is the level of the
+orchestrator.
+
+See the API reference of [`LoggerConfig`](/api/base) and
+[`LoggerFactory`](/api/utilities).
+
 ## Validation
 
 Having a `Config` object is great, but how do you make sure its values are correct?  

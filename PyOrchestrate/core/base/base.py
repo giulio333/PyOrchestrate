@@ -4,6 +4,8 @@ from dataclasses import asdict, is_dataclass
 from enum import Enum
 from typing import Any, List, TypeAlias, final
 
+from loguru import logger
+
 from PyOrchestrate.utilities.logguru import LoggerFactory
 from PyOrchestrate.core.base.utilities import LoggerConfig
 from PyOrchestrate.core.utilities.validation import (
@@ -12,6 +14,25 @@ from PyOrchestrate.core.utilities.validation import (
     ConfigValidationError,
     ConfigValidationWarning,
 )
+
+
+def _logging_level(name: str) -> str | int:
+    """
+    Resolve the level of a `LoggerConfig`.
+
+    Args:
+        name: Level name, in any case.
+
+    Returns:
+        The name, when loguru knows it. Otherwise the level the standard library
+        gives to it, as for `WARN`, or `DEBUG`.
+    """
+    name = name.upper()
+    try:
+        return logger.level(name).name
+    except ValueError:
+        return getattr(logging, name, "DEBUG")
+
 
 # Deep enough for a config holding a config holding a value, and a hard stop
 # for anything self-referential.
@@ -319,11 +340,12 @@ class BaseClass:
             return
 
         logger_cfg = self.config.logger_config
-        logging_level = getattr(logging, logger_cfg.level.upper(), "DEBUG")
         log_name = logger_cfg.filename or self.name
 
         self.logger = LoggerFactory.create_logger(
-            log_identifier=log_name, logger_name=log_name, level=logging_level
+            log_identifier=log_name,
+            logger_name=log_name,
+            level=_logging_level(logger_cfg.level),
         )
 
     @final
