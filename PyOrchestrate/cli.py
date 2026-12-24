@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Dict, List, Any, Optional
 
 from PyOrchestrate import __version__
+from PyOrchestrate._cli_agents import format_class_card, format_class_list
 from PyOrchestrate.client import WORKLOAD_COMMANDS, OrchestratorUnavailable, request
 
 
@@ -220,7 +221,10 @@ class OrchestratorCommand(BaseCommand):
     ) -> None:
         """Print an answer of the orchestrator in the requested format."""
         output_format = getattr(args, "format", "table")
-        print(self.formatter.format_response(args.command[0], response, output_format))
+        command = args.command[0]
+        if command == "agent_classes" and len(args.command) > 1:
+            command = "agent_class"  # The answer has the same form.
+        print(self.formatter.format_response(command, response, output_format))
 
     def _print_unreachable(self) -> None:
         """Report that the orchestrator did not answer."""
@@ -383,6 +387,7 @@ class ArgumentParser:
             ("history-stats", "Get aggregated event statistics"),
             ("capabilities", "List the capabilities agents declare"),
             ("invoke", "Call a capability of an agent and print its result"),
+            ("agents", "Show how the agent classes in use are made"),
         ]
 
         for cmd_name, cmd_help in orchestrator_commands:
@@ -399,6 +404,10 @@ class ArgumentParser:
                     cmd_parser.add_argument("replicas", type=int)
             elif cmd_name in ["status", "capabilities"]:
                 cmd_parser.add_argument("agent_name", nargs="?", help="Agent name")
+            elif cmd_name == "agents":
+                cmd_parser.add_argument(
+                    "class_name", nargs="?", help="Name or identifier of one class"
+                )
             elif cmd_name == "invoke":
                 ArgumentParser._add_invoke_arguments(cmd_parser)
             elif cmd_name in ["history", "history-stats"]:
@@ -589,6 +598,10 @@ class ArgumentParser:
                     args.command.append(args.workload_name)
                 if hasattr(args, "replicas"):
                     args.command.append(args.replicas)
+            elif command_name == "agents":
+                args.command = ["agent_classes"]
+                if args.class_name:
+                    args.command.append(args.class_name)
             elif command_name == "invoke":
                 args.command = [
                     command_name,
@@ -715,6 +728,10 @@ class OutputFormatter:
             return OutputFormatter._format_history_stats(data)
         elif command == "capabilities":
             return OutputFormatter._format_capabilities(data)
+        elif command == "agent_classes":
+            return format_class_list(data)
+        elif command == "agent_class":
+            return format_class_card(data)
         elif command == "invoke":
             return json.dumps(data.get("result"), indent=2, ensure_ascii=False)
         else:
@@ -826,6 +843,13 @@ class OutputFormatter:
             )
             if data.get("command_zmq_address"):
                 output.append(f"ZeroMQ Address: {data['command_zmq_address']}")
+            for key, label in (
+                ("run_mode", "Run Mode"),
+                ("allowed", "Commands"),
+                ("gateway", "Gateway"),
+            ):
+                if data.get(key):
+                    output.append(f"{label}: {data[key]}")
 
         return "\n".join(output)
 
