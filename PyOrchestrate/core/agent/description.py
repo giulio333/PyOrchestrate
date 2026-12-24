@@ -7,14 +7,21 @@ annotations are returned as they are.
 """
 
 from dataclasses import dataclass
-import functools
 import inspect
 import json
 from pathlib import Path
 import re
-import sys
 from types import FunctionType
 
+from PyOrchestrate.core.agent.checks import Check, check_agent_class
+from PyOrchestrate.core.agent.class_parts import (
+    MISSING,
+    file_of,
+    function_of,
+    members,
+    parts,
+    written,
+)
 from PyOrchestrate.core.agent.template_info import (
     Template,
     is_framework,
@@ -22,7 +29,6 @@ from PyOrchestrate.core.agent.template_info import (
     template_of,
     user_classes,
 )
-from PyOrchestrate.core.base.base import _is_setting
 from PyOrchestrate.core.capabilities.declaration import collect_capabilities
 
 _LONGEST_DOC = 4000
@@ -31,7 +37,6 @@ _CONFIG_LABELS = {
     "PeriodicAgentConfig": "Periodic",
     "LoopingAgentConfig": "Looping",
 }
-_MISSING = object()
 
 
 @dataclass(frozen=True)
@@ -127,6 +132,8 @@ class ClassDescription:
     attributes: tuple[NamedType, ...]
     """The ones annotated in the class; not those made inside a method."""
     plugins: tuple[NamedType, ...]
+    checks: tuple[Check, ...]
+    """What to correct, the worst first."""
 
 
 class _Text:
@@ -159,23 +166,6 @@ def annotation_text(annotation: object, module: str) -> str:
     return re.sub(rf"(?<![\w.])(?:typing|{re.escape(module)})\.", "", text)
 
 
-def _function_of(value: object) -> tuple[str, FunctionType] | None:
-    """Return the kind of a class member and its function, if it has one."""
-    kind, function = "method", value
-    if isinstance(value, staticmethod):
-        kind, function = "static", value.__func__
-    elif isinstance(value, classmethod):
-        kind, function = "class", value.__func__
-    elif isinstance(value, property):
-        kind, function = "property", value.fget
-    elif isinstance(value, functools.cached_property):
-        kind, function = "property", value.func
-    if not isinstance(function, FunctionType):
-        return None
-    function = inspect.unwrap(function)
-    return (kind, function) if isinstance(function, FunctionType) else None
-
-
 def _signature(function: FunctionType, kind: str) -> tuple[str | None, str | None]:
     """Return the parameters and the return type, without any default."""
     signature = inspect.signature(function)
@@ -204,7 +194,7 @@ def _signature(function: FunctionType, kind: str) -> tuple[str | None, str | Non
 
 
 def _method(cls: type, owner: type, name: str) -> Method | None:
-    found = _function_of(vars(owner)[name])
+    found = function_of(vars(owner)[name])
     if found is None:
         return None
     kind, function = found
@@ -220,16 +210,6 @@ def _method(cls: type, owner: type, name: str) -> Method | None:
         Path(function.__code__.co_filename).name,
         function.__code__.co_firstlineno,
     )
-
-
-def _written(cls: type) -> dict[str, type]:
-    """Return the names the user defined, and the class each one comes from."""
-    owners: dict[str, type] = {}
-    for base in user_classes(cls):
-        for name in vars(base):
-            if not (name.startswith("__") and name.endswith("__")):
-                owners.setdefault(name, base)
-    return owners
 
 
 def _life_cycle(
@@ -263,22 +243,6 @@ def _life_cycle(
     return tuple(steps)
 
 
-def _members(cls: type) -> dict[str, object]:
-    """Return the public fields a class declares, `_MISSING` for one with no value."""
-    fields = dict.fromkeys(inspect.get_annotations(cls), _MISSING) | dict(vars(cls))
-    return {
-        name: value
-        for name, value in fields.items()
-        if not name.startswith("_") and (value is _MISSING or _is_setting(value))
-    }
-
-
-def _parts(cls: type, name: str) -> tuple[type, ...]:
-    """Return the classes `Config` or `Plugin` is made of, the last one first."""
-    part = inspect.getattr_static(cls, name, None)
-    return part.__mro__[:-1] if isinstance(part, type) else ()
-
-
 def _setting(name: str, classes: list[type]) -> Setting:
     """Describe a field from the classes that declare it, the last one first."""
     first = next((c for c in reversed(classes) if is_framework(c)), None)
@@ -286,13 +250,13 @@ def _setting(name: str, classes: list[type]) -> Setting:
     owner = first or classes[-1]
     kind, default, in_code = None, None, False
     for cls in classes:
-        annotation = inspect.get_annotations(cls).get(name, _MISSING)
-        if annotation is not _MISSING:
+        annotation = inspect.get_annotations(cls).get(name, MISSING)
+        if annotation is not MISSING:
             kind = annotation_text(annotation, cls.__module__)
             break
     for cls in classes:
-        value = vars(cls).get(name, _MISSING)
-        if value is not _MISSING:
+        value = vars(cls).get(name, MISSING)
+        if value is not MISSING:
             in_code = not is_framework(cls)
             if not in_code and isinstance(value, (bool, int, float, str, type(None))):
                 default = json.dumps(value)
@@ -309,8 +273,8 @@ def _setting(name: str, classes: list[type]) -> Setting:
 
 def _settings(cls: type) -> tuple[Setting, ...]:
     declared: dict[str, list[type]] = {}
-    for part in _parts(cls, "Config"):
-        for name in _members(part):
+    for part in parts(cls, "Config"):
+        for name in members(part):
             declared.setdefault(name, []).append(part)
     settings = [_setting(name, classes) for name, classes in declared.items()]
     # The user's own first, then the template's from the closest one.
@@ -334,23 +298,13 @@ def _attributes(cls: type) -> tuple[NamedType, ...]:
 def _plugins(cls: type) -> tuple[NamedType, ...]:
     # The rule of PluginManager: anything that is not None is a plugin.
     found: dict[str, object] = {}
-    for part in reversed(_parts(cls, "Plugin")):
-        found.update(_members(part))
+    for part in reversed(parts(cls, "Plugin")):
+        found.update(members(part))
     return tuple(
         NamedType(name, type(value).__name__)
         for name, value in found.items()
-        if value is not None and value is not _MISSING
+        if value is not None and value is not MISSING
     )
-
-
-def _file_of(cls: type) -> str | None:
-    functions = [found[1] for v in vars(cls).values() if (found := _function_of(v))]
-    # Its own first: a class may also hold a function of another module.
-    functions.sort(key=lambda function: function.__module__ != cls.__module__)
-    path = functions[0].__code__.co_filename if functions else None
-    if path is None and cls.__module__.partition(".")[0] not in sys.stdlib_module_names:
-        path = getattr(sys.modules.get(cls.__module__), "__file__", None)
-    return Path(path).name if path else None
 
 
 def describe_agent_class(cls: type) -> ClassDescription:
@@ -364,7 +318,7 @@ def describe_agent_class(cls: type) -> ClassDescription:
             capability.
     """
     template = template_of(cls)
-    owners = _written(cls)
+    owners = written(cls)
     capabilities = []
     for name, spec in collect_capabilities(cls).items():
         method = _method(cls, owners[name], name) if name in owners else None
@@ -382,7 +336,7 @@ def describe_agent_class(cls: type) -> ClassDescription:
     return ClassDescription(
         name=cls.__name__,
         module=cls.__module__,
-        file=_file_of(cls),
+        file=file_of(cls),
         line=vars(cls).get("__firstlineno__"),
         doc=_doc(vars(cls).get("__doc__")),
         template=template.label,
@@ -395,4 +349,5 @@ def describe_agent_class(cls: type) -> ClassDescription:
         settings=_settings(cls),
         attributes=_attributes(cls),
         plugins=_plugins(cls),
+        checks=check_agent_class(cls),
     )
