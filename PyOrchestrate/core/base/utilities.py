@@ -14,8 +14,8 @@ class LoggerConfig:
         - If not specified, the log file will be named like the Agent.
 
     Attributes:
-        level (str): Logging level, one of the loguru level names. Defaults to
-            "DEBUG".
+        level (str): Logging level, one of the loguru level names. The log file
+            has the messages of this level and above. Defaults to "DEBUG".
         filename (str): File name for logging. Defaults to empty string.
     """
 

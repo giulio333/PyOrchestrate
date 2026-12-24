@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Breaking:** without a `log_path`, the log files go to `logs` in the working
+  directory. They used to go next to the package, in `site-packages/logs` once it was
+  installed, and where that is not writable `Orchestrator()` failed with a
+  `PermissionError`. The files already there are not moved. To choose the directory,
+  call `LoggerFactory.set_defaults(log_path=...)` before you create the orchestrator. See
+  [Logging](https://pyorchestrate.mintlify.app/learn/config_and_validation#logging).
+
 - **Breaking:** Start the engine before applying `DeploymentSpec` or `JobSpec`
   with an `AgentTemplate`. The workload controller replaces per-agent
   registration, startup ordering, and individual start/stop commands.
@@ -206,6 +213,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Authentication](https://pyorchestrate.mintlify.app/cli/web-interface#authentication).
 
 ### Fixed
+
+- The values of `LoggerFactory.set_defaults()` did not reach an agent that runs in a
+  process of its own, where processes start with `spawn` (macOS, Windows): its log
+  file went to the default directory, with the built-in rotation, retention and
+  compression. The agent now takes the values in force when it starts, and so do the
+  agents of a `PoolAgent`. See
+  [Logging](https://pyorchestrate.mintlify.app/learn/config_and_validation#logging).
+
+- `LoggerConfig(level="TRACE")` and `LoggerConfig(level="SUCCESS")` were both taken as
+  `DEBUG`: the first lost the `TRACE` messages, the second also wrote `DEBUG` and
+  `INFO`.
 
 - The HTML monitoring pages of `pyorchestrate-web` let the content of agents and
   events, and query parameters, inject HTML and script, in 0.3.0 too. Those pages

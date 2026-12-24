@@ -20,7 +20,7 @@ compression, filters and custom formatting.
 from loguru import logger
 import os
 import sys
-from typing import Dict
+from typing import Any, Dict
 import threading
 from pathlib import Path
 
@@ -37,6 +37,7 @@ class LoggerFactory:
         retention_default (str): Default retention period for log files.
         compression_default (str): Default compression type for log files.
         log_path_default (Path | str | None): Default directory for log files.
+            None is `logs` in the working directory.
     """
 
     _sinks: Dict[str, int] = {}
@@ -74,6 +75,18 @@ class LoggerFactory:
     ):
         """
         Sets the default values for rotation, retention, compression and log_path.
+        A value that is not given stays as it is.
+
+        They apply to the loggers created from now on, by the orchestrator and by
+        its agents. An agent in a process of its own takes the values in force
+        when it starts, whatever the start method, and so do the agents of a
+        `PoolAgent`. A file that is already open keeps its settings.
+
+        Args:
+            rotation (str): Rotation frequency for log files.
+            retention (str): Retention period for log files.
+            compression (str): Compression type for log files.
+            log_path (str | Path): Directory where log files are written.
         """
         if rotation is not None:
             cls.rotation_default = rotation
@@ -89,7 +102,7 @@ class LoggerFactory:
         cls,
         log_identifier: str,
         logger_name: str,
-        level: str = "INFO",
+        level: str | int = "INFO",
         rotation: str | None = None,
         retention: str | None = None,
         compression: str | None = None,
@@ -102,11 +115,13 @@ class LoggerFactory:
             log_identifier (str): Unique identifier for the logger (for example
                 the `thread` name).
             logger_name (str): Logger name, included in the message format.
-            level (str): Log level.
+            level (str | int): Log level: a loguru level name, or its number.
             rotation (str): Rotation frequency for log files.
             retention (str): Retention period for log files.
             compression (str): Compression type for log files.
-            log_path (str | Path): Directory where log files are written.
+            log_path (str | Path): Directory where log files are written. Without
+                one, here or in the defaults, it is `logs` in the working directory
+                of the moment.
 
         Returns:
             The configured logger.
@@ -135,7 +150,7 @@ class LoggerFactory:
             elif cls.log_path_default:
                 file_name = Path(cls.log_path_default) / f"{log_identifier}.log"
             else:
-                logs_dir = Path(__file__).resolve().parent.parent.parent / "logs"
+                logs_dir = Path.cwd() / "logs"
                 file_name = logs_dir / f"{log_identifier}.log"
 
             try:
@@ -169,6 +184,30 @@ class LoggerFactory:
             logger.remove()
             cls._sinks.clear()
             cls._initialized = False
+
+
+class _LoggerDefaults:
+    """
+    Carries the defaults of `LoggerFactory` into a spawned process.
+
+    A spawned process imports `LoggerFactory` again, with the built-in values.
+    An object of this class has no state: pickled, it takes the defaults of the
+    process that pickles it, and sets them in the one that loads it.
+    """
+
+    _names = (
+        "rotation_default",
+        "retention_default",
+        "compression_default",
+        "log_path_default",
+    )
+
+    def __getstate__(self) -> dict[str, Any]:
+        return {name: getattr(LoggerFactory, name) for name in self._names}
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        for name, value in state.items():
+            setattr(LoggerFactory, name, value)
 
 
 # A process forked while another thread creates its logger would inherit a lock

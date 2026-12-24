@@ -110,7 +110,10 @@ if __name__ == "__main__":
     orchestrator.join()
 ```
 
-Agents log to `logs/<AgentName>.log`, one file per agent.
+Agents log to `logs/<AgentName>.log` in the working directory, one file per agent. To
+choose another directory, call `LoggerFactory.set_defaults(log_path=...)` before you
+create the orchestrator. See
+[Logging](https://pyorchestrate.mintlify.app/learn/config_and_validation#logging).
 
 Two conventions are worth learning early:
 
