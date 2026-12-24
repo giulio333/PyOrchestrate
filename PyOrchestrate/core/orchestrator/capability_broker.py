@@ -58,6 +58,17 @@ class _ServiceReply:
             pass
 
 
+@dataclass(frozen=True)
+class _QueuedCall:
+    """A Service call of an agent, waiting for a free replica."""
+
+    service: str
+    capability: str
+    args: dict[str, Any]
+    allow_side_effects: bool
+    reply: _ServiceReply
+
+
 @dataclass
 class _PendingCall:
     """One request sent to an agent and not answered yet."""
@@ -125,6 +136,8 @@ class CapabilityBroker:
         self._pending: dict[str, _PendingCall] = {}
         # A caller deadline can end the wait while the replica is still busy.
         self._executing: dict[str, AttemptKey] = {}
+        # Service calls of the agents that found every replica busy, oldest first.
+        self._queued: list[_QueuedCall] = []
         self._services: dict[str, ServiceSpec] = {}
         self._closed = False
 
@@ -251,22 +264,31 @@ class CapabilityBroker:
             raise CapabilityError("Invalid Service arguments", 400) from error
         if not isinstance(args, dict):
             raise CapabilityError("Expected capability arguments by name", 400)
-        self._expire_services_unlocked(now)
+        self._advance_services_unlocked(now)
         pending = sum(
             call.service_reply is not None and call.service_reply.caller == reply.caller
             for call in self._pending.values()
-        )
+        ) + sum(call.reply.caller == reply.caller for call in self._queued)
         if pending >= self.service_max_pending:
             raise CapabilityError(
                 f"This agent already has {pending} Service calls pending", 429
             )
+        call = _QueuedCall(service, capability, args, consent, reply)
+        try:
+            self._dispatch_queued_unlocked(call)
+        except CapabilityError as error:
+            if error.code != 429:
+                raise
+            self._queued.append(call)
+
+    def _dispatch_queued_unlocked(self, call: _QueuedCall) -> None:
         self._dispatch_service_unlocked(
-            service,
-            capability,
-            args,
-            allow_side_effects=consent,
-            deadline=reply.deadline,
-            service_reply=reply,
+            call.service,
+            call.capability,
+            call.args,
+            allow_side_effects=call.allow_side_effects,
+            deadline=call.reply.deadline,
+            service_reply=call.reply,
         )
 
     def invoke_service(
@@ -315,7 +337,7 @@ class CapabilityBroker:
         if now >= deadline:
             raise CapabilityError("Service call timed out before dispatch", 504)
         if service_reply is None:
-            self._expire_services_unlocked(now)
+            self._advance_services_unlocked(now)
         entry, key, channel, spec = self._select_service(
             service, capability, args, allow_side_effects
         )
@@ -368,18 +390,37 @@ class CapabilityBroker:
             raise incompatible
         raise CapabilityError(f"Service '{service}' has no ready replica", 409)
 
-    def expire_services(self) -> None:
-        """Release reply capacity independently of execution capacity."""
+    def advance_services(self) -> None:
+        """Expire the Service calls out of time and serve the waiting ones."""
         with self._lock:
-            self._expire_services_unlocked(time.time())
+            self._advance_services_unlocked(time.time())
 
-    def _expire_services_unlocked(self, now: float) -> None:
+    def _advance_services_unlocked(self, now: float) -> None:
         expired = [
             request_id
             for request_id, call in self._pending.items()
             if call.service_reply is not None and call.deadline <= now
         ]
         self._fail_unlocked(expired, "Service call timed out", 504)
+        # Every replica is busy, or none is ready, for these: once is enough.
+        unavailable: set[tuple[str, str]] = set()
+        waiting = []
+        for call in self._queued:
+            if call.reply.deadline <= now or call.reply.caller in self._stopping:
+                # The caller has given up and raised the error on its own side.
+                continue
+            target = (call.service, call.capability)
+            if target not in unavailable:
+                try:
+                    self._dispatch_queued_unlocked(call)
+                    continue
+                except CapabilityError as error:
+                    if error.code not in (409, 429):
+                        call.reply.send(error=error)
+                        continue
+                    unavailable.add(target)
+            waiting.append(call)
+        self._queued = waiting
 
     def is_ready(self, agent_name: str) -> bool:
         """Tell whether the agent's current generation can take calls.

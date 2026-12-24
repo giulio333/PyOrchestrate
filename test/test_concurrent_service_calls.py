@@ -73,6 +73,14 @@ class ProcessWorker(Holding, BaseProcessAgent):
     config: Config
 
 
+class SelfCallingWorker(ThreadWorker):
+    @capability(description="Call the Service of this replica", timeout=10)
+    def loop(self) -> int:
+        return outcome_of(
+            lambda: self.call_service("reports", "hold", {"key": "inner"}, timeout=0.5)
+        )
+
+
 class MeetingCaller:
     def execute(self):
         super().execute()
@@ -233,8 +241,25 @@ def hold(pool, caller, folder, key, timeout=15):
     return call
 
 
+def wait_in_line(pool, engine, caller, key, timeout=15):
+    """Start a call that finds every replica busy and return its future."""
+    before = len(engine.capability_broker._queued)
+    call = pool.submit(
+        caller.call_service, "reports", "hold", {"key": key}, timeout=timeout
+    )
+    wait_until(lambda: len(engine.capability_broker._queued) > before or call.done(), 5)
+    assert not call.done(), call.exception()
+    return call
+
+
 def release(folder, key):
     (folder / f"{key}.release").touch()
+
+
+def read_outcome(folder, timeout):
+    path = folder / "outcome"
+    wait_until(path.exists, timeout)
+    return json.loads(path.read_text())
 
 
 @pytest.mark.parametrize(
@@ -292,16 +317,90 @@ def test_caller_over_the_limit_is_refused(tmp_path, pool):
         hold(pool, caller, tmp_path, "d")
 
 
-def test_calls_beyond_the_free_replicas_are_refused(tmp_path, pool):
-    with reports_service(tmp_path, replicas=2) as engine:
+def test_agents_wait_their_turn_for_one_replica(tmp_path, pool):
+    with reports_service(tmp_path, replicas=1) as engine:
+        engine.apply(DeploymentSpec("caller", AgentTemplate(Caller), 3))
+        wait_for(lambda: engine.workload("caller").ready == 3)
+        callers = [
+            entry.instance
+            for entry in engine.memory.agents
+            if entry.workload_name == "caller"
+        ]
+        first = hold(pool, callers[0], tmp_path, "a")
+        second = wait_in_line(pool, engine, callers[1], "b")
+        third = wait_in_line(pool, engine, callers[2], "c")
+        release(tmp_path, "a")
+        assert first.result(5) == "a"
+        wait_until((tmp_path / "b.started").exists, 5)
+        assert not (tmp_path / "c.started").exists()
+        release(tmp_path, "b")
+        assert second.result(5) == "b"
+        release(tmp_path, "c")
+        assert third.result(5) == "c"
+
+
+@pytest.mark.parametrize(
+    "caller, worker",
+    [(HoldingThreadCaller, ThreadWorker), (HoldingProcessCaller, ProcessWorker)],
+    ids=["thread", "process"],
+)
+def test_one_replica_serves_every_waiting_call(tmp_path, caller, worker):
+    with reports_service(tmp_path, worker, replicas=1) as engine:
+        template = AgentTemplate(caller, caller.Config(folder=tmp_path))
+        engine.apply(JobSpec("caller", template))
+        wait_until(lambda: len(engine.capability_broker._queued) == 2, 10)
+        release(tmp_path, "all")
+        assert read_outcome(tmp_path, timeout=10) == ["a", "b", "c"]
+
+
+def test_call_that_times_out_in_line_never_starts(tmp_path, pool):
+    with reports_service(tmp_path, replicas=1) as engine:
         caller = start_caller(engine)
-        held = [hold(pool, caller, tmp_path, key) for key in ("a", "b")]
+        first = hold(pool, caller, tmp_path, "a")
+        late = wait_in_line(pool, engine, caller, "b", timeout=0.5)
+        assert outcome_of(lambda: late.result(5)) == 504
+        wait_until(lambda: not engine.capability_broker._queued, 5)
+        release(tmp_path, "a")
+        assert first.result(5) == "a"
+        assert caller.call_service("reports", "meet", {"expected": 1})
+        assert not (tmp_path / "b.started").exists()
+
+
+def test_waiting_calls_count_for_the_limit_of_the_caller(tmp_path, pool):
+    with reports_service(tmp_path, replicas=1, service_max_pending=2) as engine:
+        caller = start_caller(engine)
+        hold(pool, caller, tmp_path, "a")
+        wait_in_line(pool, engine, caller, "b")
         with pytest.raises(CapabilityError) as error:
             caller.call_service("reports", "hold", {"key": "c"})
         assert error.value.code == 429
-        assert "has no free replica" in str(error.value)
+        assert "already has 2 Service calls pending" in str(error.value)
+
+
+def test_replica_calling_its_own_service_times_out(tmp_path):
+    with reports_service(tmp_path, SelfCallingWorker, replicas=1) as engine:
+        caller = start_caller(engine)
+        assert caller.call_service("reports", "loop", {}) == 504
+        assert not (tmp_path / "inner.started").exists()
+
+
+def test_adapter_call_neither_waits_nor_overtakes(tmp_path, pool):
+    with reports_service(tmp_path, replicas=1) as engine:
+        caller = start_caller(engine)
+        hold(pool, caller, tmp_path, "a")
+        waiting = wait_in_line(pool, engine, caller, "b")
+        with pytest.raises(CapabilityError) as error:
+            engine.capability_broker.invoke_service(
+                "reports",
+                "hold",
+                {"key": "http"},
+                allow_side_effects=False,
+                deadline=time.time() + 5,
+            )
+        assert error.value.code == 429
+        assert not waiting.done()
         release(tmp_path, "all")
-        assert [call.result(5) for call in held] == ["a", "b"]
+        assert waiting.result(5) == "b"
 
 
 def test_invalid_arguments_leave_other_calls_waiting(tmp_path, pool):
@@ -365,12 +464,6 @@ def test_interrupted_wait_leaves_nothing_behind():
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
         client.close()
-
-
-def read_outcome(folder, timeout):
-    path = folder / "outcome"
-    wait_until(path.exists, timeout)
-    return json.loads(path.read_text())
 
 
 @pytest.mark.parametrize(

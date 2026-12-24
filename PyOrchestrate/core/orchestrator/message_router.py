@@ -54,14 +54,14 @@ class MessageRouter:
             name="OrchestratorAgentMessageHandler",
             logger=self.logger,
             poll_timeout=0.05,
-            after_poll=self._expire_services,
+            after_poll=self._advance_services,
         )
         self._channel_handler.start()
         self.logger.debug("MessageRouter started")
 
-    def _expire_services(self) -> None:
+    def _advance_services(self) -> None:
         if self.capability_broker is not None:
-            self.capability_broker.expire_services()
+            self.capability_broker.advance_services()
 
     def stop(self, timeout: float = 2.0) -> None:
         if self._channel_handler is None:

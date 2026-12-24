@@ -136,8 +136,8 @@ def test_service_lifecycle_and_admission(engine):
         assert heartbeat.wait(1), "router stopped processing events during the call"
         assert not pending.done()
         assert_error(504, pending)
-        # Reply capacity is free while the selected replica is still executing.
-        assert_error(429, request())
+        # The replica is still executing: the next call times out in line.
+        assert_error(504, request(timeout=0.3))
         engine.scale("workers", 2)
         wait_for(lambda: engine.workload("workers").ready == 2)
         next_call = request(args={"hold": True})
@@ -244,12 +244,14 @@ def test_broker_service_waiter_shares_execution_capacity(engine):
             super().execute()
             while not self.control_events.stop_event.is_set():
                 try:
-                    hold = requests.get(timeout=0.05)
+                    hold, timeout = requests.get(timeout=0.05)
                 except Empty:
                     continue
                 try:
                     replies.put(
-                        self.call_service("reports", "run_report", {"hold": hold})
+                        self.call_service(
+                            "reports", "run_report", {"hold": hold}, timeout=timeout
+                        )
                     )
                 except CapabilityError as error:
                     replies.put(error.code)
@@ -272,23 +274,23 @@ def test_broker_service_waiter_shares_execution_capacity(engine):
         pending = pool.submit(request, True, 1.5)
         try:
             assert entered.wait(5)
-            requests.put(False)
-            assert replies.get(timeout=5) == 429
+            requests.put((False, 0.3))
+            assert replies.get(timeout=5) == 504
             with pytest.raises(CapabilityError) as error:
                 pending.result(timeout=5)
             assert error.value.code == 504
-            requests.put(False)
-            assert replies.get(timeout=5) == 429
+            requests.put((False, 0.3))
+            assert replies.get(timeout=5) == 504
         finally:
             release.set()
     wait_for(lambda: not engine.capability_broker._executing)
     assert executions == [True]
-    requests.put(False)
+    requests.put((False, 5))
     assert replies.get(timeout=5) == 2
 
     entered.clear()
     release.clear()
-    requests.put(True)
+    requests.put((True, 5))
     try:
         assert entered.wait(5)
         with pytest.raises(CapabilityError) as error:
