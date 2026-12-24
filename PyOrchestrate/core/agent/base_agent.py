@@ -294,8 +294,13 @@ class BaseAgent(BaseClass, ABC):
     ) -> Any:
         """Invoke a capability by Service name and return its JSON-ready result.
 
+        The call blocks its thread. Several threads of the agent can call at the
+        same time, up to ``Orchestrator.Config.service_max_pending``.
+
         The broker caps the caller's timeout at the capability's own limit.
-        A timeout may occur after execution started.
+        A timeout may occur after execution started. When the agent is asked to
+        stop, the calls in progress fail at once with 503, and so does any call
+        made later; the capability may still complete.
         """
         client = self._service_client
         if client is None:

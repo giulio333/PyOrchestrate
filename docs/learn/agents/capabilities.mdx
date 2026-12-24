@@ -39,9 +39,33 @@ compatible replica with capacity in instance-name order. A replica has one
 execution slot for Service admission. Direct calls can still queue, and
 queued direct work also makes that replica busy for Service routing.
 
-Each calling agent generation can have one Service call pending
-([why](/advanced/architecture/index#one-call-at-a-time-for-each-caller)). The broker
-also applies the target's `capability_max_pending` reply limit. A timeout ends
+`call_service` waits for the result. To keep several replicas busy, call it from
+several threads of the agent:
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+
+with ThreadPoolExecutor(max_workers=4) as pool:
+    calls = [
+        pool.submit(self.call_service, "reports", "summarize", {"title": title})
+        for title in ("North", "South", "East", "West")
+    ]
+    summaries = [call.result() for call in calls]
+```
+
+A request does not wait for a busy replica, so use at most as many threads as there
+are replicas, or handle the `429`. An agent can have
+[`service_max_pending`](/cli/configuration) calls in progress, 16 by default. See
+[Several calls from one caller](/advanced/architecture/index#several-calls-from-one-caller).
+
+When the calling agent is asked to stop, its calls in progress fail at once with
+`503`, and so does any call it makes later, `on_close()` included. If the agent does
+not catch the error, it is recorded as cancelled, not failed. The replica finishes
+its work and the result is lost. In an agent that ends by itself, `on_close()` can
+still call a Service. A `PoolAgent` stops itself when its work is done, so its
+`on_close()` cannot.
+
+The broker also applies the target's `capability_max_pending` reply limit. A timeout ends
 the caller's wait. The replica remains busy until it finishes, discards an
 expired queued request or exits. The broker never retries a forwarded call.
 A call that timed out may already have taken effect.
@@ -52,10 +76,10 @@ A call that timed out may already have taken effect.
 | 403 | The capability requires `allow_side_effects=True` |
 | 404 | Unknown Service or capability |
 | 409 | No replica is ready |
-| 429 | Compatible replicas are busy or the caller already has a pending Service call |
+| 429 | Compatible replicas are busy, or the caller already has `service_max_pending` calls in progress; the message says which |
 | 500 | The capability failed |
 | 502 | The selected replica exited or its queue closed |
-| 503 | The orchestrator is shutting down or the caller is unmanaged |
+| 503 | The orchestrator is shutting down, the caller is stopping or the caller is unmanaged |
 | 504 | The caller or capability deadline elapsed |
 
 Failures raise `CapabilityError`. The caller's default timeout is five

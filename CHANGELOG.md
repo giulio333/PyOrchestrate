@@ -28,6 +28,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- An agent can have several `call_service` calls in progress at once, one for each
+  of its threads, and so keep several replicas of a Service busy.
+  `Orchestrator.Config.service_max_pending` (default 16) limits them; one more is
+  refused with `429`. When the agent is asked to stop, its calls in progress fail at
+  once with `503`, and the replicas finish work whose result is lost. No released
+  version has `call_service`; code written against `main`, where a call in progress
+  outlived the stop, has to expect the `503`. See
+  [Calling a Service from an Agent](https://pyorchestrate.mintlify.app/learn/agents/capabilities#calling-a-service-from-an-agent).
+
 - `JobSpec` and `DeploymentSpec` take the agent class directly:
   `orchestrator.apply(JobSpec("report", Report))`. `AgentTemplate` is needed only
   to give the agent a configuration, plugins or ConfigMap references, and specs
