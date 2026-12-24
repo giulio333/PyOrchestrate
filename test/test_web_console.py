@@ -16,8 +16,9 @@ from test.test_workload_lifecycle import Finite, wait_for
 
 NO_CONTROL = "Start pyorchestrate-web with --allow-control to change anything."
 NOT_ALLOWED = (
-    "The orchestrator does not allow scale and cancel: add scale_workload and "
-    "cancel_job to its command permissions, or use the development preset."
+    "The orchestrator does not allow scale, cancel and rerun: add scale_workload, "
+    "cancel_job and rerun_job to its command permissions, or use the development "
+    "preset."
 )
 NOT_TOLD = (
     "The orchestrator does not say what it allows: add commands to its command "
@@ -47,22 +48,24 @@ def web(address: str, **config) -> TestClient:
 
 
 @pytest.mark.parametrize(
-    "allow_control, allowed, scale, cancel, reason",
+    "allow_control, allowed, can, reason",
     [
-        (False, None, False, False, NO_CONTROL),
-        (True, None, True, True, None),
-        (True, "production", False, False, NOT_ALLOWED),
-        (True, {"commands", "scale_workload"}, True, False, None),
-        (True, {"commands", "cancel_job"}, False, True, None),
-        (True, {"commands", "status"}, False, False, NOT_ALLOWED),
+        (False, None, set(), NO_CONTROL),
+        (True, None, {"scale", "cancel", "rerun"}, None),
+        (True, "development", {"scale", "cancel", "rerun"}, None),
+        (True, "production", set(), NOT_ALLOWED),
+        (True, {"commands", "scale_workload"}, {"scale"}, None),
+        (True, {"commands", "cancel_job"}, {"cancel"}, None),
+        (True, {"commands", "rerun_job"}, {"rerun"}, None),
+        (True, {"commands", "status"}, set(), NOT_ALLOWED),
         # Without `commands` there is no telling what else is allowed.
-        (True, {"status", "scale_workload"}, False, False, NOT_TOLD),
-        (True, {"status", "list_workloads", "scale_workload"}, False, False, NOT_TOLD),
-        (False, "production", False, False, NO_CONTROL),
-        (False, {"status"}, False, False, NO_CONTROL),
+        (True, {"status", "scale_workload"}, set(), NOT_TOLD),
+        (True, {"status", "list_workloads", "scale_workload"}, set(), NOT_TOLD),
+        (False, "production", set(), NO_CONTROL),
+        (False, {"status"}, set(), NO_CONTROL),
     ],
 )
-def test_console_says_what_can_be_done(allow_control, allowed, scale, cancel, reason):
+def test_console_says_what_can_be_done(allow_control, allowed, can, reason):
     with running(allowed) as orchestrator:
         address = orchestrator.config.command_zmq_address
         with web(address, allow_control=allow_control) as client:
@@ -72,8 +75,9 @@ def test_console_says_what_can_be_done(allow_control, allowed, scale, cancel, re
     assert response.json() == {
         "version": __version__,
         "socket": address,
-        "can_scale": scale,
-        "can_cancel": cancel,
+        "can_scale": "scale" in can,
+        "can_cancel": "cancel" in can,
+        "can_rerun": "rerun" in can,
         "read_only": reason,
     }
 

@@ -6,7 +6,7 @@ import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec
 from test.test_web_console import running, web
-from test.test_workload_lifecycle import Finite
+from test.test_workload_lifecycle import Finite, wait_for
 
 SLASHED = "a/b <i>x</i>"
 LIKE_A_ROUTE = "nightly/scale"
@@ -39,6 +39,20 @@ def test_a_job_with_a_slash_is_cancelled():
 
     assert response.status_code == 200, response.text
     assert response.json()["data"]["name"] == SLASHED
+
+
+@pytest.mark.parametrize("name", [SLASHED, "a/rerun"])
+def test_a_job_with_a_slash_runs_again(name):
+    with running() as engine:
+        first = engine.apply(JobSpec(name, AgentTemplate(Finite)))
+        wait_for(lambda: engine.workload(name).result is not None)
+        with web(engine.config.command_zmq_address, allow_control=True) as client:
+            response = client.post(f"{path(name)}/rerun")
+
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["name"] == name
+    assert data["workload_id"] != str(first.workload_id)
 
 
 def test_the_other_routes_still_answer():

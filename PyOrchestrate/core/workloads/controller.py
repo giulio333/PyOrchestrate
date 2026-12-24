@@ -175,14 +175,7 @@ class WorkloadController:
         spec = prepared.spec
 
         def apply():
-            for used in prepared.config_maps:
-                # By content: a map removed and created again restarts at version 1.
-                accepted = self.config_maps.get(used.name)
-                if accepted is None or accepted.prepared != used:
-                    raise ValueError(
-                        f"ConfigMap {used.name!r} changed during validation; "
-                        "reapply the workload"
-                    )
+            self._refuse_outdated(prepared, "reapply the workload")
             state = self._states.get(spec.name)
             if state is not None:
                 self._refuse_removing(state)
@@ -204,10 +197,21 @@ class WorkloadController:
                 or previous.max_attempts != spec.max_attempts
             ):
                 raise ValueError(f"Conflicting workload spec for {spec.name!r}")
+            # Equal settings may come from another source, which a rerun reads.
+            state.prepared = prepared
 
         result = self._submit_workload(apply, spec.name)
         assert result is not None
         return result
+
+    def _refuse_outdated(self, prepared: PreparedSpec, advice: str) -> None:
+        for used in prepared.config_maps:
+            # By content: a map removed and created again restarts at version 1.
+            accepted = self.config_maps.get(used.name)
+            if accepted is None or accepted.prepared != used:
+                raise ValueError(
+                    f"ConfigMap {used.name!r} changed during validation; {advice}"
+                )
 
     def _remember_class(self, spec: WorkloadSpec) -> None:
         agent_class = spec.template.agent_class
@@ -261,11 +265,47 @@ class WorkloadController:
         assert result is not None
         return result
 
+    def _job(self, name: str) -> WorkloadState:
+        state = self._states[name]
+        if not isinstance(state.prepared.spec, JobSpec):
+            raise WorkloadTypeError(f"{name!r} is not a Job")
+        return state
+
+    def _ended_job(self, name: str) -> WorkloadState:
+        state = self._job(name)
+        self._refuse_removing(state)
+        if state.result is None:
+            # Also while a cancelled attempt has not stopped yet.
+            raise ValueError(f"Job {name!r} has not ended")
+        return state
+
+    def ended_job(self, name: str) -> tuple[UUID, JobSpec]:
+        """Return the identifier of an ended Job and the spec it was applied with."""
+
+        def read():
+            state = self._ended_job(name)
+            assert state.prepared.source is not None
+            return state.id, state.prepared.source
+
+        return self._submit(read)
+
+    def rerun(self, prepared: PreparedSpec, ended: UUID) -> WorkloadSnapshot:
+        """Replace a Job, the ended run of which is given, with a new run."""
+        name = prepared.spec.name
+
+        def rerun():
+            if self._ended_job(name).id != ended:
+                raise ValueError(f"Job {name!r} was run again meanwhile")
+            self._refuse_outdated(prepared, "run the Job again")
+            self._states[name] = WorkloadState(prepared)
+
+        result = self._submit_workload(rerun, name)
+        assert result is not None
+        return result
+
     def cancel(self, name: str) -> WorkloadSnapshot:
         def cancel():
-            state = self._states[name]
-            if not isinstance(state.prepared.spec, JobSpec):
-                raise WorkloadTypeError(f"{name!r} is not a Job")
+            state = self._job(name)
             if state.result is None:
                 state.cancelled = True
                 if all(item.key is None for item in state.instances.values()):

@@ -133,3 +133,36 @@ def test_web_scale_updates_the_shared_workload_snapshot(orchestrator):
             == 400
         )
     assert orchestrator.workload("app").desired_replicas == 1
+
+
+def test_web_rerun_needs_control_and_passes_on_a_refusal(orchestrator):
+    from fastapi.testclient import TestClient
+
+    from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec
+    from test.test_workload_lifecycle import Finite, wait_for
+
+    orchestrator.start()
+    orchestrator.apply(DeploymentSpec("app", AgentTemplate(Finite), 0))
+    first = orchestrator.apply(JobSpec("job", AgentTemplate(Finite)))
+    wait_for(lambda: orchestrator.workload("job").result is not None)
+    with TestClient(create_app(WebServerConfig(socket_path=ZMQ_ADDRESS))) as reader:
+        refused = reader.post("/api/workloads/job/rerun")
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == "Workload control is disabled"
+    assert orchestrator.workload("job").workload_id == first.workload_id
+
+    with TestClient(
+        create_app(WebServerConfig(socket_path=ZMQ_ADDRESS, allow_control=True))
+    ) as writer:
+        accepted = writer.post("/api/workloads/job/rerun")
+        assert accepted.status_code == 200, accepted.text
+        assert accepted.json()["data"]["workload_id"] != str(first.workload_id)
+        assert writer.post("/api/workloads/app/rerun").status_code == 409
+        assert writer.post("/api/workloads/absent/rerun").status_code == 404
+        # As for a cancel: "Try it out" sends the type a browser needs.
+        paths = writer.get("/openapi.json").json()["paths"]
+    rerun, cancel = (
+        paths[f"/api/workloads/{{name}}/{action}"]["post"]
+        for action in ("rerun", "cancel")
+    )
+    assert rerun["requestBody"] == cancel["requestBody"]

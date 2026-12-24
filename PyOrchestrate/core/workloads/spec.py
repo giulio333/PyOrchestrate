@@ -98,6 +98,8 @@ class PreparedSpec:
     """The ConfigMaps the settings were read from."""
     declaration: Declaration | None = None
     """Set for a Deployment."""
+    source: JobSpec | None = field(default=None, compare=False)
+    """What was applied, references included, to run a Job again; None otherwise."""
 
     def revision(self, number: int) -> "TemplateRevision":
         return TemplateRevision(number, self.spec.template, self.template_key)
@@ -496,13 +498,17 @@ def _take_apart(
     return Declaration(deepcopy(values), refs, shown, kept)
 
 
+def _owned(template: AgentTemplate) -> AgentTemplate:
+    """Copy a template, so that nothing changes it through the caller's objects."""
+    return replace(
+        template, config=deepcopy(template.config), plugin=deepcopy(template.plugin)
+    )
+
+
 def describe_template(template: AgentTemplate) -> Declaration:
     """Separate the settings a template makes from the defaults of its class."""
     refs = dict(template.config_refs or {})
-    # Nothing may change later through the objects of the caller.
-    owned = replace(
-        template, config=deepcopy(template.config), plugin=deepcopy(template.plugin)
-    )
+    owned = _owned(template)
     if owned.config is None:
         kept = owned if owned.plugin is not None else None
         return Declaration({}, refs, {}, kept and replace(kept, config_refs=None))
@@ -619,6 +625,7 @@ def prepare_spec(
         collect_capabilities(cls)
     except TypeError as error:
         raise ValueError(f"agent_class: {error}") from error
+    applied = spec
     if spec.template.config is None:
         # Built once: a constructor may draw a random or a current value.
         try:
@@ -632,7 +639,8 @@ def prepare_spec(
     template, key, used = _prepare_template(
         spec.template, cls, config_maps or {}, process
     )
-    declaration = None
-    if isinstance(spec, DeploymentSpec):
-        declaration = describe_template(spec.template)
-    return PreparedSpec(replace(spec, template=template), key, used, declaration)
+    prepared = PreparedSpec(replace(spec, template=template), key, used)
+    if isinstance(applied, JobSpec):
+        source = replace(applied, template=_owned(applied.template))
+        return replace(prepared, source=source)
+    return replace(prepared, declaration=describe_template(spec.template))

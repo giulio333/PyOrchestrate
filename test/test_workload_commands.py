@@ -12,6 +12,7 @@ from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from PyOrchestrate.core.utilities.command_handler import (
     CommandException,
     CommandHandler,
+    CommandPermissions,
 )
 from PyOrchestrate.core.workloads.state import RevisionCount
 from test.test_rollout import Server
@@ -239,6 +240,71 @@ def test_workload_commands_publish_same_state():
         assert error.value.code == 409
     finally:
         engine.shutdown()
+
+
+def test_rerun_job_runs_an_ended_job_again(engine):
+    first = send(engine, "workload_status", ["once"])
+    assert first["result"] == "succeeded"
+
+    second = send(engine, "rerun_job", ["once"])
+
+    assert second.keys() == first.keys()
+    assert second["name"] == "once"
+    assert second["workload_id"] != first["workload_id"]
+    wait_for(lambda: engine.workload("once").result is not None)
+    assert str(engine.workload("once").workload_id) == second["workload_id"]
+
+
+def test_rerun_job_says_why_it_is_refused(engine):
+    from PyOrchestrate import ConfigMapRef, ConfigMapSpec
+
+    # The one free slot of three is taken, so the last Job waits.
+    engine.apply(JobSpec("busy", AgentTemplate(Server)))
+    engine.apply(JobSpec("waiting", AgentTemplate(Finite)))
+    engine.apply_config_map(ConfigMapSpec("site", {"value": 1}))
+    refs = {"value": ConfigMapRef("site", "value")}
+    engine.apply(JobSpec("lost", AgentTemplate(Server, config_refs=refs)))
+    engine.cancel("lost")
+    wait_for(lambda: engine.workload("lost").result is not None)
+    engine.remove_config_map("site")
+
+    for args, code, reason in [
+        (["busy"], 409, "'busy' has not ended"),
+        (["waiting"], 409, "'waiting' has not ended"),
+        (["web"], 409, "'web' is not a Job"),
+        (["missing"], 404, "Unknown workload 'missing'"),
+        (["lost"], 409, "ConfigMap 'site' key 'value': ConfigMap does not exist"),
+        ([], 400, "Invalid arguments"),
+        (["once", "again"], 400, "Invalid arguments"),
+        ([1], 400, "Invalid arguments"),
+    ]:
+        with pytest.raises(CommandException, match=reason) as error:
+            send(engine, "rerun_job", args)
+        assert error.value.code == code, args
+    engine.stop()
+    with pytest.raises(CommandException) as error:
+        send(engine, "rerun_job", ["once"])
+    assert error.value.code == 409
+
+
+def test_rerun_job_has_a_permission_of_its_own(engine):
+    allowed = {
+        name: "rerun_job" in CommandPermissions.get_preset(name)
+        for name in ("development", "production", "read_only", "monitoring")
+    }
+    assert allowed == {
+        "development": True,
+        "production": False,
+        "read_only": False,
+        "monitoring": False,
+    }
+    assert "rerun_job" in CommandHandler(engine).allowed_commands
+    for commands in ("production", {"cancel_job"}):
+        with pytest.raises(CommandException, match="not allowed") as error:
+            CommandHandler(engine, commands).execute_command("rerun_job", ["once"])
+        assert error.value.code == 403
+    handler = CommandHandler(engine, {"rerun_job"})
+    assert handler.execute_command("rerun_job", ["once"])["name"] == "once"
 
 
 def test_workload_readers_publish_the_same_revision_metadata(tmp_path):
