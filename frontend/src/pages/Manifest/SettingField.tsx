@@ -5,7 +5,7 @@ import { Fact } from '../../ui/Fact';
 import { Field } from '../../ui/Field';
 import { Select } from '../../ui/Select';
 import { viewOf } from './draft';
-import { replaceReference, takeFrom, valueEdits } from './edits';
+import { type Build, replaceReference, takeFrom, valueEdits } from './edits';
 import { keyOf, type SettingRow, sourcesOf, textOf } from './fields';
 import { Action, ChoiceField, Row, TextField, useFocusOn } from './Parts';
 import { useDraft } from './useDraft';
@@ -15,8 +15,6 @@ const BOOLEANS = [
     { value: '', label: 'Class default' }, { value: 'true', label: 'true' },
     { value: 'false', label: 'false' },
 ];
-
-interface Props { live: ManifestState; deployment: string; row: SettingRow }
 
 /** What can be typed, or chosen when it is true or false. */
 function ValueField({ deployment, row, hint }: {
@@ -49,65 +47,85 @@ function Sources({ deployment, field, onChoose }: {
     );
 }
 
-export function SettingField({ live, deployment, row }: Props) {
-    const { store, state } = useDraft();
-    const { field } = row;
+/** What is done to where the value comes from; the control it brings gets the focus. */
+function useOrigin(deployment: string, row: SettingRow) {
+    const { store } = useDraft();
     const [picking, setPicking] = useState(false);
     const { box, want } = useFocusOn(`${row.is} ${picking}`);
-    const view = viewOf(state);
-    const hint = settingHint(live, view, deployment, field, state.overriding);
-    const label = `${deployment} ${field}`;
-    const key = keyOf(['deployments', deployment, 'config', field]);
-    const change = async (build: Parameters<typeof store.edit>[0]) => {
-        want();
-        if (await store.edit(build)) setPicking(false);
-        else want(false);
+    const key = keyOf(['deployments', deployment, 'config', row.field]);
+    return {
+        box, picking,
+        pick: (on: boolean) => { want(); setPicking(on); },
+        change: async (build: Build) => {
+            want();
+            if (await store.edit(build)) setPicking(false);
+            else want(false);
+        },
+        takeOver: (on: boolean) => { want(); store.dispatch({ type: 'overridden', key, on }); },
     };
-    const own = (on: boolean) => { want(); store.dispatch({ type: 'overridden', key, on }); };
+}
+
+type Origin = ReturnType<typeof useOrigin>;
+
+/** The value typed here, or the ConfigMap to take it from instead. */
+function Editable({ deployment, row, hint, origin }: {
+    deployment: string; row: Extract<SettingRow, { is: 'value' }>; hint: string; origin: Origin;
+}) {
+    const { field } = row;
+    const label = `${deployment} ${field}`;
+    const canTake = row.kind !== null && !row.inCode
+        && sourcesOf(viewOf(useDraft().state)).length > 0;
+    const picking = canTake && origin.picking;
+    return (
+        <Row actions={<>
+            {row.inCode && (
+                <Action name={`Keep the value of ${label}`} onPress={() => origin.takeOver(false)}>
+                    Keep the one set in code
+                </Action>
+            )}
+            {canTake && (
+                <Action name={picking ? `Write ${label} here` : `Take ${label} from a ConfigMap`}
+                    onPress={() => origin.pick(!picking)}>
+                    {picking ? 'Write it here' : 'Take from a ConfigMap'}
+                </Action>
+            )}
+        </>}>
+            {picking
+                ? <Sources deployment={deployment} field={field} onChoose={(map, key) =>
+                    void origin.change(takeFrom(deployment, field, map, key))} />
+                : <ValueField deployment={deployment} row={row} hint={hint} />}
+        </Row>
+    );
+}
+
+export function SettingField({ live, deployment, row }: {
+    live: ManifestState; deployment: string; row: SettingRow;
+}) {
+    const { state } = useDraft();
+    const { field } = row;
+    const origin = useOrigin(deployment, row);
+    const hint = settingHint(live, viewOf(state), deployment, field, state.overriding);
+    const label = `${deployment} ${field}`;
     const instead = (onPress: () => void) => (
         <Action name={`Use a value for ${label}`} onPress={onPress}>Use a value instead</Action>
     );
-    if (row.is === 'reference') {
-        const { value } = row;
-        return (
-            <div ref={box}>
+    const value = row.is === 'reference' ? row.value : undefined;
+    return (
+        <div ref={origin.box}>
+            {row.is === 'reference' && (
                 <Row actions={value && instead(
-                    () => void change(() => replaceReference(deployment, field, value)))}>
+                    () => void origin.change(() => replaceReference(deployment, field, value)))}>
                     <Field label={field} name={label} value={row.source} hint={hint} />
                 </Row>
-            </div>
-        );
-    }
-    if (row.is === 'code') {
-        return (
-            <div ref={box}>
-                <Row actions={row.replaceable && instead(() => own(true))}>
+            )}
+            {row.is === 'code' && (
+                <Row actions={row.replaceable && instead(() => origin.takeOver(true))}>
                     <Fact label={field} hint={hint}>{row.text ?? 'Not shown'}</Fact>
                 </Row>
-            </div>
-        );
-    }
-    const canTake = row.kind !== null && !row.inCode && sourcesOf(view).length > 0;
-    return (
-        <div ref={box}>
-            <Row actions={<>
-                {row.inCode && (
-                    <Action name={`Keep the value of ${label}`} onPress={() => own(false)}>
-                        Keep the one set in code
-                    </Action>
-                )}
-                {canTake && (
-                    <Action name={picking ? `Write ${label} here` : `Take ${label} from a ConfigMap`}
-                        onPress={() => { want(); setPicking(!picking); }}>
-                        {picking ? 'Write it here' : 'Take from a ConfigMap'}
-                    </Action>
-                )}
-            </>}>
-                {canTake && picking
-                    ? <Sources deployment={deployment} field={field}
-                        onChoose={(map, source) => void change(takeFrom(deployment, field, map, source))} />
-                    : <ValueField deployment={deployment} row={row} hint={hint} />}
-            </Row>
+            )}
+            {row.is === 'value' && (
+                <Editable deployment={deployment} row={row} hint={hint} origin={origin} />
+            )}
         </div>
     );
 }

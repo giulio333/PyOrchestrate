@@ -2,14 +2,14 @@
 // on a phone, and with one button that first asks and then does.
 import type { Page } from '@playwright/test';
 import {
-    CODE, EXAMPLE, WORDS, applyButton, change, changes, discardButton, expect, expectYaml, field,
-    holdDrafts, open, press, pressThroughAnEdit, preview, previewButton, replicas, running, scale,
-    set, shown, test, typeOver, yaml,
+    CODE, EXAMPLE, WORDS, applyButton, cannotApply, change, changes, discardButton, expect,
+    expectYaml, field, holdDrafts, holdReadings, open, press, pressThroughAnEdit, preview,
+    previewButton, replicas, running, scale, set, shown, test, typeOver, yaml,
 } from './manifest-page';
 
 const CONTROL = ['--allow-control'];
 const withToken = (token: string) => [...CONTROL, '--enable-auth', '--auth-token', token];
-const page_ = (page: Page, name: string) =>
+const pageLink = (page: Page, name: string) =>
     page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name });
 
 async function enter(page: Page, token: string) {
@@ -46,7 +46,13 @@ test('asking twice in a row does not apply what nobody has read', async ({ page,
     await open(page, console);
     await set(page, 'system-disk replicas', '2');
     await previewButton(page).dblclick();
+    await expect(applyButton(page)).toBeEnabled();
+    expect((await running(console)).generation).toBe(1);
+    // Nor do two presses, the second as soon as the button has changed its words.
+    await set(page, 'system-disk execution_interval', '7');
+    await previewButton(page).press('Enter');
     await expect(applyButton(page)).toBeVisible();
+    await page.keyboard.press('Enter');
     await expect(applyButton(page)).toBeEnabled();
     expect((await running(console)).generation).toBe(1);
     // Nor does a key held down.
@@ -68,18 +74,33 @@ test('asking twice in a row does not apply what nobody has read', async ({ page,
 });
 
 test('a draft outlives a visit to another page', async ({ page, console }) => {
+    const overview = page.getByRole('heading', { level: 1, name: 'Overview' });
     await open(page, console);
     await set(page, 'system-disk replicas', '2');
     await field(page, 'New ConfigMap name').fill('colors');
     await preview(page);
-    await page_(page, 'Overview').click();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview');
-    // Started again at the same generation: the preview was of another one.
-    await console.startEngine();
-    await page_(page, 'Manifest').click();
+    await pageLink(page, 'Overview').click();
+    await expect(overview).toBeVisible();
+    // Until what was read of the manifest is no longer of now.
+    for (let i = 0; i < 2; i++) await page.waitForResponse('**/api/history*');
+    await page.waitForTimeout(200);
+    const held = holdReadings(page);
+    await pageLink(page, 'Manifest').click();
+    const release = await held;
     await expect(replicas(page)).toHaveValue('2');
     await expect(field(page, 'New ConfigMap name')).toHaveValue('colors');
+    // The preview is still there, but nobody knows yet whether it still holds.
+    await expect(applyButton(page)).toBeVisible();
+    await cannotApply(page);
+    release();
+    await expect(applyButton(page)).toBeEnabled();
+    // Started again at the same generation: the preview was of another one.
+    await pageLink(page, 'Overview').click();
+    await expect(overview).toBeVisible();
+    await console.startEngine();
+    await pageLink(page, 'Manifest').click();
     await expect(shown(page, /The orchestrator was started again/).first()).toBeVisible();
+    await expect(replicas(page)).toHaveValue('2');
     await expect(previewButton(page)).toBeEnabled();
     await expect(applyButton(page)).toHaveCount(0);
 });
@@ -121,7 +142,7 @@ test.describe('without the manifest extra', () => {
         await expect(shown(page, /pip install 'PyOrchestrate\[web,manifest\]'/)).toBeVisible();
         await expect(page.getByRole('heading', { level: 1 })).toHaveText('Manifest');
         await expect(previewButton(page)).toHaveCount(0);
-        await page_(page, 'Overview').click();
+        await pageLink(page, 'Overview').click();
         await expect(page.getByRole('region', { name: 'Runs over time' })).toBeVisible();
         await expect(page.getByRole('banner')).not.toContainText('Not answering');
     });

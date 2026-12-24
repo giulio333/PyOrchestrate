@@ -10,10 +10,12 @@ import { job, workload } from '../../src/timeline/fake';
 import { Timeline } from '../../src/timeline/Timeline';
 import { Button } from '../../src/ui/Button';
 import { ChangeRow } from '../../src/ui/ChangeRow';
+import { Check } from '../../src/ui/Check';
 import { Chip } from '../../src/ui/Chip';
 import { Choice } from '../../src/ui/Choice';
 import { Digits } from '../../src/ui/Digits';
 import { EventList } from '../../src/ui/EventList';
+import { Fact } from '../../src/ui/Fact';
 import { Field } from '../../src/ui/Field';
 import { Header } from '../../src/ui/Header';
 import { Headline } from '../../src/ui/Headline';
@@ -21,6 +23,7 @@ import { JobMark } from '../../src/ui/JobMark';
 import { ReadingProvider } from '../../src/ui/motion';
 import { Notice } from '../../src/ui/Notice';
 import { ReplicaRing } from '../../src/ui/ReplicaRing';
+import { Select } from '../../src/ui/Select';
 import { Slots } from '../../src/ui/Slots';
 import { Stepper } from '../../src/ui/Stepper';
 import { WorkloadRow } from '../../src/ui/WorkloadRow';
@@ -165,12 +168,53 @@ function Controls() {
                 <Field label={LONG} value="" placeholder="floor-1" disabled />
                 <p />
                 <Field label="port" value="0" hint="default" error="1 to 65535" />
+                <p />
+                <Field label="note" value={'first line\nsecond line'} multiline onChange={() => {}}
+                    hint="Was empty" />
             </Shown>
+            <Choices />
             <Shown name="ChangeRow">
                 <ChangeRow name="collector" field="interval" before="5.0" after="10.0"
                     effect="3 replicas restart, one at a time" />
                 <p />
                 <ChangeRow name={LONG} after={LONG} />
+                <p />
+                <ChangeRow name="collector" effect="Replaces 3 replicas, config changed" fields={[
+                    { field: 'interval', before: '5.0', after: '10.0' },
+                    { field: 'source', before: 'site.source', after: LONG },
+                ]} />
+                <p />
+                <ChangeRow name="Route /status" removed after="Removed" />
+            </Shown>
+        </>
+    );
+}
+
+/** What a Field cannot hold: one of several, on or off, and what is not to be changed. */
+function Choices() {
+    const [agent, setAgent] = useState('Collector');
+    const [on, setOn] = useState(true);
+    const agents = ['Collector', 'Publisher', LONG].map(name => ({ value: name, label: name }));
+    const more = <button type="button" onClick={() => setAgent('Gone')}>Use another agent</button>;
+    return (
+        <>
+            <Shown name="Select">
+                <Select label="Agent" name="collector agent" value={agent} options={agents}
+                    onChange={setAgent} hint="Was Publisher" />
+                {more}
+                <p />
+                <Select label={LONG} value={LONG} options={agents} onChange={() => {}} disabled
+                    error="No agent of this name" />
+            </Shown>
+            <Shown name="Check">
+                <Check checked={on} onChange={setOn}>Remove 2 resources</Check>{' '}
+                <Check checked={false} onChange={() => {}} disabled>status</Check>{' '}
+                <Check checked={false} onChange={() => {}}>{LONG}</Check>
+            </Shown>
+            <Shown name="Fact">
+                <Fact label="folder" hint="Set in code">&quot;/data&quot;</Fact>
+                <p />
+                <Fact label={LONG} hint="Read only">{LONG}</Fact>
             </Shown>
         </>
     );

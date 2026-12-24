@@ -88,7 +88,7 @@ export const yamlOf = ({ draft, live }: DraftState) => draft?.yaml ?? live?.yaml
 export const viewOf = ({ draft, live }: DraftState): ManifestView =>
     draft?.view ?? live?.view ?? {};
 
-const refusals = ({ refused }: DraftState) => Object.keys(refused).length;
+export const refusals = ({ refused }: DraftState) => Object.keys(refused).length;
 const isWrong = ({ draft }: DraftState) => draft !== null && draft.view === null;
 
 export const isEditing = (state: DraftState) =>
@@ -122,9 +122,6 @@ const answer = ({ pending, answered }: DraftState) =>
 /** With nothing left to protect the page follows again, and there is nothing to tell. */
 const following = (state: DraftState): DraftState =>
     (isEditing(state) ? state : { ...state, elsewhere: [] });
-
-const sameState = (a: ManifestState | null, b: ManifestState) =>
-    a?.instance === b.instance && a.generation === b.generation;
 
 /** Another state than the one the page had, not caused by an apply of its own. */
 function moved(state: DraftState, live: ManifestState): DraftState {
@@ -203,11 +200,11 @@ const submitting = {
         const { busy, epoch } = state;
         if (asked < epoch || busy === 'preview' || busy === 'apply') return state;
         if (busy) return { ...state, live, draft: null, busy: null, elsewhere: [] };
-        if (!sameState(state.live, live)) return moved(state, live);
+        const same = (...names: (keyof ManifestState)[]) =>
+            names.every(name => state.live?.[name] === live[name]);
+        if (!same('instance', 'generation')) return moved(state, live);
         // Drawn again only for what may differ: the server was started again.
-        const { can_apply, read_only } = state.live!;
-        const same = can_apply === live.can_apply && read_only === live.read_only;
-        return same ? state : { ...state, live };
+        return same('can_apply', 'read_only') ? state : { ...state, live };
     },
     unread: state => (state.busy === 'reading' ? { ...state, busy: null } : state),
     submitted: (state, { what }) =>

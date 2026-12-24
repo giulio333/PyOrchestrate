@@ -11,7 +11,7 @@ import { Notice } from '../../ui/Notice';
 import { Changes } from './Changes';
 import { ConfigMaps } from './ConfigMaps';
 import { Deployments } from './Deployments';
-import { viewOf } from './draft';
+import { refusals, viewOf } from './draft';
 import styles from './Manifest.module.css';
 import { Capacity, Jobs } from './Others';
 import { Routes } from './Routes';
@@ -64,8 +64,9 @@ function Loaded({ live, data, refusal, answered }: {
     const { note, tone } = noteOf(state, answered && !refusal);
     // Just opened, the state may be of the last visit: it is not one to apply on.
     const current = answered && data.manifest !== null && !refusal;
+    const drafted = state.draft !== null || refusals(state) > 0;
     return (
-        <main className={`${styles.page} ${state.draft ? styles.drafted : ''}`}>
+        <main className={`${styles.page} ${drafted ? styles.drafted : ''}`}>
             <div className={styles.top}>
                 <Headline title="Manifest" note={note} tone={tone}>
                     Generation <Digits value={live.generation} />

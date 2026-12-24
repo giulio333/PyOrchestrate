@@ -6,7 +6,7 @@ import { createServer, type ViteDevServer } from 'vite';
 const FRONTEND = fileURLToPath(new URL('..', import.meta.url));
 const NAMES = ['Timeline', 'Header', 'Headline', 'Notice', 'WorkloadRow', 'ReplicaRing',
     'JobMark', 'Chip', 'Digits', 'Slots', 'Stepper', 'EventList', 'Choice', 'Button',
-    'Field', 'ChangeRow', 'TimelineExtremes', 'Folding'];
+    'Field', 'Select', 'Check', 'Fact', 'ChangeRow', 'TimelineExtremes', 'Folding'];
 
 const test = base.extend<object, { gallery: string }>({
     // Playwright wants the fixtures named by a pattern, also when there are none.
@@ -572,6 +572,36 @@ test('a field is described by its hint and its error', async ({ page, gallery })
         .toHaveAccessibleDescription('Must be a whole number, 0 or more');
     await expect(field.getByRole('textbox', { name: 'port' }))
         .toHaveAccessibleDescription('default 1 to 65535');
+});
+
+test('a choice among several keeps a value that is not among them', async ({ page, gallery }) => {
+    await open(page, gallery);
+    const agent = page.getByRole('combobox', { name: 'collector agent' });
+    await expect(agent).toHaveAccessibleDescription('Was Publisher');
+    await agent.selectOption('Publisher');
+    await expect(agent).toHaveValue('Publisher');
+    await press(page, 'Use another agent');
+    await expect(agent).toHaveValue('Gone');
+    await expect(agent.locator('option')).toHaveCount(4);
+});
+
+test('what is ticked can be ticked by its words, and is as large as a field', async (
+    { page, gallery },
+) => {
+    await open(page, gallery);
+    const check = page.getByRole('checkbox', { name: 'Remove 2 resources' });
+    await expect(check).toBeChecked();
+    const words = page.getByText('Remove 2 resources');
+    await words.click();
+    await expect(check).not.toBeChecked();
+    const size = (await page.locator('label', { has: words }).boundingBox())!;
+    expect(size.height).toBeGreaterThanOrEqual(44);
+});
+
+test('a value with line breaks has room for them', async ({ page, gallery }) => {
+    await open(page, gallery);
+    await expect(page.getByRole('textbox', { name: 'note' }))
+        .toHaveValue('first line\nsecond line');
 });
 
 test('a change is read from and to', async ({ page, gallery }) => {

@@ -245,7 +245,3 @@
     color: var(--ink-soft);
     font-weight: 500;
 }
-
-.why + .buttons {
-    margin-top: 0;
-}

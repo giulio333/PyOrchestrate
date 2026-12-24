@@ -149,6 +149,22 @@ describe('edits', () => {
             .toBe('This edit cannot be made here: the Route /news is no longer there');
     });
 
+    test('are not made while an apply is under way: it would undo them', async () => {
+        answers(drafted('two'), previewed(CHANGE), ok({ generation: 5 }));
+        void store.edit(setReplicas(2));
+        void store.preview();
+        await tick();
+        fake.manifest = 'hang';
+        void store.apply();
+        await tick();
+        expect(store.state.busy).toBe('reading');
+        void store.edit(setReplicas(3));
+        await tick();
+        expect(sent('/draft')).toHaveLength(1);
+        expect(store.state).toMatchObject({ pending: 0,
+            failure: 'This edit cannot be made here: an apply is under way' });
+    });
+
     test('that change nothing are not sent', async () => {
         void store.edit(() => []);
         await tick();

@@ -5,6 +5,7 @@ import { ApiError, request } from '../../api/client';
 import { askForManifest, ENGINE_KEY, holdReadings, isRefusedToken, lock } from '../../api/queries';
 import type { EngineState, ManifestReading } from '../../api/state';
 import type { ManifestChange, ManifestView } from '../../api/types';
+import { isWrong, reasonOf, whyStopped } from './answers';
 import {
     canApply, canPreview, type DraftAction, type DraftState, isEditing, reduce, START, viewOf,
     yamlOf,
@@ -16,31 +17,6 @@ import { exists } from './fields';
 const CHECK_MS = 400;
 // More than the server waits for the orchestrator: 5 s to find it, 30 s for its answer.
 const PATIENCE_MS = 40_000;
-const LATER = 'The page shows the actual state as soon as it answers.';
-
-const isNetwork = (error: unknown) =>
-    error instanceof ApiError && error.kind === 'offline' && error.status === 0;
-
-function reasonOf(error: unknown): string {
-    if (isNetwork(error)) return 'The web server does not answer';
-    // The position among the edits sent says nothing to who made one.
-    return (error as Error).message.replace(/^edits\[\d+\]: /, '');
-}
-
-/** Only these are about what was sent. After any other failure it can be sent again. */
-const isWrong = (error: unknown) =>
-    error instanceof ApiError && (error.status === 400 || error.status === 422);
-
-function whyStopped(error: unknown, what: 'preview' | 'apply'): string {
-    const reason = reasonOf(error);
-    if (error instanceof ApiError && error.status === 409 && reason.startsWith('the generation is')) {
-        return `Something else changed the orchestrator (${reason}). Preview again.`;
-    }
-    if (what === 'preview') return reason;
-    if (isNetwork(error)) return `${reason}: the changes may have been applied. ${LATER}`;
-    return error instanceof ApiError && error.status === 504 ? `${reason}. ${LATER}` : reason;
-}
-
 // What a person does with a control: the click has ended, and the browser would put
 // back a control whose new state is not drawn at once.
 const DIRECT = new Set<DraftAction['type']>(['typed', 'adding', 'confirmed', 'overridden']);
@@ -143,8 +119,10 @@ export class DraftStore {
     private async carryOut(build: Build, field?: Typed): Promise<boolean> {
         let edits;
         try {
-            const { live } = this.state;
+            const { live, busy } = this.state;
             const view = viewOf(this.state);
+            // The state read back will take the place of the draft, and of this in it.
+            if (busy === 'apply' || busy === 'reading') throw new Error('an apply is under way');
             if (field && live && !exists(live, view, field.key)) {
                 throw new Error('the field is no longer there');
             }

@@ -99,10 +99,7 @@ function save(text: string) {
 }
 
 function Keep({ live, workloads }: { live: ManifestState; workloads: Workload[] }) {
-    const { store, state } = useDraft();
-    // Loading it over a draft would lose the draft.
-    const canGoBack = state.previous !== null && !isEditing(state) && state.busy === null
-        && state.previous !== yamlOf(state);
+    const { store } = useDraft();
     return (
         <section aria-label="Keep it after a restart">
             <h2 className={pages.heading}>Keep it after a restart</h2>
@@ -110,16 +107,9 @@ function Keep({ live, workloads }: { live: ManifestState; workloads: Workload[] 
                 Applying changes what is running, not your file. Download the YAML to start from
                 here next time.
             </p>
-            <div className={styles.buttons}>
-                <Button wide onClick={() => save(fileOf(yamlOf(store.state), live, workloads))}>
-                    Download YAML
-                </Button>
-                {canGoBack && (
-                    <Button kind="plain" wide onClick={() => void store.loadPrevious()}>
-                        Load previous version
-                    </Button>
-                )}
-            </div>
+            <Button wide onClick={() => save(fileOf(yamlOf(store.state), live, workloads))}>
+                Download YAML
+            </Button>
         </section>
     );
 }
@@ -128,6 +118,9 @@ export function Changes({ live, workloads, current }: {
     live: ManifestState; workloads: Workload[]; current: boolean;
 }) {
     const { store, state } = useDraft();
+    // Loading it over a draft would lose the draft.
+    const canGoBack = state.previous !== null && state.previous !== yamlOf(state)
+        && state.busy === null && !isEditing(state);
     return (
         <aside className={`${pages.aside} ${styles.aside}`}>
             <section aria-label="Changes">
@@ -139,6 +132,11 @@ export function Changes({ live, workloads, current }: {
                     {canDiscard(state) && (
                         <Button kind="plain" wide onClick={() => void store.discard()}>
                             Discard draft
+                        </Button>
+                    )}
+                    {canGoBack && (
+                        <Button kind="plain" wide onClick={() => void store.loadPrevious()}>
+                            Load previous version
                         </Button>
                     )}
                 </div>
