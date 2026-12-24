@@ -78,6 +78,7 @@ class Worker(BaseProcessAgent):
     def execute(self):
         super().execute()
         self.control_events.stop_event.wait()
+        Path("finished").touch()
 
     def on_stop(self):
         super().on_stop()
@@ -396,6 +397,8 @@ def test_ctrl_c_in_a_terminal_lets_process_agents_stop(tmp_path, monkeypatch, me
         os.killpg(process.pid, signal.SIGINT)
         assert process.wait(20) == 0
     assert (folder / "stopped").exists()
+    # on_stop() runs in the engine: only this tells that the agent was not killed.
+    assert (folder / "finished").exists()
 
 
 def test_surviving_agent_makes_run_exit_with_an_error(tmp_path):
