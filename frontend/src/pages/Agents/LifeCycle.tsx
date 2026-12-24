@@ -21,7 +21,7 @@ function Sign({ step, running }: { step: LifeCycleStep; running: boolean }) {
             {status === 'written' && (
                 <svg width="16" height="16" viewBox="0 0 16 16"><path d="M4.8 8.3l2.2 2.2 4.2-4.6" /></svg>
             )}
-            <span className={styles.tip}>{signMeans(step, running)}</span>
+            <span className={styles.tip}>{signMeans(step)}</span>
         </span>
     );
 }
@@ -41,7 +41,8 @@ function Step({ step, entry, on }: { step: LifeCycleStep; entry: DescribedClass;
                 {required && <Chip>Required</Chip>}
                 {repeats && template === 'Periodic' && <Chip>Every execution_interval</Chip>}
                 {method?.defined_in && <Chip>In {method.defined_in}</Chip>}
-                {running && <span className={hidden.hidden}>Running now</span>}
+                {/* Not that it is at this instant: nobody tells. */}
+                {running && <span className={hidden.hidden}>An agent is running</span>}
                 {method && <span className={styles.where}>{place(method)}</span>}
             </div>
             <Doc doc={doc} of={`${name}()`} />

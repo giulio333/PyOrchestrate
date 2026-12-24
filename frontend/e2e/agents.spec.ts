@@ -302,7 +302,7 @@ test.describe('the page of a class', () => {
     }) => {
         await open(page, console, SAMPLER);
         await expect(box(page, 'Used by').getByRole('link')).toContainText('Ready');
-        await expect(step(page, 'runner')).not.toContainText('Running now');
+        await expect(step(page, 'runner')).not.toContainText('An agent is running');
         await expect(step(page, 'runner')).not.toContainText('Every execution_interval');
         expect((await signOf(page, 'runner')).full).not.toBe(GREEN);
     });
@@ -466,23 +466,23 @@ test.describe('the page of a class made of another', () => {
         await page.emulateMedia({ colorScheme: 'light' });
         await open(page, console, '/agents/__main__.Ticker');
         await expect(step(page, 'runner')).toContainText('Every execution_interval');
-        await expect(step(page, 'runner')).toContainText('Running now');
+        await expect(step(page, 'runner')).toContainText('An agent is running');
         expect((await signOf(page, 'runner')).full).toBe(GREEN);
         expect((await signOf(page, 'setup')).full).not.toBe(GREEN);
         const scaled = await fetch(`${console.url}/api/workloads/ticker/scale`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"replicas": 0}',
         });
         expect(scaled.ok).toBe(true);
-        await expect(step(page, 'runner')).not.toContainText('Running now');
+        await expect(step(page, 'runner')).not.toContainText('An agent is running');
         expect((await signOf(page, 'runner')).full).not.toBe(GREEN);
         await expect(box(page, 'Used by').getByRole('link')).toContainText('Stopped');
     });
 
     test('a sign says what it means under the pointer', async ({ page, console }) => {
         await open(page, console, '/agents/__main__.Ticker');
-        await expect(step(page, 'runner')).toContainText('Running now');
+        await expect(step(page, 'runner')).toContainText('An agent is running');
         const means = {
-            runner: 'Written in the code, and running now',
+            runner: 'Written in the code',
             setup: 'Written in the code',
             on_close: "Not written: the template's own is used",
         };
@@ -509,9 +509,9 @@ test.describe('the page of a class made of another', () => {
         await expect(heading(page)).toHaveText(newer);
         const row = box(page, 'Used by').getByRole('link');
         await expect(row).toContainText('Not rolled out yet');
-        await expect(step(page, 'runner')).not.toContainText('Running now');
+        await expect(step(page, 'runner')).not.toContainText('An agent is running');
         console.tell('finish ticker');
-        await expect(step(page, 'runner')).toContainText('Running now', { timeout: 15_000 });
+        await expect(step(page, 'runner')).toContainText('An agent is running', { timeout: 15_000 });
         await expect(row).not.toContainText('Not rolled out yet');
     });
 
@@ -588,7 +588,7 @@ test.describe('the page of a pool', () => {
         // None is written: there is nothing to add to.
         await expect(under(page, 'You can write')).toHaveText(
             ['setup()', 'pre_runner()', 'post_runner()', 'on_stop()', 'on_close()']);
-        await expect(step(page, 'pre_runner')).toContainText('Running now');
+        await expect(step(page, 'pre_runner')).toContainText('An agent is running');
         const { full, ring } = await signOf(page, 'pre_runner');
         expect(full).toBe(NONE);
         expect(ring).toContain(GREEN);
