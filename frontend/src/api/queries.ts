@@ -4,7 +4,7 @@ import {
     useMutation, useQuery, useQueryClient,
 } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { ApiError, request, setToken } from './client';
+import { ApiError, isOffline, request, setToken } from './client';
 import { type EngineState, readState } from './state';
 import type {
     ClassesAnswer, ConsoleInfo, EngineStatus, ManifestState, Workload,
@@ -186,9 +186,6 @@ export function useConsoleInfo() {
     const { data } = useQuery({ ...engineQuery(client), select: state => state.instance });
     return useQuery(consoleQuery(client, data));
 }
-
-const isOffline = (error: Error | null) =>
-    error instanceof ApiError && error.kind === 'offline';
 
 /** For what changes seldom: read when a page that shows it is opened. */
 const ON_OPENING = {

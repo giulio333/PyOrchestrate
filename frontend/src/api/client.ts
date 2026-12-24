@@ -15,6 +15,10 @@ export class ApiError extends Error {
     }
 }
 
+/** Nobody answered, which is no answer about what was asked. */
+export const isOffline = (error: Error | null) =>
+    error instanceof ApiError && error.kind === 'offline';
+
 // Never stored: a reload asks for it again.
 let token: string | null = null;
 

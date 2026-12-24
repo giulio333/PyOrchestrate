@@ -4,6 +4,13 @@ import type { Note } from '../headline';
 
 export const agentHref = (id: string) => `/agents/${encodeURIComponent(id)}`;
 
+/** What a class is called before anything is known of it but its identifier. */
+export const lastPart = (id: string) => id.split('.').at(-1)!;
+
+/** `a`, `a and b`, `a, b and c`. */
+export const listed = (items: string[]) => (items.length < 2 ? items.join('')
+    : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
+
 const LEVELS = ['mistake', 'warning', 'tip'] as const;
 
 const has = (entry: ClassEntry, level: Check['level']) =>
@@ -22,13 +29,19 @@ export function orderClasses(classes: ClassEntry[]): ClassEntry[] {
         rank(a) - rank(b) || byText(a.name, b.name) || byText(a.id, b.id));
 }
 
-/** The worst that was found in a class. */
+/** What to call each class: its name, unless another of them has it too. */
+export function namedAmong(classes: ClassEntry[]): (entry: ClassEntry) => string {
+    const names = classes.map(entry => entry.name);
+    return ({ name, id }) => (names.indexOf(name) === names.lastIndexOf(name) ? name : id);
+}
+
+/** The worst that was found in a class; `moving` is the quietest tone. */
 export function outcome(entry: ClassEntry): { state: string; tone: 'bad' | 'plain' | 'moving' } {
     if (entry.error !== null) return { state: 'Cannot be described', tone: 'bad' };
     const worst = LEVELS.find(level => has(entry, level));
-    if (!worst) return { state: 'Nothing found', tone: 'plain' };
+    if (!worst) return { state: 'Nothing found', tone: 'moving' };
     const count = entry.checks.filter(check => check.level === worst).length;
-    const tone = { mistake: 'bad', warning: 'moving', tip: 'plain' } as const;
+    const tone = { mistake: 'bad', warning: 'plain', tip: 'moving' } as const;
     return { state: `${count} ${worst}${count === 1 ? '' : 's'}`, tone: tone[worst] };
 }
 

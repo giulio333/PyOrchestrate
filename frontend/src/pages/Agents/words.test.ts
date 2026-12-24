@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 import { ANSWER, described, failed, sampler } from './fake';
 import {
-    agentHref, classesNote, classNote, connections, currentClass, firstParagraph, kindOf,
-    openAt, orderClasses, outcome, place,
+    agentHref, classesNote, classNote, connections, currentClass, firstParagraph, kindOf, lastPart,
+    listed, namedAmong, openAt, orderClasses, outcome, place,
 } from './words';
 
 const check = (level: 'mistake' | 'warning' | 'tip') => ({
@@ -33,9 +33,9 @@ test('classes with one name keep a steady order', () => {
 
 test('the outcome is the worst level alone', () => {
     expect(outcome(made('A', 'mistake', 'warning', 'tip'))).toEqual({ state: '1 mistake', tone: 'bad' });
-    expect(outcome(made('A', 'warning', 'warning', 'tip'))).toEqual({ state: '2 warnings', tone: 'moving' });
-    expect(outcome(made('A', 'tip'))).toEqual({ state: '1 tip', tone: 'plain' });
-    expect(outcome(made('A'))).toEqual({ state: 'Nothing found', tone: 'plain' });
+    expect(outcome(made('A', 'warning', 'warning', 'tip'))).toEqual({ state: '2 warnings', tone: 'plain' });
+    expect(outcome(made('A', 'tip'))).toEqual({ state: '1 tip', tone: 'moving' });
+    expect(outcome(made('A'))).toEqual({ state: 'Nothing found', tone: 'moving' });
     expect(outcome(failed())).toEqual({ state: 'Cannot be described', tone: 'bad' });
 });
 
@@ -163,4 +163,19 @@ test('the Routes that open a capability', () => {
     expect(openAt(answer, entry, 'status')).toEqual(['/status', 'api.localhost']);
     expect(openAt(answer, entry, 'state')).toEqual(['/status']);
     expect(openAt(answer, entry, 'other')).toEqual([]);
+});
+
+test('a class is called by its name, or by its identifier when another has it too', () => {
+    const two = [made('Made'), { ...made('Made'), id: 'app.Made#2' }, made('Other')];
+    expect(two.map(namedAmong(two))).toEqual(['app.Made', 'app.Made#2', 'Other']);
+});
+
+test('names in a sentence', () => {
+    expect([[], ['a'], ['a', 'b'], ['a', 'b', 'c']].map(listed))
+        .toEqual(['', 'a', 'a and b', 'a, b and c']);
+});
+
+test('a class is called by the end of its identifier until more is known', () => {
+    expect(['app.Worker', 'app.made.<locals>.Made#2', 'Ghost', ''].map(lastPart))
+        .toEqual(['Worker', 'Made#2', 'Ghost', '']);
 });

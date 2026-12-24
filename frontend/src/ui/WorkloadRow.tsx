@@ -7,8 +7,8 @@ import styles from './WorkloadRow.module.css';
 
 export interface WorkloadRowProps {
     name: string;
-    /** A ReplicaRing or a JobMark. */
-    mark: ReactNode;
+    /** A ReplicaRing or a JobMark; an agent class has none. */
+    mark?: ReactNode;
     chip?: string;
     detail?: string;
     state: string;

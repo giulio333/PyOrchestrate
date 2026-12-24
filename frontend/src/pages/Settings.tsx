@@ -2,7 +2,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { ApiError } from '../api/client';
+import { isOffline } from '../api/client';
 import { manifestQuery } from '../api/queries';
 import type { Workload } from '../api/types';
 import { Chip } from '../ui/Chip';
@@ -16,9 +16,8 @@ export function Settings({ instance, workload }: { instance: string; workload: W
     // The last read stay while the next version is read, or gets no answer.
     const [last, setLast] = useState(data);
     if (data && data !== last) setLast(data);
-    const offline = error instanceof ApiError && error.kind === 'offline';
     // A refusal, for instance without the manifest extra, leaves the box out.
-    const shown = !error || offline ? data ?? last : undefined;
+    const shown = !error || isOffline(error) ? data ?? last : undefined;
     const lines = shown ? settingsOf(shown, workload.name) : null;
     if (!lines) return null;
     return (

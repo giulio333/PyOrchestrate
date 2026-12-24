@@ -16,7 +16,7 @@ import pages from './Overview.module.css';
 import { readRun } from './reading';
 import { Replicas } from './Replicas';
 import { RANGES, useKeptRange, useRange, useRuns } from './runsOfEngine';
-import { workloadHref, workloadName } from './search';
+import { nameIn, workloadHref } from './search';
 import { Settings } from './Settings';
 import { deploymentNote, jobWords, noReplicas } from './workloadPage';
 
@@ -102,7 +102,7 @@ function Unknown({ name }: { name: string }) {
 export function Workload() {
     // The route also matches `/workloads`, without a name.
     const { name, readable } =
-        workloadName(useLocation().pathname) ?? { name: '', readable: false };
+        nameIn(useLocation().pathname, 'workloads') ?? { name: '', readable: false };
     const { data, error } = useEngine({ stats: true });
     // The Shell shows the page only with data.
     if (!data) return null;

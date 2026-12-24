@@ -1,4 +1,5 @@
 import { type RouteObject } from 'react-router';
+import { Agents } from './pages/Agents';
 import { History } from './pages/History';
 import { Manifest } from './pages/Manifest';
 import { Overview } from './pages/Overview';
@@ -9,6 +10,7 @@ export const routes: RouteObject[] = [{
     element: <Shell />,
     children: [
         { path: '/', element: <Overview /> },
+        { path: '/agents/*', element: <Agents /> },
         { path: '/history', element: <History /> },
         { path: '/manifest', element: <Manifest /> },
         { path: '/workloads/*', element: <Workload /> },

@@ -3,22 +3,25 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
-import { ApiError } from '../api/client';
+import { ApiError, isOffline } from '../api/client';
 import { changeToken, useConsoleInfo, useEngine } from '../api/queries';
 import { type EngineState, engineNow } from '../api/state';
 import { time } from '../ui/format';
 import { Header, type PageName } from '../ui/Header';
 import { ReadingProvider } from '../ui/motion';
 import { Notice } from '../ui/Notice';
+import { lastPart } from './Agents/words';
 import { focusHeading } from './focus';
 import { useBusy } from './Manifest/useDraft';
 import { useKeptRange } from './runsOfEngine';
-import { workloadName } from './search';
+import { nameIn } from './search';
 import { SearchBox } from './SearchBox';
 import styles from './Shell.module.css';
 import { Token } from './Token';
 
-const PAGES: Record<string, PageName> = { '/history': 'History', '/manifest': 'Manifest' };
+const PAGES: Record<string, PageName> = {
+    '/agents': 'Agents', '/history': 'History', '/manifest': 'Manifest',
+};
 
 /** Until it is done the orchestrator is asked nothing else, and every page stands still. */
 const DOING = { preview: 'Previewing', apply: 'Applying', reading: undefined };
@@ -26,8 +29,9 @@ const DOING = { preview: 'Previewing', apply: 'Applying', reading: undefined };
 /** The title of the document, and the focus on the heading of another page. */
 function usePageName() {
     const { pathname } = useLocation();
-    const current = PAGES[pathname] ?? 'Overview';
-    const title = workloadName(pathname)?.name ?? current;
+    const agent = nameIn(pathname, 'agents');
+    const current = agent ? 'Agents' : PAGES[pathname] ?? 'Overview';
+    const title = nameIn(pathname, 'workloads')?.name ?? (lastPart(agent?.name ?? '') || current);
     useEffect(() => { document.title = `${title} | PyOrchestrate`; }, [title]);
     const at = useRef(pathname);
     useEffect(() => {
@@ -73,9 +77,6 @@ function Connecting({ error }: { error: Error | null }) {
         </main>
     );
 }
-
-const isOffline = (error: Error | null) =>
-    error instanceof ApiError && error.kind === 'offline';
 
 function Lost({ data, error }: { data: EngineState; error: Error }) {
     return (

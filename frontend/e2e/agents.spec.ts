@@ -1,0 +1,479 @@
+import type { Page } from '@playwright/test';
+import { complaints } from './complaints';
+import { CODE_WITH_ROUTES } from './manifest-page';
+import { type Console, expect, test } from './server';
+
+const REFUSED =
+    'The orchestrator does not allow agent_classes: add it to its command permissions.';
+const EARLIER = 'The orchestrator is of an earlier version, which has no agent_classes command: '
+    + 'update it.';
+
+const heading = (page: Page) => page.getByRole('heading', { level: 1 });
+const fact = (page: Page) => page.getByTestId('fact');
+const note = (page: Page) => page.getByTestId('note');
+const box = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
+const classes = (page: Page) => box(page, 'Classes').getByRole('link');
+const link = (page: Page, name: string) =>
+    page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name });
+const red = (page: Page) => page.evaluate(
+    () => getComputedStyle(document.documentElement).getPropertyValue('--bad').trim());
+
+/** The cells of the paths, row by row. */
+const paths = (page: Page) => box(page, 'How they are connected').locator('tbody tr')
+    .evaluateAll(rows => rows.map(
+        row => [...row.children].map(cell => cell.textContent)));
+
+async function open(page: Page, console: Console, path = '/agents') {
+    await page.goto(`${console.url}${path}`);
+    await expect(heading(page)).toBeVisible();
+}
+
+const noSideways = (page: Page) => page.evaluate(
+    () => document.documentElement.scrollWidth - innerWidth);
+
+test.describe('the classes in use', () => {
+    test.use({ options: { extras: ['classes'] } });
+
+    test('what is wrong comes first, and leads to its page', async ({ page, console }) => {
+        const found = complaints(page);
+        await open(page, console);
+        await expect(page).toHaveTitle('Agents | PyOrchestrate');
+        await expect(link(page, 'Agents')).toHaveAttribute('aria-current', 'page');
+        await expect(fact(page)).toHaveText('5 classes in use');
+        await expect(note(page)).toHaveText('Sampler has a mistake in how it uses its template');
+        await expect(classes(page)).toHaveCount(5);
+        await expect(classes(page).first()).toContainText('Sampler');
+        await expect(classes(page).first()).toContainText('Periodic, thread');
+        await expect(classes(page).first()).toContainText('Reads the sensors of a floor.');
+        await expect(classes(page).first()).toContainText('1 mistake');
+        await expect(classes(page).nth(3)).toContainText('Nothing found');
+        await page.waitForLoadState('networkidle');
+        expect(found).toEqual([]);
+        await classes(page).first().click();
+        await expect(page).toHaveURL(`${console.url}/agents/__main__.Sampler`);
+        await expect(link(page, 'Agents')).toHaveAttribute('aria-current', 'page');
+        await expect(heading(page)).toBeFocused();
+    });
+
+    test('how they are connected, without a column that nothing fills', async ({ page, console }) => {
+        await open(page, console);
+        const table = box(page, 'How they are connected').getByRole('table');
+        await expect(table.getByRole('columnheader')).toHaveText(['Service', 'Workload', 'Class']);
+        expect(await paths(page)).toEqual([
+            ['collector', 'collector', 'Collector'],
+            ['', 'cleanup', 'Cleanup'],
+            ['', 'nightly-report', 'Report'],
+            ['', 'publisher', 'Publisher'],
+            ['', 'sampler', 'Sampler'],
+        ]);
+    });
+
+    test('the settings of the orchestrator', async ({ page, console }) => {
+        await open(page, console);
+        const settings = box(page, 'Orchestrator');
+        await expect(settings.locator('dl > div')).toHaveText([
+            'Worker slots5 of 12 in use', 'Run modedaemon', 'Commandsall', 'GatewayOff',
+            'Start timeout30 s', 'Stop timeout10 s', 'Ready after0.5 s',
+            'Event history5000 events',
+        ]);
+        await expect(settings).toContainText(
+            'The run mode, the commands and the history are set when it starts.');
+        await settings.getByRole('link', { name: 'Edit in the manifest' }).click();
+        await expect(page).toHaveURL(`${console.url}/manifest`);
+    });
+
+    test('the last classes stay when nothing answers', async ({ page, console }) => {
+        await open(page, console);
+        await expect(classes(page)).toHaveCount(5);
+        // Other workloads, whose classes cannot be read: those of before are still shown.
+        await page.route('**/api/agent-classes', route => route.abort());
+        const asked = page.waitForRequest('**/api/agent-classes');
+        console.tell('rollout collector');
+        await asked;
+        await page.waitForRequest('**/api/workloads');
+        await expect(classes(page)).toHaveCount(5);
+        await console.stopEngine();
+        await expect(page.getByText('The orchestrator is not answering'))
+            .toBeVisible({ timeout: 15_000 });
+        await expect(page.locator('[data-stale]').getByRole('link', { name: /Sampler/ })).toBeVisible();
+    });
+
+    test('a new class appears by itself', async ({ page, console }) => {
+        await open(page, console);
+        await expect(fact(page)).toHaveText('5 classes in use');
+        console.tell('replace publisher');
+        await expect(fact(page)).toHaveText('6 classes in use');
+        await expect.poll(() => paths(page)).toEqual(expect.arrayContaining([
+            ['', 'publisher', 'Lingering'], ['', 'publisher', 'Publisher Older revision']]));
+    });
+
+    test('on a phone, and in the dark', async ({ page, console }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await open(page, console);
+        await expect(classes(page)).toHaveCount(5);
+        expect(await noSideways(page)).toBeLessThanOrEqual(0);
+        expect(await red(page)).toBe('#ff6b5e');
+        await expect(note(page)).toHaveCSS('color', 'rgb(255, 107, 94)');
+    });
+});
+
+test.describe('with a gateway', () => {
+    test.use({ options: { program: CODE_WITH_ROUTES } });
+
+    test('a path starts from its Route', async ({ page, console }) => {
+        await open(page, console);
+        const table = box(page, 'How they are connected').getByRole('table');
+        await expect(table.getByRole('columnheader'))
+            .toHaveText(['Route', 'Service', 'Workload', 'Class']);
+        expect(await paths(page)).toEqual([
+            ['/status', 'reporter', 'reporter', 'Reporter'],
+            ['reporter.localhost', 'reporter', 'reporter', 'Reporter'],
+            ['', '', 'nightly', 'Reporter'],
+        ]);
+        await expect(fact(page)).toHaveText('1 class in use');
+        await expect(box(page, 'Orchestrator')).toContainText(/Gateway127\.0\.0\.1:\d+/);
+    });
+});
+
+test.describe('classes with one name', () => {
+    test.use({ options: { extras: ['namesakes'] } });
+
+    test('are told apart by their identifiers', async ({ page, console }) => {
+        await open(page, console);
+        await expect(classes(page)).toHaveCount(6);
+        for (const id of ['__main__.made.<locals>.Made', '__main__.made.<locals>.Made#2']) {
+            await expect(classes(page).getByText(id, { exact: true })).toBeVisible();
+        }
+        await expect(note(page)).toHaveText('No mistakes found');
+    });
+});
+
+test.describe('without workloads', () => {
+    test.use({ options: { empty: true } });
+
+    test('says how to have one', async ({ page, console }) => {
+        await open(page, console);
+        await expect(fact(page)).toHaveText('No class in use');
+        await expect(page.getByRole('main')).toContainText(
+            'One appears when the orchestrator is given a Deployment or a Job');
+        await expect(box(page, 'Classes')).toHaveCount(0);
+        await expect(box(page, 'Orchestrator')).toContainText('0 of 12 in use');
+    });
+});
+
+test.describe('without the permission', () => {
+    test.use({ options: { commands: 'commands,ps,stats,history,list_workloads' } });
+
+    test('says what to allow, and the other pages work', async ({ page, console }) => {
+        await open(page, console);
+        await expect(page.getByRole('main')).toContainText(REFUSED);
+        await expect(box(page, 'Classes')).toHaveCount(0);
+        // Nor is `status` allowed: the slots are known all the same.
+        await expect(box(page, 'Orchestrator').locator('dl > div')).toHaveText(
+            [/^Worker slots\d of 12 in use$/]);
+        await expect(box(page, 'Orchestrator')).not.toContainText('are set when it starts');
+        await link(page, 'Overview').click();
+        await expect(note(page)).not.toBeEmpty();
+        await expect(page.getByRole('region', { name: 'Runs over time' })).toBeVisible();
+    });
+});
+
+test('an earlier orchestrator is to be updated', async ({ page, console }) => {
+    await page.route('**/api/agent-classes', route => route.fulfill(
+        { status: 501, json: { detail: EARLIER } }));
+    await open(page, console);
+    await expect(page.getByRole('main')).toContainText(EARLIER);
+    await expect(heading(page)).toHaveText('Agents');
+});
+
+test('the title is there, with the focus, before the classes are', async ({ page, console }) => {
+    await page.goto(console.url);
+    await page.route('**/api/agent-classes', () => {});
+    await link(page, 'Agents').click();
+    await expect(heading(page)).toHaveText('Agents');
+    await expect(heading(page)).toBeFocused();
+    await expect(fact(page)).toHaveText('Reading the classes');
+    await page.unroute('**/api/agent-classes');
+});
+
+test('the range chosen is still there after the pages without a timeline', async ({
+    page, console,
+}) => {
+    await page.goto(`${console.url}/?range=1h`);
+    for (const name of ['Agents', 'Manifest', 'History', 'Agents']) {
+        await link(page, name).click();
+        await expect(heading(page)).toHaveText(name);
+    }
+    await link(page, 'Overview').click();
+    await expect(page).toHaveURL(`${console.url}/?range=1h`);
+});
+
+const SAMPLER = '/agents/__main__.Sampler';
+const steps = (page: Page) => box(page, 'Life cycle').getByRole('listitem');
+const step = (page: Page, name: string) =>
+    steps(page).filter({ has: page.getByText(`${name}()`, { exact: true }) });
+/** The rows of a table, their cells side by side. */
+const table = (page: Page, name: string) => box(page, name).locator('tbody tr')
+    .evaluateAll(rows => rows.map(row => [...row.children].map(cell => cell.textContent)));
+/** The colour of the line that leads on from a step. */
+const lineOf = (page: Page, name: string) => step(page, name).evaluate(
+    element => getComputedStyle(element, '::before').backgroundColor);
+const GREEN = 'rgb(18, 135, 60)';
+
+test.describe('the page of a class', () => {
+    test.use({ options: { extras: ['classes'], server: ['--allow-control'] } });
+
+    test('says what it is and what is wrong with it', async ({ page, console }) => {
+        const found = complaints(page);
+        await open(page, console, SAMPLER);
+        await expect(page).toHaveTitle('Sampler | PyOrchestrate');
+        await expect(heading(page)).toHaveText('Sampler');
+        await expect(fact(page)).toHaveText('Periodic agent, in a thread');
+        await expect(note(page)).toHaveText('cycle() must not be overridden');
+        await expect(note(page)).toHaveCSS('color', 'rgb(217, 45, 32)');
+        const checks = box(page, 'Checks').getByRole('listitem');
+        await expect(checks).toHaveCount(1);
+        await expect(checks.first()).toContainText(/Mistake\s*engine\.py:\d+/);
+        await expect(checks.first()).toContainText('cycle() must not be overridden');
+        await expect(checks.first()).toContainText('Move this code to runner().');
+        await page.waitForLoadState('networkidle');
+        expect(found).toEqual([]);
+    });
+
+    test('goes through its life in order', async ({ page, console }) => {
+        await open(page, console, SAMPLER);
+        await expect(steps(page).locator('b'))
+            .toHaveText(['setup()', 'cycle()', 'runner()', 'on_stop()', 'on_close()']);
+        await expect(step(page, 'setup')).toContainText('From Periodic');
+        await expect(step(page, 'setup')).toContainText('Creates the timer.');
+        await expect(step(page, 'cycle')).toContainText('Must not be overridden');
+        await expect(step(page, 'cycle').locator('svg')).toBeVisible();
+        await expect(step(page, 'runner')).toContainText('Required');
+        await expect(step(page, 'runner')).toContainText('Every execution_interval');
+        await expect(step(page, 'runner')).toContainText(/engine\.py:\d+/);
+        await expect(step(page, 'runner')).toContainText('Read every sensor once.');
+        await expect(box(page, 'Life cycle')).toContainText(
+            'Periodic runs run(), stop(), execute(), safe_cycle() and cycle() itself. '
+            + 'They are not to be overridden.');
+    });
+
+    test('a method that a mistake keeps from running is not said to run', async ({
+        page, console,
+    }) => {
+        await open(page, console, SAMPLER);
+        await expect(box(page, 'Used by').getByRole('link')).toContainText('Ready');
+        await expect(step(page, 'runner')).not.toContainText('Running now');
+        expect(await lineOf(page, 'runner')).not.toBe(GREEN);
+    });
+
+    test('what it offers, what it is set with and what it holds', async ({ page, console }) => {
+        await open(page, console, SAMPLER);
+        const capability = box(page, 'Capabilities').getByRole('listitem');
+        await expect(capability).toContainText('reading(digits: int = ...)');
+        await expect(capability).toContainText('float');
+        await expect(capability).toContainText('The last reading');
+        await expect(capability).toContainText('No side effects');
+        await expect(capability).toContainText('Answers within 2 s');
+        await expect(capability).not.toContainText('Open over HTTP');
+        const method = box(page, 'Methods of its own').getByRole('listitem');
+        await expect(method).toHaveCount(1);
+        await expect(method).toContainText('average(values: list[float])');
+        await expect(method).toContainText('Return the mean of some readings.');
+        expect(await table(page, 'Settings')).toEqual([
+            ['floor', 'str', 'Set in code', 'Your code'],
+            ['execution_interval', 'float', '1', 'Periodic'],
+            ['delay_compensation', 'bool', 'false', 'Periodic'],
+            ['limit', 'int', '-1', 'Looping'],
+            ['logger_config', 'LoggerConfig', 'Not shown', 'Base'],
+            ['validation_policy', 'ValidationPolicy', 'Not shown', 'Base'],
+        ]);
+        expect(await table(page, 'Attributes')).toEqual([['latest', 'float']]);
+        await expect(box(page, 'Class').locator('dl > div')).toHaveText(
+            ['Module__main__', /^Fileengine\.py(:\d+)?$/]);
+        await expect(page.locator('body')).not.toContainText('default-secret');
+    });
+
+    test('a class with nothing to say has no empty boxes', async ({ page, console }) => {
+        await open(page, console, '/agents/__main__.Publisher');
+        await expect(note(page)).toHaveText(
+            'Sends what was collected. There is nothing to correct in it.');
+        await expect(box(page, 'Checks')).toContainText(
+            'No mistakes found in how the template is used');
+        await expect(steps(page)).toHaveCount(4);
+        for (const name of ['Capabilities', 'Methods of its own', 'Attributes']) {
+            await expect(box(page, name)).toHaveCount(0);
+        }
+    });
+
+    test('a docstring opens, and is only text', async ({ page, console }) => {
+        await open(page, console, SAMPLER);
+        const main = page.getByRole('main');
+        // The mistake has taken its place under the title.
+        await expect(main.getByText('Reads the sensors of a floor.')).toBeVisible();
+        const rest = main.getByText('It keeps the last reading. <img src=x onerror=alert(1)>');
+        await expect(rest).toBeHidden();
+        await main.getByText('More', { exact: true }).click();
+        await expect(rest).toBeVisible();
+        await expect(page.locator('img')).toHaveCount(0);
+    });
+
+    test('leads to its workload', async ({ page, console }) => {
+        const found = complaints(page);
+        await open(page, console, SAMPLER);
+        const row = box(page, 'Used by').getByRole('link');
+        await expect(row).toHaveCount(1);
+        await expect(row).toContainText('Ready');
+        await expect(row.getByRole('img', { name: '1 of 1 ready' })).toBeVisible();
+        await row.click();
+        await expect(page).toHaveURL(`${console.url}/workloads/sampler`);
+        await expect(heading(page)).toBeFocused();
+        // Going back gives up what the page was still reading.
+        await expect(box(page, 'Settings')).toBeVisible();
+        await page.goBack();
+        await expect(page).toHaveURL(`${console.url}${SAMPLER}`);
+        await expect(heading(page)).toHaveText('Sampler');
+        await page.waitForLoadState('networkidle');
+        expect(found).toEqual([]);
+    });
+
+    test('during a rollout it is the older one, and then it is gone', async ({ page, console }) => {
+        await open(page, console);
+        await classes(page).filter({ hasText: 'Publisher' }).click();
+        await expect(heading(page)).toHaveText('Publisher');
+        await expect(heading(page)).toBeFocused();
+        const row = box(page, 'Used by').getByRole('link');
+        await expect(row).toContainText('Revision 1');
+        await expect(row).not.toContainText('Older revision');
+        console.tell('replace publisher');
+        await expect(row).toContainText('Older revision');
+        await row.focus();
+        console.tell('finish publisher');
+        await expect(heading(page)).toHaveText(
+            'There is no agent class called "__main__.Publisher" in use', { timeout: 15_000 });
+        await expect(heading(page)).toBeFocused();
+        await page.getByRole('main').getByRole('link', { name: 'Agents' }).click();
+        await expect(page).toHaveURL(`${console.url}/agents`);
+    });
+
+    test('a class that cannot be described says so, and what uses it', async ({ page, console }) => {
+        await page.route('**/api/agent-classes', async route => {
+            const response = await route.fetch();
+            const answer = await response.json();
+            answer.classes = answer.classes.map((entry: { id: string; name: string }) =>
+                (entry.name === 'Sampler' ? {
+                    id: entry.id, name: entry.name, module: '__main__', error: 'ValueError',
+                    workloads: [{ name: 'sampler', type: 'deployment', current: true }],
+                } : entry));
+            await route.fulfill({ json: answer });
+        });
+        await open(page, console, SAMPLER);
+        await expect(note(page)).toHaveText('It cannot be described');
+        await expect(page.getByRole('main')).toContainText(
+            'This class cannot be described (ValueError). '
+            + 'The log of the orchestrator says why.');
+        await expect(box(page, 'Life cycle')).toHaveCount(0);
+        await expect(box(page, 'Checks')).toHaveCount(0);
+        await expect(box(page, 'Used by').getByRole('link')).toContainText('sampler');
+        await expect(box(page, 'Class')).toContainText('__main__');
+    });
+
+    test('on a phone, in the dark and without motion', async ({ page, console }) => {
+        const found = complaints(page);
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+        await open(page, console, SAMPLER);
+        await expect(steps(page)).toHaveCount(5);
+        expect(await noSideways(page)).toBeLessThanOrEqual(0);
+        const more = await page.getByText('More', { exact: true }).boundingBox();
+        expect(more!.height).toBeGreaterThanOrEqual(44);
+        await expect(note(page)).toHaveCSS('color', 'rgb(255, 107, 94)');
+        await page.waitForLoadState('networkidle');
+        expect(found).toEqual([]);
+    });
+});
+
+test.describe('the page of a class made of another', () => {
+    test.use({ options: { extras: ['ticker'], server: ['--allow-control'] } });
+
+    test('the method that repeats is green only while an agent runs', async ({ page, console }) => {
+        await page.emulateMedia({ colorScheme: 'light' });
+        await open(page, console, '/agents/__main__.Ticker');
+        await expect(step(page, 'runner')).toContainText('Running now');
+        expect(await lineOf(page, 'runner')).toBe(GREEN);
+        expect(await lineOf(page, 'setup')).not.toBe(GREEN);
+        const scaled = await fetch(`${console.url}/api/workloads/ticker/scale`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"replicas": 0}',
+        });
+        expect(scaled.ok).toBe(true);
+        await expect(step(page, 'runner')).not.toContainText('Running now');
+        expect(await lineOf(page, 'runner')).not.toBe(GREEN);
+        await expect(box(page, 'Used by').getByRole('link')).toContainText('Stopped');
+    });
+
+    test('says where each method is from, and of what kind it is', async ({ page, console }) => {
+        await open(page, console, '/agents/__main__.Ticker');
+        await expect(step(page, 'setup')).toContainText('In Counting');
+        await expect(step(page, 'setup')).not.toContainText('From Periodic');
+        await expect(box(page, 'Class')).toContainText('ExtendsCounting');
+        const method = (name: string) =>
+            box(page, 'Methods of its own').getByRole('listitem').filter({ hasText: name });
+        await expect(method('unit()')).toContainText('Static');
+        await expect(method('unit()')).toContainText('In Counting');
+        await expect(method('half')).toContainText('Property');
+        await expect(method('_add()')).toContainText('Internal');
+        await expect(method('_add()')).toContainText('No docstring yet.');
+    });
+});
+
+test.describe('the page of a class behind a gateway', () => {
+    test.use({ options: { program: CODE_WITH_ROUTES } });
+
+    test('tells where a capability is open', async ({ page, console }) => {
+        await open(page, console, '/agents/__main__.Reporter');
+        await expect(box(page, 'Capabilities').getByRole('listitem')).toContainText(
+            'Answers within 30 s. Open over HTTP at /status and reporter.localhost.');
+        // A Deployment and a Job.
+        await expect(box(page, 'Used by').getByRole('link')).toHaveCount(2);
+        await expect(page.locator('body')).not.toContainText('default-secret');
+    });
+});
+
+test.describe('the page of one of two namesakes', () => {
+    test.use({ options: { extras: ['namesakes'] } });
+
+    test('is the one the address names, also when loaded again', async ({ page, console }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await open(page, console, '/agents/__main__.made.%3Clocals%3E.Made%232');
+        for (const again of [false, true]) {
+            if (again) await page.reload();
+            await expect(heading(page)).toHaveText('__main__.made.<locals>.Made#2');
+            await expect(note(page)).toHaveText('The second one.');
+            await expect(box(page, 'Used by').getByRole('link')).toContainText('made-b');
+        }
+        expect(await noSideways(page)).toBeLessThanOrEqual(0);
+    });
+});
+
+test('a class that is not in use', async ({ page, console }) => {
+    await open(page, console, '/agents/Ghost');
+    await expect(heading(page)).toHaveText('There is no agent class called "Ghost" in use');
+    await expect(link(page, 'Agents')).toHaveAttribute('aria-current', 'page');
+    await page.goto(`${console.url}/agents/100%25%`);
+    await expect(heading(page)).toContainText('There is no agent class called');
+    await page.goto(`${console.url}/agents/`);
+    await expect(heading(page)).toHaveText('Agents');
+});
+
+test('nothing is said to be missing before the classes are read', async ({ page, console }) => {
+    await page.route('**/api/agent-classes', () => {});
+    await open(page, console, '/agents/__main__.Report');
+    await expect(heading(page)).toHaveText('Report');
+    await expect(fact(page)).toHaveText('Reading the class');
+    await page.unroute('**/api/agent-classes');
+    await page.route('**/api/agent-classes', route => route.fulfill(
+        { status: 403, json: { detail: REFUSED } }));
+    await page.reload();
+    await expect(page.getByRole('main')).toContainText(REFUSED);
+    await expect(heading(page)).toHaveText('Report');
+});

@@ -5,7 +5,7 @@ import type { Agent, Workload } from '../api/types';
 import { useReducedMotion } from '../ui/motion';
 import { focusHeading } from './focus';
 import { useKeptRange } from './runsOfEngine';
-import { type Found, search, workloadName } from './search';
+import { type Found, nameIn, search } from './search';
 import styles from './SearchBox.module.css';
 
 const keyOf = ({ label, href }: Found) => JSON.stringify([label, href]);
@@ -18,7 +18,8 @@ function useGoTo() {
     const kept = useKeptRange();
     return (href: string) => {
         // The path does not change, so nothing else would take the focus of the option.
-        if (workloadName(pathname)?.name === workloadName(href)?.name) focusHeading();
+        const [here, there] = [pathname, href].map(path => nameIn(path, 'workloads')?.name);
+        if (here === there) focusHeading();
         void navigate(kept(href), { viewTransition: !reduced });
     };
 }

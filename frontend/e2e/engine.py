@@ -122,6 +122,37 @@ class Sampler(PeriodicThreadAgent):
         return sum(values) / len(values)
 
 
+class Counting(PeriodicThreadAgent):
+    """What another class is made of."""
+
+    def setup(self):
+        """Start from zero."""
+        super().setup()
+        self.count = 0
+
+    @staticmethod
+    def unit() -> str:
+        """Name what is counted."""
+        return "ticks"
+
+
+class Ticker(Counting):
+    """Counts. Its template is used as it should be."""
+
+    def runner(self):
+        """Count one more."""
+        super().runner()
+        self._add()
+
+    @property
+    def half(self) -> float:
+        """Half of the count."""
+        return self.count / 2
+
+    def _add(self) -> None:
+        self.count += 1
+
+
 def made(doc: str) -> type[BaseThreadAgent]:
     """Classes with one name: only their order tells them apart."""
 
@@ -177,6 +208,9 @@ EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
         DeploymentSpec("lingering", AgentTemplate(Lingering), 1)
     ),
     "classes": add_classes,
+    "ticker": lambda engine: engine.apply(
+        DeploymentSpec("ticker", AgentTemplate(Ticker), 1)
+    ),
     "namesakes": lambda engine: [
         engine.apply(DeploymentSpec(name, AgentTemplate(made(doc)), 1))
         for name, doc in (("made-a", "The first one."), ("made-b", "The second one."))
