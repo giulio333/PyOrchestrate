@@ -1,0 +1,27 @@
+{
+  "status": 200,
+  "body": {
+    "status": "success",
+    "error": null,
+    "code": 0,
+    "data": {
+      "total_agents": 5,
+      "running_agents": 5,
+      "max_workers": 12,
+      "waiting_agents": 0,
+      "command_interface_enabled": true,
+      "command_zmq_address": "tcp://127.0.0.1:5599",
+      "run_mode": "daemon",
+      "check_interval": 1,
+      "min_ready_time": 0.5,
+      "agent_start_timeout": 30.0,
+      "agent_stop_timeout": 10.0,
+      "history_max_events": 5000,
+      "allowed": "all",
+      "gateway": null
+    },
+    "request_id": "6fa3a24d-faa7-4687-aaa4-a3ce127c455e",
+    "timestamp": "2026-12-24T16:32:19.208999",
+    "protocol_version": "1.0"
+  }
+}

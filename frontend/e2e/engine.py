@@ -20,8 +20,14 @@ from PyOrchestrate import (
     JobSpec,
     Orchestrator,
     RunMode,
+    ServiceSpec,
 )
-from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
+from PyOrchestrate.core.agent import (
+    BaseProcessAgent,
+    BaseThreadAgent,
+    PeriodicThreadAgent,
+)
+from PyOrchestrate.core.capabilities import capability
 
 
 class Collector(BaseProcessAgent):
@@ -41,7 +47,10 @@ class Collector(BaseProcessAgent):
 
 
 class Publisher(BaseThreadAgent):
+    """Sends what was collected. There is nothing to correct in it."""
+
     def execute(self):
+        """Wait to be stopped."""
         super().execute()
         self.control_events.stop_event.wait()
 
@@ -84,6 +93,54 @@ class Lingering(BaseThreadAgent):
         time.sleep(6)
 
 
+class Sampler(PeriodicThreadAgent):
+    """Reads the sensors of a floor.
+
+    It keeps the last reading. <img src=x onerror=alert(1)>
+    """
+
+    class Config(PeriodicThreadAgent.Config):
+        floor: str = "default-secret"
+
+    config: Config
+    latest: float
+
+    def cycle(self):
+        """Takes the place of the template's, which is the mistake to show."""
+        self.control_events.stop_event.wait(0.2)
+
+    def runner(self):
+        """Read every sensor once."""
+        super().runner()
+
+    @capability(description="The last reading", timeout=2.0)
+    def reading(self, digits: int = 1) -> float:
+        return round(0.0, digits)
+
+    def average(self, values: list[float]) -> float:
+        """Return the mean of some readings."""
+        return sum(values) / len(values)
+
+
+def made(doc: str) -> type[BaseThreadAgent]:
+    """Classes with one name: only their order tells them apart."""
+
+    class Made(BaseThreadAgent):
+        __doc__ = doc
+
+        def execute(self):
+            """Wait to be stopped."""
+            super().execute()
+            self.control_events.stop_event.wait()
+
+    return Made
+
+
+def add_classes(engine: Orchestrator) -> None:
+    engine.apply(DeploymentSpec("sampler", AgentTemplate(Sampler), 1))
+    engine.apply_service(ServiceSpec("collector", "collector"))
+
+
 def add_done_jobs(engine: Orchestrator) -> None:
     """Jobs that end after cleanup has failed, one after the other."""
 
@@ -119,6 +176,11 @@ EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
     "lingering": lambda engine: engine.apply(
         DeploymentSpec("lingering", AgentTemplate(Lingering), 1)
     ),
+    "classes": add_classes,
+    "namesakes": lambda engine: [
+        engine.apply(DeploymentSpec(name, AgentTemplate(made(doc)), 1))
+        for name, doc in (("made-a", "The first one."), ("made-b", "The second one."))
+    ],
     # Replicas started from now on take a while to be ready.
     "slow": lambda engine: os.environ.update(CONSOLE_SLOW_START="3"),
 }
@@ -148,13 +210,20 @@ def obey(engine: Orchestrator) -> None:
 
     ``remove <name>`` forgets a workload; ``swap <name>`` then creates it again
     with the other type; ``rollout collector`` replaces its replicas with those of
-    a new revision.
+    a new revision. ``replace <name>`` gives a Deployment another class, which its
+    replicas take only with ``finish <name>``.
     """
     while received := os.read(sys.stdin.fileno(), 1024):
         for line in received.decode().splitlines():
             command, name = line.split(" ", 1)
             if command == "rollout":
                 engine.apply(DeploymentSpec(name, collector(interval=2.0), 3))
+                engine.rollout(name)
+                continue
+            if command == "replace":
+                engine.apply(DeploymentSpec(name, AgentTemplate(Lingering), 1))
+                continue
+            if command == "finish":
                 engine.rollout(name)
                 continue
             was_job = engine.workload(name).workload_type == "job"

@@ -1,0 +1,138 @@
+// What the Agents pages say of the classes, and in which order.
+import type { Check, ClassEntry, ClassesAnswer, DescribedClass, UsedBy } from '../../api/types';
+import type { Note } from '../headline';
+
+export const agentHref = (id: string) => `/agents/${encodeURIComponent(id)}`;
+
+const LEVELS = ['mistake', 'warning', 'tip'] as const;
+
+const has = (entry: ClassEntry, level: Check['level']) =>
+    entry.error === null && entry.checks.some(check => check.level === level);
+
+function rank(entry: ClassEntry): number {
+    if (entry.error !== null || has(entry, 'mistake')) return 0;
+    return has(entry, 'warning') ? 1 : 2;
+}
+
+const byText = (a: string, b: string) => a.localeCompare(b, 'en');
+
+/** What is wrong first, then what may be, then the rest; each by name. */
+export function orderClasses(classes: ClassEntry[]): ClassEntry[] {
+    return [...classes].sort((a, b) =>
+        rank(a) - rank(b) || byText(a.name, b.name) || byText(a.id, b.id));
+}
+
+/** The worst that was found in a class. */
+export function outcome(entry: ClassEntry): { state: string; tone: 'bad' | 'plain' | 'moving' } {
+    if (entry.error !== null) return { state: 'Cannot be described', tone: 'bad' };
+    const worst = LEVELS.find(level => has(entry, level));
+    if (!worst) return { state: 'Nothing found', tone: 'plain' };
+    const count = entry.checks.filter(check => check.level === worst).length;
+    const tone = { mistake: 'bad', warning: 'moving', tip: 'plain' } as const;
+    return { state: `${count} ${worst}${count === 1 ? '' : 's'}`, tone: tone[worst] };
+}
+
+/** The one line under the title of Agents. */
+export function classesNote(classes: ClassEntry[]): Note {
+    const wrong = classes.filter(entry => has(entry, 'mistake'));
+    if (wrong.length) {
+        const note = wrong.length === 1
+            ? `${wrong[0]!.name} has a mistake in how it uses its template`
+            : `${wrong.length} classes have a mistake in how they use their template`;
+        return { note, tone: 'bad' };
+    }
+    const unknown = classes.filter(entry => entry.error !== null);
+    if (unknown.length) {
+        const who = unknown.length === 1 ? unknown[0]!.name : `${unknown.length} classes`;
+        return { note: `${who} cannot be described`, tone: 'bad' };
+    }
+    const count = classes.filter(entry => has(entry, 'warning')).length;
+    if (count) return { note: `${count} ${count === 1 ? 'class has' : 'classes have'} a warning` };
+    return { note: 'No mistakes found' };
+}
+
+/** The first paragraph of a docstring on one line, and the rest as it is. */
+export function firstParagraph(doc: string | null): [string, string] {
+    const [first = '', ...rest] = (doc ?? '').split(/\n(?:[^\S\n]*\n)+/);
+    const after = (doc ?? '').slice(first.length).replace(/^(?:[^\S\n]*\n)+/, '');
+    return [first.replace(/\s+/g, ' ').trim(), rest.length ? after : ''];
+}
+
+/** The one line under the title of a class. */
+export function classNote(entry: ClassEntry): Note {
+    if (entry.error !== null) return { note: 'It cannot be described', tone: 'bad' };
+    const mistake = entry.checks.find(check => check.level === 'mistake');
+    if (mistake) return { note: mistake.title, tone: 'bad' };
+    return { note: firstParagraph(entry.doc)[0] || 'No docstring' };
+}
+
+export const kindOf = ({ template, runs_in }: DescribedClass) =>
+    `${template} agent, in a ${runs_in}`;
+
+export function place({ file, line }: { file: string | null; line: number | null }): string {
+    return file === null ? '' : line === null ? file : `${file}:${line}`;
+}
+
+/** One way to a class, from the outside in; what there is not is empty. */
+export interface Connection {
+    route: string;
+    service: string;
+    workload: string;
+    /** It leads nowhere, and the last name says so. */
+    missing: boolean;
+    /** The class that a rollout is replacing. */
+    older: boolean;
+    entry?: ClassEntry;
+}
+
+interface Use extends UsedBy { entry: ClassEntry }
+
+/** Every workload with its classes, the one it has now first. */
+const uses = (classes: ClassEntry[]): Use[] => classes
+    .flatMap(entry => entry.workloads.map(used => ({ ...used, entry })))
+    .sort((a, b) => byText(a.name, b.name) || Number(b.current) - Number(a.current));
+
+/** Route → Service → workload → class: the Routes first, then what has none. */
+export function connections({ classes, services, routes }: ClassesAnswer): Connection[] {
+    const all = uses(classes);
+    const ends = (route: string, service: string, found: Use[]) => found.map(
+        ({ name, current, entry }): Connection =>
+            ({ route, service, workload: name, missing: false, older: !current, entry }));
+    const nowhere = (route: string, service: string, workload: string): Connection =>
+        ({ route, service, workload, missing: true, older: false });
+    const through = (route: string, { name, workload }: { name: string; workload: string }) => {
+        const found = ends(route, name, all.filter(item => item.name === workload));
+        return found.length ? found : [nowhere(route, name, 'No workload')];
+    };
+    const routed = routes.flatMap(({ address, service }) => {
+        const found = services.find(item => item.name === service);
+        return found ? through(address, found) : [nowhere(address, 'No Service', '')];
+    });
+    const reached = new Set(routes.map(item => item.service));
+    const served = new Set(services.map(item => item.workload));
+    return [
+        ...routed,
+        ...services.filter(item => !reached.has(item.name)).flatMap(item => through('', item)),
+        ...ends('', '', all.filter(item => !served.has(item.name))),
+    ];
+}
+
+/** The class a workload has now, not the one a rollout is replacing. */
+export function currentClass(
+    answer: ClassesAnswer | undefined, workload: string,
+): ClassEntry | undefined {
+    return answer?.classes.find(entry =>
+        entry.workloads.some(used => used.current && used.name === workload));
+}
+
+/** The addresses at which a capability of a class can be called over HTTP. */
+export function openAt(
+    { services, routes }: ClassesAnswer, entry: ClassEntry, capability: string,
+): string[] {
+    const workloads = new Set(entry.workloads.map(used => used.name));
+    const reaching = new Set(services
+        .filter(service => workloads.has(service.workload)).map(service => service.name));
+    return routes
+        .filter(route => reaching.has(route.service) && route.capabilities.includes(capability))
+        .map(route => route.address);
+}

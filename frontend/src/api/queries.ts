@@ -3,10 +3,12 @@ import {
     focusManager, type QueryClient, queryOptions,
     useMutation, useQuery, useQueryClient,
 } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ApiError, request, setToken } from './client';
 import { type EngineState, readState } from './state';
-import type { ConsoleInfo, ManifestState, Workload } from './types';
+import type {
+    ClassesAnswer, ConsoleInfo, EngineStatus, ManifestState, Workload,
+} from './types';
 
 const INTERVAL_MS = 2000;
 const LONGEST_MS = 15_000;
@@ -185,6 +187,21 @@ export function useConsoleInfo() {
     return useQuery(consoleQuery(client, data));
 }
 
+const isOffline = (error: Error | null) =>
+    error instanceof ApiError && error.kind === 'offline';
+
+/** For what changes seldom: read when a page that shows it is opened. */
+const ON_OPENING = {
+    retry: false,
+    networkMode: 'always',
+    staleTime: Infinity,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
+    // A refusal is an answer; only no answer is asked again.
+    refetchInterval: ({ state }: { state: { error: Error | null; errorUpdateCount: number } }) =>
+        isOffline(state.error) && retryDelay(state.errorUpdateCount - 1),
+} as const;
+
 /**
  * The configuration, read once for each version of a workload and again when its
  * page is opened: ConfigMaps have versions of their own.
@@ -193,19 +210,52 @@ export function manifestQuery(instance: string, name: string, version: number) {
     return queryOptions({
         queryKey: ['manifest', instance, name, version],
         queryFn: ({ signal }) => request<ManifestState>('/api/manifest', undefined, signal),
-        retry: false,
-        networkMode: 'always',
-        staleTime: Infinity,
-        refetchOnMount: 'always',
-        refetchOnWindowFocus: false,
-        // A refusal is an answer; only no answer is asked again.
-        refetchInterval: query => isOffline(query.state.error)
-            && retryDelay(query.state.errorUpdateCount - 1),
+        ...ON_OPENING,
     });
 }
 
-const isOffline = (error: Error | null) =>
-    error instanceof ApiError && error.kind === 'offline';
+/** What the classes in use depend on, of what the engine is asked every 2 s. */
+const classesOf = (workloads: Workload[]) => JSON.stringify(workloads.map(item => [
+    item.name, item.workload_id, item.spec_version,
+    // The end of a rollout changes nothing else.
+    item.instance_revisions.map(({ revision }) => revision),
+]));
+
+/**
+ * The agent classes, read once for each set of workloads and again when a page that
+ * shows them is opened: Services and Routes have no part in that set.
+ */
+export function classesQuery(instance: string, workloads: Workload[]) {
+    return queryOptions({
+        queryKey: ['classes', instance, classesOf(workloads)],
+        queryFn: ({ signal }) => request<ClassesAnswer>('/api/agent-classes', undefined, signal),
+        ...ON_OPENING,
+    });
+}
+
+/**
+ * The agent classes in use. Those of before stay while the ones of other workloads
+ * are read, or get no answer: a component is to be of one orchestrator only.
+ */
+export function useClasses(
+    { instance, workloads }: EngineState,
+): { data?: ClassesAnswer; error: Error | null } {
+    const { data, error } = useQuery(classesQuery(instance, workloads));
+    const [last, setLast] = useState(data);
+    if (data && data !== last) setLast(data);
+    return { data: !error || isOffline(error) ? data ?? last : undefined, error };
+}
+
+/** The settings of the orchestrator, undefined until read and where it tells none. */
+export function useStatus(instance: string): EngineStatus | undefined {
+    const { data, error } = useQuery({
+        queryKey: ['status', instance],
+        queryFn: ({ signal }) =>
+            request<EngineStatus>('/api/orchestrator/status', undefined, signal),
+        ...ON_OPENING,
+    });
+    return !error || isOffline(error) ? data : undefined;
+}
 
 // A reading in flight may predate the change: it is aborted, not joined.
 function readAgain(client: QueryClient): void {

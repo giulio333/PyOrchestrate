@@ -9,9 +9,10 @@ import controlDisabled from './fixtures/error-control-disabled.json';
 import wrongToken from './fixtures/error-wrong-token.json';
 import workloads from './fixtures/workloads.json';
 import {
-    askForManifest, askForStats, cancelMutation, changeToken, consoleQuery, ENGINE_KEY,
+    askForManifest, askForStats, cancelMutation, changeToken, classesQuery, consoleQuery, ENGINE_KEY,
     engineError, engineQuery, holdReadings, rerunMutation, retryDelay, scaleMutation,
 } from './queries';
+import type { Workload } from './types';
 
 let fake: Fake;
 let client: QueryClient;
@@ -569,4 +570,55 @@ test('readings wait while the orchestrator is busy with one command', async () =
     expect(readings()).toBe(3);
     await tick(2000);
     expect(readings()).toBe(4);
+});
+
+const classReadings = () => fake.paths().filter(path => path === '/api/agent-classes').length;
+
+test('the classes are read again only when the workloads they are of change', async () => {
+    const [first, ...others] = workloads.body.data.workloads as Workload[];
+    const observer = new QueryObserver(client, classesQuery(INSTANCE, [first!, ...others]));
+    stops.push(observer.subscribe(() => {}));
+    const reading = async (instance: string, changes: Partial<Workload> = {}) => {
+        observer.setOptions(classesQuery(instance, [{ ...first!, ...changes }, ...others]));
+        await tick();
+        return classReadings();
+    };
+    await tick();
+    expect(observer.getCurrentResult().data?.classes).toHaveLength(5);
+    expect(await reading(INSTANCE)).toBe(1);
+    expect(await reading(INSTANCE, { ready: 0, active: 0, queued: 3 })).toBe(1);
+    const at = (...revisions: number[]) =>
+        ({ instance_revisions: revisions.map((revision, i) => ({ revision, instances: i + 1 })) });
+    expect(await reading(INSTANCE, at(1, 2))).toBe(2);
+    expect(await reading(INSTANCE, at(2))).toBe(3);
+    expect(await reading(INSTANCE, { instance_revisions: [{ revision: 2, instances: 9 }] })).toBe(3);
+    expect(await reading(INSTANCE, { ...at(2), spec_version: 9 })).toBe(4);
+    expect(await reading(INSTANCE, { ...at(2), spec_version: 9, workload_id: 'other' })).toBe(5);
+    expect(await reading('another', { ...at(2), spec_version: 9, workload_id: 'other' })).toBe(6);
+});
+
+test('a refusal of the classes is an answer, and no answer is asked again', async () => {
+    fake.every = controlDisabled;
+    const observer = new QueryObserver(client, classesQuery(INSTANCE, []));
+    stops.push(observer.subscribe(() => {}));
+    await tick(60_000);
+    expect(classReadings()).toBe(1);
+    expect(observer.getCurrentResult().error).toMatchObject({ kind: 'refused' });
+    fake.every = 'down';
+    void observer.refetch();
+    await tick();
+    fake.every = null;
+    await tick(15_000);
+    expect(observer.getCurrentResult()).toMatchObject({ error: null, data: { classes: { length: 5 } } });
+});
+
+test('opening a page reads the classes again: Services and Routes are not watched', async () => {
+    const open = async () => {
+        const observer = new QueryObserver(client, classesQuery(INSTANCE, []));
+        const stop = observer.subscribe(() => {});
+        await tick();
+        stop();
+        return classReadings();
+    };
+    expect([await open(), await open()]).toEqual([1, 2]);
 });
