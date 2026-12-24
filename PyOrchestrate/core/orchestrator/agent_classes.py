@@ -26,14 +26,16 @@ def _identifiers(classes: Iterable[type]) -> dict[type, str]:
     return found
 
 
-def _described(cls: type) -> dict[str, Any]:
+def _described(orchestrator: "Orchestrator", cls: type) -> dict[str, Any]:
     try:
         return {**asdict(describe_agent_class(cls)), "error": None}
     except Exception as error:  # It must not hide the other classes.
+        # Its text may come from the user's code, and hold a value.
+        orchestrator.logger.warning(f"Cannot describe {cls.__name__}: {error!r}")
         return {
             "name": cls.__name__,
             "module": cls.__module__,
-            "error": f"{type(error).__name__}: {error}",
+            "error": type(error).__name__,
         }
 
 
@@ -49,7 +51,7 @@ def list_agent_classes(
     Returns:
         ``instance``; ``classes``, each with its ``id``, its ``workloads``, what
         :func:`~PyOrchestrate.core.agent.description.describe_agent_class` tells
-        and ``error``, set when it could not be described; ``services`` and
+        and ``error``, the kind of exception when it could not be described; ``services`` and
         ``routes``, which say how the workloads are reached.
 
     Raises:
@@ -79,7 +81,7 @@ def list_agent_classes(
     return {
         "instance": orchestrator.instance_id,
         "classes": [
-            {"id": identifiers[cls], "workloads": used, **_described(cls)}
+            {"id": identifiers[cls], "workloads": used, **_described(orchestrator, cls)}
             for cls, used in workloads.items()
         ],
         "services": [

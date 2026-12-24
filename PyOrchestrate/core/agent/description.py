@@ -7,11 +7,21 @@ annotations are returned as they are.
 """
 
 from dataclasses import dataclass
+from enum import Enum
 import inspect
 import json
 from pathlib import Path
 import re
-from types import FunctionType
+from types import FunctionType, UnionType
+from typing import (
+    Annotated,
+    Any,
+    ForwardRef,
+    Literal,
+    Union,
+    get_args,
+    get_origin,
+)
 
 from PyOrchestrate.core.agent.checks import Check, check_agent_class
 from PyOrchestrate.core.agent.class_parts import (
@@ -19,6 +29,7 @@ from PyOrchestrate.core.agent.class_parts import (
     file_of,
     function_of,
     members,
+    names_in,
     parts,
     written,
 )
@@ -153,8 +164,56 @@ def _doc(value: object) -> str | None:
     return text or None
 
 
+def _name(value: object, name: str) -> str:
+    module = getattr(value, "__module__", None)
+    return name if module in (None, "builtins") else f"{module}.{name}"
+
+
+def _literal(value: object) -> str:
+    if isinstance(value, Enum):
+        return f"{_name(type(value), type(value).__qualname__)}.{value.name}"
+    if type(value) in (str, bytes, int, bool, type(None)):
+        return repr(value)
+    return f"{type(value).__name__}(...)"
+
+
+def _written_type(annotation: Any) -> str:
+    """Write an annotation without printing the objects it may hold."""
+    if isinstance(annotation, str):
+        return annotation
+    if isinstance(annotation, ForwardRef):
+        return annotation.__forward_arg__
+    if annotation is None or annotation is type(None):
+        return "None"
+    if annotation is Ellipsis:
+        return "..."
+    if isinstance(annotation, list):  # The parameters of a Callable.
+        return f"[{', '.join(map(_written_type, annotation))}]"
+    origin, arguments = get_origin(annotation), get_args(annotation)
+    if origin is Annotated:
+        return _written_type(arguments[0])
+    if origin is Literal:
+        return f"Literal[{', '.join(map(_literal, arguments))}]"
+    if origin in (Union, UnionType):
+        return " | ".join(map(_written_type, arguments))
+    if origin is not None:
+        name = _written_type(origin)
+        if not arguments:
+            return name
+        return f"{name}[{', '.join(map(_written_type, arguments))}]"
+    if isinstance(annotation, type):
+        return _name(annotation, annotation.__qualname__)
+    # A type variable, a NewType, an alias or a name like `typing.Self`.
+    if type(annotation).__module__ in ("typing", "typing_extensions"):
+        return _name(annotation, getattr(annotation, "__name__", "..."))
+    return f"{type(annotation).__name__}(...)"
+
+
 def annotation_text(annotation: object, module: str) -> str:
     """Render an annotation as its author wrote it, or close to that.
+
+    The metadata of an ``Annotated`` is left out, and no object in it is printed: it
+    may hold a value.
 
     Args:
         annotation: The annotation; a string is returned as it is.
@@ -163,9 +222,9 @@ def annotation_text(annotation: object, module: str) -> str:
     """
     if isinstance(annotation, str):
         return annotation
-    text = inspect.formatannotation(annotation)
-    left_out = rf"typing|PyOrchestrate(?:\.\w+)*|{re.escape(module)}"
-    return re.sub(rf"(?<![\w.])(?:{left_out})\.(?=\w)", "", text)
+    left_out = rf"typing|collections\.abc|PyOrchestrate(?:\.\w+)*|{re.escape(module)}"
+    text = _written_type(annotation)
+    return re.sub(rf"(?<![\w.'\"])(?:{left_out})\.(?=\w)", "", text)
 
 
 def _signature(function: FunctionType, kind: str) -> tuple[str | None, str | None]:
@@ -245,10 +304,16 @@ def _life_cycle(
     return tuple(steps)
 
 
-def _setting(name: str, classes: list[type]) -> Setting:
-    """Describe a field from the classes that declare it, the last one first."""
+def _setting(name: str, classes: list[type], given: bool) -> Setting:
+    """Describe a field.
+
+    Args:
+        name: The field.
+        classes: The ones that declare it, the last one first.
+        given: Whether the user's code gives it a value, in any way.
+    """
     first = next((c for c in reversed(classes) if is_framework(c)), None)
-    changed = not is_framework(classes[0])
+    changed = given or not is_framework(classes[0])
     owner = first or classes[-1]
     kind, default, in_code = None, None, False
     for cls in classes:
@@ -259,7 +324,7 @@ def _setting(name: str, classes: list[type]) -> Setting:
     for cls in classes:
         value = vars(cls).get(name, MISSING)
         if value is not MISSING:
-            in_code = not is_framework(cls)
+            in_code = given or not is_framework(cls)
             if not in_code and isinstance(value, (bool, int, float, str, type(None))):
                 default = json.dumps(value)
             break
@@ -275,10 +340,21 @@ def _setting(name: str, classes: list[type]) -> Setting:
 
 def _settings(cls: type) -> tuple[Setting, ...]:
     declared: dict[str, list[type]] = {}
+    # By a property or in __init__ as well: the template's default would be wrong.
+    given: set[str] = set()
     for part in parts(cls, "Config"):
         for name in members(part):
             declared.setdefault(name, []).append(part)
-    settings = [_setting(name, classes) for name, classes in declared.items()]
+        if not is_framework(part):
+            given |= {
+                name
+                for name, value in vars(part).items()
+                if not isinstance(value, type)
+            }
+            given |= names_in(vars(part).get("__init__"))
+    settings = [
+        _setting(name, classes, name in given) for name, classes in declared.items()
+    ]
     # The user's own first, then the template's from the closest one.
     order = ["Pool", "Periodic", "Looping", "Base"]
     settings.sort(

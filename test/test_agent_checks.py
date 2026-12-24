@@ -5,6 +5,7 @@ import functools
 import importlib.util
 import inspect
 from multiprocessing.process import BaseProcess
+import os
 from pathlib import Path
 import sys
 from threading import Thread
@@ -12,7 +13,7 @@ import time
 
 import pytest
 
-from PyOrchestrate import DeploymentSpec, JobSpec, Orchestrator
+from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, Orchestrator
 from PyOrchestrate.core.agent import (
     BaseProcessAgent,
     BaseThreadAgent,
@@ -483,30 +484,248 @@ class NoSettings(PeriodicThreadAgent):
         super().runner()
 
 
-def test_engine_agrees():
-    """The levels say what an orchestrator does with such classes."""
-    assert [c.level for c in check_agent_class(NeverWorks)][0] == "mistake"
-    engine = Orchestrator(
+class Quick(PeriodicThreadAgent.Config):
+    execution_interval: float = 0.01
+    limit: int = 1
+
+
+class NetMixin:
+    def setup(self) -> None:
+        self.net = "open"
+
+
+class CallsBothParents(NetMixin, PeriodicThreadAgent):
+    Config = Quick
+
+    def setup(self) -> None:
+        PeriodicThreadAgent.setup(self)
+        NetMixin.setup(self)
+
+    def runner(self) -> None:
+        super().runner()
+
+
+class Refuses(PeriodicThreadAgent):
+    Config = Quick
+
+    def setup(self) -> None:
+        raise NotImplementedError
+
+    def runner(self) -> None:
+        super().runner()
+
+
+class SkipsABase(Refuses):
+    def setup(self) -> None:
+        Template.setup(self)
+
+
+Template = PeriodicThreadAgent
+
+
+class CallsFromItsOwnMethod(PeriodicThreadAgent):
+    Config = Quick
+
+    def setup(self) -> None:
+        self._prepare()
+
+    def _prepare(self) -> None:
+        super().setup()
+
+    def runner(self) -> None:
+        super().runner()
+
+
+def prepare(agent: PeriodicThreadAgent) -> None:
+    PeriodicThreadAgent.setup(agent)
+
+
+class CallsFromAFunction(PeriodicThreadAgent):
+    Config = Quick
+
+    def setup(self) -> None:
+        prepare(self)
+
+    def runner(self) -> None:
+        super().runner()
+
+
+def template_first(function):
+    def wrapper(self):
+        getattr(super(type(self), self), function.__name__)()
+        return function(self)
+
+    return wrapper
+
+
+class CallsFromItsDecorator(PeriodicThreadAgent):
+    Config = Quick
+
+    @template_first
+    def setup(self) -> None:
+        self.net = "open"
+
+    def runner(self) -> None:
+        super().runner()
+
+
+class ComputedSettings(PeriodicThreadAgent):
+    class Config(BaseAgent.Config):
+        delay_compensation: bool = False
+        limit: int = 1
+
+        @property
+        def execution_interval(self) -> float:
+            return 0.01
+
+        def validate(self) -> list:
+            return super().validate()
+
+    config: Config  # type: ignore[assignment]
+
+    def runner(self) -> None:
+        super().runner()
+
+
+class NeverUsed:
+    """After the template: Python takes the methods of the template."""
+
+    def setup(self) -> None:
+        raise AssertionError("not called")
+
+    def stop(self) -> None:
+        raise AssertionError("not called")
+
+
+class MixinAfter(PeriodicThreadAgent, NeverUsed):
+    Config = Quick
+
+    def runner(self) -> None:
+        super().runner()
+
+
+CORRECT = [
+    CallsBothParents,
+    SkipsABase,
+    CallsFromItsOwnMethod,
+    CallsFromAFunction,
+    CallsFromItsDecorator,
+    ComputedSettings,
+    MixinAfter,
+]
+
+
+@pytest.fixture
+def engine() -> Iterator[Orchestrator]:
+    orchestrator = Orchestrator(
         Orchestrator.Config(
             run_mode=RunMode.DAEMON,
-            max_workers=4,
+            max_workers=8,
             check_interval=0.1,
             enable_command_interface=False,
         )
     )
-    engine.start()
+    orchestrator.start()
     try:
-        engine.apply(DeploymentSpec("never-works", NeverWorks, 1))
-        engine.apply(DeploymentSpec("no-settings", NoSettings, 1))
-        engine.apply(JobSpec("no-timer", NoTimer))
-        engine.apply(JobSpec("with-super", CycleWithSuper))
-        wait_for(lambda: engine.workload("never-works").ready == 1)
-        wait_for(lambda: engine.workload("no-timer").result is not None)
-        wait_for(lambda: engine.workload("with-super").result is not None)
-        wait_for(lambda: engine.workload("no-settings").attempts_started >= 2)
-        assert engine.workload("no-timer").result is OutcomeKind.FAILED
-        assert engine.workload("with-super").result is OutcomeKind.SUCCEEDED
-        assert "execution_interval" in (engine.workload("no-settings").reason or "")
-        assert not NeverWorks.worked
+        yield orchestrator
     finally:
-        engine.shutdown()
+        orchestrator.shutdown()
+
+
+@pytest.mark.parametrize("cls", CORRECT, ids=lambda cls: cls.__name__)
+def test_a_correct_agent_has_no_mistake(cls):
+    assert [item for item in found(cls) if item[0] == "mistake"] == []
+    # Its own Config loses the validation of the template's, and works.
+    expected = [("warning", "config-not-extended")] if cls is ComputedSettings else []
+    assert found(cls) == expected
+
+
+def test_the_correct_agents_work(engine):
+    for cls in CORRECT:
+        engine.apply(JobSpec(cls.__name__, cls))
+    wait_for(lambda: all(item.result is not None for item in engine.workloads()))
+    results = {item.name: item.result for item in engine.workloads()}
+    assert results == {cls.__name__: OutcomeKind.SUCCEEDED for cls in CORRECT}
+
+
+class NoSuperExecute(BaseThreadAgent):
+    def execute(self) -> None:
+        return None
+
+
+class OwnSettings(PeriodicThreadAgent):
+    class Config(BaseAgent.Config):
+        execution_interval: float = 0.01
+        delay_compensation: bool = False
+        limit: int = 1
+
+    config: Config  # type: ignore[assignment]
+
+    def runner(self) -> None:
+        super().runner()
+
+
+def test_agents_with_a_warning_work(engine):
+    for cls in (NoSuperExecute, OwnSettings):
+        assert [level for level, _ in found(cls)] == ["warning"]
+        engine.apply(JobSpec(cls.__name__, cls))
+    wait_for(lambda: all(item.result is not None for item in engine.workloads()))
+    assert {item.result for item in engine.workloads()} == {OutcomeKind.SUCCEEDED}
+
+
+class SaysWhereItStops(PeriodicProcessAgent):
+    class Config(PeriodicProcessAgent.Config):
+        folder: str = ""
+        execution_interval: float = 0.05
+        by_itself: bool = False
+
+    config: Config
+
+    def _say(self, name: str) -> None:
+        Path(self.config.folder, name).write_text(str(os.getpid()))
+
+    def runner(self) -> None:
+        super().runner()
+        if self.config.by_itself:
+            self.stop()
+
+    def on_stop(self) -> None:
+        self._say("on_stop")
+
+    def on_close(self) -> None:
+        self._say("on_close")
+
+
+@pytest.mark.parametrize("by_itself", [False, True])
+def test_where_on_stop_of_a_process_agent_runs(engine, tmp_path, by_itself):
+    """What the life cycle says of `on_stop` and `on_close`."""
+    config = SaysWhereItStops.Config(folder=str(tmp_path), by_itself=by_itself)
+    spec = AgentTemplate(SaysWhereItStops, config)
+    engine.apply(JobSpec("stops", spec))
+    if not by_itself:
+        wait_for(lambda: engine.workload("stops").ready == 1)
+        engine.cancel("stops")
+    wait_for(lambda: (tmp_path / "on_close").exists())
+    wait_for(lambda: engine.workload("stops").result is not None)
+    stopped, closed = (
+        int((tmp_path / name).read_text()) for name in ("on_stop", "on_close")
+    )
+    assert closed != os.getpid()
+    assert stopped == (closed if by_itself else os.getpid())
+
+
+def test_engine_agrees(engine):
+    """The levels say what an orchestrator does with such classes."""
+    assert [c.level for c in check_agent_class(NeverWorks)][0] == "mistake"
+    engine.apply(DeploymentSpec("never-works", NeverWorks, 1))
+    engine.apply(DeploymentSpec("no-settings", NoSettings, 1))
+    engine.apply(JobSpec("no-timer", NoTimer))
+    engine.apply(JobSpec("with-super", CycleWithSuper))
+    wait_for(lambda: engine.workload("never-works").ready == 1)
+    wait_for(lambda: engine.workload("no-timer").result is not None)
+    wait_for(lambda: engine.workload("with-super").result is not None)
+    wait_for(lambda: engine.workload("no-settings").attempts_started >= 2)
+    assert engine.workload("no-timer").result is OutcomeKind.FAILED
+    assert engine.workload("with-super").result is OutcomeKind.SUCCEEDED
+    assert "execution_interval" in (engine.workload("no-settings").reason or "")
+    assert not NeverWorks.worked
