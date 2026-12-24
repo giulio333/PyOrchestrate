@@ -136,6 +136,11 @@
     margin-left: calc(150px + var(--space-3) + 14px);
 }
 
+/* The button that sends: apart from the field and in line with it, as in the forms that add. */
+.actions > button:not(.action) {
+    margin: 10px 0 10px -14px;
+}
+
 .actions:empty {
     display: none;
 }
@@ -154,12 +159,16 @@
     transition: color var(--time-press);
 }
 
-.action:hover:not(:disabled) {
+.action:hover:not(:disabled, [aria-disabled='true']) {
     color: var(--ink);
 }
 
-.action:disabled {
+.action:is(:disabled, [aria-disabled='true']) {
     cursor: default;
+}
+
+.action[aria-disabled='true'] {
+    opacity: 0.35;
 }
 
 .checks {
@@ -192,7 +201,8 @@
 
 @media (max-width: 600px) {
     .actions,
-    .add {
+    .add,
+    .actions > button:not(.action) {
         margin-left: 0;
     }
 }

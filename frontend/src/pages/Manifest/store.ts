@@ -17,7 +17,7 @@ import { type DraftAction, reduce } from './reduce';
 const CHECK_MS = 400;
 // More than the server waits for the orchestrator: 5 s to find it, 30 s for its answer.
 const PATIENCE_MS = 40_000;
-const AGAIN = 'Enter the field and leave it to send it again';
+const LEAVE = 'Enter the field and leave it to send it again';
 // A press that ends takes less; of one on a scrollbar the end may never be told.
 const HOLD_MS = 3000;
 // What a person does with a control: the click has ended, and the browser would put
@@ -28,6 +28,7 @@ const DIRECT = new Set<DraftAction['type']>(['typed', 'adding', 'confirmed', 'ov
 export interface Typed {
     key: string;
     value: string;
+    again?: string;  // What sends it again, when leaving the field does not.
 }
 
 export class DraftStore {
@@ -156,7 +157,7 @@ export class DraftStore {
             return true;
         } catch (error) {
             // Not a key: in a value of several lines Enter is a line, and some have none.
-            const again = field && !isWrong(error) ? `. ${AGAIN}` : '';
+            const again = field && !isWrong(error) ? `. ${field.again ?? LEAVE}` : '';
             this.dispatch({ type: 'failed', detail: reasonOf(error) + again, ...field });
             return false;
         }

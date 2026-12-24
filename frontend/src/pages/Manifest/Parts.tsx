@@ -9,11 +9,16 @@ import styles from './Manifest.module.css';
 import { useKept, useTyped } from './useSent';
 
 /** What can be done to a field or to a resource; `name` says to which. */
-export function Action({ name, onPress, children }: {
-    name: string; onPress: () => void; children: ReactNode;
+export function Action({ name, blocked, onPress, children }: {
+    name: string;
+    /** As disabled, but the focus stays on it. */
+    blocked?: boolean;
+    onPress: () => void;
+    children: ReactNode;
 }) {
     return (
-        <button type="button" className={styles.action} aria-label={name} onClick={onPress}
+        <button type="button" className={styles.action} aria-label={name}
+            aria-disabled={blocked || undefined} onClick={blocked ? undefined : onPress}
             // Held down, a key would remove one thing after the other.
             onKeyDown={event => { if (event.repeat) event.preventDefault(); }}>
             {children}
@@ -102,7 +107,8 @@ export function ChoiceField({ path, value, build, ...select }:
 /**
  * The control that comes in the place of what was pressed gets the focus, once what is
  * drawn is what is wanted: not at once, because nothing is drawn while the pointer is
- * down, and not from whoever has gone on to something else meanwhile.
+ * down, and not from whoever has gone on to something else meanwhile. A field before a
+ * button, also if it is read only: a key pressed once more must do nothing there.
  */
 export function useFocusOn(drawn: string) {
     const box = useRef<HTMLDivElement>(null);
@@ -111,8 +117,7 @@ export function useFocusOn(drawn: string) {
         if (wanted.current !== drawn) return;
         wanted.current = null;
         if (!focusLost() && !box.current?.contains(document.activeElement)) return;
-        box.current?.querySelector<HTMLElement>('input:not([readonly]), textarea, select, button')
-            ?.focus();
+        box.current?.querySelector<HTMLElement>('input, textarea, select, button')?.focus();
     }, [drawn]);
     return {
         box,

@@ -1,11 +1,11 @@
 // One field of the configuration of a Deployment, wherever its value comes from.
-import { useState } from 'react';
-import type { Kind, Setting } from '../../api/types';
+import type { Kind } from '../../api/types';
+import { Button } from '../../ui/Button';
 import { Fact } from '../../ui/Fact';
 import { Field } from '../../ui/Field';
 import { Select } from '../../ui/Select';
 import { viewOf } from './draft';
-import { replaceReference, takeFrom, valueEdits, writeHere } from './edits';
+import { replaceReference, takeFrom, valueEdits } from './edits';
 import { canTake, keyOf, type SettingRow, sourcesOf, textOf } from './fields';
 import { Action, ChoiceField, Row, TextField, useFocusOn } from './Parts';
 import { useDraft } from './useDraft';
@@ -15,7 +15,6 @@ const BOOLEANS = [
     { value: '', label: 'Class default' }, { value: 'true', label: 'true' },
     { value: 'false', label: 'false' },
 ];
-const NO_SOURCE = { value: '', label: 'Pick a value of a ConfigMap' };
 
 const pathOf = (deployment: string, field: string, part = 'config') =>
     ['deployments', deployment, part, field];
@@ -38,100 +37,93 @@ function ValueField({ deployment, row, hint }: {
     return <TextField {...common} placeholder={value && 'Empty'} />;
 }
 
-/** `onGive` is told of each choice sent, which resolves to whether it was taken. */
-function Sources({ deployment, field, onGive, onBack }: {
-    deployment: string; field: string;
-    onGive: (taken: Promise<boolean>) => void; onBack: () => void;
-}) {
-    const sources = sourcesOf(viewOf(useDraft().state)).map(({ map, key }) => (
-        { value: JSON.stringify([map, key]), label: `${map}.${key}` }));
-    const { held, waiting, give, leave, error } = useKept(
-        pathOf(deployment, field, 'configRefs'), '',
-        chosen => takeFrom(deployment, field, ...JSON.parse(chosen) as [string, string]));
-    return (
-        <Select label={field} name={`ConfigMap for ${deployment} ${field}`} value={held}
-            // One on its way cannot be called back.
-            options={waiting ? sources : [NO_SOURCE, ...sources]}
-            onChange={chosen => (chosen ? onGive(give(chosen)) : onBack())}
-            onLeave={() => {
-                const taken = leave();
-                if (taken) onGive(taken);
-            }}
-            error={error} />
-    );
-}
-
 /** What is done to where the value comes from; the control it brings gets the focus. */
 function useOrigin(deployment: string, row: SettingRow) {
     const { store, state } = useDraft();
-    const [asked, setAsked] = useState(false);
-    const [own, source] = ['config', 'configRefs'].map(part =>
-        keyOf(pathOf(deployment, row.field, part))) as [string, string];
-    // A choice that was not taken is there to be corrected, also back from another page.
-    const picking = canTake(viewOf(state), row) && (asked || source in state.refused);
+    const [own, ref] = [pathOf(deployment, row.field), pathOf(deployment, row.field, 'configRefs')];
+    const { held, waiting, error, give, forget } = useKept(ref, '',
+        chosen => takeFrom(deployment, row.field, ...JSON.parse(chosen) as [string, string]),
+        'Press Take this value to send it again');
+    // Kept as what is written to add something, which it is until the button is pressed.
+    const [filled] = state.adding[keyOf(ref)] ?? [];
+    const fill = (...values: string[]) =>
+        store.dispatch({ type: 'adding', key: keyOf(ref), values });
+    const picking = canTake(viewOf(state), row) && (filled !== undefined || error !== undefined);
     const drawn = (is: SettingRow['is'], picks = false) => `${is} ${picks}`;
     const { box, want, unwant } = useFocusOn(drawn(row.is, picking));
-    /** Once it is taken no choice is open, wherever the value comes from next. */
+    /** Once it is taken no picker is open, wherever the value comes from next. */
     const bring = async (is: SettingRow['is'], taken: Promise<boolean>) => {
         want(drawn(is));
         const done = await taken;
-        if (done) setAsked(false);
+        if (done) fill();
         else unwant(drawn(is));
         return done;
     };
-    const forget = () => store.dispatch({ type: 'forgotten', key: source });
+    const chosen = waiting || error !== undefined ? held : filled ?? '';
+    const overridden = (on: boolean) =>
+        store.dispatch({ type: 'overridden', key: keyOf(own), on });
     return {
-        box, picking,
-        pick: () => { want(drawn('value', true)); setAsked(true); },
-        // Nothing was taken, so there is nothing to send, whatever is on its way.
-        back: () => { setAsked(true); forget(); },
-        choose: (taken: Promise<boolean>) => bring('reference', taken),
+        box, picking, chosen, waiting, error,
+        open: () => { want(drawn('value', true)); fill(''); },
+        choose: (next: string) => { fill(next); forget(); },
+        take: () => bring('reference', give(chosen)),
+        close: () => { want(drawn('value')); fill(); forget(); },
         useValue: () => bring('value', store.edit(replaceReference(deployment, row.field))),
-        // Leaving a control to press one of these two may have sent what is in it.
-        write: async (value?: Setting) => {
-            if (await bring('value', store.edit(writeHere(deployment, row.field, value)))) forget();
-        },
         keep: async (kind: Kind | null) => {
-            const path = pathOf(deployment, row.field);
-            if (await bring('code', store.edit(valueEdits(path, kind, '')))) {
-                store.dispatch({ type: 'overridden', key: own, on: false });
-            }
+            // Leaving the field to press the button may have sent what is in it.
+            if (await bring('code', store.edit(valueEdits(own, kind, '')))) overridden(false);
         },
-        takeOver: () => {
-            want(drawn('value'));
-            store.dispatch({ type: 'overridden', key: own, on: true });
-        },
+        takeOver: () => { want(drawn('value')); overridden(true); },
     };
 }
 
 type Origin = ReturnType<typeof useOrigin>;
 
+/** A form as those that add something: nothing is sent before its button is pressed. */
+function Picker({ field, label, origin }: { field: string; label: string; origin: Origin }) {
+    const { chosen, waiting, error, choose, take, close } = origin;
+    const sources = sourcesOf(viewOf(useDraft().state)).map(({ map, key }) => (
+        { value: JSON.stringify([map, key]), label: `${map}.${key}` }));
+    return (
+        <Row actions={<>
+            <Button label={`Take this value for ${label}`} onClick={() => void take()}
+                // What was chosen may be gone from the ConfigMap by now.
+                blocked={waiting || !sources.some(({ value }) => value === chosen)}>
+                Take this value
+            </Button>
+            <Action name={`Write ${label} here`} blocked={waiting} onPress={close}>
+                Write it here
+            </Action>
+        </>}>
+            <Select label={field} name={`ConfigMap for ${label}`} value={chosen}
+                options={[{ value: '', label: 'Pick a value of a ConfigMap' }, ...sources]}
+                onChange={choose} disabled={waiting} error={error} />
+        </Row>
+    );
+}
+
 /** The value typed here, or the ConfigMap to take it from instead. */
 function Editable({ deployment, row, hint, origin }: {
     deployment: string; row: Extract<SettingRow, { is: 'value' }>; hint: string; origin: Origin;
 }) {
-    const { field } = row;
-    const label = `${deployment} ${field}`;
-    const { picking, pick, back, choose, write, keep } = origin;
+    const label = `${deployment} ${row.field}`;
     const takes = canTake(viewOf(useDraft().state), row);
+    if (origin.picking) return <Picker field={row.field} label={label} origin={origin} />;
     return (
         <Row actions={<>
             {row.inCode && (
-                <Action name={`Keep the value of ${label}`} onPress={() => void keep(row.kind)}>
+                <Action name={`Keep the value of ${label}`}
+                    onPress={() => void origin.keep(row.kind)}>
                     Keep the one set in code
                 </Action>
             )}
             {takes && (
-                <Action name={picking ? `Write ${label} here` : `Take ${label} from a ConfigMap`}
-                    onPress={picking ? () => void write(row.value) : pick}>
-                    {picking ? 'Write it here' : 'Take from a ConfigMap'}
+                <Action name={`Take ${label} from a ConfigMap`} onPress={origin.open}>
+                    Take from a ConfigMap
                 </Action>
             )}
         </>}>
-            {picking
-                ? <Sources deployment={deployment} field={field}
-                    onGive={taken => void choose(taken)} onBack={back} />
-                : <ValueField deployment={deployment} row={row} hint={hint} />}
+            <ValueField deployment={deployment} row={row} hint={hint} />
         </Row>
     );
 }

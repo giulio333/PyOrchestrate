@@ -2,15 +2,23 @@
 // come late, are a refusal or never come, and hands that are quicker than them.
 import type { Locator, Page } from '@playwright/test';
 import {
-    CODE, EXAMPLE, WORDS, cannotPreview, change, changed, discard, discardButton, elsewhere, expect, expectYaml,
-    field, holdDrafts, open, press, preview, previewButton, replicas, scale, set, shown, stays,
-    test, typeOver, yaml,
+    CODE, EXAMPLE, WORDS, applyElsewhere, cannotPreview, change, changed, discard, discardButton,
+    elsewhere, expect, expectYaml, field, holdDrafts, open, press, preview, previewButton, replicas,
+    scale, set, shown, stays, test, typeOver, yaml,
 } from './manifest-page';
+import type { Console } from './server';
 
 const DRAFT = '**/api/manifest/draft';
 const LIMIT = 'system-disk min_free_percent';
 const deploymentOf = (page: Page, service: string) => field(page, `${service} workload`);
 const pathOf = (page: Page, address: string) => field(page, `Route ${address} path`);
+/** The form that `Take from a ConfigMap` opens. */
+const source = (page: Page) => field(page, `ConfigMap for ${LIMIT}`);
+const take = (page: Page) =>
+    page.getByRole('button', { name: `Take this value for ${LIMIT}`, exact: true });
+const write = (page: Page) =>
+    page.getByRole('button', { name: `Write ${LIMIT} here`, exact: true });
+const FIRST = 'disk-defaults.min_free_percent';
 
 test.describe.configure({ timeout: 60_000 });
 test.use({ options: { server: ['--allow-control'], program: EXAMPLE } });
@@ -31,11 +39,11 @@ test.describe('an answer that comes late', () => {
     test('leaves the focus where the person has gone', async ({ page, console }) => {
         await open(page, console);
         for (const ask of [
-            () => press(page, 'Use a value for system-disk min_free_percent'),
+            () => press(page, `Use a value for ${LIMIT}`),
             async () => {
-                await press(page, 'Take system-disk min_free_percent from a ConfigMap');
-                await field(page, 'ConfigMap for system-disk min_free_percent')
-                    .selectOption({ label: 'disk-defaults.min_free_percent' });
+                await press(page, `Take ${LIMIT} from a ConfigMap`);
+                await source(page).selectOption({ label: FIRST });
+                await take(page).click();
             },
         ]) {
             const release = await holdDrafts(page);
@@ -147,116 +155,18 @@ test.describe('a choice that is not taken', () => {
         await expect(value).toBeEditable();
         await press(page, 'Take system-disk min_free_percent from a ConfigMap');
         await lose(page);
-        const source = field(page, 'ConfigMap for system-disk min_free_percent');
-        await source.selectOption({ label: 'disk-defaults.min_free_percent' });
-        await expect(source).toHaveAttribute('aria-invalid', 'true');
+        await source(page).selectOption({ label: FIRST });
+        await take(page).click();
+        await expect(source(page)).toHaveAttribute('aria-invalid', 'true');
         await page.getByRole('link', { name: 'History', exact: true }).click();
         await expect(page.getByRole('heading', { level: 1, name: 'History' })).toBeVisible();
         await page.getByRole('link', { name: 'Manifest', exact: true }).click();
-        await expect(source).toHaveAttribute('aria-invalid', 'true');
-        await expect(source.locator('option:checked')).toHaveText('disk-defaults.min_free_percent');
+        await expect(source(page)).toHaveAttribute('aria-invalid', 'true');
+        await expect(source(page).locator('option:checked')).toHaveText(FIRST);
         await cannotPreview(page);
         await press(page, 'Write system-disk min_free_percent here');
         await expect(value).toHaveValue('10.0');
         await expect(previewButton(page)).toBeEnabled();
-    });
-
-    /** A value written here, then one of a ConfigMap that got no answer; the server is back. */
-    async function loseSource(page: Page) {
-        await press(page, `Use a value for ${LIMIT}`);
-        await expect(field(page, LIMIT)).toBeEditable();
-        await set(page, LIMIT, '7');
-        await press(page, `Take ${LIMIT} from a ConfigMap`);
-        await lose(page);
-        const source = field(page, `ConfigMap for ${LIMIT}`);
-        await expect(source).toBeFocused();
-        await source.selectOption({ label: 'disk-defaults.min_free_percent' });
-        await expect(source).toHaveAttribute('aria-invalid', 'true');
-        await expect(source).toBeFocused();
-        await page.unroute(DRAFT);
-        return source;
-    }
-
-    for (const how of ['mouse', 'keyboard']) {
-        test(`gives way to what is written here, pressed with the ${how}`, async ({
-            page, console,
-        }) => {
-            await open(page, console);
-            await loseSource(page);
-            // Leaving the choice sends it again, and the answer comes after the press.
-            const release = await holdDrafts(page);
-            if (how === 'mouse') await press(page, `Write ${LIMIT} here`);
-            else {
-                await page.keyboard.press('Tab');
-                await page.keyboard.press('Enter');
-            }
-            await page.waitForTimeout(200);
-            release();
-            const value = field(page, LIMIT);
-            await expect(value).toHaveValue('7.0');
-            await expect(value).toBeFocused();
-            await stays(page, async () => await value.isEditable()
-                && await value.inputValue() === '7.0');
-            await expect(previewButton(page)).toBeEnabled();
-            await expectYaml(page, /min_free_percent: 7\.0/);
-        });
-    }
-
-    test('is put back also while another edit is on its way', async ({ page, console }) => {
-        await open(page, console);
-        const source = await loseSource(page);
-        let release = () => {};
-        const gate = new Promise<void>(resolve => { release = resolve; });
-        // The choice, sent again on leaving it, is lost again; what follows waits.
-        await page.route(DRAFT, async route => {
-            const { edits } = route.request().postDataJSON() as { edits: { path: string[] }[] };
-            if (edits.some(({ path }) => path.includes('configRefs'))) return route.abort();
-            await gate;
-            await route.continue();
-        });
-        await field(page, 'temp-disk replicas').fill('2');
-        await page.keyboard.press('Enter');
-        await source.selectOption({ label: 'Pick a value of a ConfigMap' });
-        await expect(source).not.toHaveAttribute('aria-invalid');
-        await expect(source).toHaveValue('');
-        release();
-        await expect(previewButton(page)).toBeEnabled();
-        await expectYaml(page, /min_free_percent: 7\.0[^]*replicas: 2/);
-    });
-
-    test('taken by leaving it is as one taken at once', async ({ page, console }) => {
-        await open(page, console);
-        await loseSource(page);
-        await replicas(page).focus();
-        const value = field(page, LIMIT);
-        await expect(value).toHaveValue('disk-defaults.min_free_percent');
-        await expect(replicas(page)).toBeFocused();
-        await press(page, `Use a value for ${LIMIT}`);
-        await expect(value).toBeEditable();
-        await expect(value).toBeFocused();
-    });
-
-    test('taken while the YAML is looked at leaves no choice open behind', async ({
-        page, console,
-    }) => {
-        await open(page, console);
-        await loseSource(page);
-        const before = page.waitForResponse(DRAFT);
-        await press(page, 'YAML');
-        await before;
-        await expect(yaml(page)).toBeEditable();
-        const taken = await yaml(page).inputValue();
-        const text = changed(taken, `execution_interval: 5.0
-    configRefs:
-      min_free_percent:
-        configMap: disk-defaults
-`, `execution_interval: 5.0
-      min_free_percent: 8.0
-`);
-        await yaml(page).fill(text);
-        await press(page, 'Form');
-        await expect(field(page, LIMIT)).toHaveValue('8.0');
-        await expect(field(page, `ConfigMap for ${LIMIT}`)).toHaveCount(0);
     });
 
     test('is what a box is too', async ({ page, console }) => {
@@ -274,6 +184,239 @@ test.describe('a choice that is not taken', () => {
         await expect(box).not.toHaveAttribute('aria-invalid');
         await expect(previewButton(page)).toBeEnabled();
         await expect(discardButton(page)).toBeHidden();
+    });
+});
+
+test.describe('a value of a ConfigMap', () => {
+    /** One written here, and the form to take it from a ConfigMap instead, open. */
+    async function openPicker(page: Page) {
+        await press(page, `Use a value for ${LIMIT}`);
+        await expect(field(page, LIMIT)).toBeEditable();
+        await set(page, LIMIT, '7');
+        await expect(field(page, LIMIT)).toHaveValue('7.0');
+        await press(page, `Take ${LIMIT} from a ConfigMap`);
+        await expect(source(page)).toBeFocused();
+    }
+
+    /** The same, with a choice that got no answer; the server is back. */
+    async function loseSource(page: Page) {
+        await openPicker(page);
+        await lose(page);
+        await source(page).selectOption({ label: FIRST });
+        await take(page).click();
+        await expect(source(page)).toHaveAttribute('aria-invalid', 'true');
+        await expect(source(page)).toBeEnabled();
+        await page.unroute(DRAFT);
+    }
+
+    /** It is there as it was written, in the field and in the YAML, and can be previewed. */
+    async function expectWritten(page: Page, value: string) {
+        await expect(field(page, LIMIT)).toHaveValue(value);
+        await stays(page, async () => await field(page, LIMIT).isEditable()
+            && await field(page, LIMIT).inputValue() === value);
+        await expect(previewButton(page)).toBeEnabled();
+        await expectYaml(page, new RegExp(`min_free_percent: ${value}\n`));
+    }
+
+    /** A second one, beside that of the example. */
+    const addZone = (console: Console) => applyElsewhere(console,
+        [{ op: 'set', path: ['configMaps', 'disk-defaults', 'zone'], text: '99.0' }]);
+
+    /** How many edits are sent from now on. */
+    function countEdits(page: Page): () => number {
+        let sent = 0;
+        page.on('request', request => { sent += request.url().endsWith('/draft') ? 1 : 0; });
+        return () => sent;
+    }
+
+    test('is taken with a key pressed once more, which changes nothing', async ({
+        page, console,
+    }) => {
+        await addZone(console);
+        await open(page, console);
+        await openPicker(page);
+        await source(page).selectOption({ label: 'disk-defaults.zone' });
+        const release = await holdDrafts(page);
+        await page.keyboard.press('Tab');
+        await expect(take(page)).toBeFocused();
+        await page.keyboard.press('Enter');
+        for (const wait of [take(page), write(page)]) {
+            await expect(wait).toHaveAttribute('aria-disabled', 'true');
+        }
+        await expect(source(page)).toBeDisabled();
+        await page.keyboard.press('Tab');
+        await expect(write(page)).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(source(page)).toBeVisible();
+        release();
+        const value = field(page, LIMIT);
+        await expect(value).toHaveValue('disk-defaults.zone');
+        await expect(value).toBeFocused();
+        await page.keyboard.press('Enter');
+        await stays(page, async () => await value.inputValue() === 'disk-defaults.zone');
+        await expectYaml(page, /configMap: disk-defaults\n +key: zone\n/);
+        await expectYaml(page, /min_free_percent: 99/, false);
+    });
+
+    test('can be looked for by its name, and another chosen before it is taken', async ({
+        page, console,
+    }) => {
+        await addZone(console);
+        await open(page, console);
+        await openPicker(page);
+        const sent = countEdits(page);
+        await expect(take(page)).toHaveAttribute('aria-disabled', 'true');
+        // The first letters are of the other one too.
+        await page.keyboard.type('disk-defaults.z', { delay: 50 });
+        await expect(source(page).locator('option:checked')).toHaveText('disk-defaults.zone');
+        await source(page).selectOption({ label: FIRST });
+        await source(page).selectOption({ label: 'disk-defaults.zone' });
+        await replicas(page).click();
+        await page.waitForTimeout(300);
+        expect(sent()).toBe(0);
+        await take(page).click();
+        await expect(field(page, LIMIT)).toHaveValue('disk-defaults.zone');
+        await expect(field(page, LIMIT)).toBeFocused();
+        expect(sent()).toBe(1);
+        await expect(page.getByRole('alert')).toHaveCount(0);
+        await expectYaml(page, /configMap: disk-defaults\n +key: zone\n/);
+    });
+
+    test('cannot be taken once it is gone', async ({ page, console }) => {
+        await addZone(console);
+        await open(page, console);
+        await openPicker(page);
+        await source(page).selectOption({ label: 'disk-defaults.zone' });
+        await expect(take(page)).not.toHaveAttribute('aria-disabled');
+        await press(page, 'Remove zone from disk-defaults');
+        await expect(take(page)).toHaveAttribute('aria-disabled', 'true');
+        await source(page).selectOption({ label: FIRST });
+        await take(page).click();
+        await expect(field(page, LIMIT)).toHaveValue(FIRST);
+    });
+
+    for (const how of ['mouse', 'keyboard']) {
+        test(`without an answer gives way to what is written here, with the ${how}`, async ({
+            page, console,
+        }) => {
+            await open(page, console);
+            await loseSource(page);
+            const sent = countEdits(page);
+            await source(page).focus();
+            if (how === 'mouse') await write(page).click();
+            else {
+                await page.keyboard.press('Tab');
+                await page.keyboard.press('Tab');
+                // As long as a hand takes, and longer than an answer.
+                await page.waitForTimeout(300);
+                await page.keyboard.press('Enter');
+            }
+            await expect(field(page, LIMIT)).toBeFocused();
+            await expectWritten(page, '7.0');
+            expect(sent()).toBe(0);
+        });
+    }
+
+    test('without an answer stays, says how to send it again, and is taken then', async ({
+        page, console,
+    }) => {
+        await open(page, console);
+        await loseSource(page);
+        await expectKept(page, source(page), '["disk-defaults","min_free_percent"]',
+            'does not answer. Press Take this value to send it again$');
+        // Leaving it sends nothing.
+        const sent = countEdits(page);
+        await source(page).focus();
+        await replicas(page).click();
+        await page.waitForTimeout(300);
+        expect(sent()).toBe(0);
+        await take(page).press('Enter');
+        await expect(field(page, LIMIT)).toHaveValue(FIRST);
+        await expect(field(page, LIMIT)).toBeFocused();
+        await expect(previewButton(page)).toBeEnabled();
+    });
+
+    test('without an answer is forgotten by another choice', async ({ page, console }) => {
+        await open(page, console);
+        await loseSource(page);
+        const release = await holdDrafts(page);
+        await set(page, 'temp-disk replicas', '2');
+        await source(page).selectOption({ label: 'Pick a value of a ConfigMap' });
+        // At once, whatever else is on its way.
+        await expect(source(page)).not.toHaveAttribute('aria-invalid');
+        await expect(take(page)).toHaveAttribute('aria-disabled', 'true');
+        await write(page).click();
+        await expect(field(page, LIMIT)).toBeFocused();
+        release();
+        await expectWritten(page, '7.0');
+        await expectYaml(page, /replicas: 2/);
+    });
+
+    test('lost leaves the last value written, however late its answer', async ({
+        page, console,
+    }) => {
+        await open(page, console);
+        await openPicker(page);
+        await write(page).click();
+        let release = () => {};
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        await page.route(DRAFT, async route => {
+            await gate;
+            const { edits } = route.request().postDataJSON() as { edits: { path: string[] }[] };
+            await (edits.some(({ path }) => path.includes('configRefs'))
+                ? route.abort() : route.continue());
+        });
+        // All of it before the first answer.
+        await field(page, LIMIT).fill('8');
+        await press(page, `Take ${LIMIT} from a ConfigMap`);
+        await source(page).selectOption({ label: FIRST });
+        await take(page).click();
+        await write(page).click({ force: true });
+        await expect(source(page)).toBeVisible();
+        release();
+        await expect(source(page)).toHaveAttribute('aria-invalid', 'true');
+        await write(page).click();
+        await expectWritten(page, '8.0');
+    });
+
+    test('not taken yet leaves the last value written, however late its answer', async ({
+        page, console,
+    }) => {
+        await open(page, console);
+        await openPicker(page);
+        await write(page).click();
+        const release = await holdDrafts(page);
+        await field(page, LIMIT).fill('8');
+        await press(page, `Take ${LIMIT} from a ConfigMap`);
+        await source(page).selectOption({ label: FIRST });
+        await write(page).click();
+        await expect(field(page, LIMIT)).toBeFocused();
+        release();
+        await expectWritten(page, '8.0');
+    });
+
+    test('taken while the YAML is looked at leaves no form open behind', async ({
+        page, console,
+    }) => {
+        await open(page, console);
+        await openPicker(page);
+        const release = await holdDrafts(page);
+        await source(page).selectOption({ label: FIRST });
+        await take(page).click();
+        await press(page, 'YAML');
+        release();
+        await expect(yaml(page)).toHaveValue(/configRefs:\n +min_free_percent:[^]*configRefs:/);
+        const text = changed(await yaml(page).inputValue(), `execution_interval: 5.0
+    configRefs:
+      min_free_percent:
+        configMap: disk-defaults
+`, `execution_interval: 5.0
+      min_free_percent: 8.0
+`);
+        await yaml(page).fill(text);
+        await press(page, 'Form');
+        await expect(field(page, LIMIT)).toHaveValue('8.0');
+        await expect(source(page)).toHaveCount(0);
     });
 });
 

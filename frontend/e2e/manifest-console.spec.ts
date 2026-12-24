@@ -254,8 +254,10 @@ test.describe('with values set in code', () => {
         const source = field(page, 'ConfigMap for reporter title');
         await expect(source).toBeFocused();
         await source.selectOption({ label: 'shared.title' });
+        await press(page, 'Take this value for reporter title');
         await expect(title).toHaveValue('shared.title');
         await expect(title).not.toBeEditable();
+        await expect(title).toBeFocused();
         // Where it started from: there is no draft left.
         await expect(discardButton(page)).toBeHidden();
     });

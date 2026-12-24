@@ -102,14 +102,6 @@ export const replaceReference = (name: string, field: string): Build => view => 
         { op: 'set', path: inDeployment(name, 'config', field), ...value }];
 };
 
-/** The value there was before a reference, should an earlier edit have made one. */
-export const writeHere = (name: string, field: string, value?: Setting): Build => view => {
-    if (!referred(view, name, field)) return [];
-    const path = inDeployment(name, 'config', field);
-    return [remove(inDeployment(name, 'configRefs', field)),
-        ...(value ? [{ op: 'set', path, ...value } as const] : [])];
-};
-
 export const takeFrom = (name: string, field: string, map: string, key: string): Build => view => {
     const target = inDeployment(name, 'configRefs', field);
     const { config } = deploymentOf(view, name);

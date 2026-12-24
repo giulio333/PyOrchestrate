@@ -329,13 +329,15 @@ The line under the title says where things stand: that a draft changes nothing
 until you apply it, what is wrong with it, that it was applied, or why the page is
 read only. Beside a field, `Was 1.0` marks a change of the draft, `From a
 ConfigMap`, `Class default` and `Set in code` say where a value comes from, and
-`3 ready` or `1 of 3 ready` how the replicas are. **Take from a ConfigMap** and
-**Use a value instead** change where a value comes from.
+`3 ready` or `1 of 3 ready` how the replicas are. **Use a value instead** writes a
+value in place of the one of a ConfigMap. **Take from a ConfigMap** does the
+opposite: pick one and press **Take this value**, or go back with **Write it here**.
 
 A value that is refused, or that got no answer, stays where you typed or chose it,
 marked and with the reason under it. Nothing can be previewed until it is accepted
-or put back as it was: enter the field and leave it to send it again. The reason
-why a YAML text is wrong is under the text.
+or put back as it was. To send it again, enter the field and leave it, or press
+**Take this value** again for one of a ConfigMap. The reason why a YAML text is
+wrong is under the text.
 
 **Discard draft** drops the edits. After an apply, **Load previous version** makes
 a draft of what was running before it, to preview and apply like any other. The
