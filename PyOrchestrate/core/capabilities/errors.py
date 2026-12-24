@@ -17,3 +17,13 @@ class CapabilityError(Exception):
     def __init__(self, message: str, code: int) -> None:
         super().__init__(message)
         self.code = code
+
+
+class AgentStoppingError(CapabilityError):
+    """A Service call ended, or refused, because the calling agent stops."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The agent is stopping; a Service call in progress may still take effect",
+            503,
+        )
