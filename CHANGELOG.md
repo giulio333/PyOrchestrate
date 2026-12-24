@@ -37,6 +37,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   outlived the stop, has to expect the `503`. See
   [Calling a Service from an Agent](https://pyorchestrate.mintlify.app/learn/agents/capabilities#calling-a-service-from-an-agent).
 
+- `pyorchestrate agents` shows how the agent classes in use are made: the methods of the
+  template each one writes, its capabilities, methods, settings, attributes and plugins,
+  with docstrings and line numbers, and what to correct, such as `cycle()` overridden in
+  a `PeriodicAgent` or a `setup()` that does not call `super()`. The class is read, never
+  run, and no value written in the code is shown. The new command `agent_classes` is
+  allowed by every preset; add it to an `allowed_commands` set of your own. See
+  [`agents`](https://pyorchestrate.mintlify.app/cli/runtime-commands#agents).
+
+- `status` also tells the settings of the orchestrator: `run_mode`, `check_interval`,
+  `min_ready_time`, `agent_start_timeout`, `agent_stop_timeout`, `history_max_events`,
+  `allowed` (the preset, `all` or `custom`) and `gateway`, the address of the HTTP
+  gateway. `pyorchestrate status` prints the run mode, the commands and the gateway.
+
 - `JobSpec` and `DeploymentSpec` take the agent class directly:
   `orchestrator.apply(JobSpec("report", Report))`. `AgentTemplate` is needed only
   to give the agent a configuration, plugins or ConfigMap references, and specs

@@ -526,18 +526,6 @@ class CommandHandler:
             allowed = config.allowed_commands
             gateway = self.orchestrator.gateway_address
             return {
-                "run_mode": config.run_mode.value,
-                "check_interval": config.check_interval,
-                "min_ready_time": config.min_ready_time,
-                "agent_start_timeout": config.agent_start_timeout,
-                "agent_stop_timeout": config.agent_stop_timeout,
-                "history_max_events": config.history_max_events,
-                "allowed": (
-                    "all"
-                    if allowed is None
-                    else allowed.lower() if isinstance(allowed, str) else "custom"
-                ),
-                "gateway": f"{gateway[0]}:{gateway[1]}" if gateway else None,
                 "total_agents": len(self.orchestrator.memory.agents),
                 "running_agents": sum(
                     item.active for item in self.orchestrator.workloads()
@@ -552,6 +540,18 @@ class CommandHandler:
                     if self.orchestrator.config.enable_command_interface
                     else None
                 ),
+                "run_mode": config.run_mode.value,
+                "check_interval": config.check_interval,
+                "min_ready_time": config.min_ready_time,
+                "agent_start_timeout": config.agent_start_timeout,
+                "agent_stop_timeout": config.agent_stop_timeout,
+                "history_max_events": config.history_max_events,
+                "allowed": (
+                    "all"
+                    if allowed is None
+                    else allowed.lower() if isinstance(allowed, str) else "custom"
+                ),
+                "gateway": f"{gateway[0]}:{gateway[1]}" if gateway else None,
             }
 
         except Exception as e:

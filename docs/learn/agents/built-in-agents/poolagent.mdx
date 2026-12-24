@@ -39,3 +39,9 @@ Override `pre_runner()` or `post_runner()` for work alongside supervision.
 Call the superclass hooks when overriding setup or cleanup.
 
 See the [Agent API](/api/agent) and the [workload lifecycle guide](/learn/orchestrator/index).
+
+## Check your agent
+
+While it runs, `pyorchestrate agents` shows which of these methods a class uses and what
+to correct in it, such as a `super()` that is missing. See
+[`agents`](/cli/runtime-commands#agents).

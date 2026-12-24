@@ -124,6 +124,7 @@ The reason is always carried by `error`, and `code` classifies it:
 | `commands` | List commands allowed by the current orchestrator configuration |
 | `capabilities` | List the capabilities agents declare |
 | `invoke` | Call a capability of an agent and print its result |
+| `agents` | Show how the agent classes in use are made, and what to correct |
 | `history` | Read recent orchestrator events |
 | `history-stats` | Show aggregated event statistics |
 | `stats` | Continuously refresh agent resource statistics |
@@ -190,9 +191,22 @@ An orchestrator JSON response has this shape:
   "max_workers": 5,
   "waiting_agents": 1,
   "command_interface_enabled": true,
-  "command_zmq_address": "tcp://127.0.0.1:5555"
+  "command_zmq_address": "tcp://127.0.0.1:5555",
+  "run_mode": "daemon",
+  "check_interval": 1,
+  "min_ready_time": 3.0,
+  "agent_start_timeout": 30.0,
+  "agent_stop_timeout": 10.0,
+  "history_max_events": 5000,
+  "allowed": "production",
+  "gateway": "127.0.0.1:8001"
 }
 ```
+
+From `run_mode` on they are the [settings](/cli/configuration) it runs with.
+`allowed` is the name of the preset, `all` without restrictions, or `custom` for a set
+of commands. `gateway` is the address of the running
+[HTTP gateway](/learn/agents/gateway), or `null`.
 
 ## Workload commands
 
@@ -395,6 +409,126 @@ can fail with are listed in [Error Responses](#error-responses).
 Over the raw protocol, `invoke` takes `[agent, capability]`,
 `[agent, capability, arguments]` or `[agent, capability, arguments, timeout]`,
 with `arguments` an object and `timeout` a number of seconds greater than zero.
+
+## `agents`
+
+Show how the agent classes in use are made, and what to correct in the way they use
+their [template](/learn/agents/types), without opening their code:
+
+```bash
+pyorchestrate agents [CLASS_NAME] [--socket ZMQ_ADDRESS] [--format {table,json}]
+```
+
+Without a name it lists the classes, those with something to correct first:
+
+```text
+CLASS        TEMPLATE  RUNS IN  WORKLOADS               CHECKS
+DiskMonitor  Periodic  thread   system-disk, temp-disk  1 tip
+```
+
+A class is in use while a Deployment or a Job in `workloads` runs it, ended Jobs
+included. During a [rollout](/learn/orchestrator/deployments) to another class both
+are listed, the one still run by older replicas as `system-disk (older revision)`.
+The agents inside a [PoolAgent](/learn/agents/built-in-agents/poolagent) are not
+listed.
+
+With a name it tells all about one class:
+
+```text
+DiskMonitor
+Periodic agent, in a thread
+agents.DiskMonitor  agents.py:17
+
+Checks the free space of a disk at every interval.
+
+Checks
+  tip      Say what it does  agents.py:27
+           Add a docstring to: runner().
+
+Used by
+  system-disk
+  temp-disk
+
+Life cycle
+  setup()     from the template  Creates the timer. Override it to prepare what the agent needs, calling super().setup() first.
+  runner()    agents.py:27       No docstring.
+  on_stop()   from the template  Called when the agent is asked to stop, by whoever stops it.
+  on_close()  from the template  Called last, in the agent itself. Override it to release what setup() opened.
+
+Capabilities
+  status() -> DiskStatus | None  agents.py:36
+    Result of the latest disk check
+
+Settings
+  NAME                TYPE              DEFAULT      FROM
+  path                str               set in code  Config
+  min_free_percent    float             set in code  Config
+  execution_interval  float             1            Periodic
+  delay_compensation  bool              false        Periodic
+  limit               int               -1           Looping
+  logger_config       LoggerConfig      -            Base
+  validation_policy   ValidationPolicy  -            Base
+
+Attributes
+  latest  DiskStatus | None
+```
+
+Two classes with the same name are listed by identifier, the module and the qualified
+name, which is then what to ask for: the name alone is answered `409`. A class that is
+not in use is answered `404`.
+
+### What Is Checked
+
+| Level | Meaning |
+|---|---|
+| `mistake` | The agent fails, or does not do its work |
+| `warning` | It works, but loses something or relies on what may change |
+| `tip` | Advice |
+
+| `code` | Level | Reported when |
+|---|---|---|
+| `final-overridden` | `mistake`, or `warning` if it calls `super()` | A method the template runs the agent with is overridden, such as `cycle()` in a PeriodicAgent: `runner()` would never be called |
+| `super-not-called` | `mistake` | `setup()` of a PeriodicAgent or a PoolAgent does not call the one of the template |
+| `super-not-called` | `warning` | The same for `setup()` of a BaseAgent or a LoopingAgent, `execute()` of a BaseAgent and `on_close()` of a PoolAgent |
+| `config-settings-missing` | `mistake` | `Config` does not extend the one of the template, and lacks some of its settings |
+| `config-not-extended` | `warning` | It has all of them, but not their validation |
+| `docstrings-missing` | `tip` | The class, its required method or a public method of its own has no docstring |
+| `annotation-missing` | `tip` | The class redefines `Config` or `Plugin` without `config: Config` or `plugin: Plugin` |
+
+Only the use of the template is checked, and in doubt nothing is reported: a class
+with nothing to correct may still be wrong. Calling `super()` first in every hook
+stays the rule, also where the template does nothing yet and this command is silent.
+
+### What Is Not Shown
+
+The class is read as it was loaded and never run, so editing its file changes nothing
+until the orchestrator starts again.
+
+- Values written in the code are never shown, as they may be secrets: the default of a
+  setting is `set in code`, that of a parameter is `...`, and attributes and plugins
+  have only a name and a type. Docstrings, names and annotations are shown as they are.
+- A method that is written is not necessarily called.
+- Attributes made inside a method, and settings made only in the `__init__` of a
+  `Config`, are missing.
+- Settings and plugins are those of the class. An
+  [`AgentTemplate`](/learn/orchestrator/index#configure-the-agent) may give a workload
+  others, and the orchestrator may add a heartbeat plugin.
+
+### JSON
+
+`--format json` returns the answer of the `agent_classes` command:
+
+| Field | Content |
+|---|---|
+| `instance` | Identifies the running orchestrator, as in [`history`](#history) |
+| `classes` | One entry per class |
+| `services` | The `name` of each Service and its `workload` |
+| `routes` | The `address`, the `service` and the `capabilities` of each Route of the [gateway](/learn/agents/gateway) |
+
+An entry of `classes` has `id`, `workloads` (each with `name`, `type` and `current`,
+false when only older replicas run the class), `error` and what
+[`describe_agent_class`](/api/agent) returns. When a class cannot be described, `error`
+says why and only `id`, `name`, `module` and `workloads` come with it.
 
 ## `history`
 
