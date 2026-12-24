@@ -1,0 +1,302 @@
+"""What `describe_agent_class` tells of an agent class, without running it."""
+
+from collections import UserDict
+import functools
+import runpy
+from typing import Any
+
+import pytest
+
+from PyOrchestrate.core.agent import (
+    BaseProcessAgent,
+    BaseThreadAgent,
+    LoopingProcessAgent,
+    LoopingThreadAgent,
+    PeriodicProcessAgent,
+    PeriodicThreadAgent,
+    PoolProcessAgent,
+    PoolThreadAgent,
+)
+from PyOrchestrate.core.agent.description import describe_agent_class
+from PyOrchestrate.core.agent.template_info import template_of, user_classes
+from PyOrchestrate.core.capabilities import capability
+
+TEMPLATES = [
+    BaseProcessAgent,
+    BaseThreadAgent,
+    LoopingProcessAgent,
+    LoopingThreadAgent,
+    PeriodicProcessAgent,
+    PeriodicThreadAgent,
+    PoolProcessAgent,
+    PoolThreadAgent,
+]
+
+
+class Probe(PeriodicThreadAgent):
+    """Reads a probe.
+
+    Twice a second.
+    """
+
+    def setup(self) -> None:
+        super().setup()
+
+    def runner(self) -> None:
+        super().runner()
+
+    def read(self, channel: int, retries: int = 3) -> float:
+        """Read a channel."""
+        return 0.0
+
+    def _retry(self):
+        return None
+
+    @staticmethod
+    def scale(value: float) -> float:
+        return value
+
+    @property
+    def broken(self) -> int:
+        raise AssertionError("evaluated")
+
+    @capability(description="Latest reading")
+    def latest(self) -> float:
+        return 0.0
+
+
+class Overrides(PeriodicThreadAgent):
+    def cycle(self) -> None:  # type: ignore[misc]
+        return None
+
+    def runner(self) -> None:
+        super().runner()
+
+
+class Shared(PeriodicThreadAgent):
+    def runner(self) -> None:
+        super().runner()
+
+
+class Leaf(Shared):
+    pass
+
+
+def steps_of(cls: type) -> dict[str, Any]:
+    return {step.name: step for step in describe_agent_class(cls).life_cycle}
+
+
+def methods_of(cls: type) -> dict[str, Any]:
+    return {method.name: method for method in describe_agent_class(cls).methods}
+
+
+def test_identity():
+    probe = describe_agent_class(Probe)
+    assert (probe.name, probe.module) == ("Probe", __name__)
+    assert probe.file == "test_agent_description.py"
+    assert probe.doc == "Reads a probe.\n\nTwice a second."
+    assert (probe.template, probe.runs_in, probe.bases) == ("Periodic", "thread", ())
+    assert probe.line == vars(Probe).get("__firstlineno__")
+
+
+def test_life_cycle_is_told_in_order():
+    steps = describe_agent_class(Probe).life_cycle
+    assert [(s.name, s.status, s.required) for s in steps] == [
+        ("setup", "written", False),
+        ("runner", "written", True),
+        ("on_stop", "template", False),
+        ("on_close", "template", False),
+    ]
+    assert [s.name for s in steps if s.repeats] == ["runner"]
+    assert steps[2].method is None
+    assert describe_agent_class(Probe).managed == (
+        "run",
+        "stop",
+        "execute",
+        "safe_cycle",
+        "cycle",
+    )
+
+
+def test_methods_leave_out_life_cycle_and_capabilities():
+    methods = methods_of(Probe)
+    assert set(methods) == {"read", "_retry", "scale", "broken"}
+    read = methods["read"]
+    assert read.signature == "(channel: int, retries: int = ...)"
+    assert (read.returns, read.doc, read.kind) == ("float", "Read a channel.", "method")
+    assert (read.file, read.line) == (
+        "test_agent_description.py",
+        Probe.read.__code__.co_firstlineno,
+    )
+    assert not read.internal and read.defined_in is None
+    assert methods["_retry"].internal and methods["_retry"].doc is None
+    assert methods["_retry"].returns is None
+    assert (methods["scale"].kind, methods["scale"].signature) == (
+        "static",
+        "(value: float)",
+    )
+    assert (methods["broken"].kind, methods["broken"].signature) == ("property", None)
+    assert methods["broken"].returns == "int"
+
+
+def test_capabilities_are_told_apart():
+    (latest,) = describe_agent_class(Probe).capabilities
+    assert (latest.method.name, latest.method.returns) == ("latest", "float")
+    assert (latest.description, latest.side_effects, latest.timeout) == (
+        "Latest reading",
+        False,
+        30.0,
+    )
+
+
+def test_final_override_is_forbidden():
+    steps = describe_agent_class(Overrides).life_cycle
+    assert [(s.name, s.status) for s in steps][:3] == [
+        ("setup", "template"),
+        ("cycle", "forbidden"),
+        ("runner", "written"),
+    ]
+    assert steps[1].method.line == Overrides.cycle.__code__.co_firstlineno
+    assert methods_of(Overrides) == {}
+
+
+def test_a_final_method_outside_the_life_cycle_stays_among_the_methods():
+    class Validates(Shared):
+        def validate_config(self) -> None:  # type: ignore[misc]
+            return None
+
+    assert set(methods_of(Validates)) == {"validate_config"}
+    assert "validate_config" not in steps_of(Validates)
+
+
+def test_a_base_of_the_user_counts_as_written():
+    runner = steps_of(Leaf)["runner"]
+    assert runner.status == "written" and runner.method.defined_in == "Shared"
+    assert describe_agent_class(Leaf).bases == ("Shared",)
+    assert describe_agent_class(Leaf).file == "test_agent_description.py"
+
+
+def test_a_mixin_of_the_user_counts_as_written():
+    class Closes:
+        def on_close(self) -> None:
+            return None
+
+        def helper(self) -> None:
+            return None
+
+    class Mixed(Closes, Shared):
+        pass
+
+    on_close = steps_of(Mixed)["on_close"]
+    assert on_close.status == "written" and on_close.method.defined_in == "Closes"
+    assert methods_of(Mixed)["helper"].defined_in == "Closes"
+
+
+def test_on_stop_tells_where_it_runs():
+    class InProcess(PeriodicProcessAgent):
+        def runner(self) -> None:
+            super().runner()
+
+    assert "on a copy of the agent" in steps_of(InProcess)["on_stop"].summary
+    assert "on a copy of the agent" not in steps_of(Probe)["on_stop"].summary
+
+
+def test_class_of_a_script(tmp_path):
+    script = tmp_path / "script.py"
+    script.write_text(
+        "from PyOrchestrate.core.agent import BaseThreadAgent\n"
+        "class Worker(BaseThreadAgent):\n"
+        "    def execute(self):\n"
+        "        super().execute()\n"
+    )
+    worker = runpy.run_path(str(script), run_name="__main__")["Worker"]
+    described = describe_agent_class(worker)
+    assert (described.module, described.file) == ("__main__", "script.py")
+    assert str(tmp_path) not in repr(described)
+
+
+def test_package_named_like_the_framework():
+    extra = type("Extra", (Shared,), {"__module__": "PyOrchestrateExtras.agents"})
+    assert user_classes(extra) == (extra, Shared)
+
+
+def test_classes_of_the_standard_library_are_not_the_users():
+    class Listed(Shared, UserDict):
+        pass
+
+    assert user_classes(Listed) == (Listed, Shared)
+    # Made by `type()`, a class with an abstract base says it is from `abc`.
+    made = type("Made", (Shared,), {})
+    assert made.__module__ == "abc" and user_classes(made) == (made, Shared)
+    assert describe_agent_class(made).file is None
+    made = type("Made", (Shared,), {"runner": Shared.runner})
+    assert describe_agent_class(made).file == "test_agent_description.py"
+
+
+def test_long_docstring_is_cut():
+    long = type("Long", (Shared,), {"__doc__": "a" * 5000})
+    assert describe_agent_class(long).doc == "a" * 4000 + "…"
+
+
+def test_inherited_docstrings_are_not_its_own():
+    assert describe_agent_class(Leaf).doc is None
+    assert steps_of(Overrides)["runner"].method.doc is None
+
+
+def test_annotations_as_text():
+    class Quoted(Shared):
+        def guess(self, hint: "Missing", limit: "Missing" = None) -> "Unknown":  # type: ignore[name-defined]  # noqa: F821
+            return None
+
+        def own(self, other: Probe | None) -> list[Probe]:
+            return []
+
+    methods = methods_of(Quoted)
+    assert methods["guess"].signature == "(hint: Missing, limit: Missing = ...)"
+    assert methods["guess"].returns == "Unknown"
+    assert methods["own"].signature == "(other: Probe | None)"
+    assert methods["own"].returns == "list[Probe]"
+
+
+def test_decorated_method_is_described():
+    def logged(function):
+        @functools.wraps(function)
+        def wrapper(*args, **kwargs):
+            return function(*args, **kwargs)
+
+        return wrapper
+
+    def read(self, channel: int) -> float:
+        """Read it."""
+        return 0.0
+
+    line = read.__code__.co_firstlineno
+    decorated = type("Decorated", (Shared,), {"read": logged(read)})
+    method = methods_of(decorated)["read"]
+    assert (method.signature, method.returns) == ("(channel: int)", "float")
+    assert (method.doc, method.line) == ("Read it.", line)
+
+
+@pytest.mark.parametrize("agent", TEMPLATES, ids=lambda cls: cls.__name__)
+def test_table_matches_the_templates(agent):
+    public = {
+        name: value
+        for cls in reversed(agent.__mro__)
+        if cls.__module__.startswith("PyOrchestrate.")
+        for name, value in vars(cls).items()
+        if callable(value) and hasattr(value, "__code__") and not name.startswith("_")
+    }
+    final = {name for name, value in public.items() if hasattr(value, "__final__")}
+    template = template_of(agent)
+    hooks = {hook.name for hook in template.hooks}
+    not_hooks = {"on_message", "send_message", "call_service", "setup_logger"}
+    assert hooks == set(public) - final - not_hooks
+    assert {hook.name for hook in template.hooks if hook.required} == set(
+        agent.__abstractmethods__
+    )
+    assert set(template.managed) == final - {"validate_config"}
+
+
+def test_a_class_without_a_template_is_refused():
+    with pytest.raises(TypeError, match="not an agent"):
+        describe_agent_class(dict)
