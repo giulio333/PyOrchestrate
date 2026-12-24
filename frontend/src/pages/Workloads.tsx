@@ -63,6 +63,8 @@ function useFocusKept(names: string[]) {
     const rows = () => [...section.current!.querySelectorAll('a')];
     useLayoutEffect(() => {
         const at = names.indexOf(focused.current!);
+        // Gone for good: another of that name must not be given the focus.
+        if (at < 0) focused.current = null;
         const { activeElement, body } = document;
         if (at < 0 || (activeElement && activeElement !== body)) return;
         const row = rows()[at]!;

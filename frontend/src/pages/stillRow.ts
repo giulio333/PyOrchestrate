@@ -1,4 +1,4 @@
-// The row that is open stays where it is on the screen, whatever arrives above it.
+// What is open stays where it is on the screen, whatever arrives above or in it.
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 
 interface Place {
@@ -8,6 +8,8 @@ interface Place {
     top: number;
     pressed: boolean;
     filters: string;
+    /** The data open in the row, which is what is being read, and its place. */
+    data?: { element: Element; top: number };
 }
 
 // Between readings the user scrolls, which the place in the document ignores. A
@@ -20,6 +22,22 @@ const height = () => document.documentElement.getBoundingClientRect().height;
 type Side = 'paddingTop' | 'paddingBottom';
 const room = (page: HTMLElement, side: Side) => parseFloat(page.style[side]) || 0;
 const scroll = (top: number) => window.scrollTo({ top, behavior: 'instant' });
+
+/** How far what was being read has gone: the data open, else the row. */
+function moved(row: Element, before: Place): number {
+    const { data } = before;
+    if (data?.element.isConnected) return topOf(data.element, false) - data.top;
+    return topOf(row, before.pressed) - before.top;
+}
+
+/** The place to hold from now on: that of the row open, and of its data. */
+function placeOf(box: Element, at: string, filters: string): Place | null {
+    const row = rowOf(box, at);
+    if (!row) return null;
+    const element = box.querySelector(`${at} [data-recorded]`);
+    const data = element ? { element, top: topOf(element, false) } : undefined;
+    return { at, top: topOf(row, false), pressed: false, filters, data };
+}
 
 /** Scroll by `delta`, first making room if the page ends before that, on top or below. */
 function shift(page: HTMLElement, delta: number): void {
@@ -66,8 +84,8 @@ function lower(page: HTMLElement): void {
 }
 
 /**
- * Keep the row that `open` finds in `box` in place from one drawing to the next. The
- * returned function is told of what is about to be opened or closed.
+ * Keep what is open in the row that `open` finds in `box` in place from one drawing
+ * to the next. The returned function is told of what is about to be opened or closed.
  */
 export function useStillRow(
     box: RefObject<HTMLElement | null>, open: string | null, filters: string,
@@ -83,7 +101,7 @@ export function useStillRow(
         if (row && before && before.at === at) {
             // Other filters, other rows above, and nothing to correct. Chosen from
             // the row itself, it stays in sight; else the filter pressed does.
-            if (before.filters === filters) shift(page, topOf(row, before.pressed) - before.top);
+            if (before.filters === filters) shift(page, moved(row, before));
             else if (box.current!.contains(document.activeElement)) {
                 row.scrollIntoView({ block: 'nearest' });
             }
@@ -92,15 +110,13 @@ export function useStillRow(
         }
         if (open === null) lower(page);
         // What is inside the row that is open keeps its place with it.
-        const kept = rowOf(box.current!, open);
-        place.current = kept && open !== null
-            ? { at: open, top: topOf(kept, false), pressed: false, filters } : null;
+        place.current = open === null ? null : placeOf(box.current!, open, filters);
     });
     // Another width may move the row: that is where it has to stay from now on.
     useEffect(() => {
         const measure = () => {
-            const row = rowOf(box.current!, place.current?.at);
-            if (row) place.current!.top = topOf(row, false);
+            const held = place.current;
+            if (held) place.current = placeOf(box.current!, held.at, held.filters);
         };
         window.addEventListener('resize', measure);
         return () => window.removeEventListener('resize', measure);

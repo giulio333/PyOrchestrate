@@ -35,7 +35,8 @@
 }
 
 .day ol,
-.parts {
+.parts,
+.alone {
     margin: 0;
     padding: 0;
     list-style: none;
@@ -355,12 +356,30 @@
     }
 }
 
+/*
+ * Narrow: one small indent for the events of a row, none for the data, which is as
+ * wide for one event as for several, and keys above their values.
+ */
 @media (max-width: 600px) {
+    .told .parts {
+        padding-left: var(--space-4);
+    }
+
     .day li > .details {
         padding-left: var(--space-2);
     }
 
+    .day .parts li > .details {
+        margin-left: calc(-1 * var(--space-4));
+        padding-left: var(--space-2);
+    }
+
+    .details dl > div {
+        flex-direction: column;
+        gap: 0;
+    }
+
     .details dt {
-        flex-basis: 104px;
+        flex-basis: auto;
     }
 }

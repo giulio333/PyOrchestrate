@@ -19,7 +19,7 @@ function Recorded({ event, all, onOnly }: RecordedProps) {
     // First the whole name, which the row may cut.
     const fields = agent === null ? data : [['agent', agent] as const, ...data];
     return (
-        <div className={styles.details}>
+        <div className={styles.details} data-recorded>
             {fields.length > 0 && (
                 <dl>
                     {fields.map(([key, value], place) => (
@@ -50,22 +50,28 @@ interface DetailsProps extends Omit<RecordedProps, 'event'> {
     onEvent: (event: number | null, seq: number, button: Element) => void;
 }
 
+/** One event shows its data at once; several are listed, each to be opened. */
 export function Details({ row, event, onEvent, ...rest }: DetailsProps) {
     const { events } = row;
-    if (events.length === 1) return <Recorded event={events[0]!} {...rest} />;
+    const several = events.length > 1;
+    // The same elements for one and for more, so that the data of the one is still
+    // there, with its focus and its selection, when another joins it.
     return (
         // The oldest first: one that joins them pushes none away.
-        <ol className={styles.parts}>
+        <ol className={several ? styles.parts : styles.alone} role={several ? undefined : 'none'}>
             {events.map(item => {
-                const open = item.seq === event;
+                const open = !several || item.seq === event;
                 return (
-                    <li key={item.seq} data-part={item.seq}>
-                        <button type="button" aria-expanded={open} title={item.agent ?? undefined}
-                            onClick={click => onEvent(open ? null : item.seq, item.seq,
-                                click.currentTarget)}>
-                            <time>{clock(item.t_wall, true)}</time>
-                            <span>{item.agent}</span>
-                        </button>
+                    <li key={item.seq} data-part={item.seq} role={several ? undefined : 'none'}>
+                        {several && (
+                            <button type="button" aria-expanded={open}
+                                title={item.agent ?? undefined}
+                                onClick={click => onEvent(open ? null : item.seq, item.seq,
+                                    click.currentTarget)}>
+                                <time>{clock(item.t_wall, true)}</time>
+                                <span>{item.agent}</span>
+                            </button>
+                        )}
                         {open && <Recorded event={item} {...rest} />}
                     </li>
                 );

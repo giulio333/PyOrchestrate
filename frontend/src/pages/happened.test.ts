@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import type { HistoryEvent } from '../api/types';
-import { about, happened, hasFailed, namesNone, sentence } from './happened';
+import {
+    about, happened, hasFailed, latest, namesNone, rememberRows, sentence,
+} from './happened';
 
 type Data = Record<string, string>;
 
@@ -97,4 +99,54 @@ test('a name between quotes that no workload has is not one to keep', () => {
     expect(namesNone('nobody', names)).toBe(false);
     expect(namesNone('"', names)).toBe(false);
     expect(namesNone('', names)).toBe(false);
+});
+
+test('the rows are the same ones while the events that have a sentence are', () => {
+    const rowsOf = rememberRows();
+    const events = [start(1, 0, 'web'), ready(2, 1)];
+    const rows = rowsOf(events);
+    expect(rows).toEqual(happened(events));
+    expect(rowsOf([...events, ready(3, 2)])).toBe(rows);
+    // One forgotten that had no sentence changes nothing either.
+    expect(rowsOf([events[0]!])).toBe(rows);
+    const more = [...events, start(4, 3, 'web')];
+    expect(rowsOf(more)).not.toBe(rows);
+    expect(rowsOf(more)).toEqual(happened(more));
+});
+
+/** Scales, failures, Jobs, quiet events and pauses, as they come. */
+function long(count: number): HistoryEvent[] {
+    let at = 0;
+    return Array.from({ length: count }, (_, i) => {
+        at += i % 17 === 0 ? 30 : 1;
+        const workload = ['web', 'web', 'web', 'mail'][Math.floor(i / 7) % 4]!;
+        if (i % 3 === 0) return ready(i + 1, at);
+        if (i % 29 === 0) return end(i + 1, at, workload, 'failed', 'boom');
+        return start(i + 1, at, workload, i % 41 === 0 ? 'job' : 'deployment');
+    });
+}
+
+test('the latest rows are the last of all of them', () => {
+    const events = long(3000);
+    for (const length of [0, 1, 2, 9, 40, 3000]) {
+        for (const count of [1, 6]) {
+            const part = events.slice(0, length);
+            expect(latest(part, count)).toEqual(happened(part).slice(-count));
+        }
+    }
+});
+
+test('reads no further back than the latest rows take', () => {
+    const events = long(3000);
+    let oldest = events.length;
+    const watched = new Proxy(events, {
+        get(target, key) {
+            if (typeof key === 'string' && /^\d+$/.test(key)) {
+                oldest = Math.min(oldest, Number(key));
+            }
+            return Reflect.get(target, key) as unknown;
+        },
+    });
+    latest(watched, 6);
+    expect(oldest).toBeGreaterThan(2900);
 });

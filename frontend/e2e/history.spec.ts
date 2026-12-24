@@ -870,14 +870,15 @@ test.describe('while replicas come and go', () => {
             await opened.click();
             await expect(page.locator('dd').first()).toHaveText('web-40.');
             await page.evaluate(delta => scrollBy(0, delta), by);
-            const before = await y(opened);
+            const read = page.locator('dd').first();
+            const before = await y(read);
             const moves = await watchMoves(page);
             // One joins it, another is a row above.
             come('web', 'mail');
             await expect(opened).toContainText('web started 2 replicas');
             await expect(rows(page)).toHaveCount(41);
             await expect(opened).toHaveAttribute('aria-expanded', 'true');
-            expect(await y(opened)).toBe(before);
+            expect(await y(read)).toBe(before);
             expect(await moves()).toBe(0);
             // What was being read is still there, under its own event.
             await expect(parts(page)).toHaveCount(2);
@@ -885,6 +886,43 @@ test.describe('while replicas come and go', () => {
             await expect(page.locator('dd').first()).toHaveText('web-40.');
         });
     }
+
+    for (const [where, by] of [['at the top', 0], ['scrolled', 120]] as const) {
+        test(`a row of one that gets another keeps what is under it, ${where}`, async (
+            { page, console },
+        ) => {
+            const come = await story(page);
+            await openTold(page, console);
+            await list(page).locator('li[data-seq="40"] > button').click();
+            const other = button(page, 'Every event of this agent');
+            await other.focus();
+            await page.evaluate(delta => scrollBy(0, delta), by);
+            const kept = (await other.elementHandle())!;
+            const before = [await y(other), await y(page.locator('dd').first())];
+            come('web');
+            await expect(parts(page)).toHaveCount(2);
+            await expect(other).toBeFocused();
+            expect(await kept.evaluate(element => element.isConnected)).toBe(true);
+            expect([await y(other), await y(page.locator('dd').first())]).toEqual(before);
+        });
+    }
+
+    test.describe('on a phone', () => {
+        test.use({ viewport: { width: 390, height: 844 } });
+
+        test('the data stays as wide and where it was when its row gets another', async (
+            { page, console },
+        ) => {
+            const come = await story(page);
+            await openTold(page, console);
+            await list(page).locator('li[data-seq="40"] > button').click();
+            const data = page.locator('dl');
+            const before = await data.boundingBox();
+            come('web');
+            await expect(parts(page)).toHaveCount(2);
+            expect(await data.boundingBox()).toEqual(before);
+        });
+    });
 
     test('a scale is one row in both pages', async ({ page, console }) => {
         await openTold(page, console);

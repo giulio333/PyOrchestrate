@@ -11,7 +11,7 @@ import { Headline } from '../ui/Headline';
 import hidden from '../ui/hidden.module.css';
 import { useFilters } from './filters';
 import { useHeadingAfter } from './focus';
-import { about, happened, namesNone, nothing, type Row } from './happened';
+import { about, namesNone, nothing, rememberRows, type Row } from './happened';
 import { HistoryFilters } from './HistoryFilters';
 import { HistoryList } from './HistoryList';
 import type { Open } from './HistoryRow';
@@ -62,11 +62,16 @@ function Empty({ text, onClear }: { text: string; onClear?: () => void }) {
 
 type Filters = ReturnType<typeof useFilters>;
 
+// The same one, so that what is memoised on it is not made again.
+const NONE: HistoryEvent[] = [];
+
 /** The rows of the view, once when an event is new and not at every reading. */
 function useRows(events: HistoryEvent[], { view, agent, type }: Filters) {
     const all = view === 'all';
-    const told = useMemo(() => (all ? [] : happened(events)), [events, all]);
-    const ofAgent = useMemo(() => (all ? matching(events, agent, null) : []), [events, agent, all]);
+    const [rowsOf] = useState(rememberRows);
+    const told = useMemo(() => (all ? [] : rowsOf(events)), [events, all, rowsOf]);
+    const ofAgent = useMemo(
+        () => (all ? matching(events, agent, null) : NONE), [events, agent, all]);
     const counts = useMemo(() => typeCounts(ofAgent, type), [ofAgent, type]);
     const rows = useMemo<Row[]>(() => (all
         ? matching(ofAgent, '', type).map(item => ({ seq: item.seq, events: [item] }))

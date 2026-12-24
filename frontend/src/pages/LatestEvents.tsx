@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { HistoryEvent } from '../api/types';
 import { EventList } from '../ui/EventList';
 import { time } from '../ui/format';
-import { happened, nothing, sentence } from './happened';
+import { latest, nothing, sentence } from './happened';
 import styles from './Overview.module.css';
 
 const SHOWN = 5;
@@ -15,7 +15,7 @@ export function LatestEvents({ events, now, since }: {
     // The clock of a later reading changes only how yesterday is written.
     const day = new Date(now * 1000).toDateString();
     // One more than shows: it is the one pushed out.
-    const shown = useMemo(() => happened(events).slice(-SHOWN - 1).map(row => (
+    const shown = useMemo(() => latest(events, SHOWN + 1).map(row => (
         { seq: row.seq, time: time(row.events[0]!.t_wall, now), text: sentence(row) }
     )), [events, day]);
     return (

@@ -41,6 +41,40 @@ export function happened(events: HistoryEvent[]): Row[] {
     return rows;
 }
 
+/** `happened(events).slice(-count)`, reading no further back than that takes. */
+export function latest(events: HistoryEvent[], count: number): Row[] {
+    const back: HistoryEvent[] = [];
+    let rows = 0;
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+        const item = events[i]!;
+        if (event(item) === null) continue;
+        const after = back.at(-1);
+        if (!after || !joins(item, after)) {
+            if (rows === count) break;
+            rows += 1;
+        }
+        back.push(item);
+    }
+    return happened(back.reverse());
+}
+
+/**
+ * `happened`, giving the same rows while the events that have a sentence are the
+ * same: a reading that brings only others has nothing drawn again.
+ */
+export function rememberRows(): (events: HistoryEvent[]) => Row[] {
+    let told: HistoryEvent[] = [];
+    let rows: Row[] = [];
+    return events => {
+        const next = events.filter(item => event(item) !== null);
+        if (next.length !== told.length || next.some((item, i) => item !== told[i])) {
+            told = next;
+            rows = happened(next);
+        }
+        return rows;
+    };
+}
+
 export const sentence = ({ events }: Row): string => event(events[0]!, events.length)!;
 
 /** The rows about the workloads asked for by `text`, each as it is without it. */
