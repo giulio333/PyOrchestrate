@@ -8,8 +8,8 @@ import { jobRow, revisions } from './lines';
 
 const plural = (count: number) => `${count} ${count === 1 ? 'replica' : 'replicas'}`;
 
-// A replica of a rollout starts before the older one ends, or soon after.
-const GIVE_WAY_S = 60;
+/** A replica of a rollout starts before the older one ends, or so many seconds after. */
+export const GIVE_WAY_S = 60;
 
 /**
  * When the last replica of an older revision gave way: the start of the newest run

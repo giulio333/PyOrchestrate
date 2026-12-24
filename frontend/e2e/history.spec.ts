@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { Locator, Page } from '@playwright/test';
+import { applyElsewhere, EXAMPLE } from './manifest-page';
 import { type Console, expect, test } from './server';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -612,16 +613,51 @@ test.describe('on a phone', () => {
     ) => {
         await openTold(page, console);
         await scale(console, 5);
-        await expect(row(page, 'collector started 2 replicas')).toBeVisible({ timeout: 15_000 });
+        // One row with the first three, if they come within five seconds of them.
+        const joined = row(page, /collector started [25] replicas/);
+        await expect(joined).toBeVisible({ timeout: 15_000 });
         for (const shown of [page.getByTestId('fact'), view(page, 'Every event'), workload(page),
             rows(page).nth(4)]) {
             await expect(shown).toBeInViewport({ ratio: 1 });
         }
         expect(await y(workload(page))).toBeLessThan(await y(rows(page).first()));
         await expect(fold(page)).toHaveCount(0);
-        await row(page, 'collector started 2 replicas').click();
+        await joined.click();
         await parts(page).first().click();
         expect(await sideways(page)).toBeLessThanOrEqual(0);
+    });
+
+    test('a sentence has a second line if it needs one, and no more', async (
+        { page, console },
+    ) => {
+        const end = (seq: number, at: number, data: Record<string, string>): Told => ({
+            ...replica(seq, at, 'temperature-disk', 'agent_terminated'),
+            data: { workload: 'temperature-disk', workload_type: 'deployment', ...data },
+        });
+        await rewrite(page, (data, first) => {
+            const start = replica(1, data.now - 90, 'temperature-disk');
+            data.events = first ? [
+                { ...start, data: { ...start.data, revision: '2' } },
+                end(2, data.now - 90, { outcome: 'cancelled', revision: '1' }),
+                end(3, data.now - 80, { outcome: 'failed', reason: 'no room left '.repeat(20) }),
+                replica(4, data.now - 70, 'web'),
+            ] : [];
+        });
+        await openTold(page, console);
+        const whole = (text: string) => row(page, text).locator('> span').evaluate(words =>
+            words.scrollHeight <= words.clientHeight && words.scrollWidth <= words.clientWidth);
+        const height = async (text: string) => (await row(page, text).boundingBox())!.height;
+        const told = 'temperature-disk replaced a replica, now on revision 2';
+        expect(await whole(told)).toBe(true);
+        expect(await height('web started')).toBe(44);
+        expect(await height(told)).toBe(64);
+        expect(await height('temperature-disk failed')).toBe(64);
+        expect(await whole('temperature-disk failed')).toBe(false);
+        expect(await sideways(page)).toBeLessThanOrEqual(0);
+        // With room for it, a line is a line.
+        await page.setViewportSize({ width: 1000, height: 844 });
+        expect(await height(told)).toBe(44);
+        expect(await height('temperature-disk failed')).toBe(44);
     });
 
     test('the only type, taken off, gives the focus to the field', async ({ page, console }) => {
@@ -703,6 +739,50 @@ test('tells a rollout in one line', async ({ page, console }) => {
     await expect(latest).toContainText('collector replaced 3 replicas, now on revision 2');
 });
 
+test('an open row that becomes a rollout keeps what is open, and says which is which', async (
+    { page, console },
+) => {
+    await openTold(page, console);
+    await scale(console, 2);
+    const opened = row(page, /^\d\d:\d\d ?collector (stopped a replica|replaced)/).first();
+    await expect(opened).toContainText('collector stopped a replica', { timeout: 15_000 });
+    await opened.click();
+    const data = (await page.locator('[data-recorded]').elementHandle())!;
+    const name = await page.locator('dd').first().textContent();
+    console.tell('rollout collector');
+    await expect(opened).toContainText('collector replaced', { timeout: 20_000 });
+    await expect(opened).toHaveAttribute('aria-expanded', 'true');
+    // The one that was read is still open, with the word it had no need of when alone.
+    expect(await data.evaluate(element => element.isConnected)).toBe(true);
+    await expect(page.locator('dd').first()).toHaveText(name!);
+    await expect(parts(page).first()).toHaveAttribute('aria-expanded', 'true');
+    await expect(parts(page).first()).toContainText('stopped');
+    await expect(parts(page).nth(1)).toHaveAttribute('aria-expanded', 'false');
+    await expect(parts(page).nth(1)).toContainText('started');
+});
+
+test.describe('of a manifest', () => {
+    test.use({ options: { server: ['--allow-control'], program: EXAMPLE } });
+
+    test('two rollouts that go on together are a row each', async ({ page, console }) => {
+        test.setTimeout(90_000);
+        const set = (text: string, ...path: string[]) => ({ op: 'set', path, text });
+        const names = ['system-disk', 'temp-disk'];
+        await applyElsewhere(console, [set('5', 'orchestrator', 'maxWorkers'),
+            ...names.map(name => set('2', 'deployments', name, 'replicas'))]);
+        await openTold(page, console);
+        // Both read the ConfigMap. Two more seconds are for the replicas to be available.
+        await page.waitForTimeout(5000);
+        await applyElsewhere(console, [set('12.0', 'configMaps', 'disk-defaults', 'min_free_percent')]);
+        for (const name of names) {
+            await expect(row(page, `${name} replaced 2 replicas, now on revision 2`))
+                .toHaveCount(1, { timeout: 40_000 });
+            await expect(row(page, `${name} replaced`)).toHaveCount(1);
+            await expect(row(page, `${name} stopped`)).toHaveCount(0);
+        }
+    });
+});
+
 test('the view is in the address, and the name asked for survives it', async (
     { page, console },
 ) => {
@@ -772,7 +852,7 @@ test('finds a workload by its name, whole between quotes', async ({ page, consol
         const at = data.now - 60;
         data.events = first ? [
             replica(1, at, 'web'), replica(2, at, 'web'), replica(3, at, 'web-admin'),
-            replica(4, at, 'web'),
+            replica(4, at + 10, 'web'),
         ] : [];
     });
     await openTold(page, console);
@@ -782,7 +862,7 @@ test('finds a workload by its name, whole between quotes', async ({ page, consol
     await workload(page).fill('WEB');
     await expect(page).toHaveURL(/\?agent=WEB$/);
     await expect(sentences).toHaveText(all);
-    // The rows are those there were: what was between them does not join them.
+    // The rows are those there were: a filter joins none.
     await workload(page).fill('"web"');
     await expect(sentences).toHaveText([all[0]!, all[2]!]);
     await expect.poll(() => fact(page)).toBe('3 events');
@@ -943,6 +1023,8 @@ test.describe('while replicas come and go', () => {
 
     test('a scale is one row in both pages', async ({ page, console }) => {
         await openTold(page, console);
+        // Later than that they are no longer of the scale that started the first three.
+        await page.waitForTimeout(5000);
         await scale(console, 8);
         await expect(rows(page).first()).toContainText('collector started 5 replicas',
             { timeout: 15_000 });

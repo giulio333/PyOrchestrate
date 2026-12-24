@@ -210,11 +210,17 @@ stopped, what ended and what failed, with a cross and the reason. Replicas of a
 Deployment that start or stop one right after the other, within five seconds,
 are one line: `collector stopped 5 replicas`. A rollout is one line too,
 `collector replaced 3 replicas, now on revision 2`, and its number grows while it
-goes on: starts of a newer revision take the place of the replicas stopped. It is
-told in two lines or more when its steps are more than five seconds apart, for
-instance with slow agents or a long
-[`min_ready_time`](/api/orchestrator). A failure and a Job always have a line of
-their own. The latest events of the Overview are the same lines.
+goes on: starts of a newer revision take the place of the replicas stopped. Its
+steps may be up to a minute apart, because each waits for the replica before it to
+be ready: with slower agents, or a longer
+[`min_ready_time`](/api/orchestrator), it is told in more lines.
+
+What other Deployments and Jobs do in between separates nothing: two Deployments
+rolled out together, as after a change of the ConfigMap they both read, are two
+lines, each in the place of its first event. A Deployment scaled during a rollout
+has a line for that too: a rollout replaces one replica at a time, so what starts or
+stops beyond that is `collector started 9 replicas`. A failure and a Job always
+have a line of their own. The latest events of the Overview are the same lines.
 
 Open a line to read the data its event carries. One that joins several lists
 them first, each with its time and its agent, and in a rollout with `started` or

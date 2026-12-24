@@ -265,7 +265,9 @@ test.describe('with control', () => {
     test('says that replicas wait for a slot', async ({ page, console }) => {
         await open(page, console, 'collector');
         await cli(console, 'scale', 'collector', '14');
-        await expect(note(page)).toHaveText('3 replicas of collector are waiting for a slot');
+        // Eight agents in processes of their own start first.
+        await expect(note(page)).toHaveText('3 replicas of collector are waiting for a slot',
+            { timeout: 20_000 });
     });
 
     test('stops at the last free slot', async ({ page, console }) => {
