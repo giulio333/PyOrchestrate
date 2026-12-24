@@ -1,5 +1,8 @@
 // What the Agents pages say of the classes, and in which order.
-import type { Check, ClassEntry, ClassesAnswer, DescribedClass, UsedBy } from '../../api/types';
+import type { EngineState } from '../../api/state';
+import type {
+    Check, ClassEntry, ClassesAnswer, DescribedClass, LifeCycleStep, UsedBy, Workload,
+} from '../../api/types';
 import type { Note } from '../headline';
 
 export const agentHref = (id: string) => `/agents/${encodeURIComponent(id)}`;
@@ -148,4 +151,50 @@ export function openAt(
     return routes
         .filter(route => reaching.has(route.service) && route.capabilities.includes(capability))
         .map(route => route.address);
+}
+
+/** The other classes of a workload with the name of this one: a rollout between versions. */
+const sharesName = ({ classes }: ClassesAnswer, entry: ClassEntry, workload: string) =>
+    classes.some(other => other !== entry && other.name === entry.name
+        && other.workloads.some(used => used.name === workload));
+
+/** Whether an agent of the class is running. Agents tell the name of theirs alone. */
+export function isRunning(
+    answer: ClassesAnswer, entry: ClassEntry,
+    { agents, workloads }: Pick<EngineState, 'agents' | 'workloads'>,
+): boolean {
+    return agents.some(({ alive, class_name, workload, revision }) => {
+        const used = entry.workloads.find(item => item.name === workload);
+        if (!alive || !used || class_name !== entry.name) return false;
+        if (!sharesName(answer, entry, used.name)) return true;
+        const last = workloads.find(item => item.name === used.name)?.template_revision;
+        return used.current === (revision === last);
+    });
+}
+
+/** Whether the replicas of a workload are all of the class that this one is to replace. */
+export function notYet({ classes }: ClassesAnswer, entry: ClassEntry, workload: Workload): boolean {
+    const { name, template_revision, instance_revisions } = workload;
+    const is = (item: ClassEntry, current: boolean) =>
+        item.workloads.some(used => used.name === name && used.current === current);
+    return is(entry, true) && classes.some(other => is(other, false))
+        && !instance_revisions.some(({ revision }) => revision === template_revision);
+}
+
+/** Whether a mistake took the place of what repeats the work: nobody knows if it does. */
+export const loopReplaced = ({ checks }: DescribedClass) => checks.some(
+    ({ level, code }) => level === 'mistake' && code === 'final-overridden');
+
+/**
+ * What to say of a method: its docstring, or what the template does with it, and
+ * besides it what its author is to know.
+ */
+export function said(
+    { name, status, summary, method }: LifeCycleStep, runsIn: DescribedClass['runs_in'],
+): { doc: string | null; besides: string } {
+    const doc = method?.doc ?? null;
+    if (status !== 'written') return { doc: doc ?? summary, besides: '' };
+    if (doc === null) return { doc, besides: `No docstring yet. ${summary}` };
+    // It runs elsewhere than the rest of the agent, whatever the docstring says.
+    return { doc, besides: name === 'on_stop' && runsIn === 'process' ? summary : '' };
 }

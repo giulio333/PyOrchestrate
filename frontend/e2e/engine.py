@@ -25,6 +25,7 @@ from PyOrchestrate import (
 from PyOrchestrate.core.agent import (
     BaseProcessAgent,
     BaseThreadAgent,
+    LoopingProcessAgent,
     PeriodicThreadAgent,
 )
 from PyOrchestrate.core.capabilities import capability
@@ -157,6 +158,35 @@ class Ticker(Counting):
         self.count += 1
 
 
+def newer_ticker() -> type[PeriodicThreadAgent]:
+    """The same class once its file has changed: only a rollout brings it in."""
+
+    class NewerTicker(Ticker):
+        """Counts, in a newer way."""
+
+    NewerTicker.__name__ = "Ticker"
+    return NewerTicker
+
+
+class Drain(LoopingProcessAgent):
+    """Empties a queue."""
+
+    class Config(LoopingProcessAgent.Config):
+        longest_waiting_batches: (
+            dict[str, tuple[int, list[dict[str, float | None]]]] | None
+        ) = None
+
+    config: Config
+
+    def cycle(self):
+        super().cycle()
+        self.control_events.stop_event.wait(0.2)
+
+    def on_stop(self):
+        """Say that the queue is closed."""
+        super().on_stop()
+
+
 def made(doc: str) -> type[BaseThreadAgent]:
     """Classes with one name: only their order tells them apart."""
 
@@ -215,6 +245,9 @@ EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
     "ticker": lambda engine: engine.apply(
         DeploymentSpec("ticker", AgentTemplate(Ticker), 1)
     ),
+    "drain": lambda engine: engine.apply(
+        DeploymentSpec("drain", AgentTemplate(Drain), 1)
+    ),
     "namesakes": lambda engine: [
         engine.apply(DeploymentSpec(name, AgentTemplate(made(doc)), 1))
         for name, doc in (("made-a", "The first one."), ("made-b", "The second one."))
@@ -248,8 +281,8 @@ def obey(engine: Orchestrator) -> None:
 
     ``remove <name>`` forgets a workload; ``swap <name>`` then creates it again
     with the other type; ``rollout collector`` replaces its replicas with those of
-    a new revision. ``replace <name>`` gives a Deployment another class, which its
-    replicas take only with ``finish <name>``.
+    a new revision. ``replace <name>`` gives a Deployment another class, for ``ticker``
+    one of the same name, which its replicas take only with ``finish <name>``.
     """
     while received := os.read(sys.stdin.fileno(), 1024):
         for line in received.decode().splitlines():
@@ -259,7 +292,8 @@ def obey(engine: Orchestrator) -> None:
                 engine.rollout(name)
                 continue
             if command == "replace":
-                engine.apply(DeploymentSpec(name, AgentTemplate(Lingering), 1))
+                agent = newer_ticker() if name == "ticker" else Lingering
+                engine.apply(DeploymentSpec(name, AgentTemplate(agent), 1))
                 continue
             if command == "finish":
                 engine.rollout(name)

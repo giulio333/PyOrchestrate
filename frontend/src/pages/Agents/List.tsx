@@ -119,7 +119,8 @@ function Orchestrator({ data }: { data: EngineState }) {
             <Link className={workload.edit} to="/manifest">Edit in the manifest</Link>
             {settings.length > 0 && (
                 <p className={workload.why}>
-                    The run mode, the commands and the history are set when it starts.
+                    Only the worker slots can be changed while it runs. The rest is set
+                    when it starts.
                 </p>
             )}
         </section>

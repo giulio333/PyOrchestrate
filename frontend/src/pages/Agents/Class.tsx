@@ -2,7 +2,7 @@
 import { useMemo, useRef } from 'react';
 import { useViewTransitionState } from 'react-router';
 import type { EngineState } from '../../api/state';
-import type { ClassEntry, ClassesAnswer, UsedBy } from '../../api/types';
+import type { ClassEntry, ClassesAnswer } from '../../api/types';
 import { arrange } from '../../timeline/runs';
 import { Headline } from '../../ui/Headline';
 import { useHeadingAfter } from '../focus';
@@ -17,21 +17,26 @@ import { Checks } from './Checks';
 import { Doc } from './Doc';
 import { LifeCycle } from './LifeCycle';
 import { Attributes, Capabilities, Methods, Settings } from './Parts';
-import { agentHref, classNote, kindOf, lastPart, namedAmong, place } from './words';
+import {
+    agentHref, classNote, isRunning, kindOf, lastPart, namedAmong, notYet, place,
+} from './words';
 
-function UsedBy({ used, data }: { used: UsedBy[]; data: EngineState }) {
+function UsedBy({ answer, entry, data }: {
+    answer: ClassesAnswer; entry: ClassEntry; data: EngineState;
+}) {
     const runs = useRuns(data);
     const { workloads, clock } = data;
     const failing = useMemo(
         () => openFailure(workloads, arrange(runs, workloads), clock.engine)?.name,
         [runs, workloads, clock]);
     const alone = aloneAmong(workloads);
-    const rows = used.map(({ name, type, current }) => {
+    const rows = entry.workloads.map(({ name, type, current }) => {
         const item = workloads.find(other => other.name === name);
         // Removed since the classes were read, which they are about to be again.
         if (!item) return null;
+        const waits = notYet(answer, entry, item) ? 'Not rolled out yet' : undefined;
         const shared = {
-            workload: item, alone: alone(name), chip: current ? undefined : 'Older revision',
+            workload: item, alone: alone(name), chip: current ? waits : 'Older revision',
             // The title of this page is what turns into the one of the next.
             pressed: true,
         };
@@ -82,12 +87,6 @@ function Body({ answer, entry, data }: {
             </p>
         );
     }
-    // With the template's own method replaced, nobody knows what the agent repeats.
-    const replaced = entry.checks.some(
-        check => check.level === 'mistake' && check.code === 'final-overridden');
-    const on = !replaced && data.agents.some(agent =>
-        agent.alive && agent.class_name === entry.name
-        && entry.workloads.some(used => used.name === agent.workload));
     // Under the title there is its first paragraph, unless a mistake took its place.
     const told = classNote(entry).tone !== 'bad';
     return (
@@ -95,7 +94,7 @@ function Body({ answer, entry, data }: {
             <div className={styles.about}>
                 <Doc doc={entry.doc} of={entry.name} told={told} />
             </div>
-            <LifeCycle entry={entry} on={on} />
+            <LifeCycle entry={entry} on={isRunning(answer, entry, data)} />
             <Capabilities answer={answer} entry={entry} />
             <Methods methods={entry.methods} />
             <Settings settings={entry.settings} />
@@ -133,7 +132,7 @@ export function Class({ id, answer, error, data }: {
             {entry && (
                 <aside className={pages.aside}>
                     {entry.error === null && <Checks checks={entry.checks} />}
-                    <UsedBy used={entry.workloads} data={data} />
+                    <UsedBy answer={answer!} entry={entry} data={data} />
                     <Identity entry={entry} />
                 </aside>
             )}

@@ -2,8 +2,9 @@ import { expect, test } from 'vitest';
 import { ANSWER, described, failed, sampler } from './fake';
 import {
     agentHref, classesNote, classNote, connections, currentClass, firstParagraph, kindOf, lastPart,
-    listed, namedAmong, openAt, orderClasses, outcome, place,
+    isRunning, listed, loopReplaced, namedAmong, notYet, openAt, orderClasses, outcome, place, said,
 } from './words';
+import { live, workload } from '../../timeline/fake';
 
 const check = (level: 'mistake' | 'warning' | 'tip') => ({
     level, code: 'x', title: `A ${level}`, text: 'Do this.', file: 'app.py', line: 3,
@@ -178,4 +179,72 @@ test('names in a sentence', () => {
 test('a class is called by the end of its identifier until more is known', () => {
     expect(['app.Worker', 'app.made.<locals>.Made#2', 'Ghost', ''].map(lastPart))
         .toEqual(['Worker', 'Made#2', 'Ghost', '']);
+});
+
+/** Two versions of a class with one name: a rollout from the first to the second. */
+const versions = () => {
+    const before = { ...made('Worker'), id: 'v1.Worker', workloads: [old('api')] };
+    const after = { ...made('Worker'), id: 'v2.Worker', workloads: used('api') };
+    return { before, after, answer: { ...ANSWER, classes: [before, after] } };
+};
+const agent = (revision: number, changes = {}) =>
+    ({ ...live(`api-${revision}`, 'api'), class_name: 'Worker', revision, ...changes });
+const api = (...revisions: number[]) => workload('api', {
+    template_revision: 2, instance_revisions: revisions.map(revision => ({ revision, instances: 1 })),
+});
+
+test('a class runs when an agent of it does', () => {
+    const entry = { ...made('Worker'), workloads: used('api') };
+    const answer = { ...ANSWER, classes: [entry] };
+    const runs = (...agents: ReturnType<typeof agent>[]) =>
+        isRunning(answer, entry, { agents, workloads: [api(1)] });
+    expect(runs(agent(2))).toBe(true);
+    // An older revision, which has the same class with another configuration.
+    expect(runs(agent(1))).toBe(true);
+    expect(runs(agent(2, { alive: false }))).toBe(false);
+    expect(runs(agent(2, { class_name: 'Other' }))).toBe(false);
+    expect(runs(agent(2, { workload: 'other' }))).toBe(false);
+    expect(runs()).toBe(false);
+});
+
+test('of two classes with one name, each runs with the agents of its revision', () => {
+    const { before, after, answer } = versions();
+    const runs = (...agents: ReturnType<typeof agent>[]) => [before, after]
+        .map(entry => isRunning(answer, entry, { agents, workloads: [api(1, 2)] }));
+    expect(runs(agent(1))).toEqual([true, false]);
+    expect(runs(agent(1), agent(2))).toEqual([true, true]);
+    expect(runs(agent(2))).toEqual([false, true]);
+});
+
+test('a class that no replica has yet is waiting for its rollout', () => {
+    const { before, after, answer } = versions();
+    expect(notYet(answer, after, api(1))).toBe(true);
+    expect(notYet(answer, after, api(1, 2))).toBe(false);
+    expect(notYet(answer, before, api(1))).toBe(false);
+    // Nothing older is there: it is only starting, or has no replicas.
+    expect(notYet({ ...answer, classes: [after] }, after, api())).toBe(false);
+});
+
+test('a mistake that replaces the loop of the template leaves it unknown', () => {
+    expect(loopReplaced(sampler)).toBe(true);
+    expect(loopReplaced(made('A', 'mistake'))).toBe(false);
+    const works = { ...sampler, checks: [{ ...sampler.checks[0]!, level: 'warning' as const }] };
+    expect(loopReplaced(works)).toBe(false);
+});
+
+test('what is said of a method, and what its author is to know', () => {
+    const step = (name: string) => sampler.life_cycle.find(item => item.name === name)!;
+    expect(said(step('setup'), 'thread')).toEqual({ doc: step('setup').summary, besides: '' });
+    expect(said(step('runner'), 'thread')).toEqual({ doc: 'Read every sensor once.', besides: '' });
+    const runner = step('runner');
+    const bare = { ...runner, method: { ...runner.method!, doc: null } };
+    expect(said(bare, 'thread')).toEqual({
+        doc: null,
+        besides: 'No docstring yet. The work of the agent, repeated every execution_interval.',
+    });
+    expect(said({ ...bare, status: 'forbidden' }, 'thread')).toEqual({ doc: runner.summary, besides: '' });
+    // Where it runs is a surprise, whatever its author wrote.
+    const stop = { ...runner, name: 'on_stop', summary: 'On a copy.' };
+    expect(said(stop, 'process')).toEqual({ doc: 'Read every sensor once.', besides: 'On a copy.' });
+    expect(said(stop, 'thread')).toEqual({ doc: 'Read every sensor once.', besides: '' });
 });

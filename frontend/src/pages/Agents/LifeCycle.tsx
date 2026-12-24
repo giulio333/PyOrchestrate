@@ -6,22 +6,26 @@ import hidden from '../../ui/hidden.module.css';
 import pages from '../Overview.module.css';
 import styles from './Agents.module.css';
 import { Doc } from './Doc';
-import { listed, place } from './words';
+import { listed, loopReplaced, place, said } from './words';
 
 /** The sign of a step; the chips beside it say the same. */
 function Dot({ status, running }: { status: LifeCycleStep['status']; running: boolean }) {
     if (status === 'forbidden') {
         return <span className={styles.dot} aria-hidden="true"><Cross /></span>;
     }
-    const kind = running ? styles.running : status === 'template' ? styles.empty : styles.full;
-    return <span className={`${styles.dot} ${kind}`} aria-hidden="true" />;
+    const kind = status === 'template' ? styles.empty : styles.full;
+    return (
+        <span className={`${styles.dot} ${kind} ${running ? styles.running : ''}`}
+            aria-hidden="true" />
+    );
 }
 
-function Step({ step, template, on }: {
-    step: LifeCycleStep; template: string; on: boolean;
-}) {
-    const { name, summary, status, required, repeats, method } = step;
+function Step({ step, entry, on }: { step: LifeCycleStep; entry: DescribedClass; on: boolean }) {
+    const { name, status, required, method } = step;
+    const { template, runs_in } = entry;
+    const repeats = step.repeats && !loopReplaced(entry);
     const running = repeats && on;
+    const { doc, besides } = said(step, runs_in);
     return (
         <li className={running ? styles.loop : undefined}>
             <Dot status={status} running={running} />
@@ -35,9 +39,8 @@ function Step({ step, template, on }: {
                 {running && <span className={hidden.hidden}>Running now</span>}
                 {method && <span className={styles.where}>{place(method)}</span>}
             </div>
-            <Doc doc={status === 'template' ? summary : method?.doc ?? null} of={`${name}()`}
-                otherwise={status === 'forbidden' ? summary
-                    : 'No docstring yet: what you write there appears here.'} />
+            <Doc doc={doc} of={`${name}()`} />
+            {besides && <p className={styles.does}>{besides}</p>}
         </li>
     );
 }
@@ -57,7 +60,7 @@ export function LifeCycle({ entry, on }: {
             </p>
             <ol className={styles.life}>
                 {life_cycle.map(step => (
-                    <Step key={step.name} step={step} template={template} on={on} />
+                    <Step key={step.name} step={step} entry={entry} on={on} />
                 ))}
             </ol>
             <p className={styles.small}>

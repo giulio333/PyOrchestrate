@@ -194,8 +194,9 @@ they use the template: first the classes with a mistake, then those with a warni
 line under the title says the most important of these. **How they are connected** goes
 from a [Route](/learn/agents/gateway) to its Service, workload and class; a Route or a
 Service that leads nowhere says so. **Orchestrator** shows the worker slots and the
-settings that [`status`](/cli/runtime-commands#status) tells. Those of a manifest are
-changed on the [Manifest page](#edit-the-running-configuration).
+settings that [`status`](/cli/runtime-commands#status) tells. Of these only the worker
+slots can be changed while it runs, on the
+[Manifest page](#edit-the-running-configuration).
 
 <img
   src="/images/console-agent-class-light.png"
@@ -213,13 +214,14 @@ The page of a class lets you understand an agent without opening its code:
 - **Life cycle**: the methods the template calls, in the order they run. A full dot is
   one written in the class, an empty one comes from the template and a cross is one that
   must not be overridden. The line after the method that repeats is green while an agent
-  of the class runs.
+  of the class runs, unless a mistake takes the place of what repeats it.
 - **Capabilities**, with the addresses at which the gateway opens each one, **Methods of
   its own**, **Settings** and **Attributes**. What a class has none of is left out.
 - **Checks**: what to correct, with the file and the line. The levels and the cases are
   those of [`pyorchestrate agents`](/cli/runtime-commands#what-is-checked).
 - **Used by**: the workloads of the class. During a rollout to another class, the one
-  still run by older replicas says `Older revision`.
+  still run by older replicas says `Older revision`, and the new one says
+  `Not rolled out yet` until a replica has it.
 
 A docstring shows its first paragraph, and **More** opens the rest. A value written in
 the code is never shown, as it may be a secret: the page says `Set in code`. What else is

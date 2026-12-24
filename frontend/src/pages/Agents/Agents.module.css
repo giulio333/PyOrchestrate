@@ -27,6 +27,12 @@
     padding: var(--space-3) var(--space-3) var(--space-3) 0;
     text-align: left;
     vertical-align: top;
+    /* A long word widens its column, and the box around the table scrolls. */
+    overflow-wrap: break-word;
+}
+
+/* A type may be of any length: it is what gives way. */
+.scroll td:nth-child(2) {
     overflow-wrap: anywhere;
 }
 
@@ -201,8 +207,7 @@
 }
 
 .full::after,
-.empty::after,
-.running::after {
+.empty::after {
     content: '';
     width: 8px;
     height: 8px;
@@ -219,8 +224,12 @@
     background: var(--good-halo);
 }
 
-.running::after {
+.full.running::after {
     background: var(--good);
+}
+
+.empty.running::after {
+    box-shadow: inset 0 0 0 2px var(--good);
 }
 
 .check {

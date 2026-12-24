@@ -146,7 +146,9 @@ def test_agents_card_of_a_class_with_a_mistake(run):
     assert re.search(rf"cycle\(\) +not to be overridden +{FILE}:{line}", card)
     assert re.search(r"_retry\(times: int = \.\.\.\) -> bool", card)
     # Where it runs is to be known, whatever the docstring says.
-    assert re.search(r"on_stop\(\) .+ Close the probe\. .+ on a copy of the agent", card)
+    assert re.search(
+        r"on_stop\(\) .+ Close the probe\. .+ on a copy of the agent", card
+    )
 
 
 def test_agents_json(run, engine):

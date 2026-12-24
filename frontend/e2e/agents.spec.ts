@@ -77,7 +77,7 @@ test.describe('the classes in use', () => {
             'Event history5000 events',
         ]);
         await expect(settings).toContainText(
-            'The run mode, the commands and the history are set when it starts.');
+            'Only the worker slots can be changed while it runs. The rest is set when it starts.');
         await settings.getByRole('link', { name: 'Edit in the manifest' }).click();
         await expect(page).toHaveURL(`${console.url}/manifest`);
     });
@@ -188,7 +188,7 @@ test.describe('without the permission', () => {
         // Nor is `status` allowed: the slots are known all the same.
         await expect(box(page, 'Orchestrator').locator('dl > div')).toHaveText(
             [/^Worker slots\d of 12 in use$/]);
-        await expect(box(page, 'Orchestrator')).not.toContainText('are set when it starts');
+        await expect(box(page, 'Orchestrator')).not.toContainText('set when it starts');
         await link(page, 'Overview').click();
         await expect(note(page)).not.toBeEmpty();
         await expect(page.getByRole('region', { name: 'Runs over time' })).toBeVisible();
@@ -266,7 +266,6 @@ test.describe('the page of a class', () => {
         await expect(step(page, 'cycle')).toContainText('Must not be overridden');
         await expect(step(page, 'cycle').locator('svg')).toBeVisible();
         await expect(step(page, 'runner')).toContainText('Required');
-        await expect(step(page, 'runner')).toContainText('Every execution_interval');
         await expect(step(page, 'runner')).toContainText(/engine\.py:\d+/);
         await expect(step(page, 'runner')).toContainText('Read every sensor once.');
         await expect(box(page, 'Life cycle')).toContainText(
@@ -280,6 +279,7 @@ test.describe('the page of a class', () => {
         await open(page, console, SAMPLER);
         await expect(box(page, 'Used by').getByRole('link')).toContainText('Ready');
         await expect(step(page, 'runner')).not.toContainText('Running now');
+        await expect(step(page, 'runner')).not.toContainText('Every execution_interval');
         expect(await lineOf(page, 'runner')).not.toBe(GREEN);
     });
 
@@ -414,6 +414,7 @@ test.describe('the page of a class made of another', () => {
     test('the method that repeats is green only while an agent runs', async ({ page, console }) => {
         await page.emulateMedia({ colorScheme: 'light' });
         await open(page, console, '/agents/__main__.Ticker');
+        await expect(step(page, 'runner')).toContainText('Every execution_interval');
         await expect(step(page, 'runner')).toContainText('Running now');
         expect(await lineOf(page, 'runner')).toBe(GREEN);
         expect(await lineOf(page, 'setup')).not.toBe(GREEN);
@@ -424,6 +425,22 @@ test.describe('the page of a class made of another', () => {
         await expect(step(page, 'runner')).not.toContainText('Running now');
         expect(await lineOf(page, 'runner')).not.toBe(GREEN);
         await expect(box(page, 'Used by').getByRole('link')).toContainText('Stopped');
+    });
+
+    test('a newer version of the class is not said to run before its rollout', async ({
+        page, console,
+    }) => {
+        await open(page, console);
+        console.tell('replace ticker');
+        const newer = '__main__.newer_ticker.<locals>.NewerTicker';
+        await classes(page).filter({ hasText: newer }).click();
+        await expect(heading(page)).toHaveText(newer);
+        const row = box(page, 'Used by').getByRole('link');
+        await expect(row).toContainText('Not rolled out yet');
+        await expect(step(page, 'runner')).not.toContainText('Running now');
+        console.tell('finish ticker');
+        await expect(step(page, 'runner')).toContainText('Running now', { timeout: 15_000 });
+        await expect(row).not.toContainText('Not rolled out yet');
     });
 
     test('says where each method is from, and of what kind it is', async ({ page, console }) => {
@@ -439,6 +456,38 @@ test.describe('the page of a class made of another', () => {
         await expect(method('_add()')).toContainText('Internal');
         await expect(method('_add()')).toContainText('No docstring yet.');
     });
+});
+
+test.describe('the page of a class in a process', () => {
+    test.use({ options: { extras: ['drain'] } });
+
+    test('says where on_stop() runs, also when it is written', async ({ page, console }) => {
+        await open(page, console, '/agents/__main__.Drain');
+        await expect(step(page, 'on_stop')).toContainText('Say that the queue is closed.');
+        await expect(step(page, 'on_stop')).toContainText(
+            "this runs in the orchestrator's process, on a copy of the agent");
+        await expect(step(page, 'cycle')).toContainText(
+            'No docstring yet. The work of the agent, repeated until it stops or reaches limit.');
+    });
+
+    for (const width of [1280, 390]) {
+        test(`a long type breaks no other word at ${width} px`, async ({ page, console }) => {
+            await page.setViewportSize({ width, height: 844 });
+            await open(page, console, '/agents/__main__.Drain');
+            const cells = box(page, 'Settings').locator('tbody th, td:nth-child(n + 3)');
+            await expect(cells.first()).toHaveText('longest_waiting_batches');
+            const words = await cells.evaluateAll(all => all
+                .filter(cell => !cell.textContent!.includes(' '))
+                .map(cell => {
+                    const range = document.createRange();
+                    range.selectNodeContents(cell);
+                    return [cell.textContent, range.getBoundingClientRect().height < 30];
+                }));
+            expect(words.length).toBeGreaterThan(4);
+            expect(words.filter(([, whole]) => !whole)).toEqual([]);
+            expect(await noSideways(page)).toBeLessThanOrEqual(0);
+        });
+    }
 });
 
 test.describe('the page of a class behind a gateway', () => {
