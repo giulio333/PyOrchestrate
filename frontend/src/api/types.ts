@@ -61,6 +61,7 @@ export interface ConsoleInfo {
     socket: string;
     can_scale: boolean;
     can_cancel: boolean;
+    can_rerun: boolean;
     read_only: string | null;
 }
 

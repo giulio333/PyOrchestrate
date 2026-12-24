@@ -1,4 +1,4 @@
-// Stopping a Job for good, which is asked twice.
+// Stopping a Job, which is asked twice: what it has done so far is not resumed.
 import { useState } from 'react';
 import { useCancel } from '../api/queries';
 import { Button } from '../ui/Button';
@@ -15,7 +15,7 @@ export function CancelJob({ name, live }: { name: string; live: boolean }) {
     const confirm = () => { setAsking(false); cancel.mutate(name); };
     return (
         <div>
-            <Confirm asking={asking} question={`Cancel ${name}? It will not run again.`}
+            <Confirm asking={asking} question={`Cancel ${name}? Its run stops and is not retried.`}
                 yes={`Cancel ${name}`} no="Keep it" blocked={!live}
                 onYes={confirm} onNo={() => setAsking(false)}>
                 <Button wide blocked={!live || accepted}

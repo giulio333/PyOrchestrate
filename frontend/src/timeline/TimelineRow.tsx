@@ -3,7 +3,7 @@ import { Cross } from '../ui/Cross';
 import styles from './Timeline.module.css';
 import type { KeptRow } from './linger';
 import { runName } from './runName';
-import type { Run, runKind } from './runs';
+import { retries, type Run, type runKind } from './runs';
 import { percent } from './scale';
 
 export interface RowProps {
@@ -45,6 +45,7 @@ function Lines(props: RowProps) {
             {row.runs.map((run, i) => {
                 const next = row.runs[i + 1];
                 if (run.outcome !== 'failed' || !next || next.from === null) return null;
+                if (!retries(run, next)) return null;
                 const from = place(run.to!, props);
                 const width = `${Math.max(0, place(next.from, props) - from)}%`;
                 return <div key={`w${run.id}`} className={styles.wait}

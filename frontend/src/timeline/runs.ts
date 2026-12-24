@@ -167,6 +167,10 @@ function place(rows: Row[], run: Run): void {
     else rows.push({ place: rows.length, runs: [run] });
 }
 
+/** Whether `next` is of the same workload: a Job run again is another one. */
+export const retries = ({ workloadId }: Run, next: Run): boolean =>
+    workloadId === null || next.workloadId === null || sameId(workloadId, next.workloadId);
+
 /** In the pause before a retry what is queued waits for its time, not for a slot. */
 export function slotWaiters({ queued, next_retry_delay }: Workload): number {
     return next_retry_delay === null ? queued : 0;
