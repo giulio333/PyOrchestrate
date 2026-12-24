@@ -13,7 +13,8 @@ from loguru import logger
 
 from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.logs.collector import LogCollector
-from PyOrchestrate.core.logs.outlet import LogTarget
+from PyOrchestrate.core.logs.line import LogSource
+from PyOrchestrate.core.logs.outlet import AgentLogs, LogTarget, tell_ended
 from PyOrchestrate.core.logs.store import MemoryLogStore
 from PyOrchestrate.core.workloads.config_map import (
     ConfigMapSnapshot,
@@ -493,6 +494,7 @@ class Orchestrator(BaseClass):
         self._gateway: GatewayServer | None = None
         self._log_collector: LogCollector | None = None
         self._log_target: LogTarget | None = None
+        self._log_pool: LogSource | None = None
         self._monitor_closing = Event()
         self._history_lock = Lock()
         self._monitor_thread: Thread | None = None
@@ -609,6 +611,7 @@ class Orchestrator(BaseClass):
         entry.instance_id = key.instance_id
         entry._generation_id = key.generation - 1
         entry.log_target = self._log_target
+        entry.log_pool = self._log_pool
         attempt = self.lifecycle_manager.prepare_start(name)
 
         def inputs():
@@ -700,6 +703,15 @@ class Orchestrator(BaseClass):
                 self._stop_logs()
                 raise
 
+    def _send_logs_with(self, pool: AgentLogs) -> None:
+        """Send the lines of the agents where those of the pool that runs them go.
+
+        Called by the pool before ``start()``. Nothing is collected here, even if
+        this orchestrator has a command interface.
+        """
+        self._log_pool = pool.source
+        self._log_target = pool.target
+
     def _start_logs(self) -> None:
         """Collect what the agents write, if there is a way to read it."""
         interface = self.command_interface
@@ -709,13 +721,18 @@ class Orchestrator(BaseClass):
             or "logs" not in interface.command_handler.allowed_commands
         ):
             return
-        controller = self._controller
+
+        def is_alive(source: LogSource) -> bool:
+            if source.pool is not None:
+                return collector.is_writing(source.agent)
+            return source.agent in self._controller.instance_names
+
         store = MemoryLogStore(
             self.config.logs_lines_per_agent,
-            lambda source: source.agent in controller.instance_names,
+            is_alive,
         )
-        self._log_collector = LogCollector(store, self.config.logs_level)
-        self._log_target = self._log_collector
+        self._log_collector = collector = LogCollector(store, self.config.logs_level)
+        self._log_target = collector
 
     def _stop_logs(self) -> None:
         if self._log_collector is not None:
@@ -1132,13 +1149,13 @@ class Orchestrator(BaseClass):
 
     def _end_logs(self, entry: AgentEntry, terminal: TerminalAttempt) -> None:
         """Say in the logs why an agent failed, if it could not."""
-        if self._log_collector is None:
+        if self._log_target is None:
             return
         outcome = terminal.outcome
         failure = None
         if outcome.kind is OutcomeKind.FAILED and not terminal.failure_reported:
             failure = outcome.reason or "Agent failed"
-        self._log_collector.ended(entry.log_source(terminal.key), failure)
+        tell_ended(self._log_target, entry.log_source(terminal.key), failure)
 
     def _publish_terminal(self, entry: AgentEntry, terminal: TerminalAttempt) -> None:
         data: dict[str, object] = {

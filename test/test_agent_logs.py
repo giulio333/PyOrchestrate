@@ -13,13 +13,18 @@ from typing import Any, ClassVar
 import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, Orchestrator
-from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
+from PyOrchestrate.core.agent import (
+    BaseProcessAgent,
+    BaseThreadAgent,
+    PoolProcessAgent,
+    PoolThreadAgent,
+)
 from PyOrchestrate.core.attempt import OutcomeKind
 from PyOrchestrate.core.base.utilities import LoggerConfig
 from PyOrchestrate.core.logs.line import LogLine
 from PyOrchestrate.core.logs.store import LogQuery
 from PyOrchestrate.utilities.logguru import LoggerFactory
-from test.test_agent_classes_command import running
+from test.test_agent_classes_command import refusal, running, send
 from test.test_workload_lifecycle import wait_for
 
 ROOT = Path(__file__).parent.parent
@@ -136,6 +141,53 @@ class SlowToBuild(BaseThreadAgent):
         time.sleep(1)
 
     def execute(self) -> None: ...
+
+
+CHILDREN = [
+    JobSpec("process", SpeakingProcess),
+    JobSpec("thread", SpeakingThread),
+    JobSpec("unbuildable", UnbuildableThread),
+]
+
+
+class ProcessPool(PoolProcessAgent):
+    class Config(PoolProcessAgent.Config):
+        workloads = CHILDREN
+        execution_interval = 0.01
+
+    config: Config
+
+
+class ThreadPool(PoolThreadAgent):
+    class Config(PoolThreadAgent.Config):
+        workloads = CHILDREN
+        execution_interval = 0.01
+
+    config: Config
+
+
+class OuterPool(PoolThreadAgent):
+    class Config(PoolThreadAgent.Config):
+        workloads = [JobSpec("inner", ProcessPool)]
+        execution_interval = 0.01
+
+    config: Config
+
+
+class CrowdedPool(PoolThreadAgent):
+    class Config(PoolThreadAgent.Config):
+        workloads = [JobSpec(f"child-{n:02}", SpeakingThread) for n in range(30)]
+        execution_interval = 0.01
+
+    config: Config
+
+
+class SleepyPool(PoolThreadAgent):
+    class Config(PoolThreadAgent.Config):
+        workloads = [JobSpec("child", SleepingThread)]
+        execution_interval = 0.01
+
+    config: Config
 
 
 class Remembering(BaseThreadAgent):
@@ -437,3 +489,84 @@ def test_a_replica_asked_to_stop_leaves_no_error(engine, agent):
     time.sleep(1.3)
 
     assert messages(engine, min_level_no=30) == []
+
+
+# The children of a pool
+
+
+@both(ProcessPool, ThreadPool)
+def test_the_children_of_a_pool_are_collected_outside(engine, agent):
+    engine.apply(JobSpec("pool", agent))
+    names = {"pool/process", "pool/thread"}
+    wait_for(
+        lambda: names
+        <= {line.source.agent for line in lines(engine) if line.message == "a problem"}
+    )
+
+    for line in lines(engine):
+        if line.source.agent in names:
+            assert (line.source.workload, line.source.pool) == ("pool", "pool")
+    for name in names:
+        assert messages(engine, agent=name).count("working") == 1
+
+
+@both(ProcessPool, ThreadPool)
+def test_a_child_that_fails_without_a_word_is_an_error(engine, agent):
+    engine.apply(JobSpec("pool", agent))
+    child = "pool/unbuildable"
+    wait_for(lambda: lines(engine, agent=child, min_level_no=40) != [])
+
+    (line,) = lines(engine, agent=child, min_level_no=40)
+    assert "no way" in line.message
+    assert line.by_orchestrator
+
+
+def test_a_pool_inside_a_pool(engine):
+    engine.apply(JobSpec("outer", OuterPool))
+    for name in ("outer/inner/process", "outer/inner/thread"):
+        wait_for(lambda: "a problem" in messages(engine, agent=name))
+
+        source = lines(engine, agent=name)[0].source
+        assert (source.workload, source.pool) == ("outer", "outer")
+
+
+def test_the_command_interface_of_a_pool_does_not_collect(engine):
+    with TemporaryDirectory(prefix="pyo-", dir="/tmp") as folder:
+        inner = Orchestrator.Config(command_zmq_address=f"ipc://{folder}/command")
+        config = SleepyPool.Config(orchestrator_config=inner)
+        engine.apply(JobSpec("pool", AgentTemplate(SleepyPool, config)))
+        wait_for(lambda: "asleep" in messages(engine, agent="pool/child"))
+        pool = engine.memory.get_agent("pool").instance.orchestrator
+
+        assert pool._log_collector is None
+        assert refusal(lambda: send(pool, "logs")).code == 409
+        engine.shutdown()
+
+
+def test_the_children_that_ended_make_room(engine):
+    run_job(engine, "pool", CrowdedPool)
+    wait_for(lambda: "a problem" in messages(engine, agent="pool/child-29"))
+
+    kept = {line.source.agent for line in lines(engine)} - {"pool"}
+    assert 20 <= len(kept) <= 25  # The last twenty, and those at work with the last.
+
+
+def test_a_pool_whose_logs_are_not_collected_has_silent_children():
+    with running(allowed_commands={"ps"}) as engine:
+        assert run_job(engine, "pool", ThreadPool) is not None
+        assert engine._log_target is None
+
+
+def test_a_pool_used_alone_collects_for_its_own_command_interface():
+    with TemporaryDirectory(prefix="pyo-", dir="/tmp") as folder:
+        inner = Orchestrator.Config(command_zmq_address=f"ipc://{folder}/command")
+        pool = SleepyPool(
+            name="pool", config=SleepyPool.Config(orchestrator_config=inner)
+        )
+        pool.start()
+        try:
+            wait_for(lambda: pool._orchestrator and pool.orchestrator._log_collector)
+            wait_for(lambda: "asleep" in messages(pool.orchestrator, agent="child"))
+        finally:
+            pool.stop()
+            pool.join(10)

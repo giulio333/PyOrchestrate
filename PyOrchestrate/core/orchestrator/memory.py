@@ -224,6 +224,8 @@ class AgentEntry:
         self.workload_revision = workload_revision
         self.log_target: LogTarget | None = None
         """Where what the agent writes goes. None when it is not collected."""
+        self.log_pool: LogSource | None = None
+        """The pool this agent is a child of."""
 
         self.control_events = control_events
         self.state_events = state_events
@@ -400,8 +402,13 @@ class AgentEntry:
 
     def log_source(self, key: AttemptKey) -> LogSource:
         """Return who writes the lines of an attempt."""
-        instance = str(key.instance_id)
-        return LogSource(self.name, self.workload_name, instance, key.generation)
+        instance, generation = str(key.instance_id), key.generation
+        pool = self.log_pool
+        if pool is None:
+            return LogSource(self.name, self.workload_name, instance, generation)
+        name = f"{pool.agent}/{self.name}"
+        outermost = pool.pool or pool.agent
+        return LogSource(name, pool.workload, instance, generation, outermost)
 
     @property
     def instance(self) -> AgentProtocol:

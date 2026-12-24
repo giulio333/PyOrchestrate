@@ -12,7 +12,7 @@ import zmq
 
 from PyOrchestrate.core.logs.collector import QUEUE_LIMIT, LogAddress, LogCollector
 from PyOrchestrate.core.logs.line import ERROR_NO, LogLine, LogSource, line_of
-from PyOrchestrate.core.logs.wire import GOODBYE, pack_end, pack_line
+from PyOrchestrate.core.logs.wire import GOODBYE, Ended, Finished, pack
 
 if TYPE_CHECKING:
     from loguru import Logger, Message
@@ -21,6 +21,8 @@ ASIDE_LIMIT = 100
 """Errors that wait for room in the queue; other lines are dropped at once."""
 CLOSE_TIMEOUT = 1.0
 """Seconds an agent that ends may take to send what is left."""
+_ENDED_TIMEOUT = 0.2
+"""Seconds the orchestrator of a pool waits for room to say that a child ended."""
 _ATTEMPT = "pyorchestrate_attempt"
 
 LogTarget: TypeAlias = LogCollector | LogAddress
@@ -64,12 +66,18 @@ class _ProcessOutlet:
             # An error that was set aside takes the count of what was lost with it.
             if not self._send_aside():
                 return False
-            if not self._send(pack_end(source, self._lost[source])):
+            if not self._send(pack(Finished(source, self._lost[source]))):
                 return False
             del self._lost[source]
             return True
 
         self._try_until(deadline, send_end)
+
+    def tell(self, ended: Ended) -> None:
+        """Say that an attempt is over, whatever its agent could send."""
+        self._try_until(
+            time.monotonic() + _ENDED_TIMEOUT, lambda: self._send(pack(ended))
+        )
 
     def close(self, deadline: float) -> None:
         """Close the connection once the collector has read everything.
@@ -99,7 +107,7 @@ class _ProcessOutlet:
 
     def _send_line(self, line: LogLine) -> bool:
         lost = self._lost[line.source]
-        if not self._send(pack_line(replace(line, not_received=lost))):
+        if not self._send(pack(replace(line, not_received=lost))):
             return False
         del self._lost[line.source]
         return True
@@ -223,6 +231,24 @@ class AgentLogs:
                 self.target.finish(self.source)
         except Exception:
             pass  # The outcome of the agent does not depend on its logs.
+
+
+def tell_ended(target: LogTarget, source: LogSource, failure: str | None) -> None:
+    """Take note that an attempt is over, whatever it could say.
+
+    Args:
+        target: Where the lines of this process go.
+        source: The attempt.
+        failure: Why it failed, if the agent could not tell.
+    """
+    if isinstance(target, LogCollector):
+        target.ended(source, failure)
+        return
+    with _outlets_lock:
+        # Of the pool this process runs, which closes it after its children.
+        outlet = _outlets.get((os.getpid(), target.endpoint))
+    if outlet is not None:
+        outlet.tell(Ended(source, failure))
 
 
 def logs_for(target: LogTarget, source: LogSource, *, process: bool) -> AgentLogs:

@@ -1,11 +1,12 @@
 """The messages between the process of an agent and the collector.
 
-The process sends lines and, for each attempt, that it ended. Before it closes the
-connection it sends ``GOODBYE`` and waits for the same in return: a message that
-ZeroMQ has sent may still be dropped by the system when the sender closes.
+The process sends lines and, for each attempt, that it wrote the last. Before it
+closes the connection it sends ``GOODBYE`` and waits for the same in return: a
+message that ZeroMQ has sent may still be dropped by the system when the sender
+closes.
 """
 
-from dataclasses import astuple
+from dataclasses import astuple, dataclass
 import json
 
 from PyOrchestrate.core.logs.line import LogLine, LogSource
@@ -13,43 +14,45 @@ from PyOrchestrate.core.logs.line import LogLine, LogSource
 GOODBYE = b""
 
 
-def pack_line(line: LogLine) -> bytes:
-    """Encode a line. ``by_orchestrator`` is left out: an agent cannot claim it."""
-    return json.dumps(
-        [
-            *astuple(line.source),
-            line.t,
-            line.level,
-            line.level_no,
-            line.message,
-            line.trace,
-            line.cut,
-            line.not_received,
-        ]
-    ).encode()
+@dataclass(frozen=True, slots=True)
+class Finished:
+    """An attempt will write no more."""
+
+    source: LogSource
+    lost: int
+    """Its lines that were lost after the last one sent."""
 
 
-def pack_end(source: LogSource, lost: int) -> bytes:
-    """Encode the last message of an attempt.
+@dataclass(frozen=True, slots=True)
+class Ended:
+    """An attempt is over, says the orchestrator inside a pool."""
 
-    Args:
-        source: The attempt.
-        lost: Its lines that were lost after the last one sent.
-    """
-    return json.dumps([*astuple(source), lost]).encode()
+    source: LogSource
+    failure: str | None
+    """Why it failed, if the agent could not tell."""
 
 
-def unpack(data: bytes) -> LogLine | tuple[LogSource, int]:
-    """Decode a message: a line, or an attempt that ended and what it lost.
+def pack(message: LogLine | Finished | Ended) -> bytes:
+    """Encode a message. ``by_orchestrator`` is left out: an agent cannot claim it."""
+    source = astuple(message.source)
+    if isinstance(message, Finished):
+        return json.dumps(["finished", source, message.lost]).encode()
+    if isinstance(message, Ended):
+        return json.dumps(["ended", source, message.failure]).encode()
+    line = message
+    text = (line.level, line.level_no, line.message, line.trace, line.cut)
+    return json.dumps(["line", source, line.t, *text, line.not_received]).encode()
+
+
+def unpack(data: bytes) -> LogLine | Finished | Ended:
+    """Decode a message.
 
     Raises:
-        ValueError: If it is neither.
+        ValueError: If it is not one of the three.
+        TypeError: Likewise.
     """
-    fields = json.loads(data)
-    if not isinstance(fields, list) or len(fields) not in (6, 12):
-        raise ValueError("not a message of an agent")
-    source = LogSource(*fields[:5])
-    if len(fields) == 6:
-        return source, int(fields[5])
-    t, level, level_no, message, trace, cut, not_received = fields[5:]
-    return LogLine(source, t, level, level_no, message, trace, cut, not_received)
+    kind, source, *fields = json.loads(data)
+    kinds = {"line": LogLine, "finished": Finished, "ended": Ended}
+    if kind not in kinds:
+        raise ValueError(f"unknown message: {kind}")
+    return kinds[kind](LogSource(*source), *fields)

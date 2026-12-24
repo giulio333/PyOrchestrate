@@ -11,7 +11,7 @@ import zmq
 
 from PyOrchestrate.core.logs.line import ERROR_NO, WARNING_NO, LogLine, LogSource
 from PyOrchestrate.core.logs.store import LogStore
-from PyOrchestrate.core.logs.wire import GOODBYE, unpack
+from PyOrchestrate.core.logs.wire import GOODBYE, Ended, Finished, unpack
 
 QUEUE_LIMIT = 1000
 """Lines waiting on each side of the channel; beyond them the agent drops."""
@@ -29,13 +29,6 @@ class LogAddress:
     """Tells the agents of this orchestrator from any other local program."""
     level_no: int
     """Lines below it are not sent."""
-
-
-@dataclass(frozen=True)
-class _Ended:
-    source: LogSource
-    failure: str | None
-    deadline: float
 
 
 class LogCollector:
@@ -57,7 +50,10 @@ class LogCollector:
         self._lock = Lock()
         self._wrote: set[LogSource] = set()
         self._finished: set[LogSource] = set()
-        self._ended: list[_Ended] = []
+        self._ended: list[tuple[float, Ended]] = []
+        """The attempts that are over, with how long to wait for their lines."""
+        self._children: dict[str, str] = {}
+        """The children of pools that are writing, each with its outermost pool."""
         self._closing = Event()
 
         self._context = zmq.Context()
@@ -77,8 +73,11 @@ class LogCollector:
         """Keep a line. Called from any thread."""
         if self._closing.is_set():
             return
+        source = line.source
         with self._lock:
-            self._wrote.add(line.source)
+            self._wrote.add(source)
+            if source.pool is not None:
+                self._children[source.agent] = source.pool
         self.store.add(line)
 
     def finish(self, source: LogSource, lost: int = 0) -> None:
@@ -92,6 +91,7 @@ class LogCollector:
             return
         with self._lock:
             self._finished.add(source)
+            self._children.pop(source.agent, None)
         if lost:
             self._add(source, "WARNING", "The last lines were not received", lost)
 
@@ -109,7 +109,12 @@ class LogCollector:
             return
         with self._lock:
             deadline = time.monotonic() + END_GRACE
-            self._ended.append(_Ended(source, failure, deadline))
+            self._ended.append((deadline, Ended(source, failure)))
+
+    def is_writing(self, child: str) -> bool:
+        """Tell whether a child of a pool has not said its last word yet."""
+        with self._lock:
+            return child in self._children
 
     def close(self) -> None:
         """Stop receiving. What comes later is ignored."""
@@ -163,31 +168,44 @@ class LogCollector:
             return
         if isinstance(message, LogLine):
             self.put(message)
+        elif isinstance(message, Finished):
+            self.finish(message.source, message.lost)
         else:
-            self.finish(*message)
+            self.ended(message.source, message.failure)
 
     def _settle(self) -> None:
         """Say what the attempts that are over could not."""
         with self._lock:
             now = time.monotonic()
             due = [
-                item
-                for item in self._ended
-                if item.source in self._finished or now >= item.deadline
+                ended
+                for deadline, ended in self._ended
+                if ended.source in self._finished or now >= deadline
             ]
-            self._ended = [item for item in self._ended if item not in due]
+            self._ended = [item for item in self._ended if item[1] not in due]
             cut_short = {
-                item.source
-                for item in due
-                if item.source in self._wrote and item.source not in self._finished
+                ended.source
+                for ended in due
+                if ended.source in self._wrote and ended.source not in self._finished
             }
-            for item in due:
-                self._wrote.discard(item.source)
-                self._finished.discard(item.source)
-        for source, failure in ((item.source, item.failure) for item in due):
+            for ended in due:
+                self._forget(ended.source)
+        for ended in due:
+            source, failure = ended.source, ended.failure
             if failure is not None:
                 missing = " (its last lines may be missing)"
                 message = failure + (missing if source in cut_short else "")
                 self._add(source, "ERROR", message)
             elif source in cut_short:
                 self._add(source, "WARNING", "The last lines may be missing")
+
+    def _forget(self, source: LogSource) -> None:
+        """Drop what was noted of an attempt, and of its children if it is a pool."""
+        gone = {source}
+        if source.pool is None:
+            gone |= {item for item in self._wrote if item.pool == source.agent}
+            gone |= {item for item in self._finished if item.pool == source.agent}
+        self._wrote -= gone
+        self._finished -= gone
+        for item in gone:
+            self._children.pop(item.agent, None)
