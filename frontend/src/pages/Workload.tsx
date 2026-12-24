@@ -10,6 +10,7 @@ import { Choice } from '../ui/Choice';
 import { Digits } from '../ui/Digits';
 import { Headline } from '../ui/Headline';
 import { useReducedMotion } from '../ui/motion';
+import { AgentOf } from './AgentOf';
 import { Controls } from './Controls';
 import { useHeadingAfter } from './focus';
 import pages from './Overview.module.css';
@@ -17,7 +18,6 @@ import { readRun } from './reading';
 import { Replicas } from './Replicas';
 import { RANGES, useKeptRange, useRange, useRuns } from './runsOfEngine';
 import { nameIn, workloadHref } from './search';
-import { Settings } from './Settings';
 import { deploymentNote, jobWords, noReplicas } from './workloadPage';
 
 function fact(workload: Snapshot) {
@@ -57,7 +57,6 @@ function Loaded({ data, live, workload }: {
         () => collapse(visible(group ? [group] : [], clock.engine, range.seconds)),
         [group, clock, range.seconds]);
     const run = readRun(groups, workloads, read, clock.engine);
-    const isJob = workload.workload_type === 'job';
     // Removed or replaced, the page goes with whatever control had the focus.
     const page = useRef<HTMLDivElement>(null);
     useHeadingAfter(page);
@@ -77,7 +76,7 @@ function Loaded({ data, live, workload }: {
             </main>
             <aside className={pages.aside}>
                 <Controls workload={workload} data={data} live={live} />
-                {!isJob && <Settings instance={data.instance} workload={workload} />}
+                <AgentOf data={data} workload={workload} />
             </aside>
         </div>
     );

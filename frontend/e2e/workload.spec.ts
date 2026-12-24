@@ -59,6 +59,8 @@ const stepper = (page: Page) => page.getByRole('group', { name: 'Replicas' }).ge
 const scaleBox = (page: Page) => page.getByRole('region', { name: 'Scale' });
 const again = (page: Page) => page.getByRole('region', { name: 'Run again' });
 const settings = (page: Page) => page.getByRole('region', { name: 'Settings' });
+/** The box of the agent class, where there is none with the settings. */
+const agent = (page: Page) => page.getByRole('region', { name: 'Agent', exact: true });
 const fact = (page: Page, text: string, timeout = 15_000) => expect.poll(
     () => said(page.getByTestId('fact')), { timeout }).toBe(text);
 
@@ -603,7 +605,8 @@ test.describe('of Jobs that ended', () => {
         await fact(page, 'Failed');
         await expect(note(page)).toHaveText(timed('disk full.*at <time>$'));
         // A Job that has ended offers one thing only.
-        await expect(page.locator('aside section')).toHaveCount(1);
+        await expect(page.locator('aside section')).toHaveCount(2);
+        await expect(agent(page)).toBeVisible();
         await expect(page.locator('aside button')).toHaveText(['Run again']);
         await open(page, console, 'nightly-report');
         await fact(page, 'Done');
@@ -955,3 +958,52 @@ for (const width of [900, 390]) {
             () => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     });
 }
+
+test('a Deployment leads to its agent class from its settings', async ({ page, console }) => {
+    await open(page, console, 'collector');
+    const link = settings(page).getByRole('link', { name: 'Collector', exact: true });
+    await expect(link).toBeVisible();
+    // Once is enough.
+    await expect(agent(page)).toHaveCount(0);
+    await link.click();
+    await expect(page).toHaveURL(`${console.url}/agents/__main__.Collector`);
+    await expect(heading(page)).toHaveText('Collector');
+    await expect(heading(page)).toBeFocused();
+});
+
+test('a Job, which has no settings, leads to its agent class too', async ({ page, console }) => {
+    await open(page, console, 'nightly-report');
+    const row = agent(page).getByRole('link');
+    await expect(row).toContainText('Report');
+    await expect(row).toContainText('Base, thread');
+    await expect(row).toContainText('1 tip');
+    await row.click();
+    await expect(page).toHaveURL(`${console.url}/agents/__main__.Report`);
+    await expect(heading(page)).toHaveText('Report');
+});
+
+test.describe('without the manifest extra', () => {
+    test.use({ options: { withoutYaml: true } });
+
+    test('a Deployment has the box of a Job', async ({ page, console }) => {
+        await open(page, console, 'collector');
+        await expect(agent(page).getByRole('link')).toContainText('Collector');
+        await expect(settings(page)).toHaveCount(0);
+    });
+});
+
+test.describe('where the classes cannot be read', () => {
+    test.use({
+        options: { commands: 'commands,ps,stats,history,list_workloads,get_manifest' },
+    });
+
+    test('the agent is only a name', async ({ page, console }) => {
+        const answered = page.waitForResponse('**/api/agent-classes');
+        await open(page, console, 'collector');
+        expect((await answered).status()).toBe(403);
+        await expect(settings(page).locator('dd').first()).toHaveText('Collector');
+        await expect(settings(page).getByRole('link', { name: 'Collector' })).toHaveCount(0);
+        await open(page, console, 'nightly-report');
+        await expect(agent(page)).toHaveCount(0);
+    });
+});

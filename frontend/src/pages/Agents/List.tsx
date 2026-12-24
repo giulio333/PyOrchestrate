@@ -16,7 +16,12 @@ import {
     agentHref, classesNote, connections, firstParagraph, namedAmong, orderClasses, outcome,
 } from './words';
 
-function ClassRow({ entry, name, alone }: { entry: ClassEntry; name: string; alone: boolean }) {
+export function ClassRow({ entry, name, alone }: {
+    entry: ClassEntry;
+    name: string;
+    /** Its name may turn into the title of its page: no other has it in another case. */
+    alone: boolean;
+}) {
     const href = agentHref(entry.id);
     const morph = useMorph(href, alone);
     const words = entry.error === null ? {

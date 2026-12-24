@@ -1,33 +1,52 @@
 // What a Deployment is configured with.
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router';
 import { isOffline } from '../api/client';
 import { manifestQuery } from '../api/queries';
-import type { Workload } from '../api/types';
+import type { ClassEntry, Workload } from '../api/types';
 import { Chip } from '../ui/Chip';
+import { useReducedMotion } from '../ui/motion';
+import { agentHref } from './Agents/words';
 import pages from './Overview.module.css';
 import { settingsOf } from './settingLines';
 import styles from './Workload.module.css';
 
-export function Settings({ instance, workload }: { instance: string; workload: Workload }) {
+export function Settings({ instance, workload, agent, otherwise }: {
+    instance: string;
+    workload: Workload;
+    /** The class of its agents, where it is known. */
+    agent?: ClassEntry;
+    /** What to show in their place where the settings cannot be read. */
+    otherwise: ReactNode;
+}) {
+    const reduced = useReducedMotion();
     const { data, error } = useQuery(
         manifestQuery(instance, workload.name, workload.spec_version));
     // The last read stay while the next version is read, or gets no answer.
     const [last, setLast] = useState(data);
     if (data && data !== last) setLast(data);
-    // A refusal, for instance without the manifest extra, leaves the box out.
-    const shown = !error || isOffline(error) ? data ?? last : undefined;
+    // A refusal is, for instance, that of a server without the manifest extra.
+    const refused = error && !isOffline(error);
+    const shown = refused ? undefined : data ?? last;
     const lines = shown ? settingsOf(shown, workload.name) : null;
-    if (!lines) return null;
+    if (!lines) return refused || shown ? otherwise : null;
     return (
         <section aria-label="Settings">
             <h2 className={pages.heading}>Settings</h2>
             <dl className={styles.settings}>
-                {lines.map(({ label, value, map }) => (
+                {lines.map(({ label, value, map }, at) => (
                     <div key={label}>
                         <dt>{label}</dt>
-                        <dd>{value}{map && <> <Chip>{map}</Chip></>}</dd>
+                        <dd>
+                            {/* The agent is the first one; a setting may be called so too. */}
+                            {agent && at === 0 ? (
+                                <Link to={agentHref(agent.id)} viewTransition={!reduced}>
+                                    {value}
+                                </Link>
+                            ) : value}
+                            {map && <> <Chip>{map}</Chip></>}
+                        </dd>
                     </div>
                 ))}
             </dl>

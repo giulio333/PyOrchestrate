@@ -166,6 +166,7 @@
     white-space: pre-wrap;
 }
 
+.settings a,
 .edit {
     color: var(--ink);
     font-weight: 700;
