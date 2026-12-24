@@ -52,7 +52,10 @@ Default settings:
 The option is named `--socket` for compatibility, but it expects a ZeroMQ TCP address.
 
 The access log leaves out the `GET` requests under `/api` that succeed, which an
-open console makes every two seconds. Errors, changes and pages are logged.
+open console makes every second or two. Errors, changes and pages are logged.
+
+On an address that other machines can reach, `--host 0.0.0.0` for instance, the server
+prints a warning when it asks for no token: see [Authentication](#authentication).
 
 For an orchestrator on another address:
 
@@ -75,9 +78,10 @@ pyorchestrate-web --socket tcp://127.0.0.1:6000
 
 The server has these pages: the Overview at `/`, one page per workload at
 `/workloads/<name>`, the [agent classes](#agents) at `/agents`, the event history at
-`/history` and the [manifest](#edit-the-running-configuration) at `/manifest`. The
+`/history`, [what the agents write](#logs) at `/logs` and the
+[manifest](#edit-the-running-configuration) at `/manifest`. The
 pages hold no data, so they open without a token; the data comes from the
-[API](#available-endpoints). The header leads to Agents, History and Manifest, has a
+[API](#available-endpoints). The header leads to Agents, History, Logs and Manifest, has a
 search over workload and agent names, and shows the address of the orchestrator.
 While a manifest is previewed or applied it says `Previewing` or `Applying`
 instead: until the orchestrator answers, every page stands still.
@@ -143,11 +147,12 @@ if there is one. `Nothing ran in the last 15 minutes` (or `hour`, `6 hours`,
   className="hidden dark:block"
 />
 
-The page of a Deployment says how many replicas are ready, shows its runs on
-the same timeline, and lists the replicas with their process id (`Thread` for a
-thread agent), uptime, CPU and memory; a thread has no CPU or memory of its own,
-so both read `Not measured`. The page of a Job says how it ended, or
-since when it runs.
+The page of a Deployment says how many replicas are ready, shows its runs on the
+same timeline, and lists the replicas with their process id (`Thread` for a thread
+agent), uptime, CPU and memory; a thread has no CPU or memory of its own, so both
+read `Not measured`. The page of a Job says how it ended, or since when it runs.
+**Logs**, beside the time range, leads to [what its agents write](#logs), and the
+name of a replica to what that one writes.
 
 On the right:
 
@@ -293,11 +298,11 @@ lines, each in the place of its first event. A failure and a Job always have a l
 of their own, and a Job that was run again has those of each run. The latest events
 of the Overview are the same lines.
 
-Open a line to read the data its event carries. One that joins several lists
-them first, each with its time and its agent, and in a rollout with `started` or
-`stopped`. `Every event of this agent` goes
-from there to all that agent did. Going back to **What happened** then takes that
-name out of the field, unless a workload has the same one.
+Open a line to read the data its event carries. One that joins several lists them
+first, each with its time and its agent, and in a rollout with `started` or
+`stopped`. `Every event of this agent` goes from there to all that agent did, and
+`Logs of this agent` to [what it wrote](#logs). Going back to **What happened**
+then takes that name out of the field, unless a workload has the same one.
 
 **Every event** shows what the orchestrator recorded, word by word: the agent, the
 internal name such as `agent_error`, with a cross on errors, and the events that
@@ -313,13 +318,59 @@ The heading counts the events of the view that match, those joined in one line
 included. The view and the filters stay in the address of the page, so a reload or
 a link keeps them. The list holds 200 lines; **Show older** adds 200 more.
 
+### Logs
+
+<img
+  src="/images/console-logs-light.png"
+  alt="The Logs page: the lines of all the agents, with the files and the lines an error came from, the number of errors and warnings and the filters"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-logs-dark.png"
+  alt="The Logs page: the lines of all the agents, with the files and the lines an error came from, the number of errors and warnings and the filters"
+  className="hidden dark:block"
+/>
+
+`/logs` shows what the agents write with `self.logger`, all of them together, the newest at
+the end. New lines appear by themselves. There is nothing to change in the agents: the
+orchestrator [collects the lines](/advanced/orchestrator-internals/log-collector) when it
+allows the `logs` command.
+
+The number of errors and of warnings is beside the title, since the orchestrator started,
+and only when there are any. Press the errors to see them alone. An error has a red line on
+its left. When an exception caused it, under the message are the files, the lines and the
+functions it went through; the text of the code and the values of the variables are never
+shown.
+
+**Filters.** Choose a workload, one of its agents, the lowest level, or some text of the
+message, in any case. They stay in the address, so a reload or a link keeps them. The
+children of a [`PoolAgent`](/learn/agents/built-in-agents/poolagent) are named `pool/child`
+and go with the workload of the pool.
+
+**Pause** holds the lines still, and so does scrolling up. The button then says how many
+lines are new, and goes back to the end. The errors are counted all the same.
+
+What is missing is told where it is missing:
+
+| Line | Meaning |
+|---|---|
+| `340 lines of sensors not received` | The agent wrote faster than the orchestrator could receive, and dropped them: it never waits |
+| `340 lines skipped` | More lines came than the page could read, a thousand at a time, or while its tab was hidden |
+| `Earlier lines are in the log files` | The orchestrator keeps the last 1000 lines of each agent, and its last 100 errors besides; the page holds 5000 |
+| `Added by the orchestrator` | The agent failed without a word, for instance because its process was killed: the line has the reason that the history has |
+
+The log files of the agents are the complete record. The lines are kept in memory, and lost
+when the orchestrator stops: after a new start the page begins again, and says so. For how
+long they are kept, and for what is not collected, such as `print()`, see
+[LogCollector](/advanced/orchestrator-internals/log-collector#what-is-kept).
+
 ### Connection
 
-The console reads the orchestrator every two seconds, and not at all while its
-tab is hidden. When there is no answer, the last reading stays on the page,
-faded, under a notice with its time; the controls wait, and the pause between
-two attempts doubles, up to 15 seconds. After the orchestrator is restarted the
-console notices that it is another one and reads everything again.
+The console reads the orchestrator every two seconds, the logs every second and only on
+their page, and nothing at all while its tab is hidden. When there is no answer, the
+last reading stays on the page, faded, under a notice with its time; the controls wait,
+and the pause between two attempts doubles, up to 15 seconds. After the orchestrator is
+restarted the console notices that it is another one and reads everything again.
 
 ### What the Orchestrator Must Allow
 
@@ -334,15 +385,16 @@ console as to any client:
 | `get_manifest` | The Settings of a Deployment and the Manifest page |
 | `agent_classes` | The Agents pages, and the link from a workload to its class. Without it the pages say what to allow |
 | `status` | The settings of the orchestrator on the Agents page. Without it only the worker slots are there |
+| `logs` | The Logs page. Without it nothing is collected, and the page says what to allow |
 | `scale_workload` | Scale |
 | `cancel_job` | Cancel |
 | `rerun_job` | Run again |
 | `apply_manifest` | Preview and Apply on the Manifest page |
 
-Every preset allows all but the last four. Those are in the `development` preset,
+Every preset allows all but the last five. Those are in the `development` preset,
 and allowed when `allowed_commands` is not set. An orchestrator started from a manifest
-runs the `production` preset by default, so these changes need `allow: development`
-under `orchestrator.commands`.
+runs the `production` preset by default, so the logs and these changes need
+`allow: development` under `orchestrator.commands`.
 `history-stats` is not used by the console.
 
 ### Limits
@@ -470,6 +522,11 @@ curl \
 Bearer tokens are not encrypted by HTTP. Keep the server on loopback or place it behind a trusted HTTPS reverse proxy before allowing remote access.
 </Warning>
 
+Without a token, whoever reaches the server can read everything the console shows, what the
+agents write included, which may be confidential. The server prints a warning when it starts
+like this on an address that other machines can reach. To keep the logs out of it, use a set
+of [commands](/cli/configuration#command-permissions) without `logs`.
+
 Another site cannot use your browser to change the system: a `POST` that carries
 an `Origin` header, as those of browsers do, is refused with `415` unless its
 `Content-Type` is `application/json`. A browser asks the server before it sends
@@ -483,6 +540,7 @@ Programs that send no `Origin`, such as `curl`, need nothing more.
 | `GET` | `/` | Open the Overview page of the console |
 | `GET` | `/workloads/{name}` | Open the page of one workload |
 | `GET` | `/history` | Open the event history page |
+| `GET` | `/logs` | Open the page of what the agents write |
 | `GET` | `/agents` | Open the page of the agent classes in use |
 | `GET` | `/agents/{id}` | Open the page of one agent class |
 | `GET` | `/manifest` | Open the page that edits the running configuration |
@@ -500,6 +558,7 @@ Programs that send no `Origin`, such as `curl`, need nothing more.
 | `GET` | `/api/orchestrator/stats` | Read agent and orchestrator statistics |
 | `GET` | `/api/history` | Read event history |
 | `GET` | `/api/history/stats` | Read aggregated event statistics |
+| `GET` | `/api/logs` | Read [what the agents write](#log-filters) |
 | `GET` | `/api/manifest` | Read the running configuration as a manifest |
 | `POST` | `/api/manifest/draft` | Check a YAML text and carry out edits on it, without touching the orchestrator |
 | `POST` | `/api/manifest/preview` | Show what a YAML text would change |
@@ -585,6 +644,18 @@ command is not a failure: the answer is a `200` that allows no change.
 | Status | Meaning |
 |---|---|
 | `403` | The orchestrator does not allow `agent_classes`: add it to its [command permissions](/cli/configuration#command-permissions) |
+| `501` | The orchestrator is of an earlier version, which has no such command: update it. Where it does not allow `commands` either, the answer is `403` |
+| `503` | The orchestrator does not answer |
+
+`/api/logs` answers with the
+[result of `logs`](/advanced/orchestrator-internals/command-interface#read-the-logs-of-the-agents)
+alone, and with `{"detail": "..."}` when it fails:
+
+| Status | Meaning |
+|---|---|
+| `400`, `422` | A filter makes no sense |
+| `403` | The orchestrator does not allow `logs`: add it to its [command permissions](/cli/configuration#command-permissions), or use the `development` preset. Lines are collected from the next start on |
+| `409` | The orchestrator collects nothing: it is inside a pool, or could not open the port for the lines |
 | `501` | The orchestrator is of an earlier version, which has no such command: update it. Where it does not allow `commands` either, the answer is `403` |
 | `503` | The orchestrator does not answer |
 
@@ -684,4 +755,15 @@ Pass the same token supplied at startup:
 curl \
   -H "Authorization: Bearer replace-with-a-secret-token" \
   http://127.0.0.1:8000/api/health
+```
+
+## Log Filters
+
+`GET /api/logs` accepts the filters of the
+[`logs` command](/advanced/orchestrator-internals/command-interface#read-the-logs-of-the-agents),
+all of them optional: `workload`, `agent`, `min_level`, `text`, `limit`, `after_seq` and
+`after_count`.
+
+```bash
+curl "http://127.0.0.1:8000/api/logs?workload=report&min_level=WARNING"
 ```

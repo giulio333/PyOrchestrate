@@ -6,7 +6,8 @@ description: How what the agents write with their logger reaches the orchestrato
 # LogCollector
 
 An agent writes with `self.logger` to the console and to its own file. The orchestrator
-also collects those lines in memory, so that a client can read them with the
+also collects those lines in memory, for the [Logs page](/cli/web-interface#logs) of the web
+console and for any client that sends the
 [`logs` command](/advanced/orchestrator-internals/command-interface#read-the-logs-of-the-agents).
 What the agents write does not change, and neither do the console and the files.
 

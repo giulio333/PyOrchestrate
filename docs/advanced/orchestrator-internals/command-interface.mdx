@@ -95,7 +95,8 @@ When the interface stops, the pool takes no more work, requests not started yet 
 ## Read the logs of the agents
 
 `logs` returns the newest lines the [log collector](/advanced/orchestrator-internals/log-collector)
-keeps, from the oldest to the newest. No command of the CLI shows them yet: send it with the
+keeps, from the oldest to the newest. The [Logs page](/cli/web-interface#logs) of the web
+console shows them. No command of the CLI does yet: send it with the
 [client](#client-example).
 
 ```python
@@ -128,6 +129,7 @@ The answer is:
       "seq": 7,
       "t": 1798131112.4,
       "level": "ERROR",
+      "level_no": 40,
       "agent": "report",
       "workload": "report",
       "instance_id": "0b1c...",
@@ -152,6 +154,8 @@ The answer is:
 ```
 
 - `t` is when the agent wrote the line, in seconds. `seq` is the order of arrival.
+- `level_no` is the number loguru gives to the level: an error is 40 or more, a warning 30 or
+  more.
 - `last_seq` is the number of the last line received, whatever the filters.
 - `count`, `errors` and `warnings` count every line received from the chosen workload or
   agent since the orchestrator started, whatever `min_level` and `text` are. `not_received`
