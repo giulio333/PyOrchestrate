@@ -45,6 +45,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   allowed by every preset; add it to an `allowed_commands` set of your own. See
   [`agents`](https://pyorchestrate.mintlify.app/cli/runtime-commands#agents).
 
+- The web console has an Agents page, at `/agents`: the agent classes in use with what to
+  correct in each, how they are connected to Routes, Services and workloads, and the
+  settings of the orchestrator. The page of a class shows its life cycle, capabilities,
+  methods, settings and docstrings, and the workloads that use it; the page of a workload
+  leads to it. They read the new `GET /api/agent-classes`, which needs the permission
+  `agent_classes`. See
+  [Agents](https://pyorchestrate.mintlify.app/cli/web-interface#agents).
+
 - `status` also tells the settings of the orchestrator: `run_mode`, `check_interval`,
   `min_ready_time`, `agent_start_timeout`, `agent_stop_timeout`, `history_max_events`,
   `allowed` (the preset, `all` or `custom`) and `gateway`, the address of the HTTP

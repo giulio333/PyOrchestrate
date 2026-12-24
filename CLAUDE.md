@@ -68,10 +68,10 @@ flavour: `BaseAgent` (`setup` / `execute` / `on_stop`), `LoopingAgent`
 not be overridden: `LoopingAgent.execute`, `PeriodicAgent.cycle`,
 `PoolAgent.runner`. `@final` is only enforced by a type checker — at runtime an
 override silently replaces the limits, the timer or the pool supervision.
-What `agents` tells of a class comes from `description.py` and `checks.py`,
-which read the class without running it; the hooks of each template and what they do
-are listed in `template_info.py`, and a test fails when a template changes and the
-table does not. `PoolProcessAgent` and
+What `agents` and the Agents pages of the console tell of a class comes from
+`description.py` and `checks.py`, which read the class without running it; the hooks of
+each template and what they do are listed in `template_info.py`, and a test fails when a
+template changes and the table does not. `PoolProcessAgent` and
 `PoolThreadAgent` are resolved lazily via PEP 562 in
 `core/agent/__init__.py`: `pool_agent` imports `Orchestrator`, which imports
 `base_agent`, so an eager import would hit a partially initialised module.

@@ -296,8 +296,7 @@ test.describe('the page of a class', () => {
 
     test('a class with nothing to say has no empty boxes', async ({ page, console }) => {
         await open(page, console, '/agents/__main__.Publisher');
-        await expect(note(page)).toHaveText(
-            'Sends what was collected. There is nothing to correct in it.');
+        await expect(note(page)).toHaveText('Sends what was collected.');
         await expect(box(page, 'Checks')).toContainText(
             'No mistakes found in how the template is used');
         await expect(steps(page)).toHaveCount(4);

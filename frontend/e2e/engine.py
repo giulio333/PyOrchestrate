@@ -31,6 +31,8 @@ from PyOrchestrate.core.capabilities import capability
 
 
 class Collector(BaseProcessAgent):
+    """Collects the readings of a floor."""
+
     class Config(BaseProcessAgent.Config):
         source: str = "floor-1"
         interval: float = 1.0
@@ -47,7 +49,7 @@ class Collector(BaseProcessAgent):
 
 
 class Publisher(BaseThreadAgent):
-    """Sends what was collected. There is nothing to correct in it."""
+    """Sends what was collected."""  # The one class with nothing to correct.
 
     def execute(self):
         """Wait to be stopped."""
@@ -63,6 +65,8 @@ class Report(BaseThreadAgent):
 
 
 class Cleanup(BaseThreadAgent):
+    """Removes what is no longer needed."""
+
     def execute(self):
         super().execute()
         raise RuntimeError("disk full")

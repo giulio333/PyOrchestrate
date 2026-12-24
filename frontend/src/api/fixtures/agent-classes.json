@@ -1,7 +1,7 @@
 {
   "status": 200,
   "body": {
-    "instance": "b26459aec7fc45fd9da809894dc3b9d7",
+    "instance": "1e96b1e4279a4a57a768f16b3124968e",
     "classes": [
       {
         "id": "__main__.Collector",
@@ -16,7 +16,7 @@
         "module": "__main__",
         "file": "engine.py",
         "line": 33,
-        "doc": null,
+        "doc": "Collects the readings of a floor.",
         "template": "Base",
         "runs_in": "process",
         "bases": [],
@@ -36,7 +36,7 @@
               "internal": false,
               "defined_in": null,
               "file": "engine.py",
-              "line": 40
+              "line": 42
             }
           },
           {
@@ -54,7 +54,7 @@
               "internal": false,
               "defined_in": null,
               "file": "engine.py",
-              "line": 44
+              "line": 46
             }
           },
           {
@@ -121,9 +121,9 @@
             "level": "tip",
             "code": "docstrings-missing",
             "title": "Say what it does",
-            "text": "Add a docstring to: Collector, execute().",
+            "text": "Add a docstring to: execute().",
             "file": "engine.py",
-            "line": 44
+            "line": 46
           }
         ],
         "error": null
@@ -140,8 +140,8 @@
         "name": "Publisher",
         "module": "__main__",
         "file": "engine.py",
-        "line": 49,
-        "doc": "Sends what was collected. There is nothing to correct in it.",
+        "line": 51,
+        "doc": "Sends what was collected.",
         "template": "Base",
         "runs_in": "thread",
         "bases": [],
@@ -169,7 +169,7 @@
               "internal": false,
               "defined_in": null,
               "file": "engine.py",
-              "line": 52
+              "line": 54
             }
           },
           {
@@ -230,7 +230,7 @@
         "name": "Report",
         "module": "__main__",
         "file": "engine.py",
-        "line": 58,
+        "line": 60,
         "doc": "A Job that succeeds at once.",
         "template": "Base",
         "runs_in": "thread",
@@ -259,7 +259,7 @@
               "internal": false,
               "defined_in": null,
               "file": "engine.py",
-              "line": 61
+              "line": 63
             }
           },
           {
@@ -312,7 +312,7 @@
             "title": "Say what it does",
             "text": "Add a docstring to: execute().",
             "file": "engine.py",
-            "line": 61
+            "line": 63
           }
         ],
         "error": null
@@ -329,8 +329,8 @@
         "name": "Cleanup",
         "module": "__main__",
         "file": "engine.py",
-        "line": 65,
-        "doc": null,
+        "line": 67,
+        "doc": "Removes what is no longer needed.",
         "template": "Base",
         "runs_in": "thread",
         "bases": [],
@@ -358,7 +358,7 @@
               "internal": false,
               "defined_in": null,
               "file": "engine.py",
-              "line": 66
+              "line": 70
             }
           },
           {
@@ -409,9 +409,9 @@
             "level": "tip",
             "code": "docstrings-missing",
             "title": "Say what it does",
-            "text": "Add a docstring to: Cleanup, execute().",
+            "text": "Add a docstring to: execute().",
             "file": "engine.py",
-            "line": 66
+            "line": 70
           }
         ],
         "error": null
@@ -428,7 +428,7 @@
         "name": "Sampler",
         "module": "__main__",
         "file": "engine.py",
-        "line": 96,
+        "line": 100,
         "doc": "Reads the sensors of a floor.\n\nIt keeps the last reading. <img src=x onerror=alert(1)>",
         "template": "Periodic",
         "runs_in": "thread",
@@ -457,7 +457,7 @@
               "internal": false,
               "defined_in": null,
               "file": "engine.py",
-              "line": 108
+              "line": 112
             }
           },
           {
@@ -475,7 +475,7 @@
               "internal": false,
               "defined_in": null,
               "file": "engine.py",
-              "line": 112
+              "line": 116
             }
           },
           {
@@ -513,7 +513,7 @@
               "internal": false,
               "defined_in": null,
               "file": "engine.py",
-              "line": 116
+              "line": 120
             },
             "description": "The last reading",
             "side_effects": false,
@@ -530,7 +530,7 @@
             "internal": false,
             "defined_in": null,
             "file": "engine.py",
-            "line": 120
+            "line": 124
           }
         ],
         "settings": [
@@ -597,7 +597,7 @@
             "title": "cycle() must not be overridden",
             "text": "It belongs to the Periodic template, and this version never calls super().cycle(). Move this code to runner().",
             "file": "engine.py",
-            "line": 108
+            "line": 112
           }
         ],
         "error": null

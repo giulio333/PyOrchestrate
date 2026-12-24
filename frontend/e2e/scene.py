@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 
-from engine import Cleanup, Collector, Export, Publisher
+from engine import Cleanup, Collector, Publisher
 
 from PyOrchestrate import (
     AgentTemplate,
@@ -22,7 +22,8 @@ from PyOrchestrate import (
     Orchestrator,
     RunMode,
 )
-from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.core.agent import BaseThreadAgent, PeriodicThreadAgent
+from PyOrchestrate.core.capabilities import capability
 
 SPEED = float(os.environ.get("SCENE_SPEED", "1"))
 
@@ -30,26 +31,65 @@ SPEED = float(os.environ.get("SCENE_SPEED", "1"))
 LOSE_ONE = threading.Semaphore(0)
 
 
-class Sensor(BaseThreadAgent):
-    def execute(self):
-        super().execute()
-        while not self.control_events.stop_event.wait(0.1):
-            if LOSE_ONE.acquire(blocking=False):
-                raise RuntimeError("connection lost")
+class Sensor(PeriodicThreadAgent):
+    """Reads the temperature of a room at every interval."""
+
+    class Config(PeriodicThreadAgent.Config):
+        channel: int = 4
+        unit: str = "celsius"
+        execution_interval: float = 0.1
+
+    config: Config
+    latest: float | None
+
+    def setup(self):
+        """Open the channel of the sensor."""
+        super().setup()
+        self.latest = None
+
+    def runner(self):
+        """Take one reading, and keep it for whoever asks."""
+        super().runner()
+        if LOSE_ONE.acquire(blocking=False):
+            raise RuntimeError("connection lost")
+        self.latest = self.convert(294)
+
+    def convert(self, kelvin: float) -> float:
+        """Turn a reading into the unit of the configuration."""
+        return kelvin - 273 if self.config.unit == "celsius" else kelvin
+
+    @capability(description="The last reading, in the unit of the configuration")
+    def reading(self) -> float | None:
+        return self.latest
 
 
 class Import(BaseThreadAgent):
-    """A Job that succeeds after its time."""
+    """Copies the files of the day."""
 
     seconds = 95.0
 
     def execute(self):
+        """Take its time, then succeed."""
         super().execute()
         self.control_events.stop_event.wait(self.seconds / SPEED)
 
 
 class Report(Import):
+    """Writes the report of the night."""
+
     seconds = 86.0
+
+
+class Export(BaseThreadAgent):
+    """Writes the archive of the month."""
+
+    def setup(self):
+        """Open the archive. Without super(), for the warning to show."""
+
+    def execute(self):
+        """Go on until it is stopped."""
+        super().execute()
+        self.control_events.stop_event.wait()
 
 
 def settle(engine: Orchestrator, seconds: float = 30) -> None:
