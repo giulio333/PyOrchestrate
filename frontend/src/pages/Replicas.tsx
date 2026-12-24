@@ -18,6 +18,21 @@ function measures(stats: AgentStats | undefined) {
     ];
 }
 
+// The last characters of a name are what tells the replicas apart.
+const TAIL = 8;
+
+/** A name too wide for its cell is cut in the middle. */
+function AgentName({ name }: { name: string }) {
+    // Too short to leave something before the dots.
+    if (name.length <= TAIL + 4) return <span className={styles.name} title={name}>{name}</span>;
+    return (
+        <span className={`${styles.name} ${styles.cut}`} title={name}>
+            <span>{name.slice(0, -TAIL)}</span>
+            <span>{name.slice(-TAIL)}</span>
+        </span>
+    );
+}
+
 function Replica({ agent, stats, run, workload, now }: {
     agent: Agent; stats?: AgentStats; run?: Run; workload: Workload; now: number;
 }) {
@@ -27,9 +42,11 @@ function Replica({ agent, stats, run, workload, now }: {
     const uptime = run?.from != null ? duration(now - run.from) : stats?.uptime;
     return (
         <tr>
-            <th scope="row">
+            {/* The two halves of a cut name would be read as two words. */}
+            <th scope="row" aria-label={older
+                ? `${agent.agent_name} Revision ${agent.revision}` : agent.agent_name}>
                 <span className={styles.agent}>
-                    <span title={agent.agent_name}>{agent.agent_name}</span>
+                    <AgentName name={agent.agent_name} />
                     {older && <Chip>Revision {agent.revision}</Chip>}
                 </span>
             </th>
@@ -73,7 +90,7 @@ export function Replicas({ workload, data, runs }: {
             {data.statsRefused && (
                 <p className={styles.why}>
                     The orchestrator does not allow stats: add it to its command permissions
-                    to see CPU and memory.
+                    to see processes, CPU and memory.
                 </p>
             )}
         </section>

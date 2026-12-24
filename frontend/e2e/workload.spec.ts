@@ -103,6 +103,64 @@ test('measures nothing of a replica in a thread', async ({ page, console }) => {
         ['Thread', /^\d+ (s|min)/, 'Not measured', 'Not measured']);
 });
 
+test('cuts a long name of a replica in the middle, and only when it has to', async ({
+    page, console,
+}) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, console, 'collector');
+    const names = rows(page).locator('th span[title]');
+    await expect(names).toHaveCount(3);
+    const measured = () => names.evaluateAll(all => all.map(name => {
+        const [head, tail] = [...name.children] as HTMLElement[];
+        const cell = name.closest('th')!.getBoundingClientRect();
+        const box = tail?.getBoundingClientRect();
+        return {
+            title: name.getAttribute('title')!,
+            text: name.textContent,
+            tail: tail?.textContent ?? null,
+            inside: !box || (box.left >= cell.left && box.right <= cell.right + 0.5
+                && tail!.scrollWidth <= tail!.clientWidth + 1),
+            cut: !!head && head.scrollWidth > head.clientWidth,
+            // Room for some of the name before the dots.
+            shown: head?.getBoundingClientRect().width ?? 0,
+        };
+    }));
+    const long = async () => (await measured()).filter(item => item.title.length > 12);
+    expect((await long()).length).toBeGreaterThanOrEqual(2);
+    for (const width of [900, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        for (const item of await long()) {
+            expect(item, `at ${width} px`).toMatchObject({
+                text: item.title, tail: item.title.slice(-8), inside: true, cut: true,
+            });
+            expect(item.shown, `at ${width} px`).toBeGreaterThanOrEqual(40);
+        }
+        for (const item of await measured()) expect(item.text).toBe(item.title);
+        // At 900 px all the columns are still in sight; a phone scrolls the table.
+        if (width === 900) {
+            expect(await page.getByRole('table').evaluate(table =>
+                table.parentElement!.scrollWidth - table.parentElement!.clientWidth)).toBe(0);
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+    // What is read out is the name in one piece.
+    for (const item of await measured()) {
+        await expect(page.getByRole('rowheader', { name: item.title, exact: true }))
+            .toHaveCount(1);
+    }
+    // A name that fits, stood in for one of them, is not cut and has no gap.
+    const fitting = await names.last().evaluate(name => {
+        const [head, tail] = [...name.children] as HTMLElement[];
+        head!.textContent = 'ab-';
+        return {
+            cut: head!.scrollWidth > head!.clientWidth,
+            gap: tail!.getBoundingClientRect().left - head!.getBoundingClientRect().right,
+        };
+    });
+    expect(fitting.cut).toBe(false);
+    expect(Math.abs(fitting.gap)).toBeLessThan(1);
+});
+
 test.describe('with slow replicas', () => {
     test.use({ options: { ...CONTROL, extras: ['slow'] } });
 
@@ -563,7 +621,7 @@ for (const [commands, why] of [
             await expect(rows(page)).toHaveCount(3);
             // Refused statistics are said so, and nothing is assumed of them.
             const unmeasured = page.getByText('The orchestrator does not allow stats: add it to '
-                + 'its command permissions to see CPU and memory.');
+                + 'its command permissions to see processes, CPU and memory.');
             if (commands === 'production') await expect(unmeasured).toHaveCount(0);
             else {
                 await expect(unmeasured).toBeVisible();
