@@ -106,7 +106,7 @@ if __name__ == "__main__":
     orchestrator.register_event(OrchestratorEvent.AGENT_TERMINATED, on_agent_stopped)
 
     orchestrator.start()
-    orchestrator.apply(JobSpec("WeatherCollector1", AgentTemplate(WeatherCollector)))
+    orchestrator.apply(JobSpec("WeatherCollector1", WeatherCollector))
     orchestrator.apply(
         JobSpec(
             "WeatherCollector2",

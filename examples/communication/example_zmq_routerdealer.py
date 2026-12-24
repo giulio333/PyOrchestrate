@@ -141,7 +141,7 @@ if __name__ == "__main__":
 
     # Register router agent (server)
     orchestrator.start()
-    orchestrator.apply(JobSpec("RouterAgent", AgentTemplate(RouterAgent)))
+    orchestrator.apply(JobSpec("RouterAgent", RouterAgent))
 
     # Register multiple dealer agents (clients)
     for dealer_id in ["dealer1", "dealer2", "dealer3"]:

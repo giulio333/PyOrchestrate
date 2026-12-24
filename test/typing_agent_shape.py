@@ -25,7 +25,7 @@ from PyOrchestrate.core.agent import (
     PoolThreadAgent,
 )
 from PyOrchestrate.core.agent.base_agent import AgentPlugin
-from PyOrchestrate import WorkloadSpec
+from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, WorkloadSpec
 from PyOrchestrate.core.orchestrator.memory import AgentEntry
 
 
@@ -106,3 +106,11 @@ if TYPE_CHECKING:
         PoolThreadAgent,
     ]
     entry = AgentEntry(ThreadSensor, "sensor")
+    specs: list[WorkloadSpec] = [
+        JobSpec("class", Sensor),
+        JobSpec("template", AgentTemplate(Sensor, Sensor.Config(threshold=5)), 2),
+        DeploymentSpec("class", ThreadSensor, replicas=2),
+        DeploymentSpec(name="template", template=AgentTemplate(Pool), replicas=1),
+    ]
+    # A spec made from a class still reads as a template.
+    template: AgentTemplate = JobSpec("class", Sensor).template

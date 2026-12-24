@@ -10,7 +10,7 @@ L'orchestrator coordina gli agent: li avvia, ne controlla lo stato e gestisce il
 In questo esempio, l'orchestrator avvia un agent che scrive un messaggio nel log. Il Job si chiama `report`:
 
 ```python
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate import JobSpec, Orchestrator
 from PyOrchestrate.core.agent import BaseThreadAgent
 
 class ReportAgent(BaseThreadAgent):
@@ -20,12 +20,33 @@ class ReportAgent(BaseThreadAgent):
 
 orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
 orchestrator.start()
-orchestrator.apply(JobSpec("report", AgentTemplate(ReportAgent)))
+orchestrator.apply(JobSpec("report", ReportAgent))
 orchestrator.join()
 print(orchestrator.workload("report").result)
 ```
 
-`AgentTemplate` indica quale agent usare; `JobSpec` dà un nome al Job e ne descrive l'esecuzione. `start()` avvia l'orchestrator e `apply()` gli affida il Job. Con la configurazione predefinita, `join()` attende che le attività siano terminate e arresta l'orchestrator. Infine, `workload("report").result` mostra il risultato del Job.
+`JobSpec` dà un nome al Job, indica quale agent usare e ne descrive l'esecuzione. `start()` avvia l'orchestrator e `apply()` gli affida il Job. Con la configurazione predefinita, `join()` attende che le attività siano terminate e arresta l'orchestrator. Infine, `workload("report").result` mostra il risultato del Job.
+
+## Configurare l'agent
+
+Una classe di agent passata da sola usa le impostazioni predefinite. Per cambiarle, o per dare all'agent dei plugin o i valori di una [ConfigMap](/it/learn/orchestrator/config-maps), racchiudi la classe in un `AgentTemplate`:
+
+```python
+from PyOrchestrate import AgentTemplate
+
+class TitledReport(BaseThreadAgent):
+    class Config(BaseThreadAgent.Config):
+        title: str = "Report"
+
+    config: Config
+
+    def execute(self) -> None:
+        super().execute()
+        self.logger.info(f"Generating {self.config.title}")
+
+config = TitledReport.Config(title="Sales")
+orchestrator.apply(JobSpec("sales", AgentTemplate(TitledReport, config)))
+```
 
 ## Controllare i workload
 

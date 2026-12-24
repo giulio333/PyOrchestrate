@@ -115,13 +115,13 @@ import os, sys
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 # Imports
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate import JobSpec, Orchestrator
 from models.weathercollector import WeatherCollector
 
 if __name__ == "__main__":
     orchestrator = Orchestrator()
     orchestrator.start()
-    orchestrator.apply(JobSpec("WeatherCollector", AgentTemplate(WeatherCollector)))
+    orchestrator.apply(JobSpec("WeatherCollector", WeatherCollector))
     orchestrator.join()
 ```
 

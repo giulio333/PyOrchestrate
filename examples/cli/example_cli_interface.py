@@ -42,7 +42,7 @@ if __name__ == "__main__":
 
     # register agents
     orchestrator.start()
-    orchestrator.apply(JobSpec("FileWriter1", AgentTemplate(FileWriter)))
+    orchestrator.apply(JobSpec("FileWriter1", FileWriter))
 
     custom_config = FileWriter.Config(execution_interval=2)
     orchestrator.apply(

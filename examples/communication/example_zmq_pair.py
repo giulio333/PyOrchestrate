@@ -14,7 +14,7 @@ Run this script to see two pairs communicating bidirectionally.
 """
 
 import time
-from PyOrchestrate import AgentTemplate, JobSpec
+from PyOrchestrate import JobSpec
 from PyOrchestrate.core.orchestrator import Orchestrator
 from PyOrchestrate.core.agent import PeriodicProcessAgent
 from PyOrchestrate.core.plugins.com import ZeroMQPair
@@ -171,12 +171,12 @@ if __name__ == "__main__":
 
     # Register bidirectional pair agents
     orchestrator.start()
-    orchestrator.apply(JobSpec("PairAgentA", AgentTemplate(PairAgentA)))
-    orchestrator.apply(JobSpec("PairAgentB", AgentTemplate(PairAgentB)))
+    orchestrator.apply(JobSpec("PairAgentA", PairAgentA))
+    orchestrator.apply(JobSpec("PairAgentB", PairAgentB))
 
     # Register unidirectional pair agents
-    orchestrator.apply(JobSpec("PairAgentListener", AgentTemplate(PairAgentListener)))
-    orchestrator.apply(JobSpec("PairAgentSender", AgentTemplate(PairAgentSender)))
+    orchestrator.apply(JobSpec("PairAgentListener", PairAgentListener))
+    orchestrator.apply(JobSpec("PairAgentSender", PairAgentSender))
 
     # Wait for agents to complete
     orchestrator.join()

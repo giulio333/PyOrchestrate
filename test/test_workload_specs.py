@@ -1,3 +1,6 @@
+from dataclasses import FrozenInstanceError, replace
+import pickle
+
 import pytest
 
 from PyOrchestrate.core.agent.base_agent import BaseProcessAgent, BaseThreadAgent
@@ -83,3 +86,31 @@ def test_nested_config_class_defaults_are_owned():
     first.nested.items.append(2)
     second, _ = prepared.revision(1).copy_inputs()
     assert second.nested.items == []
+
+
+@pytest.mark.parametrize("agent", [Worker, ProcessWorker])
+def test_a_spec_takes_the_agent_class_in_place_of_a_template(agent):
+    job, deployment = JobSpec("job", agent), DeploymentSpec("app", agent, 2)
+
+    assert job.template == deployment.template == AgentTemplate(agent)
+    assert job == JobSpec("job", AgentTemplate(agent))
+    assert deployment == DeploymentSpec("app", AgentTemplate(agent), 2)
+
+
+def test_a_replaced_or_pickled_spec_keeps_its_template():
+    spec = replace(JobSpec("job", ProcessWorker, max_attempts=2), name="other")
+
+    assert spec == JobSpec("other", AgentTemplate(ProcessWorker), max_attempts=2)
+    assert pickle.loads(pickle.dumps(spec)) == spec
+    assert replace(spec, template=Worker).template == AgentTemplate(Worker)
+
+
+def test_a_spec_stays_frozen():
+    with pytest.raises(FrozenInstanceError):
+        setattr(JobSpec("job", Worker), "name", "other")
+
+
+@pytest.mark.parametrize("template", [object, BaseThreadAgent, Worker.Config(), None])
+def test_what_is_not_an_agent_class_is_refused(template):
+    with pytest.raises(ValueError, match="agent_class|template"):
+        prepare_spec(JobSpec("job", template))

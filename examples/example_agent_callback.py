@@ -1,7 +1,7 @@
 import time
 import requests
 
-from PyOrchestrate import AgentTemplate, JobSpec
+from PyOrchestrate import JobSpec
 from PyOrchestrate.core.orchestrator import Orchestrator
 from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from PyOrchestrate.core.agent import BaseProcessAgent
@@ -115,7 +115,7 @@ if __name__ == "__main__":
 
     # Apply workloads.
     orchestrator.start()
-    orchestrator.apply(JobSpec("APIFetchAgent", AgentTemplate(APIFetchAgent)))
+    orchestrator.apply(JobSpec("APIFetchAgent", APIFetchAgent))
 
     # Waiting for agents to terminate
     orchestrator.join()

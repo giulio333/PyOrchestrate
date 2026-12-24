@@ -35,7 +35,7 @@ if __name__ == "__main__":
 
     # register agents
     orchestrator.start()
-    orchestrator.apply(JobSpec("FileWriter", AgentTemplate(FileWriter)))
+    orchestrator.apply(JobSpec("FileWriter", FileWriter))
     orchestrator.apply(
         JobSpec(
             "FileWriter2",

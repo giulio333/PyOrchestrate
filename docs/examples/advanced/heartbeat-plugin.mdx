@@ -110,7 +110,7 @@ Concretely, the bottom of the full example performs these steps:
 ```python
 orchestrator = MyOrchestrator()
 orchestrator.start()
-orchestrator.apply(JobSpec("CriticalAgent", AgentTemplate(CriticalAgent)))
+orchestrator.apply(JobSpec("CriticalAgent", CriticalAgent))
 orchestrator.join()
 ```
 
@@ -128,9 +128,8 @@ This example shows how to use the heartbeat plugin to send periodic
 heartbeat messages to the orchestrator for monitoring purposes.
 """
 
-from PyOrchestrate import AgentTemplate, JobSpec
+from PyOrchestrate import JobSpec
 from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
-from PyOrchestrate import AgentTemplate, JobSpec
 from PyOrchestrate.core.orchestrator.orchestrator import OrchestratorPlugin
 from PyOrchestrate.core.agent import PeriodicProcessAgent
 from PyOrchestrate.core.plugins.heartbeat import (
@@ -188,7 +187,7 @@ if __name__ == "__main__":
 	orchestrator = MyOrchestrator()
 
 	orchestrator.start()
-	orchestrator.apply(JobSpec("CriticalAgent", AgentTemplate(CriticalAgent)))
+	orchestrator.apply(JobSpec("CriticalAgent", CriticalAgent))
 	orchestrator.join()
 
 ```

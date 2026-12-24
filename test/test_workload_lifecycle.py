@@ -61,6 +61,24 @@ def engine():
         orchestrator.shutdown()
 
 
+def test_the_agent_class_alone_runs_as_a_job_and_as_a_deployment(engine):
+    engine.worker_pool.max_workers = 2
+
+    class Waiting(BaseThreadAgent):
+        def execute(self):
+            super().execute()
+            self.control_events.stop_event.wait(8)
+
+    job = engine.apply(JobSpec("job", Finite))
+    engine.apply(DeploymentSpec("app", Waiting, replicas=1))
+
+    wait_for(lambda: engine.workload("job").result is OutcomeKind.SUCCEEDED)
+    wait_for(lambda: engine.workload("app").ready == 1)
+    # The same Job as the one written with a template.
+    same = engine.apply(JobSpec("job", AgentTemplate(Finite)))
+    assert same.workload_id == job.workload_id
+
+
 def test_deployment_replaces_once_without_join(engine):
     engine.worker_pool.max_workers = 2
     first_batch = Barrier(3)
