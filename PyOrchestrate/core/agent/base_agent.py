@@ -26,6 +26,7 @@ from PyOrchestrate.core.capabilities.declaration import collect_capabilities
 from PyOrchestrate.core.capabilities.server import CapabilityServer
 from PyOrchestrate.core.capabilities.service import ServiceClient
 from PyOrchestrate.core.capabilities.errors import AgentStoppingError, CapabilityError
+from PyOrchestrate.utilities.logguru import _LoggerDefaults
 
 
 class AgentTerminationStatus(Enum):
@@ -282,6 +283,8 @@ class BaseAgent(BaseClass, ABC):
         self._service_client: ServiceClient | None = None
         self.capability_channel = capability_channel
         """Queue of capability requests for this generation, if any."""
+        # Pickled with the agent when it starts in a spawned process.
+        self._logger_defaults = _LoggerDefaults()
 
     def call_service(
         self,

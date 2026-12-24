@@ -71,6 +71,61 @@ esegua `Config.validate()`. Le annotazioni supportate includono i tipi scalari J
 corrispondere esattamente: per esempio, associare `true` a un campo `int` non supera
 la validazione. Consulta [ConfigMap](/it/learn/orchestrator/config-maps).
 
+## Log
+
+L'orchestrator e ogni agent scrivono un proprio file di log, `<nome>.log`.
+
+- `logger_config`, nella `Config` di ciascuno, imposta il livello (`level`) e, con
+  `filename`, un altro nome per il file. I livelli sono `TRACE`, `DEBUG` (quello
+  predefinito), `INFO`, `SUCCESS`, `WARNING`, `ERROR` e `CRITICAL`: il file contiene i
+  messaggi di quel livello e di quelli successivi.
+- `LoggerFactory.set_defaults()` imposta la directory, la rotazione, la conservazione e
+  la compressione di tutti i file.
+
+```python
+from PyOrchestrate import JobSpec, Orchestrator
+from PyOrchestrate.core.agent import BaseProcessAgent
+from PyOrchestrate.core.base.utilities import LoggerConfig
+from PyOrchestrate.utilities.logguru import LoggerFactory
+
+
+class Report(BaseProcessAgent):
+    class Config(BaseProcessAgent.Config):
+        logger_config = LoggerConfig(level="TRACE")
+
+    config: Config
+
+    def execute(self):
+        super().execute()
+        self.logger.trace("Written to logs/report.log")
+
+
+if __name__ == "__main__":
+    LoggerFactory.set_defaults(log_path="logs", retention="30 days")
+
+    orchestrator = Orchestrator()
+    orchestrator.start()
+    orchestrator.apply(JobSpec("report", Report))
+    orchestrator.join()
+```
+
+Chiama `set_defaults()` prima di creare l'orchestrator, che apre subito il suo file: un
+file già aperto mantiene le sue impostazioni. Un agent in un processo separato usa i
+valori in vigore quando viene avviato, e lo stesso vale per gli agent di un `PoolAgent`.
+
+<Tip>
+Senza `log_path` i file vanno in `logs` nella directory di lavoro, quella da cui avvii il
+programma. Impostalo per un programma avviato da un gestore di servizi: la sua directory
+di lavoro è spesso `/`, dove non può scrivere, e l'orchestrator non partirebbe.
+</Tip>
+
+Gli stessi messaggi vanno anche sulla console, con un solo livello per tutto il processo:
+quello del primo logger creato. Per un agent in un thread è il livello
+dell'orchestrator.
+
+Consulta l'API reference di [`LoggerConfig`](/api/base) e
+[`LoggerFactory`](/api/utilities).
+
 ## Validazione
 
 La **validazione** verifica che i valori della configurazione siano corretti.
