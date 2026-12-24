@@ -9,7 +9,12 @@ from typing import TYPE_CHECKING, List, Optional, TypeAlias
 from enum import Enum
 from uuid import uuid4
 
+from loguru import logger
+
 from PyOrchestrate.core.attempt import AttemptKey
+from PyOrchestrate.core.logs.collector import LogCollector
+from PyOrchestrate.core.logs.outlet import LogTarget
+from PyOrchestrate.core.logs.store import MemoryLogStore
 from PyOrchestrate.core.workloads.config_map import (
     ConfigMapSnapshot,
     ConfigMapSpec,
@@ -109,6 +114,9 @@ class OrchestratorConfig(BaseClass.Config):
             beyond it a call is refused with 429. Defaults to 16.
         command_invoke_workers (int): Worker threads the command interface uses to
             serve ``invoke`` commands. Defaults to 8.
+        logs_level (str): Lowest level collected of what the agents write with their
+            logger. Defaults to "DEBUG".
+        logs_lines_per_agent (int): Lines kept in memory of each agent. Defaults to 1000.
     """
 
     check_interval: float = 1
@@ -150,6 +158,14 @@ class OrchestratorConfig(BaseClass.Config):
     """Service calls one agent may have in progress at once; beyond it, 429."""
     command_invoke_workers: int = 8
     """Worker threads the command interface uses to serve ``invoke`` commands."""
+    logs_level: str = "DEBUG"
+    """Lowest level collected of what the agents write with their logger.
+
+    A loguru level name. An agent whose own level is higher sends less. Nothing is
+    collected unless the command interface is enabled and allows ``logs``.
+    """
+    logs_lines_per_agent: int = 1000
+    """Lines kept in memory of each agent. Its last 100 errors are kept besides."""
 
     gateway: GatewayConfig | None = None
     """Optional embedded HTTP gateway. None keeps the listener disabled."""
@@ -171,6 +187,8 @@ class OrchestratorConfig(BaseClass.Config):
         gateway: GatewayConfig | None = None,
         min_ready_time: float | None = None,
         service_max_pending: int | None = None,
+        logs_level: str | None = None,
+        logs_lines_per_agent: int | None = None,
         **kwargs,
     ):
         """
@@ -198,6 +216,10 @@ class OrchestratorConfig(BaseClass.Config):
                 rollout replaces the next one. Defaults to None, which keeps 3.0.
             service_max_pending (int | None, optional): Service calls one agent may have in
                 progress at once. Defaults to None, which keeps 16.
+            logs_level (str | None, optional): Lowest level collected of what the agents write.
+                Defaults to None, which keeps "DEBUG".
+            logs_lines_per_agent (int | None, optional): Lines kept in memory of each agent.
+                Defaults to None, which keeps 1000.
         """
         super().__init__(**kwargs)
 
@@ -239,6 +261,12 @@ class OrchestratorConfig(BaseClass.Config):
 
         if command_invoke_workers is not None:
             self.command_invoke_workers = command_invoke_workers
+
+        if logs_level is not None:
+            self.logs_level = logs_level
+
+        if logs_lines_per_agent is not None:
+            self.logs_lines_per_agent = logs_lines_per_agent
 
         if gateway is not None:
             self.gateway = gateway
@@ -346,7 +374,32 @@ class OrchestratorConfig(BaseClass.Config):
                     )
                 )
 
+        if not _is_level(self.logs_level):
+            results.append(
+                ValidationResult(
+                    field="logs_level",
+                    message="logs_level must be the name of a loguru level, such as INFO.",
+                    severity=ValidationSeverity.ERROR,
+                )
+            )
+
+        if type(self.logs_lines_per_agent) is not int or self.logs_lines_per_agent < 1:
+            results.append(
+                ValidationResult(
+                    field="logs_lines_per_agent",
+                    message="logs_lines_per_agent must be an integer of at least 1.",
+                    severity=ValidationSeverity.ERROR,
+                )
+            )
+
         return results
+
+
+def _is_level(name: object) -> bool:
+    try:
+        return isinstance(name, str) and bool(logger.level(name))
+    except ValueError:
+        return False
 
 
 class OrchestratorPlugin(BaseClass.Plugin):
@@ -438,6 +491,8 @@ class Orchestrator(BaseClass):
         self._changes_open = 0
         self._generation = 0
         self._gateway: GatewayServer | None = None
+        self._log_collector: LogCollector | None = None
+        self._log_target: LogTarget | None = None
         self._monitor_closing = Event()
         self._history_lock = Lock()
         self._monitor_thread: Thread | None = None
@@ -553,6 +608,7 @@ class Orchestrator(BaseClass):
         )
         entry.instance_id = key.instance_id
         entry._generation_id = key.generation - 1
+        entry.log_target = self._log_target
         attempt = self.lifecycle_manager.prepare_start(name)
 
         def inputs():
@@ -625,6 +681,7 @@ class Orchestrator(BaseClass):
                 raise RuntimeError("Workload admissions are closed")
             self._gateway = self._start_gateway()
             try:
+                self._start_logs()
                 self._controller.start()
                 self.start_time = time.time()
                 monitor = Thread(
@@ -639,7 +696,29 @@ class Orchestrator(BaseClass):
                     self._gateway.request_stop()
                     self._gateway.join()
                     self._gateway = None
+                self._stop_logs()
                 raise
+
+    def _start_logs(self) -> None:
+        """Collect what the agents write, if there is a way to read it."""
+        interface = self.command_interface
+        if (
+            self._log_target is not None
+            or interface is None
+            or "logs" not in interface.command_handler.allowed_commands
+        ):
+            return
+        controller = self._controller
+        store = MemoryLogStore(
+            self.config.logs_lines_per_agent,
+            lambda source: source.agent in controller.instance_names,
+        )
+        self._log_collector = LogCollector(store, self.config.logs_level)
+        self._log_target = self._log_collector
+
+    def _stop_logs(self) -> None:
+        if self._log_collector is not None:
+            self._log_collector.close()
 
     def _start_gateway(self) -> "GatewayServer | None":
         config = self.config.gateway
@@ -998,6 +1077,8 @@ class Orchestrator(BaseClass):
             try:
                 self.capability_broker.close()
             finally:
+                # After the agents: each would wait for it to close its own logs.
+                self._stop_logs()
                 if self._gateway is not None and not self._gateway.join():
                     self.logger.warning("HTTP gateway did not stop in time")
 

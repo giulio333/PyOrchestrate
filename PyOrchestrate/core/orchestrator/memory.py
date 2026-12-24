@@ -15,6 +15,8 @@ from PyOrchestrate.core.orchestrator.runtime_monitor import RuntimeAttempt
 from PyOrchestrate.core.agent import BaseAgent, AgentProtocol
 from PyOrchestrate.core.base import BaseClass
 from PyOrchestrate.core.capabilities import CapabilitySpec, collect_capabilities
+from PyOrchestrate.core.logs.line import LogSource
+from PyOrchestrate.core.logs.outlet import LogTarget, logs_for
 from PyOrchestrate.core.utilities.messaging import MessageChannel
 from PyOrchestrate.core.utilities.process_event import ProcessEvent
 
@@ -220,6 +222,8 @@ class AgentEntry:
         self._workload_ref = workload_ref
         self.workload_name = None if workload_ref is None else workload_ref.name
         self.workload_revision = workload_revision
+        self.log_target: LogTarget | None = None
+        """Where what the agent writes goes. None when it is not collected."""
 
         self.control_events = control_events
         self.state_events = state_events
@@ -649,6 +653,17 @@ class AgentEntry:
                     process=instance.a_type == "process"
                 )
                 instance._attempt_key = attempt.key
+                if self.log_target is not None:
+                    instance._logs = logs_for(
+                        self.log_target,
+                        LogSource(
+                            self.name,
+                            self.workload_name,
+                            str(attempt.key.instance_id),
+                            attempt.key.generation,
+                        ),
+                        process=instance.a_type == "process",
+                    )
                 if self.workload_name is not None:
                     self.service_replies = MessageChannel(
                         _queue_flavour(self.agent_class)

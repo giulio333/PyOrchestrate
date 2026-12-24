@@ -49,6 +49,8 @@ class CommandPermissions:
         "commands",
         "capabilities",
         "agent_classes",
+        # In no other preset: what agents write may be confidential.
+        "logs",
         "invoke",
         # A permission, not a command: it lets `invoke` call capabilities that
         # declare side effects. `execute_command` never runs it by itself.

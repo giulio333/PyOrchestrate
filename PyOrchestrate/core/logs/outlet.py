@@ -171,12 +171,16 @@ class AgentLogs:
             level: The level of the agent. The collector may ask for a higher one.
 
         Returns:
-            The logger the agent has to use. What others write is not sent.
+            The logger the agent has to use. What others write is not sent. It is
+            the same one if there is no way to send anything.
         """
         target = self.target
         if isinstance(target, LogAddress):
             lowest = target.level_no
-            self._outlet = _join_outlet(target)
+            try:
+                self._outlet = _join_outlet(target)
+            except zmq.ZMQError:
+                return logger
             deliver = self._outlet.put
         else:
             lowest = target.address.level_no

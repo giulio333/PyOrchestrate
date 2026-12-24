@@ -50,6 +50,20 @@ class LogLine:
     by_orchestrator: bool = False
 
 
+class Crash:
+    """An exception bound to a message, for the orchestrator alone.
+
+    Bound as it is, one that cannot be pickled would stop the sinks that pickle
+    their records, such as those a user adds with ``enqueue=True``.
+    """
+
+    def __init__(self, error: BaseException | None = None) -> None:
+        self.error = error
+
+    def __reduce__(self) -> tuple[type["Crash"], tuple[()]]:
+        return Crash, ()
+
+
 def _encodable(text: str) -> str:
     """Replace what UTF-8 cannot encode, such as a file name that is not text."""
     return text.encode("utf-8", "replace").decode("utf-8")
@@ -99,8 +113,8 @@ def trace_of(error: BaseException) -> str:
 
 def _error_in(record: "Record") -> BaseException | None:
     crash = record["extra"].get("crash")
-    if isinstance(crash, BaseException):
-        return crash
+    if isinstance(crash, Crash):
+        return crash.error
     exception = record["exception"]
     return exception.value if exception is not None else None
 
@@ -109,8 +123,8 @@ def line_of(record: "Record", source: LogSource) -> LogLine:
     """Make a line out of a loguru record.
 
     Args:
-        record: The record. An exception bound to it as ``crash`` is told as one
-            that was logged with ``logger.exception``.
+        record: The record. A ``Crash`` bound to it as ``crash`` is told as an
+            exception logged with ``logger.exception``.
         source: The attempt that wrote it.
     """
     message = _encodable(record["message"])

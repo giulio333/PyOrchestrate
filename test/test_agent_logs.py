@@ -1,0 +1,321 @@
+"""What the orchestrator collects of what its agents write."""
+
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import threading
+import time
+from typing import Any, ClassVar
+
+import pytest
+
+from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, Orchestrator
+from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
+from PyOrchestrate.core.attempt import OutcomeKind
+from PyOrchestrate.core.base.utilities import LoggerConfig
+from PyOrchestrate.core.logs.line import LogLine
+from PyOrchestrate.core.logs.store import LogQuery
+from PyOrchestrate.utilities.logguru import LoggerFactory
+from test.test_agent_classes_command import running
+from test.test_workload_lifecycle import wait_for
+
+ROOT = Path(__file__).parent.parent
+
+
+class Speaking:
+    def execute(self) -> None:
+        super().execute()  # type: ignore[misc]
+        self.logger.debug("a detail")  # type: ignore[attr-defined]
+        self.logger.info("working")  # type: ignore[attr-defined]
+        self.logger.error("a problem")  # type: ignore[attr-defined]
+
+
+class SpeakingProcess(Speaking, BaseProcessAgent):
+    pass
+
+
+class SpeakingThread(Speaking, BaseThreadAgent):
+    pass
+
+
+class Breaking:
+    def execute(self) -> None:
+        super().execute()  # type: ignore[misc]
+        settings: dict[str, str] = {}
+        settings["path"]
+
+
+class BreakingProcess(Breaking, BaseProcessAgent):
+    pass
+
+
+class BreakingThread(Breaking, BaseThreadAgent):
+    pass
+
+
+class Chatting:
+    """Its thread goes on writing after the agent has closed its logs."""
+
+    def execute(self) -> None:
+        super().execute()  # type: ignore[misc]
+        until = time.monotonic() + 0.4
+
+        def chat() -> None:
+            while time.monotonic() < until:
+                self.logger.info("chat")  # type: ignore[attr-defined]
+
+        threading.Thread(target=chat).start()
+        time.sleep(0.1)
+
+
+class ChattingProcess(Chatting, BaseProcessAgent):
+    pass
+
+
+class ChattingThread(Chatting, BaseThreadAgent):
+    pass
+
+
+class Silencing:
+    def execute(self) -> None:
+        super().execute()  # type: ignore[misc]
+        LoggerFactory.close_all()
+
+
+class SilencingProcess(Silencing, BaseProcessAgent):
+    pass
+
+
+class SilencingThread(Silencing, BaseThreadAgent):
+    pass
+
+
+class Remembering(BaseThreadAgent):
+    logs: ClassVar[list[Any]] = []
+
+    def execute(self) -> None:
+        super().execute()
+        self.logs.append(self._logs)
+
+
+def both(process: type, thread: type) -> pytest.MarkDecorator:
+    return pytest.mark.parametrize(
+        "agent",
+        [pytest.param(process, id="process"), pytest.param(thread, id="thread")],
+    )
+
+
+def lines(engine: Orchestrator, **query: Any) -> list[LogLine]:
+    assert engine._log_collector is not None
+    return [
+        line for _, line in engine._log_collector.store.read(LogQuery(**query)).lines
+    ]
+
+
+def messages(engine: Orchestrator, **query: Any) -> list[str]:
+    return [line.message for line in lines(engine, **query)]
+
+
+def run_job(engine: Orchestrator, name: str, agent: Any) -> OutcomeKind | None:
+    engine.apply(JobSpec(name, agent))
+    wait_for(lambda: engine.workload(name).result is not None)
+    return engine.workload(name).result
+
+
+@pytest.fixture
+def engine():
+    with running() as orchestrator:
+        yield orchestrator
+
+
+@both(SpeakingProcess, SpeakingThread)
+def test_lines_carry_the_workload_and_the_attempt(engine, agent):
+    run_job(engine, "speaking", agent)
+    wait_for(lambda: "a problem" in messages(engine))
+
+    line = next(line for line in lines(engine) if line.message == "working")
+    (ended,) = engine.event_bus.get_history(event_type="agent_terminated")
+    assert (line.level, line.trace) == ("INFO", None)
+    assert (line.source.agent, line.source.workload) == ("speaking", "speaking")
+    assert line.source.instance_id == ended.data["instance_id"]
+    assert (line.source.generation, line.source.pool) == (1, None)
+    assert abs(line.t - time.time()) < 30
+
+
+@both(SpeakingProcess, SpeakingThread)
+def test_replicas_that_share_a_file_stay_apart(engine, agent):
+    config = agent.Config(logger_config=LoggerConfig(filename="shared"))
+    engine.apply(JobSpec("one", AgentTemplate(agent, config)))
+    engine.apply(JobSpec("two", AgentTemplate(agent, config)))
+    wait_for(lambda: messages(engine).count("a problem") == 2)
+
+    for name in ("one", "two"):
+        assert messages(engine, agent=name).count("working") == 1
+
+
+@both(BreakingProcess, BreakingThread)
+def test_a_crash_shows_where_it_came_from(engine, agent):
+    run_job(engine, "breaking", AgentTemplate(agent))
+    wait_for(lambda: lines(engine, min_level_no=40) != [])
+
+    line = lines(engine, min_level_no=40)[0]
+    assert line.message == "[breaking] Lifecycle failed: 'path'"
+    assert line.trace is not None
+    assert line.trace.endswith("KeyError: 'path'")
+    assert "test_agent_logs.py:" in line.trace
+
+
+def test_the_terminal_and_the_files_do_not_change():
+    """The lines of the agents are the same whether they are collected or not."""
+
+    def written(allowed: str, folder: str) -> dict[str, list[str]]:
+        result = subprocess.run(
+            [sys.executable, "-m", "test.agent_logs_runner", allowed, folder],
+            cwd=ROOT,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stderr
+        names = ("speaking", "breaking-process", "breaking-thread")
+        # Without the time, which is the first of the fields.
+        found = {
+            name: [
+                line.partition(" | ")[2]
+                for line in result.stderr.splitlines()
+                if f" | {name} | " in line
+            ]
+            for name in names
+        }
+        for name in names:
+            text = Path(folder, f"{name}.log").read_text()
+            found[f"{name}.log"] = [
+                line.partition(" | ")[2] for line in text.splitlines()
+            ]
+        return found
+
+    with (
+        TemporaryDirectory(prefix="pyo-", dir="/tmp") as one,
+        TemporaryDirectory(prefix="pyo-", dir="/tmp") as other,
+    ):
+        collected, plain = written("logs", one), written("ps", other)
+
+    assert collected == plain
+    assert any("Lifecycle failed" in line for line in plain["breaking-thread.log"])
+
+
+@both(SpeakingProcess, SpeakingThread)
+def test_debug_is_collected(engine, agent):
+    run_job(engine, "speaking", agent)
+
+    wait_for(lambda: "a problem" in messages(engine))
+    assert "a detail" in messages(engine)
+
+
+@both(SpeakingProcess, SpeakingThread)
+def test_a_higher_level_can_be_asked_for(agent):
+    with running(logs_level="WARNING") as engine:
+        run_job(engine, "speaking", agent)
+        wait_for(lambda: messages(engine) != [])
+
+        assert messages(engine) == ["a problem"]
+
+
+@both(SpeakingProcess, SpeakingThread)
+def test_the_level_of_the_agent_still_counts(engine, agent):
+    config = agent.Config(logger_config=LoggerConfig("ERROR"))
+    run_job(engine, "speaking", AgentTemplate(agent, config))
+    wait_for(lambda: messages(engine) != [])
+
+    assert messages(engine) == ["a problem"]
+
+
+def test_the_lines_kept_can_be_fewer():
+    with running(logs_lines_per_agent=2, logs_level="INFO") as engine:
+        run_job(engine, "speaking", SpeakingThread)
+
+        assert messages(engine) == ["working", "a problem"]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"allowed_commands": "production"},
+        {"allowed_commands": "read_only"},
+        {"allowed_commands": "monitoring"},
+        {"allowed_commands": {"ps"}},
+        {"enable_command_interface": False},
+    ],
+    ids=str,
+)
+def test_nothing_is_collected_when_nobody_may_read_it(options):
+    Remembering.logs.clear()
+    with running(**options) as engine:
+        run_job(engine, "remembering", Remembering)
+
+        assert engine._log_collector is None
+        assert Remembering.logs == [None]
+        assert not any(item.name == "LogCollector" for item in threading.enumerate())
+
+
+@pytest.mark.parametrize("allowed", [None, "development", {"logs"}], ids=str)
+def test_who_may_read_the_logs_has_them_collected(allowed):
+    with running(allowed_commands=allowed) as engine:
+        assert engine._log_collector is not None
+
+
+def test_the_collector_ends_with_the_orchestrator():
+    with running():
+        assert any(item.name == "LogCollector" for item in threading.enumerate())
+
+    assert not any(item.name == "LogCollector" for item in threading.enumerate())
+
+
+@both(ChattingProcess, ChattingThread)
+def test_threads_of_an_agent_can_write_while_it_closes(engine, agent, capfd):
+    outcome = run_job(engine, "chatting", agent)
+    run_job(engine, "speaking", SpeakingThread)
+    time.sleep(0.5)
+
+    assert outcome is OutcomeKind.SUCCEEDED
+    assert "chat" in messages(engine, agent="chatting")
+    assert "chat" not in messages(engine, agent="speaking")
+    assert "Logging error" not in capfd.readouterr().err
+
+
+@both(SilencingProcess, SilencingThread)
+def test_closing_every_logger_does_not_change_the_outcome(engine, agent):
+    assert run_job(engine, "silencing", agent) is OutcomeKind.SUCCEEDED
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("logs_level", "LOUD"),
+        ("logs_level", 10),
+        ("logs_lines_per_agent", 0),
+        ("logs_lines_per_agent", 1.5),
+        ("logs_lines_per_agent", True),
+    ],
+)
+def test_the_settings_are_validated(field, value):
+    results = Orchestrator.Config(**{field: value}).validate()
+
+    assert [item.field for item in results] == [field]
+
+
+def test_an_agent_used_alone_sends_nothing():
+    agent = SpeakingThread(name="alone")
+    agent.start()
+    agent.join(10)
+
+    assert agent._logs is None
+
+
+def test_a_deployment_that_waits_to_start_again_is_alive(engine):
+    engine.apply(DeploymentSpec("breaking", AgentTemplate(BreakingThread), 1))
+    wait_for(lambda: lines(engine, min_level_no=40) != [])
+
+    assert "breaking" in engine._controller.instance_names

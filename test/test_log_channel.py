@@ -14,7 +14,7 @@ from loguru import logger
 import pytest
 import zmq
 
-from PyOrchestrate.core.logs.collector import LogCollector
+from PyOrchestrate.core.logs.collector import LogAddress, LogCollector
 from PyOrchestrate.core.logs.line import LogLine, LogSource
 from PyOrchestrate.core.logs.outlet import logs_for
 from PyOrchestrate.core.logs.store import LogQuery, MemoryLogStore
@@ -217,6 +217,14 @@ def test_nothing_happens_after_close(store):
 
     assert lines(store) == []
     assert threading.active_count() == before - 1
+
+
+def test_an_agent_that_cannot_connect_keeps_its_logger():
+    address = LogAddress("tcp://not an address", "0", 10)
+    logs = logs_for(address, SOURCE, process=True)
+
+    assert logs.attach(logger, "INFO") is logger
+    logs.close()
 
 
 def test_closing_without_a_collector_takes_one_second_at_most(store):

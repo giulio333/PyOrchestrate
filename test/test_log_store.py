@@ -1,12 +1,19 @@
 """The lines agents write, as the orchestrator keeps them."""
 
+import pickle
 import re
 from typing import Any
 
 from loguru import logger
 import pytest
 
-from PyOrchestrate.core.logs.line import LogLine, LogSource, line_of, trace_of
+from PyOrchestrate.core.logs.line import (
+    Crash,
+    LogLine,
+    LogSource,
+    line_of,
+    trace_of,
+)
 from PyOrchestrate.core.logs.store import LogPage, LogQuery, MemoryLogStore
 
 SOURCE = LogSource("a", "work", "0" * 32, 1)
@@ -93,7 +100,7 @@ def test_an_endless_recursion_keeps_the_last_steps():
 
 
 def test_a_long_trace_keeps_its_end():
-    line = line_of(record("m", crash=ValueError("x" * 20_000 + "end")), SOURCE)
+    line = line_of(record("m", crash=Crash(ValueError("x" * 20_000 + "end"))), SOURCE)
 
     assert line.trace is not None
     assert (len(line.trace), line.trace[-3:], line.cut) == (8192, "end", True)
@@ -116,7 +123,7 @@ def test_the_exception_of_the_logger_makes_a_trace():
 
 
 def test_text_that_cannot_be_encoded_still_makes_a_line():
-    line = line_of(record("bad \udcff name", crash=ValueError("\udcff")), SOURCE)
+    line = line_of(record("bad \udcff name", crash=Crash(ValueError("\udcff"))), SOURCE)
 
     assert line.message.encode("utf-8") == b"bad ? name"
     assert line.trace is not None
@@ -124,10 +131,21 @@ def test_text_that_cannot_be_encoded_still_makes_a_line():
 
 
 def test_an_exception_without_words_still_makes_a_line():
-    line = line_of(record("m", crash=caught(unprintable)), SOURCE)
+    line = line_of(record("m", crash=Crash(caught(unprintable))), SOURCE)
 
     assert line.trace is not None
     assert line.trace.endswith("Unprintable: <no message>")
+
+
+def test_a_crash_does_not_stop_a_sink_that_pickles_its_records():
+    # As those of a user who asks loguru for enqueue=True.
+    crash = Crash(Unprintable(lambda: None))
+
+    assert pickle.loads(pickle.dumps(crash)).error is None
+
+
+def test_something_else_bound_as_crash_is_no_exception():
+    assert line_of(record("m", crash="yes"), SOURCE).trace is None
 
 
 def test_a_long_message_is_cut():
