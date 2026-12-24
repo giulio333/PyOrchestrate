@@ -114,8 +114,9 @@ file già aperto mantiene le sue impostazioni. Un agent in un processo separato 
 valori in vigore quando viene avviato, e lo stesso vale per gli agent di un `PoolAgent`.
 
 <Tip>
-Imposta sempre `log_path`. Senza, i file finiscono in una directory `logs` accanto al
-package `PyOrchestrate`, cioè `site-packages/logs` quando il package è installato.
+Senza `log_path` i file vanno in `logs` nella directory di lavoro, quella da cui avvii il
+programma. Impostalo per un programma avviato da un gestore di servizi: la sua directory
+di lavoro è spesso `/`, dove non può scrivere, e l'orchestrator non partirebbe.
 </Tip>
 
 Gli stessi messaggi vanno anche sulla console, con un solo livello per tutto il processo:

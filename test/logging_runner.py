@@ -80,6 +80,14 @@ def defaults(logs: Path) -> None:
     )
 
 
+def no_directory(logs: Path) -> None:
+    run_jobs(
+        JobSpec("process", SpeakingProcess),
+        JobSpec("thread", SpeakingThread),
+        JobSpec("pool", Pool),
+    )
+
+
 def levels(logs: Path) -> None:
     LoggerFactory.set_defaults(log_path=logs)
     run_jobs(
@@ -99,7 +107,8 @@ def levels(logs: Path) -> None:
 
 def main(case: str, logs: str) -> None:
     multiprocessing.set_start_method("spawn")
-    {"defaults": defaults, "levels": levels}[case](Path(logs))
+    cases = {"defaults": defaults, "no_directory": no_directory, "levels": levels}
+    cases[case](Path(logs))
 
 
 if __name__ == "__main__":

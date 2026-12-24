@@ -37,8 +37,7 @@ class LoggerFactory:
         retention_default (str): Default retention period for log files.
         compression_default (str): Default compression type for log files.
         log_path_default (Path | str | None): Default directory for log files.
-            None is the `logs` directory next to the `PyOrchestrate` package:
-            in `site-packages`, once the package is installed.
+            None is `logs` in the working directory.
     """
 
     _sinks: Dict[str, int] = {}
@@ -120,7 +119,9 @@ class LoggerFactory:
             rotation (str): Rotation frequency for log files.
             retention (str): Retention period for log files.
             compression (str): Compression type for log files.
-            log_path (str | Path): Directory where log files are written.
+            log_path (str | Path): Directory where log files are written. Without
+                one, here or in the defaults, it is `logs` in the working directory
+                of the moment.
 
         Returns:
             The configured logger.
@@ -149,7 +150,7 @@ class LoggerFactory:
             elif cls.log_path_default:
                 file_name = Path(cls.log_path_default) / f"{log_identifier}.log"
             else:
-                logs_dir = Path(__file__).resolve().parent.parent.parent / "logs"
+                logs_dir = Path.cwd() / "logs"
                 file_name = logs_dir / f"{log_identifier}.log"
 
             try:

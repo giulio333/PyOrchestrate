@@ -113,8 +113,9 @@ once: a file that is already open keeps its settings. An agent in a process of i
 takes the values in force when it starts, and so do the agents of a `PoolAgent`.
 
 <Tip>
-Always set `log_path`. Without it the files go to a `logs` directory next to the
-`PyOrchestrate` package, which is `site-packages/logs` once the package is installed.
+Without `log_path` the files go to `logs` in the working directory, the one you start the
+program from. Set it for a program that a service manager starts: its working directory
+is often `/`, where it cannot write, and the orchestrator would not start.
 </Tip>
 
 The same messages go to the console, with one level for the whole process: the level of

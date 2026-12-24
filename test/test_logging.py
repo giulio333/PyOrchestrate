@@ -21,9 +21,10 @@ AGENTS = [
 LEVELS = ["TRACE", "DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"]
 
 
-def run(case: str, logs: Path) -> Path:
+def run(case: str, logs: Path, cwd: Path | None = None) -> Path:
     result = subprocess.run(
         [sys.executable, str(RUNNER), case, str(logs)],
+        cwd=cwd,
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -62,6 +63,13 @@ def test_the_default_rotation_and_compression_reach_every_agent(default_logs, ag
 @pytest.mark.parametrize("agent", AGENTS)
 def test_the_default_retention_reaches_every_agent(default_logs, agent):
     assert not (default_logs / f"{agent}.old.log").exists()
+
+
+def test_without_a_directory_the_files_go_to_logs_in_the_working_one(tmp_path):
+    logs = run("no_directory", tmp_path / "logs", cwd=tmp_path)
+
+    names = ["Orchestrator", "process", "thread", "pool", "pool-process", "pool-thread"]
+    assert {log.name for log in logs.glob("*")} == {f"{name}.log" for name in names}
 
 
 def levels_written(log: Path) -> list[str]:
