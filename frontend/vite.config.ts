@@ -1,9 +1,22 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+
+/**
+ * The page is empty until its script runs, which also sets the theme that was chosen:
+ * drawn before it, a dark page would start with a white flash.
+ */
+const scriptFirst: Plugin = {
+    name: 'script-first',
+    apply: 'build',
+    transformIndexHtml: {
+        order: 'post',
+        handler: html => html.replace('<script type="module"', '$& blocking="render"'),
+    },
+};
 
 export default defineConfig({
-    plugins: [react()],
+    plugins: [react(), scriptFirst],
     server: {
         proxy: { '/api': 'http://127.0.0.1:8000' },
     },

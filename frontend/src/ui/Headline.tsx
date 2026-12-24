@@ -7,12 +7,14 @@ export interface HeadlineProps {
     title: string;
     /** The main fact of the page. */
     children: ReactNode;
-    note?: string;
+    note?: ReactNode;
     /** The title is the thing that moves from one page to the other. */
     morph?: boolean;
     tone?: 'good' | 'bad';
     /** The note changes by itself, and is not announced. */
     quiet?: boolean;
+    /** On a small window the title and the note are on one line, without the fact. */
+    compact?: boolean;
     /**
      * What is under the pointer or the focus, told in place of the fact and the
      * note: one line each, in the room of those, so that nothing below moves.
@@ -26,12 +28,13 @@ function noteClass(tone: HeadlineProps['tone'], more = '') {
 }
 
 export function Headline(
-    { title, children, note, tone, reading, morph, quiet }: HeadlineProps,
+    { title, children, note, tone, reading, morph, quiet, compact }: HeadlineProps,
 ) {
     const settled = useSettled();
     const shown = reading ?? { note, tone };
     return (
-        <div className={styles.headline} data-settled={settled || undefined}>
+        <div className={`${styles.headline} ${compact ? styles.compact : ''}`}
+            data-settled={settled || undefined}>
             <h1 tabIndex={-1} style={morph ? { viewTransitionName: MORPH } : undefined}>{title}</h1>
             {/* The page's own stays, unseen: it gives the room and does not move. */}
             <div className={styles.fact}>
@@ -55,7 +58,7 @@ export function Headline(
                 <div className={noteClass(shown.tone, reading ? styles.over : '')}
                     role={reading || quiet ? undefined : 'status'} data-testid="note">
                     {shown.tone === 'bad' && <Cross />}
-                    <span title={reading ? shown.note : undefined}>{shown.note}</span>
+                    <span title={reading?.note}>{shown.note}</span>
                 </div>
             </div>
         </div>

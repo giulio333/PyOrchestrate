@@ -42,6 +42,14 @@
     color: var(--ink);
 }
 
+/* On one line, also where they go under the pages. */
+.side {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    min-width: 0;
+}
+
 .link {
     display: flex;
     align-items: center;

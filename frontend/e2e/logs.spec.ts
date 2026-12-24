@@ -12,6 +12,8 @@ const box = (page: Page) => page.getByRole('log', { name: 'Lines' });
 const line = (page: Page, text: string | RegExp) => box(page).locator('li', { hasText: text });
 const counts = (page: Page) => page.getByTestId('counts');
 const choice = (page: Page, name: string) => page.getByRole('combobox', { name, exact: true });
+const level = (page: Page, name: string) =>
+    page.getByRole('group', { name: 'Level' }).getByRole('button', { name, exact: true });
 const search = (page: Page) => page.getByRole('textbox', { name: 'Text' });
 const button = (page: Page, name: string | RegExp) =>
     page.getByRole('main').getByRole('button', { name, exact: true });
@@ -22,13 +24,17 @@ const fromTheEnd = (page: Page) => box(page).evaluate(
     element => element.scrollHeight - element.clientHeight - element.scrollTop);
 const noSideways = (page: Page) => page.evaluate(
     () => document.documentElement.scrollWidth - innerWidth);
-const red = (page: Page) => page.evaluate(() => {
+/** How many lines were written, as it is said: the figures that roll are not for reading. */
+const written = async (page: Page) => Number(
+    await page.getByTestId('fact').locator('span').first().locator('span').first().innerText());
+/** A colour of the design system, as the browser tells it. */
+const colour = (page: Page, name: string) => page.evaluate(token => {
     const probe = document.body.appendChild(document.createElement('i'));
-    probe.style.color = 'var(--bad)';
+    probe.style.color = `var(--${token})`;
     const { color } = getComputedStyle(probe);
     probe.remove();
     return color;
-});
+}, name);
 
 async function open(page: Page, console: Console, path = '/logs') {
     await page.goto(`${console.url}${path}`);
@@ -58,13 +64,49 @@ test.describe('with an agent that writes', () => {
         await expect(failed).toContainText('ERROR');
         await expect(failed).toContainText('cleanup');
         await expect(failed).toContainText(/engine\.py:\d+ in execute\nRuntimeError: disk full/);
-        await expect(failed.getByText('ERROR', { exact: true })).toHaveCSS('color', await red(page));
+        await expect(failed.getByText('ERROR', { exact: true })).toHaveCSS('color', await colour(page, 'bad'));
         await expect(failed.locator('time')).toHaveText(/^\d\d:\d\d:\d\d$/);
-        // Nothing is said of what there is none of.
         await expect(counts(page)).toHaveText('1 error');
         await expect(choice(page, 'Agent')).toHaveCount(0);
         await page.waitForTimeout(1500);
         expect(found).toEqual([]);
+    });
+
+    test('every level has its look, in both themes', async ({ page, console }) => {
+        await open(page, console);
+        const levels = { INFO: 'info', SUCCESS: 'info', WARNING: 'warn', ERROR: 'bad' };
+        for (const name of [...Object.keys(levels), 'CRITICAL']) {
+            console.tell(`say ${name} told as ${name}`);
+        }
+        await expect(counts(page)).toHaveText('3 errors · 1 warning');
+        const word = (name: string) => line(page, `told as ${name}`)
+            .getByText(name, { exact: true });
+        for (const colorScheme of ['light', 'dark'] as const) {
+            await page.emulateMedia({ colorScheme });
+            for (const [name, token] of Object.entries(levels)) {
+                await expect(word(name)).toHaveCSS('color', await colour(page, token));
+            }
+            await expect(word('CRITICAL')).toHaveCSS('color', await colour(page, 'on-bad'));
+            await expect(word('CRITICAL')).toHaveCSS('background-color', await colour(page, 'bad'));
+            // The framework about itself steps back, what the agent says does not.
+            await expect(line(page, 'Self configuration validated').first().locator('p'))
+                .toHaveCSS('color', await colour(page, 'ink-soft'));
+            await expect(line(page, 'told as INFO').locator('p'))
+                .toHaveCSS('color', await colour(page, 'ink'));
+        }
+    });
+
+    test('the lines are counted under the title, whatever the level', async ({ page, console }) => {
+        await open(page, console, '/logs?workload=writer');
+        await expect(line(page, 'Self configuration validated')).toHaveCount(1);
+        await expect(counts(page)).toHaveText('No errors or warnings');
+        const before = await box(page).locator('time').count();
+        expect(await written(page)).toBe(before);
+        console.tell('flood 12');
+        await expect.poll(() => written(page)).toBe(before + 12);
+        await level(page, 'Errors').click();
+        await expect(page.getByText('No lines match')).toBeVisible();
+        expect(await written(page)).toBe(before + 12);
     });
 
     test('a new line appears by itself, and an error is noticed', async ({ page, console }) => {
@@ -83,7 +125,7 @@ test.describe('with an agent that writes', () => {
         await expect(line(page, 'Corrupted file')).toHaveCount(0);
         await button(page, '2 errors').click();
         await expect(page).toHaveURL(`${console.url}/logs?level=error`);
-        await expect(choice(page, 'Level')).toHaveValue('error');
+        await expect(level(page, 'Errors')).toHaveAttribute('aria-pressed', 'true');
         await expect(line(page, 'Read 120 values')).toHaveCount(0);
         await expect(box(page).locator('li')).toHaveCount(2);
         await expect(line(page, 'Corrupted file: 12.csv')).toBeInViewport();
@@ -174,7 +216,7 @@ test.describe('with an agent that writes', () => {
             await answered;
             await route.continue().catch(() => {});
         });
-        await choice(page, 'Level').selectOption('Errors');
+        await level(page, 'Errors').click();
         await button(page, 'Pause').click();
         await expect(button(page, 'Resume')).toBeVisible();
         // Still those of before, which are not told as if they were the errors.
@@ -270,7 +312,7 @@ test.describe('with an agent that writes', () => {
         console.tell('say WARNING rather late');
         const chosen = async () => {
             await expect(choice(page, 'Workload')).toHaveValue('writer');
-            await expect(choice(page, 'Level')).toHaveValue('warning');
+            await expect(level(page, 'Warnings')).toHaveAttribute('aria-pressed', 'true');
             await expect(search(page)).toHaveValue('late');
             await expect(box(page).locator('li')).toHaveCount(1);
             await expect(line(page, 'rather late')).toHaveCount(1);
@@ -278,7 +320,7 @@ test.describe('with an agent that writes', () => {
         await chosen();
         await page.reload();
         await chosen();
-        await choice(page, 'Level').selectOption('All levels');
+        await level(page, 'All').click();
         await expect(page).toHaveURL(`${console.url}/logs?workload=writer&text=late`);
         await expect(line(page, 'too late')).toHaveCount(1);
         await page.goBack();
@@ -303,7 +345,7 @@ test.describe('with an agent that writes', () => {
         expect([...values]).toEqual(['disk ']);
         // What was typed goes with another choice, also when made at once.
         await search(page).fill('no such text');
-        await choice(page, 'Level').selectOption('Errors');
+        await level(page, 'Errors').click();
         await expect(page).toHaveURL(`${console.url}/logs?level=error&text=no+such+text`);
         await expect(page.getByText('No lines match')).toBeVisible();
         await button(page, 'Clear filters').click();
@@ -373,10 +415,10 @@ test.describe('with an agent that writes', () => {
         await expect(page.locator('[data-stale]').locator(box(page))).toHaveCount(1);
         await expect(line(page, 'from before')).toHaveCount(1);
         // Other filters do not empty the page: they are read once it answers.
-        await choice(page, 'Level').selectOption('Errors');
+        await level(page, 'Errors').click();
         await page.waitForTimeout(1500);
         await expect(line(page, 'from before')).toHaveCount(1);
-        await choice(page, 'Level').selectOption('All levels');
+        await level(page, 'All').click();
         await console.startEngine();
         const again = 'The orchestrator was started again. The lines from before are in the log files';
         await expect(line(page, 'from before')).toHaveCount(0, { timeout: 20_000 });
@@ -416,7 +458,8 @@ test.describe('without workloads', () => {
         await open(page, console);
         await expect(page.getByText('No lines yet')).toBeVisible();
         await expect(page.getByText(COLLECTED)).toBeVisible();
-        await expect(counts(page)).toHaveText('');
+        expect(await written(page)).toBe(0);
+        await expect(counts(page)).toHaveCount(0);
         await expect(button(page, 'Clear filters')).toHaveCount(0);
         expect(found).toEqual([]);
     });
@@ -517,7 +560,7 @@ test('in the dark, on a phone, without movement', async ({ page, console }) => {
     await expect(box(page).locator('li').last()).toBeInViewport({ ratio: 1 });
     expect(await noSideways(page)).toBe(0);
     await expect(line(page, 'Lifecycle failed').getByText('ERROR', { exact: true }))
-        .toHaveCSS('color', await red(page));
+        .toHaveCSS('color', await colour(page, 'bad'));
     await page.waitForTimeout(1200);
     expect(found).toEqual([]);
 });

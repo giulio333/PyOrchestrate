@@ -5,7 +5,7 @@ import { joined, type LogFilters } from '../../api/logs';
 import type { EngineState } from '../../api/state';
 import type { LogsAnswer } from '../../api/types';
 import {
-    copied, cutWords, emptyWords, gapWords, isError, isWarning, levelNames, topWords, withDays,
+    copied, cutWords, emptyWords, gapWords, levelNames, toneOf, topWords, withDays,
 } from './words';
 
 const ANY: LogFilters = { workload: '', agent: '', level: '', text: '' };
@@ -72,12 +72,12 @@ test('why there is no line', () => {
     expect(emptyWords(nothing({ level: 'error' }), data).text).toBe('No lines yet');
 });
 
-test('a level of the user is told by its number', () => {
-    const alert = line(1, { level: 'ALERT', level_no: 45 });
-    const audit = line(1, { level: 'AUDIT', level_no: 35 });
-    expect([isError(alert), isWarning(alert)]).toEqual([true, false]);
-    expect([isError(audit), isWarning(audit)]).toEqual([false, true]);
-    expect([isError(line(1)), isWarning(line(1))]).toEqual([false, false]);
+test('a level has the look of its number, also one of the user', () => {
+    const looks = (...numbers: number[]) =>
+        numbers.map(level_no => toneOf(line(1, { level: 'CUSTOM', level_no })));
+    expect(looks(10, 20, 30, 40, 50)).toEqual(['debug', 'info', 'warning', 'error', 'critical']);
+    expect(looks(0, 5, 25, 35, 45, 60))
+        .toEqual(['debug', 'debug', 'info', 'warning', 'error', 'critical']);
 });
 
 test('what was shortened is in the log file only when it is the message', () => {
@@ -103,7 +103,7 @@ test('a line is copied as one, with the whole name of its agent', () => {
 
 test('the levels to choose from', () => {
     expect(levelNames).toEqual([
-        { value: '', label: 'All levels' }, { value: 'info', label: 'Info and above' },
-        { value: 'warning', label: 'Warnings and errors' }, { value: 'error', label: 'Errors' },
+        { value: '', label: 'All' }, { value: 'info', label: 'Info' },
+        { value: 'warning', label: 'Warnings' }, { value: 'error', label: 'Errors' },
     ]);
 });

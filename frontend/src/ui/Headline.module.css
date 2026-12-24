@@ -4,6 +4,25 @@
     max-width: 100%;
 }
 
+/* What is below needs the room more than the fact does. */
+@media (max-width: 699.98px), (max-height: 599.98px) {
+    .compact {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0 var(--space-6);
+    }
+
+    .headline.compact .fact {
+        display: none;
+    }
+
+    .headline.compact .note {
+        margin-top: 0;
+    }
+}
+
 /* The "title" type style, twice: the number is never bigger than the title. */
 .fact {
     font-size: 32px;

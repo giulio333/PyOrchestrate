@@ -4,6 +4,8 @@ import type { LogFilters, LogsState } from '../../api/logs';
 import { useEngine, useLogs } from '../../api/queries';
 import { type EngineState, engineNow } from '../../api/state';
 import { Button } from '../../ui/Button';
+import { Digits } from '../../ui/Digits';
+import { Headline } from '../../ui/Headline';
 import hidden from '../../ui/hidden.module.css';
 import { Notice } from '../../ui/Notice';
 import { useHeadingAfter } from '../focus';
@@ -19,20 +21,40 @@ type SetFilters = ReturnType<typeof useLogFilters>['set'];
 
 const NONE: LogFilters = { workload: '', agent: '', level: '', text: '' };
 
-/** The errors and the warnings there were, of any level chosen; nothing where there is none. */
-function Counts({ last, onErrors }: { last?: LogsState['last']; onErrors: () => void }) {
-    const { errors = 0, warnings = 0 } = last ?? {};
+/** The errors and the warnings there were, of any level chosen. */
+function Counts({ last, onErrors }: { last: LogsState['last']; onErrors: () => void }) {
+    const { errors, warnings } = last;
+    return (
+        <span className={styles.counts} data-testid="counts">
+            {errors > 0 && (
+                <button type="button" className={styles.errors} onClick={onErrors}>
+                    {counted(errors, 'error')}
+                </button>
+            )}
+            {errors > 0 && warnings > 0 && <span className={styles.between}> · </span>}
+            {warnings > 0 && (
+                <span className={styles.warnings}>{counted(warnings, 'warning')}</span>
+            )}
+            {!errors && !warnings && 'No errors or warnings'}
+        </span>
+    );
+}
+
+/** How much was written, by those chosen; before it is known, why it is not. */
+function Head({ last, refused, onErrors }: {
+    last?: LogsState['last']; refused: boolean; onErrors: () => void;
+}) {
+    const errors = last?.errors ?? 0;
+    const fact = last
+        ? <><Digits value={last.count} /> {last.count === 1 ? 'line' : 'lines'}</>
+        : refused ? 'The logs cannot be shown' : 'Reading the lines';
     return (
         <>
-            <div className={styles.counts} data-testid="counts">
-                {errors > 0 && (
-                    <button type="button" className={styles.errors} onClick={onErrors}>
-                        {counted(errors, 'error')}
-                    </button>
-                )}
-                {errors > 0 && warnings > 0 && ' · '}
-                {warnings > 0 && counted(warnings, 'warning')}
-            </div>
+            <Headline title="Logs" quiet compact={last !== undefined}
+                tone={errors > 0 ? 'bad' : undefined}
+                note={last && last.count > 0 && <Counts last={last} onErrors={onErrors} />}>
+                {fact}
+            </Headline>
             <p role="status" className={hidden.hidden}>{errors > 0 && counted(errors, 'error')}</p>
         </>
     );
@@ -96,16 +118,9 @@ export function Logs() {
     if (!data) return null;
     return (
         <main ref={page} className={styles.page}>
-            <div className={styles.head}>
-                <h1 tabIndex={-1}>Logs</h1>
-                <Counts last={state?.last} onErrors={() => set({ level: 'error' })} />
-            </div>
-            {refusal !== null && (
-                <div className={styles.empty}>
-                    <p>The logs cannot be shown</p>
-                    <p className={pages.hint}>{refusal}</p>
-                </div>
-            )}
+            <Head last={state?.last} refused={refusal !== null}
+                onErrors={() => set({ level: 'error' })} />
+            {refusal !== null && <p className={pages.hint}>{refusal}</p>}
             {/* When nothing answers it is the Shell that says so. */}
             {failure !== null && !away && (
                 <div className={styles.notice}>
@@ -115,9 +130,6 @@ export function Logs() {
             {state && (
                 <Read state={state} stale={failure !== null && !away} filters={filters}
                     onFilter={set} data={data} />
-            )}
-            {!state && refusal === null && (
-                <div className={styles.empty}><p>Reading the lines</p></div>
             )}
         </main>
     );

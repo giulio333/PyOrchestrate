@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import styles from './Header.module.css';
 import { Mark } from './Mark';
 import { useReducedMotion } from './motion';
+import { ThemeChoice } from './ThemeChoice';
 
 export type PageName = 'Overview' | 'Agents' | 'History' | 'Logs' | 'Manifest';
 
@@ -35,11 +36,14 @@ export function Header({ current, home = '/', address, lost, doing, search }: He
                 <Link to="/logs" aria-current={mark('Logs')}>Logs</Link>
                 <Link to="/manifest" aria-current={mark('Manifest')}>Manifest</Link>
             </nav>
-            {(address || doing) && (
-                <div className={`${styles.link} ${lost ? styles.lost : ''}`}>
-                    <span>{lost ? 'Not answering' : doing ?? address}</span>
-                </div>
-            )}
+            <div className={styles.side}>
+                {(address || doing) && (
+                    <div className={`${styles.link} ${lost ? styles.lost : ''}`}>
+                        <span>{lost ? 'Not answering' : doing ?? address}</span>
+                    </div>
+                )}
+                <ThemeChoice />
+            </div>
         </header>
     );
 }

@@ -1,19 +1,21 @@
 /* The design system of tokens.json, one custom property per token. */
 :root {
     color-scheme: light dark;
-    --page: #ffffff;
-    --surface: #f2f3f5;
-    --surface-hover: #eaecef;
-    --ink: #000000;
-    --ink-soft: #666a70;
+    --page: light-dark(#ffffff, #000000);
+    --surface: light-dark(#f2f3f5, #1a1b1e);
+    --surface-hover: light-dark(#eaecef, #26282c);
+    --ink: light-dark(#000000, #ffffff);
+    --ink-soft: light-dark(#666a70, #a3a8b0);
     --action: var(--ink);
     --on-action: var(--page);
-    --track: #e1e3e7;
-    --run-past: #8e949c;
-    --good: #12873c;
-    --good-halo: #e2f3e7;
-    --bad: #d92d20;
-    --on-bad: #ffffff;
+    --track: light-dark(#e1e3e7, #2e3136);
+    --run-past: light-dark(#8e949c, #737982);
+    --good: light-dark(#12873c, #3ecf6a);
+    --good-halo: light-dark(#e2f3e7, #0f3b1f);
+    --bad: light-dark(#d92d20, #ff6b5e);
+    --on-bad: light-dark(#ffffff, #000000);
+    --warn: light-dark(#a15c00, #f5b83d);
+    --info: light-dark(#2563c9, #7ab4ff);
     --focus: var(--ink);
     --font-sans: "Host Grotesk", "Helvetica Neue", Arial, sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -44,21 +46,11 @@
     --ease-clock: linear;
 }
 
-@media (prefers-color-scheme: dark) {
-    :root {
-        --page: #000000;
-        --surface: #1a1b1e;
-        --surface-hover: #26282c;
-        --ink: #ffffff;
-        --ink-soft: #a3a8b0;
-        --action: var(--ink);
-        --on-action: var(--page);
-        --track: #2e3136;
-        --run-past: #737982;
-        --good: #3ecf6a;
-        --good-halo: #0f3b1f;
-        --bad: #ff6b5e;
-        --on-bad: #000000;
-        --focus: var(--ink);
-    }
+/* Chosen in the header, in place of the theme of the system. */
+:root[data-theme='light'] {
+    color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+    color-scheme: dark;
 }

@@ -6,13 +6,8 @@ import { AgentName } from '../../ui/AgentName';
 import { clock } from '../../ui/format';
 import styles from './Logs.module.css';
 import {
-    copied, cutWords, gapWords, isError, isWarning, type Row, topWords, withDays,
+    copied, cutWords, gapWords, type Row, toneOf, topWords, withDays,
 } from './words';
-
-function toneOf(line: LogLine) {
-    if (isError(line)) return styles.error;
-    return isWarning(line) ? styles.warning : undefined;
-}
 
 /** What is selected goes as whole lines, unless it is a part of one message. */
 function copy(event: ClipboardEvent, rows: Row[]) {
@@ -31,9 +26,9 @@ function copy(event: ClipboardEvent, rows: Row[]) {
 const Line = memo(function Line({ line }: { line: LogLine }) {
     const cut = cutWords(line);
     return (
-        <li className={`${styles.line} ${toneOf(line) ?? ''}`}>
+        <li className={`${styles.line} ${styles[toneOf(line)]}`}>
             <time>{clock(line.t, true)}</time>
-            <span className={styles.level}>{line.level}</span>
+            <span className={styles.level}><span>{line.level}</span></span>
             <span className={styles.agent}><AgentName name={line.agent} /></span>
             <div className={styles.said}>
                 <p>{line.message}</p>

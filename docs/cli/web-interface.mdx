@@ -86,6 +86,10 @@ search over workload and agent names, and shows the address of the orchestrator.
 While a manifest is previewed or applied it says `Previewing` or `Applying`
 instead: until the orchestrator answers, every page stands still.
 
+The sign at the end of the header chooses the theme of every page: `System`, which
+follows the one of the computer, `Light` or `Dark`. The browser remembers it for the
+address of the console, and the other open tabs follow.
+
 ### Overview
 
 The heading counts the agents that run, with one line under it: the latest open
@@ -322,12 +326,12 @@ a link keeps them. The list holds 200 lines; **Show older** adds 200 more.
 
 <img
   src="/images/console-logs-light.png"
-  alt="The Logs page: the lines of all the agents, with the files and the lines an error came from, the number of errors and warnings and the filters"
+  alt="The Logs page: the lines of all the agents, with each level in its colour, how many lines, errors and warnings there are, and the filters"
   className="block dark:hidden"
 />
 <img
   src="/images/console-logs-dark.png"
-  alt="The Logs page: the lines of all the agents, with the files and the lines an error came from, the number of errors and warnings and the filters"
+  alt="The Logs page: the lines of all the agents, with each level in its colour, how many lines, errors and warnings there are, and the filters"
   className="hidden dark:block"
 />
 
@@ -336,14 +340,28 @@ the end. New lines appear by themselves. There is nothing to change in the agent
 orchestrator [collects the lines](/advanced/orchestrator-internals/log-collector) when it
 allows the `logs` command.
 
-The number of errors and of warnings is beside the title, since the orchestrator started,
-and only when there are any. Press the errors to see them alone. An error has a red line on
-its left. When an exception caused it, under the message are the files, the lines and the
+Under the title is how many lines were written since the orchestrator started, by the agents
+you chose, and how many of them are errors and warnings. The level and the text you filter by
+do not change these numbers. Press the errors to see them alone. On a small
+window the number of lines is left out.
+
+Each level has its look, and one of your own has that of the number it reaches:
+
+| Level | Look |
+|---|---|
+| `DEBUG`, `TRACE` | Grey, the message too. Most of what the framework says of itself is here |
+| `INFO`, `SUCCESS` | Blue |
+| `WARNING` | Amber, with a line on the left of the message |
+| `ERROR` | Red, with a line on the left of the message |
+| `CRITICAL` | As an error, the word on a red ground |
+
+When an exception caused an error, under the message are the files, the lines and the
 functions it went through; the text of the code and the values of the variables are never
 shown.
 
-**Filters.** Choose a workload, one of its agents, the lowest level, or some text of the
-message, in any case. They stay in the address, so a reload or a link keeps them. The
+**Filters.** Choose the lowest level, a workload, one of its agents, or some text of the
+message, in any case: `Info` leaves out what is below it, `Warnings` shows the errors too. The
+filters stay in the address, so a reload or a link keeps them. The
 children of a [`PoolAgent`](/learn/agents/built-in-agents/poolagent) are named `pool/child`
 and go with the workload of the pool.
 

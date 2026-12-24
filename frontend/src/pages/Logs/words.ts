@@ -4,13 +4,19 @@ import type { EngineState } from '../../api/state';
 import type { LogLine } from '../../api/types';
 import { clock, day } from '../../ui/format';
 
-export const isError = (line: LogLine) => line.level_no >= 40;
-export const isWarning = (line: LogLine) => line.level_no >= 30 && !isError(line);
+export type Tone = 'debug' | 'info' | 'warning' | 'error' | 'critical';
 
+const TONES: [number, Tone][] = [[50, 'critical'], [40, 'error'], [30, 'warning'], [20, 'info']];
+
+/** By the number, and not by the name: an agent may have levels of its own. */
+export const toneOf = ({ level_no }: LogLine): Tone =>
+    TONES.find(([from]) => level_no >= from)?.[1] ?? 'debug';
+
+/** Each with those above it. */
 export const levelNames: { value: LogFilters['level']; label: string }[] = [
-    { value: '', label: 'All levels' },
-    { value: 'info', label: 'Info and above' },
-    { value: 'warning', label: 'Warnings and errors' },
+    { value: '', label: 'All' },
+    { value: 'info', label: 'Info' },
+    { value: 'warning', label: 'Warnings' },
     { value: 'error', label: 'Errors' },
 ];
 

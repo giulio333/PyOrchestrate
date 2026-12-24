@@ -119,6 +119,55 @@ test('the theme follows the system', async ({ page, console }) => {
     await expect(mark).toHaveCSS('color', 'rgb(255, 255, 255)');
 });
 
+test('a theme can be chosen, and stays', async ({ page, console, context }) => {
+    const found = complaints(page);
+    const theme = (on: Page) => on.getByRole('banner').getByRole('combobox', { name: 'Theme' });
+    const white = 'rgb(255, 255, 255)';
+    const black = 'rgb(0, 0, 0)';
+    const ground = (on: Page) => expect(on.locator('body'));
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto(console.url);
+    await expect(theme(page)).toHaveValue('system');
+    const other = await context.newPage();
+    await other.emulateMedia({ colorScheme: 'light' });
+    await other.goto(`${console.url}/history`);
+    await theme(page).selectOption('Dark');
+    await ground(page).toHaveCSS('background-color', black);
+    // The other tabs follow, and so do the other pages.
+    await ground(other).toHaveCSS('background-color', black);
+    await expect(theme(other)).toHaveValue('dark');
+    await other.close();
+    await link(page, 'Logs').click();
+    await ground(page).toHaveCSS('background-color', black);
+    await page.reload();
+    await expect(theme(page)).toHaveValue('dark');
+    await ground(page).toHaveCSS('background-color', black);
+    // Nothing is drawn before the script that sets it, or it would flash.
+    await expect(page.locator('script[type=module]')).toHaveAttribute('blocking', 'render');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await theme(page).selectOption('Light');
+    await ground(page).toHaveCSS('background-color', white);
+    await theme(page).selectOption('System');
+    await ground(page).toHaveCSS('background-color', black);
+    await page.emulateMedia({ colorScheme: 'light' });
+    await ground(page).toHaveCSS('background-color', white);
+    expect(found).toEqual([]);
+});
+
+test('the theme lasts as long as the page where nothing can be kept', async ({ page, console }) => {
+    const found = complaints(page);
+    await page.addInitScript(() => Object.defineProperty(window, 'localStorage', {
+        get() { throw new DOMException('denied', 'SecurityError'); },
+    }));
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto(console.url);
+    await page.getByRole('combobox', { name: 'Theme' }).selectOption('Dark');
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+    await link(page, 'Agents').click();
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+    expect(found).toEqual([]);
+});
+
 test.describe('on a phone that is touched', () => {
     test.use({
         hasTouch: true, isMobile: true, viewport: { width: 440, height: 880 },

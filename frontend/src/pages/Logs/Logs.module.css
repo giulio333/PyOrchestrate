@@ -33,22 +33,21 @@
     }
 }
 
-.head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0 var(--space-6);
-}
-
 .counts {
-    font-weight: 700;
     font-variant-numeric: tabular-nums;
     white-space: pre;
 }
 
+.between {
+    color: var(--ink-soft);
+}
+
+.warnings {
+    color: var(--warn);
+}
+
 .errors {
-    min-height: var(--size-field);
+    position: relative;
     padding: 0;
     border: 0;
     background: none;
@@ -57,6 +56,13 @@
     text-decoration: underline;
     text-underline-offset: 3px;
     cursor: pointer;
+}
+
+/* It answers over the height of a field. */
+.errors::before {
+    content: '';
+    position: absolute;
+    inset: calc((20px - var(--size-field)) / 2) 0;
 }
 
 .bar {
@@ -72,10 +78,23 @@
     min-width: 0;
 }
 
+.bar > .levels {
+    --option: 80px;
+    flex: 0 0 auto;
+    margin-right: var(--space-4);
+}
+
 /* Room for the count of the new lines, so that nothing moves when it comes. */
 .bar > button {
     flex: 0 0 148px;
     padding: var(--space-3);
+}
+
+/* Without room for all of them in one row, the levels have their own. */
+@media (max-width: 1023.98px) {
+    .bar > .levels {
+        flex-basis: 100%;
+    }
 }
 
 .notice {
@@ -115,6 +134,8 @@
     margin: 0 calc(-1 * var(--space-3));
     padding: 0 var(--space-3);
     overflow: hidden auto;
+    scrollbar-color: var(--run-past) transparent;
+    scrollbar-width: thin;
 }
 
 .box:focus-visible {
@@ -129,10 +150,9 @@
 
 .line {
     display: grid;
-    grid-template-columns: 62px 76px 168px minmax(0, 1fr);
+    grid-template-columns: 62px 84px 168px minmax(0, 1fr);
     gap: 0 var(--space-4);
-    padding: 3px 0;
-    font-weight: 500;
+    padding: var(--space-1) 0;
 }
 
 .line time,
@@ -147,6 +167,7 @@
 
 .level {
     overflow: hidden;
+    font-weight: 700;
     text-overflow: ellipsis;
 }
 
@@ -155,14 +176,40 @@
     min-width: 0;
 }
 
-.warning .level {
-    color: var(--ink);
-    font-weight: 800;
+/* What the framework says of itself, mostly: it steps back. */
+.debug .said {
+    color: var(--ink-soft);
 }
 
+.info .level {
+    color: var(--info);
+}
+
+.warning {
+    --tone: var(--warn);
+}
+
+.error,
+.critical {
+    --tone: var(--bad);
+}
+
+.warning .level,
 .error .level {
-    color: var(--bad);
-    font-weight: 800;
+    color: var(--tone);
+}
+
+/* The one word on a colour. */
+.critical .level > span {
+    display: inline-block;
+    max-width: 100%;
+    padding: 1px 6px;
+    border-radius: var(--radius-chip);
+    background: var(--bad);
+    color: var(--on-bad);
+    font-size: 13px;
+    line-height: 18px;
+    vertical-align: top;
 }
 
 .said {
@@ -181,44 +228,29 @@
 }
 
 .said .trace {
-    position: relative;
-    margin: var(--space-1) 0;
-    padding-left: 14px;
+    margin: var(--space-1) 0 0;
     color: var(--ink-soft);
 }
 
+/* Beside the whole of what it says, in the room between the columns. */
+.warning .said::before,
 .error .said::before,
-.trace::before {
+.critical .said::before {
     content: '';
     position: absolute;
     top: 2px;
     bottom: 2px;
-    left: 0;
+    left: -10px;
     width: 2px;
     border-radius: var(--radius-line);
-    background: var(--track);
-}
-
-/* Beside the whole of what it says, in the room between the columns. */
-.error .said::before {
-    left: -10px;
-    background: var(--bad);
-}
-
-.error .said .trace {
-    padding-left: 0;
-}
-
-.error .trace::before {
-    content: none;
+    background: var(--tone);
 }
 
 .note {
     margin: 0;
     padding: var(--space-2) 0;
     color: var(--ink-soft);
-    font-size: 14px;
-    text-align: center;
+    font-size: 13px;
     overflow-wrap: anywhere;
 }
 
@@ -226,6 +258,11 @@
 @media (max-width: 699.98px) {
     .bar {
         margin: var(--space-3) 0;
+    }
+
+    /* The workload, when no agent is beside it: the button stays with the search. */
+    .levels + :nth-last-child(3) {
+        flex-basis: 100%;
     }
 
     .line {

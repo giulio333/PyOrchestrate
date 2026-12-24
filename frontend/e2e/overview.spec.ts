@@ -244,7 +244,7 @@ test('keeps the range in the address, without adding to the history', async ({ p
 test('the search finds workloads and agents', async ({ page, console }) => {
     await open(page, console.url);
     const box = page.getByRole('combobox', { name: 'Search' });
-    const options = page.getByRole('option');
+    const options = page.getByRole('listbox').getByRole('option');
     await box.fill('CLEAN');
     await expect(options).toHaveText(['cleanup']);
     await box.press('Escape');
@@ -322,15 +322,15 @@ test('the marked option stays marked when the list changes', async ({ page, cons
     await open(page, console.url);
     const box = page.getByRole('combobox', { name: 'Search' });
     await box.fill('collector-');
-    const marked = page.getByRole('option', { selected: true });
+    const marked = page.getByRole('listbox').getByRole('option', { selected: true });
     await box.press('ArrowDown');
     await box.press('ArrowDown');
     const name = (await marked.textContent())!;
-    const first = (await page.getByRole('option').first().textContent())!;
+    const first = (await page.getByRole('listbox').getByRole('option').first().textContent())!;
     await rewrite(page, 'agents', data => {
         data.agents = data.agents.filter(agent => agent.agent_name !== first);
     });
-    await expect(page.getByRole('option')).toHaveCount(1);
+    await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(1);
     await expect(marked).toHaveText(name);
 });
 
@@ -546,7 +546,7 @@ test('remembers the range where there is no timeline', async ({ page, console })
     await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
     const search = page.getByRole('combobox', { name: 'Search' });
     await search.fill('publisher');
-    await page.getByRole('option', { name: 'publisher' }).click();
+    await page.getByRole('listbox').getByRole('option', { name: 'publisher' }).click();
     await expect(page).toHaveURL(`${console.url}/workloads/publisher?range=1h`);
     await nav.getByRole('link', { name: 'History' }).click();
     await home.click();
@@ -580,12 +580,12 @@ test('keeps the range between the Overview and a workload', async ({ page, conso
     await expect(heading(page)).toBeFocused();
     const search = page.getByRole('combobox', { name: 'Search' });
     await search.fill('publisher');
-    await page.getByRole('option', { name: 'publisher' }).click();
+    await page.getByRole('listbox').getByRole('option', { name: 'publisher' }).click();
     await expect(page).toHaveURL(`${console.url}/workloads/publisher?range=1h`);
     await expect(heading(page)).toBeFocused();
     // The page already open: the focus goes to its heading, range or not.
     await search.fill('publisher');
-    await page.getByRole('option', { name: 'publisher' }).click();
+    await page.getByRole('listbox').getByRole('option', { name: 'publisher' }).click();
     await expect(heading(page)).toBeFocused();
     await page.goto(`${console.url}/workloads/ghost?range=6h`);
     await main(page).getByRole('link', { name: 'Overview' }).click();

@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import type { LogFilters } from '../../api/logs';
 import type { EngineState } from '../../api/state';
 import { Button } from '../../ui/Button';
+import { Choice } from '../../ui/Choice';
 import { Field } from '../../ui/Field';
 import { Select } from '../../ui/Select';
 import { useDraft } from '../filters';
@@ -67,6 +68,10 @@ export function Bar({ filters, onFilter, data, paused, fresh, onToggle }: BarPro
     const names = data.workloads.map(item => item.name);
     return (
         <div className={styles.bar}>
+            <div className={styles.levels}>
+                <Choice label="Level" options={levelNames} value={level}
+                    onChange={value => choose({ level: value as LogFilters['level'] })} />
+            </div>
             <Select label="Workload" unlabelled value={workload}
                 options={named(names, 'All workloads')}
                 onChange={value => choose({ workload: value })} />
@@ -74,8 +79,6 @@ export function Bar({ filters, onFilter, data, paused, fresh, onToggle }: BarPro
                 <AgentChoice filters={filters} data={data}
                     onChange={value => choose({ agent: value })} />
             )}
-            <Select label="Level" unlabelled value={level} options={levelNames}
-                onChange={value => choose({ level: value as LogFilters['level'] })} />
             <Field label="Text" unlabelled value={text} onChange={write} onLeave={leave}
                 placeholder="Search messages" />
             <Button onClick={onToggle}>

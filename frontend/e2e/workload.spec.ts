@@ -82,7 +82,7 @@ async function held(page: Page, address: string): Promise<() => void> {
 /** To another workload through the search, without loading the page again. */
 async function goTo(page: Page, name: string) {
     await page.getByRole('combobox', { name: 'Search' }).fill(name);
-    await page.getByRole('option', { name, exact: true }).click();
+    await page.getByRole('listbox').getByRole('option', { name, exact: true }).click();
     await expect(heading(page)).toHaveText(name);
 }
 
@@ -460,11 +460,11 @@ test.describe('with control', () => {
             await open(page, console, 'collector');
             const box = page.getByRole('combobox', { name: 'Search' });
             await box.fill('collector');
-            await page.getByRole('option').first().click();
+            await page.getByRole('listbox').getByRole('option').first().click();
             await expect(heading(page)).toBeFocused();
             // Enter on the option the press was released from chooses that one.
             await box.fill('l');
-            const second = page.getByRole('option').nth(1);
+            const second = page.getByRole('listbox').getByRole('option').nth(1);
             const label = (await second.textContent())!;
             await second.hover();
             await page.mouse.down();
@@ -475,12 +475,12 @@ test.describe('with control', () => {
             expect(label).toContain(await heading(page).textContent() as string);
             // A press released elsewhere: the keys still work from the option.
             await box.fill('collector');
-            await page.getByRole('option').first().hover();
+            await page.getByRole('listbox').getByRole('option').first().hover();
             await page.mouse.down();
             await page.mouse.move(5, 500);
             await page.mouse.up();
             await page.keyboard.press('Escape');
-            await expect(page.getByRole('option')).toHaveCount(0);
+            await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(0);
             await expect(box).toBeFocused();
         });
 
