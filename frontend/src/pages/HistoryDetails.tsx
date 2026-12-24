@@ -1,0 +1,75 @@
+// What is under a row once it is opened: the data of its event, or its events.
+import type { HistoryEvent } from '../api/types';
+import { Button } from '../ui/Button';
+import { clock } from '../ui/format';
+import type { Row } from './happened';
+import styles from './History.module.css';
+
+export interface RecordedProps {
+    event: HistoryEvent;
+    /** Among every event, where the agents are what is looked for. */
+    all: boolean;
+    onOnly: (event: HistoryEvent) => void;
+}
+
+/** All that was recorded of one event. */
+function Recorded({ event, all, onOnly }: RecordedProps) {
+    const data = Object.entries(event.data);
+    const { agent, category } = event;
+    // First the whole name, which the row may cut.
+    const fields = agent === null ? data : [['agent', agent] as const, ...data];
+    return (
+        <div className={styles.details}>
+            {fields.length > 0 && (
+                <dl>
+                    {fields.map(([key, value], place) => (
+                        // What was recorded may have an `agent` of its own.
+                        <div key={`${place} ${key}`}>
+                            <dt>{key}</dt>
+                            <dd>{typeof value === 'string' ? value : JSON.stringify(value)}</dd>
+                        </div>
+                    ))}
+                </dl>
+            )}
+            {!data.length && <p>Nothing else was recorded</p>}
+            {category && <p>Category: {category}</p>}
+            {agent !== null && (
+                <Button onClick={() => onOnly(event)}>
+                    {all ? 'Only this agent' : 'Every event of this agent'}
+                </Button>
+            )}
+        </div>
+    );
+}
+
+interface DetailsProps extends Omit<RecordedProps, 'event'> {
+    row: Row;
+    /** The event whose data shows, by its `seq`. */
+    event: number | null;
+    /** `event` is null to close the one open. */
+    onEvent: (event: number | null, seq: number, button: Element) => void;
+}
+
+export function Details({ row, event, onEvent, ...rest }: DetailsProps) {
+    const { events } = row;
+    if (events.length === 1) return <Recorded event={events[0]!} {...rest} />;
+    return (
+        // The oldest first: one that joins them pushes none away.
+        <ol className={styles.parts}>
+            {events.map(item => {
+                const open = item.seq === event;
+                return (
+                    <li key={item.seq} data-part={item.seq}>
+                        <button type="button" aria-expanded={open} title={item.agent ?? undefined}
+                            onClick={click => onEvent(open ? null : item.seq, item.seq,
+                                click.currentTarget)}>
+                            <time>{clock(item.t_wall, true)}</time>
+                            <span>{item.agent}</span>
+                        </button>
+                        {open && <Recorded event={item} {...rest} />}
+                    </li>
+                );
+            })}
+        </ol>
+    );
+}

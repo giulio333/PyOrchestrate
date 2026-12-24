@@ -137,7 +137,7 @@ test.describe('on a phone that is touched', () => {
         await page.getByRole('button', { name: 'Open' }).click();
         await expect(page.getByRole('combobox', { name: 'Search' }))
             .toHaveCSS('font-size', '16px');
-        await expect(page.getByRole('textbox', { name: 'Agent' }))
+        await expect(page.getByRole('textbox', { name: 'Workload' }))
             .toHaveCSS('font-size', '16px');
         await page.goto(`${console.url}/manifest`);
         await expect(page.locator('#yaml')).toBeAttached();

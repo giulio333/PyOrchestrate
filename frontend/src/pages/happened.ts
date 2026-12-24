@@ -1,0 +1,55 @@
+// What happened, told from the events that have a sentence: History and the
+// Overview say the same words of the same events.
+import type { HistoryEvent } from '../api/types';
+import { outcomeOf } from '../timeline/runs';
+import { event } from '../ui/format';
+import { named } from './shownEvents';
+
+/** Seconds from one event to the next for the two to be one row. */
+const TOGETHER = 5;
+
+/** One line of a list of events; most are of one event. */
+export interface Row {
+    /** Of its first event, so that one more leaves it the same row. */
+    seq: number;
+    /** Oldest first, never empty. */
+    events: HistoryEvent[];
+}
+
+/** Whether the event is the end of a run that failed. */
+export const hasFailed = (item: HistoryEvent): boolean =>
+    outcomeOf(item.data.outcome ?? '') === 'failed';
+
+/** Whether `next`, the one right after `item`, says the same of another replica. */
+function joins(item: HistoryEvent, next: HistoryEvent): boolean {
+    return item.event_name === next.event_name
+        && item.data.workload === next.data.workload
+        && item.data.workload_type !== 'job' && next.data.workload_type !== 'job'
+        && !hasFailed(item) && !hasFailed(next)
+        && Math.abs(next.t_wall - item.t_wall) <= TOGETHER;
+}
+
+/** The rows of `events`, oldest first, those that start or stop together in one. */
+export function happened(events: HistoryEvent[]): Row[] {
+    const rows: Row[] = [];
+    for (const item of events) {
+        if (event(item) === null) continue;
+        const last = rows.at(-1);
+        if (last && joins(last.events.at(-1)!, item)) last.events.push(item);
+        else rows.push({ seq: item.seq, events: [item] });
+    }
+    return rows;
+}
+
+export const sentence = ({ events }: Row): string => event(events[0]!, events.length)!;
+
+/** The rows about the workloads asked for by `text`, each as it is without it. */
+export function about(rows: Row[], text: string): Row[] {
+    if (!text) return rows;
+    const matches = named(text);
+    return rows.filter(({ events }) => matches(events[0]!.data.workload!));
+}
+
+/** In place of the rows; `since` is not null once older events have been dropped. */
+export const nothing = (since: number | null): string =>
+    (since === null ? 'No events yet' : 'Nothing started or stopped lately');

@@ -8,7 +8,7 @@ export interface FieldProps {
     onChange?: (value: string) => void;
     /** Where the value comes from, or what it was. */
     hint?: string;
-    /** No room is left for a hint, which the field then takes. */
+    /** No room is left for a hint, and on a narrow page the label stays beside the field. */
     bare?: boolean;
     placeholder?: string;
     error?: string;
@@ -25,7 +25,7 @@ export function Field(props: FieldProps) {
     const id = useId();
     const describedBy = [hint && `${id}hint`, error && `${id}error`].filter(Boolean).join(' ');
     return (
-        <div className={styles.field}>
+        <div className={`${styles.field} ${bare ? styles.bare : ''}`}>
             <label htmlFor={id}>{label}</label>
             <div className={styles.box}>
                 <input id={id} ref={inputRef} type={type} value={value} placeholder={placeholder} disabled={disabled}
