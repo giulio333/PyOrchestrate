@@ -124,15 +124,18 @@ test('a resource can be added and a reference replaced by a value', async ({ pag
 
 test('a button pressed right after an edit does its work', async ({ page, console }) => {
     await open(page, console);
-    await typeOver(page, 'system-disk replicas', '2');
-    await pressThroughAnEdit(page, WORDS.preview);
-    await expect(change(page, 'system-disk')).toContainText(WORDS.replicas(1, 2));
-    // And a click that lands while the edit it causes is still unanswered.
+    // A click that lands while the edit it causes is still unanswered.
     await typeOver(page, 'disk-defaults min_free_percent', '12');
     const release = await holdDrafts(page);
     await previewButton(page).click();
     release();
     await expect(change(page, 'disk-defaults')).toContainText(WORDS.changed);
+    await discard(page);
+    await expect(field(page, 'disk-defaults min_free_percent')).toHaveValue('10.0');
+    // And one during which the answer arrives.
+    await typeOver(page, 'system-disk replicas', '2');
+    await pressThroughAnEdit(page, WORDS.preview);
+    await expect(change(page, 'system-disk')).toContainText(WORDS.replicas(1, 2));
     await typeOver(page, 'system-disk replicas', '1');
     await pressThroughAnEdit(page, 'Remove Route /disk/temp');
     await expectYaml(page, /\/disk\/temp/, false);

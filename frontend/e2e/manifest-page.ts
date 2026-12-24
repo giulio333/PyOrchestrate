@@ -29,7 +29,7 @@ export const WORDS = {
     changed: /update|from \S+ to/,
     /** A change of the replicas, in a row of the preview. */
     replicas: (from: number, to: number) => new RegExp(
-        `replicas\\s*(${from} -> ${to}|(, )?from ${from} to ${to})`),
+        `replicas\\s*(${from} -> ${to}|(, )?from ${from} to ${to})(?!\\d)`),
     /** The same change, made elsewhere. */
     elsewhere: (from: number, to: number) => new RegExp(
         `deployments\\.system-disk\\.replicas(: ${from} → ${to}|, from ${from} to ${to})$`),
@@ -233,15 +233,15 @@ export async function holdReadings(page: Page): Promise<() => void> {
 /** What a screen reader is told of the page: rolling figures are one number. */
 export const heard = (page: Page) => page.locator('body').ariaSnapshot();
 
-/** Some three lines in a row hold all of these, in whatever order. */
+/** One field, or one Job, holds all of these in its own group, in whatever order. */
 export async function together(page: Page, ...patterns: RegExp[]) {
+    // The innermost ones: the group of a whole resource would hold its neighbours too.
+    const fields = page.getByRole('main').getByRole('group')
+        .filter({ hasNot: page.getByRole('group') });
     await expect.poll(async () => {
-        const lines = (await page.getByRole('main').innerText()).split('\n')
-            .filter(line => line.trim() !== '');
-        return lines.some((_, at) => {
-            const near = lines.slice(at, at + 3).join(' ');
-            return patterns.every(pattern => pattern.test(near));
-        });
+        const texts = await fields.evaluateAll(
+            found => found.map(element => (element as HTMLElement).innerText));
+        return texts.some(text => patterns.every(pattern => pattern.test(text)));
     }, `together: ${patterns.join(' ')}`).toBe(true);
 }
 

@@ -333,7 +333,7 @@ function valueField(path, kind, current, label) {
     }, { placeholder: current ? 'empty' : 'class default' });
 }
 
-const row = (label, control, ...more) => h('div', { class: 'row' },
+const row = (label, control, ...more) => h('div', { class: 'row', role: 'group' },
     h('span', { class: 'label' }, label), control, h('span', { class: 'more' }, ...more));
 
 const linkButton = (text, action, label) =>
