@@ -26,6 +26,15 @@ export function naming(id: string, { name, hint, error }: Partial<LabelledProps>
     };
 }
 
+/** Why the value of the control `id` is not taken, read as soon as it is there. */
+export function Problem({ id, children }: { id: string; children: ReactNode }) {
+    return (
+        <div className={styles.error} id={`${id}error`} role="alert">
+            <Cross /><span>{children}</span>
+        </div>
+    );
+}
+
 /** A label, room for the control, and what is said beside it and under it. */
 export function Labelled({ id, label, hint, error, bare, children }:
     LabelledProps & { id: string; children: ReactNode }) {
@@ -34,11 +43,7 @@ export function Labelled({ id, label, hint, error, bare, children }:
             <label htmlFor={id}>{label}</label>
             <div className={styles.box}>{children}</div>
             {!bare && <span className={styles.hint} id={`${id}hint`}>{hint}</span>}
-            {error && (
-                <div className={styles.error} id={`${id}error`} role="alert">
-                    <Cross /><span>{error}</span>
-                </div>
-            )}
+            {error && <Problem id={id}>{error}</Problem>}
         </div>
     );
 }

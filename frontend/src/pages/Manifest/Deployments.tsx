@@ -19,7 +19,7 @@ function Deployment({ live, view, name, workload }: {
     const item = lookUp(view.deployments, name) ?? {};
     const old = lookUp(live.view.deployments, name);
     const [agent, replicas] = [String(item.agent), String(item.replicas)];
-    const path = ['deployments', name, 'replicas'];
+    const path = (field: string) => ['deployments', name, field];
     return (
         <Resource name={name} action={(
             <Action name={`Remove Deployment ${name}`}
@@ -28,14 +28,14 @@ function Deployment({ live, view, name, workload }: {
             </Action>
         )}>
             <Row>
-                <ChoiceField label="Agent" name={`${name} agent`} value={agent}
+                <ChoiceField path={path('agent')} label="Agent" name={`${name} agent`} value={agent}
                     hint={wasHint(old && String(old.agent), agent)}
                     options={options(Object.keys(live.agents))}
                     build={chosen => changeAgent(name, chosen, live.agents)} />
             </Row>
             <Row>
-                <TextField path={path} label="Replicas" name={`${name} replicas`} value={replicas}
-                    numeric build={text => () => [number(path, text)]}
+                <TextField path={path('replicas')} label="Replicas" name={`${name} replicas`}
+                    value={replicas} numeric build={text => () => [number(path('replicas'), text)]}
                     hint={wasHint(old && String(old.replicas), replicas) || readyHint(workload)} />
             </Row>
             {settingsOf(live, view, name, state.overriding).map(row => (

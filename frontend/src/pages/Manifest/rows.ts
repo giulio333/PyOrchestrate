@@ -2,8 +2,9 @@
 // value: from what and to what is read in the two configurations.
 import type { ManifestChange, ManifestState, ManifestView } from '../../api/types';
 import type { ChangedField } from '../../ui/ChangeRow';
+import { type Difference, differences, quoted } from './differences';
 import { type DraftState, isPreviewed, viewOf } from './draft';
-import { type Difference, differences, lookUp, quoted } from './edits';
+import { lookUp } from './edits';
 import { type SettingRow, settingsOf } from './fields';
 
 const SECTIONS: Record<string, string[]> = {

@@ -1,35 +1,55 @@
 import { expect, test } from 'vitest';
-import { follow } from './routeIds';
+import type { ManifestView } from '../../api/types';
+import { addRoute, type Edit, removeRoute, renameRoute, setText } from './edits';
+import { matched, NO_ROUTES, replayed, type RouteIds } from './routeIds';
 
-const ids = (routes: { id: number }[]) => routes.map(route => route.id);
+const viewOf = (...paths: string[]): ManifestView =>
+    ({ gateway: { routes: paths.map(path => ({ path, service: 'app' })) } });
+const of = (...paths: string[]) => matched(NO_ROUTES, viewOf(...paths));
+const ids = ({ known }: RouteIds) => known.map(({ id }) => id);
 
-test('a Route keeps its place in the page when another goes, or when it moves', () => {
-    const first = follow([], ['/a', '/b', '/c']);
+/** What is left of `routes` after an edit of the form, which gives `paths`. */
+const after = (routes: RouteIds, edits: Edit[], ...paths: string[]) =>
+    replayed(routes.known, edits, viewOf(...paths), routes.next);
+
+test('a Route is the one of the same path, whatever its place', () => {
+    const first = of('/a', '/b', '/c');
     expect(ids(first)).toEqual([1, 2, 3]);
-    expect(ids(follow(first, ['/b', '/c']))).toEqual([2, 3]);
-    expect(ids(follow(first, ['/c', '/a', '/b']))).toEqual([3, 1, 2]);
+    expect(ids(matched(first, viewOf('/b', '/c')))).toEqual([2, 3]);
+    expect(ids(matched(first, viewOf('/c', '/a', '/b')))).toEqual([3, 1, 2]);
+    expect(matched(first, viewOf('/a', '/b', '/c'))).toBe(first);
+    expect(matched(NO_ROUTES, {})).toBe(NO_ROUTES);
 });
 
-test('and when its own path changes', () => {
-    const first = follow([], ['/a', '/b']);
-    const renamed = follow(first, ['/a', '/z']);
-    expect(renamed).toEqual([{ id: 1, path: '/a' }, { id: 2, path: '/z' }]);
-    expect(ids(follow(renamed, ['/z']))).toEqual([2]);
+test('one of another path is another, also in the same place', () => {
+    // Someone else may have removed the one that was there.
+    expect(ids(matched(of('/a', '/b'), viewOf('/z', '/b')))).toEqual([3, 2]);
 });
 
-test('a new one has a number of its own, also after others went', () => {
-    const first = follow([], ['/a', '/b']);
-    expect(ids(follow(first, ['/a', '/b', '/c']))).toEqual([1, 2, 3]);
-    const less = follow(first, ['/b']);
-    expect(ids(follow(less, ['/b', '/d']))).toEqual([2, 3]);
+test('an edit of the form keeps it the same one, under another path', () => {
+    const first = of('/a', '/b');
+    const edits = renameRoute(first.known[1]!, '/z')(viewOf('/a', '/b'), first.known);
+    expect(after(first, edits, '/a', '/z').known)
+        .toEqual([{ id: 1, path: '/a' }, { id: 2, path: '/z' }]);
 });
 
-test('two of the same path, as a draft may have, are two', () => {
-    expect(ids(follow([], ['/a', '/a']))).toEqual([1, 2]);
-    expect(ids(follow(follow([], ['/a']), ['/a', '/a']))).toEqual([1, 2]);
+test('and takes away that one alone, also of two of one path', () => {
+    const first = of('/a', '/a', '/b');
+    const view = viewOf('/a', '/a', '/b');
+    const edits = removeRoute(first.known[0]!, [])(view, first.known);
+    expect(ids(after(first, edits, '/a', '/b'))).toEqual([2, 3]);
+    expect(ids(after(first, [{ op: 'remove', path: ['gateway'] }]))).toEqual([]);
 });
 
-test('nothing new, the same list', () => {
-    const first = follow([], ['/a']);
-    expect(follow(first, ['/a'])).toBe(first);
+test('no number is used twice, also after the last one went', () => {
+    const first = of('/a', '/b');
+    const less = after(first, [{ op: 'remove', path: ['gateway', 'routes', 1] }], '/a');
+    const more = after(less, addRoute('/c', 'app')(viewOf('/a'), less.known), '/a', '/c');
+    expect(ids(more)).toEqual([1, 3]);
+    expect(ids(matched(more, viewOf('/a', '/b')))).toEqual([1, 4]);
+});
+
+test('an edit of something else leaves them all', () => {
+    const first = of('/a');
+    expect(after(first, [setText(['orchestrator', 'maxWorkers'], '2')], '/a')).toEqual(first);
 });

@@ -49,10 +49,10 @@ function useAdder({ label, name = label, parts, taken, add }: AdderProps) {
         const exists = `${first} already exists`;
         if (taken(viewOf(store.state)).includes(first)) return refuse(0, exists);
         keep([]);
-        void store.edit(view => {
+        void store.edit((view, known) => {
             // Added meanwhile, by an edit that was on its way.
             if (taken(view).includes(first)) throw new Error(exists);
-            return add(...values)(view);
+            return add(...values)(view, known);
         }).then(added => {
             // Not over what has been written since.
             if (!added && !latest().some(Boolean)) keep(sent);

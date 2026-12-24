@@ -25,7 +25,7 @@ export function Services({ live, view }: { live: ManifestState; view: ManifestVi
                         </Action>
                     )}>
                         <Row>
-                            <ChoiceField label="Deployment" name={`${name} workload`}
+                            <ChoiceField path={path} label="Deployment" name={`${name} workload`}
                                 value={String(workload)} options={deployments}
                                 hint={wasHint(old && String(old.workload), String(workload))}
                                 build={chosen => () => [setString(path, chosen)]} />

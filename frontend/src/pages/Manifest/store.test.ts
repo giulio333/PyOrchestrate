@@ -8,7 +8,7 @@ import wrongToken from '../../api/fixtures/error-wrong-token.json';
 import { askForManifest, ENGINE_KEY, engineError, engineQuery } from '../../api/queries';
 import type { ManifestState, ManifestView } from '../../api/types';
 import { isPreviewed, viewOf, yamlOf } from './draft';
-import { setText } from './edits';
+import { renameRoute, setString, setText } from './edits';
 import { manifest, VIEW, viewWith } from './fake';
 import { keyOf } from './fields';
 import { DraftStore } from './store';
@@ -147,6 +147,41 @@ describe('edits', () => {
         await tick();
         expect(store.state.failure)
             .toBe('This edit cannot be made here: the Route /news is no longer there');
+    });
+
+    test('of a Service that is gone do not bring it back', async () => {
+        const key = keyOf(['services', 'app', 'workload']);
+        answers(drafted('gone', viewWith(view => { delete view.services.app; })));
+        void store.edit(() => [{ op: 'remove', path: ['services', 'app'] }]);
+        void store.edit(() => [setString(['services', 'app', 'workload'], 'publisher')],
+            { key, value: 'publisher' });
+        await tick();
+        expect(sent('/draft')).toHaveLength(1);
+        expect(store.state).toMatchObject({ refused: {},
+            failure: 'This edit cannot be made here: the field is no longer there' });
+    });
+
+    test('of one Route follow the new path that the one before gave it', async () => {
+        const news = store.state.routes.known[1]!;
+        const key = keyOf(['gateway', 'routes', news.id, 'path']);
+        const at = (path: string) => viewWith(view => { view.gateway.routes![1]!.path = path; });
+        answers(drafted('one', at('/one')), drafted('two', at('/two')));
+        void store.edit(renameRoute(news, '/one'), { key, value: '/one' });
+        void store.edit(renameRoute(news, '/two'), { key, value: '/two' });
+        await tick();
+        expect(sent('/draft').map(body => body.edits)).toEqual(['/one', '/two'].map(string =>
+            [{ op: 'set', path: ['gateway', 'routes', 1, 'path'], string }]));
+        expect(store.state).toMatchObject({ failure: null, refused: {}, draft: { yaml: 'two' } });
+    });
+
+    test('to a path in use are refused in the field, and nothing is sent', async () => {
+        const news = store.state.routes.known[1]!;
+        const key = keyOf(['gateway', 'routes', news.id, 'path']);
+        void store.edit(renameRoute(news, '/capacity'), { key, value: '/capacity' });
+        await tick();
+        expect(sent('/draft')).toEqual([]);
+        expect(store.state).toMatchObject({ failure: null, draft: null,
+            refused: { [key]: { value: '/capacity', detail: '/capacity already exists' } } });
     });
 
     test('are not made while an apply is under way: it would undo them', async () => {
@@ -409,6 +444,19 @@ describe('a refused token', () => {
         expect(fake.calls).toHaveLength(before);
         expect(store.state.failure).toBe('The token has a character that cannot be sent');
     });
+});
+
+test('what is drawn is what there is, unless it is held or an answer is awaited', async () => {
+    expect(store.isDrawn).toBe(true);
+    store.hold();
+    expect(store.isDrawn).toBe(true);
+    answers(drafted('two'));
+    void store.edit(setReplicas(2));
+    expect(store.isDrawn).toBe(false);
+    await tick();
+    expect(store.isDrawn).toBe(false);
+    store.release();
+    expect(store.isDrawn).toBe(true);
 });
 
 test('what is drawn stands still under the pointer, and the state does not', async () => {

@@ -1,3 +1,10 @@
+/* What is wrong with it goes under it. */
+.box {
+    display: inline-flex;
+    flex-direction: column;
+    max-width: 100%;
+}
+
 .check {
     display: inline-flex;
     align-items: center;

@@ -1,74 +1,72 @@
 // The Routes: the addresses of the HTTP gateway, and what can be called there.
-import { useState } from 'react';
 import type { ManifestState, ManifestView, RouteView } from '../../api/types';
 import { Check } from '../../ui/Check';
 import { Fact } from '../../ui/Fact';
 import pages from '../Overview.module.css';
 import { Adder } from './Adder';
 import {
-    addRoute, lookUp, removeRoutes, routeEdit, routesOf, setInCode, setString,
+    addRoute, removeRoute, renameRoute, routeEdit, routesOf, setInCode, setString,
 } from './edits';
+import { capabilitiesOf } from './fields';
 import styles from './Manifest.module.css';
 import { Action, ChoiceField, Resource, Row, Section, TextField } from './Parts';
-import { follow, type Known } from './routeIds';
+import { type Known, matched } from './routeIds';
 import { useDraft } from './useDraft';
-import { useSent } from './useSent';
+import { useKept } from './useSent';
 import { wasHint } from './words';
 
 const options = (names: string[]) => names.map(name => ({ value: name, label: name }));
 
-function Capability({ address, name, checked, names }: {
-    address: string; name: string; checked: boolean; names: string[];
+function Capability({ known, name, checked, names }: {
+    known: Known; name: string; checked: boolean; names: string[];
 }) {
-    const [shown, send] = useSent(checked);
-    const build = (on: boolean) => routeEdit(address, (place, route) => [{
-        op: 'set', path: [...place, 'capabilities'],
-        strings: names.filter(other =>
-            (other === name ? on : (route.capabilities ?? []).map(String).includes(other))),
-    }]);
-    return <Check checked={shown} onChange={on => void send(on, build(on))}>{name}</Check>;
+    const path = ['gateway', 'routes', known.id, 'capabilities', name];
+    const { held, give, leave, error } = useKept(path, String(checked), on =>
+        routeEdit(known, (place, route) => [{
+            op: 'set', path: [...place, 'capabilities'],
+            strings: names.filter(other => (other === name ? on === 'true'
+                : (route.capabilities ?? []).map(String).includes(other))),
+        }]));
+    return (
+        <Check checked={held === 'true'} onChange={on => void give(String(on))} onLeave={leave}
+            error={error}>
+            {name}
+        </Check>
+    );
 }
 
-/** Those without side effects that the agent of the Service has, and those chosen. */
-function capabilitiesOf(live: ManifestState, view: ManifestView, route: RouteView) {
-    const workload = lookUp(view.services, String(route.service))?.workload;
-    const agent = lookUp(view.deployments, String(workload))?.agent;
-    const declared = Object.entries(lookUp(live.agents, String(agent))?.capabilities ?? {})
-        .filter(([, effects]) => !effects).map(([name]) => name);
-    const chosen = (route.capabilities ?? []).map(String);
-    return { chosen, names: [...new Set([...declared, ...chosen])] };
-}
-
-function Route({ live, view, route }: {
-    live: ManifestState; view: ManifestView; route: RouteView;
+function Route({ live, view, route, known }: {
+    live: ManifestState; view: ManifestView; route: RouteView; known: Known;
 }) {
     const { store } = useDraft();
-    const address = String(route.path);
+    const { id, path: address } = known;
     const service = String(route.service);
     const old = routesOf(live.view).find(other => String(other.path) === address);
     const { chosen, names } = capabilitiesOf(live, view, route);
-    const set = (field: string) => (text: string) =>
-        routeEdit(address, place => [setString([...place, field], text)]);
+    const path = (field: string) => ['gateway', 'routes', id, field];
     return (
         <Resource name={address} action={(
-            <Action name={`Remove Route ${address}`} onPress={() => void store.edit(now =>
-                removeRoutes(now, live.code_only, other => String(other?.path) === address))}>
+            <Action name={`Remove Route ${address}`}
+                onPress={() => void store.edit(removeRoute(known, live.code_only))}>
                 Remove
             </Action>
         )}>
             <Row>
-                <TextField path={['gateway', 'routes', address, 'path']} label="Path"
-                    name={`Route ${address} path`} value={address} build={set('path')} />
+                <TextField path={path('path')} label="Path" name={`Route ${address} path`}
+                    value={address} build={text => renameRoute(known, text)} />
             </Row>
             <Row>
-                <ChoiceField label="Service" name={`Route ${address} service`} value={service}
-                    options={options(Object.keys(view.services ?? {}))} build={set('service')}
+                <ChoiceField path={path('service')} label="Service"
+                    name={`Route ${address} service`} value={service}
+                    options={options(Object.keys(view.services ?? {}))}
+                    build={chosen => routeEdit(known, place =>
+                        [setString([...place, 'service'], chosen)])}
                     hint={wasHint(old && String(old.service), service)} />
             </Row>
             <Fact label="Capabilities" hint={chosen.length ? '' : 'Pick at least one'}>
                 <span className={styles.checks}>
                     {names.map(name => (
-                        <Capability key={name} address={address} name={name} names={names}
+                        <Capability key={name} known={known} name={name} names={names}
                             checked={chosen.includes(name)} />
                     ))}
                 </span>
@@ -78,16 +76,14 @@ function Route({ live, view, route }: {
 }
 
 export function Routes({ live, view }: { live: ManifestState; view: ManifestView }) {
-    const routes = routesOf(view);
     const inCode = setInCode(live.code_only, 'gateway', 'routes');
     const services = options(Object.keys(view.services ?? {}));
-    const [known, setKnown] = useState<Known[]>([]);
-    const ids = follow(known, routes.map(route => String(route?.path)));
-    if (ids !== known) setKnown(ids);
+    // The same, unless the draft is a text that cannot be read: the form is then of others.
+    const { known } = matched(useDraft().state.routes, view);
     return (
         <Section title="Routes">
-            {routes.map((route, i) => (
-                <Route key={ids[i]!.id} live={live} view={view} route={route} />
+            {routesOf(view).map((route, i) => (
+                <Route key={known[i]!.id} live={live} view={view} route={route} known={known[i]!} />
             ))}
             {inCode.map(({ path, text }) => (
                 <Fact key={path.join()} label={path[2] ?? ''} hint="Set in code">Calls {text}</Fact>

@@ -209,7 +209,8 @@ function Choices() {
             <Shown name="Check">
                 <Check checked={on} onChange={setOn}>Remove 2 resources</Check>{' '}
                 <Check checked={false} onChange={() => {}} disabled>status</Check>{' '}
-                <Check checked={false} onChange={() => {}}>{LONG}</Check>
+                <Check checked={false} onChange={() => {}}>{LONG}</Check>{' '}
+                <Check checked onChange={() => {}} error="No agent has it">reset</Check>
             </Shown>
             <Shown name="Fact">
                 <Fact label="folder" hint="Set in code">&quot;/data&quot;</Fact>

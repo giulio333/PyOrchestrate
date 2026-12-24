@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import type { ManifestChange } from '../../api/types';
 import { job, workload } from '../../timeline/fake';
-import { type DraftAction, type DraftState, reduce, START } from './draft';
+import { type DraftState, START } from './draft';
 import { manifest, VIEW, viewWith } from './fake';
 import { keyOf } from './fields';
+import { type DraftAction, reduce } from './reduce';
 import { changeRows } from './rows';
 import {
     fieldName, fileOf, jobState, noteOf, readyHint, settingHint, wasHint,
@@ -218,11 +219,16 @@ test('where a setting comes from, or what it was', () => {
 });
 
 test('what a refused field is called', () => {
-    expect(fieldName(keyOf(['deployments', 'collector', 'config', 'interval'])))
-        .toBe('collector interval');
-    expect(fieldName(keyOf(['deployments', 'collector', 'replicas']))).toBe('collector replicas');
-    expect(fieldName(keyOf(['gateway', 'routes', '/news', 'path']))).toBe('/news path');
-    expect(fieldName(keyOf(['orchestrator', 'maxWorkers']))).toBe('Worker slots');
+    const { routes } = after(received());
+    const name = (...path: (string | number)[]) => fieldName(keyOf(path), routes);
+    expect(name('deployments', 'collector', 'config', 'interval')).toBe('collector interval');
+    expect(name('deployments', 'collector', 'configRefs', 'interval')).toBe('collector interval');
+    expect(name('deployments', 'collector', 'replicas')).toBe('collector replicas');
+    expect(name('services', 'app', 'workload')).toBe('app workload');
+    // A Route by its path, whatever number it goes by.
+    expect(name('gateway', 'routes', 2, 'path')).toBe('/news path');
+    expect(name('gateway', 'routes', 2, 'capabilities', 'read')).toBe('/news read');
+    expect(name('orchestrator', 'maxWorkers')).toBe('Worker slots');
 });
 
 test('the state of a Job', () => {

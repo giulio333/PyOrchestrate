@@ -1,0 +1,185 @@
+// What changes the state of the page, one action at a time.
+import type { ManifestState, ManifestView } from '../../api/types';
+import { compare, differences } from './differences';
+import {
+    type Draft, type DraftState, formOf, isEditing, isPreviewed, isWrong, type Preview, refusals,
+    viewOf,
+} from './draft';
+import type { Edit } from './edits';
+import { exists } from './fields';
+import { type Known, matched, replayed } from './routeIds';
+
+const LINES_KEPT = 20;
+
+interface Payloads {
+    received: { live: ManifestState; asked: number };
+    /** The new state cannot be read back: the server refuses to give it. */
+    unread: object;
+    typing: { key: string; on: boolean };
+    sent: { key?: string };
+    edited: {
+        yaml: string; view: ManifestView; key?: string;
+        /** The edits, and the Routes of the view they were made on. */
+        made?: { edits: Edit[]; on: Known[] };
+    };
+    /** An edit that had nothing to change. */
+    unneeded: { key?: string };
+    failed: { detail: string; key?: string; value?: string };
+    forgotten: { key: string };
+    typed: { yaml: string };
+    checking: object;
+    checked: Draft;
+    discarded: object;
+    overridden: { key: string; on: boolean };
+    adding: { key: string; values: string[] };
+    submitted: { what: 'preview' | 'apply' };
+    previewed: Preview;
+    confirmed: { on: boolean };
+    applied: { at: number };
+    stopped: { what: 'preview' | 'apply'; detail: string; at: number };
+}
+export type DraftAction = { [K in keyof Payloads]: { type: K } & Payloads[K] }[keyof Payloads];
+
+const without = (refused: DraftState['refused'], key: string | undefined) =>
+    Object.fromEntries(Object.entries(refused).filter(([other]) => other !== key));
+
+const answer = ({ pending, answered }: DraftState) =>
+    ({ pending: pending - 1, answered: answered + 1 });
+
+/** With nothing left to protect the page follows again, and there is nothing to tell. */
+const following = (state: DraftState): DraftState =>
+    (isEditing(state) ? state : { ...state, elsewhere: [] });
+
+/** Another state than the one the page had, not caused by an apply of its own. */
+function moved(state: DraftState, live: ManifestState): DraftState {
+    const { live: old, draft } = state;
+    const next = { ...state, live, previewed: null, applied: false };
+    if (!old || !isEditing(state)) return next;
+    if (draft?.view && !state.pending && !refusals(state)
+        && !differences(draft.view, live.view).length) {
+        return { ...next, draft: null, elsewhere: [] };  // What it asked for is running.
+    }
+    const found = compare(old.view, live.view);
+    if (old.instance !== live.instance) found.unshift('The orchestrator was started again');
+    if (!found.length) found.push('Settings made in code');
+    return { ...next, elsewhere: [...state.elsewhere, ...found].slice(-LINES_KEPT) };
+}
+
+type Handlers = {
+    [K in keyof Payloads]: (state: DraftState, action: Payloads[K]) => DraftState;
+};
+
+const editing = {
+    typing: (state, { key, on }) => {
+        if (on) return state.typing === key ? state : { ...state, typing: key };
+        return state.typing === key ? following({ ...state, typing: null }) : state;
+    },
+    sent: (state, { key }) => ({
+        ...state, pending: state.pending + 1, typing: state.typing === key ? null : state.typing,
+    }),
+    edited: (state, { yaml, view, key, made }) => {
+        // Back where it started, whatever the way the YAML is written.
+        const back = yaml === state.live!.yaml || !differences(state.live!.view, view).length;
+        const { routes } = state;
+        return {
+            ...state, ...answer(state), refused: without(state.refused, key),
+            draft: back ? null : { yaml, view, error: null, unchecked: false },
+            routes: made ? replayed(made.on, made.edits, view, routes.next) : routes,
+            elsewhere: back ? [] : state.elsewhere, applied: false, failure: null, stopped: null,
+        };
+    },
+    unneeded: (state, { key }) =>
+        following({ ...state, ...answer(state), refused: without(state.refused, key) }),
+    failed: (state, { detail, key, value = '' }) => {
+        const next = { ...state, ...answer(state) };
+        // Without a field there is nothing to correct, only something to repeat.
+        if (key === undefined) return { ...next, failure: detail };
+        return { ...next, refused: { ...state.refused, [key]: { value, detail } } };
+    },
+    forgotten: (state, { key }) => following({
+        ...state, refused: without(state.refused, key),
+        typing: state.typing === key ? null : state.typing,
+    }),
+    overridden: (state, { key, on }) => {
+        const others = state.overriding.filter(other => other !== key);
+        if (on) return { ...state, overriding: [...others, key] };
+        return following({ ...state, overriding: others, refused: without(state.refused, key) });
+    },
+    adding: (state, { key, values }) =>
+        ({ ...state, adding: { ...state.adding, [key]: values } }),
+    discarded: state => ({
+        ...state, draft: null, previewed: null, elsewhere: [], overriding: [], refused: {},
+        failure: null, stopped: null,
+    }),
+} satisfies Partial<Handlers>;
+
+const text = {
+    typed: (state, { yaml }) => ({
+        ...state, applied: false, failure: null, stopped: null,
+        ...(yaml === state.live?.yaml ? { draft: null, elsewhere: [] }
+            : { draft: { yaml, view: null, error: null, unchecked: false } }),
+    }),
+    checking: state => (state.draft
+        ? { ...state, draft: { ...state.draft, unchecked: false } } : state),
+    checked: (state, { yaml, view, error, unchecked }) => {
+        if (state.draft?.yaml !== yaml) return state;  // Typed further meanwhile.
+        if (!error && yaml === state.live?.yaml) return following({ ...state, draft: null });
+        return { ...state, draft: { yaml, view, error, unchecked } };
+    },
+} satisfies Partial<Handlers>;
+
+const submitting = {
+    received: (state, { live, asked }) => {
+        const { busy, epoch } = state;
+        if (asked < epoch || busy === 'preview' || busy === 'apply') return state;
+        const old = state.live;
+        const same = (...names: (keyof ManifestState)[]) => names.every(k => old?.[k] === live[k]);
+        // Started again since, from its file: what was applied is a draft once more.
+        if (busy && !same('instance')) return moved({ ...state, busy: null }, live);
+        if (busy) return { ...state, live, draft: null, busy: null, elsewhere: [] };
+        if (!same('instance', 'generation')) return moved(state, live);
+        // Drawn again only for what may differ, when the server was started again.
+        return same('can_apply', 'read_only') ? state : { ...state, live };
+    },
+    unread: state => (state.busy === 'reading' ? { ...state, busy: null } : state),
+    submitted: (state, { what }) => ({ ...state, busy: what, applied: false, stopped: null }),
+    previewed: (state, { yaml, instance, generation, changes }) => ({
+        ...state, busy: null, previewed: { yaml, instance, generation, changes },
+        elsewhere: [], confirmed: false, failure: null,
+    }),
+    confirmed: (state, { on }) => ({ ...state, confirmed: on }),
+    // The draft stays until the new state is read: the old one is no longer true, and an
+    // edit made on it would undo the apply.
+    applied: (state, { at }) => ({
+        ...state, busy: 'reading', epoch: at, applied: true, previous: state.live!.yaml,
+        previewed: null, elsewhere: [], overriding: [], refused: {}, failure: null,
+    }),
+    stopped: (state, { what, detail, at }) => ({
+        ...state, busy: null, stopped: detail,
+        ...(what === 'apply' && { epoch: at, previewed: null }),
+    }),
+} satisfies Partial<Handlers>;
+
+const HANDLERS: Handlers = { ...editing, ...text, ...submitting };
+
+/** Follows the Routes; drops what belongs to a field or to a preview no longer there. */
+function tidy(state: DraftState): DraftState {
+    const { live, refused, overriding, confirmed } = state;
+    let next = confirmed && !isPreviewed(state) ? { ...state, confirmed: false } : state;
+    if (!live || isWrong(state)) return next;
+    const routes = matched(state.routes, viewOf(state));
+    if (routes !== state.routes) next = { ...next, routes };
+    const form = formOf(next);
+    const gone = [...Object.keys(refused), ...overriding].filter(key => !exists(form, key));
+    if (!gone.length) return next;
+    return {
+        ...next, overriding: overriding.filter(key => !gone.includes(key)),
+        refused: gone.reduce(without, refused),
+    };
+}
+
+export function reduce(state: DraftState, action: DraftAction): DraftState {
+    // TypeScript cannot see that the handler is the one of this very action.
+    const handler = HANDLERS[action.type] as (state: DraftState, action: DraftAction) => DraftState;
+    return tidy(handler(state, action));
+}

@@ -7,11 +7,11 @@ import type { EngineState, ManifestReading } from '../../api/state';
 import type { ManifestChange, ManifestView } from '../../api/types';
 import { isWrong, reasonOf, whyStopped } from './answers';
 import {
-    canApply, canPreview, type DraftAction, type DraftState, isEditing, reduce, START, viewOf,
-    yamlOf,
+    canApply, canPreview, type DraftState, formOf, isEditing, START, viewOf, yamlOf,
 } from './draft';
-import type { Build } from './edits';
+import { type Build, Refused } from './edits';
 import { exists } from './fields';
+import { type DraftAction, reduce } from './reduce';
 
 // After the last key, for the text as a whole.
 const CHECK_MS = 400;
@@ -62,6 +62,9 @@ export class DraftStore {
         }
         if (this.shown() !== before) this.tell();
     };
+
+    /** What is drawn is what there is, and nothing on its way will change it. */
+    get isDrawn() { return this.shown() === this.state && !this.state.pending; }
 
     private tell() {
         for (const listener of this.listeners) listener();
@@ -118,29 +121,30 @@ export class DraftStore {
     };
 
     private async carryOut(build: Build, field?: Typed): Promise<boolean> {
+        const { busy, routes: { known } } = this.state;
         let edits;
         try {
-            const { live, busy } = this.state;
-            const view = viewOf(this.state);
             // The state read back will take the place of the draft, and of this in it.
             if (busy === 'apply' || busy === 'reading') throw new Error('an apply is under way');
-            if (field && live && !exists(live, view, field.key)) {
+            if (field && !exists(formOf(this.state), field.key)) {
                 throw new Error('the field is no longer there');
             }
-            edits = build(view);
+            edits = build(viewOf(this.state), known);
         } catch (error) {
-            const detail = `This edit cannot be made here: ${(error as Error).message}`;
-            this.dispatch({ type: 'failed', detail });
+            const { message } = error as Error;
+            this.dispatch(error instanceof Refused ? { type: 'failed', detail: message, ...field }
+                : { type: 'failed', detail: `This edit cannot be made here: ${message}` });
             return false;
         }
         if (!edits.length) {
-            this.dispatch({ type: 'unneeded' });
+            this.dispatch({ type: 'unneeded', key: field?.key });
             return true;
         }
         try {
             const { yaml, view } = await this.post<{ yaml: string; view: ManifestView }>(
                 '/draft', { yaml: yamlOf(this.state), edits });
-            this.dispatch({ type: 'edited', yaml, view, key: field?.key });
+            const made = { edits, on: known };
+            this.dispatch({ type: 'edited', yaml, view, key: field?.key, made });
             return true;
         } catch (error) {
             // Not a key: in a value of several lines Enter is a line, and some have none.

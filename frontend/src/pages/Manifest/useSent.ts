@@ -1,27 +1,35 @@
-// What a control shows between the moment it is used and the answer of the server.
+// What a control holds between the moment it is used and the moment its value is taken.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Build, Path } from './edits';
 import { keyOf } from './fields';
 import { useDraft } from './useDraft';
 
-/** A value chosen, shown until the edit it makes has been answered and drawn. */
-export function useSent<T>(value: T): [T, (next: T, build: Build) => Promise<boolean>] {
+/**
+ * A value given is held until its edit has been answered and drawn; not taken, it
+ * stays with the reason, until another is or the one there was is given back.
+ */
+export function useKept(path: Path, value: string, build: (next: string) => Build) {
     const { store, state } = useDraft();
-    const [own, setOwn] = useState<{ value: T; ticket: number } | null>(null);
-    const shown = own && own.ticket > state.answered ? own.value : value;
-    const send = (next: T, build: Build) => {
-        setOwn({ value: next, ticket: store.ticket });
-        return store.edit(build);
-    };
-    return [shown, send];
-}
+    const key = keyOf(path);
+    const refusal = state.refused[key];
+    const [sent, setSent] = useState<{ value: string; ticket: number } | null>(null);
+    const waiting = sent !== null && sent.ticket > state.answered;
+    const held = waiting ? sent.value : refusal?.value ?? value;
 
-interface Typed {
-    text: string;
-    /** What the field showed when the typing began. */
-    from: string;
-    /** Set once it is sent. */
-    ticket?: number;
+    /** Resolves to whether it was taken. */
+    const give = async (next: string): Promise<boolean> => {
+        // Only of what is drawn can it be said that nothing changes.
+        if (next === value && store.isDrawn) {
+            setSent(null);
+            store.dispatch({ type: 'forgotten', key });
+            return true;
+        }
+        setSent({ value: next, ticket: store.ticket });
+        return store.edit(build(next), { key, value: next });
+    };
+    /** Leaving a control whose value was not taken sends it again. */
+    const leave = () => { if (refusal && !waiting) void give(held); };
+    return { key, held, waiting, give, leave, error: refusal?.detail };
 }
 
 /**
@@ -29,40 +37,28 @@ interface Typed {
  * nothing that is read replaces it. Leaving it sends it, once, and only if it differs.
  */
 export function useTyped(path: Path, value: string, build: (text: string) => Build) {
-    const { store, state } = useDraft();
-    const key = keyOf(path);
-    const refusal = state.refused[key];
-    const [own, setOwn] = useState<Typed | null>(null);
-    const typing = own && own.ticket === undefined ? own : null;
-    const sent = own?.ticket !== undefined && own.ticket > state.answered ? own : null;
-    const text = (typing ?? sent)?.text ?? refusal?.value ?? value;
+    const { store } = useDraft();
+    const { key, held, give, leave: leaveHeld, error } = useKept(path, value, build);
+    // `from` is what the field showed when the typing began.
+    const [typed, setTyped] = useState<{ text: string; from: string } | null>(null);
+    const text = typed?.text ?? held;
+    const differs = typed !== null && typed.text !== typed.from;
 
     const change = (next: string) => {
-        const from = typing ? typing.from : text;
-        setOwn({ text: next, from });
+        const from = typed?.from ?? text;
+        setTyped({ text: next, from });
         store.dispatch({ type: 'typing', key, on: next !== from });
     };
-    const send = () => store.edit(build(text), { key, value: text });
     const leave = () => {
-        const differs = typing !== null && typing.text !== typing.from;
-        if (!differs && !refusal) return setOwn(sent);
-        // With an edit of this field on its way, `value` is not what it will be.
-        if (text === value && !store.state.pending) {
-            setOwn(null);
-            store.dispatch({ type: 'typing', key, on: false });
-            store.dispatch({ type: 'forgotten', key });
-            return;
-        }
-        setOwn({ text, from: text, ticket: store.ticket });
-        void send();
+        setTyped(null);
+        if (differs) void give(text);
+        else leaveHeld();
     };
 
     // The page may go with the field in it, when the token is asked for again.
     const unsent = useRef<(() => void) | null>(null);
-    useLayoutEffect(() => {
-        unsent.current = typing && typing.text !== typing.from ? () => void send() : null;
-    });
+    useLayoutEffect(() => { unsent.current = differs ? leave : null; });
     useEffect(() => () => unsent.current?.(), []);
 
-    return { text, change, leave, error: refusal?.detail, multiline: (refusal?.value ?? value).includes('\n') };
+    return { text, change, leave, error, multiline: (error ? held : value).includes('\n') };
 }

@@ -74,8 +74,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The web console has a page, `/manifest`, that shows the running configuration
   and edits it as a form or as YAML, with a preview before applying. It follows the
   changes made elsewhere, never overwrites a draft and keeps it while you visit the
-  other pages. It needs the `manifest` extra, and `--allow-control` to change
-  anything. See
+  other pages. A value that is not accepted stays where it was typed or chosen, with
+  the reason, and stops the preview. The page needs the `manifest` extra, and
+  `--allow-control` to change anything. See
   [Edit the Running Configuration](https://pyorchestrate.mintlify.app/cli/web-interface#edit-the-running-configuration).
 
 - `pyorchestrate apply` compares the file with what is running instead of the

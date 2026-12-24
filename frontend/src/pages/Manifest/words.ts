@@ -1,24 +1,27 @@
 // What the page says: of the draft, beside a field, and in the file to keep.
 import type { ManifestState, ManifestView, Workload } from '../../api/types';
 import { type Note, settled } from '../headline';
+import { differences } from './differences';
 import { type DraftState, isPreviewed } from './draft';
-import { differences, lookUp, type Path } from './edits';
+import { lookUp, type Path } from './edits';
 import { settingsOf } from './fields';
+import type { RouteIds } from './routeIds';
 import { described } from './rows';
 
 /** `collector interval`: what a person calls the field that goes by `key`. */
-export function fieldName(key: string): string {
-    const path = (JSON.parse(key) as Path).map(String);
+export function fieldName(key: string, { known }: RouteIds): string {
+    const path = JSON.parse(key) as Path;
     if (path[0] === 'orchestrator') return 'Worker slots';
-    return path[0] === 'gateway' ? `${path[2]} ${path[3]}` : `${path[1]} ${path.at(-1)}`;
+    const route = path[0] === 'gateway' && known.find(({ id }) => id === path[2]);
+    return `${route ? route.path : path[1]} ${path.at(-1)}`;
 }
 
 /** What keeps the draft from being previewed, if anything does. */
-function trouble({ draft, failure, refused }: DraftState): Note | null {
+function trouble({ draft, failure, refused, routes }: DraftState): Note | null {
     if (draft?.error) return { note: draft.error, tone: 'bad' };
     if (draft && !draft.view) return { note: 'Checking your draft' };
     const [first] = Object.entries(refused);
-    if (first) return { note: `${fieldName(first[0])}: ${first[1].detail}`, tone: 'bad' };
+    if (first) return { note: `${fieldName(first[0], routes)}: ${first[1].detail}`, tone: 'bad' };
     return failure ? { note: failure, tone: 'bad' } : null;
 }
 

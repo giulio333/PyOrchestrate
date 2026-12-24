@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import type { ManifestChange } from '../../api/types';
 import {
-    canApply, canDiscard, canPreview, type DraftAction, type DraftState, isEditing, isPreviewed,
-    reduce, START, viewOf, yamlOf,
+    canApply, canDiscard, canPreview, type DraftState, isEditing, isPreviewed, START, viewOf,
+    yamlOf,
 } from './draft';
 import { manifest, VIEW, viewWith } from './fake';
 import { keyOf } from './fields';
+import { type DraftAction, reduce } from './reduce';
 
 const LIMIT = keyOf(['configMaps', 'site', 'limit']);
 const INTERVAL = keyOf(['deployments', 'collector', 'config', 'interval']);
@@ -178,6 +179,57 @@ describe('an edit', () => {
     });
 });
 
+describe('a Route', () => {
+    const path = (id: number, field = 'path') => keyOf(['gateway', 'routes', id, field]);
+    const routed = (...paths: string[]) => viewWith(view => {
+        view.gateway.routes = paths.map(each => ({ path: each, service: 'app' }));
+    });
+    const renamed = (state: DraftState, to: string): DraftAction => ({
+        type: 'edited', yaml: to, view: routed('/capacity', to), key: path(2),
+        made: { edits: [{ op: 'set', path: ['gateway', 'routes', 1, 'path'], string: to }],
+            on: state.routes.known },
+    });
+    const ids = (state: DraftState) => state.routes.known.map(({ id }) => id);
+
+    test('stays the same one while its path is edited', () => {
+        const typing = after(LIVE, { type: 'sent', key: path(2) },
+            { type: 'typing', key: path(2), on: true });
+        const state = after(typing, renamed(LIVE, '/latest'));
+        expect(ids(state)).toEqual([1, 2]);
+        // What is typed after the answer is ended by the same field.
+        const left = after(state, { type: 'sent', key: path(2) }, renamed(state, '/last'));
+        expect(left.typing).toBeNull();
+        expect(isEditing(after(left, { type: 'discarded' }))).toBe(false);
+    });
+
+    test('keeps what was refused of it, under another path too', () => {
+        const refusal: DraftAction =
+            { type: 'failed', key: path(2, 'service'), value: 'app', detail: 'no answer' };
+        const state = after(LIVE, sent, refusal, sent, renamed(LIVE, '/latest'));
+        expect(Object.keys(state.refused)).toEqual([path(2, 'service')]);
+        // Not under the path that someone else has put in its place.
+        const other = manifest({ generation: 5, view: routed('/capacity', '/other') });
+        expect(after(LIVE, sent, refusal, received(other)).refused).toEqual({});
+    });
+
+    test('back to what runs, or read anew, is found by its path', () => {
+        const state = after(LIVE, sent, renamed(LIVE, '/latest'));
+        const gone = after(state, { type: 'discarded' });
+        expect(gone.routes.known).toEqual([{ id: 1, path: '/capacity' }, { id: 3, path: '/news' }]);
+        const swapped = manifest({ generation: 5, view: routed('/news', '/capacity') });
+        expect(ids(after(gone, received(swapped)))).toEqual([3, 1]);
+    });
+
+    test('is not mistaken while the text cannot be read', () => {
+        const state = after(LIVE, sent, renamed(LIVE, '/latest'));
+        const typing = after(state, { type: 'typed', yaml: 'bad' });
+        expect(typing.routes).toBe(state.routes);
+        const back = after(typing, { type: 'typed', yaml: '/latest' }, { type: 'checked',
+            yaml: '/latest', view: routed('/capacity', '/latest'), error: null, unchecked: false });
+        expect(ids(back)).toEqual([1, 2]);
+    });
+});
+
 describe('a value being typed', () => {
     const typing = (on: boolean, key = LIMIT): DraftAction => ({ type: 'typing', key, on });
 
@@ -205,6 +257,11 @@ describe('a value being typed', () => {
     test('is ended only by its own field', () => {
         expect(after(LIVE, typing(true), typing(false, INTERVAL)).typing).toBe(LIMIT);
     });
+});
+
+test('an edit that had nothing to change ends the refusal of its field', () => {
+    const state = after(LIVE, sent, { type: 'failed', key: LIMIT, value: '[', detail: 'a' }, sent);
+    expect(after(state, { type: 'unneeded', key: LIMIT })).toMatchObject({ pending: 0, refused: {} });
 });
 
 describe('a text', () => {

@@ -1,23 +1,51 @@
-// A Route has nothing but its path to go by, and its path can be edited: its fields
-// must stay the same ones on the page, with whatever is being typed in them.
+// A Route has nothing but its path to go by, and its path can be edited. Here each has
+// a number of its own, by which its fields, their edits and its removal find it.
+import type { ManifestView } from '../../api/types';
+import { type Edit, routesOf } from './edits';
 
 export interface Known {
     id: number;
     path: string;
 }
 
-/** The Routes of now, each with the id it had: by its path, else by its position. */
-export function follow(before: Known[], paths: string[]): Known[] {
-    if (paths.length === before.length && paths.every((path, i) => before[i]!.path === path)) {
-        return before;
+/** Those of a view, in its order, and the number of the next one: none is used twice. */
+export interface RouteIds {
+    known: Known[];
+    next: number;
+}
+
+export const NO_ROUTES: RouteIds = { known: [], next: 1 };
+
+const pathsOf = (view: ManifestView) => routesOf(view).map(route => String(route?.path));
+
+/** Those of `view`, whoever made it: the same path is the same Route, another a new one. */
+export function matched(routes: RouteIds, view: ManifestView): RouteIds {
+    const paths = pathsOf(view);
+    const { known } = routes;
+    if (paths.length === known.length && paths.every((path, i) => known[i]!.path === path)) {
+        return routes;
     }
-    const left = new Set(before);
-    let last = Math.max(0, ...before.map(item => item.id));
-    const take = (item: Known | undefined) => {
-        if (!item || !left.has(item)) return undefined;
-        left.delete(item);
-        return item.id;
+    const left = [...known];
+    let { next } = routes;
+    return {
+        known: paths.map(path => {
+            const at = left.findIndex(item => item.path === path);
+            return at < 0 ? { id: next++, path } : left.splice(at, 1)[0]!;
+        }),
+        next,
     };
-    const known = paths.map(path => take(before.find(item => left.has(item) && item.path === path)));
-    return paths.map((path, i) => ({ path, id: known[i] ?? take(before[i]) ?? (last += 1) }));
+}
+
+/** Those of `view`, which `edits` made of the view that `before` are of. */
+export function replayed(
+    before: Known[], edits: Edit[], view: ManifestView, next: number,
+): RouteIds {
+    let ids = before.map(({ id }) => id);
+    for (const { op, path: [section, , index, ...rest] } of edits) {
+        if (section !== 'gateway') continue;
+        if (typeof index !== 'number') ids = op === 'remove' ? [] : ids;
+        else if (op === 'remove' && !rest.length) ids.splice(index, 1);
+        else if (index === ids.length) ids.push(next++);
+    }
+    return { known: pathsOf(view).map((path, i) => ({ id: ids[i] ?? next++, path })), next };
 }

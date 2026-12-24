@@ -1,6 +1,7 @@
 // What the form shows of a configuration: which fields there are, and of what kind.
-import type { Kind, ManifestState, ManifestView, Setting } from '../../api/types';
-import { lookUp, type Path, routesOf, setInCode } from './edits';
+import type { Kind, ManifestState, ManifestView, RouteView, Setting } from '../../api/types';
+import { lookUp, type Path, referred, routesOf, setInCode } from './edits';
+import type { Known } from './routeIds';
 
 export type SettingRow =
     | { is: 'reference'; field: string; source: string; value?: Setting }
@@ -35,12 +36,8 @@ export function settingsOf(
     const fields = new Set([...Object.keys(configRefs), ...Object.keys(config),
         ...Object.keys(kinds), ...inCode.map(item => item.path[3]!)]);
     return [...fields].map((field): SettingRow => {
-        const reference = lookUp(configRefs, field);
-        if (reference) {
-            const [map, key] = [String(reference.configMap), String(reference.key ?? field)];
-            const value = lookUp(lookUp(view.configMaps, map), key);
-            return { is: 'reference', field, source: `${map}.${key}`, value };
-        }
+        const reference = referred(view, name, field);
+        if (reference) return { is: 'reference', field, ...reference };
         const value = lookUp(config, field);
         const kind = lookUp(kinds, field) ?? null;
         const code = value ? undefined : inCode.find(item => item.path[3] === field);
@@ -58,17 +55,48 @@ export const sourcesOf = (view: ManifestView): Source[] =>
     Object.entries(view.configMaps ?? {}).flatMap(([map, values]) =>
         Object.keys(values).map(key => ({ map, key })));
 
-/** Whether the form of `view` still has the field that goes by `key`. */
-export function exists(live: ManifestState, view: ManifestView, key: string): boolean {
-    const [section, name = '', part, field] = (JSON.parse(key) as Path).map(String);
+/** Whether the value of a field can be taken from a ConfigMap instead. */
+export const canTake = (view: ManifestView, row: SettingRow) =>
+    row.is === 'value' && row.kind !== null && !row.inCode && sourcesOf(view).length > 0;
+
+/** Those without side effects that the agent of the Service has, and those chosen. */
+export function capabilitiesOf(live: ManifestState, view: ManifestView, route: RouteView) {
+    const workload = lookUp(view.services, String(route.service))?.workload;
+    const agent = lookUp(view.deployments, String(workload))?.agent;
+    const declared = Object.entries(lookUp(live.agents, String(agent))?.capabilities ?? {})
+        .filter(([, effects]) => !effects).map(([name]) => name);
+    const chosen = (route.capabilities ?? []).map(String);
+    return { chosen, names: [...new Set([...declared, ...chosen])] };
+}
+
+/** All that says which controls the form has. */
+export interface FormOf {
+    live: ManifestState;
+    view: ManifestView;
+    known: Known[];
+    overriding: string[];
+}
+
+/**
+ * Whether the form has the control that goes by `key`. Of one it does not have, an
+ * edit would bring back what is gone, and a refusal could not be put right.
+ */
+export function exists({ live, view, known, overriding }: FormOf, key: string): boolean {
+    const [section, name, part, field] = JSON.parse(key) as Path;
+    const [of, item] = [String(name), String(field)];
+    if (section === 'orchestrator') return true;
+    if (section === 'services') return lookUp(view.services, of) !== undefined;
     if (section === 'configMaps') {
-        return lookUp(lookUp(view.configMaps, name), part ?? '') !== undefined;
+        return lookUp(lookUp(view.configMaps, of), String(part)) !== undefined;
     }
-    if (section === 'deployments') {
-        if (!lookUp(view.deployments, name)) return false;
-        return part !== 'config' || settingsOf(live, view, name, []).some(
-            row => row.field === field && row.is !== 'reference');
+    if (section === 'gateway') {
+        const route = routesOf(view)[known.findIndex(({ id }) => id === part)];
+        if (!route || field !== 'capabilities') return route !== undefined;
+        const [name] = (JSON.parse(key) as Path).slice(4);
+        return capabilitiesOf(live, view, route).names.includes(String(name));
     }
-    if (section === 'gateway') return routesOf(view).some(route => String(route?.path) === part);
-    return true;
+    if (section !== 'deployments' || !lookUp(view.deployments, of)) return false;
+    if (part !== 'config' && part !== 'configRefs') return true;
+    const row = settingsOf(live, view, of, overriding).find(each => each.field === item);
+    return row !== undefined && (part === 'config' ? row.is === 'value' : canTake(view, row));
 }

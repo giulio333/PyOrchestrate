@@ -596,6 +596,8 @@ test('what is ticked can be ticked by its words, and is as large as a field', as
     await expect(check).not.toBeChecked();
     const size = (await page.locator('label', { has: words }).boundingBox())!;
     expect(size.height).toBeGreaterThanOrEqual(44);
+    await expect(page.getByRole('checkbox', { name: 'reset' }))
+        .toHaveAccessibleDescription('No agent has it');
 });
 
 test('a value with line breaks has room for them', async ({ page, gallery }) => {

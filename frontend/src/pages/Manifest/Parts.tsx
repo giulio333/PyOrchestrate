@@ -2,11 +2,11 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import { Field } from '../../ui/Field';
 import { Select, type SelectProps } from '../../ui/Select';
-import { focusHeading } from '../focus';
+import { focusHeading, focusLost } from '../focus';
 import pages from '../Overview.module.css';
 import type { Build, Path } from './edits';
 import styles from './Manifest.module.css';
-import { useSent, useTyped } from './useSent';
+import { useKept, useTyped } from './useSent';
 
 /** What can be done to a field or to a resource; `name` says to which. */
 export function Action({ name, onPress, children }: {
@@ -89,16 +89,20 @@ export function TextField({ path, value, build, ...field }: TextProps) {
     );
 }
 
-/** One of several. A choice that is not taken goes back, and the page says why. */
-export function ChoiceField({ value, build, ...select }:
-    Omit<SelectProps, 'onChange'> & { build: (value: string) => Build }) {
-    const [shown, send] = useSent(value);
-    return <Select {...select} value={shown} onChange={next => void send(next, build(next))} />;
+/** One of several, sent as soon as it is chosen. */
+export function ChoiceField({ path, value, build, ...select }:
+    Omit<SelectProps, 'onChange'> & { path: Path; build: (value: string) => Build }) {
+    const { held, give, leave, error } = useKept(path, value, build);
+    return (
+        <Select {...select} value={held} onChange={next => void give(next)} onLeave={leave}
+            error={error} />
+    );
 }
 
 /**
  * The control that comes in the place of what was pressed gets the focus, once it is
- * drawn: not at once, because nothing is drawn while the pointer is down.
+ * drawn: not at once, because nothing is drawn while the pointer is down, and not from
+ * whoever has gone on to something else meanwhile.
  */
 export function useFocusOn(drawn: unknown) {
     const box = useRef<HTMLDivElement>(null);
@@ -106,6 +110,7 @@ export function useFocusOn(drawn: unknown) {
     useEffect(() => {
         if (!wanted.current) return;
         wanted.current = false;
+        if (!focusLost() && !box.current?.contains(document.activeElement)) return;
         box.current?.querySelector<HTMLElement>('input:not([readonly]), textarea, select, button')
             ?.focus();
     }, [drawn]);

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { manifest, VIEW, viewWith } from './fake';
-import { exists, keyOf, settingsOf, sourcesOf } from './fields';
+import { capabilitiesOf, exists, keyOf, settingsOf, sourcesOf } from './fields';
+import { matched, NO_ROUTES } from './routeIds';
 
 const LIVE = manifest({
     code_only: [
@@ -59,20 +60,46 @@ test('every value of a ConfigMap can be taken', () => {
     expect(sourcesOf({})).toEqual([]);
 });
 
+test('the capabilities of a Route are those of its agent, and those chosen', () => {
+    const [app, news] = VIEW.gateway!.routes!;
+    // `reset` has side effects: no manifest can offer it.
+    expect(capabilitiesOf(LIVE, VIEW, app!)).toEqual({ chosen: ['status'], names: ['status'] });
+    expect(capabilitiesOf(LIVE, VIEW, news!).names).toEqual(['read', 'list']);
+});
+
+const LIMIT = ['deployments', 'collector', 'config', 'limit'];
+
 test.each<[(string | number)[], boolean]>([
     [['configMaps', 'site', 'limit'], true],
     [['configMaps', 'site', 'gone'], false],
     [['configMaps', 'gone', 'limit'], false],
     [['deployments', 'collector', 'replicas'], true],
+    [['deployments', 'collector', 'agent'], true],
     [['deployments', 'constructor', 'replicas'], false],
     [['deployments', 'collector', 'config', 'interval'], true],
-    [['deployments', 'collector', 'config', 'limit'], true],
     [['deployments', 'collector', 'config', 'gone'], false],
     // Now a reference: there is no value to type.
     [['deployments', 'collector', 'config', 'source'], false],
-    [['gateway', 'routes', '/news', 'path'], true],
-    [['gateway', 'routes', '/gone', 'path'], false],
+    // Set in code, it has a control only once it is taken over.
+    [LIMIT, false],
+    [['deployments', 'collector', 'configRefs', 'interval'], true],
+    [['deployments', 'collector', 'configRefs', 'source'], false],
+    [['deployments', 'collector', 'configRefs', 'limit'], false],
+    [['services', 'app', 'workload'], true],
+    [['services', 'gone', 'workload'], false],
+    [['services', 'constructor', 'workload'], false],
+    [['gateway', 'routes', 2, 'path'], true],
+    [['gateway', 'routes', 3, 'path'], false],
+    [['gateway', 'routes', 2, 'capabilities', 'list'], true],
+    [['gateway', 'routes', 2, 'capabilities', 'status'], false],
     [['orchestrator', 'maxWorkers'], true],
-])('whether %j has a field', (path, expected) => {
-    expect(exists(LIVE, VIEW, keyOf(path))).toBe(expected);
+    [['something', 'else'], false],
+])('whether %j has a control', (path, expected) => {
+    const { known } = matched(NO_ROUTES, VIEW);
+    expect(exists({ live: LIVE, view: VIEW, known, overriding: [] }, keyOf(path))).toBe(expected);
+});
+
+test('what is taken over from the code has a control', () => {
+    const form = { live: LIVE, view: VIEW, known: [], overriding: [keyOf(LIMIT)] };
+    expect(exists(form, keyOf(LIMIT))).toBe(true);
 });

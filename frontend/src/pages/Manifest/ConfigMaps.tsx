@@ -2,7 +2,7 @@
 import type { ManifestState, ManifestView, Setting } from '../../api/types';
 import { Adder } from './Adder';
 import { typedValue } from './adding';
-import { lookUp, newValue, type ReadAs, remove, valueEdits } from './edits';
+import { addValue, lookUp, newValue, type ReadAs, remove, valueEdits } from './edits';
 import { textOf } from './fields';
 import { Action, Removable, Resource, Row, Section, TextField } from './Parts';
 import { useDraft } from './useDraft';
@@ -22,7 +22,7 @@ function Value({ map, name, value, was }: {
                 </Action>
             )}>
                 <TextField path={path} label={name} name={`${map} ${name}`} value={textOf(value)}
-                    build={text => () => valueEdits(path, null, value, text)} placeholder="Empty"
+                    build={text => valueEdits(path, null, text)} placeholder="Empty"
                     hint={wasHint(was && textOf(was), textOf(value))} />
             </Row>
         </Removable>
@@ -49,8 +49,7 @@ export function ConfigMaps({ live, view }: { live: ManifestState; view: Manifest
                         parts={[{ label: 'Key', name: `New key of ${map}` },
                             ...typedValue(`New value of ${map}`)]}
                         taken={now => Object.keys(lookUp(now.configMaps, map) ?? {})}
-                        add={(key, value, as) => () =>
-                            [newValue(['configMaps', map, key!], value!, as as ReadAs)]} />
+                        add={(key, value, as) => addValue(map, key!, value!, as as ReadAs)} />
                 </Resource>
             ))}
             <Adder title="New ConfigMap" label="Add ConfigMap"

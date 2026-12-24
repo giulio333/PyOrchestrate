@@ -4,6 +4,7 @@
 import type {
     AgentClass, CodeOnly, Kind, ManifestView, RouteView, Setting,
 } from '../../api/types';
+import type { Known } from './routeIds';
 
 export type Path = (string | number)[];
 export type Edit =
@@ -11,8 +12,11 @@ export type Edit =
     | { op: 'set'; path: Path; string: string }
     | { op: 'set'; path: Path; strings: string[] }
     | { op: 'remove'; path: Path };
-/** Makes the edits on the view there is when their turn comes. */
-export type Build = (view: ManifestView) => Edit[];
+/** Makes the edits on the view there is when their turn comes, whose Routes are `known`. */
+export type Build = (view: ManifestView, known: Known[]) => Edit[];
+
+/** The value cannot be taken as things are: it stays where it is, to be corrected. */
+export class Refused extends Error {}
 
 export const setText = (path: Path, text: string): Edit => ({ op: 'set', path, text });
 export const setString = (path: Path, string: string): Edit => ({ op: 'set', path, string });
@@ -21,6 +25,10 @@ export const remove = (path: Path): Edit => ({ op: 'remove', path });
 /** Of its own: `constructor` may be a name too. */
 export const lookUp = <T>(record: Record<string, T> | undefined, name: string): T | undefined =>
     (record && Object.hasOwn(record, name) ? record[name] : undefined);
+
+const settingAt = (view: ManifestView, path: Path) => path.reduce<unknown>(
+    (place, part) => lookUp(place as Record<string, unknown> | undefined, String(part)), view,
+) as Setting | undefined;
 
 // ---------------------------------------------------------------- values
 
@@ -47,12 +55,11 @@ export function editFor(
 }
 
 /** An emptied field goes back to the default of the class; a ConfigMap has none. */
-export function valueEdits(
-    path: Path, kind: Kind | null, current: Setting | undefined, value: string,
-): Edit[] {
-    if (value === '' && !(current && !kind)) return [remove(path)];
-    return [editFor(path, kind, current, value)];
-}
+export const valueEdits = (path: Path, kind: Kind | null, value: string): Build => view => {
+    const current = settingAt(view, path);
+    if (value !== '' || (current && !kind)) return [editFor(path, kind, current, value)];
+    return current ? [remove(path)] : [];
+};
 
 /** Anything else than a number is sent as text, for the server to name the problem. */
 export const number = (path: Path, value: string) =>
@@ -62,6 +69,12 @@ export type ReadAs = 'text' | 'data';
 
 export const newValue = (path: Path, value: string, as: ReadAs) =>
     (as === 'data' ? setText(path, value) : setString(path, value));
+
+export const addValue = (map: string, key: string, value: string, as: ReadAs): Build => view => {
+    // It would be made anew, with this value alone.
+    if (!lookUp(view.configMaps, map)) throw new Error(`the ConfigMap ${map} is no longer there`);
+    return [newValue(['configMaps', map, key], value, as)];
+};
 
 // ---------------------------------------------------------------- Deployments
 
@@ -73,11 +86,21 @@ function deploymentOf(view: ManifestView, name: string) {
     return item;
 }
 
-/** In place of a reference, the value it had. */
-export const replaceReference = (name: string, field: string, value: Setting): Edit[] => [
-    remove(inDeployment(name, 'configRefs', field)),
-    { op: 'set', path: inDeployment(name, 'config', field), ...value },
-];
+/** The value a reference of `view` stands for, and where it is taken from. */
+export function referred(view: ManifestView, name: string, field: string) {
+    const reference = lookUp(lookUp(view.deployments, name)?.configRefs, field);
+    if (!reference) return undefined;
+    const [map, key] = [String(reference.configMap), String(reference.key ?? field)];
+    return { source: `${map}.${key}`, value: lookUp(lookUp(view.configMaps, map), key) };
+}
+
+/** In place of a reference, the value it has by then. */
+export const replaceReference = (name: string, field: string): Build => view => {
+    const value = referred(view, name, field)?.value;
+    if (!value) throw new Error(`${name} no longer takes ${field} from a ConfigMap`);
+    return [remove(inDeployment(name, 'configRefs', field)),
+        { op: 'set', path: inDeployment(name, 'config', field), ...value }];
+};
 
 export const takeFrom = (name: string, field: string, map: string, key: string): Build => view => {
     const target = inDeployment(name, 'configRefs', field);
@@ -111,19 +134,27 @@ export const setInCode = (codeOnly: CodeOnly[], ...path: string[]) =>
 
 /** `build` gets where the Route is now: an earlier edit may have moved it. */
 export const routeEdit = (
-    address: string, build: (place: Path, route: RouteView) => Edit[],
-): Build => view => {
-    const routes = routesOf(view);
-    const index = routes.findIndex(route => String(route?.path) === address);
-    if (index < 0) throw new Error(`the Route ${address} is no longer there`);
-    return build(['gateway', 'routes', index], routes[index]!);
+    { id, path }: Known, build: (place: Path, route: RouteView) => Edit[],
+): Build => (view, known) => {
+    const index = known.findIndex(route => route.id === id);
+    if (index < 0) throw new Error(`the Route ${path} is no longer there`);
+    return build(['gateway', 'routes', index], routesOf(view)[index]!);
 };
 
-export function removeRoutes(
-    view: ManifestView, codeOnly: CodeOnly[], unwanted: (route: RouteView) => boolean,
+/** Two of one path could not be told apart by the orchestrator, which refuses them. */
+export const renameRoute = (route: Known, path: string): Build => (view, known) => {
+    if (known.some(other => other.path === path && other.id !== route.id)) {
+        throw new Refused(`${path} already exists`);
+    }
+    return routeEdit(route, place => [setString([...place, 'path'], path)])(view, known);
+};
+
+function removeRoutes(
+    view: ManifestView, codeOnly: CodeOnly[],
+    unwanted: (route: RouteView, index: number) => boolean,
 ): Edit[] {
     const routes = routesOf(view);
-    const indexes = [...routes.keys()].filter(index => unwanted(routes[index]!));
+    const indexes = [...routes.keys()].filter(index => unwanted(routes[index]!, index));
     // Without any Route left the section is not valid; those made in code stay.
     if (indexes.length && indexes.length === routes.length
         && setInCode(codeOnly, 'gateway', 'routes').length) {
@@ -131,6 +162,9 @@ export function removeRoutes(
     }
     return indexes.reverse().map(index => remove(['gateway', 'routes', index]));
 }
+
+export const removeRoute = ({ id }: Known, codeOnly: CodeOnly[]): Build => (view, known) =>
+    removeRoutes(view, codeOnly, (_, index) => known[index]?.id === id);
 
 /** Users first: a Service without its Deployment would make the draft invalid. */
 export const removeServices = (
@@ -151,70 +185,3 @@ export const addRoute = (address: string, service: string): Build => view => {
     return [setString([...place, 'path'], address), setString([...place, 'service'], service),
         { op: 'set', path: [...place, 'capabilities'], strings: [] }];
 };
-
-// ---------------------------------------------------------------- differences
-
-export interface Difference {
-    /** A Route goes by its address, not by its position. */
-    path: string[];
-    before?: string;
-    after?: string;
-}
-
-type Values = Map<string, { path: string[]; value: string }>;
-
-/** Quoted when it would pass for a value of another type, or for none. */
-export const quoted = (text: string) => (isData(text) || text === '' ? JSON.stringify(text) : text);
-
-function leafOf(value: unknown): string | null {
-    if (typeof value === 'string') return quoted(value);
-    if (typeof value !== 'object' || value === null) return String(value);
-    if (Array.isArray(value)) {
-        if (!value.length) return 'none';
-        return value.every(item => typeof item !== 'object') ? value.join(', ') : null;
-    }
-    const { text, string } = value as { text?: unknown; string?: unknown };
-    if (typeof text === 'string') return text;
-    return typeof string === 'string' ? quoted(string) : null;
-}
-
-/** Left behind by the last setting removed: the same as if it was not there. */
-const saysNothing = ([section, , part, ...more]: string[]) => section === 'deployments'
-    && (part === 'config' || part === 'configRefs') && !more.length;
-
-function flatten(value: unknown, path: string[] = [], found: Values = new Map()): Values {
-    const leaf = leafOf(value);
-    if (leaf !== null) return found.set(JSON.stringify(path), { path, value: leaf });
-    if (Array.isArray(value)) {
-        value.forEach((item: { path?: unknown } | null, index) =>
-            flatten(item, [...path, String(item?.path || index)], found));
-        return found;
-    }
-    const entries = Object.entries(value as object);
-    if (path.length && !entries.length && !saysNothing(path)) {
-        found.set(JSON.stringify(path), { path, value: 'empty' });
-    }
-    for (const [key, item] of entries) flatten(item, [...path, key], found);
-    return found;
-}
-
-export function differences(before: ManifestView, after: ManifestView): Difference[] {
-    const old = flatten(before);
-    const now = flatten(after);
-    const found: Difference[] = [];
-    for (const [key, { path, value }] of now) {
-        const was = old.get(key)?.value;
-        if (was !== value) found.push({ path, before: was, after: value });
-    }
-    for (const [key, { path, value }] of old) if (!now.has(key)) found.push({ path, before: value });
-    return found;
-}
-
-/** What differs, one line each: `deployments.app.replicas, from 1 to 3`. */
-export function compare(before: ManifestView, after: ManifestView): string[] {
-    return differences(before, after).map(({ path, before: was, after: is }) => {
-        const name = path.join('.');
-        if (is === undefined) return `${name}, removed`;
-        return was === undefined ? `${name}, added, ${is}` : `${name}, from ${was} to ${is}`;
-    });
-}

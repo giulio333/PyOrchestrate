@@ -8,19 +8,20 @@ export interface SelectProps extends LabelledProps {
     /** A value that is not among them is shown all the same. */
     options: { value: string; label: string }[];
     onChange: (value: string) => void;
+    onLeave?: () => void;
     selectRef?: Ref<HTMLSelectElement>;
 }
 
 /** One of several, in the look of a Field. */
 export function Select(props: SelectProps) {
-    const { value, options, onChange, disabled, selectRef } = props;
+    const { value, options, onChange, onLeave, disabled, selectRef } = props;
     const id = useId();
     const known = options.some(option => option.value === value);
     return (
         <Labelled {...props} id={id}>
             <div className={styles.select}>
                 <select {...naming(id, props)} ref={selectRef} value={value} disabled={disabled}
-                    onChange={event => onChange(event.target.value)}>
+                    onChange={event => onChange(event.target.value)} onBlur={onLeave}>
                     {!known && <option value={value}>{value}</option>}
                     {options.map(option => (
                         <option key={option.value} value={option.value}>{option.label}</option>
