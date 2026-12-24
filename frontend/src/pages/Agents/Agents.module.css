@@ -41,6 +41,11 @@
     table-layout: fixed;
 }
 
+/* Room for the names of all four, which a phone scrolls to. */
+.scroll .paths:has(th:nth-child(4)) {
+    min-width: 660px;
+}
+
 /* Workloads and classes alone have room on a phone. */
 .scroll .paths:not(:has(th:nth-child(3))) {
     min-width: 0;

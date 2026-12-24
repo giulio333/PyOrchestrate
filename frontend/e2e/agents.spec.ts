@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { complaints } from './complaints';
-import { CODE_WITH_ROUTES } from './manifest-page';
+import { CODE_WITH_ROUTES, EXAMPLE } from './manifest-page';
 import { type Console, expect, test } from './server';
 
 const REFUSED =
@@ -133,6 +133,22 @@ test.describe('with a gateway', () => {
         ]);
         await expect(fact(page)).toHaveText('1 class in use');
         await expect(box(page, 'Orchestrator')).toContainText(/Gateway127\.0\.0\.1:\d+/);
+    });
+});
+
+test.describe('from a manifest', () => {
+    test.use({ options: { program: EXAMPLE } });
+
+    test('on a phone the table scrolls, and breaks no name', async ({ page, console }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await open(page, console);
+        const names = box(page, 'How they are connected').locator('td span')
+            .filter({ hasText: /disk|Disk/ });
+        await expect(names).toHaveCount(8);
+        for (const name of await names.all()) {
+            expect((await name.boundingBox())!.height).toBeLessThan(30);
+        }
+        expect(await noSideways(page)).toBeLessThanOrEqual(0);
     });
 });
 
