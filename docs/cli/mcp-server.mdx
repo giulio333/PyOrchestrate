@@ -34,7 +34,7 @@ The orchestrator must have its command interface enabled. See [CLI Configuration
 | Option | Default | Description |
 |---|---|---|
 | `--address` | `tcp://127.0.0.1:5555` | ZeroMQ address of the orchestrator command interface |
-| `--allow-control` | disabled | Also expose `scale_workload`, `cancel_job` and the capabilities declared with side effects |
+| `--allow-control` | disabled | Also expose `scale_workload`, `cancel_job`, `rerun_job` and the capabilities declared with side effects |
 | `--timeout` | `5.0` | Seconds each tool call waits for the orchestrator; must be positive. A capability tool may wait longer, see [Capability Tools](#capability-tools) |
 
 ## Configure a Client
@@ -76,7 +76,7 @@ Use the absolute path of the command when the client does not inherit your shell
   </Tab>
 </Tabs>
 
-Enable `--allow-control` to expose Deployment scaling, Job cancellation, and capabilities with side effects.
+Enable `--allow-control` to expose Deployment scaling, Job cancellation and rerun, and capabilities with side effects.
 
 ## Tools
 
@@ -92,10 +92,11 @@ Enable `--allow-control` to expose Deployment scaling, Job cancellation, and cap
 | `list_capabilities` | `capabilities` | The capabilities of each agent, or of one, with the agent's state and readiness |
 | `scale_workload` | `scale_workload` | Set a Deployment target with `--allow-control` |
 | `cancel_job` | `cancel_job` | Cancel a Job with `--allow-control` |
+| `rerun_job` | `rerun_job` | [Run an ended Job again](/learn/orchestrator/jobs#run-a-job-again) with `--allow-control` |
 
 The tools return the `data` object of the response documented in [Runtime Commands](/cli/runtime-commands). A command error — an unknown agent, a denied command — comes back to the model as a tool error carrying the orchestrator's code and message, for example `404: Agent ghost not found`.
 
-`scale_workload` and `cancel_job` are marked as not read-only, and `cancel_job` as destructive too: a cancelled Job cannot be resumed. Whether you are asked to confirm a call depends on the client and its settings. `shutdown` is never exposed.
+`scale_workload`, `cancel_job` and `rerun_job` are marked as not read-only, and the last two as destructive too: a cancelled Job cannot be resumed, only run again from the beginning, and every rerun carries out the work of the Job once more. Whether you are asked to confirm a call depends on the client and its settings. `shutdown` is never exposed.
 
 Besides these, every capability an agent declares is a tool of its own, described below.
 
@@ -124,7 +125,7 @@ MCP clients usually read the tool list once, when they connect. Reconnect the cl
 
 ## Permissions
 
-`--allow-control` only decides which tools are listed: the control tools and the capabilities with side effects. What is permitted is still decided by the orchestrator's `allowed_commands`, the same setting that applies to the CLI and the web interface: with the `production` preset, for example, `scale_workload` and `cancel_job` are listed but every call returns `403: Command 'scale_workload' is not allowed`. See [Command Permissions](/cli/configuration#command-permissions).
+`--allow-control` only decides which tools are listed: the control tools and the capabilities with side effects. What is permitted is still decided by the orchestrator's `allowed_commands`, the same setting that applies to the CLI and the web interface: with the `production` preset, for example, `scale_workload`, `cancel_job` and `rerun_job` are listed but every call returns `403: Command 'scale_workload' is not allowed`. See [Command Permissions](/cli/configuration#command-permissions).
 
 The same holds for the capabilities with side effects: `--allow-control` lists them, but calling one also needs `invoke-control` in `allowed_commands`. The `production` and `read_only` presets allow `invoke` without `invoke-control`, so there such a tool answers `403`; the default, `allowed_commands=None`, allows both. See [Capabilities — Permissions](/learn/agents/capabilities#permissions).
 

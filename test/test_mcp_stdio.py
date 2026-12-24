@@ -110,7 +110,7 @@ def test_stdio_process_with_running_orchestrator(orchestrator):
         ["--address", ADDRESS, "--allow-control"], scenario
     )
 
-    assert names == READ_TOOLS | {"scale_workload", "cancel_job"}
+    assert names == READ_TOOLS | {"scale_workload", "cancel_job", "rerun_job"}
     assert result.is_error is False
     assert "worker" in result.content[0].text
 

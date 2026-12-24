@@ -26,10 +26,11 @@ uv run python examples/example_config_map.py
 ```
 
 La pubblicazione di una mappa rende disponibili i nuovi valori alla successiva
-applicazione esplicita del workload. Consulta le [revisioni del template](/it/learn/orchestrator/deployments#revisioni-del-template)
+applicazione esplicita del workload, e quando un Job viene
+[rieseguito](/it/learn/orchestrator/jobs#rieseguire-un-job). Consulta le [revisioni del template](/it/learn/orchestrator/deployments#revisioni-del-template)
 per sapere come un Deployment adotta questi valori e il
 [rollout](/it/learn/orchestrator/deployments#distribuire-una-revisione) per applicarli
 alle repliche in esecuzione.
 
 `orchestrator.remove_config_map("defaults")` dimentica una mappa. I workload mantengono
-i valori già risolti.
+i valori già risolti, ma un Job che la usa non può essere rieseguito.

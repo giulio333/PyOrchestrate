@@ -250,10 +250,19 @@ export function cancelMutation(client: QueryClient) {
         request<Workload>(`${pathOf(name)}/cancel`, {}));
 }
 
+export function rerunMutation(client: QueryClient) {
+    return changeOptions(client, (name: string) =>
+        request<Workload>(`${pathOf(name)}/rerun`, {}));
+}
+
 export function useScale() {
     return useMutation(scaleMutation(useQueryClient()));
 }
 
 export function useCancel() {
     return useMutation(cancelMutation(useQueryClient()));
+}
+
+export function useRerun() {
+    return useMutation(rerunMutation(useQueryClient()));
 }

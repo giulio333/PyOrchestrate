@@ -376,6 +376,7 @@ class ArgumentParser:
             ("workload-status", "Inspect workload status and template revisions"),
             ("scale", "Set a Deployment replica target"),
             ("cancel", "Cancel a Job"),
+            ("rerun", "Run a Job that has ended again"),
             ("commands", "List allowed commands for this orchestrator"),
             ("shutdown", "Shutdown the orchestrator gracefully"),
             ("history", "Get event history with optional filtering"),
@@ -392,7 +393,7 @@ class ArgumentParser:
                 help=f"ZeroMQ address (default: {CLIConstants.DEFAULT_ZMQ_ADDRESS})",
             )
 
-            if cmd_name in {"workload-status", "scale", "cancel"}:
+            if cmd_name in {"workload-status", "scale", "cancel", "rerun"}:
                 cmd_parser.add_argument("workload_name")
                 if cmd_name == "scale":
                     cmd_parser.add_argument("replicas", type=int)

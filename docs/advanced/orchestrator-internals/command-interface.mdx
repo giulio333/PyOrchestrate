@@ -65,6 +65,7 @@ The handler recognizes:
 | `list_workloads`, `workload_status` | Read workload snapshots |
 | `scale_workload` | Set a Deployment target |
 | `cancel_job` | Cancel a Job |
+| `rerun_job` | Run an ended Job again |
 | `get_manifest` | Read the running resources as a manifest, with their values |
 | `apply_manifest` | Apply a [YAML manifest](/cli/configuration#apply-changes) |
 | `commands` | Inspect effective permissions |
@@ -102,8 +103,11 @@ CLI or web client
     -> Workload controller
 ```
 
-The `scale_workload` and `cancel_job` operations acknowledge accepted intent.
-The controller revokes pending starts and records stop requests for admitted
+The `scale_workload`, `cancel_job` and `rerun_job` operations acknowledge accepted
+intent. A rerun reads the spec of the Job and the ConfigMaps published now and
+validates them outside the controller, which then puts the new run in place of the
+ended one, unless another rerun or a change of those ConfigMaps came first. For the
+other two the controller revokes pending starts and records stop requests for admitted
 attempts. A stop request keeps the slot reserved until the observed exit.
 
 `shutdown` closes admissions and wakes any caller in `join()` to finish

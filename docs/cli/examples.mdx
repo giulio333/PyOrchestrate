@@ -74,10 +74,12 @@ pyorchestrate workloads
 pyorchestrate workload-status worker
 pyorchestrate scale worker 0
 pyorchestrate cancel report
+pyorchestrate rerun report
 ```
 
 Scale sets the desired replica count for a Deployment. Cancel records intent
-for a Job. Status shows the resulting snapshot while attempts finish stopping.
+for a Job. Rerun starts a new run of a Job that has ended. Status shows the
+resulting snapshot while attempts finish stopping.
 
 ## Query Event History
 

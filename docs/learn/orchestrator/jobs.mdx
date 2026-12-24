@@ -32,9 +32,47 @@ shutdown with `workload(name)`. If the Job fails, its snapshot includes a
 records the attempt events.
 
 Apply the same effective Job spec again to retrieve the existing Job,
-including its terminal result. Use a new name to run a second Job. A retry
-executes from the beginning unless the agent uses a checkpoint.
+including its terminal result. To run it again, use
+[`rerun`](#run-a-job-again). A retry executes from the beginning unless the agent
+uses a checkpoint.
 
 Use `orchestrator.cancel("report")` to cancel an active Job. Cancellation
 returns a snapshot of accepted intent while the attempt finishes stopping.
 For work that should stay active, use a [Deployment](/learn/orchestrator/deployments).
+
+## Run a Job again
+
+A Job that has a result, whether it succeeded, failed or was cancelled, can run
+again under the same name:
+
+```python
+orchestrator.rerun("report")
+```
+
+or from outside the program, with `pyorchestrate rerun report` or the button on
+the Job's page of the [web console](/cli/web-interface#workload-page).
+
+The new run starts from the spec applied last, from the beginning, and its
+attempts are counted from zero. Values bound to a
+[ConfigMap](/learn/orchestrator/config-maps) are the ones published now, so you can
+correct one and run the Job again. The other settings are as you applied them.
+
+The new run has a `workload_id` of its own and takes the place of the ended one:
+`workload("report")` returns the new run, with `result` back to `None` until it
+ends. The [event history](/advanced/orchestrator-internals/event-bus) keeps the
+events of both, each with its `workload_id`. A program that polls for the result
+of one run should compare the `workload_id` with the one `apply()` or `rerun()`
+returned.
+
+`rerun` refuses with a `ValueError` a Job that has not ended: one that runs, waits
+for a worker slot or a retry, or was cancelled and is still stopping. The same
+happens when a ConfigMap or a key it needs is gone. The last result is kept then. If
+two clients ask at the same time, one of them is refused. With no free worker slot
+the new run waits for one.
+
+<Note>
+In `STOP_ON_EMPTY` mode, an orchestrator waiting in `join()` shuts down when
+nothing is left to run, and nothing can run again after that. While other work
+keeps it alive a Job can be run again, and `join()` waits for the new run too. Use
+`RunMode.DAEMON` to keep the orchestrator available.
+</Note>
