@@ -120,6 +120,16 @@ describe('an edit', () => {
         expect(second.answered).toBe(first.answered + 1);
     });
 
+    test('of one of two values with the same dotted path is a draft', () => {
+        const maps = (edited: string) => ({ ...VIEW, configMaps: {
+            'a.b': { c: { text: edited } }, a: { 'b.c': { text: '2' } },
+        } });
+        const state = after(START, received(manifest({ view: maps('1') })), sent,
+            edited('two', maps('3')));
+        expect(state.draft?.yaml).toBe('two');
+        expect(viewOf(state).configMaps).toEqual(maps('3').configMaps);
+    });
+
     test('back where it started leaves no draft, however the YAML is written', () => {
         const state = after(DRAFT, received(elsewhere), sent,
             edited('other words', elsewhere.view));
