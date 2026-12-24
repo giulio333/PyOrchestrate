@@ -158,12 +158,14 @@ def annotation_text(annotation: object, module: str) -> str:
 
     Args:
         annotation: The annotation; a string is returned as it is.
-        module: The module it is in, left out of the names.
+        module: The module it is in, left out of the names as those of the
+            framework are.
     """
     if isinstance(annotation, str):
         return annotation
     text = inspect.formatannotation(annotation)
-    return re.sub(rf"(?<![\w.])(?:typing|{re.escape(module)})\.", "", text)
+    left_out = rf"typing|PyOrchestrate(?:\.\w+)*|{re.escape(module)}"
+    return re.sub(rf"(?<![\w.])(?:{left_out})\.(?=\w)", "", text)
 
 
 def _signature(function: FunctionType, kind: str) -> tuple[str | None, str | None]:

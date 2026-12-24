@@ -346,6 +346,7 @@ def test_settings_tell_where_they_come_from():
     assert settings["delay_compensation"].default == "false"
     assert settings["logger_config"].default is None
     assert settings["logger_config"].declared_by == "Base"
+    assert settings["logger_config"].type == "LoggerConfig"
     assert list(settings) == [
         "path",
         "token",
