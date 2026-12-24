@@ -409,8 +409,16 @@ test('what is drawn stands still under the pointer, and the state does not', asy
     store.release();
     expect(yamlOf(store.shown())).toBe('two');
     expect(told).toHaveBeenCalledTimes(1);
-    // What is typed is always drawn, or it would be lost.
+});
+
+test('what the person types or ticks is drawn at once, or the browser would put it back', () => {
     store.hold();
     store.type('mine');
     expect(yamlOf(store.shown())).toBe('mine');
+    store.hold();
+    store.dispatch({ type: 'adding', key: 'map', values: ['c'] });
+    expect(store.shown().adding).toEqual({ map: ['c'] });
+    store.hold();
+    store.dispatch({ type: 'overridden', key: keyOf(REPLICAS), on: true });
+    expect(store.shown().overriding).toEqual([keyOf(REPLICAS)]);
 });

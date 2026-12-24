@@ -17,10 +17,12 @@ import { SearchBox } from './SearchBox';
 import styles from './Shell.module.css';
 import { Token } from './Token';
 
+const PAGES: Record<string, PageName> = { '/history': 'History', '/manifest': 'Manifest' };
+
 /** The title of the document, and the focus on the heading of another page. */
 function usePageName() {
     const { pathname } = useLocation();
-    const current: PageName = pathname === '/history' ? 'History' : 'Overview';
+    const current = PAGES[pathname] ?? 'Overview';
     const title = workloadName(pathname)?.name ?? current;
     useEffect(() => { document.title = `${title} | PyOrchestrate`; }, [title]);
     const at = useRef(pathname);

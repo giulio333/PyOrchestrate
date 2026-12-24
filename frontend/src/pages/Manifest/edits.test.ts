@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { CodeOnly } from '../../api/types';
 import {
     addRoute, changeAgent, compare, editFor, isData, newValue, removeDeployment, removeRoutes,
-    removeServices, routeEdit, takeFrom, useValue, valueEdits,
+    removeServices, routeEdit, takeFrom, replaceReference, valueEdits,
 } from './edits';
 import { manifest, VIEW, viewWith } from './fake';
 
@@ -76,7 +76,7 @@ describe('the edits of a field', () => {
     });
 
     test('a reference is replaced by the value it had, as it was', () => {
-        expect(useValue('collector', 'limit', { text: '10.0' })).toEqual([
+        expect(replaceReference('collector', 'limit', { text: '10.0' })).toEqual([
             { op: 'remove', path: ['deployments', 'collector', 'configRefs', 'limit'] },
             { op: 'set', path: ['deployments', 'collector', 'config', 'limit'], text: '10.0' },
         ]);
@@ -200,6 +200,14 @@ describe('compare', () => {
             'configMaps.site.source, from floor-2 to ""',
             'gateway.routes./capacity.capabilities, from status to none',
         ]);
+    });
+
+    test('a Deployment without settings may say so or not', () => {
+        const after = viewWith(view => { view.deployments.publisher!.config = {}; });
+        expect(compare(VIEW, after)).toEqual([]);
+        // A ConfigMap without values is there all the same.
+        expect(compare(VIEW, viewWith(view => { view.configMaps.config = {}; })))
+            .toEqual(['configMaps.config, added, empty']);
     });
 
     test('names with dots are not mixed up', () => {

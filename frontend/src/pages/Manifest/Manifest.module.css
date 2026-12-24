@@ -1,0 +1,251 @@
+/* Facts on the left, the changes and their button on the right. */
+.page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--width-aside);
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+        'top changes'
+        'body changes';
+    gap: 28px clamp(40px, 9vw, 120px);
+    align-items: start;
+    /* The field in use is held in its place by the page itself. */
+    overflow-anchor: none;
+}
+
+.top {
+    grid-area: top;
+    min-width: 0;
+}
+
+.body {
+    grid-area: body;
+    min-width: 0;
+}
+
+.notice {
+    margin-top: var(--space-6);
+}
+
+.views {
+    margin-top: var(--space-6);
+}
+
+/* The button stays in sight along a long form; the room at the sides is for the focus. */
+.page .aside {
+    grid-area: changes;
+    position: sticky;
+    top: var(--space-6);
+    max-height: calc(100vh - 2 * var(--space-6));
+    margin: 0 calc(-1 * var(--space-2)) 0;
+    padding: var(--space-2) var(--space-2) var(--space-1);
+    overflow-y: auto;
+}
+
+/* One column: with a draft the button comes first, or nobody finds it. */
+@media (max-width: 899.98px) {
+    .page {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto;
+        grid-template-areas:
+            'top'
+            'body'
+            'changes';
+    }
+
+    .page.drafted {
+        grid-template-areas:
+            'top'
+            'changes'
+            'body';
+    }
+
+    .page .aside {
+        position: static;
+        max-height: none;
+        overflow: visible;
+    }
+}
+
+.elsewhere {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: var(--space-2) 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* ---- The form ---- */
+
+.form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-14);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    transition: opacity var(--time-slide);
+}
+
+.form[hidden] {
+    display: none;
+}
+
+.off {
+    opacity: 0.35;
+}
+
+.section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    min-width: 0;
+}
+
+.resource {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+
+.head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 var(--space-3);
+}
+
+.head h3 {
+    min-width: 0;
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.row {
+    min-width: 0;
+}
+
+/* Under the box of the field, its words in line with the value. */
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-4);
+    margin-left: calc(150px + var(--space-3) + 14px);
+}
+
+.actions:empty {
+    display: none;
+}
+
+.action {
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink-soft);
+    font-size: 14px;
+    font-weight: 700;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    transition: color var(--time-press);
+}
+
+.action:hover:not(:disabled) {
+    color: var(--ink);
+}
+
+.action:disabled {
+    cursor: default;
+}
+
+.checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-6);
+}
+
+.adder {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.adder h3 {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.add {
+    margin-left: calc(150px + var(--space-3));
+}
+
+@media (max-width: 600px) {
+    .actions,
+    .add {
+        margin-left: 0;
+    }
+}
+
+@media (pointer: coarse) {
+    .action {
+        min-height: var(--size-field);
+    }
+}
+
+.yaml {
+    display: block;
+    width: 100%;
+    padding: 20px;
+    border: 0;
+    border-radius: var(--radius-field);
+    background: var(--surface);
+    font: 500 14px/22px var(--font-mono);
+    overflow: auto hidden;
+    resize: none;
+}
+
+.yaml[aria-invalid='true'] {
+    box-shadow: inset 0 0 0 2px var(--bad);
+}
+
+@media (pointer: coarse) {
+    .yaml {
+        font-size: 16px;
+    }
+}
+
+/* ---- The changes ---- */
+
+.changes {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    margin: 26px 0 var(--space-2);
+    padding: 0;
+    list-style: none;
+}
+
+.buttons {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-top: var(--space-6);
+}
+
+.why {
+    margin: 14px 0 18px;
+    color: var(--ink-soft);
+    font-weight: 500;
+}
+
+.why + .buttons {
+    margin-top: 0;
+}

@@ -74,7 +74,7 @@ function deploymentOf(view: ManifestView, name: string) {
 }
 
 /** In place of a reference, the value it had. */
-export const useValue = (name: string, field: string, value: Setting): Edit[] => [
+export const replaceReference = (name: string, field: string, value: Setting): Edit[] => [
     remove(inDeployment(name, 'configRefs', field)),
     { op: 'set', path: inDeployment(name, 'config', field), ...value },
 ];
@@ -164,7 +164,7 @@ export interface Difference {
 type Values = Map<string, { path: string[]; value: string }>;
 
 /** Quoted when it would pass for a value of another type, or for none. */
-const quoted = (text: string) => (isData(text) || text === '' ? JSON.stringify(text) : text);
+export const quoted = (text: string) => (isData(text) || text === '' ? JSON.stringify(text) : text);
 
 function leafOf(value: unknown): string | null {
     if (typeof value === 'string') return quoted(value);
@@ -178,6 +178,10 @@ function leafOf(value: unknown): string | null {
     return typeof string === 'string' ? quoted(string) : null;
 }
 
+/** Left behind by the last setting removed: the same as if it was not there. */
+const saysNothing = ([section, , part, ...more]: string[]) => section === 'deployments'
+    && (part === 'config' || part === 'configRefs') && !more.length;
+
 function flatten(value: unknown, path: string[] = [], found: Values = new Map()): Values {
     const leaf = leafOf(value);
     if (leaf !== null) return found.set(JSON.stringify(path), { path, value: leaf });
@@ -187,7 +191,9 @@ function flatten(value: unknown, path: string[] = [], found: Values = new Map())
         return found;
     }
     const entries = Object.entries(value as object);
-    if (path.length && !entries.length) found.set(JSON.stringify(path), { path, value: 'empty' });
+    if (path.length && !entries.length && !saysNothing(path)) {
+        found.set(JSON.stringify(path), { path, value: 'empty' });
+    }
     for (const [key, item] of entries) flatten(item, [...path, key], found);
     return found;
 }

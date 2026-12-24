@@ -286,8 +286,6 @@ test('odd content does not stop the page', async ({ page, console }) => {
 test('applying rolls the replicas out and can be reverted', async ({ page, console }) => {
     await open(page, console);
     await set(page, 'disk-defaults min_free_percent', '12');
-    // The answer redraws the form and drops a selection: what is typed next would be added.
-    await expectYaml(page, /min_free_percent: 12\.0/);
     await set(page, 'system-disk replicas', '2');
     await expectYaml(page, /min_free_percent: 12\.0[^]*replicas: 2/);
     await preview(page);

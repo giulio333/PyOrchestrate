@@ -1,7 +1,7 @@
 // A real orchestrator and a real pyorchestrate-web for each test.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -33,6 +33,8 @@ export interface ConsoleOptions {
     historyMaxEvents?: number;
     /** allowed_commands of the orchestrator: a preset, or names with commas. */
     commands?: string;
+    /** pyorchestrate-web as installed without the `manifest` extra. */
+    withoutYaml?: boolean;
     /** Another orchestrator than engine.py, which then ignores the options above. */
     program?: Program;
 }
@@ -45,6 +47,8 @@ export interface Program {
     /** Every workload it creates, with the replicas that must be ready. */
     workloads: Record<string, number>;
 }
+
+const NO_YAML = "raise ModuleNotFoundError(\"No module named 'yaml'\", name='yaml')\n";
 
 interface Started {
     child: ChildProcess;
@@ -172,6 +176,8 @@ async function run(options: ConsoleOptions, use: (console: Console) => Promise<v
     const url = `http://127.0.0.1:${port}`;
     const program = await options.program?.prepare(folder, zmq)
         ?? [join(E2E, 'engine.py'), String(zmq), ...engineArguments(options)];
+    // `-m` looks in the folder it is run from first, a script in its own.
+    if (options.withoutYaml) await writeFile(join(folder, 'yaml.py'), NO_YAML);
     const startEngine = () => start(program, folder);
     const halt = () => stopEngine(engine, options.program?.signalled);
     const startServer = () => start(['-m', 'PyOrchestrate.web_interface.server',

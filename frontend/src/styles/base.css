@@ -32,14 +32,18 @@ body {
 }
 
 button,
-input {
+input,
+select,
+textarea {
     font: inherit;
     color: inherit;
 }
 
 /* Safari on iOS zooms the page in on a field with text under 16px, and never out. */
 @media (pointer: coarse) {
-    input {
+    input,
+    select,
+    textarea {
         font-size: 16px;
     }
 }

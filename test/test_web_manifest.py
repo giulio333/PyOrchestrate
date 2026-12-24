@@ -290,27 +290,6 @@ def offline():
         yield client
 
 
-def test_page_loads_only_its_own_files_and_needs_no_token(offline):
-    page = offline.get("/manifest")
-    assert page.status_code == 200
-    assert page.headers["content-security-policy"] == (
-        "default-src 'none'; script-src 'self'; style-src 'self'; "
-        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
-    )
-    assert "<script>" not in page.text and "style=" not in page.text
-    for name, kind in (("manifest.css", "text/css"), ("manifest.js", "javascript")):
-        assert f"/manifest/{name}" in page.text
-        file = offline.get(f"/manifest/{name}")
-        assert file.status_code == 200
-        assert kind in file.headers["content-type"]
-
-
-def test_script_never_writes_html(offline):
-    script = offline.get("/manifest/manifest.js").text
-    for name in ("innerHTML", "outerHTML", "insertAdjacentHTML", "eval("):
-        assert name not in script
-
-
 def test_static_files_are_packaged(tmp_path):
     if shutil.which("uv") is None:
         pytest.skip("uv is not installed")

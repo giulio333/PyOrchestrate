@@ -18,6 +18,17 @@
     margin: 6px 0 0;
 }
 
+.change .values {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) 6px;
+}
+
+.values > * {
+    min-width: 0;
+}
+
 .change s {
     color: var(--ink-soft);
 }

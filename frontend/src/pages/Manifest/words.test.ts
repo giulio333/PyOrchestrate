@@ -1,0 +1,250 @@
+import { describe, expect, test } from 'vitest';
+import type { ManifestChange } from '../../api/types';
+import { job, workload } from '../../timeline/fake';
+import { type DraftAction, type DraftState, reduce, START } from './draft';
+import { manifest, VIEW, viewWith } from './fake';
+import { keyOf } from './fields';
+import { changeRows, countOf } from './rows';
+import {
+    fieldName, fileOf, jobState, noteOf, readyHint, settingHint, wasHint,
+} from './words';
+
+const after = (...actions: DraftAction[]) => actions.reduce(reduce, START);
+const received = (changes = {}): DraftAction =>
+    ({ type: 'received', live: manifest(changes), asked: 1 });
+const TWO = viewWith(view => {
+    view.deployments.collector!.replicas = 2;
+    view.deployments.collector!.config!.interval = { text: '0.5' };
+    view.configMaps.site!.source = { string: 'floor-3' };
+});
+const drafted = (view = TWO): DraftAction[] =>
+    [received(), { type: 'sent' }, { type: 'edited', yaml: 'two', view }];
+const change = (kind: string, name: string, action: string, detail = ''): ManifestChange =>
+    ({ kind, name, action, detail });
+const previewed = (...changes: ManifestChange[]): DraftAction =>
+    ({ type: 'previewed', yaml: 'two', instance: 'one', generation: 4, changes });
+const rowsOf = (view: typeof TWO, ...changes: ManifestChange[]) =>
+    changeRows(after(...drafted(view), previewed(...changes)));
+
+describe('the note says one thing', () => {
+    const LIMIT = keyOf(['configMaps', 'site', 'limit']);
+    const note = (state: DraftState, current = true) => noteOf(state, current);
+
+    test('read only and why, before anything else', () => {
+        const state = after(received({ can_apply: false, read_only: 'Start it with x.' }),
+            { type: 'typed', yaml: 'bad' },
+            { type: 'checked', yaml: 'bad', view: null, error: 'line 1', unchecked: false });
+        expect(note(state)).toEqual({ note: 'Read only. Start it with x.' });
+    });
+
+    test('what is wrong with the draft', () => {
+        const wrong = after(...drafted(), { type: 'typed', yaml: 'bad' });
+        expect(note(wrong)).toEqual({ note: 'Checking your draft' });
+        expect(note(reduce(wrong,
+            { type: 'checked', yaml: 'bad', view: null, error: 'line 2, column 1', unchecked: false })))
+            .toEqual({ note: 'line 2, column 1', tone: 'bad' });
+        expect(note(after(...drafted(), { type: 'sent' }, { type: 'failed', detail: 'no answer' })))
+            .toEqual({ note: 'no answer', tone: 'bad' });
+        expect(note(after(...drafted(), { type: 'sent' },
+            { type: 'failed', key: LIMIT, value: '[', detail: 'to finish' })))
+            .toEqual({ note: 'site limit: to finish', tone: 'bad' });
+    });
+
+    test('how much the draft changes, as the server counts it once it has', () => {
+        expect(note(after(...drafted())).note)
+            .toBe('Your draft has 2 changes. Nothing changes until you apply it.');
+        const one = viewWith(view => { view.deployments.collector!.replicas = 2; });
+        expect(note(after(...drafted(one))).note)
+            .toBe('Your draft has 1 change. Nothing changes until you apply it.');
+        expect(note(after(...drafted(one), previewed(
+            change('deployment', 'collector', 'update'), change('deployment', 'publisher', 'rollout'),
+            change('configMap', 'site', 'update')))).note)
+            .toBe('Your draft has 3 changes. Nothing changes until you apply it.');
+        const comment = after(received(), { type: 'typed', yaml: '# why' },
+            { type: 'checked', yaml: '# why', view: VIEW, error: null, unchecked: false });
+        expect(note(comment).note).toBe('Your draft says what is already running');
+    });
+
+    test('that it was applied, that nothing answers, or that the page follows', () => {
+        const state = after(...drafted(), previewed(change('deployment', 'collector', 'update')),
+            { type: 'submitted', what: 'apply' }, { type: 'applied', at: 5 });
+        expect(note(state)).toEqual({ note: 'Applied', tone: 'good' });
+        const read = reduce(state, { type: 'received', live: manifest({ generation: 5 }), asked: 6 });
+        expect(note(read)).toEqual({ note: 'Applied', tone: 'good' });
+        expect(note(read, false)).toEqual({ note: 'This is the last known state' });
+        expect(note(after(received()))).toEqual({ note: 'The page follows the orchestrator' });
+    });
+});
+
+test('the changes of a draft are counted by what they are made to', () => {
+    const state = after(...drafted(viewWith(view => {
+        view.gateway.routes!.pop();
+        view.orchestrator.maxWorkers = 4;
+        view.deployments.collector!.replicas = 2;
+        view.deployments.collector!.agent = 'Publisher';
+    })));
+    expect(countOf(state)).toBe(3);
+});
+
+describe('a row of the changes', () => {
+    test('names each field, from and to, and what it does to what runs', () => {
+        expect(rowsOf(TWO, change('deployment', 'collector', 'rollout', 'config changed, replicas 1 -> 2'),
+            change('configMap', 'site', 'update'))).toEqual([
+            {
+                name: 'collector', removed: false, effect: 'Replaces 1 replica, config changed',
+                fields: [{ field: 'replicas', before: '1', after: '2' },
+                    { field: 'interval', before: '1.0', after: '0.5' }],
+            },
+            {
+                name: 'ConfigMap site', removed: false, effect: '',
+                fields: [{ field: 'source', before: 'floor-2', after: 'floor-3' }],
+            },
+        ]);
+    });
+
+    test('says where a value comes from', () => {
+        const view = viewWith(all => {
+            const item = all.deployments.collector!;
+            item.config = { source: { string: 'here' }, limit: { text: '7' } };
+            item.configRefs = {};
+            delete all.configMaps.site!.limit;
+            all.configMaps.site!.note = { string: '' };
+        });
+        const [deployment, map] = rowsOf(view,
+            change('deployment', 'collector', 'update', 'config source changed'),
+            change('configMap', 'site', 'update'));
+        expect(deployment!.fields).toEqual([
+            { field: 'source', before: 'site.source', after: 'here' },
+            { field: 'limit', before: 'class default', after: '7' },
+            { field: 'interval', before: '1.0', after: 'class default' },
+        ]);
+        expect(deployment!.effect).toBe('config source changed');
+        expect(map!.fields).toEqual([
+            { field: 'note', before: 'not set', after: '""' },
+            { field: 'limit', before: '10.0', after: 'not set' },
+        ]);
+    });
+
+    test('of the code, told as such', () => {
+        const live = manifest({ code_only: [
+            { path: ['deployments', 'collector', 'config', 'limit'], text: null }] });
+        const view = viewWith(all => { all.deployments.collector!.config!.limit = { text: '7' }; });
+        const state = [{ type: 'received', live, asked: 1 }, ...drafted(view).slice(1),
+            previewed(change('deployment', 'collector', 'rollout'))]
+            .reduce((all, action) => reduce(all, action as DraftAction), START);
+        expect(changeRows(state)[0]!.fields)
+            .toEqual([{ field: 'limit', before: 'the one set in code', after: '7' }]);
+    });
+
+    test('added and removed are told by the resource, named with its kind', () => {
+        const view = viewWith(all => {
+            all.gateway.routes!.pop();
+            all.deployments.extra = { agent: 'Collector', replicas: 1 };
+            all.services.app!.workload = 'extra';
+        });
+        expect(rowsOf(view, change('deployment', 'extra', 'create', 'replicas 1'),
+            change('service', 'app', 'update', 'workload collector -> extra'),
+            change('route', '/news', 'delete'),
+            change('orchestrator', 'maxWorkers', 'update', '3 -> 4'))).toEqual([
+            { name: 'extra', removed: false, word: 'Added', fields: [], effect: 'replicas 1' },
+            {
+                name: 'Service app', removed: false, effect: '',
+                fields: [{ field: 'workload', before: 'collector', after: 'extra' }],
+            },
+            { name: 'Route /news', removed: true, word: 'Removed', fields: [], effect: '' },
+            // Nothing differs in the view, and the server says it does: it is shown.
+            { name: 'Worker slots', removed: false, fields: [], effect: '3 -> 4' },
+        ]);
+    });
+
+    test('the worker slots are a value of their own', () => {
+        const view = viewWith(all => { all.orchestrator.maxWorkers = 4; });
+        expect(rowsOf(view, change('orchestrator', 'maxWorkers', 'update', '3 -> 4'))).toEqual([{
+            name: 'Worker slots', removed: false, effect: '',
+            fields: [{ field: undefined, before: '3', after: '4' }],
+        }]);
+    });
+
+    test('is never without words', () => {
+        expect(rowsOf(TWO, change('service', 'news', 'update'))[0]!.effect).toBe('Changed');
+    });
+
+    test('a Route changes under its address', () => {
+        const view = viewWith(all => {
+            all.gateway.routes![0]!.service = 'news';
+            all.gateway.routes![0]!.capabilities = [];
+        });
+        expect(rowsOf(view, change('route', '/capacity', 'update',
+            'service app -> news, capabilities changed'))[0]).toEqual({
+            name: 'Route /capacity', removed: false, effect: 'capabilities changed',
+            fields: [{ field: 'service', before: 'app', after: 'news' },
+                { field: 'capabilities', before: 'status', after: 'none' }],
+        });
+    });
+});
+
+test('the replicas of a Deployment beside their number', () => {
+    expect(readyHint(undefined)).toBe('Not running yet');
+    const three = { desired_replicas: 3, ready: 3, available: 3, active: 3 };
+    expect(readyHint(workload('a', three))).toBe('3 ready');
+    expect(readyHint(workload('a', { desired_replicas: 3, ready: 1, available: 1, starting: 2 })))
+        .toBe('1 of 3 ready');
+});
+
+test('what a value was', () => {
+    expect(wasHint('1', '1')).toBe('');
+    expect(wasHint('1.0', '0.5')).toBe('Was 1.0');
+    expect(wasHint('', 'a')).toBe('Was empty');
+    expect(wasHint(undefined, 'a')).toBe('');
+});
+
+test('where a setting comes from, or what it was', () => {
+    const live = manifest({ code_only: [
+        { path: ['deployments', 'collector', 'config', 'limit'], text: '5' }] });
+    const hint = (view: typeof TWO, field: string, overriding: string[] = [], name = 'collector') =>
+        settingHint(live, view, name, field, overriding);
+    expect(hint(VIEW, 'source')).toBe('From a ConfigMap');
+    expect(hint(VIEW, 'interval')).toBe('');
+    expect(hint(VIEW, 'limit')).toBe('Set in code');
+    expect(hint(VIEW, 'limit', [keyOf(['deployments', 'collector', 'config', 'limit'])]))
+        .toBe('5 in code');
+    expect(hint(VIEW, 'topic', [], 'publisher')).toBe('Class default');
+    expect(hint(TWO, 'interval')).toBe('Was 1.0');
+    const other = viewWith(view => {
+        const item = view.deployments.collector!;
+        item.config = { limit: { text: '7' }, source: { string: 'here' } };
+        item.configRefs = { interval: { configMap: 'site', key: 'limit' } };
+        view.deployments.publisher!.config = { topic: { string: 'a' } };
+        view.deployments.extra = { agent: 'Collector', config: { limit: { text: '1' } } };
+    });
+    expect(hint(other, 'limit')).toBe('Was 5 in code');
+    expect(hint(other, 'source')).toBe('Was site.source');
+    expect(hint(other, 'interval')).toBe('Was 1.0');
+    expect(hint(other, 'topic', [], 'publisher')).toBe('Was the class default');
+    expect(hint(other, 'limit', [], 'extra')).toBe('');
+    expect(hint(other, 'interval', [], 'extra')).toBe('Class default');
+});
+
+test('what a refused field is called', () => {
+    expect(fieldName(keyOf(['deployments', 'collector', 'config', 'interval'])))
+        .toBe('collector interval');
+    expect(fieldName(keyOf(['deployments', 'collector', 'replicas']))).toBe('collector replicas');
+    expect(fieldName(keyOf(['gateway', 'routes', '/news', 'path']))).toBe('/news path');
+    expect(fieldName(keyOf(['orchestrator', 'maxWorkers']))).toBe('Worker slots');
+});
+
+test('the state of a Job', () => {
+    expect(jobState(job('a', { result: 'failed' }))).toBe('failed');
+    expect(jobState(job('a', { result: null, active: 0, starting: 1, stopping: 0 }))).toBe('running');
+    expect(jobState(job('a', { result: null, active: 1, starting: 0, stopping: 1 }))).toBe('stopping');
+    expect(jobState(job('a', { result: null, active: 0, starting: 0, stopping: 0 }))).toBe('waiting');
+});
+
+test('the file to keep says what is not in it, whatever the names hold', () => {
+    const live = manifest({ code_only: [
+        { path: ['deployments', 'two\nlines', 'config', 'x'], text: null }] });
+    expect(fileOf('version: 1\n', live, [workload('app'), job('nightly')])).toBe(
+        '# Not in this file, set in code:\n'
+        + '#   "deployments.two\\nlines.config.x"\n#   "jobs.nightly"\nversion: 1\n');
+    expect(fileOf('version: 1\n', manifest(), [workload('app')])).toBe('version: 1\n');
+});

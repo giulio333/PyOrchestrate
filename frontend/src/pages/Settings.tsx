@@ -1,6 +1,7 @@
 // What a Deployment is configured with.
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { ApiError } from '../api/client';
 import { manifestQuery } from '../api/queries';
 import type { Workload } from '../api/types';
@@ -31,7 +32,7 @@ export function Settings({ instance, workload }: { instance: string; workload: W
                     </div>
                 ))}
             </dl>
-            <a className={styles.edit} href="/manifest">Edit in the manifest</a>
+            <Link className={styles.edit} to="/manifest">Edit in the manifest</Link>
         </section>
     );
 }

@@ -164,10 +164,9 @@ test.describe('what the page takes care of', () => {
             const inCode = () => together(page, /\binterval\b/, /\b5\b/, /set in code/i);
             await open(page, console, 'reporter replicas');
             await inCode();
-            // With the keyboard: a mouse click here makes the page of today throw.
-            await page.getByRole('button', { name: 'Use a value for reporter interval' })
-                .press('Enter');
+            await press(page, 'Use a value for reporter interval');
             await expect(field(page, 'reporter interval')).toBeEditable();
+            await expect(field(page, 'reporter interval')).toBeFocused();
             await press(page, 'Keep the value of reporter interval');
             await inCode();
             await expectYaml(page, /interval/, false);

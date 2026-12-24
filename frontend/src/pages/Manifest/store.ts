@@ -41,6 +41,10 @@ function whyStopped(error: unknown, what: 'preview' | 'apply'): string {
     return error instanceof ApiError && error.status === 504 ? `${reason}. ${LATER}` : reason;
 }
 
+// What a person does with a control: the click has ended, and the browser would put
+// back a control whose new state is not drawn at once.
+const DIRECT = new Set<DraftAction['type']>(['typed', 'adding', 'confirmed', 'overridden']);
+
 /** The field an edit comes from, and what was typed in it. */
 export interface Typed {
     key: string;
@@ -73,6 +77,7 @@ export class DraftStore {
 
     readonly dispatch = (action: DraftAction) => {
         const before = this.shown();
+        if (DIRECT.has(action.type)) this.held = null;
         this.state = reduce(this.state, action);
         if (this.state.busy === null) {
             this.stopAsking?.();
@@ -120,7 +125,8 @@ export class DraftStore {
         }
     }
 
-    // ------------------------------------------------------------ the draft
+    /** The number of the next edit: once so many are answered, its value is drawn. */
+    get ticket() { return this.state.answered + this.state.pending + 1; }
 
     /**
      * `build` gets the view the previous edit left, because the one the user saw may
@@ -168,7 +174,6 @@ export class DraftStore {
     readonly type = (yaml: string) => {
         if (this.state.busy || this.state.pending) return;
         clearTimeout(this.timer);
-        this.held = null;
         this.dispatch({ type: 'typed', yaml });
         this.timer = setTimeout(() => void this.check(yaml), CHECK_MS);
     };
@@ -199,8 +204,6 @@ export class DraftStore {
         this.dispatch({ type: 'typed', yaml: previous });
         await this.check(previous);
     };
-
-    // ------------------------------------------------------------ preview and apply
 
     /** Send something the orchestrator takes its time for, and read again after it. */
     private async submit<T>(what: 'preview' | 'apply', body: object): Promise<T | null> {

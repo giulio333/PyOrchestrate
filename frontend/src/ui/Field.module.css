@@ -5,7 +5,8 @@
     gap: 6px var(--space-3);
 }
 
-.field label {
+.field > label,
+.label {
     flex: 0 0 150px;
     color: var(--ink-soft);
     overflow-wrap: anywhere;
@@ -13,9 +14,12 @@
 
 .box {
     flex: 1 1 200px;
+    min-width: 0;
 }
 
-.box input {
+.box input,
+.box textarea {
+    display: block;
     width: 100%;
     height: var(--size-field);
     padding: 0 14px;
@@ -24,12 +28,19 @@
     background: var(--surface);
 }
 
-.box input::placeholder {
+/* As high as its lines; one alone would be as high as a field. */
+.box textarea {
+    height: auto;
+    padding: var(--space-3) 14px;
+    resize: vertical;
+}
+
+.box ::placeholder {
     color: var(--ink-soft);
     opacity: 1;
 }
 
-.box input[aria-invalid='true'] {
+.box [aria-invalid='true'] {
     box-shadow: inset 0 0 0 2px var(--bad);
 }
 
@@ -49,16 +60,22 @@
     font-size: 14px;
 }
 
+.error span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 /* On a phone the label goes above. */
 @media (max-width: 600px) {
-    .field label {
+    .field > label,
+    .label {
         flex-basis: 100%;
     }
 }
 
 /* As wide as `Workload`, so that the field stays where it is under another label. */
 @media (max-width: 899.98px) {
-    .field.bare label {
+    .field.bare > label {
         flex-basis: 68px;
     }
 }

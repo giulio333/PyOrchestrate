@@ -10,7 +10,13 @@ from PyOrchestrate.web_interface.pages import add_page_routes
 from PyOrchestrate.web_interface.server import WebServerConfig, create_app
 from test.test_web_manifest import free_port
 
-PAGES = ["/", "/history", "/workloads/collector", "/workloads/a/b%20c"]
+PAGES = [
+    "/",
+    "/history",
+    "/manifest",
+    "/workloads/collector",
+    "/workloads/a/b%20c",
+]
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; "
     "connect-src 'self'; font-src 'self'; img-src 'self'; "
@@ -62,7 +68,15 @@ def test_assets_are_cached_for_good(client):
 
 
 @pytest.mark.parametrize(
-    "path", ["/api/nope", "/history/x", "/assets/nope.js", "/assets/%2e%2e", "/nope"]
+    "path",
+    [
+        "/api/nope",
+        "/history/x",
+        "/manifest/manifest.js",
+        "/assets/nope.js",
+        "/assets/%2e%2e",
+        "/nope",
+    ],
 )
 def test_other_paths_are_not_the_page(client, path):
     response = client.get(path)
@@ -107,16 +121,10 @@ def test_a_missing_build_says_how_to_make_it(tmp_path):
     app = FastAPI()
     add_page_routes(app, tmp_path)
     with TestClient(app) as client:
-        for path in ("/", "/history", "/workloads/a"):
+        for path in ("/", "/history", "/manifest", "/workloads/a"):
             response = client.get(path)
             assert response.status_code == 503
             assert response.json()["detail"] == (
                 "The console was not built: run npm run build in frontend/"
             )
         assert client.get("/assets/index.js").status_code == 404
-
-
-def test_the_manifest_menu_leads_to_the_console(client):
-    html = client.get("/manifest").text
-    menu = html[html.index("<nav") : html.index("</nav>")]
-    assert re.findall(r'href="([^"]+)"', menu) == ["/", "/history", "/manifest"]

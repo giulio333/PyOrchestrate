@@ -29,8 +29,7 @@ export function Header({ current, home = '/', address, lost, search }: HeaderPro
             <nav className={styles.pages} aria-label="Pages">
                 <Link to={home} viewTransition={moves} aria-current={mark('Overview')}>Overview</Link>
                 <Link to="/history" aria-current={mark('History')}>History</Link>
-                {/* Served apart from this application, so it loads as a page. */}
-                <a href="/manifest">Manifest</a>
+                <Link to="/manifest" aria-current={mark('Manifest')}>Manifest</Link>
             </nav>
             {address && (
                 <div className={`${styles.link} ${lost ? styles.lost : ''}`}>
