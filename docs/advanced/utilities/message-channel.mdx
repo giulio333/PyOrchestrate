@@ -10,12 +10,28 @@ title: Message Channel
 
 | `a_type` | Backend | Current use |
 |---|---|---|
-| `thread` | `queue.Queue` | Available to internal/custom components |
-| `process` | `multiprocessing.Queue` | Agent status messages to the orchestrator |
+| `thread` | `queue.Queue` | Capability requests and Service replies of a thread agent |
+| `process` | `multiprocessing.Queue` | Capability requests and Service replies of a process agent |
 | `zmq_router` | ZeroMQ ROUTER | Orchestrator command server |
 | `zmq_dealer` | ZeroMQ DEALER | CLI/web command client |
 
-`Orchestrator` creates its agent channel with `MessageChannel("process")` regardless of whether an individual agent class uses a thread or a process.
+An agent created without an orchestrator makes a channel of its own flavour, which nobody reads unless you do.
+
+## From the agents to the orchestrator
+
+The messages that agents send to their orchestrator do not use `MessageChannel`. They go to `Orchestrator.msg_channel`, an `AgentInbox`:
+
+| Agent | Its `msg_channel` | How the message travels |
+|---|---|---|
+| Process | An `AgentPipe`, made by `AgentInbox.open()` for that attempt alone | A pipe that no other agent writes to |
+| Thread | The `AgentInbox` itself | The memory of the orchestrator |
+
+One thread, that of the [message router](/advanced/orchestrator-internals/message-router), reads them all.
+
+- **An agent that dies affects only itself.** A process can be killed at any instant, even while it writes. The processes that write share no lock, so it leaves none taken, and the reader never waits for the rest of a message: one that was cut short is dropped with its pipe.
+- **The messages of an attempt arrive in order**, and those that a process wrote before it exited are handled before its termination is published.
+- **`send()` does not wait for the orchestrator.** A thread of the agent writes to the pipe. An agent that ends normally first waits until everything it sent is written; one that is killed loses what was not.
+- **The payload has to be picklable**, for thread agents too. Otherwise `send_message()` raises.
 
 ## ServiceMessage
 
@@ -40,11 +56,10 @@ current `AttemptKey` is added automatically for managed runtimes. The router
 checks it before accepting a status or capability result. The numeric
 `generation_id` also remains in normal lifecycle status messages.
 
-The orchestrator's process queue carries agent-to-orchestrator status
+The inbox carries agent-to-orchestrator status
 notifications. Startup acknowledgement and cooperative stop control use shared
 state/control events instead: `start_event` releases the startup wait and
-`stop_event` requests agent termination. Start and stop are not sent to the
-agent through this queue.
+`stop_event` requests agent termination. Start and stop are not messages.
 
 The serialized envelope contains:
 
@@ -68,7 +83,7 @@ received = channel.receive(timeout=1.0)
 channel.close()
 ```
 
-For queue channels, `target` is ignored and `receive()` returns `None` on timeout. `close()` has no queue-specific cleanup.
+For queue channels, `target` is ignored and `receive()` returns `None` on timeout. `close()` on a process channel waits until what this process sent is in the pipe; a thread channel has nothing to release.
 
 For a DEALER command client:
 
@@ -98,4 +113,4 @@ These details matter when reusing the utility directly; the supported CLI/web co
 
 ## API reference
 
-See [`MessageChannel` and `ServiceMessage`](/api/utilities) for generated signatures.
+See [`MessageChannel`, `ServiceMessage`, `AgentInbox` and `AgentPipe`](/api/utilities) for generated signatures.

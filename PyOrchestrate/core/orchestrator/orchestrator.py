@@ -37,7 +37,11 @@ from PyOrchestrate.core.workloads.state import WorkloadSnapshot
 from PyOrchestrate.core.attempt import OutcomeKind
 from PyOrchestrate.core.orchestrator.resources import Resources
 from PyOrchestrate.core.orchestrator.runtime_monitor import TerminalAttempt
-from PyOrchestrate.core.orchestrator.memory import AgentEntry, OMemory
+from PyOrchestrate.core.orchestrator.memory import (
+    AgentEntry,
+    OMemory,
+    _queue_flavour,
+)
 from PyOrchestrate.core.orchestrator.lifecycle_manager import AgentLifecycleManager
 from PyOrchestrate.core.orchestrator.worker_pool import WorkerPoolScheduler
 from PyOrchestrate.core.orchestrator.message_router import MessageRouter
@@ -52,7 +56,7 @@ from PyOrchestrate.core.utilities.validation import (
 )
 
 from PyOrchestrate.core.base.base import BaseClass
-from PyOrchestrate.core.utilities.messaging import MessageChannel
+from PyOrchestrate.core.utilities.agent_inbox import AgentInbox
 from PyOrchestrate.core.plugins.plugin_manager import PluginManager
 from PyOrchestrate.core.plugins.heartbeat import (
     OrchestratorHeartbeatPlugin,
@@ -468,7 +472,8 @@ class Orchestrator(BaseClass):
         self.validate_config()
 
         self.memory = OMemory()
-        self.msg_channel = MessageChannel("process")
+        self.msg_channel = AgentInbox()
+        """What the agents send; each process agent has a pipe of its own."""
 
         # Event store for history tracking
         event_store = EventStore(
@@ -604,10 +609,15 @@ class Orchestrator(BaseClass):
         key: AttemptKey,
         workload: WorkloadRef,
     ) -> None:
+        agent_class = revision.template.agent_class
         entry = self.lifecycle_manager.register_agent(
-            revision.template.agent_class,
+            agent_class,
             name,
-            msg_channel=self.msg_channel,
+            msg_channel=(
+                self.msg_channel
+                if _queue_flavour(agent_class) == "thread"
+                else self.msg_channel.open(key)
+            ),
             workload_ref=workload,
             workload_revision=revision.number,
         )
@@ -621,9 +631,7 @@ class Orchestrator(BaseClass):
             config, plugin = revision.copy_inputs()
             heartbeat = self.plugin_manager.get_plugin("heartbeat")
             if isinstance(heartbeat, OrchestratorHeartbeatPlugin):
-                plugin = heartbeat.inject_agent_heartbeat_plugin(
-                    plugin, revision.template.agent_class
-                )
+                plugin = heartbeat.inject_agent_heartbeat_plugin(plugin, agent_class)
             return config, plugin
 
         try:
@@ -640,6 +648,8 @@ class Orchestrator(BaseClass):
         self.lifecycle_manager.stop_agent(name, key, background=True)
 
     def _retire(self, name: str, terminal: TerminalAttempt) -> None:
+        # What it said last must be handled while the attempt still counts.
+        self.msg_channel.finish(terminal.key)
         entry = self.memory.get_agent(name)
         if entry is None:
             return

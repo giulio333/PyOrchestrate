@@ -20,6 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Use `workloads`, `workload-status`, `scale`, and `cancel` to operate workloads.
   `PoolAgent.Config.workloads` declares the inner engine's Jobs and Deployments.
 
+- **Breaking:** agents no longer send their messages to the orchestrator through a
+  shared `MessageChannel`. `send_message()` raises if the payload cannot be pickled:
+  it used to print a traceback, lose the message and go on. `Orchestrator.msg_channel`
+  is an `AgentInbox`, which cannot be handed to a process agent of your own: use the
+  pipe that its `open()` returns. `BaseAgent.msg_channel` is annotated as
+  `MessageSender`, which has no `receive()`: a type checker reports code that reads
+  from it, so keep the `MessageChannel` you passed to the agent. See
+  [Message Channel](https://pyorchestrate.mintlify.app/advanced/utilities/message-channel#from-the-agents-to-the-orchestrator).
+
 - **Breaking:** every `/api` endpoint of `pyorchestrate-web` answers JSON only.
   The HTML views of agents, status, statistics and history are gone, so opening
   `/api/agents` in a browser shows JSON, and a script that read their HTML has to
@@ -303,6 +312,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their events as
   [`ProcessEvent`](https://pyorchestrate.mintlify.app/api/utilities), which has
   the methods of `multiprocessing.Event` but never waits for a dead process.
+- A process agent that died while it was writing to the orchestrator (`os._exit`,
+  `SIGKILL`, out of memory, a forced termination) could block everything else for
+  good: the process agents started later never became ready nor exited, capability
+  calls to the running ones timed out, and `shutdown()` hung. All the agents wrote to
+  one queue, and the dead one left its lock taken or half a message in it. Each
+  process agent now writes to a pipe of its own, and a message cut short is dropped.
+  What a process wrote before it exited is handled before its termination is
+  published. See
+  [Message Channel](https://pyorchestrate.mintlify.app/advanced/utilities/message-channel#from-the-agents-to-the-orchestrator).
 - `cli.CommandClient.send_command()` never closed its ZeroMQ channel, so every
   command left a context and a socket open for the life of the process. It
   now closes it before returning.

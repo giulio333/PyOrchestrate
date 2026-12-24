@@ -5,7 +5,7 @@ import json
 import uuid
 from datetime import datetime
 from dataclasses import dataclass
-from typing import Optional, Literal, Dict, Any
+from typing import Optional, Literal, Dict, Any, Protocol
 import zmq
 
 # Constants
@@ -277,6 +277,21 @@ class ServiceMessage:
         return f"ServiceMessage(sender={self.sender}, type={self.type})"
 
 
+class MessageSender(Protocol):
+    """What an agent needs to send its messages."""
+
+    @property
+    def closed(self) -> bool: ...
+
+    def send(self, target: str, msg: ServiceMessage) -> None: ...
+
+
+class MessageReceiver(Protocol):
+    """What a ``ChannelHandler`` reads its messages from."""
+
+    def receive(self, timeout: Optional[float]) -> Optional[ServiceMessage]: ...
+
+
 class MessageChannel:
     """A message channel for communication between agents and orchestrators.
 
@@ -462,11 +477,9 @@ class MessageChannel:
             # Only a process channel holds a `multiprocessing.Queue`.
             assert isinstance(self._queue, multiprocessing.queues.Queue)
             self._queue.close()
-            # Only messages this process queued are still buffered, and the
-            # orchestrator process never sends on this channel, so the feeder
-            # has nothing left to flush. The queue object is kept: sending or
-            # receiving on it now raises ValueError, which ChannelHandler
-            # already reads as "this channel is gone".
+            # The queue object is kept: sending or receiving on it now raises
+            # ValueError, which ChannelHandler already reads as "this channel is
+            # gone".
             self._queue.join_thread()
 
     def discard(self) -> None:
