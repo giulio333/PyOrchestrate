@@ -56,6 +56,7 @@ each running in its own process or thread. Its internals live in
 | `WorkerPoolScheduler` | exact-key worker slot reservations |
 | `OrchestratorEventBus` + `EventStore` | emission and history of the events |
 | `MessageRouter` | inbound agent messages routed onto the bus |
+| `LogCollector` (`PyOrchestrate/core/logs/`) | what agents write with `self.logger`, over a channel of its own |
 | `CommandInterface` | the ZeroMQ endpoint the CLI and the web interface talk to |
 | `PluginManager` | orchestrator-level plugins |
 | `OMemory` | runtime entries and their lifecycle state |

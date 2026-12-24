@@ -15,6 +15,8 @@ from PyOrchestrate.core.orchestrator.runtime_monitor import RuntimeAttempt
 from PyOrchestrate.core.agent import BaseAgent, AgentProtocol
 from PyOrchestrate.core.base import BaseClass
 from PyOrchestrate.core.capabilities import CapabilitySpec, collect_capabilities
+from PyOrchestrate.core.logs.line import LogSource
+from PyOrchestrate.core.logs.outlet import LogTarget, logs_for
 from PyOrchestrate.core.utilities.messaging import MessageChannel
 from PyOrchestrate.core.utilities.process_event import ProcessEvent
 
@@ -220,6 +222,10 @@ class AgentEntry:
         self._workload_ref = workload_ref
         self.workload_name = None if workload_ref is None else workload_ref.name
         self.workload_revision = workload_revision
+        self.log_target: LogTarget | None = None
+        """Where what the agent writes goes. None when it is not collected."""
+        self.log_pool: LogSource | None = None
+        """The pool this agent is a child of."""
 
         self.control_events = control_events
         self.state_events = state_events
@@ -393,6 +399,16 @@ class AgentEntry:
                 and self._instance is not None
                 and self._instance_generation_id == attempt.generation_id
             )
+
+    def log_source(self, key: AttemptKey) -> LogSource:
+        """Return who writes the lines of an attempt."""
+        instance, generation = str(key.instance_id), key.generation
+        pool = self.log_pool
+        if pool is None:
+            return LogSource(self.name, self.workload_name, instance, generation)
+        name = f"{pool.agent}/{self.name}"
+        outermost = pool.pool or pool.agent
+        return LogSource(name, pool.workload, instance, generation, outermost)
 
     @property
     def instance(self) -> AgentProtocol:
@@ -649,6 +665,12 @@ class AgentEntry:
                     process=instance.a_type == "process"
                 )
                 instance._attempt_key = attempt.key
+                if self.log_target is not None:
+                    instance._pyorchestrate_logs = logs_for(
+                        self.log_target,
+                        self.log_source(attempt.key),
+                        process=instance.a_type == "process",
+                    )
                 if self.workload_name is not None:
                     self.service_replies = MessageChannel(
                         _queue_flavour(self.agent_class)
