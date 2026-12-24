@@ -9,11 +9,12 @@ so the event loop remains available for health checks and other requests.
 
 import json
 from typing import Dict, Any, Optional, List
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 import uvicorn
 
 from PyOrchestrate import __version__
@@ -34,6 +35,29 @@ class WebServerConfig(BaseModel):
     allow_control: bool = False
     auth_token: Optional[str] = None
     cors_origins: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+
+_NOT_JSON = (
+    "A POST from a browser needs Content-Type: application/json, which another "
+    "site cannot send without permission."
+)
+
+
+async def _refuse_other_sites(
+    request: Request, call_next: RequestResponseEndpoint
+) -> Response:
+    """Refuse the POSTs a browser sends to another site without asking it first.
+
+    A request with an ``Origin`` comes from a browser, which may send JSON across
+    sites only after a preflight, and CORS refuses that to origins that are not
+    allowed. Every POST of this server is under ``/api``; the path is not looked
+    at, as it changes when the application is mounted.
+    """
+    if request.method == "POST" and "origin" in request.headers:
+        media_type = request.headers.get("content-type", "").partition(";")[0]
+        if media_type.strip().lower() != "application/json":
+            return JSONResponse({"detail": _NOT_JSON}, status_code=415)
+    return await call_next(request)
 
 
 class ScaleRequest(BaseModel):
@@ -110,6 +134,9 @@ class PyOrchestrateWebServer:
 
     def _setup_middleware(self):
         """Setup CORS and other middleware."""
+        # Added first, so it is inside CORS: a preflight never reaches it, and an
+        # allowed origin can read why it was refused.
+        self.app.add_middleware(BaseHTTPMiddleware, dispatch=_refuse_other_sites)
         self.app.add_middleware(
             CORSMiddleware,
             allow_origins=self.config.cors_origins,

@@ -160,6 +160,12 @@ permission. Without them the page says why nothing can be changed.
 pyorchestrate-web --allow-control
 ```
 
+Another site cannot use your browser to change the system: a `POST` that carries
+an `Origin` header, as those of browsers do, is refused with `415` unless its
+`Content-Type` is `application/json`. A browser asks the server before it sends
+that type to another site, and only the origins the server allows get a yes.
+Programs that send no `Origin`, such as `curl`, need nothing more.
+
 ### How Long a Change Lasts
 
 A scale or a cancel from the console, like the CLI's, changes the running
@@ -415,6 +421,9 @@ The `/api/manifest` endpoints also answer with the result alone, and with
 | `501` | The `manifest` extra is not installed |
 | `503` | The orchestrator does not answer, or a preview took more than 30 seconds |
 | `504` | The orchestrator received the manifest but did not answer within 30 seconds. The changes may have been applied: read the manifest again |
+
+On every endpoint, a `POST` with an `Origin` header and a `Content-Type` other
+than `application/json` is a `415`, with the reason in `detail`.
 
 ZeroMQ requests run in worker threads. A slow or unreachable orchestrator does not block the web event loop, so `/api/health` can still respond while monitoring requests wait for their five-second timeout. The command interface may still process commands sequentially.
 
