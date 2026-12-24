@@ -105,6 +105,8 @@ class OrchestratorConfig(BaseClass.Config):
         capability_max_pending (int): Capability calls one agent may have waiting for
             an answer at once; beyond it a call is refused with 429. A call answered
             504 stops counting, even if the agent is still running it. Defaults to 4.
+        service_max_pending (int): Service calls one agent may have in progress at once;
+            beyond it a call is refused with 429. Defaults to 16.
         command_invoke_workers (int): Worker threads the command interface uses to
             serve ``invoke`` commands. Defaults to 8.
     """
@@ -144,6 +146,8 @@ class OrchestratorConfig(BaseClass.Config):
     """Maximum size for event payload data."""
     capability_max_pending: int = 4
     """Capability calls one agent may have waiting at once; beyond it, 429."""
+    service_max_pending: int = 16
+    """Service calls one agent may have in progress at once; beyond it, 429."""
     command_invoke_workers: int = 8
     """Worker threads the command interface uses to serve ``invoke`` commands."""
 
@@ -166,6 +170,7 @@ class OrchestratorConfig(BaseClass.Config):
         command_invoke_workers: int | None = None,
         gateway: GatewayConfig | None = None,
         min_ready_time: float | None = None,
+        service_max_pending: int | None = None,
         **kwargs,
     ):
         """
@@ -191,6 +196,8 @@ class OrchestratorConfig(BaseClass.Config):
             gateway (GatewayConfig | None, optional): Embedded HTTP listener and Routes.
             min_ready_time (float | None, optional): Seconds a replica must stay ready before a
                 rollout replaces the next one. Defaults to None, which keeps 3.0.
+            service_max_pending (int | None, optional): Service calls one agent may have in
+                progress at once. Defaults to None, which keeps 16.
         """
         super().__init__(**kwargs)
 
@@ -226,6 +233,9 @@ class OrchestratorConfig(BaseClass.Config):
 
         if capability_max_pending is not None:
             self.capability_max_pending = capability_max_pending
+
+        if service_max_pending is not None:
+            self.service_max_pending = service_max_pending
 
         if command_invoke_workers is not None:
             self.command_invoke_workers = command_invoke_workers
@@ -322,7 +332,11 @@ class OrchestratorConfig(BaseClass.Config):
                 )
             )
 
-        for field in ("capability_max_pending", "command_invoke_workers"):
+        for field in (
+            "capability_max_pending",
+            "service_max_pending",
+            "command_invoke_workers",
+        ):
             if getattr(self, field) <= 0:
                 results.append(
                     ValidationResult(
@@ -447,6 +461,7 @@ class Orchestrator(BaseClass):
             event_store,
             self.logger,
             max_pending=self.config.capability_max_pending,
+            service_max_pending=self.config.service_max_pending,
         )
         """Sends capability calls to the agents and waits for their answers."""
         self.message_router.capability_broker = self.capability_broker
