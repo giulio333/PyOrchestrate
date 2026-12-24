@@ -1,0 +1,94 @@
+---
+title: LogCollector
+description: How what the agents write with their logger reaches the orchestrator, and what is kept of it.
+---
+
+# LogCollector
+
+An agent writes with `self.logger` to the console and to its own file. The orchestrator
+also collects those lines in memory, so that a client can read them with the
+[`logs` command](/advanced/orchestrator-internals/command-interface#read-the-logs-of-the-agents).
+What the agents write does not change, and neither do the console and the files.
+
+The collector exists only when somebody may read the lines: the command interface is
+enabled and `logs` is among its `allowed_commands`. Otherwise there is no port, no thread
+and no memory taken.
+
+## The way of a line
+
+```text
+agent in a process of its own  --ZeroMQ-->  LogCollector  -->  memory  -->  logs command
+agent in a thread              ---------------^
+```
+
+- An agent in the process of the orchestrator hands its lines over directly.
+- Any other process has one ZeroMQ connection, to a port of `127.0.0.1` that the system
+  chooses. The agents that live in the same process share it.
+- Each message carries a random code made when the orchestrator starts. Without it a
+  message is ignored: another program of the machine cannot add lines.
+
+The lines do not travel on the
+[pipe of the agent messages](/advanced/utilities/message-channel#from-the-agents-to-the-orchestrator):
+that one keeps every message until it is written, while lines are dropped when there are
+too many.
+
+## An agent never waits
+
+Sending never waits for room. When the orchestrator falls behind and 1000 lines are
+waiting on each side, the agent drops the new ones and counts them. Up to 100 errors are
+set aside instead, and sent as soon as there is room.
+
+The next line that arrives says how many were lost before it, in `not_received`. Those lost
+at the end are told by a line of the orchestrator. The answer of `logs` has the total.
+
+An agent that ends takes up to one second to deliver what is left. It closes the
+connection once the collector has confirmed that it read everything.
+
+## Agents that fail without a word
+
+A constructor that raises, a start that takes too long and a killed process leave no line of
+the agent. The same goes for an agent that cannot open its log file, or whose own level hides
+errors. For every attempt that failed without the agent saying so in its lines, the
+orchestrator adds one in its name: an `ERROR` with the reason that the history has, marked
+`by_orchestrator`. If the process ended before it could say that it was done, the line adds
+that its last lines may be missing.
+
+## What is not collected
+
+- `print()`, the `logging` module and messages written with the `logger` of loguru instead of
+  `self.logger`.
+- The lines of an agent that sets a `self.logger` of another library for itself.
+- What an agent writes after it removed the sinks of loguru, with `logger.remove()` or
+  `LoggerFactory.close_all()`. A `WARNING` says so when the agent ends.
+- What is written by a process that the agent itself forks.
+
+All of it still goes where that logger writes.
+
+## What is kept
+
+| What | How much |
+|---|---|
+| Lines of each agent | The last 1000, or `logs_lines_per_agent` |
+| Errors of each agent | The last 100 besides, from `ERROR` up |
+| Agents that ended | The last 20; those without errors leave first |
+| A message, and a trace | 8192 characters each; `cut` says that there was more |
+
+Every agent has a space of its own, so one that writes a lot takes nothing from the others,
+nor from its own errors. Everything is lost when the orchestrator stops: the files are the
+complete record.
+
+## Exceptions
+
+A line written with `logger.exception()`, and the one of an agent that crashed, have a
+`trace`: the exceptions, the first that happened first, each with the files, the lines and the
+functions it went through. Those inside an `ExceptionGroup`, such as the one of a failed
+`asyncio.TaskGroup`, come before it. The text of the code and the values of the variables are left out,
+since they may be secrets. The message of the exception is there as it was written.
+
+## Children of a pool
+
+The children of a `PoolAgent` send their lines to the orchestrator that runs the pool, as
+`pool/child` and with the workload of the pool. The orchestrator inside the pool collects
+nothing, even if it has a command interface: its `logs` command answers `409`.
+
+See the [generated API reference](/api/orchestrator).
