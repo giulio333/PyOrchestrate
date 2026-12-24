@@ -221,6 +221,15 @@ test.describe('what the page takes care of', () => {
             await open(page, console, 'reporter replicas');
             await addFirstRoute(page, console);
         });
+
+        test('taken back before an apply, it leaves nothing', async ({ page, console }) => {
+            await open(page, console, 'reporter replicas');
+            await field(page, 'New Route path').fill('/first');
+            await press(page, 'Add Route');
+            await expect(discardButton(page)).toBeVisible();
+            await press(page, 'Remove Route /first');
+            await expect(discardButton(page)).toBeHidden();
+        });
     });
 
     test.describe('without a gateway', () => {

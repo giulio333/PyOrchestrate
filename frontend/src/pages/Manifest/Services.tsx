@@ -20,7 +20,7 @@ export function Services({ live, view }: { live: ManifestState; view: ManifestVi
                 return (
                     <Resource key={name} name={name} action={(
                         <Action name={`Remove Service ${name}`} onPress={() => void store.edit(
-                            now => removeServices(now, live.code_only, [name]))}>
+                            now => removeServices(now, live, [name]))}>
                             Remove
                         </Action>
                     )}>

@@ -47,7 +47,7 @@ function Route({ live, view, route, known }: {
     return (
         <Resource name={address} action={(
             <Action name={`Remove Route ${address}`}
-                onPress={() => void store.edit(removeRoute(known, live.code_only))}>
+                onPress={() => void store.edit(removeRoute(known, live))}>
                 Remove
             </Action>
         )}>

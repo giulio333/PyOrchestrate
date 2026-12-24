@@ -23,7 +23,7 @@ function Deployment({ live, view, name, workload }: {
     return (
         <Resource name={name} action={(
             <Action name={`Remove Deployment ${name}`}
-                onPress={() => void store.edit(removeDeployment(name, live.code_only))}>
+                onPress={() => void store.edit(removeDeployment(name, live))}>
                 Remove
             </Action>
         )}>

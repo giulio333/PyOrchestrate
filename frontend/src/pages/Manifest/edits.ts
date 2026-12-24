@@ -2,7 +2,7 @@
 // number would turn 10.0 into 10. Each is made on the view that the edit before it
 // left, and says so when what it changes is gone.
 import type {
-    AgentClass, CodeOnly, Kind, ManifestView, RouteView, Setting,
+    AgentClass, CodeOnly, Kind, ManifestState, ManifestView, RouteView, Setting,
 } from '../../api/types';
 import type { Known } from './routeIds';
 
@@ -150,34 +150,35 @@ export const renameRoute = (route: Known, path: string): Build => (view, known) 
 };
 
 function removeRoutes(
-    view: ManifestView, codeOnly: CodeOnly[],
+    view: ManifestView, live: ManifestState,
     unwanted: (route: RouteView, index: number) => boolean,
 ): Edit[] {
     const routes = routesOf(view);
     const indexes = [...routes.keys()].filter(index => unwanted(routes[index]!, index));
-    // Without any Route left the section is not valid; those made in code stay.
+    // Without any Route left the section is not valid. It can go when it only came with
+    // the draft, or when others are made in code: those stay.
     if (indexes.length && indexes.length === routes.length
-        && setInCode(codeOnly, 'gateway', 'routes').length) {
+        && (!live.view.gateway || setInCode(live.code_only, 'gateway', 'routes').length)) {
         return [remove(['gateway'])];
     }
     return indexes.reverse().map(index => remove(['gateway', 'routes', index]));
 }
 
-export const removeRoute = ({ id }: Known, codeOnly: CodeOnly[]): Build => (view, known) =>
-    removeRoutes(view, codeOnly, (_, index) => known[index]?.id === id);
+export const removeRoute = ({ id }: Known, live: ManifestState): Build => (view, known) =>
+    removeRoutes(view, live, (_, index) => known[index]?.id === id);
 
 /** Users first: a Service without its Deployment would make the draft invalid. */
 export const removeServices = (
-    view: ManifestView, codeOnly: CodeOnly[], names: string[],
+    view: ManifestView, live: ManifestState, names: string[],
 ): Edit[] => [
-    ...removeRoutes(view, codeOnly, route => names.includes(String(route?.service))),
+    ...removeRoutes(view, live, route => names.includes(String(route?.service))),
     ...names.map(name => remove(['services', name])),
 ];
 
-export const removeDeployment = (name: string, codeOnly: CodeOnly[]): Build => view => {
+export const removeDeployment = (name: string, live: ManifestState): Build => view => {
     const users = Object.entries(view.services ?? {})
         .filter(([, service]) => service.workload === name).map(([service]) => service);
-    return [...removeServices(view, codeOnly, users), remove(inDeployment(name))];
+    return [...removeServices(view, live, users), remove(inDeployment(name))];
 };
 
 /** `port` is the one of the gateway: a section without it would ask for the default. */

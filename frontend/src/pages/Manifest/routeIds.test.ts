@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { ManifestView } from '../../api/types';
 import { addRoute, type Edit, removeRoute, renameRoute, setText } from './edits';
+import { manifest } from './fake';
 import { matched, NO_ROUTES, replayed, type RouteIds } from './routeIds';
 
 const viewOf = (...paths: string[]): ManifestView =>
@@ -36,7 +37,7 @@ test('an edit of the form keeps it the same one, under another path', () => {
 test('and takes away that one alone, also of two of one path', () => {
     const first = of('/a', '/a', '/b');
     const view = viewOf('/a', '/a', '/b');
-    const edits = removeRoute(first.known[0]!, [])(view, first.known);
+    const edits = removeRoute(first.known[0]!, manifest())(view, first.known);
     expect(ids(after(first, edits, '/a', '/b'))).toEqual([2, 3]);
     expect(ids(after(first, [{ op: 'remove', path: ['gateway'] }]))).toEqual([]);
 });
