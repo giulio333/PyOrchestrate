@@ -77,7 +77,7 @@ export function Bar({ filters, onFilter, data, paused, fresh, onToggle }: BarPro
             <Select label="Level" unlabelled value={level} options={levelNames}
                 onChange={value => choose({ level: value as LogFilters['level'] })} />
             <Field label="Text" unlabelled value={text} onChange={write} onLeave={leave}
-                placeholder="Search the messages" />
+                placeholder="Search messages" />
             <Button onClick={onToggle}>
                 {!paused ? 'Pause' : fresh ? counted(fresh, 'new line') : 'Resume'}
             </Button>

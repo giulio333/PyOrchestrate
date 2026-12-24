@@ -473,6 +473,15 @@ for (const [name, width, height] of [
         await expect(heading(page)).toBeInViewport({ ratio: 1 });
         await expect(button(page, 'Pause')).toBeInViewport({ ratio: 1 });
         await expect(link(page, 'Overview')).not.toBeInViewport();
+        // What is written in the field fits in it.
+        expect(await search(page).evaluate((field: HTMLInputElement) => {
+            const style = getComputedStyle(field);
+            const pen = document.createElement('canvas').getContext('2d')!;
+            pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            const room = field.getBoundingClientRect().width
+                - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            return room - pen.measureText(field.placeholder).width;
+        })).toBeGreaterThanOrEqual(0);
         const share = await box(page).evaluate(item => item.clientHeight / innerHeight);
         expect(share).toBeGreaterThan(height > 600 ? 0.6 : 0.45);
         // The menu is one scroll away, and what is below is still the end.
