@@ -17,6 +17,7 @@ curl -s -w '\n%{http_code}\n' http://127.0.0.1:8099/api/workloads
 | `workloads`, `agents`, `console` | `GET /api/workloads`, `/api/agents`, `/api/console` |
 | `stats` | `GET /api/orchestrator/stats` |
 | `agent-classes`, `status` | `GET /api/agent-classes`, `/api/orchestrator/status`, with `--extra classes` after the port of `engine.py` |
+| `logs` | `GET /api/logs` |
 | `history` | `GET /api/history?last=1000000` |
 | `history-next` | the same later, with `after_seq` of the last event of `history` |
 | `error-unknown-agent`, `error-unknown-workload` | `GET /api/agents/ghost`, `/api/workloads/ghost` |

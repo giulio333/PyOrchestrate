@@ -5,6 +5,7 @@ import {
 } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { ApiError, isOffline, request, setToken } from './client';
+import { type LogFilters, type LogsState, readLogs } from './logs';
 import { type EngineState, readState } from './state';
 import type {
     ClassesAnswer, ConsoleInfo, EngineStatus, ManifestState, Workload,
@@ -12,7 +13,9 @@ import type {
 
 const INTERVAL_MS = 2000;
 const LONGEST_MS = 15_000;
+const LOGS_INTERVAL_MS = 1000;
 export const ENGINE_KEY = ['engine'] as const;
+const LOGS_KEY = ['logs'] as const;
 
 export function retryDelay(failures: number): number {
     return Math.min(INTERVAL_MS * 2 ** failures, LONGEST_MS);
@@ -26,6 +29,8 @@ interface Polling {
     /** Until it resolves nothing is read. */
     held: Promise<void> | null;
     error: Error | null;
+    /** Of the logs, which are read on their own. */
+    logs: { failures: number; error: Error | null };
 }
 
 const pollings = new WeakMap<QueryClient, Polling>();
@@ -33,7 +38,10 @@ const pollings = new WeakMap<QueryClient, Polling>();
 function pollingOf(client: QueryClient): Polling {
     let polling = pollings.get(client);
     if (!polling) {
-        polling = { failures: 0, statsCallers: 0, manifestCallers: 0, held: null, error: null };
+        polling = {
+            failures: 0, statsCallers: 0, manifestCallers: 0, held: null, error: null,
+            logs: { failures: 0, error: null },
+        };
         pollings.set(client, polling);
     }
     return polling;
@@ -65,6 +73,7 @@ export function holdReadings(client: QueryClient): () => void {
     let release = () => {};
     polling.held = new Promise(resolve => { release = resolve; });
     void client.cancelQueries({ queryKey: ENGINE_KEY });
+    void client.cancelQueries({ queryKey: LOGS_KEY });
     return () => {
         polling.held = null;
         release();
@@ -147,7 +156,9 @@ export function engineError(
 /** Use another token, and read with it everything the old one was used for. */
 export function changeToken(client: QueryClient, token: string | null): void {
     setToken(token);
-    Object.assign(pollingOf(client), { failures: 0, error: null });
+    Object.assign(pollingOf(client), {
+        failures: 0, error: null, logs: { failures: 0, error: null },
+    });
     void client.resetQueries();
 }
 
@@ -252,6 +263,74 @@ export function useStatus(instance: string): EngineStatus | undefined {
         ...ON_OPENING,
     });
     return !error || isOffline(error) ? data : undefined;
+}
+
+async function readLines(
+    client: QueryClient, filters: LogFilters, signal: AbortSignal,
+): Promise<LogsState> {
+    const polling = pollingOf(client);
+    await polling.held;
+    signal.throwIfAborted();
+    const previous = client.getQueryData<LogsState>([...LOGS_KEY, filters]) ?? null;
+    try {
+        const state = await readLogs(previous, filters, signal);
+        polling.logs = { failures: 0, error: null };
+        return state;
+    } catch (error) {
+        // A reading given up for another one has not failed.
+        if (!signal.aborted) {
+            polling.logs = { failures: polling.logs.failures + 1, error: error as Error };
+        }
+        throw error;
+    }
+}
+
+/** What the agents write, read only while a page shows it. */
+export function logsQuery(client: QueryClient, filters: LogFilters) {
+    const locked = () => {
+        const { error, logs } = pollingOf(client);
+        return refusesToken(error) || refusesToken(logs.error);
+    };
+    const delay = () => {
+        const { failures } = pollingOf(client).logs;
+        return failures ? retryDelay(failures) : LOGS_INTERVAL_MS;
+    };
+    return queryOptions({
+        queryKey: [...LOGS_KEY, filters],
+        queryFn: ({ signal }) => readLines(client, filters, signal),
+        enabled: () => focusManager.isFocused(),
+        retry: false,
+        networkMode: 'always',
+        structuralSharing: false,
+        staleTime: 0,
+        // Read again later, what came meanwhile would look like a hole.
+        gcTime: 0,
+        refetchInterval: () => !locked() && delay(),
+        refetchIntervalInBackground: false,
+        refetchOnWindowFocus: () => !locked() && 'always',
+        refetchOnReconnect: false,
+    });
+}
+
+/** Why the logs cannot be read: without any, asking again does not take the reason off. */
+export function logsError(
+    client: QueryClient, { data, error }: { data: unknown; error: Error | null },
+): Error | null {
+    return error ?? (data === undefined ? pollingOf(client).logs.error : null);
+}
+
+/**
+ * The lines that match. Those of before stay until the ones of other filters are read,
+ * also when there is no answer.
+ */
+export function useLogs(filters: LogFilters): { data?: LogsState; error: Error | null } {
+    const client = useQueryClient();
+    const result = useQuery(logsQuery(client, filters));
+    const { data } = result;
+    const error = logsError(client, result);
+    const [last, setLast] = useState(data);
+    if (data && data !== last) setLast(data);
+    return { data: !error || isOffline(error) ? data ?? last : undefined, error };
 }
 
 // A reading in flight may predate the change: it is aborted, not joined.

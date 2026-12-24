@@ -1,0 +1,78 @@
+// What the Logs page says besides the lines.
+import type { Gap, Item, LogFilters, LogsState } from '../../api/logs';
+import type { EngineState } from '../../api/state';
+import type { LogLine } from '../../api/types';
+import { day } from '../../ui/format';
+
+export const isError = (line: LogLine) => line.level_no >= 40;
+export const isWarning = (line: LogLine) => line.level_no >= 30 && !isError(line);
+
+export const levelNames: { value: LogFilters['level']; label: string }[] = [
+    { value: '', label: 'All levels' },
+    { value: 'info', label: 'Info and above' },
+    { value: 'warning', label: 'Warnings and errors' },
+    { value: 'error', label: 'Errors' },
+];
+
+export const counted = (count: number, what: string) => `${count} ${what}${count === 1 ? '' : 's'}`;
+
+export function gapWords({ why, count, agent }: Gap): string {
+    return `${counted(count, 'line')}${agent === null ? '' : ` of ${agent}`} ${why}`;
+}
+
+/** What to know before the first line. */
+export function topWords({ restarted, earlier }: LogsState, { level }: LogFilters): string[] {
+    const words = [];
+    if (restarted) {
+        words.push('The orchestrator was started again. The lines from before are in the log files');
+    }
+    if (earlier) {
+        words.push(level === 'error'
+            ? 'The last 100 errors of each agent are kept. The others are in the log files'
+            : 'Earlier lines are in the log files');
+    }
+    return words;
+}
+
+export type Row = Item | { kind: 'day'; id: string; text: string };
+
+/** The items, each day named before its first line; of today only after another. */
+export function withDays(items: Item[], now: number): Row[] {
+    const rows: Row[] = [];
+    let last = new Date(now * 1000).toDateString();
+    for (const item of items) {
+        if (item.kind === 'line') {
+            const { t } = item.line;
+            const date = new Date(t * 1000).toDateString();
+            if (date !== last) rows.push({ kind: 'day', id: `day ${item.id}`, text: day(t, now) });
+            last = date;
+        }
+        rows.push(item);
+    }
+    return rows;
+}
+
+export interface Empty {
+    text: string;
+    hint?: string;
+    /** The filters are the reason, and can be taken off. */
+    clear: boolean;
+}
+
+/** Why there is no line. */
+export function emptyWords(
+    { last }: LogsState, { workload, agent }: LogFilters, { agents }: EngineState,
+): Empty {
+    if (last.count > 0) return { text: 'No lines match', clear: true };
+    const chosen = agent || workload;
+    const collected = `Agents write here with self.logger. Lines from ${last.level} up are collected`;
+    if (!chosen) return { text: 'No lines yet', hint: collected, clear: false };
+    const runs = agents.some(item => item.alive
+        && (agent ? item.agent_name === agent : item.workload === workload));
+    if (runs) return { text: `No lines of ${chosen} yet`, hint: collected, clear: false };
+    return {
+        text: `No lines of ${chosen} are kept`,
+        hint: 'Those of an agent that ended a while ago are only in its log file',
+        clear: true,
+    };
+}
