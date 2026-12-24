@@ -41,6 +41,10 @@ const PAGES = [
         shows: (page: Page) => page.getByTestId('events'),
     },
     {
+        name: 'logs', path: '/logs', height: 900,
+        shows: (page: Page) => page.getByText('RuntimeError: disk full'),
+    },
+    {
         name: 'manifest', path: '/manifest', height: 1000, shows: previewed,
     },
 ];

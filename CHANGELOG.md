@@ -44,11 +44,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The web console has a Logs page, at `/logs`: what all the agents write with `self.logger`, as
+  it comes, with the number of errors and warnings, filters by workload, agent, level and text,
+  and a button that holds the lines still. It tells where lines are missing. The page of a
+  workload leads to it, and so do the name of each replica and an event of the History. It reads
+  the new `GET /api/logs`, which needs the permission `logs`: with a manifest, `allow:
+  development`. **Whoever can open the console can read what the agents write**: on an address
+  that other machines can reach, `pyorchestrate-web` now warns when it asks for no token, and
+  that others could change things too with `--allow-control`. See
+  [Logs](https://pyorchestrate.mintlify.app/cli/web-interface#logs).
+
 - The orchestrator collects what its agents write with `self.logger`, and the new command
   `logs` reads it, by workload, agent, level and text. An agent that crashed shows the files,
   lines and functions the exception came from, and one that failed without writing, such as a
   killed process, shows why. The lines are kept in memory, the last 1000 of each agent and its
-  last 100 errors, from `DEBUG` up: see `logs_level` and `logs_lines_per_agent` in
+  last 100 errors, from `DEBUG` up, also of the last 20 agents that ended with errors and of the
+  last 20 without: see `logs_level` and `logs_lines_per_agent` in
   `Orchestrator.Config`. Agents, console and log files do not change. The command is allowed by
   the `development` preset and when `allowed_commands` is not set: **then every client that
   reaches the command interface can read the logs**. Without the permission nothing is

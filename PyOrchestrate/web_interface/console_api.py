@@ -4,6 +4,7 @@ Requires the ``web`` extra.
 """
 
 from collections.abc import Callable
+import json
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -26,9 +27,9 @@ _NOT_TOLD = (
 _CLASSES_NOT_ALLOWED = (
     "The orchestrator does not allow agent_classes: add it to its command permissions."
 )
-_NO_CLASSES = (
-    "The orchestrator is of an earlier version, which has no agent_classes command: "
-    "update it."
+_LOGS_NOT_ALLOWED = (
+    "The orchestrator does not allow logs: add it to its command permissions, or use "
+    "the development preset. Lines are collected from the next start on."
 )
 
 
@@ -57,14 +58,20 @@ def _allowed_commands(client: "OrchestratorClient") -> list[str] | None:
     return data_of(answer)["allowed_commands"]
 
 
-def _refusal_of_classes(client: "OrchestratorClient") -> HTTPException:
-    """Say why ``agent_classes`` was refused: an unknown command is a 403 too."""
+def _refusal_of(
+    client: "OrchestratorClient", command: str, not_allowed: str
+) -> HTTPException:
+    """Say why a command was refused: one it does not know is a 403 too."""
     answer = client.send_command("commands")
     # Without `commands` there is no telling: a missing permission is likelier.
     if answer.get("code") != 403:
-        if "agent_classes" not in data_of(answer)["total_available_commands"]:
-            return HTTPException(501, _NO_CLASSES)
-    return HTTPException(403, _CLASSES_NOT_ALLOWED)
+        if command not in data_of(answer)["total_available_commands"]:
+            return HTTPException(
+                501,
+                "The orchestrator is of an earlier version, which has no "
+                f"{command} command: update it.",
+            )
+    return HTTPException(403, not_allowed)
 
 
 def add_console_routes(
@@ -115,5 +122,33 @@ def add_console_routes(
         """Return how the agent classes in use are made and what connects them."""
         answer = client.send_command("agent_classes")
         if answer.get("code") == 403:
-            raise _refusal_of_classes(client)
+            raise _refusal_of(client, "agent_classes", _CLASSES_NOT_ALLOWED)
+        return data_of(answer)
+
+    @app.get("/api/logs", dependencies=protected)
+    def get_logs(
+        workload: str | None = None,
+        agent: str | None = None,
+        min_level: str | None = None,
+        text: str | None = None,
+        limit: int | None = None,
+        after_seq: int | None = None,
+        after_count: int | None = None,
+    ) -> dict[str, Any]:
+        """Return the newest lines the agents wrote, among those that match."""
+        filters = {
+            "workload": workload,
+            "agent": agent,
+            "min_level": min_level,
+            "text": text,
+            "limit": limit,
+            "after_seq": after_seq,
+            "after_count": after_count,
+        }
+        answer = client.send_command("logs", [json.dumps(filters)])
+        if answer.get("code") == 403:
+            raise _refusal_of(client, "logs", _LOGS_NOT_ALLOWED)
+        if answer.get("code") == 503:
+            # It answered that it collects nothing: a 503 here means no answer.
+            raise HTTPException(409, answer["error"])
         return data_of(answer)

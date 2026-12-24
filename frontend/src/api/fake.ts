@@ -4,9 +4,11 @@ import agentClasses from './fixtures/agent-classes.json';
 import agents from './fixtures/agents.json';
 import consoleInfo from './fixtures/console.json';
 import recorded from './fixtures/history.json';
+import recordedLogs from './fixtures/logs.json';
 import stats from './fixtures/stats.json';
 import status from './fixtures/status.json';
 import workloads from './fixtures/workloads.json';
+import type { LogLine, LogsAnswer } from './types';
 
 export interface Reply {
     status: number;
@@ -61,11 +63,32 @@ export function history(
     return { status: 200, body };
 }
 
+export const LOGS: LogsAnswer = recordedLogs.body;
+
+/** A recorded line with another number, and whatever else differs. */
+export function line(seq: number, changes: Partial<LogLine> = {}): LogLine {
+    return { ...LOGS.lines[0]!, seq, level: 'INFO', level_no: 20, ...changes };
+}
+
+export function lines(from: number, to: number, changes: Partial<LogLine> = {}): LogLine[] {
+    return Array.from({ length: to - from + 1 }, (_, i) => line(from + i, changes));
+}
+
+/** An answer with those lines, all there are unless `changes` tells of others. */
+export function logs(found: LogLine[], changes: Partial<LogsAnswer> = {}): LogsAnswer {
+    const last = found.at(-1)?.seq ?? 0;
+    return {
+        ...LOGS, lines: found, last_seq: last, count: last, skipped: 0, not_received: 0,
+        errors: 0, warnings: 0, ...changes,
+    };
+}
+
 export interface Fake {
     calls: Call[];
     /** The paths asked so far, without their queries. */
     paths: () => string[];
     history: Answer[];
+    logs: Answer[];
     /** Replaces the usual answer of every path. */
     every: Answer | null;
     post: Answer;
@@ -86,12 +109,13 @@ function reply({ status, body }: Reply): Response {
     return new Response(text, { status });
 }
 
-/** Stand in for fetch. Queued history answers go first, the last one stays. */
+/** Stand in for fetch. Queued answers of history and logs go first, the last one stays. */
 export function fakeFetch(): Fake {
     const fake: Fake = {
         calls: [],
         paths: () => fake.calls.map(call => call.path.split('?')[0]!),
         history: [history()],
+        logs: [recordedLogs],
         every: null,
         post: { status: 200, body: { status: 'success', data: {} } },
         manifest: { status: 200, body: { instance: INSTANCE, generation: 1, yaml: 'version: 1' } },
@@ -101,6 +125,9 @@ export function fakeFetch(): Fake {
         if (method === 'POST') return fake.post;
         if (path.startsWith('/api/history')) {
             return fake.history.length > 1 ? fake.history.shift()! : fake.history[0]!;
+        }
+        if (path.startsWith('/api/logs')) {
+            return fake.logs.length > 1 ? fake.logs.shift()! : fake.logs[0]!;
         }
         if (path === '/api/manifest') return fake.manifest;
         return USUAL[path] ?? { status: 404, body: { detail: 'Not Found' } };

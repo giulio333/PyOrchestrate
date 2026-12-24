@@ -20,6 +20,8 @@ export function complaints(page: Page): string[] {
     page.on('domcontentloaded', () => { leaving = false; });
     page.on('requestfailed', request => {
         const aborted = request.failure()?.errorText === 'net::ERR_ABORTED';
+        // The logs are given up with their page, and for those of other filters.
+        if (aborted && new URL(request.url()).pathname === '/api/logs') return;
         if (aborted && request.headers()['referer'] === left) return;
         if (aborted && leaving && new URL(request.url()).pathname.startsWith('/api/')) return;
         found.push(`failed ${request.url()}`);

@@ -46,6 +46,7 @@ class Sensor(PeriodicThreadAgent):
         """Open the channel of the sensor."""
         super().setup()
         self.latest = None
+        self.taken = 0
 
     def runner(self):
         """Take one reading, and keep it for whoever asks."""
@@ -53,6 +54,9 @@ class Sensor(PeriodicThreadAgent):
         if LOSE_ONE.acquire(blocking=False):
             raise RuntimeError("connection lost")
         self.latest = self.convert(294)
+        self.taken += 1
+        if self.taken % int(300 / SPEED) == 0:
+            self.logger.info(f"Read {self.latest:.1f} °C, {self.taken} readings so far")
 
     def convert(self, kelvin: float) -> float:
         """Turn a reading into the unit of the configuration."""
@@ -71,7 +75,9 @@ class Import(BaseThreadAgent):
     def execute(self):
         """Take its time, then succeed."""
         super().execute()
-        self.control_events.stop_event.wait(self.seconds / SPEED)
+        for part in range(1, 5):
+            self.control_events.stop_event.wait(self.seconds / 4 / SPEED)
+            self.logger.info(f"Part {part} of 4 is done")
 
 
 class Report(Import):
@@ -89,7 +95,11 @@ class Export(BaseThreadAgent):
     def execute(self):
         """Go on until it is stopped."""
         super().execute()
-        self.control_events.stop_event.wait()
+        self.logger.warning("The disk is 91% full: old archives are not removed")
+        rows = 0
+        while not self.control_events.stop_event.wait(20 / SPEED):
+            rows += 5000
+            self.logger.info(f"Archived {rows} rows")
 
 
 def settle(engine: Orchestrator, seconds: float = 30) -> None:

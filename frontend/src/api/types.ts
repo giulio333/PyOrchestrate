@@ -241,6 +241,44 @@ export interface ClassesAnswer {
     routes: { address: string; service: string; capabilities: string[] }[];
 }
 
+/** What an agent wrote with its logger, or the orchestrator in its name. */
+export interface LogLine {
+    /** The order in which the lines were received. */
+    seq: number;
+    /** When it was written, on the clock of the agent. */
+    t: number;
+    level: string;
+    level_no: number;
+    /** `pool/child` for the child of a pool. */
+    agent: string;
+    workload: string | null;
+    instance_id: string;
+    generation: number;
+    message: string;
+    /** Where an exception came from. */
+    trace: string | null;
+    /** The message or the trace was longer than what is kept. */
+    cut: boolean;
+    /** Lines of the agent lost just before this one. */
+    not_received: number;
+    by_orchestrator: boolean;
+}
+
+/** The newest lines among those asked for. The counts leave out the level and the text. */
+export interface LogsAnswer {
+    lines: LogLine[];
+    last_seq: number;
+    count: number;
+    skipped: number;
+    not_received: number;
+    errors: number;
+    warnings: number;
+    /** The lowest level that is collected. */
+    level: string;
+    instance: string;
+    now: number;
+}
+
 /** What the console reads of `GET /api/orchestrator/status`. */
 export interface EngineStatus {
     run_mode?: string;

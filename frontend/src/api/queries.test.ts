@@ -3,14 +3,16 @@ import {
 } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { setToken } from './client';
-import { event, type Fake, fakeFetch, history, INSTANCE } from './fake';
+import { event, type Fake, fakeFetch, history, INSTANCE, LOGS } from './fake';
 import consoleInfo from './fixtures/console.json';
 import controlDisabled from './fixtures/error-control-disabled.json';
 import wrongToken from './fixtures/error-wrong-token.json';
 import workloads from './fixtures/workloads.json';
+import type { LogFilters } from './logs';
 import {
     askForManifest, askForStats, cancelMutation, changeToken, classesQuery, consoleQuery, ENGINE_KEY,
-    engineError, engineQuery, holdReadings, rerunMutation, retryDelay, scaleMutation,
+    engineError, engineQuery, holdReadings, logsError, logsQuery, rerunMutation,
+    retryDelay, scaleMutation,
 } from './queries';
 import type { Workload } from './types';
 
@@ -621,4 +623,138 @@ test('opening a page reads the classes again: Services and Routes are not watche
         return classReadings();
     };
     expect([await open(), await open()]).toEqual([1, 2]);
+});
+
+const FILTERS: LogFilters = { workload: '', agent: '', level: '', text: '' };
+const logReadings = () => fake.calls.map(call => call.path)
+    .filter(path => path.startsWith('/api/logs'));
+
+function watchLogs(filters = FILTERS) {
+    const observer = new QueryObserver(client, logsQuery(client, filters));
+    stops.push(observer.subscribe(() => {}));
+    return observer;
+}
+
+test('the logs are read every second, going on from the reading before', async () => {
+    const observer = watchLogs();
+    await tick();
+    expect(logReadings()).toEqual(['/api/logs']);
+    await tick(999);
+    expect(logReadings()).toHaveLength(1);
+    await tick(1);
+    expect(logReadings()[1]).toBe('/api/logs?after_seq=19&after_count=19');
+    expect(observer.getCurrentResult().data?.items.length).toBeGreaterThan(19);
+    // Nobody else reads them.
+    watch();
+    stops.shift()!();
+    const before = logReadings().length;
+    await tick(5000);
+    expect(logReadings()).toHaveLength(before);
+});
+
+test('other filters are read from the start', async () => {
+    const observer = watchLogs();
+    await tick(1000);
+    observer.setOptions(logsQuery(client, { ...FILTERS, level: 'error' }));
+    await tick();
+    expect(logReadings().at(-1)).toBe('/api/logs?min_level=ERROR');
+    // Back to those of before: what was held is gone, and no hole is made up.
+    observer.setOptions(logsQuery(client, FILTERS));
+    await tick();
+    expect(logReadings().at(-1)).toBe('/api/logs');
+});
+
+test('no logs are read for a tab that is hidden, and at once when it is back', async () => {
+    watchLogs();
+    await tick();
+    focusManager.setFocused(false);
+    await tick(60_000);
+    expect(logReadings()).toHaveLength(1);
+    focusManager.setFocused(true);
+    await tick();
+    expect(logReadings()).toHaveLength(2);
+});
+
+test('the logs wait while the orchestrator is busy with one command', async () => {
+    const observer = watchLogs();
+    await tick();
+    fake.every = 'hang';
+    await tick(1000);
+    fake.every = null;
+    const release = holdReadings(client);
+    await tick();
+    expect(fake.calls.at(-1)!.init.signal?.aborted).toBe(true);
+    await tick(30_000);
+    expect(logReadings()).toHaveLength(2);
+    expect(logsError(client, observer.getCurrentResult())).toBeNull();
+    release();
+    await tick(1000);
+    expect(logReadings().length).toBeGreaterThan(2);
+    const before = logReadings().length;
+    await tick(1000);
+    expect(logReadings()).toHaveLength(before + 1);
+});
+
+const refusal = { status: 403, body: { detail: 'The orchestrator does not allow logs' } };
+
+test('the logs are asked less often while there is an error', async () => {
+    fake.logs = [refusal];
+    watchLogs();
+    await tick();
+    for (const delay of [4000, 8000, 15_000, 15_000]) {
+        const before = logReadings().length;
+        await tick(delay - 1);
+        expect(logReadings()).toHaveLength(before);
+        await tick(1);
+        expect(logReadings()).toHaveLength(before + 1);
+    }
+    fake.logs = [{ status: 200, body: LOGS }];
+    await tick(15_000);
+    const before = logReadings().length;
+    await tick(1000);
+    expect(logReadings()).toHaveLength(before + 1);
+});
+
+test('why there are no logs is still known while they are asked again', async () => {
+    fake.logs = [refusal];
+    const observer = watchLogs();
+    await tick();
+    const reason = () => logsError(client, observer.getCurrentResult())?.message;
+    expect(reason()).toBe(refusal.body.detail);
+    fake.every = 'hang';
+    await tick(4000);
+    expect(observer.getCurrentResult().error).toBeNull();
+    expect(reason()).toBe(refusal.body.detail);
+});
+
+test('the logs are read at once when the orchestrator answers again', async () => {
+    watch();
+    watchLogs();
+    await tick();
+    fake.every = 'down';
+    // The logs have just failed again, and would wait 15 s; the engine is asked in half a one.
+    await tick(28_500);
+    fake.every = null;
+    const before = logReadings().length;
+    await tick(400);
+    expect(logReadings()).toHaveLength(before);
+    await tick(200);
+    expect(logReadings()).toHaveLength(before + 1);
+    await tick(1000);
+    expect(logReadings()).toHaveLength(before + 2);
+});
+
+test('no logs are asked with a token that is refused, until it is another', async () => {
+    fake.logs = [wrongToken];
+    watchLogs();
+    await tick(60_000);
+    expect(logReadings()).toHaveLength(1);
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await tick(5000);
+    expect(logReadings()).toHaveLength(1);
+    fake.logs = [{ status: 200, body: LOGS }];
+    changeToken(client, 'another');
+    await tick(1000);
+    expect(logReadings().length).toBeGreaterThan(1);
 });

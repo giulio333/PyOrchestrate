@@ -1,9 +1,12 @@
 // The agents of a workload that run now.
+import { Link } from 'react-router';
 import type { EngineState } from '../api/state';
 import type { Agent, AgentStats, Workload } from '../api/types';
 import type { Run } from '../timeline/runs';
+import { AgentName } from '../ui/AgentName';
 import { Chip } from '../ui/Chip';
 import { duration } from '../ui/format';
+import { logsHref } from './Logs/filters';
 import pages from './Overview.module.css';
 import styles from './Workload.module.css';
 
@@ -16,21 +19,6 @@ function measures(stats: AgentStats | undefined) {
         cpu === null ? 'Not measured' : `${cpu.toFixed(1)}%`,
         memory === null ? 'Not measured' : `${memory.toFixed(1)} MB`,
     ];
-}
-
-// The last characters of a name are what tells the replicas apart.
-const TAIL = 8;
-
-/** A name too wide for its cell is cut in the middle. */
-function AgentName({ name }: { name: string }) {
-    // Too short to leave something before the dots.
-    if (name.length <= TAIL + 4) return <span className={styles.name} title={name}>{name}</span>;
-    return (
-        <span className={`${styles.name} ${styles.cut}`} title={name}>
-            <span>{name.slice(0, -TAIL)}</span>
-            <span>{name.slice(-TAIL)}</span>
-        </span>
-    );
 }
 
 function Replica({ agent, stats, run, workload, now }: {
@@ -46,7 +34,10 @@ function Replica({ agent, stats, run, workload, now }: {
             <th scope="row" aria-label={older
                 ? `${agent.agent_name} Revision ${agent.revision}` : agent.agent_name}>
                 <span className={styles.agent}>
-                    <AgentName name={agent.agent_name} />
+                    <Link to={logsHref({ agent: agent.agent_name })}
+                        aria-label={`Logs of ${agent.agent_name}`}>
+                        <AgentName name={agent.agent_name} />
+                    </Link>
                     {older && <Chip>Revision {agent.revision}</Chip>}
                 </span>
             </th>

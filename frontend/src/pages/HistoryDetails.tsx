@@ -1,9 +1,11 @@
 // What is under a row once it is opened: the data of its event, or its events.
+import { Link } from 'react-router';
 import type { HistoryEvent } from '../api/types';
 import { Button } from '../ui/Button';
 import { clock } from '../ui/format';
 import { isRollout, type Row } from './happened';
 import styles from './History.module.css';
+import { logsHref } from './Logs/filters';
 
 export interface RecordedProps {
     event: HistoryEvent;
@@ -34,9 +36,12 @@ function Recorded({ event, all, onOnly }: RecordedProps) {
             {!data.length && <p>Nothing else was recorded</p>}
             {category && <p>Category: {category}</p>}
             {agent !== null && (
-                <Button onClick={() => onOnly(event)}>
-                    {all ? 'Only this agent' : 'Every event of this agent'}
-                </Button>
+                <div className={styles.ways}>
+                    <Button onClick={() => onOnly(event)}>
+                        {all ? 'Only this agent' : 'Every event of this agent'}
+                    </Button>
+                    <Link to={logsHref({ agent })}>Logs of this agent</Link>
+                </div>
             )}
         </div>
     );

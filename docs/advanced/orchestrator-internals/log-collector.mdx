@@ -6,7 +6,8 @@ description: How what the agents write with their logger reaches the orchestrato
 # LogCollector
 
 An agent writes with `self.logger` to the console and to its own file. The orchestrator
-also collects those lines in memory, so that a client can read them with the
+also collects those lines in memory, for the [Logs page](/cli/web-interface#logs) of the web
+console and for any client that sends the
 [`logs` command](/advanced/orchestrator-internals/command-interface#read-the-logs-of-the-agents).
 What the agents write does not change, and neither do the console and the files.
 
@@ -70,12 +71,12 @@ All of it still goes where that logger writes.
 |---|---|
 | Lines of each agent | The last 1000, or `logs_lines_per_agent` |
 | Errors of each agent | The last 100 besides, from `ERROR` up |
-| Agents that ended | The last 20; those without errors leave first |
+| Agents that ended | The last 20 with errors, and the last 20 without |
 | A message, and a trace | 8192 characters each; `cut` says that there was more |
 
 Every agent has a space of its own, so one that writes a lot takes nothing from the others,
-nor from its own errors. Everything is lost when the orchestrator stops: the files are the
-complete record.
+nor from its own errors. Everything is lost when the orchestrator stops: the files have all
+that the agents wrote, but neither the `trace` of a crash nor the lines the orchestrator adds.
 
 ## Exceptions
 

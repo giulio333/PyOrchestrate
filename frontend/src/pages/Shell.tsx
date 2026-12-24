@@ -20,7 +20,7 @@ import styles from './Shell.module.css';
 import { Token } from './Token';
 
 const PAGES: Record<string, PageName> = {
-    '/agents': 'Agents', '/history': 'History', '/manifest': 'Manifest',
+    '/agents': 'Agents', '/history': 'History', '/logs': 'Logs', '/manifest': 'Manifest',
 };
 
 /** Until it is done the orchestrator is asked nothing else, and every page stands still. */

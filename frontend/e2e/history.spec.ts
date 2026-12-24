@@ -238,6 +238,20 @@ test('opens a row, one at a time, with what was recorded', async ({ page, consol
     await expect(items(page).filter({ hasText: 'Nothing else was recorded' })).toHaveCount(1);
 });
 
+test('an event of an agent leads to its logs', async ({ page, console }) => {
+    await open(page, console);
+    const logs = page.getByRole('link', { name: 'Logs of this agent' });
+    await row(page, 'INIT').click();
+    await expect(list(page).locator('dl')).toHaveCount(1);
+    await expect(logs).toHaveCount(0);
+    await row(page, 'cleanup failed').click();
+    await expect(logs).toHaveAttribute('href', '/logs?agent=cleanup');
+    await logs.click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Logs');
+    await expect(page.getByRole('log')).toContainText('RuntimeError: disk full');
+    await expect(page.getByRole('log')).not.toContainText('publisher');
+});
+
 test('opens, closes and filters from the keyboard', async ({ page, console }) => {
     await open(page, console);
     const ready = row(page, /publisher.*agent_ready/);

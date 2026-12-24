@@ -347,15 +347,15 @@ def test_the_last_seq_moves_also_when_nothing_matches():
     assert (page.lines, page.last_seq) == ([], 3)
 
 
-def test_ended_agents_leave_from_the_oldest_and_those_with_errors_last():
+def test_agents_that_ended_leave_from_the_oldest_of_their_kind():
     agents = Agents()
-    agents.write("failed", level_no=40)
     for number in range(25):
+        agents.write(f"failed-{number}", level_no=40)
         agents.write(f"done-{number}")
 
     kept = {line.source.agent for _, line in agents.read().lines}
 
-    assert kept == {"failed", *(f"done-{number}" for number in range(6, 25))}
+    assert kept == {f"{kind}-{n}" for kind in ("failed", "done") for n in range(5, 25)}
 
 
 def test_a_live_agent_is_never_dropped():

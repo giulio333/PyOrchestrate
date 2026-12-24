@@ -4,7 +4,7 @@ import styles from './Header.module.css';
 import { Mark } from './Mark';
 import { useReducedMotion } from './motion';
 
-export type PageName = 'Overview' | 'Agents' | 'History' | 'Manifest';
+export type PageName = 'Overview' | 'Agents' | 'History' | 'Logs' | 'Manifest';
 
 export interface HeaderProps {
     current: PageName;
@@ -32,6 +32,7 @@ export function Header({ current, home = '/', address, lost, doing, search }: He
                 <Link to={home} viewTransition={moves} aria-current={mark('Overview')}>Overview</Link>
                 <Link to="/agents" aria-current={mark('Agents')}>Agents</Link>
                 <Link to="/history" aria-current={mark('History')}>History</Link>
+                <Link to="/logs" aria-current={mark('Logs')}>Logs</Link>
                 <Link to="/manifest" aria-current={mark('Manifest')}>Manifest</Link>
             </nav>
             {(address || doing) && (

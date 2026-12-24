@@ -47,6 +47,7 @@ def _told(seq: int, line: LogLine) -> dict[str, Any]:
         "seq": seq,
         "t": line.t,
         "level": line.level,
+        "level_no": line.level_no,
         "agent": source.agent,
         "workload": source.workload,
         "instance_id": source.instance_id,

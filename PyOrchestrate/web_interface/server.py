@@ -21,6 +21,7 @@ import uvicorn
 from PyOrchestrate import __version__
 from PyOrchestrate.client import OrchestratorUnavailable, request
 from PyOrchestrate.cli import CLIConstants
+from PyOrchestrate.core.utilities.messaging import is_local_only
 from PyOrchestrate.web_interface.console_api import add_console_routes
 from PyOrchestrate.web_interface.manifest_api import add_manifest_routes
 from PyOrchestrate.web_interface.pages import add_page_routes
@@ -38,6 +39,11 @@ class WebServerConfig(BaseModel):
     cors_origins: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
 
+_OPEN_TO_OTHERS = (
+    "Warning: other machines can reach this address and no token is asked. Whoever "
+    "does can read the orchestrator, and what the agents write if it allows logs{more}. "
+    "Add --enable-auth to ask for one."
+)
 _NOT_JSON = (
     "A POST from a browser needs Content-Type: application/json, which another "
     "site cannot send without permission."
@@ -363,6 +369,12 @@ class PyOrchestrateWebServer:
         )
 
 
+def _is_open_to_others(config: WebServerConfig) -> bool:
+    """Tell whether another machine can read the API without a token."""
+    host = f"[{config.host}]" if ":" in config.host else config.host
+    return not config.enable_auth and not is_local_only(f"tcp://{host}:{config.port}")
+
+
 def create_app(config: WebServerConfig) -> FastAPI:
     """Factory function to create the FastAPI app."""
     server = PyOrchestrateWebServer(config)
@@ -411,6 +423,9 @@ def main():
     print(f"Connecting to orchestrator at: {config.socket_path}")
     if config.enable_auth:
         print("Authentication: ENABLED")
+    if _is_open_to_others(config):
+        more = ", and change its workloads and configuration"
+        print(_OPEN_TO_OTHERS.format(more=more if config.allow_control else ""))
 
     try:
         server.run()

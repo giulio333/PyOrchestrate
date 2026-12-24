@@ -9,6 +9,7 @@ import argparse
 from collections.abc import Callable
 import multiprocessing
 import os
+import queue
 import sys
 import time
 
@@ -31,6 +32,7 @@ from PyOrchestrate.core.agent import (
     PoolThreadAgent,
 )
 from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.core.logs.line import LogSource
 
 
 class Collector(BaseProcessAgent):
@@ -182,6 +184,23 @@ class Hasty(LoopingThreadAgent):
         self.control_events.stop_event.wait(0.2)
 
 
+# What the writer is to write next: a level and a message.
+SAID: queue.SimpleQueue[tuple[str, str]] = queue.SimpleQueue()
+
+
+class Writer(BaseThreadAgent):
+    """Writes what the test tells it to."""
+
+    def execute(self):
+        super().execute()
+        while not self.control_events.stop_event.is_set():
+            try:
+                level, message = SAID.get(timeout=0.05)
+            except queue.Empty:
+                continue
+            self.logger.log(level, message)
+
+
 class Drain(LoopingProcessAgent):
     """Empties a queue."""
 
@@ -278,6 +297,9 @@ EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
         DeploymentSpec("drain", AgentTemplate(Drain), 1)
     ),
     "crew": lambda engine: engine.apply(DeploymentSpec("crew", AgentTemplate(Crew), 1)),
+    "writer": lambda engine: engine.apply(
+        DeploymentSpec("writer", AgentTemplate(Writer), 1)
+    ),
     "namesakes": lambda engine: [
         engine.apply(DeploymentSpec(name, AgentTemplate(made(doc)), 1))
         for name, doc in (("made-a", "The first one."), ("made-b", "The second one."))
@@ -306,17 +328,44 @@ def forget(engine: Orchestrator, name: str) -> None:
         time.sleep(0.01)
 
 
+def write(engine: Orchestrator, command: str, rest: str) -> bool:
+    """Have the writer write; False if the command is about something else.
+
+    ``say <level> <message>`` is one line, ``flood <n>`` that many at once and
+    ``long <n>`` one of n characters. ``lose <n>`` says that its last n lines were lost,
+    as the end of an agent in a process does: one in a thread never loses any.
+    """
+    if command == "say":
+        level, message = rest.split(" ", 1)
+        SAID.put((level, message))
+    elif command == "flood":
+        for number in range(1, int(rest) + 1):
+            SAID.put(("INFO", f"Line {number}"))
+    elif command == "long":
+        SAID.put(("INFO", "x" * int(rest)))
+    elif command == "lose":
+        assert engine._log_collector is not None
+        source = LogSource("writer", "writer", "0" * 32, 1)
+        engine._log_collector.finish(source, int(rest))
+    else:
+        return False
+    return True
+
+
 def obey(engine: Orchestrator) -> None:
     """Do what the test writes, one command a line, until the input is closed.
 
     ``remove <name>`` forgets a workload; ``swap <name>`` then creates it again
     with the other type; ``rollout collector`` replaces its replicas with those of
     a new revision. ``replace <name>`` gives a Deployment another class, for ``ticker``
-    one of the same name, which its replicas take only with ``finish <name>``.
+    one of the same name, which its replicas take only with ``finish <name>``. The
+    commands of ``write`` are for the workload of ``--extra writer``.
     """
     while received := os.read(sys.stdin.fileno(), 1024):
         for line in received.decode().splitlines():
             command, name = line.split(" ", 1)
+            if write(engine, command, name):
+                continue
             if command == "rollout":
                 engine.apply(DeploymentSpec(name, collector(interval=2.0), 3))
                 engine.rollout(name)
