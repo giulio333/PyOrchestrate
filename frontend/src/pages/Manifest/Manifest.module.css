@@ -57,6 +57,8 @@
             'top'
             'changes'
             'body';
+        /* Room to scroll, for what is at the end to stay where it is when they swap. */
+        padding-bottom: 50vh;
     }
 
     .page .aside {
@@ -176,6 +178,11 @@
     gap: 10px;
 }
 
+/* One that adds to a resource, after what the resource has. */
+.resource .adder {
+    margin-top: 14px;
+}
+
 .adder h3 {
     margin: 0;
     color: var(--ink-soft);
@@ -223,6 +230,10 @@
 }
 
 /* ---- The changes ---- */
+
+.title {
+    scroll-margin-top: var(--space-6);
+}
 
 .changes {
     display: flex;

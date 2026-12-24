@@ -302,6 +302,17 @@ describe('preview and apply', () => {
         expect(after(read, received(manifest({ generation: 6 }), 12)).applied).toBe(false);
     });
 
+    test('what was applied to one that was started again meanwhile is a draft again', () => {
+        const applied = after(PREVIEWED, { type: 'submitted', what: 'apply' },
+            { type: 'applied', at: 10 });
+        const again = after(applied, received(manifest({ instance: 'other' }), 11));
+        expect(again).toMatchObject({ busy: null, applied: false, draft: PREVIEWED.draft,
+            elsewhere: ['The orchestrator was started again'] });
+        // Unless it has it all the same.
+        const same = after(applied, received(manifest({ instance: 'other', view: TWO }), 11));
+        expect(same).toMatchObject({ busy: null, draft: null, elsewhere: [] });
+    });
+
     test('a state that can no longer be read lets the page go', () => {
         const applied = after(PREVIEWED, { type: 'submitted', what: 'apply' },
             { type: 'applied', at: 10 });

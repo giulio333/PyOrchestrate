@@ -128,7 +128,7 @@ describe('edits', () => {
         void store.edit(() => [setText(LIMIT, '5')], { key, value: '5' });
         await tick();
         expect(store.state.refused[key]?.detail)
-            .toBe('The web server does not answer. Press Enter here to send it again');
+            .toBe('The web server does not answer. Enter the field and leave it to send it again');
         answers('down');
         void store.edit(setReplicas(2));
         await tick();

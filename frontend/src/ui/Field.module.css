@@ -65,8 +65,22 @@
     overflow-wrap: anywhere;
 }
 
+/* Its text lines up with that of the fields around it. */
+.fact {
+    min-height: var(--space-8);
+}
+
+.fact .box {
+    padding-left: 14px;
+    overflow-wrap: anywhere;
+}
+
 /* On a phone the label goes above. */
 @media (max-width: 600px) {
+    .fact .box {
+        padding-left: 0;
+    }
+
     .field > label,
     .label {
         flex-basis: 100%;

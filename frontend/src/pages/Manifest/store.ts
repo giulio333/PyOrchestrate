@@ -17,6 +17,7 @@ import { exists } from './fields';
 const CHECK_MS = 400;
 // More than the server waits for the orchestrator: 5 s to find it, 30 s for its answer.
 const PATIENCE_MS = 40_000;
+const AGAIN = 'Enter the field and leave it to send it again';
 // What a person does with a control: the click has ended, and the browser would put
 // back a control whose new state is not drawn at once.
 const DIRECT = new Set<DraftAction['type']>(['typed', 'adding', 'confirmed', 'overridden']);
@@ -142,7 +143,8 @@ export class DraftStore {
             this.dispatch({ type: 'edited', yaml, view, key: field?.key });
             return true;
         } catch (error) {
-            const again = field && !isWrong(error) ? '. Press Enter here to send it again' : '';
+            // Not a key: in a value of several lines Enter is a line, and some have none.
+            const again = field && !isWrong(error) ? `. ${AGAIN}` : '';
             this.dispatch({ type: 'failed', detail: reasonOf(error) + again, ...field });
             return false;
         }

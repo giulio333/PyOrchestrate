@@ -41,9 +41,7 @@ export function Section({ title, children }: { title: string; children: ReactNod
 }
 
 /** When it goes with the focus in it, the focus goes to the title of its section. */
-export function Resource({ name, action, children }: {
-    name: string; action: ReactNode; children?: ReactNode;
-}) {
+export function Removable({ className, children }: { className?: string; children: ReactNode }) {
     const box = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
         const element = box.current!;
@@ -57,11 +55,17 @@ export function Resource({ name, action, children }: {
             });
         };
     }, []);
+    return <div ref={box} className={className}>{children}</div>;
+}
+
+export function Resource({ name, action, children }: {
+    name: string; action: ReactNode; children?: ReactNode;
+}) {
     return (
-        <div ref={box} className={styles.resource}>
+        <Removable className={styles.resource}>
             <div className={styles.head}><h3>{name}</h3>{action}</div>
             {children}
-        </div>
+        </Removable>
     );
 }
 

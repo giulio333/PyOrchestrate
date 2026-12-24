@@ -1,5 +1,5 @@
-// The state of the page that edits the running configuration. The draft is YAML
-// text, as the server writes it: nothing here turns a number into one of JavaScript.
+// The state of the page that edits the running configuration. The draft is YAML text:
+// nothing here turns a number into one of JavaScript.
 import type { ManifestChange, ManifestState, ManifestView } from '../../api/types';
 import { compare, differences } from './edits';
 import { exists } from './fields';
@@ -199,16 +199,17 @@ const submitting = {
     received: (state, { live, asked }) => {
         const { busy, epoch } = state;
         if (asked < epoch || busy === 'preview' || busy === 'apply') return state;
+        const old = state.live;
+        const same = (...names: (keyof ManifestState)[]) => names.every(k => old?.[k] === live[k]);
+        // Started again since, from its file: what was applied is a draft once more.
+        if (busy && !same('instance')) return moved({ ...state, busy: null }, live);
         if (busy) return { ...state, live, draft: null, busy: null, elsewhere: [] };
-        const same = (...names: (keyof ManifestState)[]) =>
-            names.every(name => state.live?.[name] === live[name]);
         if (!same('instance', 'generation')) return moved(state, live);
-        // Drawn again only for what may differ: the server was started again.
+        // Drawn again only for what may differ, when the server was started again.
         return same('can_apply', 'read_only') ? state : { ...state, live };
     },
     unread: state => (state.busy === 'reading' ? { ...state, busy: null } : state),
-    submitted: (state, { what }) =>
-        ({ ...state, busy: what, applied: false, stopped: null }),
+    submitted: (state, { what }) => ({ ...state, busy: what, applied: false, stopped: null }),
     previewed: (state, { yaml, instance, generation, changes }) => ({
         ...state, busy: null, previewed: { yaml, instance, generation, changes },
         elsewhere: [], confirmed: false, failure: null,

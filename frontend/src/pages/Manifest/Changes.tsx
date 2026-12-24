@@ -1,5 +1,7 @@
 // What would happen, and the one button that first asks and then does it.
-import { type KeyboardEvent, useEffect, useState } from 'react';
+import {
+    type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState,
+} from 'react';
 import type { ManifestState, Workload } from '../../api/types';
 import { Button } from '../../ui/Button';
 import { ChangeRow } from '../../ui/ChangeRow';
@@ -66,6 +68,21 @@ function Change({ name, removed, word, fields, effect }: Row) {
     );
 }
 
+/** A new preview is seen from its beginning: it says what the button under it will do. */
+function useSeen(title: RefObject<HTMLElement | null>, preview: object | null) {
+    const last = useRef(preview);
+    useLayoutEffect(() => {
+        if (last.current === preview) return;
+        last.current = preview;
+        if (!preview) return;
+        const { top } = title.current!.getBoundingClientRect();
+        // With the title at the bottom of the screen, the list would be under it.
+        if (top < 0 || top > window.innerHeight / 2) {
+            title.current!.scrollIntoView({ block: 'start', behavior: 'instant' });
+        }
+    }, [title, preview]);
+}
+
 function Previewed() {
     const { store, state } = useDraft();
     if (!isPreviewed(state)) return null;
@@ -121,11 +138,14 @@ export function Changes({ live, workloads, current }: {
     // Loading it over a draft would lose the draft.
     const canGoBack = state.previous !== null && state.previous !== yamlOf(state)
         && state.busy === null && !isEditing(state);
+    const title = useRef<HTMLHeadingElement>(null);
+    useSeen(title, state.previewed);
     return (
         <aside className={`${pages.aside} ${styles.aside}`}>
             <section aria-label="Changes">
-                <h2 className={pages.heading}>Changes</h2>
-                <Previewed />
+                <h2 ref={title} className={`${pages.heading} ${styles.title}`}>Changes</h2>
+                {/* Here before what it announces. */}
+                <div aria-live="polite"><Previewed /></div>
                 <div className={styles.buttons}>
                     <Main current={current} />
                     {state.stopped && <Notice tone="bad">{state.stopped}</Notice>}

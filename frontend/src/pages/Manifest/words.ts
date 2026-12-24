@@ -1,10 +1,10 @@
 // What the page says: of the draft, beside a field, and in the file to keep.
 import type { ManifestState, ManifestView, Workload } from '../../api/types';
 import { type Note, settled } from '../headline';
-import type { DraftState } from './draft';
-import { lookUp, type Path } from './edits';
+import { type DraftState, isPreviewed } from './draft';
+import { differences, lookUp, type Path } from './edits';
 import { settingsOf } from './fields';
-import { countOf, described } from './rows';
+import { described } from './rows';
 
 /** `collector interval`: what a person calls the field that goes by `key`. */
 export function fieldName(key: string): string {
@@ -22,18 +22,25 @@ function trouble({ draft, failure, refused }: DraftState): Note | null {
     return failure ? { note: failure, tone: 'bad' } : null;
 }
 
+/** Only the server knows how many changes a draft makes, and says it in a preview. */
+function ofDraft(state: DraftState): Note {
+    const { live, draft, previewed } = state;
+    const count = isPreviewed(state) ? previewed!.changes.length : null;
+    if (count === 0 || !differences(live!.view, draft!.view!).length) {
+        return { note: 'Your draft says what is already running' };
+    }
+    const has = count === null ? 'You have a draft'
+        : `Your draft has ${count} ${count === 1 ? 'change' : 'changes'}`;
+    return { note: `${has}. Nothing changes until you apply it.` };
+}
+
 /** The one line under the title. `current`: the last reading brought the state. */
 export function noteOf(state: DraftState, current: boolean): Note {
     const { live, draft, busy, applied } = state;
     if (live && !live.can_apply) return { note: `Read only. ${live.read_only}` };
     const wrong = trouble(state);
     if (wrong) return wrong;
-    if (draft && busy !== 'reading') {
-        const count = countOf(state);
-        if (!count) return { note: 'Your draft says what is already running' };
-        const changes = `${count} ${count === 1 ? 'change' : 'changes'}`;
-        return { note: `Your draft has ${changes}. Nothing changes until you apply it.` };
-    }
+    if (draft && busy !== 'reading') return ofDraft(state);
     if (!current) return { note: 'This is the last known state' };
     if (applied) return { note: 'Applied', tone: 'good' };
     return { note: 'The page follows the orchestrator' };

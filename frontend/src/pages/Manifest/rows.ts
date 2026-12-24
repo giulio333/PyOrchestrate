@@ -93,12 +93,3 @@ export function changeRows(state: DraftState): Row[] {
         };
     });
 }
-
-/** Changes are counted by what they are made to, as the server does once asked. */
-export function countOf(state: DraftState): number {
-    if (isPreviewed(state)) return state.previewed!.changes.length;
-    if (!state.live || !state.draft) return 0;
-    const places = differences(state.live.view, viewOf(state))
-        .map(({ path }) => JSON.stringify(path.slice(0, path[0] === 'gateway' ? 3 : 2)));
-    return new Set(places).size;
-}

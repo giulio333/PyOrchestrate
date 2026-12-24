@@ -39,11 +39,9 @@ function Form({ live, data, shown }: { live: ManifestState; data: EngineState; s
     const view = viewOf(state);
     const { workloads } = data;
     const wrong = state.draft !== null && !state.draft.view;
-    const box = useRef<HTMLFieldSetElement>(null);
-    useStillField(box);
     return (
         // The form is of a text that can be read, and not while it is being applied.
-        <fieldset ref={box} className={`${styles.form} ${wrong ? styles.off : ''}`}
+        <fieldset className={`${styles.form} ${wrong ? styles.off : ''}`}
             aria-label="Configuration" hidden={!shown} disabled={wrong || state.busy !== null}>
             <Deployments live={live} view={view} workloads={workloads} />
             <ConfigMaps live={live} view={view} />
@@ -61,6 +59,8 @@ function Loaded({ live, data, refusal, answered }: {
     const { store, state } = useDraft();
     const [shown, setShown] = useState('form');
     useStillUnderPointer(store);
+    const body = useRef<HTMLDivElement>(null);
+    useStillField(body);
     const { note, tone } = noteOf(state, answered && !refusal);
     // Just opened, the state may be of the last visit: it is not one to apply on.
     const current = answered && data.manifest !== null && !refusal;
@@ -83,7 +83,7 @@ function Loaded({ live, data, refusal, answered }: {
                     <Choice label="View" options={VIEWS} value={shown} onChange={setShown} />
                 </div>
             </div>
-            <div className={styles.body}>
+            <div ref={body} className={styles.body}>
                 {/* Both stay: what is written to add something is in one of them. */}
                 <Form live={live} data={data} shown={shown === 'form'} />
                 {shown === 'yaml' && <Yaml />}

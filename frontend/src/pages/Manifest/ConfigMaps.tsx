@@ -1,9 +1,10 @@
 // Values shared by several Deployments. They have no type but the one they were given.
 import type { ManifestState, ManifestView, Setting } from '../../api/types';
-import { Adder, typedValue } from './Adder';
+import { Adder } from './Adder';
+import { typedValue } from './adding';
 import { lookUp, newValue, type ReadAs, remove, valueEdits } from './edits';
 import { textOf } from './fields';
-import { Action, Resource, Row, Section, TextField } from './Parts';
+import { Action, Removable, Resource, Row, Section, TextField } from './Parts';
 import { useDraft } from './useDraft';
 import { wasHint } from './words';
 
@@ -13,16 +14,18 @@ function Value({ map, name, value, was }: {
     const { store } = useDraft();
     const path = ['configMaps', map, name];
     return (
-        <Row actions={(
-            <Action name={`Remove ${name} from ${map}`}
-                onPress={() => void store.edit(() => [remove(path)])}>
-                Remove
-            </Action>
-        )}>
-            <TextField path={path} label={name} name={`${map} ${name}`} value={textOf(value)}
-                build={text => () => valueEdits(path, null, value, text)} placeholder="Empty"
-                hint={wasHint(was && textOf(was), textOf(value))} />
-        </Row>
+        <Removable>
+            <Row actions={(
+                <Action name={`Remove ${name} from ${map}`}
+                    onPress={() => void store.edit(() => [remove(path)])}>
+                    Remove
+                </Action>
+            )}>
+                <TextField path={path} label={name} name={`${map} ${name}`} value={textOf(value)}
+                    build={text => () => valueEdits(path, null, value, text)} placeholder="Empty"
+                    hint={wasHint(was && textOf(was), textOf(value))} />
+            </Row>
+        </Removable>
     );
 }
 

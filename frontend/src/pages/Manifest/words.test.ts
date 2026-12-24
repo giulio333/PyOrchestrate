@@ -4,7 +4,7 @@ import { job, workload } from '../../timeline/fake';
 import { type DraftAction, type DraftState, reduce, START } from './draft';
 import { manifest, VIEW, viewWith } from './fake';
 import { keyOf } from './fields';
-import { changeRows, countOf } from './rows';
+import { changeRows } from './rows';
 import {
     fieldName, fileOf, jobState, noteOf, readyHint, settingHint, wasHint,
 } from './words';
@@ -50,16 +50,18 @@ describe('the note says one thing', () => {
             .toEqual({ note: 'site limit: to finish', tone: 'bad' });
     });
 
-    test('how much the draft changes, as the server counts it once it has', () => {
+    test('that there is a draft, and how much it changes once the server has said it', () => {
+        // One edit of a ConfigMap may replace the replicas of many Deployments.
         expect(note(after(...drafted())).note)
-            .toBe('Your draft has 2 changes. Nothing changes until you apply it.');
-        const one = viewWith(view => { view.deployments.collector!.replicas = 2; });
-        expect(note(after(...drafted(one))).note)
+            .toBe('You have a draft. Nothing changes until you apply it.');
+        const count = (...changes: ManifestChange[]) =>
+            note(after(...drafted(), previewed(...changes))).note;
+        expect(count(change('configMap', 'site', 'update')))
             .toBe('Your draft has 1 change. Nothing changes until you apply it.');
-        expect(note(after(...drafted(one), previewed(
-            change('deployment', 'collector', 'update'), change('deployment', 'publisher', 'rollout'),
-            change('configMap', 'site', 'update')))).note)
-            .toBe('Your draft has 3 changes. Nothing changes until you apply it.');
+        expect(count(change('configMap', 'site', 'update'),
+            change('deployment', 'collector', 'rollout')))
+            .toBe('Your draft has 2 changes. Nothing changes until you apply it.');
+        expect(count()).toBe('Your draft says what is already running');
         const comment = after(received(), { type: 'typed', yaml: '# why' },
             { type: 'checked', yaml: '# why', view: VIEW, error: null, unchecked: false });
         expect(note(comment).note).toBe('Your draft says what is already running');
@@ -74,16 +76,6 @@ describe('the note says one thing', () => {
         expect(note(read, false)).toEqual({ note: 'This is the last known state' });
         expect(note(after(received()))).toEqual({ note: 'The page follows the orchestrator' });
     });
-});
-
-test('the changes of a draft are counted by what they are made to', () => {
-    const state = after(...drafted(viewWith(view => {
-        view.gateway.routes!.pop();
-        view.orchestrator.maxWorkers = 4;
-        view.deployments.collector!.replicas = 2;
-        view.deployments.collector!.agent = 'Publisher';
-    })));
-    expect(countOf(state)).toBe(3);
 });
 
 describe('a row of the changes', () => {

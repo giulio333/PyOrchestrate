@@ -73,6 +73,23 @@ test('asking twice in a row does not apply what nobody has read', async ({ page,
     expect((await running(console)).generation).toBe(2);
 });
 
+test('what is removed leaves the focus in its section', async ({ page, console }) => {
+    await open(page, console);
+    const title = (name: string) => page.getByRole('heading', { level: 2, name, exact: true });
+    const remove = (name: string) =>
+        page.getByRole('button', { name: `Remove ${name}`, exact: true });
+    await remove('Route /disk/temp').press('Enter');
+    await expect(remove('Route /disk/temp')).toHaveCount(0);
+    await expect(title('Routes')).toBeFocused();
+    await remove('min_free_percent from disk-defaults').press('Enter');
+    await expect(field(page, 'disk-defaults min_free_percent')).toHaveCount(0);
+    await expect(title('ConfigMaps')).toBeFocused();
+    // The Deployments still take it from there: the server says so.
+    await previewButton(page).click();
+    await expect(page.getByRole('alert')).toContainText('min_free_percent');
+    await expect(discardButton(page)).toBeVisible();
+});
+
 test('a draft outlives a visit to another page', async ({ page, console }) => {
     const overview = page.getByRole('heading', { level: 1, name: 'Overview' });
     await open(page, console);
@@ -176,6 +193,38 @@ test.describe('on a phone', () => {
         await pressThroughAnEdit(page, WORDS.preview);
         await expect(change(page, 'system-disk')).toContainText(WORDS.replicas(1, 2));
         await expect(changes(page)).toHaveCount(1);
+        // The button was at the end of the page: what it brought is on top.
+        await expect(changes(page).first()).toBeInViewport();
+    });
+
+    test('a long preview is seen from its beginning', async ({ page, console }) => {
+        await open(page, console);
+        await set(page, 'disk-defaults min_free_percent', '12');
+        await set(page, 'Worker slots', '4');
+        await set(page, 'system-disk replicas', '2');
+        await expect(discardButton(page)).toBeVisible();
+        // The last field in use is in sight, under the button.
+        await replicas(page).evaluate(input => input.scrollIntoView({ block: 'end' }));
+        await expect(previewButton(page)).toBeInViewport();
+        await previewButton(page).click();
+        await expect(changes(page)).toHaveCount(4);
+        await expect(page.getByRole('heading', { name: 'Changes', exact: true })).toBeInViewport();
+        await expect(changes(page).first()).toBeInViewport();
+    });
+
+    test('the text being written stays where it is', async ({ page, console }) => {
+        await open(page, console);
+        await press(page, 'YAML');
+        const lines = (await yaml(page).inputValue()).split('\n').length;
+        await yaml(page).click({ position: { x: 60, y: 20 + 22 * (lines - 8) } });
+        const top = async () => Math.round((await yaml(page).boundingBox())!.y);
+        const before = await top();
+        // Its beginning is above the screen, as when one writes near its end.
+        expect(before).toBeLessThan(0);
+        await page.keyboard.insertText('#');
+        await expect(discardButton(page)).toBeAttached();
+        await page.waitForTimeout(300);
+        expect(await top()).toBe(before);
     });
 
     test('nothing is wider than the page', async ({ page, console }) => {
