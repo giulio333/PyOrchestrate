@@ -85,11 +85,16 @@ class Lingering(BaseThreadAgent):
 
 
 def add_done_jobs(engine: Orchestrator) -> None:
-    """Jobs that end after cleanup has failed."""
-    while engine.workload("cleanup").result is None:
-        time.sleep(0.01)
+    """Jobs that end after cleanup has failed, one after the other."""
+
+    def wait_for(name: str) -> None:
+        while engine.workload(name).result is None:
+            time.sleep(0.01)
+
+    wait_for("cleanup")
     for number in range(1, 7):
         engine.apply(JobSpec(f"done-{number}", AgentTemplate(Report)))
+        wait_for(f"done-{number}")
 
 
 # What only one test needs, added with --extra <name>.
