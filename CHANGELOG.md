@@ -223,6 +223,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   manifest can list. `get_manifest` and `ManifestRuntime.describe()` now return
   `gateway`, with the `port` it was given, or `null` when it is off. See
   [`apply`](https://pyorchestrate.mintlify.app/cli/runtime-commands#apply).
+- Previewing or applying a manifest validated the configuration of each Deployment
+  twice, so a slow `Config` validator held up the answer for twice as long.
 - `stats` gave the orchestrator's own uptime to a process agent not started yet.
 - The MCP server marked `cancel_job` as not destructive, although a cancelled Job
   cannot be resumed.

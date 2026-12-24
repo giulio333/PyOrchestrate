@@ -396,11 +396,37 @@ def test_apply_overrides_a_manual_scale(runtime, document):
     wait_for(lambda: converged(runtime, "workers", 1))
 
 
-def test_invalid_document_leaves_everything_unchanged(runtime, document):
+def test_a_deployment_is_validated_only_while_compiling(runtime, document, monkeypatch):
+    validated: list[str] = []
+    validate = Server.Config.validate
+
+    def counted(config):
+        validated.append(config.label)
+        return validate(config)
+
+    monkeypatch.setattr(Server.Config, "validate", counted)
+    document["deployments"]["standalone"]["config"]["label"] = "two"
+    _, live = runtime._read()
+    validated.clear()
+    compile_manifest(document, live.agents, running=live)
+    compiled = sorted(validated)
+    assert {"one", "two"} <= set(compiled)
+    # Each request checks its own document, as if it was the first one.
+    for _ in range(2):
+        validated.clear()
+        changes = runtime.apply(document, dry_run=True).changes
+        assert changes == (
+            Change("deployment", "standalone", "rollout", "config changed"),
+        )
+        assert sorted(validated) == compiled
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_invalid_document_leaves_everything_unchanged(runtime, document, dry_run):
     before = state(runtime)
     document["configMaps"]["shared"]["label"] = SENTINEL
     with pytest.raises(ManifestError, match="deployments.workers") as error:
-        runtime.apply(document)
+        runtime.apply(document, dry_run=dry_run)
     assert SENTINEL not in str(error.value)
     assert state(runtime) == before
 

@@ -12,19 +12,18 @@ from PyOrchestrate.core.orchestrator.resources import Resources
 from PyOrchestrate.core.workloads.config_map import (
     ConfigMapSpec,
     PreparedConfigMap,
-    prepare_config_map,
 )
 from PyOrchestrate.core.workloads.spec import (
     Declaration,
     PreparedSpec,
-    prepare_spec,
 )
 from PyOrchestrate.core.workloads.state import AcceptedDeployment
 from PyOrchestrate.manifest.catalog import describe_agents
 from PyOrchestrate.manifest.compiler import (
     CompiledManifest,
+    _Compiled,
+    _compile,
     _describe,
-    compile_manifest,
 )
 from PyOrchestrate.manifest.projection import (
     LiveManifest,
@@ -98,21 +97,13 @@ class _Step:
     run: Callable[[], object]
 
 
-def _prepare(manifest: CompiledManifest) -> _Wanted:
-    maps = {spec.name: prepare_config_map(spec) for spec in manifest.config_maps}
-    deployments = {}
-    for spec in manifest.deployments:
-        try:
-            deployments[spec.name] = prepare_spec(spec, config_maps=maps)
-        except Exception as error:  # A validator that refuses only at times.
-            raise ManifestError(
-                f"deployments.{spec.name}: {_describe(error)}"
-            ) from error
+def _wanted(compiled: _Compiled) -> _Wanted:
+    manifest, maps = compiled.manifest, compiled.config_maps
     routes = manifest.gateway.routes if manifest.gateway else ()
     return _Wanted(
         manifest.max_workers,
         {spec.name: (spec, maps[spec.name]) for spec in manifest.config_maps},
-        deployments,
+        dict(compiled.deployments),
         {spec.name: spec for spec in manifest.services},
         {str(route.path): route for route in routes},
     )
@@ -257,13 +248,13 @@ class ManifestRuntime:
                 raise ManifestConflict(
                     f"the generation is {now.generation}, not {expected_generation}"
                 )
-            manifest = compile_manifest(document, live.agents, running=live)
+            compiled = _compile(document, live.agents, live)
             created = [
                 spec.name
-                for spec in manifest.deployments
+                for spec in compiled.manifest.deployments
                 if spec.name not in now.deployments
             ]
-            steps = self._plan(manifest, document, now, live, prune)
+            steps = self._plan(compiled, document, now, live, prune)
             changes = tuple(step.change for step in steps)
             if dry_run or not steps:
                 return ApplyResult(now.generation, changes, dry_run)
@@ -284,17 +275,17 @@ class ManifestRuntime:
 
     def _plan(
         self,
-        manifest: CompiledManifest,
+        compiled: _Compiled,
         document: Mapping[str, object],
         now: Resources,
         live: LiveManifest,
         prune: bool,
     ) -> list[_Step]:
-        if fields := self._restart_fields(manifest, live):
+        if fields := self._restart_fields(compiled.manifest, live):
             raise ManifestConflict(
                 f"these fields only change with a restart: {', '.join(fields)}"
             )
-        wanted = _prepare(manifest)
+        wanted = _wanted(compiled)
         removals = self._removals(wanted, now, live)
         if removals and not prune:
             names = ", ".join(f"{s.change.kind} {s.change.name}" for s in removals)
