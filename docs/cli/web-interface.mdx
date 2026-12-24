@@ -179,14 +179,40 @@ Scaling every Deployment to zero ends an orchestrator that runs with
 
 ### History
 
-`/history` lists every event the console holds, the newest first: its time, the
-agent, a sentence when there is one for it, and its internal name such as
-`agent_error`, with a cross on errors. Open a row to read the data it carries, or
-to show only the events of that agent.
+<img
+  src="/images/console-history-light.png"
+  alt="The History page: what started, stopped and failed, one sentence each, under a heading for each day"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-history-dark.png"
+  alt="The History page: what started, stopped and failed, one sentence each, under a heading for each day"
+  className="hidden dark:block"
+/>
 
-Filter by type, each with its count, or by any part of an agent name. The filters
-stay in the address of the page, so a reload or a link keeps them. The list holds
-200 events; **Show older** adds 200 more.
+`/history` tells what happened, the newest first and by day: what started, what
+stopped, what ended and what failed, with a cross and the reason. Replicas of a
+Deployment that start or stop one right after the other, within five seconds,
+are one line: `collector stopped 5 replicas`. A failure and a Job always have a
+line of their own. The latest events of the Overview are the same lines.
+
+Open a line to read the data its event carries. One that joins several lists
+them first, each with its time and its agent. `Every event of this agent` goes
+from there to all that agent did.
+
+**Every event** shows what the orchestrator recorded, word by word: the agent, the
+internal name such as `agent_error`, with a cross on errors, and the events that
+have no sentence, heartbeats included. There you can also filter by type, each
+with its count.
+
+The field above the list, or on its right on a wide screen, finds any part of a
+name, whatever the case: of the workload in **What happened**, of the agent in
+**Every event**. Between double quotes the name is matched whole, case included:
+`"collector"` leaves out `collector-9a1623d0`.
+
+The heading counts the events of the view that match, those joined in one line
+included. The view and the filters stay in the address of the page, so a reload or
+a link keeps them. The list holds 200 lines; **Show older** adds 200 more.
 
 ### Connection and Token
 
