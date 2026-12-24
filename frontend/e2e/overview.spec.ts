@@ -272,6 +272,34 @@ test('the search finds workloads and agents', async ({ page, console }) => {
     expect(await ringed(page)).toBe(false);
 });
 
+// In Safari a click gives the focus to no link: the one moved to the heading starts from
+// nothing, and a browser left to itself draws its ring.
+test('rings the heading for the keyboard only, also where a click gives no focus', async ({
+    page, console,
+}) => {
+    await page.addInitScript(() => addEventListener(
+        'mousedown', event => event.preventDefault(), true));
+    await open(page, console.url);
+    const link = (name: string) => page.getByRole('navigation').getByRole('link', { name });
+    // By its name: the heading of the page that is going has the focus until it goes.
+    const arrived = (name: string) => expect(
+        page.getByRole('heading', { level: 1, name })).toBeFocused();
+    await link('Agents').click();
+    await arrived('Agents');
+    expect(await ringed(page)).toBe(false);
+    await link('History').press('Enter');
+    await arrived('History');
+    expect(await ringed(page)).toBe(true);
+    await link('Overview').click();
+    await arrived('Overview');
+    expect(await ringed(page)).toBe(false);
+    // A shortcut of the browser is not a use of the keys in the page.
+    await page.keyboard.press('Alt+Shift');
+    await page.goBack();
+    await arrived('History');
+    expect(await ringed(page)).toBe(false);
+});
+
 /** What the tests change of the data of an answer. */
 interface Payload {
     agents: { agent_name: string }[];

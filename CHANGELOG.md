@@ -253,6 +253,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   manifest can list. `get_manifest` and `ManifestRuntime.describe()` now return
   `gateway`, with the `port` it was given, or `null` when it is off. See
   [`apply`](https://pyorchestrate.mintlify.app/cli/runtime-commands#apply).
+- In Safari, the web console drew the ring of the keyboard focus around the title of
+  every page opened with a click. It is now there only for who opens it with the keys.
 - Previewing or applying a manifest validated the configuration of each Deployment
   twice, so a slow `Config` validator held up the answer for twice as long.
 - `stats` gave the orchestrator's own uptime to a process agent not started yet.
