@@ -784,6 +784,43 @@ class Orchestrator(BaseClass):
         """Cancel a Job unless it already has a terminal result."""
         return self._controller.cancel(name)
 
+    def rerun(self, name: str) -> WorkloadSnapshot:
+        """Run a Job that has a result again, from the spec it was applied with.
+
+        The new run has another ``workload_id`` and counts its attempts from zero.
+        It takes the place of the ended one in ``workload()`` and ``workloads()``;
+        the event history keeps both. Settings taken from a ConfigMap have the
+        values published now.
+
+        In ``RunMode.STOP_ON_EMPTY`` an orchestrator that is being joined ends with
+        its last workload, so a Job can run again only while something else runs;
+        ``join()`` then waits for the new run too.
+
+        Args:
+            name: The Job.
+
+        Returns:
+            The status of the new run, queued if there is no free worker slot.
+
+        Raises:
+            KeyError: If no workload has this name.
+            WorkloadTypeError: If the workload is a Deployment.
+            ValueError: If the Job has not ended, which includes a cancelled one
+                still stopping, if it was run again meanwhile, or if its settings
+                are no longer valid, for example because a ConfigMap is gone.
+            RuntimeError: If the orchestrator is not running.
+        """
+        self._require_admissions()
+        ended, spec = self._controller.ended_job(name)
+        maps = prepared_maps(self._controller.config_maps)
+        try:
+            # Outside the lock, because it runs the agent's Config validator.
+            prepared = prepare_spec(spec, config_maps=maps)
+        except Exception as error:
+            raise ValueError(f"Job {name!r} cannot run again: {error}") from error
+        with self._changing():
+            return self._controller.rerun(prepared, ended)
+
     def remove(self, name: str) -> None:
         """Stop a workload and forget it.
 

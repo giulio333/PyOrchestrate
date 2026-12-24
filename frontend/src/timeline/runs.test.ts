@@ -4,7 +4,9 @@ import history from '../api/fixtures/history.json';
 import workloads from '../api/fixtures/workloads.json';
 import type { Agent, HistoryEvent, Workload } from '../api/types';
 import { job, live, log, T, workload } from './fake';
-import { arrange, buildRuns, collapse, type Group, type Run, runKind, visible } from './runs';
+import {
+    arrange, buildRuns, collapse, type Group, retries, type Run, runKind, visible,
+} from './runs';
 
 const web = workload('web');
 const agentsOf = (group: Group | undefined) =>
@@ -241,6 +243,26 @@ const rows = (count: number, name: string, failed: number[] = [], newer: number[
         } satisfies Run],
     })),
 });
+test('a job run again is on the row of the run before, and is no retry of it', () => {
+    const [first, again] = [job('report'), job('report', { workload_id: 'b'.repeat(36) })];
+    const { events, start, end } = log();
+    start(T, 'report', first);
+    end(T + 1, 'report', first, 'failed');
+    start(T + 3, 'report', first);
+    end(T + 4, 'report', first, 'failed');
+    start(T + 600, 'report', again);
+    const [group, ...others] = arrange(buildRuns(events, []), [again]);
+    expect(others).toEqual([]);
+    expect(group!.rows).toHaveLength(1);
+    const [one, two, three] = group!.rows[0]!.runs;
+    expect(retries(one!, two!)).toBe(true);
+    expect(retries(two!, three!)).toBe(false);
+    expect([one, two, three].map(run => runKind(run!, again))).toEqual(['past', 'past', 'job']);
+    // The history may cut an identifier, or have none.
+    expect(retries({ ...one!, workloadId: `${one!.workloadId!.slice(0, 9)}...` }, two!)).toBe(true);
+    expect(retries({ ...one!, workloadId: null }, two!)).toBe(true);
+});
+
 const placesOf = (group: Group | undefined) => group?.rows.map(row => row.place);
 
 test('summarizes 13 replicas, keeping failures and changes of revision', () => {

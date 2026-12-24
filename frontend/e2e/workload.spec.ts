@@ -10,7 +10,6 @@ const PYTHON = process.env.PYTHON ?? `${ROOT}.venv/bin/python`;
 const CONTROL = { server: ['--allow-control'] };
 const NO_CONTROL = 'Start pyorchestrate-web with --allow-control to change anything.';
 const ODD = 'a/b <i>x</i>';
-const RUN_AGAIN = 'A job runs once. To run it again, apply it from your program with a new name.';
 
 async function cli(console: Console, ...args: string[]) {
     const { stdout } = await promisify(execFile)(PYTHON,
@@ -62,6 +61,21 @@ const again = (page: Page) => page.getByRole('region', { name: 'Run again' });
 const settings = (page: Page) => page.getByRole('region', { name: 'Settings' });
 const fact = (page: Page, text: string, timeout = 15_000) => expect.poll(
     () => said(page.getByTestId('fact')), { timeout }).toBe(text);
+
+const runs = (page: Page) =>
+    page.getByRole('region', { name: 'Runs over time' }).getByRole('button');
+
+/** Hold what the page asks of the address, until the returned function is called. */
+async function held(page: Page, address: string): Promise<() => void> {
+    let release = () => {};
+    const over = new Promise<void>(done => { release = done; });
+    await page.route(address, async route => {
+        await over;
+        // Given up by the page meanwhile, or by the end of the test.
+        await route.continue().catch(() => {});
+    });
+    return release;
+}
 
 /** To another workload through the search, without loading the page again. */
 async function goTo(page: Page, name: string) {
@@ -449,12 +463,7 @@ test.describe('when control is withdrawn', () => {
         await open(page, console, 'collector');
         await more(page).click();
         // No reading fails or ends while the server restarts: the press finds out.
-        let release = () => {};
-        const held = new Promise<void>(done => { release = done; });
-        await page.route('**/api/workloads', async route => {
-            await held;
-            await route.continue().catch(() => {});
-        });
+        const release = await held(page, '**/api/workloads');
         await console.restartServer([]);
         await main(page).click();
         await expect(scaleBox(page)).toContainText(NO_CONTROL);
@@ -494,7 +503,7 @@ test.describe('with a Job that goes on', () => {
         await expect(scaleBox(page)).toHaveCount(0);
         await expect(settings(page)).toHaveCount(0);
         await button(page, 'Cancel').click();
-        await expect(page.getByText('Cancel export? It will not run again.')).toBeVisible();
+        await expect(page.getByText('Cancel export? Its run stops and is not retried.')).toBeVisible();
         await expect(keep(page)).toBeFocused();
         await page.keyboard.press('Escape');
         await expect(button(page, 'Cancel')).toBeFocused();
@@ -509,6 +518,38 @@ test.describe('with a Job that goes on', () => {
         await expect(heading(page)).toBeFocused();
         await expect(rows(page)).toHaveCount(0);
         expect(await cli(console, 'workload-status', 'export')).toMatch(/cancelled/);
+    });
+
+    test('runs it again once it is cancelled', async ({ page, console }) => {
+        await open(page, console, 'export');
+        await cli(console, 'cancel', 'export');
+        await fact(page, 'Stopped');
+        await expect(runs(page)).toHaveCount(1);
+        // What the press leads to, before and after the answer: no reading comes yet.
+        const readings = await held(page, '**/api/workloads');
+        const answer = await held(page, '**/api/workloads/export/rerun');
+        await button(page, 'Run again').press('Enter');
+        const starting = button(page, 'Starting');
+        await expect(starting).toHaveAttribute('aria-disabled', 'true');
+        await expect(starting).toBeFocused();
+        const answered = page.waitForResponse('**/api/workloads/export/rerun');
+        answer();
+        await answered;
+        await expect(starting).toBeVisible();
+        readings();
+
+        await fact(page, 'Running');
+        await expect(heading(page)).toBeFocused();
+        await expect(again(page)).toHaveCount(0);
+        await expect(rows(page)).toHaveCount(1);
+        // On one row, the one that was cancelled and the one that runs.
+        await expect(runs(page)).toHaveCount(2);
+        await expect(page.locator('main [data-row]')).toHaveCount(1);
+        // Which is a run as any other.
+        await button(page, 'Cancel').click();
+        await button(page, 'Cancel export').click();
+        await fact(page, 'Stopped');
+        await expect(button(page, 'Run again')).toBeVisible();
     });
 
     for (const [how, answer, words] of [
@@ -553,19 +594,56 @@ test.describe('with a Job that goes on', () => {
 });
 
 test.describe('of Jobs that ended', () => {
+    test.use({ options: CONTROL });
+
     test('tells how', async ({ page, console }) => {
         await open(page, console, 'cleanup');
         await fact(page, 'Failed');
         await expect(note(page)).toHaveText(timed('disk full.*at <time>$'));
-        // A Job that has ended offers nothing, and says how to have it again.
+        // A Job that has ended offers one thing only.
         await expect(page.locator('aside section')).toHaveCount(1);
-        await expect(again(page)).toContainText(RUN_AGAIN);
-        await expect(page.locator('aside button')).toHaveCount(0);
+        await expect(page.locator('aside button')).toHaveText(['Run again']);
         await open(page, console, 'nightly-report');
         await fact(page, 'Done');
         await expect(note(page)).toHaveText(timed('^Ran .+, done at <time>$'));
-        await expect(again(page)).toContainText(RUN_AGAIN);
+        await expect(page.locator('aside button')).toHaveText(['Run again']);
     });
+
+    test('runs again one that ends before the next reading', async ({ page, console }) => {
+        const report = () => api<{ workload_id: string; result: string | null }>(
+            console, 'workloads/nightly-report');
+        const first = await report();
+        await open(page, console, 'nightly-report');
+        const readings = await held(page, '**/api/workloads');
+        await button(page, 'Run again').click();
+        await expect.poll(async () => {
+            const { workload_id, result } = await report();
+            return workload_id !== first.workload_id && result;
+        }).toBe('succeeded');
+        await expect(button(page, 'Starting')).toBeVisible();
+        readings();
+        // Never seen running: the button is back all the same.
+        await expect(button(page, 'Run again')).not.toHaveAttribute('aria-disabled', 'true');
+        await fact(page, 'Done');
+        await expect(page.getByRole('alert')).toHaveCount(0);
+    });
+
+    for (const [how, answer, words] of [
+        ['refused', { json: { status: 'error', code: 409, error: 'The map is gone' },
+            status: 409 }, 'The map is gone'],
+        ['left without an answer', null,
+            'No answer. The orchestrator may have done it: the figures here will tell.'],
+    ] as const) {
+        test(`says why when it is ${how}`, async ({ page, console }) => {
+            await open(page, console, 'cleanup');
+            await page.route('**/api/workloads/cleanup/rerun',
+                route => (answer ? route.fulfill(answer) : route.abort()));
+            await button(page, 'Run again').press('Enter');
+            await expect(page.getByRole('alert')).toHaveText(words);
+            await expect(button(page, 'Run again')).not.toHaveAttribute('aria-disabled', 'true');
+            await expect(button(page, 'Run again')).toBeFocused();
+        });
+    }
 });
 
 /** Show the history as it will look `seconds` from now. */
@@ -579,10 +657,8 @@ async function later(page: Page, seconds: number) {
 }
 
 test('says that nothing ran in the range, until it holds a run', async ({ page, console }) => {
-    // Without --allow-control: how to run a Job again is said all the same.
     await later(page, 30_000);
     await open(page, console, 'cleanup');
-    await expect(again(page)).toContainText(RUN_AGAIN);
     const timeline = page.getByRole('region', { name: 'Runs over time' });
     for (const [range, words] of [['15 min', '15 minutes'], ['1 h', 'hour'], ['6 h', '6 hours']]) {
         await button(page, range!).click();
@@ -597,7 +673,7 @@ test.describe('without control', () => {
     test.use({ options: { extras: ['export'] } });
 
     test('offers nothing and says why', async ({ page, console }) => {
-        for (const name of ['collector', 'export']) {
+        for (const name of ['collector', 'export', 'cleanup']) {
             await open(page, console, name);
             await expect(page.locator('aside')).toContainText(NO_CONTROL);
             await expect(page.locator('aside button')).toHaveCount(0);
@@ -606,8 +682,9 @@ test.describe('without control', () => {
 });
 
 for (const [commands, why] of [
-    ['production', 'The orchestrator does not allow scale and cancel: add scale_workload and '
-        + 'cancel_job to its command permissions, or use the development preset.'],
+    ['production', 'The orchestrator does not allow scale, cancel and rerun: add '
+        + 'scale_workload, cancel_job and rerun_job to its command permissions, or use the '
+        + 'development preset.'],
     ['commands,list_workloads,workload_status,ps,history,cancel_job',
         'The orchestrator does not allow scaling: add scale_workload to its command permissions.'],
 ] as const) {
@@ -628,6 +705,12 @@ for (const [commands, why] of [
                 await expect(rows(page).locator('td:nth-child(2)')).toHaveText(['', '', '']);
             }
             await expect(page.locator('[data-stale]')).toHaveCount(0);
+            // Nor may it run a Job again: cancelling one is another permission.
+            await open(page, console, 'cleanup');
+            await expect(again(page)).toContainText(commands === 'production' ? why
+                : 'The orchestrator does not allow running a job again: add rerun_job to its '
+                    + 'command permissions.');
+            await expect(page.locator('aside button')).toHaveCount(0);
         });
     });
 }

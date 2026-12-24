@@ -5,6 +5,7 @@
     "socket": "tcp://127.0.0.1:57096",
     "can_scale": true,
     "can_cancel": true,
+    "can_rerun": true,
     "read_only": null
   }
 }

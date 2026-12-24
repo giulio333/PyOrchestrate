@@ -30,7 +30,7 @@ There are two workload types: **Job** and **Deployment**.
 
 The orchestrator tracks attempts as they start, become ready, and exit. It
 admits work as slots become available and coordinates shutdown. You can inspect
-a workload while it runs, scale a Deployment, or cancel a Job.
+a workload while it runs, scale a Deployment, or cancel a Job and run it again.
 
 ## Configuration and communication
 
@@ -54,7 +54,7 @@ applications call selected capabilities over HTTP.
 ## Operating a running application
 
 Use the [CLI](/cli/runtime-commands) to inspect workloads and event history,
-scale Deployments, or cancel Jobs. The [web interface](/cli/web-interface)
+scale Deployments, or cancel and rerun Jobs. The [web interface](/cli/web-interface)
 provides browser-based monitoring with optional workload control. The
 [MCP server](/cli/mcp-server) exposes inspection and capability calls to MCP
 clients, with workload control available when enabled.

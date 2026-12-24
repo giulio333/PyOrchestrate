@@ -35,12 +35,13 @@ _READ_ONLY = ToolAnnotations(read_only_hint=True)
 _SCALE = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=True
 )
-# A cancelled Job cannot be resumed: applying it again returns the same result.
+# A cancelled Job cannot be resumed: run again, it starts from the beginning.
 _CANCEL = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, idempotent_hint=True
 )
-# A capability with side effects changes the world in ways the server knows
-# nothing about, so clients are told to treat it as destructive.
+# A capability with side effects, or a Job that runs again, changes the world in
+# ways the server knows nothing about, so clients are told to treat it as
+# destructive.
 _SIDE_EFFECTS = ToolAnnotations(read_only_hint=False, destructive_hint=True)
 
 # Tool names allowed by the MCP specification: these characters, at most 64.
@@ -193,7 +194,7 @@ def create_server(
     """Build an MCP server exposing the orchestrator at ``address``.
 
     The read-only tools, ``list_capabilities`` included, are always
-    registered; ``scale_workload`` and ``cancel_job`` only with
+    registered; ``scale_workload``, ``cancel_job`` and ``rerun_job`` only with
     ``allow_control``, and ``shutdown`` never. The orchestrator's
     ``allowed_commands`` still decide what is permitted: a command it denies
     comes back as a tool error. The orchestrator is not contacted here: it may
@@ -210,8 +211,8 @@ def create_server(
 
     Args:
         address: ZeroMQ address of the orchestrator command interface.
-        allow_control: Also register the tools that scale Deployments and cancel Jobs,
-            and list the capabilities with side effects.
+        allow_control: Also register the tools that scale Deployments, cancel Jobs and
+            run them again, and list the capabilities with side effects.
         timeout: Seconds each tool call waits for the orchestrator; a
             capability tool may wait longer, as described above.
 
@@ -300,5 +301,10 @@ def create_server(
         def cancel_job(name: str) -> Dict[str, Any]:
             """Cancel a Job."""
             return send("cancel_job", [name])
+
+        @server.tool(name="rerun_job", annotations=_SIDE_EFFECTS)
+        def rerun_job(name: str) -> Dict[str, Any]:
+            """Run a Job that has ended again, from the beginning."""
+            return send("rerun_job", [name])
 
     return server

@@ -10,7 +10,7 @@ import wrongToken from './fixtures/error-wrong-token.json';
 import workloads from './fixtures/workloads.json';
 import {
     askForStats, cancelMutation, changeToken, consoleQuery, ENGINE_KEY, engineError, engineQuery,
-    retryDelay, scaleMutation,
+    rerunMutation, retryDelay, scaleMutation,
 } from './queries';
 
 let fake: Fake;
@@ -202,6 +202,7 @@ test('the pause of the laptop network does not pause the console', () => {
     expect(consoleQuery(client, 'x').networkMode).toBe('always');
     expect(scaleMutation(client).networkMode).toBe('always');
     expect(cancelMutation(client).networkMode).toBe('always');
+    expect(rerunMutation(client).networkMode).toBe('always');
 });
 
 test('scale sends the replicas to the workload, named safely', async () => {
@@ -211,6 +212,14 @@ test('scale sends the replicas to the workload, named safely', async () => {
     expect(fake.calls[0]).toMatchObject({
         path: '/api/workloads/a%20b%3F/scale',
         init: { method: 'POST', body: '{"replicas":5}' },
+    });
+});
+
+test('a rerun asks for the job by its name, with the body a browser may send', async () => {
+    fake.post = { status: 200, body: { status: 'success', data: workloads.body.data.workloads[0] } };
+    await new MutationObserver(client, rerunMutation(client)).mutate('a/b');
+    expect(fake.calls[0]).toMatchObject({
+        path: '/api/workloads/a%2Fb/rerun', init: { method: 'POST', body: '{}' },
     });
 });
 
