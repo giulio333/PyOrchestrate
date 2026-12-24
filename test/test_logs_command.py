@@ -1,6 +1,7 @@
 """The `logs` command: what the orchestrator collected, for the clients."""
 
 import json
+from tempfile import TemporaryDirectory
 import time
 from typing import Any
 
@@ -185,16 +186,18 @@ def test_a_request_that_makes_no_sense(quiet, args):
     assert refusal(lambda: send(quiet, "logs", args)).code == 400
 
 
-def test_an_orchestrator_that_does_not_collect_says_so(engine):
-    # As the one inside a pool, whose lines go to the one that runs the pool.
-    engine._log_collector = None
+def test_an_orchestrator_that_has_not_started_says_so():
+    # Its command interface already answers.
+    with TemporaryDirectory(prefix="pyo-", dir="/tmp") as folder:
+        engine = Orchestrator(
+            Orchestrator.Config(command_zmq_address=f"ipc://{folder}/command")
+        )
+        try:
+            error = refusal(lambda: send(engine, "logs"))
+        finally:
+            engine.shutdown()
 
-    error = refusal(lambda: send(engine, "logs"))
-
-    assert error.code == 409
-    assert (
-        str(error) == "The logs are collected by the orchestrator that runs this pool"
-    )
+    assert (error.code, str(error)) == (503, "The orchestrator has not started yet")
 
 
 @pytest.mark.parametrize("preset", ["production", "read_only", "monitoring"])

@@ -75,6 +75,7 @@ The handler recognizes:
 | `capabilities` | List the capabilities agents declare |
 | `invoke` | Call a capability of an agent |
 | `agent_classes` | Tell how the [agent classes in use](/cli/runtime-commands#agents) are made |
+| `logs` | Read [what the agents write](#read-the-logs-of-the-agents) with their logger |
 | `shutdown` | Request graceful shutdown |
 
 `invoke-control` is also accepted in `allowed_commands`, but it is a permission, not a command: it lets `invoke` call the capabilities declared with side effects. See [Capabilities](/learn/agents/capabilities#permissions).
@@ -90,6 +91,81 @@ Every command but `invoke` is executed and answered in the socket thread, in arr
 So a slow capability does not hold up `ps`, `scale_workload` or any other command. The call's deadline counts from the arrival time taken in step 1: a request that waited for a free worker past its deadline is answered `504` and never sent to the agent.
 
 When the interface stops, the pool takes no more work, requests not started yet are cancelled, and replies not sent by then are discarded. The orchestrator fails the calls still waiting before it stops the interface, so no worker is left waiting on an agent.
+
+## Read the logs of the agents
+
+`logs` returns the newest lines the [log collector](/advanced/orchestrator-internals/log-collector)
+keeps, from the oldest to the newest. No command of the CLI shows them yet: send it with the
+[client](#client-example).
+
+```python
+from PyOrchestrate.client import request
+
+filters = {"workload": "report", "min_level": "WARNING"}
+response = request(
+    "tcp://127.0.0.1:5555", "logs", [filters], sender="my-client", timeout=5.0
+)
+for line in response["data"]["lines"]:
+    print(line["level"], line["agent"], line["message"])
+```
+
+Its only argument is an object, or the same as JSON text, and all of it is optional:
+
+| Filter | Lines it lets through |
+|---|---|
+| `workload`, `agent` | Of that workload, or of that agent |
+| `min_level` | Of that level and above, by its loguru name |
+| `text` | With that text in the message, in any case |
+| `limit` | The newest ones, 1000 at most, which is also the default |
+| `after_seq`, `after_count` | That arrived after an earlier answer: its `last_seq` and `count` |
+
+The answer is:
+
+```json
+{
+  "lines": [
+    {
+      "seq": 7,
+      "t": 1798131112.4,
+      "level": "ERROR",
+      "agent": "report",
+      "workload": "report",
+      "instance_id": "0b1c...",
+      "generation": 1,
+      "message": "[report] Lifecycle failed: 'path'",
+      "trace": "report.py:14 in execute\nKeyError: 'path'",
+      "cut": false,
+      "not_received": 0,
+      "by_orchestrator": false
+    }
+  ],
+  "last_seq": 7,
+  "count": 7,
+  "skipped": 0,
+  "errors": 1,
+  "warnings": 0,
+  "level": "DEBUG",
+  "instance": "5d2f...",
+  "now": 1798131113.0
+}
+```
+
+- `t` is when the agent wrote the line, in seconds. `seq` is the order of arrival.
+- `last_seq` is the number of the last line received, whatever the filters.
+- `count`, `errors` and `warnings` count every line received from the chosen workload or
+  agent since the orchestrator started, whatever `min_level` and `text` are.
+- `skipped` counts the lines left out by the limits of an answer and, with `after_count`,
+  those that arrived since and are no longer kept. An answer has about a million characters
+  at most.
+- `level` is the lowest level collected. `instance` changes when the orchestrator is
+  restarted, and the numbers start again.
+
+| Code | When |
+|---|---|
+| `400` | A filter is unknown or makes no sense |
+| `403` | `logs` is not among the `allowed_commands` |
+| `409` | This orchestrator is inside a pool, and the one that runs the pool collects the lines |
+| `503` | The orchestrator was created and `start()` was not called yet |
 
 ## Lifecycle command routing
 
@@ -139,7 +215,8 @@ status
 
 ### `development`
 
-Allows every command, and the `invoke-control` permission.
+Allows every command, and the `invoke-control` permission. It is the only preset with `logs`:
+what agents write may be confidential.
 
 ### `read_only`
 

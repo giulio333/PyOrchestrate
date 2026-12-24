@@ -539,7 +539,11 @@ def test_the_command_interface_of_a_pool_does_not_collect(engine):
         pool = engine.memory.get_agent("pool").instance.orchestrator
 
         assert pool._log_collector is None
-        assert refusal(lambda: send(pool, "logs")).code == 409
+        error = refusal(lambda: send(pool, "logs"))
+        assert (error.code, str(error)) == (
+            409,
+            "The logs are collected by the orchestrator that runs this pool",
+        )
         engine.shutdown()
 
 

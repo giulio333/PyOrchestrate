@@ -16,6 +16,36 @@ PyOrchestrate.core.orchestrator.agent_classes
 
 .. automodule:: PyOrchestrate.core.orchestrator.agent_classes
 
+PyOrchestrate.core.logs.line
+----------------------------
+
+.. automodule:: PyOrchestrate.core.logs.line
+
+PyOrchestrate.core.logs.store
+-----------------------------
+
+.. automodule:: PyOrchestrate.core.logs.store
+
+PyOrchestrate.core.logs.collector
+---------------------------------
+
+.. automodule:: PyOrchestrate.core.logs.collector
+
+PyOrchestrate.core.logs.outlet
+------------------------------
+
+.. automodule:: PyOrchestrate.core.logs.outlet
+
+PyOrchestrate.core.logs.wire
+----------------------------
+
+.. automodule:: PyOrchestrate.core.logs.wire
+
+PyOrchestrate.core.logs.command
+-------------------------------
+
+.. automodule:: PyOrchestrate.core.logs.command
+
 PyOrchestrate.core.orchestrator.lifecycle_manager
 -------------------------------------------------
 

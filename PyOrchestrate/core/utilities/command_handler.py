@@ -773,7 +773,7 @@ class CommandHandler:
 
         Raises:
             CommandException: 400 on filters that make no sense, 409 when the
-                lines are collected by another orchestrator.
+                lines are collected by another orchestrator, 503 before the start.
         """
         filters = args[0] if args else {}
         if isinstance(filters, str):
@@ -784,6 +784,8 @@ class CommandHandler:
         if len(args) > 1 or not isinstance(filters, dict):
             raise CommandException("Usage: logs [filters], as a JSON object", 400)
         collector = self.orchestrator._log_collector
+        if self.orchestrator._log_pool is None and collector is None:
+            raise CommandException("The orchestrator has not started yet", 503)
         if collector is None:
             raise CommandException(
                 "The logs are collected by the orchestrator that runs this pool", 409
