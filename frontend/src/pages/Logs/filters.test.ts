@@ -26,4 +26,6 @@ test('a change leaves the others, and takes off what is empty', () => {
     expect(next('workload=a&level=error', { level: '' })).toBe('workload=a');
     expect(next('workload=a&agent=a-1&text=x', { workload: 'b' })).toBe('workload=b&text=x');
     expect(next('workload=a', { agent: 'a-1' })).toBe('workload=a&agent=a-1');
+    // The same choice has one address, whatever was chosen first.
+    expect(next('text=x', { level: 'error', workload: 'a' })).toBe('workload=a&level=error&text=x');
 });

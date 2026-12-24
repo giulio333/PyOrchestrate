@@ -19,11 +19,13 @@ export function withFilters(
     before: URLSearchParams, values: Partial<LogFilters>,
 ): URLSearchParams {
     const next = new URLSearchParams(before);
-    if (values.workload !== undefined) next.delete('agent');
+    const chosen = {
+        ...filtersOf(before), ...(values.workload !== undefined && { agent: '' }), ...values,
+    };
     for (const name of NAMES) {
-        const value = values[name];
-        if (value) next.set(name, value);
-        else if (value !== undefined) next.delete(name);
+        // Always in one order: the same lines have one address.
+        next.delete(name);
+        if (chosen[name]) next.set(name, chosen[name]);
     }
     return next;
 }

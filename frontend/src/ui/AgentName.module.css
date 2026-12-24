@@ -1,0 +1,21 @@
+.name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* The head gives way, the tail stays. */
+.cut {
+    display: flex;
+    white-space: pre;
+}
+
+.cut > :first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cut > :last-child {
+    flex: none;
+}

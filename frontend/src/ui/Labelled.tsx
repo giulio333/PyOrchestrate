@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Cross } from './Cross';
 import styles from './Field.module.css';
+import hidden from './hidden.module.css';
 
 /** What Field and Select have in common. */
 export interface LabelledProps {
@@ -11,6 +12,8 @@ export interface LabelledProps {
     hint?: string;
     /** No room is left for a hint, and on a narrow page the label stays beside the field. */
     bare?: boolean;
+    /** The label is only heard: what the control shows says what it is. */
+    unlabelled?: boolean;
     error?: string;
     disabled?: boolean;
 }
@@ -38,13 +41,13 @@ export function Problem({ id, quiet, children }: {
 }
 
 /** A label, room for the control, and what is said beside it and under it. */
-export function Labelled({ id, label, hint, error, bare, children }:
+export function Labelled({ id, label, hint, error, bare, unlabelled, children }:
     LabelledProps & { id: string; children: ReactNode }) {
     return (
         <div className={`${styles.field} ${bare ? styles.bare : ''}`}>
-            <label htmlFor={id}>{label}</label>
+            <label htmlFor={id} className={unlabelled ? hidden.hidden : undefined}>{label}</label>
             <div className={styles.box}>{children}</div>
-            {!bare && <span className={styles.hint} id={`${id}hint`}>{hint}</span>}
+            {!bare && !unlabelled && <span className={styles.hint} id={`${id}hint`}>{hint}</span>}
             {error && <Problem id={id}>{error}</Problem>}
         </div>
     );

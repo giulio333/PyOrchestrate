@@ -25,7 +25,8 @@
 .pages {
     display: flex;
     flex-wrap: wrap;
-    gap: 0 26px;
+    /* All of them on one line of a phone. */
+    gap: 0 clamp(14px, 4vw, 26px);
     margin-left: auto;
 }
 

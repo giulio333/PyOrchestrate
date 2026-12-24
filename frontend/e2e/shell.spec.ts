@@ -11,7 +11,7 @@ test('the overview shows the header, with nothing to complain about', async ({ p
     const header = page.getByRole('banner');
     await expect(header.getByRole('link', { name: 'PyOrchestrate, overview' })).toBeVisible();
     await expect(header.getByRole('navigation').getByRole('link'))
-        .toHaveText(['Overview', 'Agents', 'History', 'Manifest']);
+        .toHaveText(['Overview', 'Agents', 'History', 'Logs', 'Manifest']);
     await expect(link(page, 'Overview')).toHaveAttribute('aria-current', 'page');
     await expect(link(page, 'History')).not.toHaveAttribute('aria-current');
     await page.waitForLoadState('networkidle');
@@ -54,6 +54,12 @@ test('the pages of the header', async ({ page, console }) => {
     await expect(page).toHaveURL(`${console.url}/history`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('History');
     await expect(link(page, 'History')).toHaveAttribute('aria-current', 'page');
+    await link(page, 'Logs').click();
+    await expect(page).toHaveURL(`${console.url}/logs`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Logs');
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+    await expect(link(page, 'Logs')).toHaveAttribute('aria-current', 'page');
+    await expect(page).toHaveTitle('Logs | PyOrchestrate');
     await link(page, 'Manifest').click();
     await expect(page).toHaveURL(`${console.url}/manifest`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Manifest');
@@ -64,6 +70,17 @@ test('the pages of the header', async ({ page, console }) => {
     await expect(page.getByRole('banner')).toBeVisible();
     await page.waitForLoadState('networkidle');
     expect(found).toEqual([]);
+});
+
+test('on a phone the pages of the header are on one line', async ({ page, console }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto(console.url);
+    await expect(link(page, 'Manifest')).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const tops = await page.getByRole('navigation', { name: 'Pages' }).getByRole('link')
+        .evaluateAll(links => links.map(item => item.getBoundingClientRect().top));
+    expect(tops).toHaveLength(5);
+    expect(new Set(tops).size).toBe(1);
 });
 
 test('a reading cut off by leaving for another document is no complaint', async ({ page, console }) => {
