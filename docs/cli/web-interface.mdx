@@ -211,10 +211,11 @@ slots can be changed while it runs, on the
 
 The page of a class lets you understand an agent without opening its code:
 
-- **Life cycle**: the methods the template calls, in the order they run. A full dot is
-  one written in the class, an empty one comes from the template and a cross is one that
-  must not be overridden. The line after the method that repeats is green while an agent
-  of the class runs, unless a mistake takes the place of what repeats it.
+- **Life cycle**: the methods the template calls, in two groups, each in the order they
+  run. **Written in this class** has the ones with your code, with the file and the line.
+  **You can also write** has the optional ones that are left to the template. A cross is a
+  method that must not be overridden. The sign of the method that repeats is green while
+  an agent of the class runs, unless a mistake takes the place of what repeats it.
 - **Capabilities**, with the addresses at which the gateway opens each one, **Methods of
   its own**, **Settings** and **Attributes**. What a class has none of is left out.
 - **Checks**: what to correct, with the file and the line. The levels and the cases are

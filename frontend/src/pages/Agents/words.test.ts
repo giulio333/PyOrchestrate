@@ -1,8 +1,10 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
+import type { LifeCycleStep } from '../../api/types';
 import { ANSWER, described, failed, sampler } from './fake';
 import {
     agentHref, classesNote, classNote, connections, currentClass, firstParagraph, kindOf, lastPart,
-    isRunning, listed, loopReplaced, namedAmong, notYet, openAt, orderClasses, outcome, place, said,
+    isRunning, lifeGroups, listed, loopReplaced, namedAmong, notYet, openAt, orderClasses, outcome,
+    place, said,
 } from './words';
 import { live, workload } from '../../timeline/fake';
 
@@ -238,17 +240,48 @@ test('what is said of a method, and what its author is to know', () => {
     expect(said(step('runner'), 'thread')).toEqual({ doc: 'Read every sensor once.', besides: '' });
     const runner = step('runner');
     const bare = { ...runner, method: { ...runner.method!, doc: null } };
-    expect(said(bare, 'thread')).toEqual({
-        doc: null,
-        besides: 'No docstring yet. The work of the agent, repeated every execution_interval.',
-    });
+    // Without a docstring, what the template does with it.
+    expect(said(bare, 'thread')).toEqual({ doc: runner.summary, besides: '' });
     // Nobody is told to write what is written.
     const setup = { ...bare, name: 'setup', summary: step('setup').summary };
     expect(setup.summary).toContain('Override it to');
-    expect(said(setup, 'thread').besides).toBe('No docstring yet. Creates the timer.');
+    expect(said(setup, 'thread').doc).toBe('Creates the timer.');
     expect(said({ ...bare, status: 'forbidden' }, 'thread')).toEqual({ doc: runner.summary, besides: '' });
     // Where it runs is a surprise, whatever its author wrote.
     const stop = { ...runner, name: 'on_stop', summary: 'On a copy.' };
     expect(said(stop, 'process')).toEqual({ doc: 'Read every sensor once.', besides: 'On a copy.' });
     expect(said(stop, 'thread')).toEqual({ doc: 'Read every sensor once.', besides: '' });
+});
+
+describe('the methods of a life', () => {
+    const [setup, cycle, runner, stop, close] = sampler.life_cycle as
+        [LifeCycleStep, LifeCycleStep, LifeCycleStep, LifeCycleStep, LifeCycleStep];
+
+    test('are those that are written and those that can be, each in the order they run', () => {
+        expect(lifeGroups(sampler.life_cycle)).toEqual([
+            { title: 'Written in this class', steps: [cycle, runner] },
+            { title: 'You can also write', steps: [setup, stop, close] },
+        ]);
+    });
+
+    test('are one group when all of them are written, or none', () => {
+        const written = (step: LifeCycleStep) => ({ ...step, status: 'written' as const });
+        const all = [setup, runner, stop, close].map(written);
+        expect(lifeGroups(all)).toEqual([{ title: 'Written in this class', steps: all }]);
+        expect(lifeGroups([setup, stop])).toEqual([{ title: 'You can write', steps: [setup, stop] }]);
+    });
+
+    test('tell apart one that has to be written', () => {
+        const missing = { ...runner, status: 'template' as const, method: null };
+        expect(lifeGroups([setup, missing, stop])).toEqual([
+            { title: 'Still to write', steps: [missing] },
+            { title: 'You can also write', steps: [setup, stop] },
+        ]);
+    });
+
+    test('may be written in a class that this one extends', () => {
+        const inherited = { ...runner, method: { ...runner.method!, defined_in: 'Counting' } };
+        expect(lifeGroups([setup, inherited])[0]!.title)
+            .toBe('Written in this class and what it extends');
+    });
 });

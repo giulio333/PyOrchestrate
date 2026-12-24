@@ -194,10 +194,28 @@ export function said(
 ): { doc: string | null; besides: string } {
     const doc = method?.doc ?? null;
     if (status !== 'written') return { doc: doc ?? summary, besides: '' };
-    if (doc === null) {
-        // Its author has done what the last sentence of some tells to do.
-        return { doc, besides: `No docstring yet. ${summary.replace(/ Override it .*$/, '')}` };
-    }
+    // Its author has done what the last sentence of some tells to do.
+    if (doc === null) return { doc: summary.replace(/ Override it .*$/, ''), besides: '' };
     // It runs elsewhere than the rest of the agent, whatever the docstring says.
     return { doc, besides: name === 'on_stop' && runsIn === 'process' ? summary : '' };
+}
+
+/** The methods that are written, then those that can be: each group in the order they run. */
+export function lifeGroups(steps: LifeCycleStep[]): { title: string; steps: LifeCycleStep[] }[] {
+    // One that must not be written is, all the same.
+    const written = steps.filter(({ status }) => status !== 'template');
+    const left = steps.filter(({ status }) => status === 'template');
+    const missing = left.filter(({ required }) => required);
+    const inherits = written.some(({ method }) => method?.defined_in);
+    return [
+        {
+            title: `Written in this class${inherits ? ' and what it extends' : ''}`,
+            steps: written,
+        },
+        { title: 'Still to write', steps: missing },
+        {
+            title: written.length || missing.length ? 'You can also write' : 'You can write',
+            steps: left.filter(({ required }) => !required),
+        },
+    ].filter(group => group.steps.length);
 }

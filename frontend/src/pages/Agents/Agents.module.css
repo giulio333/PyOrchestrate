@@ -163,73 +163,75 @@
     margin-left: auto;
 }
 
-/* One line, with a dot for each method the agent goes through. */
-.life {
+/* What the methods under it have in common. */
+.group {
     margin: 26px 0 0;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.life {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    margin: 14px 0 0;
     padding: 0;
     list-style: none;
 }
 
 .life li {
     position: relative;
-    padding: 0 0 28px 34px;
+    padding-left: 30px;
 }
 
-.life li:last-child {
-    padding-bottom: 0;
+.life + .group {
+    margin-top: 34px;
 }
 
-.life li:not(:last-child)::before {
-    content: '';
+/* Not written: there to be used, and quieter than what is. */
+.left b {
+    color: var(--ink-soft);
+}
+
+.life .sign,
+.mark {
     position: absolute;
-    top: 10px;
-    bottom: -10px;
-    left: 8px;
-    width: 2px;
-    background: var(--track);
-}
-
-.life .loop:not(:last-child)::before {
-    background: var(--good);
-}
-
-.dot {
-    position: absolute;
-    top: 1px;
+    top: 0;
     left: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 18px;
-    height: 18px;
-    border-radius: 9px;
-    background: var(--page);
+    width: 16px;
 }
 
-.full::after,
-.empty::after {
-    content: '';
-    width: 8px;
-    height: 8px;
-    border-radius: 4px;
-    background: var(--ink);
-}
-
-.empty::after {
-    background: none;
+/* A ring, until the method is written. */
+.mark {
+    top: 3px;
+    height: 16px;
+    border-radius: 8px;
     box-shadow: inset 0 0 0 2px var(--ink-soft);
 }
 
+.written {
+    background: var(--ink);
+    box-shadow: none;
+}
+
+.mark svg {
+    display: block;
+}
+
+.mark path {
+    fill: none;
+    stroke: var(--page);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
 .running {
-    background: var(--good-halo);
+    box-shadow: 0 0 0 4px var(--good-halo), inset 0 0 0 2px var(--good);
 }
 
-.full.running::after {
+.written.running {
     background: var(--good);
-}
-
-.empty.running::after {
-    box-shadow: inset 0 0 0 2px var(--good);
 }
 
 .check {

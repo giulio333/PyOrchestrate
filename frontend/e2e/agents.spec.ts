@@ -227,14 +227,21 @@ test('the range chosen is still there after the pages without a timeline', async
 
 const SAMPLER = '/agents/__main__.Sampler';
 const steps = (page: Page) => box(page, 'Life cycle').getByRole('listitem');
+/** The names of the methods under a title of the life cycle. */
+const under = (page: Page, title: string) => box(page, 'Life cycle')
+    .getByRole('list', { name: title, exact: true }).getByRole('listitem').locator('b');
 const step = (page: Page, name: string) =>
     steps(page).filter({ has: page.getByText(`${name}()`, { exact: true }) });
 /** The rows of a table, their cells side by side. */
 const table = (page: Page, name: string) => box(page, name).locator('tbody tr')
     .evaluateAll(rows => rows.map(row => [...row.children].map(cell => cell.textContent)));
-/** The colour of the line that leads on from a step. */
-const lineOf = (page: Page, name: string) => step(page, name).evaluate(
-    element => getComputedStyle(element, '::before').backgroundColor);
+/** The colours of the sign of a step: full when it is written, a ring when it is not. */
+const signOf = (page: Page, name: string) => step(page, name).locator('span').first()
+    .evaluate(sign => {
+        const { backgroundColor, boxShadow } = getComputedStyle(sign);
+        return { full: backgroundColor, ring: boxShadow };
+    });
+const NONE = 'rgba(0, 0, 0, 0)';
 const GREEN = 'rgb(18, 135, 60)';
 
 test.describe('the page of a class', () => {
@@ -257,20 +264,29 @@ test.describe('the page of a class', () => {
         expect(found).toEqual([]);
     });
 
-    test('goes through its life in order', async ({ page, console }) => {
+    test('tells the methods that are written from those that can be', async ({
+        page, console,
+    }) => {
         await open(page, console, SAMPLER);
-        await expect(steps(page).locator('b'))
-            .toHaveText(['setup()', 'cycle()', 'runner()', 'on_stop()', 'on_close()']);
-        await expect(step(page, 'setup')).toContainText('From Periodic');
+        await expect(box(page, 'Life cycle').getByRole('heading', { level: 3 }))
+            .toHaveText(['Written in this class', 'You can also write']);
+        await expect(under(page, 'Written in this class')).toHaveText(['cycle()', 'runner()']);
+        await expect(under(page, 'You can also write'))
+            .toHaveText(['setup()', 'on_stop()', 'on_close()']);
+        expect((await signOf(page, 'runner')).full).not.toBe(NONE);
+        await expect(step(page, 'runner').locator('svg')).toBeVisible();
+        const setup = await signOf(page, 'setup');
+        expect(setup.full).toBe(NONE);
+        expect(setup.ring).not.toBe('none');
+        await expect(step(page, 'setup').locator('svg')).toHaveCount(0);
         await expect(step(page, 'setup')).toContainText('Creates the timer.');
         await expect(step(page, 'cycle')).toContainText('Must not be overridden');
         await expect(step(page, 'cycle').locator('svg')).toBeVisible();
         await expect(step(page, 'runner')).toContainText('Required');
         await expect(step(page, 'runner')).toContainText(/engine\.py:\d+/);
         await expect(step(page, 'runner')).toContainText('Read every sensor once.');
-        await expect(box(page, 'Life cycle')).toContainText(
-            'Periodic runs run(), stop(), execute(), safe_cycle() and cycle() itself. '
-            + 'They are not to be overridden.');
+        // Those of the template are told only to who writes one.
+        await expect(box(page, 'Life cycle')).not.toContainText('safe_cycle()');
     });
 
     test('a method that a mistake keeps from running is not said to run', async ({
@@ -280,7 +296,7 @@ test.describe('the page of a class', () => {
         await expect(box(page, 'Used by').getByRole('link')).toContainText('Ready');
         await expect(step(page, 'runner')).not.toContainText('Running now');
         await expect(step(page, 'runner')).not.toContainText('Every execution_interval');
-        expect(await lineOf(page, 'runner')).not.toBe(GREEN);
+        expect((await signOf(page, 'runner')).full).not.toBe(GREEN);
     });
 
     test('what it offers, what it is set with and what it holds', async ({ page, console }) => {
@@ -416,14 +432,14 @@ test.describe('the page of a class made of another', () => {
         await open(page, console, '/agents/__main__.Ticker');
         await expect(step(page, 'runner')).toContainText('Every execution_interval');
         await expect(step(page, 'runner')).toContainText('Running now');
-        expect(await lineOf(page, 'runner')).toBe(GREEN);
-        expect(await lineOf(page, 'setup')).not.toBe(GREEN);
+        expect((await signOf(page, 'runner')).full).toBe(GREEN);
+        expect((await signOf(page, 'setup')).full).not.toBe(GREEN);
         const scaled = await fetch(`${console.url}/api/workloads/ticker/scale`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"replicas": 0}',
         });
         expect(scaled.ok).toBe(true);
         await expect(step(page, 'runner')).not.toContainText('Running now');
-        expect(await lineOf(page, 'runner')).not.toBe(GREEN);
+        expect((await signOf(page, 'runner')).full).not.toBe(GREEN);
         await expect(box(page, 'Used by').getByRole('link')).toContainText('Stopped');
     });
 
@@ -445,8 +461,9 @@ test.describe('the page of a class made of another', () => {
 
     test('says where each method is from, and of what kind it is', async ({ page, console }) => {
         await open(page, console, '/agents/__main__.Ticker');
+        await expect(under(page, 'Written in this class and what it extends'))
+            .toHaveText(['setup()', 'runner()']);
         await expect(step(page, 'setup')).toContainText('In Counting');
-        await expect(step(page, 'setup')).not.toContainText('From Periodic');
         await expect(box(page, 'Class')).toContainText('ExtendsCounting');
         const method = (name: string) =>
             box(page, 'Methods of its own').getByRole('listitem').filter({ hasText: name });
@@ -467,7 +484,7 @@ test.describe('the page of a class in a process', () => {
         await expect(step(page, 'on_stop')).toContainText(
             "this runs in the orchestrator's process, on a copy of the agent");
         await expect(step(page, 'cycle')).toContainText(
-            'No docstring yet. The work of the agent, repeated until it stops or reaches limit.');
+            'The work of the agent, repeated until it stops or reaches limit.');
     });
 
     for (const width of [1280, 390]) {
@@ -499,17 +516,14 @@ test.describe('the page of a pool', () => {
         await page.emulateMedia({ colorScheme: 'light' });
         await open(page, console, '/agents/__main__.Crew');
         await expect(fact(page)).toHaveText('Pool agent, in a thread');
-        const dot = (name: string) => step(page, name).locator('span').first().evaluate(
-            element => {
-                const { backgroundColor, boxShadow } = getComputedStyle(element, '::after');
-                return { filled: backgroundColor !== 'rgba(0, 0, 0, 0)', ring: boxShadow };
-            });
+        // None is written: there is nothing to add to.
+        await expect(under(page, 'You can write')).toHaveText(
+            ['setup()', 'pre_runner()', 'post_runner()', 'on_stop()', 'on_close()']);
         await expect(step(page, 'pre_runner')).toContainText('Running now');
-        await expect(step(page, 'pre_runner')).toContainText('From Pool');
-        const { filled, ring } = await dot('pre_runner');
-        expect(filled).toBe(false);
+        const { full, ring } = await signOf(page, 'pre_runner');
+        expect(full).toBe(NONE);
         expect(ring).toContain(GREEN);
-        expect((await dot('setup')).ring).not.toContain(GREEN);
+        expect((await signOf(page, 'setup')).ring).not.toContain(GREEN);
         await expect(box(page, 'Life cycle')).toContainText(
             'The agents inside the pool are not shown.');
     });
