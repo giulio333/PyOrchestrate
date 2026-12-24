@@ -23,9 +23,9 @@ export function useHeadingAfter(box: RefObject<HTMLElement | null>): void {
     }, [box]);
 }
 
-/** The others of the list of `item`, the closest first; of two as close, the one after. */
-function neighbours(item: Element): Element[] {
-    const all = [...item.parentElement!.children];
+/** The others of its page like `item`, the closest first; of two as close, the one after. */
+function neighbours(item: Element, like: string): Element[] {
+    const all = [...item.closest('main')!.querySelectorAll(like)];
     const at = all.indexOf(item);
     const away = (place: number) => Math.abs(place - at) - (place > at ? 0.5 : 0);
     return all.map((other, place) => ({ other, far: away(place) }))
@@ -35,16 +35,16 @@ function neighbours(item: Element): Element[] {
 }
 
 /**
- * When `item` of a list goes with the focus in it, the focus goes to the button
- * of the closest one left, and with none to the heading. Nothing scrolls, unless
- * the whole page is left.
+ * When `item` goes with the focus in it, the focus goes to the button of the
+ * closest one left that matches `like`, and with none to the heading. Nothing
+ * scrolls, unless the whole page is left.
  */
-export function useNeighbourAfter(item: RefObject<HTMLElement | null>): void {
+export function useNeighbourAfter(item: RefObject<HTMLElement | null>, like: string): void {
     useLayoutEffect(() => {
         const element = item.current!;
         return () => {
             if (!element.contains(document.activeElement)) return;
-            const near = neighbours(element);
+            const near = neighbours(element, like);
             const page = element.closest('main')!;
             queueMicrotask(() => {
                 if (!focusLost()) return;
@@ -53,5 +53,5 @@ export function useNeighbourAfter(item: RefObject<HTMLElement | null>): void {
                     ?.focus({ preventScroll: page.isConnected });
             });
         };
-    }, [item]);
+    }, [item, like]);
 }

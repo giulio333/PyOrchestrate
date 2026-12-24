@@ -155,7 +155,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   permission. A page of an allowed origin that cancels has to send the header
   too. Programs without an `Origin`, such as `curl`, are not affected. Released
   versions have no cancel, so this concerns only those in between. See
-  [Workload Page](https://pyorchestrate.mintlify.app/cli/web-interface#workload-page).
+  [Authentication](https://pyorchestrate.mintlify.app/cli/web-interface#authentication).
 
 ### Fixed
 

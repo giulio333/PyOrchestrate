@@ -232,3 +232,25 @@ test('the last seq read is always there', async () => {
     fake.history = [history([])];
     expect((await read()).lastSeq).toBe(0);
 });
+
+test('notes when it sees ended a Job that it had seen without a result', async () => {
+    const answer = fetch;
+    let results: (string | null)[] = [null, 'succeeded'];
+    vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => (
+        path === '/api/workloads'
+            ? Response.json({ status: 'success', data: { workloads: results.map((result, i) => ({
+                workload_id: `job-${i}`, result, starting: 0, active: 0, stopping: 0,
+            })) } })
+            : answer(path, init)));
+    const first = await read();
+    // Ended before the console ever saw it: nobody knows when.
+    expect(first.endedSeen).toEqual({});
+    results = ['cancelled', 'succeeded'];
+    const second = await read(first);
+    expect(second.endedSeen).toEqual({ 'job-0': second.clock.engine });
+    // What was noted stays, with the time it had.
+    fake.history = [history([], { now: NOW + 60 })];
+    const third = await read(second);
+    expect(third.clock.engine).not.toBe(second.clock.engine);
+    expect(third.endedSeen).toEqual(second.endedSeen);
+});

@@ -74,6 +74,16 @@ def _worth_logging(record: logging.LogRecord) -> bool:
     return not (reading and isinstance(status, int) and status < 400)
 
 
+# A cancel reads no body. Declaring one makes "Try it out" on /docs send the JSON
+# type a browser needs, and leaves a POST without a body as it was.
+_EMPTY_BODY = {
+    "requestBody": {
+        "required": False,
+        "content": {"application/json": {"schema": {"type": "object"}}},
+    }
+}
+
+
 class ScaleRequest(BaseModel):
     replicas: Any = Field(description="Nonnegative integer replica target.")
 
@@ -277,7 +287,7 @@ class PyOrchestrateWebServer:
                 "scale_workload", [name, body.replicas], write=True
             )
 
-        @self.app.post("/api/workloads/{name:path}/cancel")
+        @self.app.post("/api/workloads/{name:path}/cancel", openapi_extra=_EMPTY_BODY)
         def cancel_job(
             name: str,
             token: Optional[str] = (

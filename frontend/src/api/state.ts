@@ -17,6 +17,11 @@ export interface EngineState {
     instance: string;
     clock: { engine: number; local: number };
     since: number | null;
+    /**
+     * By workload_id, when a Job first read without a result was read with one, on
+     * the engine's clock: all there is to say of an end the history does not hold.
+     */
+    endedSeen: Record<string, number>;
     /** The worker slots held, of those the orchestrator has. */
     slots: { used: number; total: number };
     /** The statistics were asked and the orchestrator does not allow them. */
@@ -105,6 +110,18 @@ function historyPath(previous: EngineState | null): string {
     return after ? `${path}&after_seq=${after}` : path;
 }
 
+function endsSeen(
+    previous: EngineState | null, workloads: Workload[], now: number,
+): Record<string, number> {
+    const results = new Map(workloads.map(item => [item.workload_id, item.result]));
+    const seen = { ...previous?.endedSeen };
+    for (const { workload_id, result } of previous?.workloads ?? []) {
+        // A Deployment has no result, and so none that is new.
+        if (result === null && results.get(workload_id)) seen[workload_id] = now;
+    }
+    return seen;
+}
+
 /** A starting or stopping replica holds its slot as one that runs does. */
 const heldSlots = (workloads: Workload[]) => workloads.reduce(
     (sum, { starting, active, stopping }) => sum + starting + active + stopping, 0);
@@ -141,8 +158,9 @@ export async function readState(
     const stats = options.stats ? await readStats(signal) : null;
     const statsRefused = options.stats && stats === null;
     const { instance } = answer;
+    const endedSeen = endsSeen(previous, workloads, clock.engine);
     return {
-        workloads, agents, slots, stats, statsRefused, instance, clock,
+        workloads, agents, slots, stats, statsRefused, instance, clock, endedSeen,
         ...remember(previous, answer),
     };
 }

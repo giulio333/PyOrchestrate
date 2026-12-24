@@ -1,19 +1,28 @@
-// What the orchestrator recorded: every event held, the newest on top.
+// What happened, in sentences, or every event as it was recorded: newest on top.
 import { useMemo, useRef, useState } from 'react';
 import { useEngine } from '../api/queries';
-import type { EngineState } from '../api/state';
+import { type EngineState, engineNow } from '../api/state';
+import type { HistoryEvent } from '../api/types';
 import { Button } from '../ui/Button';
+import { Choice } from '../ui/Choice';
 import { Digits } from '../ui/Digits';
 import { time } from '../ui/format';
 import { Headline } from '../ui/Headline';
 import hidden from '../ui/hidden.module.css';
 import { useFilters } from './filters';
 import { useHeadingAfter } from './focus';
+import { about, namesNone, nothing, rememberRows, type Row } from './happened';
 import { HistoryFilters } from './HistoryFilters';
 import { HistoryList } from './HistoryList';
+import type { Open } from './HistoryRow';
 import styles from './History.module.css';
 import { matching, typeCounts } from './shownEvents';
 import pages from './Overview.module.css';
+
+const VIEWS = [
+    { value: 'happened', label: 'What happened' },
+    { value: 'all', label: 'Every event' },
+];
 
 function count(events: number) {
     if (!events) return 'No events';
@@ -38,53 +47,80 @@ function words(events: number, filtered: boolean): string {
 }
 
 /** In place of the list. It goes with whatever in it had the focus. */
-function Empty({ filtered, onClear }: { filtered: boolean; onClear: () => void }) {
+function Empty({ text, onClear }: { text: string; onClear?: () => void }) {
     const box = useRef<HTMLDivElement>(null);
     useHeadingAfter(box);
     return (
         <div ref={box}>
-            <p className={pages.hint}>{filtered ? 'No events match' : 'No events yet'}</p>
-            {filtered && (
+            <p className={pages.hint}>{text}</p>
+            {onClear && (
                 <div className={styles.older}><Button onClick={onClear}>Clear filters</Button></div>
             )}
         </div>
     );
 }
 
-function Loaded({ data, away }: { data: EngineState; away?: string }) {
-    const filters = useFilters();
-    const { agent, type, set, only } = filters;
-    const { events } = data;
-    const now = data.clock.engine;
-    // Once when an event is new, not at every reading.
-    const ofAgent = useMemo(() => matching(events, agent, null), [events, agent]);
+type Filters = ReturnType<typeof useFilters>;
+
+// The same one, so that what is memoised on it is not made again.
+const NONE: HistoryEvent[] = [];
+
+/** The rows of the view, once when an event is new and not at every reading. */
+function useRows(events: HistoryEvent[], { view, agent, type }: Filters) {
+    const all = view === 'all';
+    const [rowsOf] = useState(rememberRows);
+    const told = useMemo(() => (all ? [] : rowsOf(events)), [events, all, rowsOf]);
+    const ofAgent = useMemo(
+        () => (all ? matching(events, agent, null) : NONE), [events, agent, all]);
     const counts = useMemo(() => typeCounts(ofAgent, type), [ofAgent, type]);
-    const shown = useMemo(() => matching(ofAgent, '', type), [ofAgent, type]);
-    // The clock of a later reading changes only how yesterday is written.
+    const rows = useMemo<Row[]>(() => (all
+        ? matching(ofAgent, '', type).map(item => ({ seq: item.seq, events: [item] }))
+        : about(told, agent)), [all, ofAgent, type, told, agent]);
+    const size = useMemo(() => rows.reduce((sum, row) => sum + row.events.length, 0), [rows]);
+    return { rows, size, counts, any: all ? events.length > 0 : told.length > 0 };
+}
+
+function Loaded({ data, now, away }: { data: EngineState; now: number; away?: string }) {
+    const filters = useFilters();
+    const { view, agent, type, set, only } = filters;
+    const { events, since } = data;
+    const all = view === 'all';
+    const { rows, size, counts, any } = useRows(events, filters);
+    // The clock of a later reading changes only how the days are named.
     const day = new Date(now * 1000).toDateString();
     const today = useMemo(() => now, [day]);
-    const [chosen, setChosen] = useState<number | null>(null);
-    const key = JSON.stringify([agent, type]);
-    const filtered = events.length > 0 && Boolean(agent || type !== null);
+    const [open, setOpen] = useState<Open | null>(null);
+    const key = JSON.stringify([view, agent, type]);
+    const filtered = any && Boolean(agent || type !== null);
+    const choose = (value: string) => {
+        if (value === 'all') return set({ view: value });
+        // The name of a replica asks for nothing here. A removed workload has rows yet.
+        const names = [...data.workloads.map(item => item.name),
+            ...events.flatMap(item => item.data.workload ?? [])];
+        set({ view: null, ...(namesNone(agent, names) && { agent: null }) });
+    };
     return (
         <main className={styles.page}>
             <div className={styles.head}>
                 <Headline title="History" quiet
                     note={events[0] && `Since ${time(events[0].t_wall, now)}`}>
-                    {count(shown.length)}
+                    {count(size)}
                 </Headline>
-                <Said filters={key} words={words(shown.length, filtered)} />
+                <Said filters={key} words={words(size, filtered)} />
+                <div className={styles.view}>
+                    <Choice label="View" options={VIEWS} value={view} onChange={choose} />
+                </div>
             </div>
             <HistoryFilters filters={filters} counts={counts} />
             <div className={styles.list}>
-                {shown.length ? (
-                    <HistoryList events={shown} filters={key} today={today} away={away}
-                        chosen={chosen} onChoose={setChosen} onOnly={only} />
+                {rows.length ? (
+                    <HistoryList rows={rows} all={all} filters={key} today={today} away={away}
+                        open={open} onOpen={setOpen} onOnly={only} />
                 ) : (
-                    <Empty filtered={filtered}
-                        onClear={() => set({ agent: null, type: null })} />
+                    <Empty text={filtered ? 'No events match' : nothing(all ? null : since)}
+                        onClear={filtered ? () => set({ agent: null, type: null }) : undefined} />
                 )}
-                {type === 'agent_heartbeat' && shown.length > 0 && (
+                {type === 'agent_heartbeat' && rows.length > 0 && (
                     <p className={pages.hint}>
                         Only the last two heartbeats of each agent are kept.
                     </p>
@@ -98,6 +134,9 @@ export function History() {
     const { data, error } = useEngine();
     // The Shell shows the page only with data.
     if (!data) return null;
-    // Another orchestrator is another page: nothing of the old one is kept open.
-    return <Loaded key={data.instance} data={data} away={error?.message} />;
+    // Another orchestrator is another page: nothing of the old one is kept open. The
+    // day goes on also while it is not read.
+    return (
+        <Loaded key={data.instance} data={data} now={engineNow(data)} away={error?.message} />
+    );
 }

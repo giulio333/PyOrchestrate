@@ -55,3 +55,10 @@
         flex-basis: 100%;
     }
 }
+
+/* As wide as `Workload`, so that the field stays where it is under another label. */
+@media (max-width: 899.98px) {
+    .field.bare label {
+        flex-basis: 68px;
+    }
+}

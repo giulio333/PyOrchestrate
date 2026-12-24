@@ -36,6 +36,8 @@ pip install "PyOrchestrate[web]"
 pyorchestrate-web
 ```
 
+Then open `http://127.0.0.1:8000`.
+
 Default settings:
 
 | Option | Default | Description |
@@ -52,16 +54,11 @@ The option is named `--socket` for compatibility, but it expects a ZeroMQ TCP ad
 The access log leaves out the `GET` requests under `/api` that succeed, which an
 open console makes every two seconds. Errors, changes and pages are logged.
 
-Connect to a custom orchestrator endpoint:
+For an orchestrator on another address:
 
 ```bash
-pyorchestrate-web \
-  --host 127.0.0.1 \
-  --port 8000 \
-  --socket tcp://127.0.0.1:5555
+pyorchestrate-web --socket tcp://127.0.0.1:6000
 ```
-
-Open `http://127.0.0.1:8000`.
 
 ## Web Console
 
@@ -92,14 +89,19 @@ how many Jobs failed, else `All workloads are fine`. Below it are the
 [timeline](#read-the-timeline) and the latest events. On the right, each
 Deployment shows its ready replicas as a ring, its revision and its state, each
 Job its result or what it is waiting for, and the worker slots show how many are
-in use. Jobs without a result come first, then the ended ones, the latest first:
-beyond five, the older ones are folded, but not one that failed in the last hour.
-A name opens the page of the workload, which keeps the range of the timeline.
+in use. A name opens the page of the workload.
+
+Jobs without a result come first, then the ended ones, the latest first: beyond
+five, the older ones are folded, but never one that failed in the last hour or at
+a time not known. A Job ended when its run in the history did; without that run,
+when the console saw it end, and if it did not, the time is not known.
 
 ### Read the Timeline
 
 Time runs from left to right and ends at now, on the right edge. Choose how far
-back it goes: 15 minutes, 1 hour, 6 hours or 24 hours. Each workload has a
+back it goes: 15 minutes, 1 hour, 6 hours or 24 hours. The range stays in the
+address and is kept between the Overview, the workload pages and History. Each
+workload has a
 group of rows, and each line is one run of one agent, from its start to its end.
 A retry stays on the row of the run that failed.
 
@@ -160,29 +162,25 @@ A Job that has ended has no control, only the note: `A job runs once. To run it
 again, apply it from your program with a new name.` See
 [Jobs](/learn/orchestrator/jobs).
 
-Scale and cancel need `--allow-control` on the web server and the orchestrator's
-permission. Without them the page says why nothing can be changed.
+Scale and cancel need `--allow-control` on the web server and the
+[orchestrator's permission](#what-the-orchestrator-must-allow). Without them the
+page says why nothing can be changed.
 
 ```bash
 pyorchestrate-web --allow-control
 ```
 
-Another site cannot use your browser to change the system: a `POST` that carries
-an `Origin` header, as those of browsers do, is refused with `415` unless its
-`Content-Type` is `application/json`. A browser asks the server before it sends
-that type to another site, and only the origins the server allows get a yes.
-Programs that send no `Origin`, such as `curl`, need nothing more.
-
 ### How Long a Change Lasts
 
-A scale or a cancel from the console, like the CLI's, changes the running
-orchestrator. It writes no file. After a restart, the orchestrator declares again
-what your program or your manifest file says.
+A scale or a cancel from the console, like the CLI's, and a change applied from
+the Manifest page change the running orchestrator. They write no file. After a
+restart, the orchestrator declares again what your program or your manifest file
+says.
 
-- **Replicas of an orchestrator started from a manifest:** to keep the new number,
-  use **Download YAML** on the [Manifest page](#edit-the-running-configuration) and
+- **An orchestrator started from a manifest:** to keep the change, use
+  **Download YAML** on the [Manifest page](#edit-the-running-configuration) and
   replace your file.
-- **Replicas of an orchestrator started from Python:** change them in the code.
+- **An orchestrator started from Python:** carry the change over to the code.
 - **A cancelled Job** stays cancelled while the orchestrator runs. After a
   restart, a program that applies the Job runs it again: take it out of the code
   to stop that. Manifests do not declare Jobs.
@@ -194,26 +192,49 @@ does not know the run mode.
 
 ### History
 
-`/history` lists every event the console holds, the newest first: its time, the
-agent, a sentence when there is one for it, and its internal name such as
-`agent_error`, with a cross on errors. Open a row to read the data it carries, or
-to show only the events of that agent.
+<img
+  src="/images/console-history-light.png"
+  alt="The History page: what started, stopped and failed today, one sentence each, the newest first"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-history-dark.png"
+  alt="The History page: what started, stopped and failed today, one sentence each, the newest first"
+  className="hidden dark:block"
+/>
 
-Filter by type, each with its count, or by any part of an agent name. The filters
-stay in the address of the page, so a reload or a link keeps them. The list holds
-200 events; **Show older** adds 200 more.
+`/history` tells what happened, the newest first and by day: what started, what
+stopped, what ended and what failed, with a cross and the reason. Replicas of a
+Deployment that start or stop one right after the other, within five seconds,
+are one line: `collector stopped 5 replicas`. A failure and a Job always have a
+line of their own. The latest events of the Overview are the same lines.
 
-### Connection and Token
+Open a line to read the data its event carries. One that joins several lists
+them first, each with its time and its agent. `Every event of this agent` goes
+from there to all that agent did. Going back to **What happened** then takes that
+name out of the field, unless a workload has the same one.
+
+**Every event** shows what the orchestrator recorded, word by word: the agent, the
+internal name such as `agent_error`, with a cross on errors, and the events that
+have no sentence, heartbeats included. There you can also filter by type, each
+with its count.
+
+The field above the list, or on its right on a wide screen, finds any part of a
+name, whatever the case: of the workload in **What happened**, of the agent in
+**Every event**. Between double quotes the name is matched whole, case included:
+`"collector"` leaves out `collector-9a1623d0`.
+
+The heading counts the events of the view that match, those joined in one line
+included. The view and the filters stay in the address of the page, so a reload or
+a link keeps them. The list holds 200 lines; **Show older** adds 200 more.
+
+### Connection
 
 The console reads the orchestrator every two seconds, and not at all while its
 tab is hidden. When there is no answer, the last reading stays on the page,
 faded, under a notice with its time; the controls wait, and the pause between
 two attempts doubles, up to 15 seconds. After the orchestrator is restarted the
 console notices that it is another one and reads everything again.
-
-With `--enable-auth`, the console asks for the token. It is kept only in the
-memory of the page, never in storage, cookies or the address, so reloading the
-page or opening `/manifest` asks again.
 
 ### What the Orchestrator Must Allow
 
@@ -274,9 +295,8 @@ change made by Python code appears by itself. If you have a draft, it is left
 alone: the page lists what changed elsewhere and asks for a new preview.
 
 <Warning title="The file and the program do not change">
-A restart brings back what the manifest file or the program says. After applying,
-use **Download YAML** to replace your file. For a program, carry the change over to
-its code.
+An applied change lasts as long as the orchestrator runs: see
+[how to keep it](#how-long-a-change-lasts).
 </Warning>
 
 What a manifest cannot express is marked "set in code" and is kept as it is: see
@@ -285,8 +305,7 @@ Where the page offers **Use a value instead**, a value takes its place. Jobs are
 listed but cannot be edited.
 
 A manifest needs at least one Deployment and, with a `gateway` section, one Route, so
-the last ones cannot be removed. Scaling every Deployment to zero ends an
-orchestrator that runs with `RunMode.STOP_ON_EMPTY`.
+the last ones cannot be removed.
 
 The page shows configuration values, ConfigMaps included, to anyone who can open the
 server. Keep secrets out of them and let the agent read them from its environment.
@@ -303,10 +322,11 @@ pyorchestrate-web \
   --auth-token "replace-with-a-secret-token"
 ```
 
-The pages open without the token, because they hold no data, and ask for it. The
-browser does not store it.
+The console asks for the token. It is kept only in the memory of the page, never
+in storage, cookies or the address, so reloading the page or opening `/manifest`
+asks again.
 
-The token must be passed through `--auth-token`; the command does not currently read an authentication token from an environment variable automatically.
+Pass the token through `--auth-token`: the server does not read it from an environment variable.
 
 Authenticated request:
 
@@ -319,6 +339,12 @@ curl \
 <Warning title="Use TLS for remote access">
 Bearer tokens are not encrypted by HTTP. Keep the server on loopback or place it behind a trusted HTTPS reverse proxy before allowing remote access.
 </Warning>
+
+Another site cannot use your browser to change the system: a `POST` that carries
+an `Origin` header, as those of browsers do, is refused with `415` unless its
+`Content-Type` is `application/json`. A browser asks the server before it sends
+that type to another site, and only the origins the server allows get a yes.
+Programs that send no `Origin`, such as `curl`, need nothing more.
 
 ## Available Endpoints
 
@@ -376,8 +402,8 @@ accepted.
 
 ## Responses
 
-Every `/api` endpoint answers JSON, whatever the `Accept` header asks for, and
-values such as agent names and event payloads are returned as they are:
+Every `/api` endpoint answers JSON, and values such as agent names and event
+payloads are returned as they are:
 
 ```bash
 curl http://127.0.0.1:8000/api/agents
@@ -431,16 +457,16 @@ The `/api/manifest` endpoints also answer with the result alone, and with
 | `503` | The orchestrator does not answer, or a preview took more than 30 seconds |
 | `504` | The orchestrator received the manifest but did not answer within 30 seconds. The changes may have been applied: read the manifest again |
 
-On every endpoint, a `POST` with an `Origin` header and a `Content-Type` other
-than `application/json` is a `415`, with the reason in `detail`.
+On every endpoint, `415` is the answer to a `POST` from a browser that is not
+JSON, as [Authentication](#authentication) explains.
 
 ZeroMQ requests run in worker threads. A slow or unreachable orchestrator does not block the web event loop, so `/api/health` can still respond while monitoring requests wait for their five-second timeout. The command interface may still process commands sequentially.
 
 ## History Filters
 
-The endpoint reads the same store as the CLI `history` command, which includes the agent lifecycle events routed by `MessageRouter`.
+`GET /api/history` reads the same store as the CLI `history` command, which includes the agent lifecycle events routed by `MessageRouter`.
 
-The history endpoint accepts:
+It accepts:
 
 | Query parameter | Description |
 |---|---|
@@ -480,7 +506,7 @@ pyorchestrate-web \
   --auth-token "$AUTH_TOKEN"
 ```
 
-Here the shell expands `AUTH_TOKEN`; `pyorchestrate-web` itself does not read the variable.
+Here the shell expands `AUTH_TOKEN`.
 
 ## Troubleshooting
 
@@ -489,9 +515,12 @@ Here the shell expands `AUTH_TOKEN`; `pyorchestrate-web` itself does not read th
 Confirm the HTTP listener:
 
 ```bash
-curl -f http://127.0.0.1:8000/api/health
+curl -i http://127.0.0.1:8000/api/health
 lsof -nP -iTCP:8000 -sTCP:LISTEN
 ```
+
+With `--enable-auth` the health endpoint asks for the token too: a `401` means that the
+server is up.
 
 ### Orchestrator data cannot be loaded
 
@@ -512,6 +541,3 @@ curl \
   -H "Authorization: Bearer replace-with-a-secret-token" \
   http://127.0.0.1:8000/api/health
 ```
-
-Workload writes require `--allow-control` on the web server and the corresponding
-command in the engine permissions. They use the configured web authentication.

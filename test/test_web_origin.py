@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from http.client import HTTPConnection
+import json
 
 import pytest
 
@@ -110,3 +111,25 @@ def test_an_allowed_origin_can_read_why_it_was_refused():
         status, _, headers = call(port, Origin=ALLOWED, Content_Type="text/plain")
 
     assert (status, headers["access-control-allow-origin"]) == (415, ALLOWED)
+
+
+def test_the_page_of_the_api_cancels_with_the_type_a_browser_needs():
+    with console() as (engine, port):
+        status, text, _ = call(port, "/openapi.json", method="GET")
+        paths = json.loads(text)["paths"]
+        declared = paths["/api/workloads/{name}/cancel"]["post"].get("requestBody")
+        # What "Try it out" on /docs sends for that declaration.
+        sent, answer, _ = call(
+            port,
+            body="{}",
+            Origin=f"http://127.0.0.1:{port}",
+            Content_Type="application/json",
+        )
+        result = wait_for(lambda: engine.workload("export").result)
+
+    assert status == 200
+    assert declared == {
+        "required": False,
+        "content": {"application/json": {"schema": {"type": "object"}}},
+    }
+    assert (sent, result.value) == (200, "cancelled"), answer

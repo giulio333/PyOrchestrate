@@ -1,24 +1,43 @@
-// The row that is open stays where it is on the screen, whatever arrives above it.
+// What is open stays where it is on the screen, whatever arrives above or in it.
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 
 interface Place {
-    seq: number;
+    /** What finds it, or what was pressed inside it. */
+    at: string;
     /** From the top of the screen for a row just pressed, else of the document. */
     top: number;
     pressed: boolean;
     filters: string;
+    /** The data open in the row, which is what is being read, and its place. */
+    data?: { element: Element; top: number };
 }
 
 // Between readings the user scrolls, which the place in the document ignores. A
 // press may shorten the page and have the browser scroll: the screen shows that.
 const topOf = (element: Element, pressed: boolean) =>
     element.getBoundingClientRect().top + (pressed ? 0 : window.scrollY);
-const rowOf = (box: Element, seq: number | undefined) =>
-    box.querySelector(`li[data-seq="${seq}"] > button`);
+const rowOf = (box: Element, at: string | null | undefined) =>
+    (at ? box.querySelector(`${at} > button`) : null);
 const height = () => document.documentElement.getBoundingClientRect().height;
 type Side = 'paddingTop' | 'paddingBottom';
 const room = (page: HTMLElement, side: Side) => parseFloat(page.style[side]) || 0;
 const scroll = (top: number) => window.scrollTo({ top, behavior: 'instant' });
+
+/** How far what was being read has gone: the data open, else the row. */
+function moved(row: Element, before: Place): number {
+    const { data } = before;
+    if (data?.element.isConnected) return topOf(data.element, false) - data.top;
+    return topOf(row, before.pressed) - before.top;
+}
+
+/** The place to hold from now on: that of the row open, and of its data. */
+function placeOf(box: Element, at: string, filters: string): Place | null {
+    const row = rowOf(box, at);
+    if (!row) return null;
+    const element = box.querySelector(`${at} [data-recorded]`);
+    const data = element ? { element, top: topOf(element, false) } : undefined;
+    return { at, top: topOf(row, false), pressed: false, filters, data };
+}
 
 /** Scroll by `delta`, first making room if the page ends before that, on top or below. */
 function shift(page: HTMLElement, delta: number): void {
@@ -55,12 +74,21 @@ function trim(page: HTMLElement): void {
     }
 }
 
+/** With no row open the page has no room on top, also where that moves it. */
+function lower(page: HTMLElement): void {
+    const top = room(page, 'paddingTop');
+    if (!top) return;
+    const to = Math.max(0, window.scrollY - top);
+    page.style.paddingTop = '';
+    scroll(to);
+}
+
 /**
- * Keep the row `open` of `box` in place from one drawing to the next. The
- * returned function is told of a row about to be opened or closed.
+ * Keep what is open in the row that `open` finds in `box` in place from one drawing
+ * to the next. The returned function is told of what is about to be opened or closed.
  */
 export function useStillRow(
-    box: RefObject<HTMLElement | null>, open: number | null, filters: string,
+    box: RefObject<HTMLElement | null>, open: string | null, filters: string,
 ) {
     const place = useRef<Place | null>(null);
     useLayoutEffect(() => {
@@ -68,26 +96,27 @@ export function useStillRow(
         // The browser would correct the scroll a second time.
         anchor(open === null ? '' : 'none');
         const before = place.current;
-        const seq = open ?? before?.seq;
-        const row = rowOf(box.current!, seq);
-        if (row && before && before.seq === seq) {
+        const at = before?.pressed ? before.at : open ?? before?.at;
+        const row = rowOf(box.current!, at);
+        if (row && before && before.at === at) {
             // Other filters, other rows above, and nothing to correct. Chosen from
             // the row itself, it stays in sight; else the filter pressed does.
-            if (before.filters === filters) shift(page, topOf(row, before.pressed) - before.top);
+            if (before.filters === filters) shift(page, moved(row, before));
             else if (box.current!.contains(document.activeElement)) {
                 row.scrollIntoView({ block: 'nearest' });
             }
         } else {
             trim(page);
         }
-        place.current = row && open !== null
-            ? { seq: open, top: topOf(row, false), pressed: false, filters } : null;
+        if (open === null) lower(page);
+        // What is inside the row that is open keeps its place with it.
+        place.current = open === null ? null : placeOf(box.current!, open, filters);
     });
     // Another width may move the row: that is where it has to stay from now on.
     useEffect(() => {
         const measure = () => {
-            const row = rowOf(box.current!, place.current?.seq);
-            if (row) place.current!.top = topOf(row, false);
+            const held = place.current;
+            if (held) place.current = placeOf(box.current!, held.at, held.filters);
         };
         window.addEventListener('resize', measure);
         return () => window.removeEventListener('resize', measure);
@@ -101,7 +130,7 @@ export function useStillRow(
             anchor('');
         };
     }, [box]);
-    return useCallback((seq: number, row: Element) => {
-        place.current = { seq, top: topOf(row, true), pressed: true, filters };
+    return useCallback((at: string, pressed: Element) => {
+        place.current = { at, top: topOf(pressed, true), pressed: true, filters };
     }, [filters]);
 }

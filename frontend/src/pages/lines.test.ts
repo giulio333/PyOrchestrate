@@ -112,7 +112,12 @@ test('does not take the run of a Job that had the name before', () => {
 describe('orderJobs', () => {
     const done = (name: string) => job(name, { result: 'succeeded' });
     /** Ended jobs, each with its end as so many seconds before T. */
-    const order = (ends: Record<string, number>, ...jobs: Workload[]) => {
+    const order = (ends: Record<string, number>, ...jobs: Workload[]) =>
+        orderedSeeing({}, ends, ...jobs);
+    /** The same, with when the console saw some of them end. */
+    const orderedSeeing = (
+        seen: Record<string, number>, ends: Record<string, number>, ...jobs: Workload[]
+    ) => {
         const past = log();
         for (const item of jobs) {
             const ago = ends[item.name];
@@ -120,7 +125,9 @@ describe('orderJobs', () => {
             past.start(T - ago - 10, item.name, item);
             past.end(T - ago, item.name, item, 'stopped');
         }
-        const { shown, older } = orderJobs(jobs, buildRuns(past.events, []), T);
+        const ended = Object.fromEntries(jobs.filter(item => item.name in seen)
+            .map(item => [item.workload_id, T - seen[item.name]!]));
+        const { shown, older } = orderJobs(jobs, buildRuns(past.events, []), ended, T);
         const names = (list: Workload[]) => list.map(item => item.name);
         return [names(shown), names(older)];
     };
@@ -148,5 +155,31 @@ describe('orderJobs', () => {
 
     it('takes a job whose end is not known for the oldest', () => {
         expect(order({ a: 9000 }, done('forgotten'), done('a'))[0]).toEqual(['a', 'forgotten']);
+    });
+
+    const ends = Object.fromEntries(six.map((name, i) => [name, 100 * (i + 1)]));
+    /** An ended job that no run of the history is of, with an id of its own. */
+    const unrun = (name: string, result: 'failed' | 'cancelled' | 'succeeded') =>
+        job(name, { result, workload_id: `id-of-${name}` });
+
+    it('takes a job without a run for ended when the console saw it end', () => {
+        const jobs = [...six.map(done), unrun('gave-up', 'cancelled')];
+        expect(orderedSeeing({ 'gave-up': 1 }, ends, ...jobs))
+            .toEqual([['gave-up', 'a', 'b', 'c', 'd'], ['e', 'f']]);
+    });
+
+    it('prefers the end the history has to the moment the console saw it', () => {
+        expect(orderedSeeing({ f: 0 }, ends, ...six.map(done))[1]).toEqual(['f']);
+    });
+
+    it('never folds a failure whose time is not known', () => {
+        const jobs = [...six.map(done), unrun('lost', 'failed'), unrun('forgotten', 'succeeded')];
+        expect(order(ends, ...jobs))
+            .toEqual([['a', 'b', 'c', 'd', 'e', 'lost'], ['f', 'forgotten']]);
+    });
+
+    it('folds a failure it saw end once that is an hour old', () => {
+        const jobs = [...six.map(done), unrun('gave-up', 'failed')];
+        expect(orderedSeeing({ 'gave-up': 3600 }, ends, ...jobs)[1]).toEqual(['f', 'gave-up']);
     });
 });

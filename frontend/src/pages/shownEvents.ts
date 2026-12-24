@@ -3,17 +3,21 @@ import type { HistoryEvent } from '../api/types';
 
 const PAGE = 200;
 
+/** A name between double quotes is one asked for whole. */
+export const isQuoted = (text: string): boolean =>
+    text.length > 1 && text.startsWith('"') && text.endsWith('"');
+
 /**
  * How a name is tested: one that has `text` in it, whatever the case, or between
  * double quotes the whole name, as it is.
  */
-function named(text: string): (agent: string) => boolean {
-    if (text.length > 1 && text.startsWith('"') && text.endsWith('"')) {
+export function named(text: string): (name: string) => boolean {
+    if (isQuoted(text)) {
         const whole = text.slice(1, -1);
-        return agent => agent === whole;
+        return name => name === whole;
     }
     const part = text.toLowerCase();
-    return agent => agent.toLowerCase().includes(part);
+    return name => name.toLowerCase().includes(part);
 }
 
 /** The events of the agents asked for by `agent`, and of that type. */
@@ -41,16 +45,16 @@ export function typeCounts(events: HistoryEvent[], chosen: string | null): [stri
 }
 
 /**
- * Where what is shown begins, in events held oldest first. `from` is the `seq` of
- * the oldest one shown, so that newer events add to the list and drop nothing.
+ * Where what is shown begins, in rows held oldest first. `from` is the `seq` of
+ * the oldest one shown, so that newer rows add to the list and drop nothing.
  */
-export function shownFrom(events: HistoryEvent[], from: number | null): number {
-    if (from === null) return Math.max(0, events.length - PAGE);
-    const at = events.findIndex(item => item.seq >= from);
-    return at < 0 ? events.length : at;
+export function shownFrom(rows: { seq: number }[], from: number | null): number {
+    if (from === null) return Math.max(0, rows.length - PAGE);
+    const at = rows.findIndex(item => item.seq >= from);
+    return at < 0 ? rows.length : at;
 }
 
-/** The `seq` to show from to have the older events before `start` as well. */
-export function older(events: HistoryEvent[], start: number): number {
-    return events[Math.max(0, start - PAGE)]!.seq;
+/** The `seq` to show from to have the older rows before `start` as well. */
+export function older(rows: { seq: number }[], start: number): number {
+    return rows[Math.max(0, start - PAGE)]!.seq;
 }
