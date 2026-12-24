@@ -1,11 +1,14 @@
 """What `describe_agent_class` tells of an agent class, without running it."""
 
 from collections import UserDict
+from dataclasses import asdict
 import functools
+import json
 import runpy
 from typing import Any
 
 import pytest
+from zmq import PUSH
 
 from PyOrchestrate.core.agent import (
     BaseProcessAgent,
@@ -17,9 +20,14 @@ from PyOrchestrate.core.agent import (
     PoolProcessAgent,
     PoolThreadAgent,
 )
-from PyOrchestrate.core.agent.description import describe_agent_class
+from PyOrchestrate.core.agent.description import (
+    NamedType,
+    Setting,
+    describe_agent_class,
+)
 from PyOrchestrate.core.agent.template_info import template_of, user_classes
 from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.core.plugins import ZeroMQPushPull
 
 TEMPLATES = [
     BaseProcessAgent,
@@ -300,3 +308,159 @@ def test_table_matches_the_templates(agent):
 def test_a_class_without_a_template_is_refused():
     with pytest.raises(TypeError, match="not an agent"):
         describe_agent_class(dict)
+
+
+class Disk(PeriodicThreadAgent):
+    class Config(PeriodicThreadAgent.Config):
+        path: str = "/"
+        token: str
+        execution_interval: float = 5.0
+        retries = 3
+
+        def helper(self) -> None:
+            return None
+
+    config: Config
+    latest: float | None = None
+    _seen: "Missing"  # type: ignore[name-defined]  # noqa: F821
+
+    def runner(self) -> None:
+        super().runner()
+
+
+def settings_of(cls: type) -> dict[str, Setting]:
+    return {setting.name: setting for setting in describe_agent_class(cls).settings}
+
+
+def test_settings_tell_where_they_come_from():
+    settings = settings_of(Disk)
+    assert settings["path"] == Setting("path", "str", None, True, "own", "Config")
+    assert settings["token"] == Setting("token", "str", None, False, "own", "Config")
+    assert settings["retries"] == Setting("retries", None, None, True, "own", "Config")
+    assert settings["execution_interval"] == Setting(
+        "execution_interval", "float", None, True, "changed", "Periodic"
+    )
+    assert settings["limit"] == Setting(
+        "limit", "int", "-1", False, "template", "Looping"
+    )
+    assert settings["delay_compensation"].default == "false"
+    assert settings["logger_config"].default is None
+    assert settings["logger_config"].declared_by == "Base"
+    assert list(settings) == [
+        "path",
+        "token",
+        "retries",
+        "execution_interval",
+        "delay_compensation",
+        "limit",
+        "logger_config",
+        "validation_policy",
+    ]
+
+
+def test_settings_of_a_pool():
+    class Pool(PoolThreadAgent):
+        pass
+
+    settings = settings_of(Pool)
+    assert settings["workloads"].declared_by == "Pool"
+    assert settings["workloads"].default == "null"
+    assert settings["config_maps"].default is None
+
+
+def test_config_defined_elsewhere():
+    class SharedConfig(PeriodicThreadAgent.Config):
+        zone: str = "a"
+
+    class Assigned(Shared):
+        Config = SharedConfig
+
+    class Alias(Shared):
+        Config = PeriodicThreadAgent.Config
+
+    zone = settings_of(Assigned)["zone"]
+    assert (zone.origin, zone.declared_by) == ("own", "SharedConfig")
+    assert {setting.origin for setting in settings_of(Alias).values()} == {"template"}
+
+
+def test_attributes_have_no_value():
+    assert describe_agent_class(Disk).attributes == (
+        NamedType("latest", "float | None"),
+        NamedType("_seen", "Missing"),
+    )
+
+
+def test_plugins_have_no_value():
+    class Sender(Shared):
+        class Plugin(PeriodicThreadAgent.Plugin):
+            zmq = ZeroMQPushPull("tcp://127.0.0.1:5998", PUSH)
+            other = None
+
+        plugin: Plugin
+
+    class Silent(Sender):
+        class Plugin(Sender.Plugin):
+            zmq = None  # type: ignore[assignment]
+
+    assert describe_agent_class(Sender).plugins == (NamedType("zmq", "ZeroMQPushPull"),)
+    assert describe_agent_class(Sender).attributes == ()
+    assert describe_agent_class(Silent).plugins == ()
+
+
+def test_no_value_of_the_user_comes_out():
+    secret = "s3cr3t"
+
+    class Leaky(Shared):
+        class Config(PeriodicThreadAgent.Config):
+            token: str = secret
+            execution_interval: float = secret  # type: ignore[assignment]
+            nested = {"key": [secret]}
+
+        class Plugin(PeriodicThreadAgent.Plugin):
+            zmq = ZeroMQPushPull(f"tcp://{secret}:1", PUSH)
+
+        config: Config
+        plugin: Plugin
+        password: str = secret
+        other = secret
+
+        def login(self, *, password: str = secret, **options: str) -> None:
+            return None
+
+        @capability(description="Log in again")
+        def again(self, password: str = secret) -> None:
+            return None
+
+    text = json.dumps(asdict(describe_agent_class(Leaky)))
+    assert "login" in text and "token" in text and "zmq" in text
+    assert secret not in text
+
+
+def test_nothing_of_the_user_is_run():
+    class Explodes:
+        def __get__(self, instance: object, owner: type | None = None) -> None:
+            raise AssertionError("evaluated")
+
+        # Without it the framework takes a descriptor for a method.
+        def __set__(self, instance: object, value: object) -> None:
+            raise AssertionError("written")
+
+    class Guarded(Shared):
+        class Config(PeriodicThreadAgent.Config):
+            lazy = Explodes()
+
+            def __init__(self) -> None:
+                raise AssertionError("built")
+
+        class Plugin(PeriodicThreadAgent.Plugin):
+            lazy = Explodes()
+
+            def __init__(self) -> None:
+                raise AssertionError("built")
+
+        config: Config
+        plugin: Plugin
+        lazy = Explodes()
+
+    described = describe_agent_class(Guarded)
+    assert "lazy" in {setting.name for setting in described.settings}

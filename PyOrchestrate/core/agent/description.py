@@ -9,6 +9,7 @@ annotations are returned as they are.
 from dataclasses import dataclass
 import functools
 import inspect
+import json
 from pathlib import Path
 import re
 import sys
@@ -16,13 +17,21 @@ from types import FunctionType
 
 from PyOrchestrate.core.agent.template_info import (
     Template,
+    is_framework,
     runs_in,
     template_of,
     user_classes,
 )
+from PyOrchestrate.core.base.base import _is_setting
 from PyOrchestrate.core.capabilities.declaration import collect_capabilities
 
 _LONGEST_DOC = 4000
+_CONFIG_LABELS = {
+    "PoolAgentConfig": "Pool",
+    "PeriodicAgentConfig": "Periodic",
+    "LoopingAgentConfig": "Looping",
+}
+_MISSING = object()
 
 
 @dataclass(frozen=True)
@@ -70,6 +79,31 @@ class DescribedCapability:
 
 
 @dataclass(frozen=True)
+class Setting:
+    """A field of the ``Config`` of an agent."""
+
+    name: str
+    type: str | None
+    default: str | None
+    """As JSON text, only for a plain value that the template gives."""
+    set_in_code: bool
+    """Whether the default is one the user wrote, which is not returned."""
+    origin: str
+    """``own``; ``template``; or ``changed``, for a field of the template to which the
+    user gives another default."""
+    declared_by: str
+    """``Base``, ``Looping``, ``Periodic``, ``Pool``, or the user's Config class."""
+
+
+@dataclass(frozen=True)
+class NamedType:
+    """An attribute or a plugin: its value is not returned."""
+
+    name: str
+    type: str | None
+
+
+@dataclass(frozen=True)
 class ClassDescription:
     """How an agent class is made."""
 
@@ -89,6 +123,10 @@ class ClassDescription:
     """The methods the template runs the agent with."""
     capabilities: tuple[DescribedCapability, ...]
     methods: tuple[Method, ...]
+    settings: tuple[Setting, ...]
+    attributes: tuple[NamedType, ...]
+    """The ones annotated in the class; not those made inside a method."""
+    plugins: tuple[NamedType, ...]
 
 
 class _Text:
@@ -225,6 +263,86 @@ def _life_cycle(
     return tuple(steps)
 
 
+def _members(cls: type) -> dict[str, object]:
+    """Return the public fields a class declares, `_MISSING` for one with no value."""
+    fields = dict.fromkeys(inspect.get_annotations(cls), _MISSING) | dict(vars(cls))
+    return {
+        name: value
+        for name, value in fields.items()
+        if not name.startswith("_") and (value is _MISSING or _is_setting(value))
+    }
+
+
+def _parts(cls: type, name: str) -> tuple[type, ...]:
+    """Return the classes `Config` or `Plugin` is made of, the last one first."""
+    part = inspect.getattr_static(cls, name, None)
+    return part.__mro__[:-1] if isinstance(part, type) else ()
+
+
+def _setting(name: str, classes: list[type]) -> Setting:
+    """Describe a field from the classes that declare it, the last one first."""
+    first = next((c for c in reversed(classes) if is_framework(c)), None)
+    changed = not is_framework(classes[0])
+    owner = first or classes[-1]
+    kind, default, in_code = None, None, False
+    for cls in classes:
+        annotation = inspect.get_annotations(cls).get(name, _MISSING)
+        if annotation is not _MISSING:
+            kind = annotation_text(annotation, cls.__module__)
+            break
+    for cls in classes:
+        value = vars(cls).get(name, _MISSING)
+        if value is not _MISSING:
+            in_code = not is_framework(cls)
+            if not in_code and isinstance(value, (bool, int, float, str, type(None))):
+                default = json.dumps(value)
+            break
+    return Setting(
+        name,
+        kind,
+        default,
+        in_code,
+        "own" if first is None else "changed" if changed else "template",
+        _CONFIG_LABELS.get(owner.__name__, "Base") if first else owner.__name__,
+    )
+
+
+def _settings(cls: type) -> tuple[Setting, ...]:
+    declared: dict[str, list[type]] = {}
+    for part in _parts(cls, "Config"):
+        for name in _members(part):
+            declared.setdefault(name, []).append(part)
+    settings = [_setting(name, classes) for name, classes in declared.items()]
+    # The user's own first, then the template's from the closest one.
+    order = ["Pool", "Periodic", "Looping", "Base"]
+    settings.sort(
+        key=lambda item: -1 if item.origin == "own" else order.index(item.declared_by)
+    )
+    return tuple(settings)
+
+
+def _attributes(cls: type) -> tuple[NamedType, ...]:
+    found: dict[str, NamedType] = {}
+    for base in user_classes(cls):
+        for name, annotation in inspect.get_annotations(base).items():
+            if name not in ("config", "plugin"):
+                text = annotation_text(annotation, base.__module__)
+                found.setdefault(name, NamedType(name, text))
+    return tuple(found.values())
+
+
+def _plugins(cls: type) -> tuple[NamedType, ...]:
+    # The rule of PluginManager: anything that is not None is a plugin.
+    found: dict[str, object] = {}
+    for part in reversed(_parts(cls, "Plugin")):
+        found.update(_members(part))
+    return tuple(
+        NamedType(name, type(value).__name__)
+        for name, value in found.items()
+        if value is not None and value is not _MISSING
+    )
+
+
 def _file_of(cls: type) -> str | None:
     functions = [found[1] for v in vars(cls).values() if (found := _function_of(v))]
     # Its own first: a class may also hold a function of another module.
@@ -274,4 +392,7 @@ def describe_agent_class(cls: type) -> ClassDescription:
         managed=template.managed,
         capabilities=tuple(capabilities),
         methods=tuple(method for method in methods if method is not None),
+        settings=_settings(cls),
+        attributes=_attributes(cls),
+        plugins=_plugins(cls),
     )
