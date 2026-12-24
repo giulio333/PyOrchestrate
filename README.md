@@ -233,6 +233,7 @@ with an empty agent list. Runtime commands use ZeroMQ.
 | `stats` | live resource usage, like `docker stats` |
 | `commands` | list the commands this orchestrator allows |
 | `capabilities` / `invoke` | list the capabilities agents declare and call one |
+| `agents [CLASS]` | show how the agent classes in use are made, and what to correct in them |
 | `shutdown` | shut the orchestrator down gracefully |
 
 `pyorchestrate-web` serves a web console (a timeline of the runs, the

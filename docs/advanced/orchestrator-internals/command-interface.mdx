@@ -74,6 +74,7 @@ The handler recognizes:
 | `history-stats` | Read aggregate event statistics |
 | `capabilities` | List the capabilities agents declare |
 | `invoke` | Call a capability of an agent |
+| `agent_classes` | Tell how the [agent classes in use](/cli/runtime-commands#agents) are made |
 | `shutdown` | Request graceful shutdown |
 
 `invoke-control` is also accepted in `allowed_commands`, but it is a permission, not a command: it lets `invoke` call the capabilities declared with side effects. See [Capabilities](/learn/agents/capabilities#permissions).
@@ -122,6 +123,7 @@ teardown. See [Runtime Commands](/cli/runtime-commands) for response payloads.
 Allows operational inspection, and the capabilities without side effects:
 
 ```text
+agent_classes
 capabilities
 commands
 get_manifest
@@ -148,6 +150,7 @@ Allows the same read-only surface as `production`.
 Allows:
 
 ```text
+agent_classes
 capabilities
 commands
 get_manifest

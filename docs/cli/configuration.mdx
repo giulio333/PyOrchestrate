@@ -304,10 +304,10 @@ The permissions are enforced by the orchestrator on every request, whichever cli
 
 | Preset | Intended use |
 |---|---|
-| `"production"` | Read-only operational commands, including workloads and history, and calls to capabilities without side effects |
+| `"production"` | Read-only operational commands, including workloads, agent classes and history, and calls to capabilities without side effects |
 | `"development"` | Every command, and calls to capabilities with side effects |
 | `"read_only"` | The same as `"production"` |
-| `"monitoring"` | Status, statistics, history, command inspection and the list of capabilities, without calling them |
+| `"monitoring"` | Status, statistics, agent classes, history, command inspection and the list of capabilities, without calling them |
 
 ```python
 config = Orchestrator.Config(
@@ -328,6 +328,7 @@ config = Orchestrator.Config(
 The available command names are:
 
 ```text
+agent_classes
 apply_manifest
 capabilities
 commands

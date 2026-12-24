@@ -20,3 +20,18 @@ PyOrchestrate.core.agent.pool_agent
 -----------------------------------
 
 .. automodule:: PyOrchestrate.core.agent.pool_agent
+
+PyOrchestrate.core.agent.description
+------------------------------------
+
+.. automodule:: PyOrchestrate.core.agent.description
+
+PyOrchestrate.core.agent.checks
+-------------------------------
+
+.. automodule:: PyOrchestrate.core.agent.checks
+
+PyOrchestrate.core.agent.template_info
+--------------------------------------
+
+.. automodule:: PyOrchestrate.core.agent.template_info

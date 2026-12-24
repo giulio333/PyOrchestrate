@@ -335,6 +335,12 @@ class CPUMonitorAgent(PeriodicProcessAgent):
         self.logger.info("CPUMonitorAgent stopped.")
 ```
 
+## Check your agent
+
+While it runs, `pyorchestrate agents` shows which of these methods a class uses and what
+to correct in it, such as a `super()` that is missing. See
+[`agents`](/cli/runtime-commands#agents).
+
 ## Advanced Usage
 
 For a deeper dive into how agents work and their advanced use cases, explore the **Advanced Insights section**.

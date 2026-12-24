@@ -68,7 +68,10 @@ flavour: `BaseAgent` (`setup` / `execute` / `on_stop`), `LoopingAgent`
 not be overridden: `LoopingAgent.execute`, `PeriodicAgent.cycle`,
 `PoolAgent.runner`. `@final` is only enforced by a type checker — at runtime an
 override silently replaces the limits, the timer or the pool supervision.
-`PoolProcessAgent` and
+What `agents` tells of a class comes from `description.py` and `checks.py`,
+which read the class without running it; the hooks of each template and what they do
+are listed in `template_info.py`, and a test fails when a template changes and the
+table does not. `PoolProcessAgent` and
 `PoolThreadAgent` are resolved lazily via PEP 562 in
 `core/agent/__init__.py`: `pool_agent` imports `Orchestrator`, which imports
 `base_agent`, so an eager import would hit a partially initialised module.
@@ -97,7 +100,7 @@ Conventions that silently break things when ignored:
 
 The CLI (`pyorchestrate`, `PyOrchestrate/cli.py`) exposes `create`, `ps`,
 `status`, `workloads`, `workload-status`, `scale`, `cancel`, `rerun`, `commands`, `shutdown`, `history`,
-`history-stats` and `stats`, all speaking to `CommandInterface` over ZeroMQ.
+`history-stats`, `stats` and `agents`, all speaking to `CommandInterface` over ZeroMQ.
 `validate` and `run` are local: they compile a YAML manifest into the public
 specs (`PyOrchestrate/manifest/`) and run it in the foreground. `apply` sends a
 changed manifest to that process, where `ManifestRuntime` applies the difference.

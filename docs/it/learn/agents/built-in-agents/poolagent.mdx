@@ -29,3 +29,9 @@ Imposta `config_maps=(ConfigMapSpec("defaults", {"batch": 4}),)` per inizializza
 Il controller interno abilita l'uscita automatica dopo l'applicazione di tutte le specifiche figlie. Con un solo slot interno, il secondo Job attende la terminazione del primo tentativo. In modalità `DAEMON` il motore interno rimane aperto fino alla chiusura del pool. Ridefinisci `pre_runner()` o `post_runner()` per eseguire lavoro insieme alla supervisione. Quando ridefinisci setup o pulizia, chiama gli hook della classe genitore.
 
 Consulta l'[API Agent](/api/agent) e la [guida al ciclo di vita dei workload](/it/learn/orchestrator/index).
+
+## Controlla il tuo agent
+
+Mentre è in esecuzione, `pyorchestrate agents` mostra quali di questi metodi usa una
+classe e cosa correggere, per esempio un `super()` mancante. Consulta
+[`agents`](/cli/runtime-commands#agents) (in inglese).
