@@ -13,11 +13,13 @@ import { useReducedMotion } from '../ui/motion';
 import { AgentOf } from './AgentOf';
 import { Controls } from './Controls';
 import { useHeadingAfter } from './focus';
+import { logsHref } from './Logs/filters';
 import pages from './Overview.module.css';
 import { readRun } from './reading';
 import { Replicas } from './Replicas';
 import { RANGES, useKeptRange, useRange, useRuns } from './runsOfEngine';
 import { nameIn, workloadHref } from './search';
+import styles from './Workload.module.css';
 import { deploymentNote, jobWords, noReplicas } from './workloadPage';
 
 function fact(workload: Snapshot) {
@@ -65,9 +67,12 @@ function Loaded({ data, live, workload }: {
             <main>
                 <Title workload={workload} runs={runs} group={group} read={run}
                     now={clock.engine} />
-                <div className={pages.range}>
+                <div className={`${pages.range} ${styles.above}`}>
                     <Choice label="Time range" options={RANGES} value={range.value}
                         onChange={choose} />
+                    <Link className={styles.edit} to={logsHref({ workload: workload.name })}>
+                        Logs
+                    </Link>
                 </div>
                 <Timeline groups={groups} title="Runs" workloads={workloads} clock={clock}
                     since={since}

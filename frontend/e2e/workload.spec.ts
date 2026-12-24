@@ -113,6 +113,39 @@ test('shows the runs and the replicas of a Deployment', async ({ page, console }
     }
 });
 
+test('leads to the logs of the workload, and to those of each replica', async ({ page, console }) => {
+    await open(page, console, 'collector');
+    const logs = page.getByRole('main').getByRole('link', { name: 'Logs', exact: true });
+    await expect(logs).toHaveAttribute('href', '/logs?workload=collector');
+    const names = await rows(page).locator('th span[title]')
+        .evaluateAll(all => all.map(name => name.getAttribute('title')!));
+    expect(names).toHaveLength(3);
+    for (const name of names) {
+        const link = page.getByRole('link', { name: `Logs of ${name}`, exact: true });
+        await expect(link).toHaveAttribute('href', `/logs?agent=${name}`);
+        // The table is read as before.
+        await expect(page.getByRole('rowheader', { name, exact: true })).toHaveCount(1);
+    }
+    const longest = names.reduce((a, b) => (a.length > b.length ? a : b));
+    await page.getByRole('link', { name: `Logs of ${longest}`, exact: true }).click();
+    await expect(heading(page)).toHaveText('Logs');
+    await expect(heading(page)).toBeFocused();
+    await expect(page.getByRole('combobox', { name: 'Agent' })).toHaveValue(longest);
+    const lines = page.getByRole('log').locator('li');
+    await expect(lines.first()).toBeVisible();
+    await expect(lines.filter({ hasNotText: longest })).toHaveCount(0);
+});
+
+test('leads to the logs of a Job that has ended', async ({ page, console }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await open(page, console, 'cleanup');
+    await expect(rows(page)).toHaveCount(0);
+    await page.getByRole('main').getByRole('link', { name: 'Logs', exact: true }).click();
+    await expect(page).toHaveURL(`${console.url}/logs?workload=cleanup`);
+    await expect(page.getByRole('log')).toContainText('RuntimeError: disk full');
+    await expect(page.getByRole('log')).not.toContainText('collector');
+});
+
 test('measures nothing of a replica in a thread', async ({ page, console }) => {
     await open(page, console, 'publisher');
     await expect(rows(page).locator('td')).toHaveText(
@@ -735,6 +768,16 @@ test.describe('with an odd name', () => {
             .toHaveAttribute('aria-pressed', 'true');
         await expect(page.locator('i')).toHaveCount(0);
         await expect(page).toHaveTitle(`${ODD} | PyOrchestrate`);
+    });
+
+    test('its whole name goes to the logs', async ({ page, console }) => {
+        await page.goto(console.url);
+        await page.locator('aside').getByRole('link', { name: /a\/b/ }).click();
+        await page.getByRole('main').getByRole('link', { name: 'Logs', exact: true }).click();
+        await expect(page.getByRole('combobox', { name: 'Workload' })).toHaveValue(ODD);
+        const lines = page.getByRole('log').locator('li');
+        await expect(lines.filter({ hasText: ODD }).first()).toBeVisible();
+        await expect(lines.filter({ hasNotText: ODD })).toHaveCount(0);
     });
 });
 
