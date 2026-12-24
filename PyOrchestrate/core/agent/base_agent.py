@@ -4,6 +4,7 @@ BaseAgent module.
 
 import threading
 import multiprocessing
+import signal
 import time
 from abc import ABC, abstractmethod
 from typing import final, Protocol, Literal, Optional, TypeAlias, Any
@@ -103,6 +104,19 @@ class AgentPlugin(BaseClass.Plugin):
     """
 
     pass
+
+
+def _discard_blocked_sigint() -> None:
+    """Discard Ctrl+C from now on, if the orchestrator started us without it.
+
+    The programs an agent starts inherit a blocked signal, but not a handler:
+    this way Ctrl+C still ends them, and `setup()` can install another handler.
+    """
+    if not hasattr(signal, "pthread_sigmask"):  # Windows
+        return
+    if signal.SIGINT in signal.pthread_sigmask(signal.SIG_BLOCK, ()):
+        signal.signal(signal.SIGINT, lambda signum, frame: None)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
 
 
 class BaseAgent(BaseClass, ABC):
@@ -345,6 +359,8 @@ class BaseAgent(BaseClass, ABC):
             None
         """
         self.start_time = time.time()
+        if self.a_type == "process":
+            _discard_blocked_sigint()
         capability_server: CapabilityServer | None = None
         outcome = AttemptOutcome(OutcomeKind.SUCCEEDED)
         try:

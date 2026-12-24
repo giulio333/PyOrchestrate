@@ -1,8 +1,10 @@
+import atexit
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 import json
 import math
+import sys
 import time
 from threading import Event, Lock, RLock, Thread
 from typing import TYPE_CHECKING, List, Optional, TypeAlias
@@ -708,6 +710,7 @@ class Orchestrator(BaseClass):
                 )
                 monitor.start()
                 self._monitor_thread = monitor
+                atexit.register(self._at_exit)
             except BaseException:
                 if self._gateway is not None:
                     self._gateway.request_stop()
@@ -1068,6 +1071,7 @@ class Orchestrator(BaseClass):
                     self.stop()
                     self._shutdown(timeout)
                     self._shutdown_completed = True
+                    atexit.unregister(self._at_exit)
             finally:
                 self._shutdown_lock.release()
         return [
@@ -1154,12 +1158,54 @@ class Orchestrator(BaseClass):
             self._controller.arm()
 
     def join(self) -> None:
-        """Arm automatic exit in STOP_ON_EMPTY and wait for engine shutdown."""
+        """
+        Arm automatic exit in STOP_ON_EMPTY and wait for engine shutdown.
+
+        Notes:
+            Ctrl+C is a request to stop: the agents are stopped as `shutdown()`
+            does, and the call returns without raising `KeyboardInterrupt`. A
+            second Ctrl+C terminates the process agents that have not stopped
+            yet, without waiting for `Config.agent_stop_timeout`.
+        """
         if self._monitor_thread is None and not self._controller.closed.is_set():
             self.start()
         self._arm_auto_exit()
-        self._controller.closed.wait()
-        self.shutdown()
+        try:
+            self._controller.closed.wait()
+        except KeyboardInterrupt:
+            self.logger.info("Interrupted. Press Ctrl+C again not to wait for agents.")
+        self._shutdown_interruptibly()
+
+    def _shutdown_interruptibly(self) -> None:
+        """Shut down, and stop waiting for the agents at the next Ctrl+C."""
+        try:
+            self.shutdown()
+        except KeyboardInterrupt:
+            self.shutdown(timeout=0)
+
+    def _at_exit(self) -> None:
+        """
+        Stop the agents of a program that Ctrl+C ends without a `shutdown()`.
+
+        `multiprocessing` waits at exit for the processes still running. Ctrl+C
+        does not reach the agents, so nothing else would end that wait. This
+        hook runs before its own, being registered later.
+        """
+        try:
+            if not isinstance(getattr(sys, "last_value", None), KeyboardInterrupt):
+                self._wait_for_agents()
+                return
+        except KeyboardInterrupt:
+            pass
+        self._shutdown_interruptibly()
+
+    def _wait_for_agents(self) -> None:
+        told = False
+        while running := [a for a in self.memory.agents if a.is_alive()]:
+            if not told:
+                self.logger.info("Waiting for the agents to end. Ctrl+C stops them.")
+                told = True
+            running[0]._join_instance()
 
     def _monitor_runtime(self) -> None:
         while True:

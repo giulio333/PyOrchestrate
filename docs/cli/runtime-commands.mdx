@@ -659,7 +659,9 @@ reply confirms that shutdown was *initiated*, not that it completed.
 The request makes `Orchestrator.join()` leave its loop, and the orchestrator
 then stops every agent, waits for them within `agent_stop_timeout`
 (`10.0` seconds by default), and force-terminates any process agent that
-ignored the cooperative stop request. Only afterwards are the message router,
+ignored the cooperative stop request, with the processes it started: the agents
+of a pool, for instance. Those in a process group of their own are left alone.
+Only afterwards are the message router,
 the command interface, and the plugins shut down.
 
 <Warning>

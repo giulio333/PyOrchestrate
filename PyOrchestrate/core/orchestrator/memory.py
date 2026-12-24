@@ -1,11 +1,13 @@
 import io
 import multiprocessing
 import os
+import signal
 import sys
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from multiprocessing import resource_tracker
 from uuid import UUID, uuid4
 from enum import Enum
 from typing import TYPE_CHECKING, Dict, Literal, Optional, Type, Any
@@ -43,23 +45,52 @@ _inherited_stdin: list[Any] = []
 
 
 @contextmanager
+def _sigint_blocked(method: str) -> Iterator[None]:
+    """
+    Start a process that Ctrl+C does not reach.
+
+    A terminal sends SIGINT to the whole foreground group, agents included. One
+    killed by it skips `on_stop()` and dies in the middle of what it was doing.
+    The process inherits the mask of the thread that starts it, so only the
+    main program gets the signal, and stops the agents.
+    """
+    if not hasattr(signal, "pthread_sigmask"):  # Windows
+        yield
+        return
+    if method != "fork":
+        # Python 3.11 unblocks SIGINT in the thread that starts the tracker,
+        # and the first agent would start it here.
+        resource_tracker.ensure_running()
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+
+@contextmanager
 def _start_guard(instance: AgentProtocol) -> Iterator[None]:
     """
-    Fork one agent at a time.
+    Start a process agent out of the reach of Ctrl+C, and fork one at a time.
 
     `multiprocessing` flushes stdout and stderr before it forks. A flush that
     has to wait for another writer can hold their lock while a second start
     forks, and that agent would then hang on its first line of output.
     """
-    if instance.a_type != "process" or multiprocessing.get_start_method() != "fork":
+    if instance.a_type != "process":
         yield
         return
-    with _fork_lock:
-        _forking.agent = True
-        try:
+    method = multiprocessing.get_start_method()
+    with _sigint_blocked(method):
+        if method != "fork":
             yield
-        finally:
-            _forking.agent = False
+            return
+        with _fork_lock:
+            _forking.agent = True
+            try:
+                yield
+            finally:
+                _forking.agent = False
 
 
 def _clean_up_forked_agent() -> None:

@@ -394,6 +394,42 @@ pyorchestrate shutdown
 `agent_stop_timeout` (default `10.0` seconds) when agents need longer to finish
 the work in flight before shutdown escalates.
 
+### Interrupting From the Terminal
+
+Ctrl+C is a request to stop, like the `shutdown` command: `join()` stops the
+agents, waits for them within `agent_stop_timeout` and returns, without raising
+`KeyboardInterrupt`. Press it again to terminate at once the process agents that
+have not stopped yet.
+
+The signal does not interrupt the code of the agents. They are asked to stop, so
+`on_stop()` and `on_close()` run as in any other shutdown. The programs that an
+agent starts, with `subprocess` for instance, do receive it.
+
+A program that waits somewhere else than in `join()` gets the `KeyboardInterrupt`
+itself. Call `shutdown()` in a `finally`:
+
+```python
+import time
+
+orchestrator.start()
+try:
+    while True:
+        time.sleep(1)
+except KeyboardInterrupt:
+    pass
+finally:
+    orchestrator.shutdown()
+```
+
+Without that call, process agents are stopped only if the exception ends the
+program. If the program catches it and reaches its end, it waits for them until
+the next Ctrl+C. Thread agents keep it alive in both cases.
+
+<Note>
+  On Windows the process agents receive the signal too, and end with a
+  `KeyboardInterrupt` of their own.
+</Note>
+
 ### Shutting Down From Code
 
 The CLI is not the only way out of a `DAEMON` loop. `Orchestrator.stop()` also

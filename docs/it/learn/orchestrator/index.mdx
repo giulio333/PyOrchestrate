@@ -74,4 +74,6 @@ Ogni tentativo ammesso occupa uno slot worker dalla costruzione fino alla termin
 
 In modalità `STOP_ON_EMPTY`, `join()` abilita l'uscita automatica. Il motore rimane attivo finché esistono target accettati, Job non conclusi, attività in coda, retry in attesa o slot occupati. In modalità `DAEMON`, usa `stop()`, `shutdown()` o il comando di shutdown per chiudere l'ammissione. `shutdown()` attende la conclusione dei tentativi entro il tempo configurato e restituisce i nomi dei thread ancora attivi o degli avvii non completati. Questi tentativi occupano i propri slot fino alla conclusione.
 
+Con Ctrl+C, `join()` ferma gli agent e ritorna, senza sollevare `KeyboardInterrupt`. Un programma che attende altrove deve chiamare `shutdown()`: vedi [Ctrl+C](/cli/configuration#interrupting-from-the-terminal), disponibile in inglese.
+
 Consulta anche la [reference API Python](/api/orchestrator) e i [comandi runtime](/cli/runtime-commands), disponibili in inglese.

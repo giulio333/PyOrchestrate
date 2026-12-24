@@ -84,4 +84,8 @@ command to close admission. `shutdown()` drains attempts within the configured
 stop budget and returns the names of surviving threads or unfinished launches.
 Those attempts hold their slots until they settle.
 
+Ctrl+C makes `join()` stop the agents and return, without raising
+`KeyboardInterrupt`. A program that waits somewhere else has to call `shutdown()`:
+see [Ctrl+C](/cli/configuration#interrupting-from-the-terminal).
+
 See the [Python API](/api/orchestrator) and [runtime commands](/cli/runtime-commands).

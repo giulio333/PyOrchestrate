@@ -57,7 +57,7 @@ Ferma una replica pronta alla volta e, prima di passare alla successiva, attende
 
 Un agent è pronto quando `setup()` termina, quindi l'attesa intercetta anche le impostazioni che lo fanno fallire subito dopo. Se la nuova revisione non resta pronta, il rollout attende e le altre repliche continuano a servire con quella vecchia. Un errore che arriva dopo `min_ready_time` non viene rilevato: aumentalo per gli agent che impiegano più tempo a manifestare un problema. Nello snapshot, `available` conta le repliche che l'hanno superato. Per tornare indietro, applica il template precedente e chiama di nuovo `rollout()`. Ogni replica richiede uno slot worker: una replica in coda non è pronta, quindi blocca il rollout.
 
-Un processo sostituito che ignora l'arresto per `agent_stop_timeout` viene terminato. Un thread non può esserlo: finché non termina mantiene il suo slot e blocca il rollout. Lo stesso vale per un workload rimosso.
+Un processo sostituito che ignora l'arresto per `agent_stop_timeout` viene terminato, insieme ai processi che ha avviato. Un thread non può esserlo: finché non termina mantiene il suo slot e blocca il rollout. Lo stesso vale per un workload rimosso.
 
 ## Rimuovere un workload
 
