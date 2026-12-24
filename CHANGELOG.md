@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   orchestrator with some workloads together with the console. See
   [Web Console](https://pyorchestrate.mintlify.app/cli/web-interface#web-console).
 
+- A Job that has a result can run again under its name: `Orchestrator.rerun()`,
+  `pyorchestrate rerun NAME`, **Run again** on the page of the Job in the web console,
+  `POST /api/workloads/{name}/rerun` and the MCP tool `rerun_job`. The new run has its
+  own `workload_id`, counts its attempts from zero and takes the ConfigMap values
+  published now; the history keeps both. The new command `rerun_job` is allowed by the
+  `development` preset and by `allowed_commands=None`. See
+  [Run a Job again](https://pyorchestrate.mintlify.app/learn/orchestrator/jobs#run-a-job-again).
+
 - `ps` and `stats` name the `workload` of each agent and the template `revision`
   it runs, `null` outside a workload. In the history, the `data` of an
   `agent_registered` event carries `workload`, `workload_id`, `workload_type`

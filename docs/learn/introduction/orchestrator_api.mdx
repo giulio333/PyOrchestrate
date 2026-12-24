@@ -8,8 +8,8 @@ The external Orchestrator API is a ZeroMQ command interface over TCP. The orches
 
 ## Interfaces
 
-- **CLI:** interactive runtime inspection and control through commands such as `ps`, `status`, `scale`, `cancel`, `history`, and `shutdown`.
-- **Web interface:** browser monitoring over the same command interface, with optional Deployment scaling and Job cancellation. See [Web Interface](/cli/web-interface).
+- **CLI:** interactive runtime inspection and control through commands such as `ps`, `status`, `scale`, `cancel`, `rerun`, `history`, and `shutdown`.
+- **Web interface:** browser monitoring over the same command interface, with optional Deployment scaling, Job cancellation and rerun. See [Web Interface](/cli/web-interface).
 - **MCP server:** `pyorchestrate-mcp` exposes the same commands, and the [capabilities](/learn/agents/capabilities) agents declare, as tools to AI applications. See [MCP Server](/cli/mcp-server).
 
 The [HTTP gateway](/learn/agents/gateway) runs inside the orchestrator and exposes selected Service capabilities on configured HTTP routes. It can run with the ZeroMQ command interface disabled.
@@ -38,7 +38,7 @@ pyorchestrate status
 Through the CLI you can:
 
 - inspect orchestrator state and list agents;
-- list workloads, scale Deployments, and cancel Jobs;
+- list workloads, scale Deployments, cancel Jobs, and run ended ones again;
 - inspect command permissions;
 - list and call the [capabilities](/learn/agents/capabilities) agents declare;
 - collect runtime statistics;

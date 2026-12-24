@@ -11,7 +11,7 @@ Use the [HTTP gateway](/learn/agents/gateway) to expose Service capabilities ove
 ## Try It
 
 From a checkout of the repository, one command starts an orchestrator with a few
-workloads and the console over it, with scale and cancel allowed. The `manifest` extra is for the
+workloads and the console over it, with every change allowed. The `manifest` extra is for the
 Settings of a Deployment and the Manifest page:
 
 ```bash
@@ -46,7 +46,7 @@ Default settings:
 | `--port` | `8000` | HTTP server port |
 | `--socket` | `tcp://127.0.0.1:5555` | Orchestrator ZeroMQ address |
 | `--enable-auth` | disabled | Require bearer-token authentication |
-| `--allow-control` | disabled | Permit scale and cancel requests, and manifest previews and changes |
+| `--allow-control` | disabled | Permit scale, cancel and rerun requests, and manifest previews and changes |
 | `--auth-token` | none | Token required when authentication is enabled |
 
 The option is named `--socket` for compatibility, but it expects a ZeroMQ TCP address.
@@ -108,13 +108,13 @@ A retry stays on the row of the run that failed.
 | Mark | Meaning |
 |---|---|
 | Green line | A replica of a Deployment, on the current revision |
-| Grey line | A run on an older revision, or of a workload since replaced by another with the same name |
+| Grey line | A run on an older revision, an earlier run of a Job that was [run again](/learn/orchestrator/jobs#run-a-job-again), or a run of a workload since replaced by another with the same name |
 | Black line (white in the dark theme) | A run of a Job |
 | Dot at the right edge | The agent is running now. It has a green halo only for a replica of a Deployment on the current revision |
 | Cross | The run failed |
 | Small dot | The run succeeded |
 | Line that just ends | The run was stopped |
-| Dotted line | The pause between a failed run and the next one on the row |
+| Dotted line | The pause between a failed run and its retry, the next one on the row |
 
 Point at a line, or move to it with Tab and the arrow keys, and the heading of
 the page tells its workload (on a workload page, its agent), its revision, when
@@ -155,14 +155,14 @@ On the right:
   still starting or stopping, or that it is waiting for a slot.
 - **Cancel**, for a Job that has not ended. The page asks once more before
   sending it.
+- **Run again**, for a Job that has ended, however it did. It starts a
+  [new run](/learn/orchestrator/jobs#run-a-job-again) at once, without asking, with
+  the ConfigMap values of now. The button says `Starting` until the page has read
+  the new run, which the timeline shows on the row of the one before.
 - **Settings**, for a Deployment: the agent class and its configuration, with the
   ConfigMap a value comes from. They need the `manifest` extra.
 
-A Job that has ended has no control, only the note: `A job runs once. To run it
-again, apply it from your program with a new name.` See
-[Jobs](/learn/orchestrator/jobs).
-
-Scale and cancel need `--allow-control` on the web server and the
+Scale, Cancel and Run again need `--allow-control` on the web server and the
 [orchestrator's permission](#what-the-orchestrator-must-allow). Without them the
 page says why nothing can be changed.
 
@@ -172,8 +172,8 @@ pyorchestrate-web --allow-control
 
 ### How Long a Change Lasts
 
-A scale or a cancel from the console, like the CLI's, and a change applied from
-the Manifest page change the running orchestrator. They write no file. After a
+A scale, a cancel or a rerun from the console, like the CLI's, and a change applied
+from the Manifest page change the running orchestrator. They write no file. After a
 restart, the orchestrator declares again what your program or your manifest file
 says.
 
@@ -181,7 +181,7 @@ says.
   **Download YAML** on the [Manifest page](#edit-the-running-configuration) and
   replace your file.
 - **An orchestrator started from Python:** carry the change over to the code.
-- **A cancelled Job** stays cancelled while the orchestrator runs. After a
+- **A cancelled Job** stays cancelled until it is run again. After a
   restart, a program that applies the Job runs it again: take it out of the code
   to stop that. Manifests do not declare Jobs.
 
@@ -244,16 +244,17 @@ console as to any client:
 | Command | Needed for |
 |---|---|
 | `list_workloads`, `ps`, `history` | Everything. Without one of them the console shows the refusal instead of the data |
-| `commands` | Offering Scale and Cancel at all |
+| `commands` | Offering Scale, Cancel and Run again at all |
 | `stats` | Process, CPU and memory of the replicas. Without it those cells stay empty and the page says why |
 | `get_manifest` | The Settings of a Deployment |
 | `scale_workload` | Scale |
 | `cancel_job` | Cancel |
+| `rerun_job` | Run again |
 
-Every preset allows all but the last two. `scale_workload` and `cancel_job` are in the
-`development` preset, and allowed when `allowed_commands` is not set. An
-orchestrator started from a manifest runs the `production` preset by default, so
-scale and cancel need `allow: development` under `orchestrator.commands`.
+Every preset allows all but the last three. Those are in the `development` preset,
+and allowed when `allowed_commands` is not set. An orchestrator started from a manifest
+runs the `production` preset by default, so
+they need `allow: development` under `orchestrator.commands`.
 `history-stats` is not used by the console.
 
 ### Limits
@@ -362,6 +363,7 @@ Programs that send no `Origin`, such as `curl`, need nothing more.
 | `GET` | `/api/workloads/{name}` | Inspect one workload |
 | `POST` | `/api/workloads/{name}/scale` | Set a Deployment target with `{"replicas": 0}` |
 | `POST` | `/api/workloads/{name}/cancel` | Cancel a Job |
+| `POST` | `/api/workloads/{name}/rerun` | Run an ended Job again |
 | `GET` | `/api/orchestrator/stats` | Read agent and orchestrator statistics |
 | `GET` | `/api/history` | Read event history |
 | `GET` | `/api/history/stats` | Read aggregated event statistics |
@@ -382,7 +384,7 @@ The interface does not expose agent start, stop, restart, or shutdown endpoints.
 ## What Can Be Changed
 
 `/api/console` tells a client which orchestrator the server talks to and whether
-it can scale a Deployment or cancel a Job:
+it can scale a Deployment, cancel a Job or run it again:
 
 ```bash
 curl http://127.0.0.1:8000/api/console
@@ -394,11 +396,11 @@ curl http://127.0.0.1:8000/api/console
 | `socket` | Orchestrator address, the value of `--socket` |
 | `can_scale` | `--allow-control` is set and the orchestrator allows `scale_workload` |
 | `can_cancel` | `--allow-control` is set and the orchestrator allows `cancel_job` |
-| `read_only` | Why the client should offer no change: `--allow-control` is missing, or the orchestrator's [command permissions](/cli/configuration#command-permissions) allow neither command, or do not allow `commands`. `null` when at least one change is possible |
+| `can_rerun` | `--allow-control` is set and the orchestrator allows `rerun_job` |
+| `read_only` | Why the client should offer no change: `--allow-control` is missing, or the orchestrator's [command permissions](/cli/configuration#command-permissions) allow none of the three commands, or do not allow `commands`. `null` when at least one change is possible |
 
 An orchestrator that does not allow the `commands` command does not say what else
-it allows, so both flags are `false`, even if a scale or cancel request would be
-accepted.
+it allows, so every flag is `false`, even if a request would be accepted.
 
 ## Responses
 
