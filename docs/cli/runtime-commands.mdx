@@ -452,8 +452,8 @@ Used by
   system-disk
   temp-disk
 
-Life cycle
-  setup()     from the template  Creates the timer. Override it to prepare what the agent needs, calling super().setup() first.
+Methods PyOrchestrate calls
+  setup()     from the template  Called once, before the work starts. Override it to initialize what the agent needs, calling super().setup() first.
   runner()    agents.py:27       No docstring.
   on_stop()   from the template  Called when the agent is asked to stop, by whoever stops it.
   on_close()  from the template  Called last, in the agent itself. Override it to release what setup() opened.
@@ -484,15 +484,14 @@ not in use is answered `404`.
 
 | Level | Meaning |
 |---|---|
-| `mistake` | The agent fails, or does not do its work |
+| `mistake` | To correct: the agent fails, does not do its work, or leaves out that of the template |
 | `warning` | It works, but loses something or relies on what may change |
 | `tip` | Advice |
 
 | `code` | Level | Reported when |
 |---|---|---|
 | `final-overridden` | `mistake`, or `warning` if it calls `super()` | A method the template runs the agent with is overridden, such as `cycle()` in a PeriodicAgent: `runner()` would never be called |
-| `super-not-called` | `mistake` | `setup()` of a PeriodicAgent or a PoolAgent does not call the one of the template |
-| `super-not-called` | `warning` | The same for `setup()` of a BaseAgent or a LoopingAgent, `execute()` of a BaseAgent and `on_close()` of a PoolAgent |
+| `super-not-called` | `mistake` | A method does not call the one of the template, which does its part there: `setup()` of every agent, `execute()` of a BaseAgent and `on_close()` of a PoolAgent |
 | `config-settings-missing` | `mistake` | `Config` does not extend the one of the template, and lacks some of its settings |
 | `config-not-extended` | `warning` | It has all of them, but not their validation |
 | `docstrings-missing` | `tip` | The class, its required method or a public method of its own has no docstring |

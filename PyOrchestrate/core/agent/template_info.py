@@ -39,9 +39,12 @@ class Template:
     """The ``@final`` methods, which run the agent and are not to be overridden."""
 
 
-_PREPARE = "Override it to prepare what the agent needs, calling super().setup() first."
 _RELEASE = "Override it to release what setup() opened"
-_WAITS = Hook("setup", f"Waits for the orchestrator's go. {_PREPARE}")
+_SETUP = Hook(
+    "setup",
+    "Called once, before the work starts. Override it to initialize what the agent "
+    "needs, calling super().setup() first.",
+)
 _ON_CLOSE = Hook("on_close", f"Called last, in the agent itself. {_RELEASE}.")
 _ON_STOP = {
     "thread": Hook(
@@ -56,11 +59,11 @@ _ON_STOP = {
 }
 _WORK = {
     "base": (
-        _WAITS,
+        _SETUP,
         Hook("execute", "The work of the agent, done once.", required=True),
     ),
     "looping": (
-        _WAITS,
+        _SETUP,
         Hook(
             "cycle",
             "The work of the agent, repeated until it stops or reaches limit.",
@@ -69,7 +72,7 @@ _WORK = {
         ),
     ),
     "periodic": (
-        Hook("setup", f"Creates the timer. {_PREPARE}"),
+        _SETUP,
         Hook(
             "runner",
             "The work of the agent, repeated every execution_interval.",
@@ -78,7 +81,7 @@ _WORK = {
         ),
     ),
     "pool": (
-        Hook("setup", f"Starts the inner orchestrator and its workloads. {_PREPARE}"),
+        _SETUP,
         Hook(
             "pre_runner",
             "Called at every interval, before looking at the pool.",

@@ -21,6 +21,7 @@ from PyOrchestrate.core.agent.class_parts import (
 )
 from PyOrchestrate.core.agent.template_info import (
     Template,
+    framework_method,
     is_framework,
     template_of,
     user_classes,
@@ -33,37 +34,18 @@ class Check:
     """Something to correct, or to make better, in an agent class."""
 
     level: str
-    """``mistake``: the agent fails or does not do its work; ``warning``: it works,
-    but loses something or relies on what may change; ``tip``: advice."""
+    """``mistake``: to correct, or the agent fails, does not do its work or leaves out
+    that of the template; ``warning``: it works, but loses something or relies on what
+    may change; ``tip``: advice."""
     code: str
     title: str
     text: str
     file: str | None = None
     line: int | None = None
+    method: str | None = None
+    """The method of the life cycle that it is about, if it is about one."""
 
 
-_WAITS = "The template waits there for the orchestrator's go. Call it first."
-NEEDS_SUPER = {
-    ("base", "setup"): ("warning", _WAITS),
-    ("base", "execute"): ("warning", _WAITS),
-    ("looping", "setup"): ("warning", _WAITS),
-    ("periodic", "setup"): (
-        "mistake",
-        "The template creates its timer there, and the agent fails without it. "
-        "Call it first.",
-    ),
-    ("pool", "setup"): (
-        "mistake",
-        "The template starts the inner orchestrator there, and the agent fails "
-        "without it. Call it first.",
-    ),
-    ("pool", "on_close"): (
-        "warning",
-        "The template stops the inner orchestrator there: without it the agents of "
-        "the pool are left behind.",
-    ),
-}
-"""The methods of a template that do something, and what is lost without them."""
 _LEVELS = ("mistake", "warning", "tip")
 
 
@@ -150,14 +132,23 @@ def _final_overridden(
             f"{name}() must not be overridden",
             text,
             *_place(broken or value),
+            method=name,
         )
 
 
 def _super_not_called(cls: type, template: Template) -> Iterator[Check]:
-    for (key, name), (level, text) in NEEDS_SUPER.items():
-        if key == template.key and (broken := _breaks_chain(cls, name)):
-            title = f"{name}() does not call super().{name}()"
-            yield Check(level, "super-not-called", title, text, *_place(broken))
+    for hook in template.hooks:
+        found = framework_method(cls, hook.name)
+        # Nothing is lost where the template does nothing.
+        if found is None or not found[1].__code__.co_names:
+            continue
+        if broken := _breaks_chain(cls, hook.name):
+            title = f"{hook.name}() does not call super().{hook.name}()"
+            text = f"The call is required: the template does its part in {hook.name}()."
+            place = _place(broken)
+            yield Check(
+                "mistake", "super-not-called", title, text, *place, method=hook.name
+            )
 
 
 def _config(cls: type, template: Template) -> Iterator[Check]:

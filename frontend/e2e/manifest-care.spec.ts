@@ -34,6 +34,20 @@ test.describe.configure({ timeout: 60_000 });
 test.describe('what the page takes care of', () => {
     test.use({ options: { server: CONTROL, program: EXAMPLE } });
 
+    test('the title keeps the focus once the configuration is read', async ({
+        page, console,
+    }) => {
+        await page.goto(console.url);
+        const link = page.getByRole('navigation').getByRole('link', { name: 'Manifest' });
+        const [read] = await Promise.all([holdReadings(page), link.click()]);
+        const title = page.getByRole('heading', { level: 1, name: 'Manifest' });
+        await expect(page.getByText('Reading the configuration')).toBeVisible();
+        await expect(title).toBeFocused();
+        read();
+        await expect(replicas(page)).toBeVisible();
+        await expect(title).toBeFocused();
+    });
+
     test('a confirmed removal is applied, and asked about anew each time', async ({
         page, console,
     }) => {

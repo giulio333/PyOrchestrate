@@ -2,7 +2,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import { Field } from '../../ui/Field';
 import { Select, type SelectProps } from '../../ui/Select';
-import { focusHeading, focusLost } from '../focus';
+import { focusHeading, focusLost, moveFocus } from '../focus';
 import pages from '../Overview.module.css';
 import type { Build, Path } from './edits';
 import styles from './Manifest.module.css';
@@ -57,7 +57,7 @@ export function Removable({ className, children }: { className?: string; childre
             if (!element.contains(document.activeElement)) return;
             queueMicrotask(() => {
                 if (document.activeElement !== document.body) return;
-                if (title?.isConnected) title.focus({ preventScroll: true });
+                if (title?.isConnected) moveFocus(title, { preventScroll: true });
                 else focusHeading();
             });
         };

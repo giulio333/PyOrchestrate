@@ -197,6 +197,8 @@ export interface Check {
     text: string;
     file: string | null;
     line: number | null;
+    /** The method that it is about, if it is about one that PyOrchestrate calls. */
+    method: string | null;
 }
 
 interface ClassInUse {

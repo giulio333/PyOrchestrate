@@ -26,14 +26,13 @@ from PyOrchestrate.core.agent import (
 )
 from PyOrchestrate.core.agent.base_agent import BaseAgent
 from PyOrchestrate.core.agent.checks import (
-    NEEDS_SUPER,
     Check,
     check_agent_class,
     names_in,
 )
 from PyOrchestrate.core.agent.description import describe_agent_class
 from PyOrchestrate.core.agent.periodic_agent import PeriodicAgent
-from PyOrchestrate.core.agent.template_info import framework_method, template_of
+from PyOrchestrate.core.agent.template_info import template_of
 from PyOrchestrate.core.attempt import OutcomeKind
 from PyOrchestrate.core.base.base import BaseClass
 from PyOrchestrate.core.capabilities import capability
@@ -43,16 +42,6 @@ from test.test_workload_lifecycle import wait_for
 EXAMPLES = Path(__file__).parent.parent / "examples"
 FINAL = "final-overridden"
 SUPER = "super-not-called"
-TEMPLATES = [
-    BaseProcessAgent,
-    BaseThreadAgent,
-    LoopingProcessAgent,
-    LoopingThreadAgent,
-    PeriodicProcessAgent,
-    PeriodicThreadAgent,
-    PoolProcessAgent,
-    PoolThreadAgent,
-]
 
 
 def bare(function):
@@ -95,33 +84,47 @@ def only(cls: type) -> Check:
 
 
 @pytest.mark.parametrize(
-    ("template", "method", "level"),
+    ("template", "method", "required"),
     [
-        (PeriodicThreadAgent, "setup", "mistake"),
-        (PoolThreadAgent, "setup", "mistake"),
-        (LoopingThreadAgent, "setup", "warning"),
-        (BaseThreadAgent, "setup", "warning"),
-        (BaseThreadAgent, "execute", "warning"),
-        (PoolThreadAgent, "on_close", "warning"),
-        (PeriodicThreadAgent, "on_close", None),
-        (PeriodicThreadAgent, "on_stop", None),
-        (PeriodicThreadAgent, "runner", None),
-        (LoopingThreadAgent, "cycle", None),
-        (PoolThreadAgent, "pre_runner", None),
+        (PeriodicThreadAgent, "setup", True),
+        (PoolThreadAgent, "setup", True),
+        (LoopingThreadAgent, "setup", True),
+        (BaseThreadAgent, "setup", True),
+        (BaseThreadAgent, "execute", True),
+        (PoolThreadAgent, "on_close", True),
+        (PeriodicThreadAgent, "on_close", False),
+        (PeriodicThreadAgent, "on_stop", False),
+        (PeriodicThreadAgent, "runner", False),
+        (LoopingThreadAgent, "cycle", False),
+        (PoolThreadAgent, "pre_runner", False),
+        (PoolThreadAgent, "post_runner", False),
     ],
 )
-def test_super_is_asked_only_where_the_template_does_something(template, method, level):
+def test_super_is_required_only_where_the_template_does_something(
+    template, method, required
+):
     cls = agent(template, **{method: silent})
-    assert found(cls) == ([(level, SUPER)] if level else [])
+    assert found(cls) == ([("mistake", SUPER)] if required else [])
 
 
-def test_the_text_says_what_is_lost():
+@pytest.mark.parametrize(
+    "template",
+    [
+        BaseProcessAgent,
+        LoopingProcessAgent,
+        PeriodicProcessAgent,
+        PoolProcessAgent,
+    ],
+)
+def test_setup_requires_super_in_a_process_too(template):
+    assert found(agent(template, setup=silent)) == [("mistake", SUPER)]
+
+
+def test_the_text_says_that_the_call_is_required():
     check = only(agent(PeriodicThreadAgent, setup=silent))
     assert check.title == "setup() does not call super().setup()"
-    assert check.text == (
-        "The template creates its timer there, and the agent fails without it. "
-        "Call it first."
-    )
+    assert check.text == "The call is required: the template does its part in setup()."
+    assert check.method == "setup"
     assert (check.file, check.line) == (
         "test_agent_checks.py",
         silent.__code__.co_firstlineno,
@@ -220,6 +223,7 @@ def test_a_final_method_overridden():
     mistake = only(agent(PeriodicThreadAgent, cycle=silent))
     assert (mistake.level, mistake.code) == ("mistake", FINAL)
     assert mistake.title == "cycle() must not be overridden"
+    assert mistake.method == "cycle"
     assert mistake.text == (
         "It belongs to the Periodic template, and this version never calls "
         "super().cycle(). Move this code to runner()."
@@ -383,6 +387,7 @@ def test_config_and_plugin_are_to_be_annotated():
     config, plugin = check_agent_class(Untyped)
     assert (config.level, config.code) == ("tip", "annotation-missing")
     assert config.title == "Config is not declared"
+    assert config.method is None
     assert config.text == (
         "Add config: Config to the class, so that a type checker knows it."
     )
@@ -394,17 +399,6 @@ def test_worst_first_and_part_of_the_description():
     levels = [check.level for check in check_agent_class(cls)]
     assert levels == ["mistake", "warning", "tip", "tip"]
     assert describe_agent_class(cls).checks == check_agent_class(cls)
-
-
-@pytest.mark.parametrize("template", TEMPLATES, ids=lambda cls: cls.__name__)
-def test_what_needs_super_is_what_does_something(template):
-    info = template_of(template)
-    does_something = {
-        hook.name
-        for hook in info.hooks
-        if framework_method(template, hook.name)[1].__code__.co_names
-    }
-    assert {name for key, name in NEEDS_SUPER if key == info.key} == does_something
 
 
 def agents_in_examples() -> Iterator[type]:
@@ -648,11 +642,6 @@ def test_the_correct_agents_work(engine):
     assert results == {cls.__name__: OutcomeKind.SUCCEEDED for cls in CORRECT}
 
 
-class NoSuperExecute(BaseThreadAgent):
-    def execute(self) -> None:
-        return None
-
-
 class OwnSettings(PeriodicThreadAgent):
     class Config(BaseAgent.Config):
         execution_interval: float = 0.01
@@ -665,10 +654,9 @@ class OwnSettings(PeriodicThreadAgent):
         super().runner()
 
 
-def test_agents_with_a_warning_work(engine):
-    for cls in (NoSuperExecute, OwnSettings):
-        assert [level for level, _ in found(cls)] == ["warning"]
-        engine.apply(JobSpec(cls.__name__, cls))
+def test_an_agent_with_a_warning_works(engine):
+    assert [level for level, _ in found(OwnSettings)] == ["warning"]
+    engine.apply(JobSpec("own-settings", OwnSettings))
     wait_for(lambda: all(item.result is not None for item in engine.workloads()))
     assert {item.result for item in engine.workloads()} == {OutcomeKind.SUCCEEDED}
 

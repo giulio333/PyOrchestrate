@@ -74,9 +74,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The web console has an Agents page, at `/agents`: the agent classes in use with what to
   correct in each, how they are connected to Routes, Services and workloads, and the
-  settings of the orchestrator. The page of a class shows its life cycle, capabilities,
-  methods, settings and docstrings, and the workloads that use it; the page of a workload
-  leads to it. They read the new `GET /api/agent-classes`, which needs the permission
+  settings of the orchestrator. The page of a class shows the methods PyOrchestrate calls,
+  its own, capabilities, settings and docstrings, and the workloads that use it; the
+  page of a workload leads to it. They read the new `GET /api/agent-classes`, which needs the permission
   `agent_classes`. See
   [Agents](https://pyorchestrate.mintlify.app/cli/web-interface#agents).
 
@@ -291,6 +291,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   manifest can list. `get_manifest` and `ManifestRuntime.describe()` now return
   `gateway`, with the `port` it was given, or `null` when it is off. See
   [`apply`](https://pyorchestrate.mintlify.app/cli/runtime-commands#apply).
+- In Safari, the web console drew the ring of the keyboard focus around the title of
+  every page opened with a click. It is now there only for who opens it with the keys.
+- The title of the Manifest page of the web console lost the keyboard focus once the
+  configuration was read, the first time the page was opened.
 - Previewing or applying a manifest validated the configuration of each Deployment
   twice, so a slow `Config` validator held up the answer for twice as long.
 - `stats` gave the orchestrator's own uptime to a process agent not started yet.

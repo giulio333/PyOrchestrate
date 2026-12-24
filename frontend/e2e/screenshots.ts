@@ -33,7 +33,7 @@ const PAGES = [
         shows: (page: Page) => page.getByText('Run mode', { exact: true }),
     },
     {
-        name: 'agent-class', path: '/agents/__main__.Sensor', height: 1415,
+        name: 'agent-class', path: '/agents/__main__.Sensor', height: 1794,
         shows: (page: Page) => page.getByRole('heading', { name: 'Attributes' }),
     },
     {

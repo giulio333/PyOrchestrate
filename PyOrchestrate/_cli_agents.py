@@ -169,7 +169,7 @@ def format_class_card(data: dict[str, Any]) -> str:
     sections = {
         "Checks": _checks(entry),
         "Used by": [f"  {name}" for name in _workloads(entry)],
-        "Life cycle": _life_cycle(entry),
+        "Methods PyOrchestrate calls": _life_cycle(entry),
         "Capabilities": _capabilities(entry),
         "Methods": _methods(entry),
         "Settings": _settings(entry),

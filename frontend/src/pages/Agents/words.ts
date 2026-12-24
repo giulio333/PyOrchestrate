@@ -185,19 +185,30 @@ export function notYet({ classes }: ClassesAnswer, entry: ClassEntry, workload: 
 export const loopReplaced = ({ checks }: DescribedClass) => checks.some(
     ({ level, code }) => level === 'mistake' && code === 'final-overridden');
 
-/**
- * What to say of a method: its docstring, or what the template does with it, and
- * besides it what its author is to know.
- */
-export function said(
-    { name, status, summary, method }: LifeCycleStep, runsIn: DescribedClass['runs_in'],
-): { doc: string | null; besides: string } {
-    const doc = method?.doc ?? null;
-    if (status !== 'written') return { doc: doc ?? summary, besides: '' };
-    if (doc === null) {
-        // Its author has done what the last sentence of some tells to do.
-        return { doc, besides: `No docstring yet. ${summary.replace(/ Override it .*$/, '')}` };
-    }
-    // It runs elsewhere than the rest of the agent, whatever the docstring says.
-    return { doc, besides: name === 'on_stop' && runsIn === 'process' ? summary : '' };
+/** What PyOrchestrate says of a method, whatever its docstring says. */
+export const explained = ({ status, summary }: LifeCycleStep): string =>
+    // Its author has done what the last sentence of some tells to do.
+    (status === 'written' ? summary.replace(/ Override it .*$/, '') : summary);
+
+/** The methods written for the agent, then those that can be: each group in the order they run. */
+export function lifeGroups(steps: LifeCycleStep[]): { title: string; steps: LifeCycleStep[] }[] {
+    // One that must not be written is, all the same.
+    const written = steps.filter(({ status }) => status !== 'template');
+    const left = steps.filter(({ status }) => status === 'template');
+    const missing = left.filter(({ required }) => required);
+    return [
+        { title: 'Used by this agent', steps: written },
+        { title: 'Still to write', steps: missing },
+        {
+            title: written.length || missing.length ? 'You can also write' : 'You can write',
+            steps: left.filter(({ required }) => !required),
+        },
+    ].filter(group => group.steps.length);
+}
+
+/** What the sign of a method means. */
+export function signMeans({ status, required }: LifeCycleStep): string {
+    if (status === 'forbidden') return 'Written in the code, where it must not be';
+    if (status === 'written') return 'Written in the code';
+    return required ? 'Required, and not written' : "Not written: the template's own is used";
 }

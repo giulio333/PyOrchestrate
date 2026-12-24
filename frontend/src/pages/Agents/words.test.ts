@@ -1,13 +1,15 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
+import type { LifeCycleStep } from '../../api/types';
 import { ANSWER, described, failed, sampler } from './fake';
 import {
-    agentHref, classesNote, classNote, connections, currentClass, firstParagraph, kindOf, lastPart,
-    isRunning, listed, loopReplaced, namedAmong, notYet, openAt, orderClasses, outcome, place, said,
+    agentHref, classesNote, classNote, connections, currentClass, explained, firstParagraph, kindOf, lastPart,
+    isRunning, lifeGroups, listed, loopReplaced, namedAmong, notYet, openAt, orderClasses, outcome,
+    place, signMeans,
 } from './words';
 import { live, workload } from '../../timeline/fake';
 
 const check = (level: 'mistake' | 'warning' | 'tip') => ({
-    level, code: 'x', title: `A ${level}`, text: 'Do this.', file: 'app.py', line: 3,
+    level, code: 'x', title: `A ${level}`, text: 'Do this.', file: 'app.py', line: 3, method: null,
 });
 const made = (name: string, ...levels: ('mistake' | 'warning' | 'tip')[]) =>
     described({ id: `app.${name}`, name, checks: levels.map(check) });
@@ -232,23 +234,51 @@ test('a mistake that replaces the loop of the template leaves it unknown', () =>
     expect(loopReplaced(works)).toBe(false);
 });
 
-test('what is said of a method, and what its author is to know', () => {
+test('what PyOrchestrate says of a method', () => {
     const step = (name: string) => sampler.life_cycle.find(item => item.name === name)!;
-    expect(said(step('setup'), 'thread')).toEqual({ doc: step('setup').summary, besides: '' });
-    expect(said(step('runner'), 'thread')).toEqual({ doc: 'Read every sensor once.', besides: '' });
-    const runner = step('runner');
-    const bare = { ...runner, method: { ...runner.method!, doc: null } };
-    expect(said(bare, 'thread')).toEqual({
-        doc: null,
-        besides: 'No docstring yet. The work of the agent, repeated every execution_interval.',
-    });
+    const setup = step('setup');
+    expect(explained(setup)).toBe(setup.summary);
     // Nobody is told to write what is written.
-    const setup = { ...bare, name: 'setup', summary: step('setup').summary };
     expect(setup.summary).toContain('Override it to');
-    expect(said(setup, 'thread').besides).toBe('No docstring yet. Creates the timer.');
-    expect(said({ ...bare, status: 'forbidden' }, 'thread')).toEqual({ doc: runner.summary, besides: '' });
-    // Where it runs is a surprise, whatever its author wrote.
-    const stop = { ...runner, name: 'on_stop', summary: 'On a copy.' };
-    expect(said(stop, 'process')).toEqual({ doc: 'Read every sensor once.', besides: 'On a copy.' });
-    expect(said(stop, 'thread')).toEqual({ doc: 'Read every sensor once.', besides: '' });
+    expect(explained({ ...setup, status: 'written' })).toBe('Called once, before the work starts.');
+    // A docstring does not take its place.
+    expect(step('runner').method!.doc).toBe('Read every sensor once.');
+    expect(explained(step('runner'))).toBe('The work of the agent, repeated every execution_interval.');
+    expect(explained(step('cycle'))).toBe(step('cycle').summary);
+});
+
+describe('the methods of a life', () => {
+    const [setup, cycle, runner, stop, close] = sampler.life_cycle as
+        [LifeCycleStep, LifeCycleStep, LifeCycleStep, LifeCycleStep, LifeCycleStep];
+
+    test('are those that are written and those that can be, each in the order they run', () => {
+        expect(lifeGroups(sampler.life_cycle)).toEqual([
+            { title: 'Used by this agent', steps: [cycle, runner] },
+            { title: 'You can also write', steps: [setup, stop, close] },
+        ]);
+    });
+
+    test('are one group when all of them are written, or none', () => {
+        const written = (step: LifeCycleStep) => ({ ...step, status: 'written' as const });
+        const all = [setup, runner, stop, close].map(written);
+        expect(lifeGroups(all)).toEqual([{ title: 'Used by this agent', steps: all }]);
+        expect(lifeGroups([setup, stop])).toEqual([{ title: 'You can write', steps: [setup, stop] }]);
+    });
+
+    test('tell apart one that has to be written', () => {
+        const missing = { ...runner, status: 'template' as const, method: null };
+        expect(lifeGroups([setup, missing, stop])).toEqual([
+            { title: 'Still to write', steps: [missing] },
+            { title: 'You can also write', steps: [setup, stop] },
+        ]);
+    });
+});
+
+test('what the sign of a method means', () => {
+    const [setup, cycle, runner] = sampler.life_cycle as
+        [LifeCycleStep, LifeCycleStep, LifeCycleStep];
+    expect(signMeans(runner)).toBe('Written in the code');
+    expect(signMeans(setup)).toBe("Not written: the template's own is used");
+    expect(signMeans({ ...runner, status: 'template' })).toBe('Required, and not written');
+    expect(signMeans(cycle)).toBe('Written in the code, where it must not be');
 });

@@ -1,6 +1,27 @@
 import { type RefObject, useLayoutEffect } from 'react';
 
-export const focusHeading = () => document.querySelector('h1')?.focus();
+// What was pressed last was a key, not the pointer.
+let byKeys = false;
+
+/** Called once, when the console starts: `moveFocus` needs to know. */
+export function watchKeys(): void {
+    addEventListener('keydown', ({ altKey, ctrlKey, metaKey }) => {
+        // A shortcut of the browser, such as the one to go back, is no use of the page.
+        if (!altKey && !ctrlKey && !metaKey) byKeys = true;
+    }, true);
+    addEventListener('pointerdown', () => { byKeys = false; }, true);
+}
+
+/**
+ * Moves the focus to what is no field, with its ring only for who uses the keys. Left
+ * to itself a browser draws it whenever nothing had the focus before: in Safari after
+ * every click, which gives it to no link and no button.
+ */
+export function moveFocus(to: HTMLElement | null, options?: FocusOptions): void {
+    to?.focus({ ...options, focusVisible: byKeys });
+}
+
+export const focusHeading = () => moveFocus(document.querySelector('h1'));
 
 /** Nothing has it: what did is gone, or never took it. */
 export function focusLost(): boolean {
@@ -50,8 +71,8 @@ export function useNeighbourAfter(item: RefObject<HTMLElement | null>, like: str
             queueMicrotask(() => {
                 if (!focusLost()) return;
                 const left = near.find(other => other.isConnected)?.querySelector('button');
-                (left ?? document.querySelector('h1'))
-                    ?.focus({ preventScroll: page.isConnected });
+                moveFocus(left ?? document.querySelector('h1'),
+                    { preventScroll: page.isConnected });
             });
         };
     }, [item, like]);
