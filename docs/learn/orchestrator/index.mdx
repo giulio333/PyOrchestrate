@@ -10,7 +10,7 @@ The orchestrator coordinates agents: it starts them, tracks their state, and man
 In this example, the orchestrator starts an agent that writes a message to the log. The Job is named `report`:
 
 ```python
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate import JobSpec, Orchestrator
 from PyOrchestrate.core.agent import BaseThreadAgent
 
 class ReportAgent(BaseThreadAgent):
@@ -20,12 +20,33 @@ class ReportAgent(BaseThreadAgent):
 
 orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
 orchestrator.start()
-orchestrator.apply(JobSpec("report", AgentTemplate(ReportAgent)))
+orchestrator.apply(JobSpec("report", ReportAgent))
 orchestrator.join()
 print(orchestrator.workload("report").result)
 ```
 
-`AgentTemplate` specifies which agent to use; `JobSpec` names the Job and describes its execution. `start()` starts the orchestrator and `apply()` submits the Job. With the default configuration, `join()` waits for the work to finish and shuts down the orchestrator. Finally, `workload("report").result` shows the Job result.
+`JobSpec` names the Job, says which agent to use and describes its execution. `start()` starts the orchestrator and `apply()` submits the Job. With the default configuration, `join()` waits for the work to finish and shuts down the orchestrator. Finally, `workload("report").result` shows the Job result.
+
+## Configure the agent
+
+An agent class passed on its own runs with its default settings. To change them, or to give the agent plugins or [ConfigMap](/learn/orchestrator/config-maps) values, wrap the class in an `AgentTemplate`:
+
+```python
+from PyOrchestrate import AgentTemplate
+
+class TitledReport(BaseThreadAgent):
+    class Config(BaseThreadAgent.Config):
+        title: str = "Report"
+
+    config: Config
+
+    def execute(self) -> None:
+        super().execute()
+        self.logger.info(f"Generating {self.config.title}")
+
+config = TitledReport.Config(title="Sales")
+orchestrator.apply(JobSpec("sales", AgentTemplate(TitledReport, config)))
+```
 
 ## Manage workloads
 

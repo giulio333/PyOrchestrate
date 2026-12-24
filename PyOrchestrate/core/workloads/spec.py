@@ -45,22 +45,59 @@ class AgentTemplate:
             object.__setattr__(self, "config_refs", dict(self.config_refs))
 
 
-@dataclass(frozen=True)
+def _as_template(template: AgentTemplate | type[AgentProtocol]) -> AgentTemplate:
+    return AgentTemplate(template) if isinstance(template, type) else template
+
+
+# The two specs write their own __init__ because it takes more than the field
+# holds: whoever reads ``template`` always finds an AgentTemplate.
+@dataclass(frozen=True, init=False)
 class DeploymentSpec:
-    """Maintain the specified number of replicas of a template."""
+    """Maintain the specified number of replicas of an agent.
+
+    Args:
+        name: The name of the workload.
+        template: The agent class, or an `AgentTemplate` to give it a
+            configuration, plugins or ConfigMap references.
+        replicas: How many replicas to keep.
+    """
 
     name: str
     template: AgentTemplate
     replicas: int
 
+    def __init__(
+        self, name: str, template: AgentTemplate | type[AgentProtocol], replicas: int
+    ) -> None:
+        object.__setattr__(self, "name", name)
+        object.__setattr__(self, "template", _as_template(template))
+        object.__setattr__(self, "replicas", replicas)
 
-@dataclass(frozen=True)
+
+@dataclass(frozen=True, init=False)
 class JobSpec:
-    """Execute one attempt at a time until success or the attempt limit."""
+    """Execute one attempt at a time until success or the attempt limit.
+
+    Args:
+        name: The name of the workload.
+        template: The agent class, or an `AgentTemplate` to give it a
+            configuration, plugins or ConfigMap references.
+        max_attempts: How many attempts to make before the Job fails.
+    """
 
     name: str
     template: AgentTemplate
     max_attempts: int = 1
+
+    def __init__(
+        self,
+        name: str,
+        template: AgentTemplate | type[AgentProtocol],
+        max_attempts: int = 1,
+    ) -> None:
+        object.__setattr__(self, "name", name)
+        object.__setattr__(self, "template", _as_template(template))
+        object.__setattr__(self, "max_attempts", max_attempts)
 
 
 WorkloadSpec: TypeAlias = DeploymentSpec | JobSpec
@@ -612,7 +649,7 @@ def prepare_spec(
     else:
         validate_count("max_attempts", spec.max_attempts, 1)
     if not isinstance(spec.template, AgentTemplate):
-        raise ValueError("template must be an AgentTemplate")
+        raise ValueError("template must be an agent class or an AgentTemplate")
     cls = spec.template.agent_class
     if (
         not isinstance(cls, type)

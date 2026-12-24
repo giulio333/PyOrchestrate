@@ -53,8 +53,8 @@ if __name__ == "__main__":
 
     orchestrator.start()
     # Declare a maintained workload after starting the engine.
-    # from PyOrchestrate import AgentTemplate, DeploymentSpec
-    # orchestrator.apply(DeploymentSpec("worker", AgentTemplate(YourAgent), 1))
+    # from PyOrchestrate import DeploymentSpec
+    # orchestrator.apply(DeploymentSpec("worker", YourAgent, 1))
 
     # Wait for the shutdown command.
     orchestrator.join()

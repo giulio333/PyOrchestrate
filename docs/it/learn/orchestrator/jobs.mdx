@@ -6,7 +6,7 @@ description: Esegui attività finite e ispeziona il risultato finale.
 Un Job esegue un tentativo alla volta finché non riesce, esaurisce il numero massimo di tentativi o viene annullato. Questo Job genera un report e permette fino a due tentativi.
 
 ```python
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate import JobSpec, Orchestrator
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.attempt import OutcomeKind
 
@@ -19,7 +19,7 @@ class Report(BaseThreadAgent):
 
 orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
 orchestrator.start()
-orchestrator.apply(JobSpec("report", AgentTemplate(Report), max_attempts=2))
+orchestrator.apply(JobSpec("report", Report, max_attempts=2))
 orchestrator.join()
 assert orchestrator.workload("report").result is OutcomeKind.SUCCEEDED
 ```

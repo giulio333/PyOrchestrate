@@ -97,7 +97,7 @@ if __name__ == "__main__":
 
     # Register push agent (producer)
     orchestrator.start()
-    orchestrator.apply(JobSpec("PushAgent", AgentTemplate(PushAgent)))
+    orchestrator.apply(JobSpec("PushAgent", PushAgent))
 
     # Register multiple pull agents (workers)
     for worker_id in range(1, 4):  # Create 3 workers

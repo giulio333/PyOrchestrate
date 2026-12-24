@@ -6,7 +6,6 @@ Run with: uv run python examples/example_internal_service.py
 from time import monotonic, sleep
 
 from PyOrchestrate import (
-    AgentTemplate,
     DeploymentSpec,
     JobSpec,
     Orchestrator,
@@ -43,16 +42,14 @@ def main():
     orchestrator.apply_service(ServiceSpec(name="reports", workload="report-workers"))
     orchestrator.start()
     try:
-        orchestrator.apply(
-            DeploymentSpec("report-workers", AgentTemplate(ReportWorker), 1)
-        )
+        orchestrator.apply(DeploymentSpec("report-workers", ReportWorker, 1))
         deadline = monotonic() + 10
         while not orchestrator.workload("report-workers").ready:
             if monotonic() >= deadline:
                 raise TimeoutError("Report worker did not become ready")
             sleep(0.01)
 
-        orchestrator.apply(JobSpec("report-client", AgentTemplate(ReportClient)))
+        orchestrator.apply(JobSpec("report-client", ReportClient))
         deadline = monotonic() + 10
         while (result := orchestrator.workload("report-client").result) is None:
             if monotonic() >= deadline:

@@ -38,7 +38,8 @@ individual responsibilities and failure cases.
 
 ## Configuration and revisions
 
-An `AgentTemplate` specifies the agent class, configuration and plugins.
+An `AgentTemplate` specifies the agent class, configuration and plugins. A spec
+given the class alone makes a template of it, with the defaults of the class.
 It can bind values from [ConfigMaps](/learn/orchestrator/config-maps). Applying
 a workload resolves those values into a template revision; changing a
 ConfigMap alone does not restart running instances. Instances retain their

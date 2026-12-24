@@ -3,7 +3,6 @@
 from time import monotonic, sleep
 
 from PyOrchestrate import (
-    AgentTemplate,
     DeploymentSpec,
     GatewayConfig,
     Orchestrator,
@@ -43,9 +42,7 @@ def main() -> None:
     orchestrator.apply_service(ServiceSpec("reports", "report-workers"))
     try:
         orchestrator.start()
-        orchestrator.apply(
-            DeploymentSpec("report-workers", AgentTemplate(ReportWorker), 1)
-        )
+        orchestrator.apply(DeploymentSpec("report-workers", ReportWorker, 1))
         deadline = monotonic() + 10
         while not orchestrator.workload("report-workers").ready:
             if monotonic() >= deadline:

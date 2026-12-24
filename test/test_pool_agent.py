@@ -133,6 +133,12 @@ class TestPoolAgentSetup(unittest.TestCase):
             self.assertIsNone(pool.orchestrator.command_interface)
             self.assertEqual(len(pool.orchestrator.workloads()), 1)
 
+    def test_a_pool_takes_children_as_agent_classes(self):
+        pool = self.make_pool("pool", workloads=[JobSpec("child", ChildAgent)])
+        pool.setup()
+
+        self.assertEqual([w.name for w in pool.orchestrator.workloads()], ["child"])
+
     def test_pool_without_agents_registers_nothing(self):
         pool = self.make_pool("pool")
         pool.setup()

@@ -101,7 +101,8 @@ if __name__ == "__main__":
     orchestrator = Orchestrator()
 
     orchestrator.start()
-    orchestrator.apply(JobSpec("FileWriter", AgentTemplate(FileWriter)))
+    orchestrator.apply(JobSpec("FileWriter", FileWriter))
+    # an AgentTemplate adds a configuration to the class
     custom = FileWriter.Config(execution_interval=0.2, directory="/tmp2")
     orchestrator.apply(JobSpec("FileWriter2", AgentTemplate(FileWriter, custom)))
 

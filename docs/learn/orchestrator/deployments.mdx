@@ -10,7 +10,7 @@ then scales the Deployment to zero.
 ```python
 from time import monotonic, sleep
 
-from PyOrchestrate import AgentTemplate, DeploymentSpec, Orchestrator
+from PyOrchestrate import DeploymentSpec, Orchestrator
 from PyOrchestrate.core.agent import LoopingThreadAgent
 
 
@@ -24,7 +24,7 @@ orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
 orchestrator.start()
 
 try:
-    orchestrator.apply(DeploymentSpec("workers", AgentTemplate(Worker), replicas=2))
+    orchestrator.apply(DeploymentSpec("workers", Worker, replicas=2))
 
     deadline = monotonic() + 5
     while orchestrator.workload("workers").ready < 2:

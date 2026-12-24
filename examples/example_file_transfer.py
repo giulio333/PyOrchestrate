@@ -1,7 +1,7 @@
 import multiprocessing
 import zmq
 
-from PyOrchestrate import AgentTemplate, JobSpec
+from PyOrchestrate import JobSpec
 from PyOrchestrate.core.orchestrator import Orchestrator
 from PyOrchestrate.core.plugins import ZeroMQPubSub
 from PyOrchestrate.core.agent.periodic_agent import PeriodicProcessAgent
@@ -147,8 +147,8 @@ if __name__ == "__main__":
 
     # Apply workloads.
     orchestrator.start()
-    orchestrator.apply(JobSpec("FileSendAgent", AgentTemplate(FileSendAgent)))
-    orchestrator.apply(JobSpec("FileReceiveAgent", AgentTemplate(FileReceiveAgent)))
+    orchestrator.apply(JobSpec("FileSendAgent", FileSendAgent))
+    orchestrator.apply(JobSpec("FileReceiveAgent", FileReceiveAgent))
 
     # Waiting for agents to terminate
     orchestrator.join()

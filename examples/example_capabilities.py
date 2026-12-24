@@ -27,7 +27,7 @@ Stop the script with Ctrl+C.
 import threading
 import time
 
-from PyOrchestrate import AgentTemplate, DeploymentSpec
+from PyOrchestrate import DeploymentSpec
 from PyOrchestrate.core.agent import LoopingThreadAgent, PeriodicThreadAgent
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
@@ -125,8 +125,8 @@ def build_orchestrator(address: str = ADDRESS) -> Orchestrator:
         name="garden",
     )
     orchestrator.start()
-    orchestrator.apply(DeploymentSpec("sensors", AgentTemplate(Sensors), 1))
-    orchestrator.apply(DeploymentSpec("valve", AgentTemplate(Valve), 1))
+    orchestrator.apply(DeploymentSpec("sensors", Sensors, 1))
+    orchestrator.apply(DeploymentSpec("valve", Valve, 1))
     return orchestrator
 
 

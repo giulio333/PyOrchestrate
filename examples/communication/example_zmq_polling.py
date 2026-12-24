@@ -15,7 +15,7 @@ Run this script to see polling in action with multiple socket types.
 
 import time
 import zmq
-from PyOrchestrate import AgentTemplate, JobSpec
+from PyOrchestrate import JobSpec
 from PyOrchestrate.core.orchestrator import Orchestrator
 from PyOrchestrate.core.agent import LoopingProcessAgent
 from PyOrchestrate.core.plugins.com import (
@@ -237,14 +237,12 @@ if __name__ == "__main__":
 
     # Register the polling agent (central receiver)
     orchestrator.start()
-    orchestrator.apply(JobSpec("PollingAgent", AgentTemplate(PollingAgent)))
+    orchestrator.apply(JobSpec("PollingAgent", PollingAgent))
 
     # Register sender agents
-    orchestrator.apply(JobSpec("PublisherAgent", AgentTemplate(PublisherAgent)))
-    orchestrator.apply(JobSpec("RequesterAgent", AgentTemplate(RequesterAgent)))
-    orchestrator.apply(
-        JobSpec("PairCommunicatorAgent", AgentTemplate(PairCommunicatorAgent))
-    )
+    orchestrator.apply(JobSpec("PublisherAgent", PublisherAgent))
+    orchestrator.apply(JobSpec("RequesterAgent", RequesterAgent))
+    orchestrator.apply(JobSpec("PairCommunicatorAgent", PairCommunicatorAgent))
 
     # Wait for agents to complete
     orchestrator.join()

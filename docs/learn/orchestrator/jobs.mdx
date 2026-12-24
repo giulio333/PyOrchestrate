@@ -7,7 +7,7 @@ A Job runs one attempt at a time until it succeeds, exhausts its attempt limit
 or is cancelled. This Job generates a report and allows up to two attempts.
 
 ```python
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate import JobSpec, Orchestrator
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.attempt import OutcomeKind
 
@@ -20,7 +20,7 @@ class Report(BaseThreadAgent):
 
 orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
 orchestrator.start()
-orchestrator.apply(JobSpec("report", AgentTemplate(Report), max_attempts=2))
+orchestrator.apply(JobSpec("report", Report, max_attempts=2))
 orchestrator.join()
 assert orchestrator.workload("report").result is OutcomeKind.SUCCEEDED
 ```

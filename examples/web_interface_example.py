@@ -12,7 +12,6 @@ import argparse
 import random
 
 from PyOrchestrate import (
-    AgentTemplate,
     DeploymentSpec,
     JobSpec,
     Orchestrator,
@@ -59,10 +58,10 @@ class Cleanup(BaseThreadAgent):
 
 
 def add_workloads(engine: Orchestrator) -> None:
-    engine.apply(DeploymentSpec("collector", AgentTemplate(Collector), replicas=3))
-    engine.apply(DeploymentSpec("sensor", AgentTemplate(Sensor), replicas=2))
-    engine.apply(JobSpec("nightly-report", AgentTemplate(Report)))
-    engine.apply(JobSpec("cleanup", AgentTemplate(Cleanup)))
+    engine.apply(DeploymentSpec("collector", Collector, replicas=3))
+    engine.apply(DeploymentSpec("sensor", Sensor, replicas=2))
+    engine.apply(JobSpec("nightly-report", Report))
+    engine.apply(JobSpec("cleanup", Cleanup))
 
 
 def main() -> None:

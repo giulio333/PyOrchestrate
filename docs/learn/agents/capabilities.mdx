@@ -78,7 +78,7 @@ import time
 
 from PyOrchestrate.core.agent import LoopingThreadAgent, PeriodicThreadAgent
 from PyOrchestrate.core.capabilities import capability
-from PyOrchestrate import AgentTemplate, DeploymentSpec
+from PyOrchestrate import DeploymentSpec
 from PyOrchestrate.core.orchestrator import Orchestrator
 
 
@@ -160,8 +160,8 @@ class Valve(LoopingThreadAgent):
 
 orchestrator = Orchestrator(name="garden")
 orchestrator.start()
-orchestrator.apply(DeploymentSpec("sensors", AgentTemplate(Sensors), 1))
-orchestrator.apply(DeploymentSpec("valve", AgentTemplate(Valve), 1))
+orchestrator.apply(DeploymentSpec("sensors", Sensors, 1))
+orchestrator.apply(DeploymentSpec("valve", Valve, 1))
 ```
 
 The decorator takes three settings — see the [API reference](/api/capabilities) for the full signature:
