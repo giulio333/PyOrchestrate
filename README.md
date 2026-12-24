@@ -238,7 +238,26 @@ with an empty agent list. Runtime commands use ZeroMQ.
 workloads with their replicas, the event history and, with `--allow-control`,
 scale, cancel and run again) and the same information as a JSON API (requires the `web`
 extra). To try it: `uv run --extra web --extra manifest python examples/web_interface_example.py`.
-`pyorchestrate-mcp` exposes it to AI applications
+
+Beside an orchestrator that is already running, start only the console and open
+<http://127.0.0.1:8000>:
+
+```bash
+pyorchestrate-web --allow-control
+```
+
+To open it from another device on the local network, such as a phone, listen on
+every address and ask for a token:
+
+```bash
+pyorchestrate-web --host 0.0.0.0 --enable-auth --auth-token "choose-a-long-secret"
+```
+
+Then open `http://<address of this computer>:8000` on that device. It is read only
+unless you add `--allow-control`. HTTP does not encrypt the token, so do this only
+on a network you trust.
+
+`pyorchestrate-mcp` exposes the orchestrator to AI applications
 over the Model Context Protocol, each agent capability as a tool (requires the
 `mcp` extra).
 
