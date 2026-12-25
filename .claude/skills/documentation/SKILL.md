@@ -121,10 +121,14 @@ take Napkin on a page for new readers and Mermaid in `docs/advanced/`.
 One idea for each diagram, about seven nodes at most, and the names the code uses.
 Check every arrow against the code: a diagram is a claim like any sentence.
 
-**Mermaid** switches between light and dark by itself, with Mintlify's own colours.
-Leave `%%{init}%%` themes out: the local preview shows them, Mintlify says it
-ignores them, and one set of colours cannot suit both themes. Use `classDef` only
-when a colour means something, and look at it in both.
+**Mermaid** takes the colours of the site, in light and dark, from `docs/style.css`,
+which reads them from `docs/docs.json` through Mintlify's variables. Write the diagram
+and set no colour. Leave `%%{init}%%` themes out: the local preview shows them,
+Mintlify says it ignores them, and one set of colours cannot suit both themes. Use
+`classDef` only when a colour means something, give it `fill`, `stroke` and `color`
+together, and look at it in both: its colours win over the CSS. `note for` in a class
+diagram keeps Mermaid's own colours, which our CSS cannot override: write the note in
+the text instead.
 
 **Napkin** ([app.napkin.ai](https://app.napkin.ai)) has no connector: make the image
 yourself in the browser, do not hand the work to the user.
@@ -193,8 +197,8 @@ are the ones in `docs/docs.json`, never new ones.
   - Visible text comes in as props, so English and Italian share the component.
   - It works in light and dark, on a phone and with the keyboard.
 - **A `.css` file anywhere in `docs/` applies to every page**, with no import. Keep
-  one file, and select with `data-component-item` or a class of ours: Mintlify's own
-  class names change.
+  to the one we have, `docs/style.css`, and select with `data-component-name`,
+  `data-component-item` or a class of ours: Mintlify's own class names change.
 
 Look at each page you changed in the preview, in both languages, in light and dark,
 at the width of a phone too.
