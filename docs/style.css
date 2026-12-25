@@ -1,0 +1,133 @@
+/*
+ * Mermaid diagrams in the colours of the site.
+ *
+ * The variables come from `colors` and `background` in docs.json, so nothing is
+ * repeated here. Mermaid writes its own colours in a <style> under the id of each
+ * diagram: `!important` is what wins over it. A `classDef` is inline and
+ * `!important` too, so its colours stay.
+ *
+ * Colours only: Mermaid measures the text before it draws, so a font, a size or a
+ * padding changed here would cut the labels.
+ */
+
+[data-component-name="mermaid-container"] {
+  --diagram-page: rgb(var(--background-light));
+  --diagram-text: rgb(var(--gray-900));
+  --diagram-line: rgb(var(--gray-500));
+  --diagram-faint: color-mix(in srgb, var(--diagram-line) 45%, var(--diagram-page));
+  --diagram-border: rgb(var(--primary));
+  --diagram-fill: color-mix(in srgb, var(--diagram-border) 7%, var(--diagram-page));
+  --diagram-strong: color-mix(in srgb, var(--diagram-border) 30%, var(--diagram-page));
+}
+
+.dark [data-component-name="mermaid-container"] {
+  --diagram-page: rgb(var(--background-dark));
+  --diagram-text: rgb(var(--gray-200));
+  --diagram-line: rgb(var(--gray-400));
+  --diagram-border: rgb(var(--primary-light));
+}
+
+/* Boxes: nodes, classes, states, participants, the label of a loop */
+[data-component-name="mermaid-container"] :is(
+  .node :is(rect, circle, ellipse, polygon, path):not([fill="none"]),
+  rect.actor,
+  .actor-man :is(circle, line),
+  .statediagram-cluster .outer,
+  .labelBox
+) {
+  fill: var(--diagram-fill) !important;
+}
+
+[data-component-name="mermaid-container"] :is(
+  .node :is(rect, circle, ellipse, polygon, path),
+  rect.actor,
+  .actor-man :is(circle, line),
+  .statediagram-cluster :is(.outer, .inner),
+  .labelBox,
+  .loopLine
+) {
+  stroke: var(--diagram-border) !important;
+}
+
+/* The outline of a class and its dividers are paths of their own, with no fill */
+[data-component-name="mermaid-container"] .node path[fill="none"] {
+  fill: none !important;
+}
+
+/* Text. Never on `p` or `b`: a classDef sets its colour on the label around them */
+[data-component-name="mermaid-container"] :is(.nodeLabel, .edgeLabel, .cluster-label span) {
+  color: var(--diagram-text) !important;
+}
+
+[data-component-name="mermaid-container"] :is(
+  text.actor > tspan,
+  .messageText,
+  .noteText,
+  .noteText > tspan,
+  .labelText,
+  .labelText > tspan,
+  .loopText,
+  .loopText > tspan
+) {
+  fill: var(--diagram-text) !important;
+}
+
+/* Lines. Only the stroke: a fill would turn a curved line into a blob */
+[data-component-name="mermaid-container"] :is(
+  .flowchart-link,
+  .relation,
+  .transition,
+  .messageLine0,
+  .messageLine1
+) {
+  stroke: var(--diagram-line) !important;
+}
+
+/* A lifeline runs behind the text of the messages */
+[data-component-name="mermaid-container"] .actor-line {
+  stroke: var(--diagram-faint) !important;
+}
+
+/* Arrowheads: full, but hollow for inheritance and aggregation */
+[data-component-name="mermaid-container"] marker :is(path, polygon, circle) {
+  fill: var(--diagram-line) !important;
+  stroke: var(--diagram-line) !important;
+}
+
+[data-component-name="mermaid-container"] marker:is(.extension, .aggregation, .lollipop) :is(path, polygon, circle) {
+  fill: var(--diagram-page) !important;
+}
+
+/* The label of an arrow hides the line behind it */
+[data-component-name="mermaid-container"] :is(.edgeLabel, .edgeLabel p, .edgeLabel .label span, .labelBkg) {
+  background-color: var(--diagram-page) !important;
+}
+
+[data-component-name="mermaid-container"] .edgeLabel rect {
+  fill: var(--diagram-page) !important;
+}
+
+/* The numbers of `autonumber` */
+[data-component-name="mermaid-container"] marker[id$="-sequencenumber"] circle {
+  fill: var(--diagram-text) !important;
+}
+
+[data-component-name="mermaid-container"] .sequenceNumber {
+  fill: var(--diagram-page) !important;
+}
+
+[data-component-name="mermaid-container"] .statediagram-cluster .inner {
+  fill: var(--diagram-page) !important;
+}
+
+/* Notes and groups stay behind: the page, with a quiet border */
+[data-component-name="mermaid-container"] :is(.note, .cluster rect) {
+  fill: var(--diagram-page) !important;
+  stroke: var(--diagram-line) !important;
+}
+
+/* The bar on a lifeline while a participant works */
+[data-component-name="mermaid-container"] :is(.activation0, .activation1, .activation2) {
+  fill: var(--diagram-strong) !important;
+  stroke: var(--diagram-border) !important;
+}
