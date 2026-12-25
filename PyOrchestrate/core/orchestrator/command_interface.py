@@ -20,6 +20,7 @@ from PyOrchestrate.core.utilities.command_handler import (
     CommandHandler,
     check_request_payload,
 )
+from PyOrchestrate.core.orchestrator.call_ledger import client_name
 from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
 from PyOrchestrate.core.orchestrator.event_store import EventStore
 
@@ -101,6 +102,12 @@ class CommandInterface:
         self.zmq_address = zmq_address
         self.event_store = event_store
         self.logger = logger
+
+        self.clients_seen: dict[str, float] = {}
+        """When each client last sent a request, as ``time.time()``.
+
+        By `client_name`, which goes by what the client says it is.
+        """
 
         # Create command channel (ZeroMQ ROUTER socket)
         self.command_channel = MessageChannel("zmq_router", zmq_address)
@@ -211,6 +218,7 @@ class CommandInterface:
         try:
             cmd_data = request_msg.payload
             check_request_payload(cmd_data)
+            self.clients_seen[client_name(request_msg.sender)] = time.time()
             command = cmd_data.get("command")
             request_id = cmd_data.get("request_id")
 

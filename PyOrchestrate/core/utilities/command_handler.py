@@ -236,6 +236,7 @@ class CommandHandler:
         args: list,
         *,
         received_at: float | None = None,
+        sender: str | None = None,
     ) -> dict:
         """Execute external commands and return structured responses.
 
@@ -245,6 +246,7 @@ class CommandHandler:
             received_at: ``time.time()`` when the request reached the
                 orchestrator. Only ``invoke`` uses it: the caller's budget is
                 counted from it. None counts it from now.
+            sender: Who sent the request, as it says. Only ``invoke`` uses it.
 
         Returns:
             dict: The data of the response.
@@ -298,7 +300,7 @@ class CommandHandler:
         elif command == "logs":
             return self._cmd_logs(args)
         elif command == "invoke":
-            return self._cmd_invoke(args, received_at)
+            return self._cmd_invoke(args, received_at, sender)
         elif command == "shutdown":
             return self._cmd_shutdown()
         else:
@@ -340,7 +342,9 @@ class CommandHandler:
             )
 
         try:
-            result = self.execute_command(command, args, received_at=received_at)
+            result = self.execute_command(
+                command, args, received_at=received_at, sender=request_msg.sender
+            )
             return ServiceMessage.create_command_response(
                 sender="command_handler",
                 status="success",
@@ -799,7 +803,12 @@ class CommandHandler:
             "now": time.time(),
         }
 
-    def _cmd_invoke(self, args: list, received_at: float | None = None) -> dict:
+    def _cmd_invoke(
+        self,
+        args: list,
+        received_at: float | None = None,
+        sender: str | None = None,
+    ) -> dict:
         """Call a capability of an agent and return its result.
 
         Side effects are allowed only when ``invoke-control`` is among the
@@ -814,6 +823,7 @@ class CommandHandler:
                 timeout caps it and applies when it is left out.
             received_at: ``time.time()`` when the request reached the
                 orchestrator; the budget is counted from it.
+            sender: Who sent the request, as it says.
 
         Returns:
             dict: ``{"agent", "capability", "result"}``.
@@ -855,6 +865,7 @@ class CommandHandler:
                 allow_side_effects="invoke-control" in self.allowed_commands,
                 timeout=timeout,
                 started_at=received_at,
+                client=sender,
             )
         except CapabilityError as error:
             raise CommandException(str(error), code=error.code)

@@ -207,6 +207,7 @@ def create_gateway_app(
                     allow_side_effects=authenticated
                     and capability in route.side_effect_capabilities,
                     deadline=deadline,
+                    route=route.hostname or route.path,
                 )
         except CapabilityError as error:
             status = error.code if error.code in _ERROR_NAMES else 500
