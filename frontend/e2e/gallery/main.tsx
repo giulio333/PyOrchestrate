@@ -178,7 +178,7 @@ function Controls() {
                 <ChangeRow name="collector" field="interval" before="5.0" after="10.0"
                     effect="3 replicas restart, one at a time" />
                 <p />
-                <ChangeRow name={LONG} after={LONG} />
+                <ChangeRow name={LONG} onName={() => {}} after={LONG} />
                 <p />
                 <ChangeRow name="collector" effect="Replaces 3 replicas, config changed" fields={[
                     { field: 'interval', before: '5.0', after: '10.0' },

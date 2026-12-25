@@ -41,6 +41,16 @@
     overflow-y: auto;
 }
 
+/* Of what is in the column, only the index gives way. */
+.aside > section {
+    flex: none;
+}
+
+/* Where a jump leaves what it goes to. */
+.page [data-place] {
+    scroll-margin-top: var(--space-6);
+}
+
 /* One column: with a draft the button comes first, or nobody finds it. */
 @media (max-width: 899.98px) {
     .page {
@@ -59,6 +69,11 @@
             'body';
         /* Room to scroll, for what is at the end to stay where it is when they swap. */
         padding-bottom: 50vh;
+    }
+
+    /* Below the line that says where one is. */
+    .page [data-place] {
+        scroll-margin-top: 64px;
     }
 
     .page .aside {

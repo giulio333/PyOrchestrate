@@ -1,6 +1,6 @@
 // What would happen, and the one button that first asks and then does it.
 import {
-    type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState,
+    type KeyboardEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState,
 } from 'react';
 import type { Workload } from '../../api/types';
 import { Button } from '../../ui/Button';
@@ -19,6 +19,8 @@ import { fileOf } from './words';
 
 // As long as two presses can be one double click.
 const ARM_MS = 500;
+
+type Go = (place: string) => void;
 
 const things = (count: number, name: string) => `${count} ${name}${count === 1 ? '' : 's'}`;
 
@@ -57,14 +59,15 @@ function Main({ current }: { current: boolean }) {
     );
 }
 
-function Change({ name, removed, word, fields, effect }: Row) {
+function Change({ name, at, removed, word, fields, effect, onGo }: Row & { onGo?: Go }) {
     const [only] = fields;
+    const onName = at !== undefined && onGo ? () => onGo(at) : undefined;
     return (
         <li>
             {fields.length === 1
-                ? <ChangeRow name={name} {...only!} effect={effect} />
-                : <ChangeRow name={name} after={word} removed={removed} fields={fields}
-                    effect={effect} />}
+                ? <ChangeRow name={name} onName={onName} {...only!} effect={effect} />
+                : <ChangeRow name={name} onName={onName} after={word} removed={removed}
+                    fields={fields} effect={effect} />}
         </li>
     );
 }
@@ -84,7 +87,7 @@ function useSeen(title: RefObject<HTMLElement | null>, preview: object | null) {
     }, [title, preview]);
 }
 
-function Previewed() {
+function Previewed({ onGo }: { onGo?: Go }) {
     const { store, state } = useDraft();
     if (!isPreviewed(state)) return null;
     const rows = changeRows(state);
@@ -92,7 +95,9 @@ function Previewed() {
     return (
         <>
             <ul className={styles.changes} aria-label="Changes">
-                {rows.map(row => <Change key={`${row.name} ${row.word ?? ''}`} {...row} />)}
+                {rows.map(row => (
+                    <Change key={`${row.name} ${row.word ?? ''}`} {...row} onGo={onGo} />
+                ))}
                 {!rows.length && <li>No changes</li>}
             </ul>
             {going > 0 && (
@@ -132,7 +137,13 @@ function Keep({ workloads }: { workloads: Workload[] }) {
     );
 }
 
-export function Changes({ workloads, current }: { workloads: Workload[]; current: boolean }) {
+/**
+ * `index`: of the form, unless there are changes to read in its place. `onGo` leads to
+ * a place of the form, while it is shown.
+ */
+export function Changes({ workloads, current, index, onGo }: {
+    workloads: Workload[]; current: boolean; index: ReactNode; onGo?: Go;
+}) {
     const { store, state } = useDraft();
     // Loading it over a draft would lose the draft.
     const canGoBack = state.previous !== null && state.previous !== yamlOf(state)
@@ -146,7 +157,7 @@ export function Changes({ workloads, current }: { workloads: Workload[]; current
                     Changes
                 </h2>
                 {/* Here before what it announces. */}
-                <div aria-live="polite"><Previewed /></div>
+                <div aria-live="polite"><Previewed onGo={onGo} /></div>
                 <div className={styles.buttons}>
                     <Main current={current} />
                     {state.stopped && <Notice tone="bad">{state.stopped}</Notice>}
@@ -168,6 +179,7 @@ export function Changes({ workloads, current }: { workloads: Workload[]; current
                     )}
                 </div>
             </section>
+            {!(isPreviewed(state) && state.previewed!.changes.length) && index}
             <Keep workloads={workloads} />
         </aside>
     );

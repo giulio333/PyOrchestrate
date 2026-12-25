@@ -14,6 +14,32 @@
     min-width: 0;
 }
 
+/* It looks as the names that lead nowhere, until it is pointed at. */
+.head button {
+    position: relative;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-weight: 700;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.head button:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+/* It answers over the height of a field. */
+@media (pointer: coarse) {
+    .head button::before {
+        content: '';
+        position: absolute;
+        inset: calc((20px - var(--size-field)) / 2) 0;
+    }
+}
+
 .change p {
     margin: 6px 0 0;
 }

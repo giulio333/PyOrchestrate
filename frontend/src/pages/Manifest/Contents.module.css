@@ -1,0 +1,178 @@
+/* In a column no higher than the window: only the names give way, down to three. */
+.index,
+.parts,
+.read {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.index.named {
+    min-height: calc(28px + var(--space-2) + var(--parts) * 34px + 84px);
+}
+
+.parts,
+.names {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.parts {
+    margin-top: var(--space-2);
+}
+
+.parts > li {
+    flex: none;
+}
+
+.parts > .read {
+    flex: 0 1 auto;
+}
+
+.index button {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    width: 100%;
+    min-height: 34px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink-soft);
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+    transition: color var(--time-press);
+}
+
+.index button:hover,
+.index button[aria-current],
+.index .read > button {
+    color: var(--ink);
+}
+
+/* The room at the sides is for the focus. */
+.names {
+    --above: 0px;
+    --below: 0px;
+    margin: 0 calc(-1 * var(--space-1));
+    padding: 0 var(--space-1) var(--space-2);
+    overflow-y: auto;
+    scrollbar-width: none;
+    mask-image: linear-gradient(transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent);
+}
+
+.names[data-above] {
+    --above: var(--space-6);
+}
+
+.names[data-below] {
+    --below: var(--space-6);
+}
+
+.index .names button {
+    min-height: 28px;
+    padding-left: 14px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.names button:focus-visible {
+    outline-offset: -2px;
+}
+
+.names button > :first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.said {
+    display: flex;
+    flex: none;
+    align-items: center;
+    color: var(--ink-soft);
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+/* No room for the names. */
+@media (max-height: 819.98px) {
+    .index,
+    .index.named {
+        flex: none;
+        min-height: 0;
+    }
+
+    .names {
+        display: none;
+    }
+}
+
+/* ---- The line, where the column is not beside the form ---- */
+
+.line {
+    display: none;
+}
+
+@media (max-width: 899.98px) {
+    .index {
+        display: none;
+    }
+
+    .line {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 52px;
+        margin-bottom: var(--space-3);
+        background: var(--page);
+        font-weight: 700;
+    }
+
+    .line:hover svg path {
+        stroke: var(--ink);
+    }
+
+    .of {
+        color: var(--ink-soft);
+    }
+
+    .name {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .opens {
+        transform: rotate(90deg);
+    }
+
+    /* Over the words and unseen: it is what is pressed, and what opens. */
+    .line select {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        opacity: 0;
+        appearance: none;
+        cursor: pointer;
+    }
+
+    /* The ring of the select would be as unseen as it is. */
+    .line:has(select:focus-visible) {
+        outline: 2px solid var(--focus);
+        outline-offset: -4px;
+    }
+}

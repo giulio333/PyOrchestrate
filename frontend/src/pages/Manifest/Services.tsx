@@ -3,6 +3,7 @@ import type { ManifestState, ManifestView } from '../../api/types';
 import { Fact } from '../../ui/Fact';
 import { Adder } from './Adder';
 import { lookUp, removeServices, setInCode, setString } from './edits';
+import { placeOf } from './entries';
 import { Action, ChoiceField, Resource, Row, Section } from './Parts';
 import { useDraft } from './useDraft';
 import { wasHint } from './words';
@@ -13,12 +14,12 @@ export function Services({ live, view }: { live: ManifestState; view: ManifestVi
     const { store } = useDraft();
     const deployments = options(Object.keys(view.deployments ?? {}));
     return (
-        <Section title="Services">
+        <Section title="Services" place={placeOf('services')}>
             {Object.entries(view.services ?? {}).map(([name, { workload }]) => {
                 const path = ['services', name, 'workload'];
                 const old = lookUp(live.view.services, name);
                 return (
-                    <Resource key={name} name={name} action={(
+                    <Resource key={name} name={name} place={placeOf('services', name)} action={(
                         <Action name={`Remove Service ${name}`} onPress={() => void store.edit(
                             now => removeServices(now, live, [name]))}>
                             Remove

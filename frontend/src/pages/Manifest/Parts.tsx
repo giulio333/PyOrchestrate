@@ -38,9 +38,12 @@ export function Row({ children, actions }: { children: ReactNode; actions?: Reac
     );
 }
 
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+/** `place`: what the index knows it by, from `placeOf`; the same for a Resource. */
+export function Section({ title, place, children }: {
+    title: string; place: string; children: ReactNode;
+}) {
     return (
-        <section className={styles.section} aria-label={title}>
+        <section className={styles.section} aria-label={title} data-place={place}>
             <h2 className={pages.heading} tabIndex={-1}>{title}</h2>
             {children}
         </section>
@@ -48,7 +51,9 @@ export function Section({ title, children }: { title: string; children: ReactNod
 }
 
 /** When it goes with the focus in it, the focus goes to the title of its section. */
-export function Removable({ className, children }: { className?: string; children: ReactNode }) {
+export function Removable({ className, place, children }: {
+    className?: string; place?: string; children: ReactNode;
+}) {
     const box = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
         const element = box.current!;
@@ -62,15 +67,15 @@ export function Removable({ className, children }: { className?: string; childre
             });
         };
     }, []);
-    return <div ref={box} className={className}>{children}</div>;
+    return <div ref={box} className={className} data-place={place}>{children}</div>;
 }
 
-export function Resource({ name, action, children }: {
-    name: string; action: ReactNode; children?: ReactNode;
+export function Resource({ name, place, action, children }: {
+    name: string; place: string; action: ReactNode; children?: ReactNode;
 }) {
     return (
-        <Removable className={styles.resource}>
-            <div className={styles.head}><h3>{name}</h3>{action}</div>
+        <Removable className={styles.resource} place={place}>
+            <div className={styles.head}><h3 tabIndex={-1}>{name}</h3>{action}</div>
             {children}
         </Removable>
     );

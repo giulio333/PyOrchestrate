@@ -7,6 +7,7 @@ import { Adder } from './Adder';
 import {
     addRoute, removeRoute, renameRoute, routeEdit, routesOf, setInCode, setString,
 } from './edits';
+import { placeOf } from './entries';
 import { capabilitiesOf } from './fields';
 import styles from './Manifest.module.css';
 import { Action, ChoiceField, Resource, Row, Section, TextField } from './Parts';
@@ -45,7 +46,7 @@ function Route({ live, view, route, known }: {
     const { chosen, names } = capabilitiesOf(live, view, route);
     const path = (field: string) => ['gateway', 'routes', id, field];
     return (
-        <Resource name={address} action={(
+        <Resource name={address} place={placeOf('gateway', 'routes', id)} action={(
             <Action name={`Remove Route ${address}`}
                 onPress={() => void store.edit(removeRoute(known, live))}>
                 Remove
@@ -84,7 +85,7 @@ export function Routes({ live, view }: { live: ManifestState; view: ManifestView
     // The same, unless the draft is a text that cannot be read: the form is then of others.
     const { known } = matched(useDraft().state.routes, view);
     return (
-        <Section title="Routes">
+        <Section title="Routes" place={placeOf('gateway')}>
             {routesOf(view).map((route, i) => (
                 <Route key={known[i]!.id} live={live} view={view} route={route} known={known[i]!} />
             ))}

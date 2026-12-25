@@ -3,6 +3,7 @@ import type { ManifestState, ManifestView, Workload } from '../../api/types';
 import pages from '../Overview.module.css';
 import { Adder } from './Adder';
 import { changeAgent, lookUp, number, removeDeployment, setInCode, setString, setText } from './edits';
+import { placeOf } from './entries';
 import { allInCode } from './fields';
 import { Action, ChoiceField, Resource, Row, Section, TextField } from './Parts';
 import { SettingField } from './SettingField';
@@ -21,7 +22,7 @@ function Deployment({ live, view, name, workload }: {
     const [agent, replicas] = [String(item.agent), String(item.replicas)];
     const path = (field: string) => ['deployments', name, field];
     return (
-        <Resource name={name} action={(
+        <Resource name={name} place={placeOf('deployments', name)} action={(
             <Action name={`Remove Deployment ${name}`}
                 onPress={() => void store.edit(removeDeployment(name, live))}>
                 Remove
@@ -56,7 +57,7 @@ export function Deployments({ live, view, workloads }: {
 }) {
     const agents = Object.keys(live.agents);
     return (
-        <Section title="Deployments">
+        <Section title="Deployments" place={placeOf('deployments')}>
             {Object.keys(view.deployments ?? {}).map(name => (
                 <Deployment key={name} live={live} view={view} name={name}
                     workload={workloads.find(item =>
