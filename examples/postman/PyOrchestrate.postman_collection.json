@@ -1,0 +1,692 @@
+{
+  "info": {
+    "name": "PyOrchestrate",
+    "description": "Requests for the HTTP API of `pyorchestrate-web` and for the HTTP gateway.\n\nThe variables match `examples/yaml_manifest`: change them to use your own orchestrator. Set `token` if the web server runs with `--enable-auth`, and `gatewayToken` if the gateway asks for one.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test(\"Request succeeded\", () => {",
+          "    pm.response.to.have.status(200);",
+          "    // Some endpoints answer 200 and report the error in the body.",
+          "    pm.expect(pm.response.json().status, pm.response.text()).to.not.equal(\"error\");",
+          "});"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "agent",
+      "value": "system-disk"
+    },
+    {
+      "key": "workload",
+      "value": "system-disk"
+    },
+    {
+      "key": "replicas",
+      "value": "1"
+    },
+    {
+      "key": "job",
+      "value": ""
+    },
+    {
+      "key": "gatewayUrl",
+      "value": "http://127.0.0.1:8001"
+    },
+    {
+      "key": "gatewayToken",
+      "value": ""
+    },
+    {
+      "key": "route",
+      "value": "/disk/system"
+    },
+    {
+      "key": "capability",
+      "value": "status"
+    },
+    {
+      "key": "manifestYaml",
+      "value": ""
+    },
+    {
+      "key": "manifestGeneration",
+      "value": ""
+    },
+    {
+      "key": "manifestInstance",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Monitoring",
+      "description": "Read-only requests.",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ]
+            },
+            "description": "Tells whether the web server is up. It does not contact the orchestrator."
+          },
+          "response": []
+        },
+        {
+          "name": "Console info",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/console",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "console"
+              ]
+            },
+            "description": "Version, orchestrator address and what this server lets you change."
+          },
+          "response": []
+        },
+        {
+          "name": "Orchestrator status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orchestrator/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orchestrator",
+                "status"
+              ]
+            },
+            "description": "Running agents, limits and timeouts."
+          },
+          "response": []
+        },
+        {
+          "name": "Orchestrator stats",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orchestrator/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orchestrator",
+                "stats"
+              ]
+            },
+            "description": "Real-time statistics of the orchestrator and its agents."
+          },
+          "response": []
+        },
+        {
+          "name": "List agents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/agents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "agents"
+              ]
+            },
+            "description": "Every agent with its state."
+          },
+          "response": []
+        },
+        {
+          "name": "Agent status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/agents/{{agent}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "agents",
+                "{{agent}}"
+              ]
+            },
+            "description": "One agent, by the `agent` variable."
+          },
+          "response": []
+        },
+        {
+          "name": "Agent classes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/agent-classes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "agent-classes"
+              ]
+            },
+            "description": "How the agent classes in use are made."
+          },
+          "response": []
+        },
+        {
+          "name": "Connections",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/connections",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "connections"
+              ]
+            },
+            "description": "How the parts of the orchestrator are connected."
+          },
+          "response": []
+        },
+        {
+          "name": "Logs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/logs?limit=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "logs"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "description": "How many lines",
+                  "disabled": false
+                },
+                {
+                  "key": "workload",
+                  "value": "{{workload}}",
+                  "description": "Only this workload",
+                  "disabled": true
+                },
+                {
+                  "key": "agent",
+                  "value": "{{agent}}",
+                  "description": "Only this agent",
+                  "disabled": true
+                },
+                {
+                  "key": "min_level",
+                  "value": "WARNING",
+                  "description": "This level and above",
+                  "disabled": true
+                },
+                {
+                  "key": "text",
+                  "value": "error",
+                  "description": "Lines that contain this text",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "The newest lines written by the agents. Enable the other parameters to filter."
+          },
+          "response": []
+        },
+        {
+          "name": "Event history",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/history?last=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "last",
+                  "value": "20",
+                  "description": "How many events",
+                  "disabled": false
+                },
+                {
+                  "key": "agent",
+                  "value": "{{agent}}",
+                  "description": "Only this agent",
+                  "disabled": true
+                },
+                {
+                  "key": "event_type",
+                  "value": "agent_started",
+                  "description": "Only this event",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "The latest events. Enable the other parameters to filter."
+          },
+          "response": []
+        },
+        {
+          "name": "Event statistics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/history/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "history",
+                "stats"
+              ],
+              "query": [
+                {
+                  "key": "agent",
+                  "value": "{{agent}}",
+                  "description": "Only this agent",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Events counted by type."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Workloads",
+      "item": [
+        {
+          "name": "List workloads",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/workloads",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workloads"
+              ]
+            },
+            "description": "Every workload with its replicas."
+          },
+          "response": []
+        },
+        {
+          "name": "Workload status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/workloads/{{workload}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workloads",
+                "{{workload}}"
+              ]
+            },
+            "description": "One workload, by the `workload` variable."
+          },
+          "response": []
+        },
+        {
+          "name": "Scale workload",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/workloads/{{workload}}/scale",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workloads",
+                "{{workload}}",
+                "scale"
+              ]
+            },
+            "description": "Sets the replicas of a Deployment to the `replicas` variable. Needs `pyorchestrate-web --allow-control`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"replicas\": {{replicas}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Jobs",
+      "description": "Set the `job` variable to the name of a Job. Needs `pyorchestrate-web --allow-control`.",
+      "item": [
+        {
+          "name": "Cancel job",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/workloads/{{job}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workloads",
+                "{{job}}",
+                "cancel"
+              ]
+            },
+            "description": "Stops a Job that has not finished.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rerun job",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/workloads/{{job}}/rerun",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "workloads",
+                "{{job}}",
+                "rerun"
+              ]
+            },
+            "description": "Starts a finished Job again.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Manifest",
+      "description": "Send **Get manifest** first: it stores the text and the generation the other two need, so by default they send back what is already running. To change something, replace `{{manifestYaml}}` in the body with your manifest as a JSON string: in quotes, with `\\n` for each new line. The web server needs the `manifest` extra, and applying needs an orchestrator that allows the `apply_manifest` command.",
+      "item": [
+        {
+          "name": "Get manifest",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/manifest",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "manifest"
+              ]
+            },
+            "description": "What is running, as a YAML manifest."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    const data = pm.response.json();",
+                  "    // Stored as JSON strings, quotes included, so the bodies below use them as they are.",
+                  "    pm.collectionVariables.set(\"manifestYaml\", JSON.stringify(data.yaml));",
+                  "    pm.collectionVariables.set(\"manifestInstance\", JSON.stringify(data.instance));",
+                  "    pm.collectionVariables.set(\"manifestGeneration\", data.generation);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Preview manifest",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/manifest/preview",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "manifest",
+                "preview"
+              ]
+            },
+            "description": "What applying the manifest would change, without changing it. Needs `pyorchestrate-web --allow-control`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"yaml\": {{manifestYaml}},\n  \"expected_generation\": {{manifestGeneration}},\n  \"expected_instance\": {{manifestInstance}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Apply manifest",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/manifest/apply",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "manifest",
+                "apply"
+              ]
+            },
+            "description": "Applies the manifest. With `prune` set to true it also removes what the manifest no longer lists. After a change, send **Get manifest** again. Needs `pyorchestrate-web --allow-control`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"yaml\": {{manifestYaml}},\n  \"expected_generation\": {{manifestGeneration}},\n  \"expected_instance\": {{manifestInstance}},\n  \"prune\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "HTTP gateway",
+      "description": "The Services an orchestrator exposes with `gateway`. It has its own address and its own token.",
+      "item": [
+        {
+          "name": "List capabilities",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gatewayUrl}}{{route}}",
+            "description": "What can be called at this Route.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{gatewayToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Call capability",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gatewayUrl}}{{route}}",
+            "description": "Runs a capability of the Service.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{gatewayToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"capability\": \"{{capability}}\",\n  \"arguments\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
