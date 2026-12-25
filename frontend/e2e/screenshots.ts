@@ -1,5 +1,5 @@
 // The pictures of the console in the docs, all of one scene: `npm run screenshots`.
-// It takes about eleven minutes, the port 5555 and an installed Chrome. Not a test.
+// It takes about eleven minutes, the ports 5555 and 8001 and an installed Chrome. Not a test.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -16,11 +16,18 @@ const PYTHON = process.env.PYTHON ?? resolve(ROOT, '.venv/bin/python');
 const IMAGES = resolve(ROOT, 'docs/images');
 // The default of the orchestrator: the header of the pages shows the address.
 const ENGINE_PORT = 5555;
+// Of the gateway of scene.py.
+const GATEWAY_PORT = 8001;
 
 const PAGES = [
     {
         name: 'overview', path: '/', height: 1212,
         shows: (page: Page) => page.getByText('cleanup failed at'),
+    },
+    {
+        // With the dots that run along the lines.
+        name: 'map', path: '/map', height: 1330, moves: true,
+        shows: (page: Page) => page.getByLabel('Service sensors'),
     },
     {
         name: 'workload', path: '/workloads/collector', height: 912,
@@ -105,9 +112,11 @@ async function shoot(url: string): Promise<void> {
     const browser = await chromium.launch({ channel: 'chrome' });
     try {
         const timezoneId = zone();
-        for (const { name, path, height, shows } of PAGES) {
-            const page = await browser.newPage(
-                { viewport: { width: 1440, height }, timezoneId, reducedMotion: 'reduce' });
+        for (const { name, path, height, shows, moves } of PAGES) {
+            const page = await browser.newPage({
+                viewport: { width: 1440, height }, timezoneId,
+                reducedMotion: moves ? 'no-preference' : 'reduce',
+            });
             await page.goto(url + path);
             await (await shows(page)).waitFor();
             await page.evaluate(() => document.fonts.ready);
@@ -126,6 +135,7 @@ async function shoot(url: string): Promise<void> {
 
 async function main(): Promise<void> {
     await free(ENGINE_PORT);
+    await free(GATEWAY_PORT);
     const port = await free();
     const folder = await mkdtemp(join(tmpdir(), 'console-'));
     const scene = python([join(E2E, 'scene.py'), String(ENGINE_PORT)], folder);
