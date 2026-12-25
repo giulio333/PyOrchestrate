@@ -52,13 +52,14 @@ for how to move replicas to a new revision.
 A [capability](/learn/agents/capabilities) is an agent method exposed for
 on-demand calls. The capability broker validates and routes requests to agent
 attempts. A named Service maps to a workload and selects a ready, compatible
-replica with available capacity. Managed agents can call Services directly;
-the optional [HTTP gateway](/learn/agents/gateway) exposes selected Service
-capabilities through configured routes. The gateway and internal calls share
-Service admission, but internal calls do not require the gateway.
+replica that is free. Every call names a Service, whoever makes it: a managed
+agent, the CLI, an AI client or a Route. The optional [HTTP gateway](/learn/agents/gateway) exposes selected Service
+capabilities through configured routes. All of them share one admission and one
+choice of the replica, and the calls of agents and clients that find every replica
+busy wait in one line.
 
 The optional [command interface](/advanced/orchestrator-internals/command-interface)
-supports external control and direct capability calls. The CLI, web interface
+supports external control and capability calls. The CLI, web interface
 and MCP server use this boundary; the web interface and MCP server are
 separate adapters. Agent messages are handled by the
 [message router](/advanced/orchestrator-internals/message-router), while the

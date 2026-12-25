@@ -50,13 +50,15 @@ in coda o in attesa di un nuovo tentativo. Per portare le repliche a una nuova r
 Una [capability](/it/learn/agents/capabilities) è un metodo di un agent esposto per essere chiamato
 su richiesta. Il broker delle capability valida le richieste e le instrada verso i tentativi degli
 agent. Un Service con nome corrisponde a un workload e seleziona una replica pronta, compatibile e
-con capacità disponibile. Gli agent gestiti possono chiamare direttamente i Service; il
+libera. Ogni chiamata indica un Service, chiunque la faccia: un agent gestito, la CLI, un client
+AI o una Route. Il
 [gateway HTTP](/it/learn/agents/gateway), facoltativo, espone capability selezionate di un Service
-attraverso le Route configurate. Il gateway e le chiamate interne condividono l'ammissione ai
-Service, ma le chiamate interne non richiedono il gateway.
+attraverso le Route configurate. Tutti condividono la stessa ammissione e la stessa scelta della
+replica, e le chiamate di agent e client che trovano ogni replica occupata aspettano in un'unica
+fila.
 
 L'[interfaccia di comando](/it/advanced/orchestrator-internals/command-interface), facoltativa,
-permette il controllo dall'esterno e le chiamate dirette alle capability. La CLI, l'interfaccia web
+permette il controllo dall'esterno e le chiamate alle capability. La CLI, l'interfaccia web
 e il server MCP passano da qui; l'interfaccia web e il server MCP sono adattatori separati. I
 messaggi degli agent sono gestiti dal
 [message router](/it/advanced/orchestrator-internals/message-router), mentre

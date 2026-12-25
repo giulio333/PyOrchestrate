@@ -16,7 +16,7 @@ from PyOrchestrate.cli import (
     StatsCommand,
 )
 from PyOrchestrate.cli import CLIApplication
-from PyOrchestrate import AgentTemplate, DeploymentSpec
+from PyOrchestrate import AgentTemplate, DeploymentSpec, ServiceSpec
 from PyOrchestrate.core.agent import BaseThreadAgent, LoopingThreadAgent
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.orchestrator.event_store import BucketRingStore, EventStore
@@ -367,6 +367,7 @@ def _serve_sensors(address: str, agent_class=Sensors, **config):
         name="cli_capabilities",
     )
     orchestrator.start()
+    orchestrator.apply_service(ServiceSpec("readings", "sensors"))
     orchestrator.apply(DeploymentSpec("sensors", AgentTemplate(agent_class), 1))
     joiner = threading.Thread(target=orchestrator.join, daemon=True)
     joiner.start()
@@ -395,8 +396,8 @@ def locked_sensors():
 
 @pytest.fixture
 def busy_sensors():
-    """An orchestrator with one ``invoke`` worker and a slow capability."""
-    yield from _serve_sensors(BUSY_ADDRESS, Sleeper, command_invoke_workers=1)
+    """An orchestrator with a slow capability."""
+    yield from _serve_sensors(BUSY_ADDRESS, Sleeper)
 
 
 @pytest.fixture
@@ -421,16 +422,19 @@ def _cli(*argv: str, capfd) -> str:
 def test_capabilities_and_invoke_are_parsed():
     parser = ArgumentParser.create_parser()
 
-    listing = parser.parse_args(["capabilities", "sensors", "--format", "json"])
+    listing = parser.parse_args(["capabilities", "readings", "--format", "json"])
     call = parser.parse_args(
-        ["invoke", "sensors", "current", "--args", '{"zone": "B"}', "--timeout", "5"]
+        ["invoke", "readings", "current", "--args", '{"zone": "B"}', "--timeout", "5"]
     )
-    default_call = parser.parse_args(["invoke", "sensors", "current"])
+    default_call = parser.parse_args(["invoke", "readings", "current"])
 
-    assert listing.agent_name == "sensors" and listing.format == "json"
-    assert parser.parse_args(["capabilities"]).agent_name is None
+    assert listing.service == "readings" and listing.format == "json"
+    assert parser.parse_args(["capabilities"]).service is None
     assert call.args == {"zone": "B"} and call.timeout == 5.0
     assert default_call.args == {} and default_call.timeout is None
+    assert default_call.replica is None
+    exact = parser.parse_args(["invoke", "readings", "current", "--replica", "a"])
+    assert exact.replica == "a"
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "soon"])
@@ -438,7 +442,7 @@ def test_invoke_rejects_a_timeout_that_is_not_positive(value, capsys):
     parser = ArgumentParser.create_parser()
 
     with pytest.raises(SystemExit):
-        parser.parse_args(["invoke", "sensors", "current", "--timeout", value])
+        parser.parse_args(["invoke", "readings", "current", "--timeout", value])
 
     assert "--timeout" in capsys.readouterr().err
 
@@ -448,7 +452,7 @@ def test_invoke_rejects_arguments_that_are_not_a_json_object(value, capsys):
     parser = ArgumentParser.create_parser()
 
     with pytest.raises(SystemExit):
-        parser.parse_args(["invoke", "sensors", "current", "--args", value])
+        parser.parse_args(["invoke", "readings", "current", "--args", value])
 
     assert "--args" in capsys.readouterr().err
 
@@ -458,41 +462,82 @@ def test_capabilities_table_lists_every_capability(serving_sensors, capfd):
 
     header, *rows = output.splitlines()
     assert header.split() == [
-        "AGENT",
-        "STATE",
+        "SERVICE",
+        "WORKLOAD",
         "READY",
         "CAPABILITY",
         "SIDE",
         "EFFECTS",
         "DESCRIPTION",
     ]
-    assert all(row.split()[:3] == ["sensors", "running", "yes"] for row in rows)
+    assert [row.split()[:3] for row in rows] == [["readings", "sensors", "1/1"]] * 2
     assert "Current readings by zone." in output
     assert "Reset the counters." in output
 
 
-def test_capabilities_json_is_filtered_by_agent(serving_sensors, capfd):
+def test_capabilities_of_one_service_shows_its_replicas(serving_sensors, capfd):
     output = _cli(
-        "capabilities", "sensors", "--socket", CAPABILITY_ADDRESS,
+        "capabilities", "readings", "--socket", CAPABILITY_ADDRESS, capfd=capfd
+    )
+
+    replicas = output.split("\n\n")[1].splitlines()
+    assert [line.split() for line in replicas] == [
+        ["REPLICA", "STATE", "READY", "BUSY"],
+        ["sensors", "running", "yes", "no"],
+    ]
+
+
+def test_capabilities_names_what_has_no_service():
+    entry = {"name": "empty", "workload": "gone", "replicas": [], "capabilities": []}
+    data = {"services": [entry], "without_service": ["valve", "pump"]}
+
+    lines = OutputFormatter._format_capabilities(data).splitlines()
+
+    assert lines[1].split() == ["empty", "gone", "0/0", "-", "-", "-"]
+    assert lines[-1] == "Without a Service, so they cannot be called: valve, pump"
+    nothing = OutputFormatter._format_capabilities(
+        {"services": [], "without_service": []}
+    )
+    assert nothing == "No Services"
+
+
+def test_capabilities_json_is_filtered_by_service(serving_sensors, capfd):
+    output = _cli(
+        "capabilities", "readings", "--socket", CAPABILITY_ADDRESS,
         "--format", "json", capfd=capfd,
     )  # fmt: skip
 
-    agents = json.loads(output)["agents"]
-    assert [agent["name"] for agent in agents] == ["sensors"]
-    assert {spec["name"] for spec in agents[0]["capabilities"]} == {"current", "reset"}
+    (entry,) = json.loads(output)["services"]
+    assert entry["name"] == "readings"
+    assert {spec["name"] for spec in entry["capabilities"]} == {"current", "reset"}
 
 
-def test_capabilities_of_an_unknown_agent_is_reported_as_an_error(
+def test_capabilities_of_an_unknown_service_is_reported_as_an_error(
     serving_sensors, capfd
 ):
     output = _cli("capabilities", "ghost", "--socket", CAPABILITY_ADDRESS, capfd=capfd)
 
-    assert output.strip() == "Error: Agent ghost not found"
+    assert output.strip() == "Error: Unknown Service 'ghost'"
+
+
+def test_invoke_an_exact_replica(serving_sensors, sent, capfd):
+    output = _cli(
+        "invoke", "readings", "current", "--replica", "sensors", "--format", "json",
+        "--socket", CAPABILITY_ADDRESS, capfd=capfd,
+    )  # fmt: skip
+
+    assert json.loads(output)["replica"] == "sensors"
+    assert sent[-1][1] == ["readings", "current", {}, None, "sensors"]
+    refused = _cli(
+        "invoke", "readings", "current", "--replica", "ghost",
+        "--socket", CAPABILITY_ADDRESS, capfd=capfd,
+    )  # fmt: skip
+    assert refused.strip() == "Error: Service 'readings' has no replica 'ghost'"
 
 
 def test_invoke_prints_the_result_as_indented_json(serving_sensors, capfd):
     output = _cli(
-        "invoke", "sensors", "current", "--args", '{"zone": "B"}',
+        "invoke", "readings", "current", "--args", '{"zone": "B"}',
         "--socket", CAPABILITY_ADDRESS, capfd=capfd,
     )  # fmt: skip
 
@@ -502,14 +547,16 @@ def test_invoke_prints_the_result_as_indented_json(serving_sensors, capfd):
 
 def test_invoke_without_arguments_uses_an_empty_object(serving_sensors, capfd):
     output = _cli(
-        "invoke", "sensors", "current", "--socket", CAPABILITY_ADDRESS, capfd=capfd
+        "invoke", "readings", "current", "--socket", CAPABILITY_ADDRESS, capfd=capfd
     )
 
     assert json.loads(output)["zone"] == "A"
 
 
 def test_invoke_reports_why_a_side_effect_call_is_refused(locked_sensors, capfd):
-    output = _cli("invoke", "sensors", "reset", "--socket", LOCKED_ADDRESS, capfd=capfd)
+    output = _cli(
+        "invoke", "readings", "reset", "--socket", LOCKED_ADDRESS, capfd=capfd
+    )
 
     assert output.startswith("Error: ")
     assert "has side effects" in output
@@ -519,27 +566,28 @@ def test_invoke_waits_for_the_capability_timeout_by_default(
     serving_sensors, sent, capfd
 ):
     output = _cli(
-        "invoke", "sensors", "current", "--socket", CAPABILITY_ADDRESS, capfd=capfd
+        "invoke", "readings", "current", "--socket", CAPABILITY_ADDRESS, capfd=capfd
     )
 
     assert json.loads(output)["zone"] == "A"
-    # The timeout of `current` is 12 s: no budget is sent, the CLI waits 17 s.
+    # The timeout of `current` is 12 s: that long to wait for a replica, and that
+    # long to run. No budget is sent, and the CLI waits 29 s.
     assert sent == [
-        ("capabilities", ["sensors"], None),
-        ("invoke", ["sensors", "current", {}], 12.0 + CLIConstants.INVOKE_MARGIN),
+        ("capabilities", ["readings"], None),
+        ("invoke", ["readings", "current", {}], 24.0 + CLIConstants.INVOKE_MARGIN),
     ]
 
 
 def test_invoke_timeout_is_sent_as_the_budget(serving_sensors, sent, capfd):
     output = _cli(
-        "invoke", "sensors", "current", "--timeout", "10",
+        "invoke", "readings", "current", "--timeout", "10",
         "--socket", CAPABILITY_ADDRESS, capfd=capfd,
     )  # fmt: skip
 
     assert "zone" in output
     assert sent[-1] == (
         "invoke",
-        ["sensors", "current", {}, 10.0],
+        ["readings", "current", {}, 10.0],
         10.0 + CLIConstants.INVOKE_MARGIN,
     )
 
@@ -547,23 +595,15 @@ def test_invoke_timeout_is_sent_as_the_budget(serving_sensors, sent, capfd):
 def test_invoke_with_no_answer_says_the_call_may_still_run(
     busy_sensors, monkeypatch, capfd
 ):
-    monkeypatch.setattr(CLIConstants, "INVOKE_MARGIN", 0.5)
-    holder = threading.Thread(
-        target=cli_module.request,
-        args=(BUSY_ADDRESS, "invoke", ["sensors", "wait", {"seconds": 2.0}]),
-        kwargs={"sender": "test", "timeout": 10.0},
-    )
-    holder.start()
-    try:
-        time.sleep(0.2)  # the only worker is now busy for 2 s
-        output = _cli(
-            "invoke", "sensors", "wait", "--args", '{"seconds": 0}',
-            "--timeout", "0.2", "--socket", BUSY_ADDRESS, capfd=capfd,
-        )  # fmt: skip
-    finally:
-        holder.join(timeout=10)
+    # The CLI gives up before the orchestrator answers.
+    monkeypatch.setattr(CLIConstants, "INVOKE_MARGIN", -0.8)
 
-    assert output.strip() == "No answer within 0.7 s; the call may still be running."
+    output = _cli(
+        "invoke", "readings", "wait", "--args", '{"seconds": 0.6}',
+        "--timeout", "1", "--socket", BUSY_ADDRESS, capfd=capfd,
+    )  # fmt: skip
+
+    assert output.strip() == "No answer within 0.2 s; the call may still be running."
 
 
 def test_invoke_without_an_orchestrator_cannot_connect(monkeypatch, capfd):
@@ -575,7 +615,7 @@ def test_invoke_without_an_orchestrator_cannot_connect(monkeypatch, capfd):
     monkeypatch.setattr(cli_module, "request", quick)
 
     output = _cli(
-        "invoke", "sensors", "current", "--socket", UNREACHABLE_ADDRESS, capfd=capfd
+        "invoke", "readings", "current", "--socket", UNREACHABLE_ADDRESS, capfd=capfd
     )
 
     assert output.startswith("Error: Cannot connect to ZMQ address")

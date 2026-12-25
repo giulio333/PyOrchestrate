@@ -7,11 +7,11 @@ description: Agent methods that the CLI, scripts and AI clients can call through
 
 A **capability** is an agent method that clients and other managed agents can call while the agent runs. The agent keeps doing its own work in `execute`, `cycle` or `runner`; a capability is a second, on-demand entry point into it.
 
-External clients use the orchestrator's [command interface](/advanced/orchestrator-internals/command-interface):
+Every call names a **Service**, the stable name of a workload, and the orchestrator picks a replica that is free. External clients use the orchestrator's [command interface](/advanced/orchestrator-internals/command-interface):
 
 - the CLI, with [`pyorchestrate capabilities` and `pyorchestrate invoke`](/cli/runtime-commands#capabilities);
 - a script, through `PyOrchestrate.client.request`;
-- an AI application, through the [MCP server](/cli/mcp-server), which turns each capability into a tool named `<agent>__<capability>`.
+- an AI application, through the [MCP server](/cli/mcp-server), which turns each capability into a tool named `<service>__<capability>`.
 
 <img src="/images/capability-clients-light.png" alt="Three ways to call capabilities: an AI application through MCP, a script through the Python client, and the CLI." className="block dark:hidden" />
 <img src="/images/capability-clients-dark.png" alt="Three ways to call capabilities: an AI application through MCP, a script through the Python client, and the CLI." className="hidden dark:block" />
@@ -35,9 +35,8 @@ summary = self.call_service("reports", "summarize", {"title": "Weekly report"})
 
 The Service can be registered before its workload. Reapplying the same name
 updates the target for future calls. The broker selects the first ready,
-compatible replica with capacity in instance-name order. A replica has one
-execution slot for Service admission. Direct calls can still queue, and
-queued direct work also makes that replica busy for Service routing.
+compatible replica that is free, in instance-name order: a replica runs one call at
+a time.
 
 `call_service` waits for the result. To keep several replicas busy, call it from
 several threads of the agent:
@@ -53,9 +52,8 @@ with ThreadPoolExecutor(max_workers=4) as pool:
     summaries = [call.result() for call in calls]
 ```
 
-When every compatible replica is busy, the call waits its turn, in order of arrival
-among the `call_service` calls. Direct calls, such as `pyorchestrate invoke`, go straight
-to the agent they name and do not join this line.
+When every compatible replica is busy, the call waits its turn, in order of arrival,
+together with the calls of the CLI and of AI clients.
 `timeout` covers the wait too: if no replica is free in time the call ends with `504`
 and the capability does not run. Raise it when the calls ahead can be long. Two
 Services that call each other can wait for each other in this way, until the timeout.
@@ -72,8 +70,7 @@ finishes its work and the result is lost. In an agent that ends by itself, `on_c
 still call a Service. A `PoolAgent` stops itself when its work is done, so its
 `on_close()` cannot.
 
-The broker also applies the target's `capability_max_pending` reply limit. A timeout ends
-the caller's wait. The replica remains busy until it finishes, discards an
+A timeout ends the caller's wait. The replica remains busy until it finishes, discards an
 expired queued request or exits. The broker never retries a forwarded call.
 A call that timed out may already have taken effect.
 
@@ -113,7 +110,7 @@ import time
 
 from PyOrchestrate.core.agent import LoopingThreadAgent, PeriodicThreadAgent
 from PyOrchestrate.core.capabilities import capability
-from PyOrchestrate import DeploymentSpec
+from PyOrchestrate import DeploymentSpec, ServiceSpec
 from PyOrchestrate.core.orchestrator import Orchestrator
 
 
@@ -195,6 +192,8 @@ class Valve(LoopingThreadAgent):
 
 orchestrator = Orchestrator(name="garden")
 orchestrator.start()
+orchestrator.apply_service(ServiceSpec("sensors", workload="sensors"))
+orchestrator.apply_service(ServiceSpec("valve", workload="valve"))
 orchestrator.apply(DeploymentSpec("sensors", Sensors, 1))
 orchestrator.apply(DeploymentSpec("valve", Valve, 1))
 ```
@@ -205,7 +204,7 @@ The decorator takes three settings — see the [API reference](/api/capabilities
 |---|---|---|
 | `description` | required | What the capability does. It is all a client — and an AI model — knows about it, see [Writing Descriptions](#writing-descriptions) |
 | `side_effects` | `False` | Whether the call changes the world rather than only reading it. It decides which permission the call needs, see [Permissions](#permissions) |
-| `timeout` | `30.0` | Seconds the caller waits for the result, see [Timeouts](#timeouts) |
+| `timeout` | `30.0` | Seconds the caller waits for the result once a replica has the call, see [Timeouts](#timeouts) |
 
 The rest follows from the method:
 
@@ -271,9 +270,9 @@ Anything else — `Any`, a union other than `T | None`, a `dict` with non-`str` 
 An agent serves its capabilities **while it runs**: from the end of `setup()` until `execute()` returns. For a `LoopingAgent` or a `PeriodicAgent` that is until it is stopped; a `BaseAgent` whose `execute()` returns stops serving then, while the runtime may still be completing cleanup.
 
 - The agent starts serving before it reports itself ready, so a ready agent answers at once, and the state its `setup()` prepares already exists.
-- A call to an agent that is not running, or not ready yet, is refused with `409`. `pyorchestrate capabilities` shows both the state and the readiness of each agent.
-- The capabilities of a stopped agent stay listed, with its state, so a client can see why a call is refused.
-- A restart creates a new generation with a new request queue: requests left for the old one are never run by the new one, and their callers get `502`.
+- A call to a Service with no ready replica is refused with `409`. `pyorchestrate capabilities SERVICE` shows the state and the readiness of each replica.
+- The capabilities of a Service stay listed with no replica running, so a client can see why a call is refused.
+- When a replica ends during a call, the caller gets `502`. The calls still waiting go to another replica, or to the next one that is ready.
 - A `PoolAgent` exposes its own capabilities; those of the agents it supervises are not reachable through the outer orchestrator.
 
 ## Concurrency
@@ -282,28 +281,32 @@ An agent serves its capabilities **while it runs**: from the end of `setup()` un
 A capability method runs in a dedicated thread of the agent (`<agent>-capabilities`), **at the same time** as `execute`, `cycle` or `runner`. Any state the two share must be protected — with a `threading.Lock`, as `Garden` and `Valve` do above, or with a thread-safe structure such as `queue.Queue`.
 </Warning>
 
-Calls to the same agent are served **one at a time**, in the order they arrive: two capabilities of one agent never run at once with each other, only with the agent's own loop. Calls to different agents run in parallel.
+A replica serves **one call at a time**: two capabilities of one agent never run at once with each other, only with the agent's own loop. Different replicas run in parallel, so more replicas serve more calls at once.
 
 The thread lives where the agent lives. In a process agent it runs in the agent's process and sees the agent's state, not the orchestrator's. In the example, `Sensors` and `Valve` share the simulated garden through the module-level `GARDEN`: that works only because both are thread agents in the orchestrator's process; two process agents would each have their own copy.
 
 ## Timeouts
 
-`timeout` is how long the caller waits for the result, counted **from when the orchestrator receives the request**. A caller may ask for less — `pyorchestrate invoke --timeout`, or the fourth argument of the `invoke` command — but never for more: the capability's `timeout` is the cap.
+`timeout` is how long the caller waits for the result, counted from when a replica takes the call. A client of the command interface can wait for a free replica for the same time before that. So a call that waited still has its whole time.
 
-- A request whose deadline passes before the agent starts it — because it waited for a worker of the command interface or behind another call to the same agent — is dropped and **never runs**.
+A caller may set a limit of its own for waiting and running together, with `pyorchestrate invoke --timeout` or the fourth argument of the `invoke` command. It can be longer than the capability's `timeout`, to wait more for a replica: once a replica has the call, the capability's `timeout` applies as well.
+
+- A call whose time passes before a replica takes it **never runs**.
 - A call that has started is **never interrupted**: it runs to its end even after the caller has given up.
 
 A `504` therefore means one of two things: the call never started, or it started and may still be running. For a capability with side effects, read the state before trying again, or make the capability idempotent.
 
-At most `capability_max_pending` calls (default `4`) may wait for one agent at once; one more is refused at once with `429`, so a stuck agent cannot hold every worker of the command interface. A call answered `504` stops counting, even if the agent is still running it. Both this cap and the number of workers serving `invoke`, `command_invoke_workers` (default `8`), are settings of [`Orchestrator.Config`](/cli/configuration#command-interface-options).
+A client that goes away, for example with Ctrl+C, does not cancel its call: the orchestrator does not know, and the call can still start until its time passes.
+
+Each kind of client (the CLI, the MCP server, all the others) can have [`service_max_pending`](/cli/configuration#command-interface-options) calls to one Service in progress or waiting, `16` by default; one more is refused at once with `429`. So a slow Service does not hold up the calls to the others.
 
 ## Stopping During a Call
 
-**Stopping an attempt** by scaling down its Deployment or cancelling its Job stops admission of new calls. Queued requests are discarded and their callers get `502`. The agent waits for the running call up to its deadline, with a short margin to send the reply. If the call is still running, agent teardown can proceed and the caller may already have received `504`. A side effect can still be in progress at that point.
+**Stopping an attempt** by scaling down its Deployment or cancelling its Job stops admission of new calls. The calls that wait for a free replica go on waiting, except those that asked for this exact one, which get `409`. The agent waits for the running call up to its deadline, with a short margin to send the reply. If the call is still running, agent teardown can proceed and the caller may already have received `504`. A side effect can still be in progress at that point.
 
 A running call that is itself waiting for a Service does not complete: its `call_service` fails at once with `503`, as [for any agent that stops](#calling-a-service-from-an-agent). Unless the capability catches the error, its caller gets `500`. A rollout stops the old replicas in the same way.
 
-**Shutting down the orchestrator** is bounded by `agent_stop_timeout`. The calls still waiting when the agents have been stopped fail with `503`, and so does every call that arrives afterwards. A thread agent still busy with a call past `agent_stop_timeout` is quarantined and finishes the call on its own, after its caller has received `503`. A process agent still alive by then is force-terminated, so its call does not finish.
+**Shutting down the orchestrator** is bounded by `agent_stop_timeout`. The calls still running or waiting when the agents have been stopped fail with `503`, or with `502` when their process agent had to be terminated, and every call that arrives afterwards gets `503`. A thread agent still busy with a call past `agent_stop_timeout` is quarantined and finishes the call on its own, after its caller has received `503`. A process agent still alive by then is force-terminated, so its call does not finish.
 
 ## Permissions
 
@@ -311,7 +314,7 @@ Two commands and one permission, all set through [`allowed_commands`](/cli/confi
 
 | Name | Allows |
 |---|---|
-| `capabilities` | Listing the capabilities, with the state and readiness of each agent |
+| `capabilities` | Listing the Services, with their capabilities and the readiness of their replicas |
 | `invoke` | Calling capabilities declared without side effects |
 | `invoke-control` | Calling capabilities declared with `side_effects=True` too. It is a permission, not a command: it only takes effect together with `invoke` |
 
@@ -339,14 +342,14 @@ pyorchestrate invoke valve open --args '{"zone": "B", "seconds": 5}'
 ```
 
 ```text
-AGENT    STATE    READY  CAPABILITY  SIDE EFFECTS  DESCRIPTION
-sensors  running  yes    moisture    no            Current soil moisture per garden zone, in percent.
-valve    running  yes    open        yes           Opens the irrigation valve of a garden zone ('A' or 'B') for the given number of seconds.
+SERVICE  WORKLOAD  READY  CAPABILITY  SIDE EFFECTS  DESCRIPTION
+sensors  sensors   1/1    moisture    no            Current soil moisture per garden zone, in percent.
+valve    valve     1/1    open        yes           Opens the irrigation valve of a garden zone ('A' or 'B') for the given number of seconds.
 ```
 
-See [Runtime Commands](/cli/runtime-commands#capabilities) for the options and the JSON payloads.
+A workload with capabilities and no Service is named under the table: nobody can call it. To find out why one replica misbehaves, ask it and no other with `--replica`; `pyorchestrate capabilities valve` shows the names. See [Runtime Commands](/cli/runtime-commands#capabilities) for the options and the JSON payloads.
 
-From Python, send the `invoke` command with `PyOrchestrate.client.request`. Its arguments are the agent, the capability, the arguments object and, optionally, a time budget in seconds:
+From Python, send the `invoke` command with `PyOrchestrate.client.request`. Its arguments are the Service, the capability and the arguments object, then, optionally, a limit in seconds and the name of an exact replica:
 
 ```python
 from PyOrchestrate.client import request
@@ -364,7 +367,7 @@ else:
     print(response["code"], response["error"])
 ```
 
-Wait longer than the capability's `timeout` — the CLI waits five seconds more — so that the orchestrator's `504` arrives before your own timeout.
+Wait longer than the call can take, so that the orchestrator's `504` arrives before your own timeout: the limit you send, or twice the capability's `timeout`. The CLI waits five seconds more than that.
 
 From an AI application, register the [MCP server](/cli/mcp-server); the garden's capabilities appear as the tools `sensors__moisture` and `valve__open`.
 
@@ -376,11 +379,11 @@ A refused or failed call answers with an error code and a message:
 |---|---|
 | `400` | The arguments do not match the schema; the agent never sees them |
 | `403` | `invoke` is not allowed, or the capability has side effects and `invoke-control` is not allowed |
-| `404` | Unknown agent, or the agent has no such capability |
-| `409` | The agent is not running, or not ready yet |
-| `429` | The agent already has `capability_max_pending` calls waiting |
+| `404` | Unknown Service, or its replicas have no such capability, or it has no such replica |
+| `409` | No replica is ready, or the exact one is not ready or stopped during the wait |
+| `429` | This kind of client already has `service_max_pending` calls to the Service in progress or waiting |
 | `500` | The method raised — the message is `<ExceptionType>: <message>` — or returned a value that does not match its return type |
-| `502` | The agent ended, or was restarted, during the call |
+| `502` | The replica ended during the call |
 | `503` | The orchestrator is shutting down |
 | `504` | The deadline passed: the call never started, or started and may still be running |
 
@@ -404,7 +407,7 @@ A description is not free: the MCP client sends the description of every listed 
 
 ## History
 
-Every `invoke` that reaches the orchestrator's capability broker is recorded in the [event history](/cli/runtime-commands#history), with category `capability` and event name `CAPABILITY_INVOKED`. Its `data` holds `capability`, `side_effects`, `outcome` (`ok` or the error code), `duration_ms` and the `args`, each value cut to `history_payload_bytes`. The result is not recorded. This covers successful and failed calls, and calls the broker refuses (`400` for arguments out of schema, `403` for side effects, `404`, `409`, `429`, `503`); an `invoke` refused before it reaches the broker — the `invoke` command not allowed, or its own arguments malformed — leaves no record.
+Every `invoke` is recorded in the [event history](/cli/runtime-commands#history), with category `capability` and event name `CAPABILITY_INVOKED`, so you can read what an AI client did. The event names the replica as its `agent`, or none when no replica took the call. Its `data` holds `service`, `client`, `capability`, `side_effects` when the capability is known, `outcome` (`ok` or the error code), `duration_ms`, the wait included, and the `args`, each value cut to `history_payload_bytes`. The result is not recorded. Only an `invoke` that is not allowed, or whose own arguments are malformed, leaves no record. The calls of agents and Routes are counted, not recorded: see the [Map](/cli/web-interface#map).
 
 ```bash
 pyorchestrate history --type CAPABILITY_INVOKED
@@ -412,11 +415,10 @@ pyorchestrate history --type CAPABILITY_INVOKED
 
 ## Known Limitations
 
-- A `BaseException` that is not an `Exception`, such as `SystemExit` or `KeyboardInterrupt`, raised inside a capability ends the agent's capability thread. Later calls to that agent get `504` until it is restarted.
-- A program that exits without calling `orchestrator.shutdown()` waits for the `invoke` calls still in flight, each for at most its capability's `timeout`, before the interpreter ends.
+- A `BaseException` that is not an `Exception`, such as `SystemExit` or `KeyboardInterrupt`, raised inside a capability ends the agent's capability thread. The replica stays busy, and no other call goes to it until it is restarted.
 - MCP clients usually read the tool list once, when they connect. See [MCP Server](/cli/mcp-server#capability-tools).
 
 ## API Reference
 
 - [Capabilities](/api/capabilities): `capability`, `CapabilitySpec`, `CapabilityError` and the supported types
-- [Orchestrator](/api/orchestrator): `CapabilityBroker`, and the `capability_max_pending` and `command_invoke_workers` settings
+- [Orchestrator](/api/orchestrator): `CapabilityBroker`, and the `service_max_pending` setting

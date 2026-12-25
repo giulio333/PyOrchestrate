@@ -12,13 +12,12 @@ from typing import Any, Callable, Iterator
 import pytest
 
 from PyOrchestrate.client import OrchestratorUnavailable, request
-from PyOrchestrate import AgentTemplate, DeploymentSpec
+from PyOrchestrate import AgentTemplate, DeploymentSpec, ServiceSpec
 from PyOrchestrate.core.agent import LoopingThreadAgent
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
-
-PORTS = iter(range(5720, 5730))
+from test.submitting import free_address
 
 # Tags of the `act` calls the agent executed, in order.
 ACTED: list[str] = []
@@ -61,7 +60,7 @@ def wait_for(condition: Callable[[], bool], timeout: float = 10.0) -> None:
 @contextmanager
 def serving(**config: Any) -> Iterator[tuple[Orchestrator, str]]:
     """A DAEMON orchestrator with its command interface on a port of its own."""
-    address = f"tcp://127.0.0.1:{next(PORTS)}"
+    address = free_address()
     orchestrator = Orchestrator(
         config=Orchestrator.Config(
             run_mode=RunMode.DAEMON,
@@ -73,6 +72,8 @@ def serving(**config: Any) -> Iterator[tuple[Orchestrator, str]]:
         name="async_commands_orchestrator",
     )
     orchestrator.start()
+    for name in ("slow", "sensors"):
+        orchestrator.apply_service(ServiceSpec(name, name))
     orchestrator.apply(DeploymentSpec("slow", AgentTemplate(Slow), 1))
     orchestrator.apply(DeploymentSpec("sensors", AgentTemplate(Sensors), 1))
     joiner = threading.Thread(target=orchestrator.join, daemon=True)
@@ -164,12 +165,14 @@ def test_concurrent_invokes_get_their_own_answers(orch):
 
     assert slow.response is not None and fast.response is not None
     assert slow.response["data"] == {
-        "agent": "slow",
+        "service": "slow",
+        "replica": "slow",
         "capability": "wait",
         "result": "done",
     }
     assert fast.response["data"] == {
-        "agent": "sensors",
+        "service": "sensors",
+        "replica": "sensors",
         "capability": "current",
         "result": {"A": 41.0, "B": 18.0},
     }
@@ -177,20 +180,17 @@ def test_concurrent_invokes_get_their_own_answers(orch):
     assert fast.finished_at < slow.finished_at
 
 
-def test_a_call_that_waited_for_a_worker_past_its_deadline_never_starts():
+def test_a_call_that_expires_in_line_never_starts():
     ACTED.clear()
-    with serving(command_invoke_workers=1) as (orchestrator, address):
-        # The only worker is held for 1.5 s.
-        busy = Call(address, "invoke", ["slow", "wait", {"seconds": 1.5}])
+    with serving() as (orchestrator, address):
+        busy = Call(address, "invoke", ["slow", "wait", {"seconds": 2.5}])
         time.sleep(0.2)
-        # Queued behind it: one with a 0.3 s budget, one with the 1 s
-        # timeout of `act`. Both expire while waiting for the worker.
+        # One with a budget of 0.3 s, one with the timeout of `act`, a second.
         budget = Call(address, "invoke", ["slow", "act", {"tag": "budget"}, 0.3])
         own_timeout = Call(address, "invoke", ["slow", "act", {"tag": "own"}])
 
         for call in (busy, budget, own_timeout):
             call.join(timeout=10)
-        # Time for a request that reached the agent's queue to be executed.
         time.sleep(0.5)
 
         assert busy.response is not None
@@ -198,27 +198,93 @@ def test_a_call_that_waited_for_a_worker_past_its_deadline_never_starts():
         for call in (budget, own_timeout):
             assert call.response is not None
             assert call.response["code"] == 504
-            assert "before it was sent" in call.response["error"]
         assert ACTED == []
         events = orchestrator.event_bus.event_store.last(
-            n=10, agent="slow", event_name="CAPABILITY_INVOKED"
+            n=10, event_name="CAPABILITY_INVOKED"
         )
-        assert sorted(event.data["outcome"] for event in events) == [
-            "504",
-            "504",
-            "ok",
-        ]
+        assert [event.data["outcome"] for event in events] == ["504", "504", "ok"]
 
-        # With the worker free, the same call runs.
         after = send(address, "invoke", ["slow", "act", {"tag": "after"}, 5])
         assert after["data"]["result"] == "after"
         assert ACTED == ["after"]
 
 
+def test_a_full_line_holds_up_nothing_else():
+    with serving(service_max_pending=16) as (orchestrator, address):
+        broker = orchestrator.capability_broker
+        # The first one holds the replica while the others get in line.
+        line = [Call(address, "invoke", ["slow", "wait", {"seconds": 3.0}], 20.0)]
+        wait_for(lambda: len(broker._pending) == 1)
+        line += [
+            Call(address, "invoke", ["slow", "wait", {"seconds": 0.0}], timeout=20.0)
+            for _ in range(15)
+        ]
+        wait_for(lambda: len(broker._queued) == 15)
+
+        started = time.monotonic()
+        refused = send(address, "invoke", ["slow", "wait", {"seconds": 0.0}])
+        assert refused["code"] == 429
+        assert send(address, "ps")["status"] == "success"
+        # The limit is of a client for one Service.
+        assert send(address, "invoke", ["sensors", "current"])["status"] == "success"
+        assert time.monotonic() - started < 1.0
+
+        for call in line:
+            call.join(timeout=15)
+            assert call.response is not None
+            assert call.response["status"] == "success"
+
+
+def test_an_answer_that_fails_does_not_lose_the_others(monkeypatch):
+    with serving(agent_stop_timeout=0.5) as (orchestrator, address):
+        store, record = orchestrator.event_bus.event_store, []
+
+        def broken(**event):
+            if event["event_name"] == "CAPABILITY_INVOKED":
+                record.append(event)
+                raise RuntimeError("no room")
+
+        calls = [Call(address, "invoke", ["slow", "wait", {"seconds": 3.0}])]
+        wait_for(lambda: len(orchestrator.capability_broker._pending) == 1)
+        calls.append(Call(address, "invoke", ["slow", "wait", {"seconds": 0}, 9.0]))
+        calls += [
+            Call(address, "invoke", ["slow", "act", {"tag": "x"}, 9.0])
+            for _ in range(3)
+        ]
+        wait_for(lambda: len(orchestrator.capability_broker._queued) == 4)
+        monkeypatch.setattr(store, "record", broken)
+
+        orchestrator.shutdown()
+
+        for call in calls:
+            call.join(timeout=5)
+            assert call.response is not None, call.error
+            assert call.response["code"] == 503
+        assert len(record) == 5
+
+
+def test_shutdown_answers_every_client():
+    with serving(agent_stop_timeout=0.5) as (orchestrator, address):
+        calls = [Call(address, "invoke", ["slow", "wait", {"seconds": 3.0}])]
+        time.sleep(0.2)
+        calls += [
+            Call(address, "invoke", ["slow", "act", {"tag": "x"}, 9.0])
+            for _ in range(5)
+        ]
+        wait_for(lambda: len(orchestrator.capability_broker._queued) == 5)
+
+        orchestrator.shutdown()
+
+        for call in calls:
+            call.join(timeout=5)
+            assert call.response is not None, call.error
+            assert call.response["code"] == 503
+
+
 SHUTDOWN_SCRIPT = """
 import time
 
-from PyOrchestrate import AgentTemplate, DeploymentSpec
+from PyOrchestrate import AgentTemplate, DeploymentSpec, ServiceSpec
 
 from PyOrchestrate.core.agent import LoopingProcessAgent
 from PyOrchestrate.core.capabilities import capability
@@ -248,6 +314,7 @@ if __name__ == "__main__":
         name="shutdown_orchestrator",
     )
     orchestrator.start()
+    orchestrator.apply_service(ServiceSpec("slow", "slow"))
     orchestrator.apply(DeploymentSpec("slow", AgentTemplate(Slow), 1))
     orchestrator.join()
 """
@@ -258,12 +325,12 @@ def _ready(address: str) -> bool:
         response = request(address, "capabilities", sender="test", timeout=1.0)
     except OrchestratorUnavailable:
         return False
-    agents = response.get("data", {}).get("agents", [])
-    return any(agent["name"] == "slow" and agent["ready"] for agent in agents)
+    services = response.get("data", {}).get("services", [])
+    return any(item["ready"] for entry in services for item in entry["replicas"])
 
 
 def test_shutdown_with_an_invoke_in_flight_does_not_hang(tmp_path: Path):
-    address = f"tcp://127.0.0.1:{next(PORTS)}"
+    address = free_address()
     script = tmp_path / "orchestrator_script.py"
     script.write_text(textwrap.dedent(SHUTDOWN_SCRIPT).replace("{address}", address))
     process = subprocess.Popen(
@@ -280,14 +347,10 @@ def test_shutdown_with_an_invoke_in_flight_does_not_hang(tmp_path: Path):
 
         process.wait(timeout=10)
         slow.join(timeout=35)
-        if slow.error is not None:
-            assert isinstance(slow.error, OrchestratorUnavailable)
-        else:
-            assert slow.response is not None
-            assert slow.response["status"] == "error"
-            # 502 when the agent, terminated by the shutdown, ends the call
-            # first; 503 when the broker closes with the call still waiting.
-            assert slow.response["code"] in (502, 503)
+        assert slow.response is not None, slow.error
+        # 502 when the agent, terminated by the shutdown, ends the call first;
+        # 503 when the broker closes with the call still waiting.
+        assert slow.response["code"] in (502, 503)
     finally:
         if process.poll() is None:
             process.kill()

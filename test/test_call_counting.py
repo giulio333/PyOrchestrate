@@ -14,6 +14,7 @@ from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.capabilities import CapabilityError, capability
 from PyOrchestrate.core.orchestrator.call_ledger import Caller, Connection
 from test.test_internal_service import running_engine
+from test.submitting import invoke
 from test.test_workload_lifecycle import wait_for
 
 CONSUMER = Caller("workload", "consumer")
@@ -210,16 +211,11 @@ def test_a_caller_that_gave_up_counts_once(ready):
     assert ready.traffic.refusals == {}
 
 
-@pytest.mark.parametrize(
-    "client, name", [("mcp_server", "mcp_server"), ("mine", "other")]
-)
-def test_a_direct_call_names_the_client(ready, client, name):
-    ready.engine.capability_broker.invoke(
-        "workers", "identity", {}, allow_side_effects=False, client=client
-    )
+def test_a_client_names_itself(ready):
+    invoke(ready.engine, "reports", "identity", client="mcp_server")
 
-    direct = Connection(Caller("client", name), None, "workers", "identity")
-    assert ready.traffic.calls[direct].count == 1
+    client = Caller("client", "mcp_server")
+    assert ready.traffic.calls[connection(caller=client)].count == 1
 
 
 def invoke_service(scene: Scene, service: str, **options):
@@ -259,9 +255,7 @@ def test_the_wait_of_a_route_is_not_a_refusal(ready):
 
 
 def test_without_a_name_nothing_is_kept(ready):
-    ready.engine.capability_broker.invoke(
-        "workers", "identity", {}, allow_side_effects=False
-    )
+    invoke(ready.engine, "reports", "identity")
     invoke_service(ready, "reports")
     with pytest.raises(CapabilityError):
         invoke_service(ready, "archive")
@@ -274,7 +268,7 @@ def test_calls_to_a_service_stay_out_of_the_history(ready):
     for _ in range(5):
         ready.call().result(5)
 
-    events = ready.engine.capability_broker.event_store.last(1000)
+    events = ready.engine.event_bus.event_store.last(1000)
     assert [event for event in events if event.category == "capability"] == []
 
 

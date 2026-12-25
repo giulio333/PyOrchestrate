@@ -21,16 +21,22 @@ test('a caller, what it calls and who answers', () => {
     });
 });
 
+const ANYONE = ['client:cli', 'client:mcp_server', 'door:commands'];
+
 test('a Service and its workload are one', () => {
     expect(lights('service:store').nodes).toEqual([
-        'config:limits', 'service:reports', 'service:store', 'workload:collector',
-        'workload:publisher', 'workload:report-workers',
+        'client:cli', 'client:mcp_server', 'config:limits', 'door:commands', 'service:reports',
+        'service:store', 'workload:collector', 'workload:publisher', 'workload:report-workers',
     ]);
     expect(lights('service:store').lines).toContain('workload:publisher>service:reports');
+    expect(lights('workload:publisher')).toEqual(lights('service:store'));
 });
 
-test('a direct call is not of the Service that it goes around', () => {
-    expect(lights('service:store').lines.filter(id => id.startsWith('client:'))).toEqual([]);
+test('a Service also shows who can call it, and by which door', () => {
+    const { nodes, lines } = lights('service:sensors');
+    expect(lines).toEqual(expect.arrayContaining(
+        ['client:cli>service:sensors', 'client:cli>door:commands']));
+    expect(nodes).toEqual(expect.arrayContaining(ANYONE));
 });
 
 test('a Route, and the door it is behind', () => {
@@ -40,31 +46,27 @@ test('a Route, and the door it is behind', () => {
     });
 });
 
-test('an assistant, through the command interface to the agents', () => {
+test('an assistant, through the command interface to the Services', () => {
     const { nodes, lines } = lights('client:mcp_server');
     expect(lines).toEqual([
-        'client:mcp_server>door:commands', 'client:mcp_server>workload:publisher',
-        'client:mcp_server>workload:report-workers', 'client:mcp_server>workload:sensor',
+        'client:mcp_server>door:commands', 'client:mcp_server>service:reports',
+        'client:mcp_server>service:sensors', 'client:mcp_server>service:store',
     ]);
     expect(nodes).toEqual([
-        'client:mcp_server', 'door:commands', 'workload:publisher', 'workload:report-workers',
-        'workload:sensor',
+        'client:mcp_server', 'door:commands', 'service:reports', 'service:sensors',
+        'service:store', 'workload:publisher', 'workload:report-workers', 'workload:sensor',
     ]);
 });
 
 test('the command interface, and everyone behind it', () => {
     const { nodes, lines } = lights('door:commands');
     expect(nodes).toEqual(expect.arrayContaining(
-        ['client:cli', 'client:mcp_server', 'client:web_interface', 'workload:sensor']));
-    expect(lines).toContain('client:cli>workload:sensor');
-    expect(nodes.some(id => id.startsWith('service:'))).toBe(false);
+        ['client:cli', 'client:mcp_server', 'client:web_interface', 'service:sensors']));
+    expect(lines).toContain('client:cli>service:sensors');
 });
 
-test('a workload also shows who can call it directly, and by which door', () => {
-    const { nodes, lines } = lights('workload:sensor');
-    expect(lines).toEqual(expect.arrayContaining(
-        ['client:cli>workload:sensor', 'client:cli>door:commands']));
-    expect(nodes).toEqual(expect.arrayContaining(['client:cli', 'door:commands']));
+test('what a workload calls does not bring its other callers', () => {
+    expect(lights('workload:collector').nodes).not.toContain('door:commands');
 });
 
 test('a workload that calls itself', () => {

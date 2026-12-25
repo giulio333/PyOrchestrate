@@ -56,9 +56,9 @@ def test_the_example_lists_both_capabilities(garden):
     data = send("capabilities")["data"]
 
     listed = {
-        (agent["name"], spec["name"], spec["side_effects"])
-        for agent in data["agents"]
-        for spec in agent["capabilities"]
+        (service["name"], spec["name"], spec["side_effects"])
+        for service in data["services"]
+        for spec in service["capabilities"]
     }
     assert listed == {("sensors", "moisture", False), ("valve", "open", True)}
 

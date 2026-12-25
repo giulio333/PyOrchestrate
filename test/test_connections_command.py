@@ -19,6 +19,7 @@ from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.capabilities import CapabilityError, capability
 from PyOrchestrate.core.utilities.command_handler import CommandPermissions
 from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
+from test.submitting import invoke
 from test.test_agent_classes_command import refusal, running, send
 from test.test_workload_lifecycle import wait_for
 
@@ -231,9 +232,7 @@ def test_what_is_gone_is_left_out(scene):
         deadline=time.time() + 5,
         route="/store",
     )
-    broker.invoke(
-        "publisher", "save", arguments, allow_side_effects=False, client="cli"
-    )
+    invoke(scene, "store", "save", arguments, client="cli")
     assert len(send(scene, "connections")["calls"]) == 3
 
     scene.replace_routes(())

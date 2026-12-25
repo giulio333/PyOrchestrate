@@ -23,10 +23,12 @@ Messages whose top-level type is not `STATUS`, and unknown event values, are log
 The router also feeds the orchestrator's `CapabilityBroker`, which serves the
 [capability](/learn/agents/capabilities) calls: `agent_ready` tells it that the
 agent's generation is serving its capabilities, a terminated generation fails
-the calls still waiting on it with `502`, and `capability_result` — the answer
-to one call — is handed to the call waiting for it. `service_request` is a
+the call it was running with `502`, and `capability_result` — the answer
+to one call — is handed to whoever made it. `service_request` is a
 `call_service` made by an agent: the broker picks a replica, keeps
-the call waiting for one, or answers with an error. None of these emits an event: the broker counts the calls, and the
+the call waiting for one, or answers with an error. The calls of the CLI, of the
+MCP server and of the Routes reach the broker by other ways, and from there on are
+served in the same manner. None of these emits an event: the broker counts the calls, and the
 [`connections` command](/advanced/orchestrator-internals/command-interface#read-the-connections)
 tells them. See
 [How a Service call travels](/advanced/architecture/index#how-a-service-call-travels).

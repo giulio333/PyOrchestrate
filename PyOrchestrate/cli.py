@@ -179,17 +179,21 @@ class OrchestratorCommand(BaseCommand):
         orchestrator from a call that is still running, and gives the
         capability's own timeout when no ``--timeout`` is set.
         """
-        agent, capability = command_args[0], command_args[1]
-        lookup = self.client.send_command("capabilities", [agent])
+        service, capability = command_args[0], command_args[1]
+        lookup = self.client.send_command("capabilities", [service])
         if not lookup:
             self._print_unreachable()
             return
 
-        budget = getattr(args, "timeout", None)
+        budget, replica = getattr(args, "timeout", None), getattr(args, "replica", None)
         if budget is None:
-            limit = self._capability_timeout(lookup, agent, capability)
+            # That long to wait for a free replica, and that long to run.
+            limit = 2 * self._capability_timeout(lookup, capability)
         else:
             limit = budget
+        if replica is not None:
+            command_args = [*command_args, budget, replica]
+        elif budget is not None:
             command_args = [*command_args, budget]
 
         wait = limit + CLIConstants.INVOKE_MARGIN
@@ -200,17 +204,13 @@ class OrchestratorCommand(BaseCommand):
             print(f"No answer within {wait:g} s; the call may still be running.")
 
     @staticmethod
-    def _capability_timeout(
-        lookup: Dict[str, Any], agent: str, capability: str
-    ) -> float:
+    def _capability_timeout(lookup: Dict[str, Any], capability: str) -> float:
         """Read a capability's timeout from a ``capabilities`` answer.
 
         Falls back to the default timeout of a capability when the answer is
         an error or does not list it: ``invoke`` then reports why.
         """
-        for entry in (lookup.get("data") or {}).get("agents", []):
-            if entry.get("name") != agent:
-                continue
+        for entry in (lookup.get("data") or {}).get("services", []):
             for spec in entry.get("capabilities", []):
                 if spec.get("name") == capability:
                     return float(spec["timeout"])
@@ -385,8 +385,8 @@ class ArgumentParser:
             ("shutdown", "Shutdown the orchestrator gracefully"),
             ("history", "Get event history with optional filtering"),
             ("history-stats", "Get aggregated event statistics"),
-            ("capabilities", "List the capabilities agents declare"),
-            ("invoke", "Call a capability of an agent and print its result"),
+            ("capabilities", "List the Services and their capabilities"),
+            ("invoke", "Call a capability of a Service and print its result"),
             ("agents", "Show how the agent classes in use are made"),
         ]
 
@@ -402,8 +402,10 @@ class ArgumentParser:
                 cmd_parser.add_argument("workload_name")
                 if cmd_name == "scale":
                     cmd_parser.add_argument("replicas", type=int)
-            elif cmd_name in ["status", "capabilities"]:
+            elif cmd_name == "status":
                 cmd_parser.add_argument("agent_name", nargs="?", help="Agent name")
+            elif cmd_name == "capabilities":
+                cmd_parser.add_argument("service", nargs="?", help="Service name")
             elif cmd_name == "agents":
                 cmd_parser.add_argument(
                     "class_name", nargs="?", help="Name or identifier of one class"
@@ -459,8 +461,13 @@ class ArgumentParser:
     @staticmethod
     def _add_invoke_arguments(invoke_parser: argparse.ArgumentParser) -> None:
         """Add the arguments of ``invoke``."""
-        invoke_parser.add_argument("agent_name", help="Agent name")
+        invoke_parser.add_argument("service", help="Service name")
         invoke_parser.add_argument("capability", help="Capability name")
+        invoke_parser.add_argument(
+            "--replica",
+            help="The only replica that may answer, by its full name, as shown by "
+            "'capabilities SERVICE' (default: a free one)",
+        )
         invoke_parser.add_argument(
             "--args",
             type=ArgumentParser._json_object,
@@ -605,10 +612,12 @@ class ArgumentParser:
             elif command_name == "invoke":
                 args.command = [
                     command_name,
-                    args.agent_name,
+                    args.service,
                     args.capability,
                     args.args,
                 ]
+            elif command_name == "capabilities":
+                args.command = [command_name, *filter(None, [args.service])]
             elif hasattr(args, "agent_name") and args.agent_name:
                 args.command = [command_name, args.agent_name]
             elif command_name in ["history", "history-stats"]:
@@ -738,39 +747,66 @@ class OutputFormatter:
             return json.dumps(response_data, indent=2)
 
     @staticmethod
-    def _format_capabilities(data: Dict[str, Any]) -> str:
-        """Format the capabilities of the agents, one row per capability."""
-        rows = [
-            (
-                agent.get("name", ""),
-                agent.get("state", ""),
-                "yes" if agent.get("ready") else "no",
-                spec.get("name", ""),
-                "yes" if spec.get("side_effects") else "no",
-                spec.get("description", ""),
-            )
-            for agent in data.get("agents", [])
-            for spec in agent.get("capabilities", [])
-        ]
-        if not rows:
-            return "No capabilities declared"
+    def _aligned(rows: List[tuple[str, ...]]) -> str:
+        """Lay rows out in columns; the first one is the header."""
+        widths = [max(map(len, column)) for column in zip(*rows)]
+        return "\n".join(
+            "  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip()
+            for row in rows
+        )
 
+    @staticmethod
+    def _format_capabilities(data: Dict[str, Any]) -> str:
+        """Format the Services, one row per capability.
+
+        The answer about a single Service has no ``without_service``: its replicas
+        are shown too.
+        """
         header = (
-            "AGENT",
-            "STATE",
+            "SERVICE",
+            "WORKLOAD",
             "READY",
             "CAPABILITY",
             "SIDE EFFECTS",
             "DESCRIPTION",
         )
-        widths = [
-            max(len(row[column]) for row in [header, *rows]) for column in range(5)
-        ]
-        return "\n".join(
-            "  ".join(cell.ljust(width) for cell, width in zip(row[:5], widths))
-            + f"  {row[5]}"
-            for row in [header, *rows]
-        )
+        rows = []
+        services = data.get("services", [])
+        for entry in services:
+            ready = sum(item["ready"] for item in entry["replicas"])
+            about = (
+                entry["name"],
+                entry["workload"],
+                f"{ready}/{len(entry['replicas'])}",
+            )
+            rows += [
+                (
+                    *about,
+                    spec["name"],
+                    "yes" if spec["side_effects"] else "no",
+                    spec["description"],
+                )
+                for spec in entry["capabilities"]
+            ] or [(*about, "-", "-", "-")]
+        parts = [OutputFormatter._aligned([header, *rows]) if rows else "No Services"]
+        if "without_service" not in data:
+            replicas = [
+                (
+                    item["name"],
+                    item["state"],
+                    "yes" if item["ready"] else "no",
+                    "yes" if item["busy"] else "no",
+                )
+                for entry in services
+                for item in entry["replicas"]
+            ]
+            if replicas:
+                titles = ("REPLICA", "STATE", "READY", "BUSY")
+                parts.append(OutputFormatter._aligned([titles, *replicas]))
+        elif data["without_service"]:
+            names = ", ".join(data["without_service"])
+            parts.append(f"Without a Service, so they cannot be called: {names}")
+        return "\n\n".join(parts)
 
     @staticmethod
     def _format_operation(data: Dict[str, Any]) -> str:

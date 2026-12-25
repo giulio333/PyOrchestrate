@@ -24,7 +24,7 @@ I comandi avanzati per controllare in tempo reale gli orchestrator in esecuzione
 - **Workload**: `workloads` e `workload-status` mostrano lo stato desiderato e quello osservato, `scale` e `cancel` cambiano ciò che vuoi ottenere e `rerun` riesegue un Job concluso
 - **Modifiche al manifest**: `apply` [applica un manifest YAML modificato](/it/cli/configuration#applicare-le-modifiche) senza riavvio
 - **Permessi dei comandi**: `commands` mostra quali comandi runtime sono consentiti
-- **Capability degli agent**: `capabilities` e `invoke` elencano le [capability](/it/learn/agents/capabilities) dichiarate dagli agent e le chiamano
+- **Capability degli agent**: `capabilities` e `invoke` elencano le [capability](/it/learn/agents/capabilities) dei Service e le chiamano
 - **Classi di agent**: `agents` [mostra com'è fatta una classe di agent](/it/cli/runtime-commands#agents) e cosa correggere
 - **Eventi**: `history` e `history-stats` leggono lo storico degli eventi e le sue statistiche
 - **Monitoraggio in tempo reale**: `stats` aggiorna di continuo i dati, come `docker stats`
@@ -131,7 +131,7 @@ graph TD
 ## Considerazioni di sicurezza
 
 - **Indirizzo di rete**: `command_zmq_address` vale `tcp://127.0.0.1:5555` per impostazione predefinita, raggiungibile solo da questa macchina
-- **Esposizione remota**: il bind su `tcp://*:5555` espone l'interfaccia di comando su tutte le interfacce di rete. Nulla autentica il client, quindi chi raggiunge la porta può eseguire ogni comando consentito, compreso `invoke` sulle capability degli agent; quando usa un indirizzo di questo tipo, l'orchestrator scrive un avviso nel log all'avvio
+- **Esposizione remota**: il bind su `tcp://*:5555` espone l'interfaccia di comando su tutte le interfacce di rete. Nulla autentica il client, quindi chi raggiunge la porta può eseguire ogni comando consentito, compreso `invoke` sulle capability dei Service; quando usa un indirizzo di questo tipo, l'orchestrator scrive un avviso nel log all'avvio
 - **Validazione dei comandi**: ogni comando viene validato prima dell'esecuzione
 - **Restrizione dei comandi**: usa `allowed_commands` per scegliere un preset o indicare un insieme esplicito di comandi consentiti
 

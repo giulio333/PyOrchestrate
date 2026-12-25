@@ -11,7 +11,7 @@ title: CommandInterface
 | Responsibility | Implementation |
 |---|---|
 | Transport | `MessageChannel("zmq_router", address)` |
-| Request handling | `CommandHandler.execute_command_msg()`, in the socket thread or, for `invoke`, in a worker pool |
+| Request handling | `CommandHandler.execute_command_msg()`, in the socket thread; `CapabilityBroker` for `invoke` |
 | Permission checks | `CommandPermissions` and `allowed_commands` |
 | Response protocol | Structured `ServiceMessage` command responses |
 | Error history | Failed interface operations are recorded as `CLI_ERROR` events |
@@ -50,7 +50,6 @@ orchestrator = Orchestrator(config=config)
 | `enable_command_interface` | `True` | Create and start the external command interface |
 | `command_zmq_address` | `"tcp://127.0.0.1:5555"` | ROUTER bind address, loopback-only by default |
 | `allowed_commands` | `None` | Preset name, explicit command set, or all commands |
-| `command_invoke_workers` | `8` | Worker threads serving `invoke`, that is the capability calls that can be waiting at once |
 
 The command interface starts during `Orchestrator` initialization and stops during orchestrator shutdown. `stop()` ends the polling thread before closing the ROUTER socket, and the same [shutdown rules as the router's handler](/advanced/orchestrator-internals/message-router#shutdown-of-the-polling-thread) apply to an interface nobody stopped.
 
@@ -72,8 +71,8 @@ The handler recognizes:
 | `stats` | Read resource statistics |
 | `history` | Read event history |
 | `history-stats` | Read aggregate event statistics |
-| `capabilities` | List the capabilities agents declare |
-| `invoke` | Call a capability of an agent |
+| `capabilities` | List the Services and their capabilities |
+| `invoke` | Call a capability of a Service |
 | `agent_classes` | Tell how the [agent classes in use](/cli/runtime-commands#agents) are made |
 | `connections` | Tell [how the parts are connected](#read-the-connections) and who called whom |
 | `logs` | Read [what the agents write](#read-the-logs-of-the-agents) with their logger |
@@ -83,15 +82,30 @@ The handler recognizes:
 
 ## Asynchronous `invoke`
 
-Every command but `invoke` is executed and answered in the socket thread, in arrival order. A capability call can take seconds, so `invoke` is answered asynchronously instead:
+Every command but `invoke` is executed and answered in the socket thread, in arrival order. A capability call can take seconds, so `invoke` is answered later:
 
-1. the socket thread records the arrival time, hands the request and the identity of the client to a pool of `command_invoke_workers` threads, and goes back to receiving;
-2. a worker passes the call to the orchestrator's `CapabilityBroker`, which queues it to the agent and waits for the answer, the deadline or the end of the agent;
-3. the worker queues the reply, and the socket thread sends it to that client after its next poll, every 50 ms at most — the socket is only ever used from its own thread.
+1. the socket thread hands the call to the orchestrator's `CapabilityBroker`, with the identity of the client as the place to answer, and goes back to receiving;
+2. the broker treats it like the `call_service` of an agent: it sends the call to a free replica, or keeps it in the same line until one is free;
+3. the outcome is queued by the thread that has it, and the socket thread records it in the history and sends it to that client after its next poll, every 50 ms at most — the socket is only ever used from its own thread.
 
-So a slow capability does not hold up `ps`, `scale_workload` or any other command. The call's deadline counts from the arrival time taken in step 1: a request that waited for a free worker past its deadline is answered `504` and never sent to the agent.
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant I as CommandInterface
+    participant B as CapabilityBroker
+    participant R as Replica
+    C->>I: invoke
+    I->>B: submit
+    Note over B: waits for a free replica
+    B->>R: request
+    R->>B: result
+    B->>I: outcome
+    I->>C: answer
+```
 
-When the interface stops, the pool takes no more work, requests not started yet are cancelled, and replies not sent by then are discarded. The orchestrator fails the calls still waiting before it stops the interface, so no worker is left waiting on an agent.
+No thread waits for a call, so a slow capability holds up neither `ps` nor the calls to other Services. Each kind of client can have `service_max_pending` calls to one Service in progress or waiting. How the time of a call is counted is in [Timeouts](/learn/agents/capabilities#timeouts).
+
+At shutdown the orchestrator stops the agents, and the broker then answers `503` to every call still running or waiting. A call whose process agent had to be terminated has got `502` by then. The interface sends what is ready before it closes, and the socket keeps up to half a second to deliver it.
 
 ## Read the logs of the agents
 
@@ -251,7 +265,7 @@ The answer holds names only, never the value of a ConfigMap, an argument or a re
   none of that name. Calls made by functions outside the class are not found.
 - `calls` counts the calls that left for a replica since the orchestrator started, whatever
   their outcome. `from` is a `workload`, a `route` of the gateway, or a `client` of this
-  interface, whose calls go straight to the agent and have a `null` `service`. `running` is
+  interface. `running` is
   how many still wait for an answer, `last` when the last one left.
 - `refused` counts the calls to a Service that never reached a replica, with the `code` of the
   last one, from the table below. An error raised by the capability is not a refusal. The last
@@ -263,7 +277,7 @@ The answer holds names only, never the value of a ConfigMap, an argument or a re
 | `403` | The capability has side effects, and the caller did not allow them |
 | `404` | The Service does not exist, or its workload has no such capability. `services` tells which |
 | `409` | No replica is ready |
-| `429` | Every replica is busy, for a Route, or the agent has too many calls in progress |
+| `429` | Every replica is busy, for a Route, or the agent or the client has too many calls in progress |
 | `503` | The calling agent was stopped while it waited for a replica |
 | `504` | No replica was free in time |
 
@@ -453,7 +467,7 @@ config = Orchestrator.Config(
 )
 ```
 
-`CommandInterface` logs a warning on startup whenever the address it binds is reachable from other hosts — a wildcard, a routable address, or a host name it cannot resolve to loopback. The warning spells out the exposure: any client reaching the port can run the allowed commands, `shutdown` included, and through `invoke` every capability the agents declare, those with side effects too when `invoke-control` is allowed. Non-TCP transports (`ipc://`, `inproc://`) never reach the network and stay quiet.
+`CommandInterface` logs a warning on startup whenever the address it binds is reachable from other hosts — a wildcard, a routable address, or a host name it cannot resolve to loopback. The warning spells out the exposure: any client reaching the port can run the allowed commands, `shutdown` included, and through `invoke` every capability of the Services, those with side effects too when `invoke-control` is allowed. Non-TCP transports (`ipc://`, `inproc://`) never reach the network and stay quiet.
 
 The command transport does not add authentication or encryption, so whoever reaches the port runs commands as the orchestrator. When remote access is necessary:
 

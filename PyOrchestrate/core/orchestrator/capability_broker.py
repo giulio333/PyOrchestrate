@@ -28,7 +28,6 @@ from PyOrchestrate.core.orchestrator.call_ledger import (
     Calls,
     Connection,
     Refusals,
-    client_name,
 )
 from PyOrchestrate.core.orchestrator.memory import AgentLifecycleState, AgentEntry
 from PyOrchestrate.core.orchestrator.service_call import (
@@ -42,11 +41,10 @@ from PyOrchestrate.core.orchestrator.service_call import (
 if TYPE_CHECKING:
     from loguru import Logger
 
-    from PyOrchestrate.core.orchestrator.event_store import EventStore
     from PyOrchestrate.core.orchestrator.memory import OMemory
     from PyOrchestrate.core.utilities.messaging import MessageChannel
 
-__all__ = ["CapabilityBroker", "Traffic"]
+__all__ = ["CapabilityBroker", "Replica", "Traffic"]
 
 
 @dataclass(frozen=True)
@@ -60,6 +58,16 @@ class Traffic:
     """By caller and Service."""
 
 
+@dataclass(frozen=True)
+class Replica:
+    """An agent that serves the calls to its workload."""
+
+    entry: AgentEntry
+    ready: bool
+    busy: bool
+    """Whether it is running a call: it takes the next one after that."""
+
+
 @dataclass
 class _PendingCall:
     """One request sent to an agent and not answered yet."""
@@ -69,7 +77,6 @@ class _PendingCall:
     reply: Reply
     deadline: float
     side_effects: bool
-    timeout_message: str = "Service call timed out"
     owner: Hashable | None = None
     connection: Connection | None = None
     """None when nobody said who calls."""
@@ -87,50 +94,40 @@ class _WaitingCall:
 
 
 class CapabilityBroker:
-    """Send capability calls to agents and match their answers.
+    """Send the calls of the Services to the replicas and match their answers.
 
-    `invoke` checks the call, puts a request on the agent's queue and blocks
-    until the answer, the deadline, the end of the agent or `close`. The
-    answers are handed over by `MessageRouter`, already filtered by
-    generation, through `resolve`; readiness and termination come from it as
+    `submit` takes a call from whoever makes it, together with where to answer: an
+    agent, a client of the command interface or a Route. It chooses the replica, and
+    a replica runs one call at a time. A call that finds every replica busy waits its
+    turn, unless it asked not to: `advance_services`, called by the router after every
+    read, hands it to the first replica that is free, or to the exact one it named.
+    `invoke_service` is for a caller that blocks, and never waits for a replica.
+
+    The answers of the agents are handed over by `MessageRouter`, already filtered
+    by generation, through `resolve`; readiness and termination come from it as
     well, through `agent_ready` and `agent_terminated`.
 
-    `submit` takes a Service call from whoever makes it, together with where to
-    answer. A call that finds every replica busy waits its turn, unless it asked not
-    to: `advance_services`, called by the router after every read, hands it to the
-    first replica that is free, or to the exact one it named. `invoke_service` is for
-    a caller that blocks, and never waits for a replica.
-
-    Every `invoke` is recorded in the `EventStore`, errors included. Service calls
-    are not, as they would push the other events out: `traffic` tells how many there
-    were, with those of the callers that said who they are.
+    `traffic` tells how many calls there were, with those of the callers that said
+    who they are.
     """
 
     def __init__(
         self,
         memory: OMemory,
-        event_store: EventStore,
         logger: Logger,
-        max_pending: int = 4,
         service_max_pending: int = 16,
     ) -> None:
         """Create a broker with no agent ready and no call pending.
 
         Args:
             memory: Registry of the agent entries.
-            event_store: Where each call is recorded.
             logger: Orchestrator logger.
-            max_pending: Calls one agent may have waiting for an answer at
-                once; beyond it `invoke` answers 429. A call answered 504
-                stops counting, even if the agent is still running it.
             service_max_pending: Service calls one agent, or another owner of
                 calls, may have in progress or waiting at once; beyond it the
                 answer is 429.
         """
         self.memory = memory
-        self.event_store = event_store
         self.logger = logger
-        self.max_pending = max_pending
         self.service_max_pending = service_max_pending
         # One lock for readiness, the pending calls and the closed flag: a
         # call is registered and a termination fails calls atomically, so no
@@ -146,60 +143,6 @@ class CapabilityBroker:
         self._services: dict[str, ServiceSpec] = {}
         self._ledger = CallLedger()
         self._closed = False
-
-    def invoke(
-        self,
-        agent_name: str,
-        capability: str,
-        args: dict[str, Any],
-        *,
-        allow_side_effects: bool,
-        timeout: float | None = None,
-        started_at: float | None = None,
-        client: str | None = None,
-    ) -> Any:
-        """Call a capability of an agent and wait for its result.
-
-        Args:
-            agent_name: Name of the registered agent.
-            capability: Name of the capability.
-            args: Arguments by name, as decoded from JSON.
-            allow_side_effects: Whether the caller may run a capability
-                declared with ``side_effects=True``.
-            timeout: The caller's budget in seconds; capped by, and
-                defaulting to, the capability's own timeout.
-            started_at: ``time.time()`` when the request reached the
-                orchestrator; the budget is counted from it. None counts it
-                from now. A call whose deadline has already passed is answered
-                504 without being sent to the agent.
-            client: Which client of the command interface calls, for `traffic`.
-                None leaves the call out of it.
-
-        Returns:
-            The capability's result, JSON-ready.
-
-        Raises:
-            CapabilityError: 404 for an unknown agent or capability, 403 for a
-                side effect not allowed, 400 for arguments out of schema, 409
-                when the agent is not running and ready, 429 when it has too
-                many calls waiting, 500 when the method raised, 502 when the
-                agent ended during the call, 503 when the orchestrator is
-                shutting down, 504 when the deadline passed.
-        """
-        started = time.monotonic()
-        spec: CapabilitySpec | None = None
-        outcome = "error"
-        try:
-            spec = self._check(agent_name, capability, args, allow_side_effects)
-            caller = None if client is None else Caller("client", client_name(client))
-            result = self._call(agent_name, spec, args, timeout, started_at, caller)
-            outcome = "ok"
-            return result
-        except CapabilityError as error:
-            outcome = str(error.code)
-            raise
-        finally:
-            self._audit(agent_name, capability, spec, args, outcome, started)
 
     def apply_service(self, spec: ServiceSpec) -> ServiceSpec:
         if not isinstance(spec, ServiceSpec) or not (
@@ -255,12 +198,26 @@ class CapabilityBroker:
 
     def _expire_unlocked(self, request_id: str) -> None:
         call = self._pending.pop(request_id)
-        self._finish(call, error=CapabilityError(call.timeout_message, 504))
+        self._finish(call, error=CapabilityError("Service call timed out", 504))
 
     def _reject_unlocked(self, call: ServiceCall, error: CapabilityError) -> None:
         """Count and answer a Service call that will not reach a replica."""
         self._refuse_unlocked(call.caller, call.service, error.code)
-        self._deliver(call.reply, Outcome(error=error))
+        effects = self._has_side_effects(call)
+        self._deliver(call.reply, Outcome(error=error, side_effects=effects))
+
+    def _has_side_effects(self, call: ServiceCall) -> bool | None:
+        """Tell what the replicas declare of a capability that none of them ran."""
+        mapping = self._services.get(call.service)
+        if mapping is None:
+            return None
+        declared = [
+            entry.capabilities[call.capability].side_effects
+            for entry in self.memory.agents
+            if entry.workload_name == mapping.workload
+            and call.capability in entry.capabilities
+        ]
+        return any(declared) if declared else None
 
     def route_service(
         self, sender: str, key: AttemptKey, payload: dict[str, Any]
@@ -459,7 +416,7 @@ class CapabilityBroker:
         self,
         call: _PendingCall,
         caller: Caller | None,
-        service: str | None,
+        service: str,
         entry: AgentEntry,
         capability: str,
     ) -> None:
@@ -544,7 +501,11 @@ class CapabilityBroker:
         """
         mapping = self._services.get(call.service)
         if mapping is None:
-            raise CapabilityError(f"Unknown Service '{call.service}'", 404)
+            raise CapabilityError(
+                f"Unknown Service '{call.service}'. Declare it with "
+                "`apply_service(ServiceSpec(...))`, or under `services` in the manifest",
+                404,
+            )
         ready = list(self._ready_replicas_unlocked(mapping.workload))
         if call.replica is None:
             return ready
@@ -577,10 +538,7 @@ class CapabilityBroker:
             channel = entry.capability_channel
             if channel is None or entry.current_attempt_key != key:
                 continue
-            if (
-                key in self._executing.values()
-                or self._waiting(key) >= self.max_pending
-            ):
+            if key in self._executing.values():
                 saturated = True
                 continue
             return entry, key, channel, spec
@@ -633,6 +591,17 @@ class CapabilityBroker:
                     unavailable.add(target)
             still.append(waiting)
         self._queued = still
+
+    def replicas(self, workload: str) -> list[Replica]:
+        """Return the agents of a workload as the Services see them, by name."""
+        with self._lock:
+            ready = {entry.name for entry, _ in self._ready_replicas_unlocked(workload)}
+            busy = set(self._executing.values())
+        return [
+            Replica(entry, entry.name in ready, entry.current_attempt_key in busy)
+            for entry in sorted(self.memory.agents, key=lambda entry: entry.name)
+            if entry.workload_name == workload
+        ]
 
     def is_ready(self, agent_name: str) -> bool:
         """Tell whether the agent's current generation can take calls.
@@ -773,21 +742,6 @@ class CapabilityBroker:
                         f"Failed to discard a capability queue of '{entry.name}': {error}"
                     )
 
-    def _check(
-        self,
-        agent_name: str,
-        capability: str,
-        args: dict[str, Any],
-        allow_side_effects: bool,
-    ) -> CapabilitySpec:
-        """Run the checks that need no agent: 503, 404, 403, 400."""
-        if self._closed:
-            raise CapabilityError("orchestrator is shutting down", 503)
-        entry = self.memory.get_agent(agent_name)
-        if entry is None:
-            raise CapabilityError(f"Unknown agent '{agent_name}'", 404)
-        return self._check_entry(entry, capability, args, allow_side_effects)
-
     def _check_entry(
         self,
         entry: AgentEntry,
@@ -808,41 +762,6 @@ class CapabilityBroker:
             )
         spec.check_arguments(args)
         return spec
-
-    def _call(
-        self,
-        agent_name: str,
-        spec: CapabilitySpec,
-        args: dict[str, Any],
-        timeout: float | None,
-        started_at: float | None,
-        caller: Caller | None,
-    ) -> Any:
-        """Queue the request, then wait for its outcome: 409, 429 and later."""
-        limit = min(timeout or spec.timeout, spec.timeout)
-        deadline = (started_at if started_at is not None else time.time()) + limit
-        if time.time() >= deadline:
-            # It waited for a worker longer than the caller's budget: the
-            # caller has given up, so the call must not start now.
-            raise CapabilityError(
-                f"Capability '{spec.name}' of '{agent_name}' timed out after "
-                f"{limit:g} s before it was sent to the agent",
-                504,
-            )
-        request_id = uuid.uuid4().hex
-        reply = WaitingReply()
-        with self._lock:
-            call, channel, entry = self._register(
-                agent_name,
-                request_id,
-                deadline,
-                reply,
-                spec.side_effects,
-                f"Capability '{spec.name}' of '{agent_name}' timed out after {limit:g} s",
-            )
-            self._count_unlocked(call, caller, None, entry, spec.name)
-            self._send_unlocked(channel, agent_name, request_id, spec, args, deadline)
-        return self._wait_for_result(reply)
 
     def _wait_for_result(self, reply: WaitingReply) -> Any:
         """Block until the outcome of a call that waits in this thread.
@@ -878,77 +797,9 @@ class CapabilityBroker:
             self._executing.pop(request_id, None)
             self._fail_unlocked([request_id], f"agent queue closed: {error}", 502)
 
-    def _waiting(self, key: AttemptKey) -> int:
-        return sum(call.key == key for call in self._pending.values())
-
-    def _register(
-        self,
-        agent_name: str,
-        request_id: str,
-        deadline: float,
-        reply: WaitingReply,
-        side_effects: bool,
-        timeout_message: str,
-    ) -> tuple[_PendingCall, MessageChannel, AgentEntry]:
-        """Register a direct call under the broker lock."""
-        if self._closed:
-            raise CapabilityError("orchestrator is shutting down", 503)
-        entry = self.memory.get_agent(agent_name)
-        key = self._ready.get(agent_name)
-        channel = entry.capability_channel if entry is not None else None
-        if (
-            entry is None
-            or key is None
-            or channel is None
-            or entry.state is not AgentLifecycleState.RUNNING
-            or entry.current_attempt_key != key
-        ):
-            raise CapabilityError(
-                f"Agent '{agent_name}' is not running or not ready", 409
-            )
-        waiting = self._waiting(key)
-        if waiting >= self.max_pending:
-            raise CapabilityError(
-                f"Agent '{agent_name}' already has {waiting} calls waiting", 429
-            )
-        call = _PendingCall(
-            agent_name, key, reply, deadline, side_effects, timeout_message
-        )
-        self._pending[request_id] = call
-        self._executing[request_id] = key
-        return call, channel, entry
-
     def _fail_unlocked(self, request_ids: list[str], message: str, code: int) -> None:
         """Fail the given calls; the caller holds the lock."""
         for request_id in request_ids:
             call = self._pending.pop(request_id, None)
             if call is not None:
                 self._finish(call, error=CapabilityError(message, code))
-
-    def _audit(
-        self,
-        agent_name: str,
-        capability: str,
-        spec: CapabilitySpec | None,
-        args: dict[str, Any],
-        outcome: str,
-        started: float,
-    ) -> None:
-        """Record one `invoke` in the event store; the result is not kept."""
-        try:
-            encoded_args = json.dumps(args, default=str)
-        except (TypeError, ValueError):
-            encoded_args = repr(args)
-        self.event_store.record(
-            category="capability",
-            event_name="CAPABILITY_INVOKED",
-            agent=agent_name,
-            severity="INFO" if outcome == "ok" else "ERROR",
-            data={
-                "capability": capability,
-                "side_effects": str(spec.side_effects if spec else False),
-                "outcome": outcome,
-                "duration_ms": str(round((time.monotonic() - started) * 1000)),
-                "args": encoded_args,
-            },
-        )

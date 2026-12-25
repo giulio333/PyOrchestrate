@@ -486,37 +486,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `allowed_commands` still decide what is permitted: a denied command comes
   back to the model as a tool error with code 403.
 - Agent capabilities: an agent method decorated with `@capability`
-  (`PyOrchestrate.core.capabilities`) can be called through the orchestrator
+  (`PyOrchestrate.core.capabilities`) can be called through a Service
   while the agent runs. Its parameters and return type are annotated with
   JSON-compatible types, from which a JSON Schema is generated; a declaration
   that breaks the rules makes `register_agent` raise `TypeError`. The method
   runs in a dedicated thread of the agent, concurrently with
   `execute`/`cycle`/`runner`, one call at a time per agent, from the end of
-  `setup()` until `execute()` returns. Each call has a deadline counted from
-  when the orchestrator receives it: a request still queued at its deadline is
-  never run, and one that has started is never interrupted. Stopping an agent
-  waits for the call in progress. Every call is recorded in the history as
-  `CAPABILITY_INVOKED`. See the new
+  `setup()` until `execute()` returns. Each call has a deadline: one that no
+  replica took by then is never run, and one that has started is never
+  interrupted. Stopping an agent waits for the call in progress. See the new
   [Capabilities](https://pyorchestrate.mintlify.app/learn/agents/capabilities)
   page and `examples/example_capabilities.py`, a garden with a `sensors` and a
   `valve` agent that an AI client combines.
-- The runtime commands `capabilities [agent]`, which lists the capabilities
-  with the state and readiness of each agent, and `invoke`, which calls one and
-  answers with its result or with a code: 400, 403, 404, 409, 429, 500, 502,
-  503 or 504. The new `invoke-control` permission in `allowed_commands` lets
-  `invoke` call the capabilities declared with `side_effects=True`. The CLI has
-  `pyorchestrate capabilities [AGENT]` and
-  `pyorchestrate invoke AGENT CAPABILITY [--args JSON] [--timeout S]`.
-- `pyorchestrate-mcp` lists every capability as a tool named
-  `<agent>__<capability>`, read from the orchestrator each time the client
-  lists the tools, plus a `list_capabilities` tool. Capabilities with side
-  effects are listed only with `--allow-control`, and marked destructive.
-- `Orchestrator.Config` settings `capability_max_pending` (default 4), the
-  capability calls one agent may have waiting before `invoke` answers 429, and
-  `command_invoke_workers` (default 8), the worker threads serving `invoke`.
-  `CommandInterface` answers `invoke` from that pool, so a slow capability does
-  not hold up the other commands; it polls its socket every 50 ms instead of
-  every second to send those replies.
+- The runtime commands `capabilities [service]`, which lists the Services with
+  their capabilities and the state of their replicas, and names the workloads whose
+  capabilities nobody can call for want of a Service, and `invoke`, which calls a
+  capability of a Service. As with `call_service`, the orchestrator picks a replica
+  that is free, and the call waits when none is; a client can also name the exact
+  replica, to find out why it misbehaves. The answer is the result or a code: 400,
+  403, 404, 409, 429, 500, 502, 503 or 504. No thread waits for a call, so a slow
+  Service holds up neither the other commands nor the calls to other Services:
+  `Orchestrator.Config.service_max_pending` limits the calls of each kind of client
+  to each Service. Every `invoke` is recorded in the history as
+  `CAPABILITY_INVOKED`, with the Service, the replica and the client. The new
+  `invoke-control` permission in `allowed_commands` lets `invoke` call the
+  capabilities declared with `side_effects=True`. The CLI has
+  `pyorchestrate capabilities [SERVICE]` and `pyorchestrate invoke SERVICE
+  CAPABILITY [--args JSON] [--replica NAME] [--timeout S]`. No released version has
+  `invoke`; code written against `main` that names an agent has to declare a
+  Service and name that, and the settings `capability_max_pending` and
+  `command_invoke_workers` are gone.
+- `pyorchestrate-mcp` has one tool for each capability of a Service, named
+  `<service>__<capability>` and answered by any free replica, read from the
+  orchestrator each time the client lists the tools, plus a `list_capabilities`
+  tool. `--service NAME`, which can be repeated, shows only those Services.
+  Capabilities with side effects are listed only with `--allow-control`, and marked
+  destructive.
 - The [PEP 561](https://peps.python.org/pep-0561/) marker
   (`PyOrchestrate/py.typed`), so a type checker in a consumer's project reads
   the annotations instead of treating an installed PyOrchestrate as untyped.

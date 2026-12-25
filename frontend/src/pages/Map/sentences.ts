@@ -63,9 +63,19 @@ class Known {
 
     calls = (end: 'from' | 'to', node: NodeId) =>
         this.model.lines.filter(line => line.kind === 'call' && line[end] === node);
+
+    /** Also the clients that tried: that all of them could goes without saying. */
+    callers = (service: NodeId) => this.model.lines.filter(line => line.to === service
+        && (line.kind === 'call' || (line.kind === 'open' && line.state !== 'possible')));
 }
 
 const has = (...states: Line['state'][]) => (line: Line) => states.includes(line.state);
+
+const CLIENTS: Record<string, string> = { mcp_server: 'an AI assistant', cli: 'the CLI' };
+
+/** Who calls, inside a sentence. */
+const callerOf = ({ from }: Line) => (from.startsWith('client:')
+    ? CLIENTS[nameOf(from)] ?? 'another client' : nameOf(from));
 
 interface Called { to: NodeId; capabilities: string[] }
 
@@ -162,7 +172,7 @@ function aWorkload(name: string, known: Known): Sentence {
         return {
             title: `${name} has no Service.`,
             more: joined([
-                'An AI assistant and the CLI can call it directly.', values]),
+                'Nobody can call its capabilities.', values]),
         };
     }
     if (maps.length) return { title: `${name} takes values from ${few(maps)}.`, more: '' };
@@ -179,12 +189,16 @@ function notDrawn(service: string, { model, connections }: Known): string[] {
 }
 
 function aService(name: string, known: Known): Sentence {
-    const lines = known.calls('to', `service:${name}`);
-    // The agents first: a Route is told by the way in.
+    const lines = known.callers(`service:${name}`);
+    // The agents first: a Route is told by the way in, and a client by its door.
     const callers = (found: Line[]) => {
-        const isRoute = (line: Line) => Number(line.from.startsWith('route:'));
-        return few([...found].sort((a, b) => isRoute(a) - isRoute(b)).map(line => nameOf(line.from)));
+        const place = ({ from }: Line) => ['workload', 'route', 'client']
+            .indexOf(from.slice(0, from.indexOf(':')));
+        return few([...found].sort((a, b) => place(a) - place(b)).map(callerOf));
     };
+    /** At the start of a sentence: only the words for a client change. */
+    const Callers = (found: Line[]) => callers(found).replace(/^(an AI|the CLI|another client)\b/,
+        words => words[0]!.toUpperCase() + words.slice(1));
     if (!known.isRegistered(name)) {
         const more = lines.length ? `${callers(lines)} call${lines.length === 1 ? 's' : ''} it.` : '';
         return { title: `${name} is not registered.`, more };
@@ -196,7 +210,7 @@ function aService(name: string, known: Known): Sentence {
     const some = made.filter(line => line.code !== null);
     const hidden = notDrawn(name, known);
     const more = joined([
-        refused.length > 0 && `${callers(refused)} could not reach it. ${known.reasons(refused)}`,
+        refused.length > 0 && `${Callers(refused)} could not reach it. ${known.reasons(refused)}`,
         made.length > 0 && `Called by ${callers(made)}.`,
         some.length > 0 && `A call of ${callers(some)} was refused. ${known.reasons(some)}`,
         possible.length > 0 && `${callers(possible)} can call it.`,
@@ -260,13 +274,13 @@ function aClient(id: NodeId, { model, now }: Known): Sentence {
             };
         case 'client:mcp_server':
             return {
-                title: 'An AI assistant calls the agents directly.',
-                more: `It goes through the command interface, not through a Service. ${seen}`,
+                title: 'An AI assistant calls the Services.',
+                more: `It goes through the command interface. ${seen}`,
             };
         case 'client:cli':
             return {
                 title: 'The CLI talks to the command interface.',
-                more: `It can also call the agents directly, without a Service. ${seen}`,
+                more: `It can also call the Services. ${seen}`,
             };
         case 'client:web_interface':
             return {

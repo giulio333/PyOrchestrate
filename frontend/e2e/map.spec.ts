@@ -105,7 +105,8 @@ test('pointing lights only what is connected', async ({ page, console }) => {
     await expect(sentence(page)).toContainText('Point at anything to follow its connections.');
     await part(page, 'Service store').hover();
     expect(await litParts(page)).toEqual(
-        ['Deployment collector', 'Deployment publisher', 'Service store']);
+        ['AI assistant', 'CLI', 'Command interface', 'Deployment collector', 'Deployment publisher',
+            'Service store']);
     await expect(sentence(page)).toContainText('store is the way into publisher.');
     await expect(sentence(page)).toContainText('collector can call it.');
     await expect(map(page).getByText('save', { exact: true })).toBeVisible();
@@ -169,9 +170,10 @@ test('a client stays lit until Esc, or until it is pressed again', async ({ page
     await client.click();
     await expect(client).toHaveAttribute('aria-pressed', 'true');
     await page.mouse.move(5, 5);
-    const lit = ['AI assistant', 'Command interface', 'Deployment publisher', 'Deployment workers'];
+    const lit = ['AI assistant', 'Command interface', 'Deployment publisher', 'Deployment workers',
+        'Service reports', 'Service store'];
     expect(await litParts(page)).toEqual(lit);
-    await expect(sentence(page)).toContainText('An AI assistant calls the agents directly.');
+    await expect(sentence(page)).toContainText('An AI assistant calls the Services.');
     await page.keyboard.press('Escape');
     await expect(client).toHaveAttribute('aria-pressed', 'false');
     expect(await litParts(page)).toEqual([]);
@@ -181,15 +183,15 @@ test('a client stays lit until Esc, or until it is pressed again', async ({ page
     expect(await litParts(page)).toEqual([]);
 });
 
-test('an assistant goes to the agents, not to the Services', async ({ page, console }) => {
+test('an assistant goes to the Services', async ({ page, console }) => {
     await open(page, console.url);
     await expect(part(page, 'AI assistant')).toContainText('Not seen yet');
     console.tell('invoke mcp_server');
     await expect(part(page, 'AI assistant')).toContainText('MCP, now');
-    // From the assistant to its door, and from there to the agent; and this console.
+    // From the assistant to its door, and from there to the Service; and this console.
     await expect(map(page).locator('circle[class*=dot]')).toHaveCount(6);
     await part(page, 'Service store').hover();
-    await expect(sentence(page)).not.toContainText('Called by');
+    await expect(sentence(page)).toContainText('Called by an AI assistant.');
 });
 
 test('many workloads and odd names', async ({ page, console }) => {

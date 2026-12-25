@@ -17,6 +17,7 @@ from PyOrchestrate.core.capabilities import CapabilityError, capability
 from PyOrchestrate.core.capabilities.service import ServiceClient
 from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from PyOrchestrate.core.utilities.messaging import MessageChannel
+from test.submitting import invoke
 from test.test_internal_service import deploy, running_engine
 from test.test_workload_lifecycle import wait_for
 
@@ -242,6 +243,7 @@ def pool():
 
 
 def start_caller(engine):
+    engine.apply_service(ServiceSpec("caller", "caller"))
     deploy(engine, "caller", Caller)
     return engine.memory.get_agent("caller").instance
 
@@ -557,13 +559,7 @@ def test_capability_and_execute_call_a_service_together(tmp_path, pool):
     with reports_service(tmp_path) as engine:
         caller = start_caller(engine)
         direct = hold(pool, caller, tmp_path, "a")
-        relayed = pool.submit(
-            engine.capability_broker.invoke,
-            "caller",
-            "relay",
-            {"key": "b"},
-            allow_side_effects=False,
-        )
+        relayed = pool.submit(invoke, engine, "caller", "relay", {"key": "b"})
         wait_until(lambda: (tmp_path / "b.started").exists() or relayed.done(), 5)
         release(tmp_path, "all")
         assert (direct.result(5), relayed.result(5)) == ("a", "b")
@@ -682,13 +678,7 @@ def test_replaced_caller_can_call_again(tmp_path, pool):
 def test_stop_fails_the_service_call_of_a_running_capability(tmp_path, pool):
     with reports_service(tmp_path) as engine:
         start_caller(engine)
-        relayed = pool.submit(
-            engine.capability_broker.invoke,
-            "caller",
-            "relay",
-            {"key": "a"},
-            allow_side_effects=False,
-        )
+        relayed = pool.submit(invoke, engine, "caller", "relay", {"key": "a"})
         wait_until((tmp_path / "a.started").exists, 5)
         engine.scale("caller", 0)
         with pytest.raises(CapabilityError) as error:

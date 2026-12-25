@@ -73,7 +73,7 @@ def test_a_request_that_makes_no_sense_is_not_a_client_seen(engine):
 
 
 def test_an_invoke_names_its_client(engine):
-    answer = ask(engine, "mcp_server", "invoke", ["workers", "identity"])
+    answer = ask(engine, "mcp_server", "invoke", ["reports", "identity"])
 
     assert answer["data"]["result"] == "workers"
     assert callers(engine) == {Caller("client", "mcp_server")}

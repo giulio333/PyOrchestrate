@@ -68,13 +68,13 @@ function usePointed(boxes: Layout['boxes']) {
 const MOST_NAMED = 2;
 
 /** The capabilities on the lines that are lit. */
-function Labels({ model, placed, lines, direct }: {
-    model: MapModel; placed: Layout; lines: ReadonlySet<string>; direct: boolean;
+function Labels({ model, placed, lines, open }: {
+    model: MapModel; placed: Layout; lines: ReadonlySet<string>; open: boolean;
 }) {
     return model.lines
         .filter(line => lines.has(line.id) && line.capabilities.length > 0
             // Of an agent its own calls matter: that anyone may call it is said below.
-            && (line.kind === 'call' || (line.kind === 'direct' && direct)))
+            && (line.kind === 'call' || (line.kind === 'open' && open)))
         .map(({ id, capabilities }) => {
             const { x, y } = placed.lines[id]!.label;
             const others = capabilities.length - MOST_NAMED;
@@ -129,7 +129,7 @@ export function Drawing({ model, slots, older, ...told }: Told & {
                 {leaving.map(part => <Leaving key={part.id} part={part} />)}
                 {lit && (
                     <Labels model={model} placed={placed} lines={lit.lines}
-                        direct={!active!.startsWith('workload:') && !active!.startsWith('service:')} />
+                        open={!active!.startsWith('workload:') && !active!.startsWith('service:')} />
                 )}
                 {placed.older && (
                     <div className={styles.older} style={{ left: placed.older.x, top: placed.older.y }}>

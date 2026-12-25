@@ -34,7 +34,7 @@ export const from = (name: string, kind: CallerRef['kind'] = 'workload'): Caller
     ({ kind, name });
 
 export const called = (
-    caller: CallerRef, service: string | null, target: string,
+    caller: CallerRef, service: string, target: string,
     changes: Partial<MadeCalls> = {},
 ): MadeCalls => ({
     from: caller, service, workload: target, capability: 'save',

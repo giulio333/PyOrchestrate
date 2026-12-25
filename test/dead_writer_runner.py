@@ -17,12 +17,14 @@ from PyOrchestrate import (
     JobSpec,
     Orchestrator,
     RunMode,
+    ServiceSpec,
 )
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.attempt import OutcomeKind
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.utilities.event import AgentEvent, OrchestratorEvent
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
+from submitting import invoke  # this file runs as a script
 
 PATIENCE = 8
 
@@ -130,9 +132,9 @@ def main(method: str, case: str) -> None:
         )
     )
     engine.start()
+    engine.apply_service(ServiceSpec("running", "running"))
     engine.apply(DeploymentSpec("running", AgentTemplate(Answering), 1))
     assert wait_until(lambda: engine.workload("running").ready == 1)
-    running = engine.memory.agents[0].name
 
     report = [f"dead: {ends(engine, 'dead', CASES[case])}"]
     report.append(f"exit code: {exit_code(engine, 'dead')}")
@@ -141,8 +143,13 @@ def main(method: str, case: str) -> None:
         report.append(f"{name}: {ends(engine, name, agent)}")
         report.append(f"{name} ready: {is_ready_in_history(engine, name)}")
     try:
-        answer = engine.capability_broker.invoke(
-            running, "double", {"number": 21}, allow_side_effects=False, timeout=5
+        answer = invoke(
+            engine,
+            "running",
+            "double",
+            {"number": 21},
+            allow_side_effects=False,
+            timeout=5,
         )
     except Exception as error:
         answer = f"{type(error).__name__}: {error}"

@@ -275,16 +275,11 @@ function callOfRoute(line: Line, { boxes, before, after }: Ground) {
         .label((after + before) / 2, (y + to) / 2).done;
 }
 
-/** Between two rows, so as not to seem to pass through a Service. */
-function direct(line: Line, { boxes, columns, before, after, row }: Ground) {
-    const door = boxes['door:commands']!;
-    const own = row(line.to);
-    const y = own.middle - Math.max(own.half, PILL.height / 2) - 27;
-    const x = columns.ring - RING;
-    const tip = { x: x - 1, y: own.middle - RING - 1 };
-    return new Way(right(door), middle(door)).across(after).slope(before, y).across(x - 18)
-        .curve({ x: x - 9, y }, { x: tip.x - 8, y: tip.y - 8 }, tip)
-        .label((after + before) / 2, (middle(door) + y) / 2).done;
+function openTo(line: Line, { boxes, before, after }: Ground) {
+    const [door, service] = [boxes['door:commands']!, boxes[line.to]!];
+    const [y, to] = [middle(door), middle(service)];
+    return new Way(right(door), y).across(after).slope(before, to).across(service.x - HEAD)
+        .label((after + before) / 2, (y + to) / 2).done;
 }
 
 function through(line: Line, { boxes, entrance }: Ground) {
@@ -302,7 +297,7 @@ function values(line: Line, { boxes }: Ground) {
 
 function wayOf(line: Line, ground: Ground, places: Map<string, { i: number; of: number }>) {
     if (line.kind === 'values') return values(line, ground);
-    if (line.kind === 'direct') return direct(line, ground);
+    if (line.kind === 'open') return openTo(line, ground);
     if (line.kind === 'way') return through(line, ground);
     const place = places.get(line.id);
     return place ? callOfWorkload(line, ground, place) : callOfRoute(line, ground);

@@ -18,8 +18,7 @@ class Connection(NamedTuple):
     """A caller, and what it calls."""
 
     caller: Caller
-    service: str | None
-    """None when the agent is called directly, without a Service."""
+    service: str
     workload: str
     """The workload that answers."""
     capability: str

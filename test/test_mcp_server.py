@@ -11,7 +11,7 @@ pytest.importorskip("mcp")
 
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
-from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec
+from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, ServiceSpec
 from PyOrchestrate.core.agent import LoopingThreadAgent  # noqa: E402
 from PyOrchestrate.core.capabilities import capability  # noqa: E402
 from PyOrchestrate.core.orchestrator.orchestrator import (  # noqa: E402
@@ -20,6 +20,7 @@ from PyOrchestrate.core.orchestrator.orchestrator import (  # noqa: E402
 )
 from PyOrchestrate.mcp_server import create_server  # noqa: E402
 from PyOrchestrate.mcp_server.server import tool_name  # noqa: E402
+from test.submitting import free_address  # noqa: E402
 from test.test_workload_lifecycle import Finite  # noqa: E402
 
 ADDRESS = "tcp://127.0.0.1:5671"
@@ -249,9 +250,6 @@ def test_history_stats_filters_by_agent(orchestrator):
     assert "statistics" in result
 
 
-CAPABILITY_PORTS = iter(range(5730, 5740))
-
-
 class Sensors(LoopingThreadAgent):
     def cycle(self) -> None:
         super().cycle()
@@ -286,16 +284,28 @@ class Echo(LoopingThreadAgent):
         return text
 
 
-def capability_orchestrator(agents: dict) -> Iterator[str]:
+class Slow(LoopingThreadAgent):
+    def cycle(self) -> None:
+        super().cycle()
+        time.sleep(0.01)
+
+    @capability(description="Sleep, then answer.")
+    def wait(self, seconds: float) -> str:
+        time.sleep(seconds)
+        return "done"
+
+
+def capability_orchestrator(agents: dict, replicas: int = 1, **config) -> Iterator[str]:
     """Serve `agents` (name -> class) and yield the address once all are ready."""
-    address = f"tcp://127.0.0.1:{next(CAPABILITY_PORTS)}"
-    orchestrator = make_capability_orchestrator(address, agents)
+    address = free_address()
+    orchestrator = make_capability_orchestrator(address, agents, replicas, **config)
     joiner = threading.Thread(target=orchestrator.join, daemon=True)
     joiner.start()
     try:
         for name in agents:
+            workload = f"{name} workers"
             wait_until(
-                lambda: orchestrator.capability_broker.is_ready(name), timeout=10
+                lambda: orchestrator.workload(workload).ready == replicas, timeout=10
             )
         yield address
     finally:
@@ -303,19 +313,25 @@ def capability_orchestrator(agents: dict) -> Iterator[str]:
         joiner.join(timeout=10)
 
 
-def make_capability_orchestrator(address: str, agents: dict) -> Orchestrator:
+def make_capability_orchestrator(
+    address: str, agents: dict, replicas: int = 1, **config
+) -> Orchestrator:
     result = Orchestrator(
         config=Orchestrator.Config(
             run_mode=RunMode.DAEMON,
             enable_command_interface=True,
             command_zmq_address=address,
             check_interval=0.1,
+            **config,
         ),
         name="mcp_capability_orchestrator",
     )
     result.start()
     for name, agent_class in agents.items():
-        result.apply(DeploymentSpec(name, AgentTemplate(agent_class), 1))
+        result.apply_service(ServiceSpec(name, f"{name} workers"))
+        result.apply(
+            DeploymentSpec(f"{name} workers", AgentTemplate(agent_class), replicas)
+        )
     return result
 
 
@@ -332,9 +348,9 @@ def test_capability_tools_are_listed_with_schema(orch):
     tools = tools_by_name(create_server(orch))
     spec = next(
         entry
-        for agent in call(create_server(orch), "list_capabilities", {})["agents"]
-        if agent["name"] == "sensors"
-        for entry in agent["capabilities"]
+        for service in call(create_server(orch), "list_capabilities", {})["services"]
+        if service["name"] == "sensors"
+        for entry in service["capabilities"]
         if entry["name"] == "current"
     )
 
@@ -390,13 +406,150 @@ def test_list_capabilities_tool(orch):
     server = create_server(orch)
 
     every = call(server, "list_capabilities", {})
-    valve = call(server, "list_capabilities", {"agent": "valve"})
+    valve = call(server, "list_capabilities", {"service": "valve"})
 
-    assert {agent["name"] for agent in every["agents"]} == {"sensors", "valve"}
-    assert [agent["name"] for agent in valve["agents"]] == ["valve"]
-    assert valve["agents"][0]["state"] == "running"
+    assert [entry["name"] for entry in every["services"]] == ["sensors", "valve"]
+    assert every["without_service"] == []
+    assert [entry["name"] for entry in valve["services"]] == ["valve"]
+    assert valve["services"][0]["replicas"][0]["state"] == "running"
     with pytest.raises(ToolError, match="404"):
-        call(server, "list_capabilities", {"agent": "nobody"})
+        call(server, "list_capabilities", {"service": "nobody"})
+
+
+@pytest.fixture
+def several() -> Iterator[str]:
+    """Two replicas of each, and a long line."""
+    yield from capability_orchestrator(
+        {"sensors": Sensors, "slow": Slow}, replicas=2, service_max_pending=60
+    )
+
+
+def test_replicas_are_one_tool(several):
+    names = [tool.name for tool in list_tools(create_server(several))]
+
+    assert [name for name in names if name.endswith("__current")] == [
+        "sensors__current"
+    ]
+
+
+def test_only_the_chosen_services_are_shown(orch, caplog):
+    server = create_server(
+        orch, allow_control=True, services=["valve", "not registered"]
+    )
+
+    with caplog.at_level(logging.WARNING, logger="PyOrchestrate.mcp_server.server"):
+        names = tool_names(server)
+
+    assert "valve__open" in names
+    assert not [name for name in names if name.startswith("sensors__")]
+    assert any("not registered" in record.getMessage() for record in caplog.records)
+    listed = call(server, "list_capabilities", {})
+    assert [entry["name"] for entry in listed["services"]] == ["valve"]
+    assert "without_service" not in listed
+    for name in ("list_capabilities", "sensors__current"):
+        with pytest.raises(ToolError):
+            call(server, name, {"service": "sensors"})
+
+
+class Quick(LoopingThreadAgent):
+    def cycle(self) -> None:
+        super().cycle()
+        time.sleep(0.01)
+
+    @capability(description="Answer at once.", timeout=0.2)
+    def work(self) -> str:
+        return "quick"
+
+
+class Thorough(Quick):
+    @capability(description="Take some time.", timeout=5.0)
+    def work(self) -> str:
+        time.sleep(1.0)
+        return "thorough"
+
+
+class Dangerous(Quick):
+    @capability(description="Change the world.", side_effects=True)
+    def work(self) -> str:
+        return "done"
+
+
+@pytest.fixture
+def changing() -> Iterator[tuple[Orchestrator, str]]:
+    address = free_address()
+    orchestrator = make_capability_orchestrator(
+        address, {"desk": Quick}, min_ready_time=0.1
+    )
+    wait_until(lambda: orchestrator.workload("desk workers").ready == 1, timeout=10)
+    try:
+        yield orchestrator, address
+    finally:
+        orchestrator.shutdown()
+
+
+def replace(orchestrator: Orchestrator, agent_class: type) -> None:
+    """Put another class behind the Service, as a new version would."""
+    name = "desk workers"
+    orchestrator.apply(DeploymentSpec(name, AgentTemplate(agent_class), 1))
+    orchestrator.rollout(name)
+    wait_until(
+        lambda: [entry.agent_class for entry in orchestrator.memory.agents]
+        == [agent_class]
+        and orchestrator.workload(name).ready == 1,
+        timeout=10,
+    )
+
+
+def test_a_listed_tool_follows_the_new_timeout(changing, monkeypatch):
+    orchestrator, address = changing
+    monkeypatch.setattr("PyOrchestrate.mcp_server.server._INVOKE_MARGIN", 0.1)
+    server = create_server(address, timeout=0.5)
+    list_tools(server)
+
+    replace(orchestrator, Thorough)
+
+    assert call(server, "desk__work", {}) == "thorough"
+
+
+def test_a_listed_tool_that_gained_side_effects_needs_the_control(changing):
+    orchestrator, address = changing
+    server = create_server(address)
+    list_tools(server)
+
+    replace(orchestrator, Dangerous)
+
+    with pytest.raises(ToolError, match="--allow-control"):
+        call(server, "desk__work", {})
+    assert call(create_server(address, allow_control=True), "desk__work", {}) == "done"
+
+
+def test_a_call_with_no_answer_may_still_be_running(several, monkeypatch):
+    server = create_server(several, timeout=0.3)
+    # The server gives up before the orchestrator answers.
+    monkeypatch.setattr("PyOrchestrate.mcp_server.server._INVOKE_MARGIN", -60.0)
+
+    with pytest.raises(ToolError, match="may still be running"):
+        call(server, "slow__wait", {"seconds": 1.0})
+
+
+def test_slow_capabilities_do_not_hold_the_other_tools(several):
+    server = create_server(several)
+
+    async def scene() -> float:
+        # More than the 40 threads that everything else shares.
+        calls = [
+            asyncio.create_task(server.call_tool("slow__wait", {"seconds": 0.2}))
+            for _ in range(50)
+        ]
+        await asyncio.sleep(0.3)
+        started = time.monotonic()
+        await server.list_tools()
+        await server.call_tool("history", {"last": 1})
+        elapsed = time.monotonic() - started
+        await asyncio.gather(*calls)
+        return elapsed
+
+    assert asyncio.run(scene()) < 0.5
 
 
 @pytest.mark.parametrize(

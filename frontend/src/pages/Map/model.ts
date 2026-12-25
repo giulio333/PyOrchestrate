@@ -11,8 +11,8 @@ export interface Line {
     id: string;
     from: NodeId;
     to: NodeId;
-    /** `way`: through a door; `direct`: a client to an agent, without a Service. */
-    kind: 'call' | 'direct' | 'way' | 'values';
+    /** `way`: through a door; `open`: a client to a Service, as it can call them all. */
+    kind: 'call' | 'open' | 'way' | 'values';
     state: LineState;
     capabilities: string[];
     /** Those only in the code, while others of the line have been called. */
@@ -54,7 +54,7 @@ export interface MapData {
 const LIVE_S = 10;
 /** The caller was stopped while its call waited: nothing to look at. */
 const STOPPED = 503;
-/** Those that can call an agent, whether they were seen or not. */
+/** Those that can call a Service, whether they were seen or not. */
 const CALLING = ['mcp_server', 'cli'];
 const CLIENTS = [...CALLING, 'web_interface'];
 const GATEWAY = 'door:gateway';
@@ -111,8 +111,7 @@ class Traffic {
     constructor({ calls, refused }: Connections, private readonly now: number) {
         for (const call of calls) {
             const from = nodeOf(call.from);
-            const to = call.service === null
-                ? `workload:${call.workload}` : `service:${call.service}`;
+            const to = `service:${call.service}`;
             const key = JSON.stringify([from, to]);
             this.#calls.set(key, [...this.#calls.get(key) ?? [], call]);
             this.#reached(from).add(to);
@@ -175,7 +174,7 @@ function throughTheGateway({ gateway, routes }: Connections, traffic: Traffic): 
 }
 
 function throughTheCommands(
-    { workloads, clients }: Connections, traffic: Traffic, now: number,
+    { workloads, services, clients }: Connections, traffic: Traffic, now: number,
 ): Line[] {
     const seen = new Map(clients.map(({ name, last }) => [name, last]));
     const names = sortedClients(seen.keys());
@@ -184,16 +183,20 @@ function throughTheCommands(
         const state = last === undefined ? 'possible' : now - last < LIVE_S ? 'live' : 'called';
         return join(`client:${name}`, COMMANDS, 'way', [], { state, code: null });
     });
-    const direct = names.flatMap(name => {
+    const offered = new Map(workloads.map(item => [item.name, item.capabilities]));
+    // Only those registered: a name that was written wrong is not to move the others.
+    const open = names.flatMap(name => {
         const from = `client:${name}`;
         const called = new Set(traffic.targets(from));
-        return workloads
-            .filter(item => called.has(`workload:${item.name}`)
-                || (CALLING.includes(name) && item.capabilities.length > 0))
-            .map(item => traffic.line(
-                from, `workload:${item.name}`, 'direct', item.capabilities));
+        return services
+            .map(service => ({
+                to: `service:${service.name}`, capabilities: offered.get(service.workload) ?? [],
+            }))
+            .filter(({ to, capabilities }) => called.has(to)
+                || (CALLING.includes(name) && capabilities.length > 0))
+            .map(({ to, capabilities }) => traffic.line(from, to, 'open', capabilities));
     });
-    return [...ways, ...direct];
+    return [...ways, ...open];
 }
 
 const sortedClients = (seen: Iterable<string>) => [...new Set([...CLIENTS, ...seen])];

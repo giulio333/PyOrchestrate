@@ -3,7 +3,7 @@ title: Server MCP
 description: Rendi un orchestrator in esecuzione accessibile alle applicazioni AI tramite il Model Context Protocol.
 ---
 
-`pyorchestrate-mcp` espone un orchestrator in esecuzione alle applicazioni AI che usano il [Model Context Protocol](https://modelcontextprotocol.io): Claude Desktop, Claude Code, Codex e altri client MCP. Il modello può così elencare gli agent, leggerne lo stato, le statistiche e lo storico degli eventi, chiamare le [capability](/it/learn/agents/capabilities) che dichiarano e, con `--allow-control`, cambiare le repliche dei Deployment e annullare i Job.
+`pyorchestrate-mcp` espone un orchestrator in esecuzione alle applicazioni AI che usano il [Model Context Protocol](https://modelcontextprotocol.io): Claude Desktop, Claude Code, Codex e altri client MCP. Il modello può così elencare gli agent, leggerne lo stato, le statistiche e lo storico degli eventi, chiamare le [capability](/it/learn/agents/capabilities) dei Service e, con `--allow-control`, cambiare le repliche dei Deployment e annullare i Job.
 
 È un adattatore sottile, come l'[interfaccia web](/it/cli/web-interface): ogni chiamata a un tool diventa un comando inviato all'[interfaccia di comando](/it/advanced/orchestrator-internals/command-interface) ZeroMQ dell'orchestrator, ed è l'orchestrator a decidere cosa è consentito.
 
@@ -37,6 +37,7 @@ L'interfaccia di comando dell'orchestrator deve essere abilitata. Vedi [Configur
 |---|---|---|
 | `--address` | `tcp://127.0.0.1:5555` | Indirizzo ZeroMQ dell'interfaccia di comando dell'orchestrator |
 | `--allow-control` | disabilitata | Espone anche `scale_workload`, `cancel_job`, `rerun_job` e le capability dichiarate con effetti collaterali |
+| `--service NAME` | tutti | Mostra solo le capability di questo Service; ripetila per indicarne altri. Vedi [Tool delle capability](#tool-delle-capability) |
 | `--timeout` | `5.0` | Secondi di attesa dell'orchestrator per ogni chiamata a un tool; deve essere positivo. Il tool di una capability può attendere di più, vedi [Tool delle capability](#tool-delle-capability) |
 
 ## Configurare un client
@@ -91,7 +92,7 @@ Usa `--allow-control` per esporre la modifica delle repliche dei Deployment, l'a
 | `stats` | `stats` | CPU, memoria, thread e tempo di attività di ogni agent |
 | `history` | `history` | Eventi più recenti, filtrati per agent o per nome; `last` va da 1 a 1000 |
 | `history_stats` | `history-stats` | Numero di eventi di ogni tipo, anche per un solo agent |
-| `list_capabilities` | `capabilities` | Capability di ogni agent, o di uno solo, con il suo stato e la sua readiness |
+| `list_capabilities` | `capabilities` | Capability di ogni Service, o di uno solo, con lo stato e la readiness delle sue repliche |
 | `scale_workload` | `scale_workload` | Imposta il numero di repliche di un Deployment, con `--allow-control` |
 | `cancel_job` | `cancel_job` | Annulla un Job, con `--allow-control` |
 | `rerun_job` | `rerun_job` | [Riesegue un Job concluso](/it/learn/orchestrator/jobs#rieseguire-un-job), con `--allow-control` |
@@ -100,7 +101,7 @@ I tool restituiscono l'oggetto `data` della risposta descritta in [Comandi runti
 
 `scale_workload`, `cancel_job` e `rerun_job` sono contrassegnati come non di sola lettura, e gli ultimi due anche come distruttivi: un Job annullato non può riprendere, solo ripartire dall'inizio, e ogni riesecuzione svolge di nuovo il lavoro del Job. La richiesta di confermare una chiamata dipende dal client e dalle sue impostazioni. `shutdown` non viene mai esposto.
 
-Oltre a questi, ogni capability dichiarata da un agent è un tool a sé, descritto più avanti.
+Oltre a questi, ogni capability di un Service è un tool a sé, descritto più avanti.
 
 <Note>
 `stats` misura i processi. Un agent basato su thread viene eseguito nel processo dell'orchestrator e non ne ha uno proprio, quindi il suo `pid` è `null` e i campi delle risorse sono `N/A`.
@@ -112,17 +113,18 @@ L'arresto è asincrono. L'orchestrator segue il tentativo finché il [runtime mo
 
 ## Tool delle capability
 
-Ogni [capability](/it/learn/agents/capabilities) diventa un tool chiamato `<agent>__<capability>`: per l'[esempio del giardino](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_capabilities.py), `sensors__moisture` e `valve__open`. La descrizione del tool è la `description` della capability, e il suo schema di input è quello generato dalle annotazioni del metodo. Chiamarlo invia `invoke` all'orchestrator e restituisce il risultato della capability come testo JSON.
+Ogni [capability](/it/learn/agents/capabilities) di un Service diventa un tool chiamato `<service>__<capability>`: per l'[esempio del giardino](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_capabilities.py), `sensors__moisture` e `valve__open`. La descrizione del tool è la `description` della capability, e il suo schema di input è quello generato dalle annotazioni del metodo. Chiamarlo invia `invoke` all'orchestrator, che sceglie una replica libera, e restituisce il risultato della capability come testo JSON. Il tool è uno solo, qualunque sia il numero di repliche.
 
 - **Nomi.** Ogni carattere fuori da `[A-Za-z0-9_-]` diventa `_`. Un nome più lungo di 64 caratteri, o già usato da un tool fisso o da una capability precedente, viene saltato con un avviso su stderr.
+- **Quali Service.** Tutti, o quelli indicati con `--service`. L'opzione limita ciò che il modello vede, non ciò che si può chiamare: l'interfaccia di comando non verifica chi chiama. Un workload senza Service non ha tool.
 - **Effetti collaterali.** Una capability dichiarata con `side_effects=True` compare solo con `--allow-control`, ed è contrassegnata come distruttiva. Se la chiamata richiede la tua conferma dipende dal client e dalle sue impostazioni. Le altre sono contrassegnate come di sola lettura.
-- **Attesa.** Il tool di una capability attende il più lungo tra `--timeout` e il `timeout` della capability più cinque secondi, così il `504` dell'orchestrator arriva prima che il server rinunci.
-- **Errori.** Una chiamata rifiutata o fallita torna come errore del tool, con il codice e il messaggio elencati in [Errori delle capability](/it/learn/agents/capabilities#errori), per esempio `409: Agent 'valve' is not running or not ready`. `list_capabilities` dice al modello quali agent sono pronti.
+- **Attesa.** Quando ogni replica è occupata la chiamata ne aspetta una, al massimo per il `timeout` della capability, e poi aspetta altrettanto per il risultato. Il tool attende il più lungo tra `--timeout` e due volte quel `timeout` più cinque secondi, così il `504` dell'orchestrator arriva prima che il server rinunci.
+- **Errori.** Una chiamata rifiutata o fallita torna come errore del tool, con il codice e il messaggio elencati in [Errori delle capability](/it/learn/agents/capabilities#errori), per esempio `409: Service 'valve' has no ready replica`. `list_capabilities` dice al modello quali repliche sono pronte.
 
 Il server chiede le capability all'orchestrator ogni volta che il client elenca i tool. Se l'orchestrator non risponde, o rifiuta il comando `capabilities`, vengono elencati solo i tool fissi e un avviso compare su stderr.
 
 <Note>
-Di solito i client MCP leggono l'elenco dei tool una sola volta, quando si connettono. Riconnetti il client per scoprire i tool delle repliche comparse dopo quella prima lettura.
+Di solito i client MCP leggono l'elenco dei tool una sola volta, quando si connettono. Riconnetti il client per scoprire i tool di un Service registrato dopo quella prima lettura. Più o meno repliche non cambiano l'elenco. Dopo un [rollout](/it/learn/orchestrator/deployments), un tool già elencato usa il nuovo timeout, e viene rifiutato se ora ha effetti collaterali e il server è avviato senza `--allow-control`.
 </Note>
 
 ## Permessi

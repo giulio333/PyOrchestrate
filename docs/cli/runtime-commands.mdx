@@ -24,7 +24,7 @@ orchestrator = Orchestrator(config=config)
 `tcp://127.0.0.1:5555` is the default on both sides: the orchestrator binds it, and CLI clients connect to it. The snippet above spells it out, but an orchestrator that says nothing about `command_zmq_address` binds the same address.
 
 <Warning title="Network exposure">
-Binding anything but loopback — `tcp://*:5555` covers every network interface — exposes the command interface to other hosts, and it authenticates nobody: whoever reaches the port can run every command in `allowed_commands`, `shutdown` included, and through `invoke` every capability the agents declare — those with side effects too when `invoke-control` is allowed. The orchestrator logs a warning at startup when the address it binds is reachable from other hosts.
+Binding anything but loopback — `tcp://*:5555` covers every network interface — exposes the command interface to other hosts, and it authenticates nobody: whoever reaches the port can run every command in `allowed_commands`, `shutdown` included, and through `invoke` every capability of the Services — those with side effects too when `invoke-control` is allowed. The orchestrator logs a warning at startup when the address it binds is reachable from other hosts.
 </Warning>
 
 ## Command Syntax
@@ -97,11 +97,11 @@ The reason is always carried by `error`, and `code` classifies it:
 |---|---|
 | `400` | The command or its arguments are invalid. For `invoke`, malformed arguments or arguments that do not match the capability's schema |
 | `403` | The command is not in `allowed_commands` — see [`commands`](#commands). For `invoke`, also a capability with side effects called without `invoke-control` |
-| `404` | The workload or instance is unknown, or the instance has no such capability for `invoke` |
-| `409` | The workload type is incompatible or admissions are closed. For `apply`, the manifest cannot be applied to this orchestrator as it is now. For `invoke`, the target is no longer ready |
-| `429` | The agent already has `capability_max_pending` capability calls waiting, for `invoke` |
+| `404` | The workload or instance is unknown. For `invoke`, the Service is unknown, or has no such capability or replica |
+| `409` | The workload type is incompatible or admissions are closed. For `apply`, the manifest cannot be applied to this orchestrator as it is now. For `invoke`, no replica is ready, or the exact one is not |
+| `429` | For `invoke`, this kind of client already has `service_max_pending` calls to the Service in progress or waiting |
 | `500` | The command failed unexpectedly; for `invoke`, the capability raised (`<ExceptionType>: <message>`) or returned a value that does not match its return type |
-| `502` | The agent ended or was restarted during an `invoke` |
+| `502` | The replica ended during an `invoke` |
 | `503` | The orchestrator is shutting down, for `invoke` |
 | `504` | The `invoke` deadline passed: the call never started, or started and may still be running |
 
@@ -122,8 +122,8 @@ The reason is always carried by `error`, and `code` classifies it:
 | `cancel` | Cancel a Job |
 | `apply` | Apply a changed YAML manifest |
 | `commands` | List commands allowed by the current orchestrator configuration |
-| `capabilities` | List the capabilities agents declare |
-| `invoke` | Call a capability of an agent and print its result |
+| `capabilities` | List the Services and their capabilities |
+| `invoke` | Call a capability of a Service and print its result |
 | `agents` | Show how the agent classes in use are made, and what to correct |
 | `history` | Read recent orchestrator events |
 | `history-stats` | Show aggregated event statistics |
@@ -307,29 +307,44 @@ The result includes allowed commands, restricted commands, and whether restricti
 
 ## `capabilities`
 
-List the [capabilities](/learn/agents/capabilities) of every agent that declares any, or of one agent:
+List the Services and the [capabilities](/learn/agents/capabilities) that can be called through each, or those of one Service:
 
 ```bash
-pyorchestrate capabilities [AGENT_NAME] [--socket ZMQ_ADDRESS] [--format {table,json}]
+pyorchestrate capabilities [SERVICE] [--socket ZMQ_ADDRESS] [--format {table,json}]
 ```
 
-Table output has one row per capability, with the agent's lifecycle state and whether it is ready to serve calls:
+Table output has one row per capability. `READY` counts the replicas that are ready to serve calls, among those there are:
 
 ```text
-AGENT    STATE    READY  CAPABILITY  SIDE EFFECTS  DESCRIPTION
-sensors  running  yes    moisture    no            Current soil moisture per garden zone, in percent.
-valve    running  yes    open        yes           Opens the irrigation valve of a garden zone ('A' or 'B') for the given number of seconds.
+SERVICE  WORKLOAD  READY  CAPABILITY  SIDE EFFECTS  DESCRIPTION
+sensors  sensors   1/1    moisture    no            Current soil moisture per garden zone, in percent.
+valve    valve     1/1    open        yes           Opens the irrigation valve of a garden zone ('A' or 'B') for the given number of seconds.
 ```
 
-JSON output carries, for each agent, `name`, `state`, `ready` and its `capabilities`, each with `name`, `description`, `side_effects`, `timeout`, `input_schema` and `output_schema`:
+A workload that declares capabilities and has no Service is named under the table, as nobody can call it:
+
+```text
+Without a Service, so they cannot be called: pump
+```
+
+With a Service, a second table lists its replicas. `BUSY` is a replica that is running a call, and takes the next one after that:
+
+```text
+REPLICA  STATE    READY  BUSY
+valve    running  yes    no
+```
+
+JSON output carries, for each Service, `name`, `workload`, its `replicas` and its `capabilities`, each of these with `name`, `description`, `side_effects`, `timeout`, `input_schema` and `output_schema`. `without_service` is there only when no Service was given:
 
 ```json
 {
-  "agents": [
+  "services": [
     {
       "name": "sensors",
-      "state": "running",
-      "ready": true,
+      "workload": "sensors",
+      "replicas": [
+        {"name": "sensors", "state": "running", "ready": true, "busy": false}
+      ],
       "capabilities": [
         {
           "name": "moisture",
@@ -349,19 +364,21 @@ JSON output carries, for each agent, `name`, `state`, `ready` and its `capabilit
         }
       ]
     }
-  ]
+  ],
+  "without_service": []
 }
 ```
 
-Agents without capabilities are left out. Discovered capabilities belong to currently tracked instances.
+The capabilities are those the ready replicas accept, which may still run the class from before an `apply`. When none is ready they are those of the current class.
 
 ## `invoke`
 
 Call a capability and print its result:
 
 ```bash
-pyorchestrate invoke AGENT_NAME CAPABILITY \
+pyorchestrate invoke SERVICE CAPABILITY \
   [--args JSON] \
+  [--replica NAME] \
   [--timeout SECONDS] \
   [--socket ZMQ_ADDRESS] \
   [--format {table,json}]
@@ -370,9 +387,14 @@ pyorchestrate invoke AGENT_NAME CAPABILITY \
 Options:
 
 - `--args JSON`: the arguments, as a JSON object. Default: `{}`
-- `--timeout SECONDS`: how long the call may take, counted from when the
-  orchestrator receives it. It is capped by the capability's own `timeout`,
-  which applies when the option is left out
+- `--replica NAME`: the only replica that may answer, by its full name, as
+  `pyorchestrate capabilities SERVICE` shows it. When it is busy the call waits for
+  it. Default: any free replica
+- `--timeout SECONDS`: how long the call may take, the wait for a free replica
+  included, counted from when the orchestrator receives it. Once a
+  replica has the call, the capability's own `timeout` applies as well. When the
+  option is left out the call waits for a replica for at most that `timeout`, and
+  for the result for as long again
 
 ```bash
 pyorchestrate invoke valve open --args '{"zone": "B", "seconds": 5}'
@@ -388,15 +410,16 @@ Table output prints the result alone, as JSON:
 
 ```json
 {
-  "agent": "valve",
+  "service": "valve",
+  "replica": "valve",
   "capability": "open",
   "result": "Valve of zone B open for 5 s"
 }
 ```
 
-The CLI waits for the answer five seconds longer than the call may take — the
-capability's `timeout`, which it reads first with `capabilities`, or
-`--timeout` — so that the orchestrator's `504` arrives first. When even that
+The CLI waits for the answer five seconds longer than the call may take —
+`--timeout`, or twice the capability's `timeout`, which it reads first with
+`capabilities` — so that the orchestrator's `504` arrives first. When even that
 passes without an answer it prints
 `No answer within N s; the call may still be running.`: a call that has started
 is never interrupted. See [Timeouts](/learn/agents/capabilities#timeouts).
@@ -406,9 +429,10 @@ Calling a capability with side effects needs `invoke-control` in
 [Permissions](/learn/agents/capabilities#permissions). The codes an `invoke`
 can fail with are listed in [Error Responses](#error-responses).
 
-Over the raw protocol, `invoke` takes `[agent, capability]`,
-`[agent, capability, arguments]` or `[agent, capability, arguments, timeout]`,
-with `arguments` an object and `timeout` a number of seconds greater than zero.
+Over the raw protocol, `invoke` takes
+`[service, capability, arguments, timeout, replica]`, the last three optional:
+`arguments` is an object, and `timeout` a number of seconds greater than zero or
+`null`.
 
 ## `agents`
 
@@ -585,10 +609,10 @@ agent does not. Like every value in `data`, these are cut to
 `history_payload_bytes` characters: below 36, the length of an identifier,
 `workload_id` ends in `...`.
 
-Capability calls are recorded too, as `CAPABILITY_INVOKED` in category
-`capability`, with the outcome — `ok` or the error code — in `data.outcome`.
-An `invoke` refused before it reaches the capability broker — not allowed, or
-with malformed arguments — is not recorded.
+Every `invoke` is recorded too, as `CAPABILITY_INVOKED` in category
+`capability`, with the Service in `data.service` and the outcome — `ok` or the
+error code — in `data.outcome`. One that is not allowed, or has malformed
+arguments, is not recorded.
 See [Capabilities — History](/learn/agents/capabilities#history).
 
 <Note>

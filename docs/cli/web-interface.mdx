@@ -214,7 +214,7 @@ agent, where the call is written with its names, and from the calls really made:
 | Green line, with dots that run along it | A call is in progress, or the last one was less than 10 seconds ago. The dots are not single calls |
 | Grey line | It has called since the orchestrator started, or was stopped while its call waited for a replica |
 | Dotted line | It can call: the call is in its code, but it has not tried since the orchestrator started |
-| Red dotted line | The last call was refused: the Service is not registered, no replica is ready or free in time, too many calls of the agent were already waiting, the capability or its arguments do not fit, or it has side effects that the caller did not allow |
+| Red dotted line | The last call was refused: the Service is not registered, no replica is ready or free in time, too many calls of the caller were already waiting, the capability or its arguments do not fit, or it has side effects that the caller did not allow |
 | Thick bar | The Service is the way into that workload |
 | Thin line without an arrow | The workload takes values from the ConfigMap |
 
@@ -232,9 +232,10 @@ and why a call was refused. A click opens the page of a workload, the
 gateway, and [Agents](#agents) for the command interface. A client has no page: a click
 keeps its lines lit, until another click or Esc.
 
-An AI assistant and the CLI call the agents directly, not through a Service. As they can
-call every agent that has a capability, their lines are drawn only while they call, or
-when you point at them, at the command interface or at the workload.
+An AI assistant and the CLI call the Services too, through the command interface. As they
+can call every Service that has a capability, their lines are drawn only while they call,
+or when you point at them, at the command interface or at the Service. A Service whose
+name they got wrong is not drawn.
 
 Jobs are those that the [Overview](#overview) lists, and the ones behind a Service. No
 part changes place because something was called. Only a Job that starts or ends moves

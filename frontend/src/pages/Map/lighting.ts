@@ -20,18 +20,17 @@ const COMMANDS = 'door:commands';
 export function lit(model: MapModel, node: NodeId): Lit {
     const mates = together(model);
     const own = new Set(mates(node));
-    const touches = ({ from, to, kind }: Line) => (kind === 'direct'
-        // It passes through the door, and goes around the Services.
-        ? [from, to, COMMANDS].includes(node) : own.has(from) || own.has(to));
+    const touches = ({ from, to, kind }: Line) => own.has(from) || own.has(to)
+        // It passes through the door.
+        || (kind === 'open' && node === COMMANDS);
     const lines = model.lines.filter(touches);
-    const comes = new Set(lines.filter(line => line.kind === 'direct').map(line => line.from));
+    const comes = new Set(lines.filter(line => line.kind === 'open').map(line => line.from));
     lines.push(...model.lines.filter(line => line.to === COMMANDS && comes.has(line.from)));
 
     const nodes = new Set(own);
-    for (const { from, to, kind } of lines) {
+    for (const { from, to } of lines) {
         nodes.add(from);
-        // Who is called directly is not reached through its Service.
-        (kind === 'direct' ? [to] : mates(to)).forEach(id => nodes.add(id));
+        mates(to).forEach(id => nodes.add(id));
     }
     return { nodes, lines: new Set(lines.map(line => line.id)) };
 }

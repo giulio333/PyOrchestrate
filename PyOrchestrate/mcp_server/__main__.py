@@ -41,6 +41,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--service",
+        action="append",
+        metavar="NAME",
+        help=(
+            "Show only the capabilities of this Service; repeat it for more. It "
+            "limits what the model sees, not what can be called (default: all)"
+        ),
+    )
+    parser.add_argument(
         "--timeout",
         type=_positive_float,
         default=5.0,
@@ -53,7 +62,10 @@ def main(argv: Optional[List[str]] = None) -> None:
     """Parse the arguments and serve the MCP protocol on stdio."""
     args = build_parser().parse_args(argv)
     server = create_server(
-        args.address, allow_control=args.allow_control, timeout=args.timeout
+        args.address,
+        allow_control=args.allow_control,
+        timeout=args.timeout,
+        services=args.service,
     )
     server.run("stdio")
 

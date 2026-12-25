@@ -141,7 +141,7 @@ describe.each(Object.entries(CASES))('%s', (_, connections) => {
     test('calls of one Service end at the same point, on its left', () => {
         const placed = layout(model, 1440, measure);
         const ends = new Map<string, Set<string>>();
-        for (const line of model.lines.filter(item => item.kind === 'call')) {
+        for (const line of model.lines.filter(item => item.kind === 'call' || item.kind === 'open')) {
             const { x, y } = along(placed.lines[line.id]!.path).at(-1)!;
             const box = placed.boxes[line.to]!;
             expect(x).toBeLessThan(box.x);
@@ -191,7 +191,7 @@ test('what happens moves nothing', () => {
         ...mockup(),
         clients: [{ name: 'other', last: NOW }],
         refused: [refused(from('nightly-report'), 'reports', 409)],
-        calls: [called(from('mcp_server', 'client'), null, 'sensor', { running: 1 })],
+        calls: [called(from('mcp_server', 'client'), 'sensors', 'sensor', { running: 1 })],
     };
     const [before, after] = [quiet, busy]
         .map(item => layout(modelOf(item), 1440, measure)) as [Layout, Layout];

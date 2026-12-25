@@ -31,9 +31,7 @@ orchestrator = Orchestrator(config=config)
 | `run_mode` | `RunMode` | `RunMode.STOP_ON_EMPTY` | Decide se l'orchestrator termina quando non resta lavoro |
 | `history_max_events` | `int` | `5000` | Capacità dello storico degli eventi |
 | `history_payload_bytes` | `int` | `256` | Dimensione massima del payload conservato per ogni evento |
-| `capability_max_pending` | `int` | `4` | Chiamate a [capability](/it/learn/agents/capabilities) che possono essere in attesa insieme per un agent; una in più viene rifiutata con `429` |
-| `service_max_pending` | `int` | `16` | [Chiamate a Service](/it/learn/agents/capabilities#chiamare-un-service-da-un-agent) che un agent può avere insieme in corso o in attesa di una replica; una in più viene rifiutata con `429` |
-| `command_invoke_workers` | `int` | `8` | Thread worker che servono `invoke`, cioè quante chiamate a capability possono essere in attesa insieme |
+| `service_max_pending` | `int` | `16` | [Chiamate a Service](/it/learn/agents/capabilities#chiamare-un-service-da-un-agent) che un agent può avere insieme in corso o in attesa di una replica; una in più viene rifiutata con `429`. Per `invoke` conta le chiamate di un tipo di client a un Service |
 | `logs_level` | `str` | `"DEBUG"` | Livello minimo raccolto di [ciò che gli agent scrivono](/it/learn/config_and_validation#leggere-i-log-da-un-client) con il loro logger |
 | `logs_lines_per_agent` | `int` | `1000` | Righe di log tenute in memoria per ogni agent |
 
@@ -294,7 +292,7 @@ pyorchestrate status --socket tcp://192.0.2.10:5555
 ```
 
 <Warning title="Nessuna autenticazione del trasporto">
-L'interfaccia di comando non aggiunge autenticazione né cifratura a ZeroMQ. Qualsiasi client che raggiunge la porta può eseguire ogni comando in `allowed_commands`, compresi `shutdown`, `apply_manifest`, `scale_workload`, `cancel_job` e `rerun_job`, leggere le configurazioni degli agent restituite da `ps` e, tramite `invoke`, chiamare ogni capability dichiarata dagli agent, anche quelle con effetti collaterali quando `invoke-control` è consentito. Non esporla a una rete non fidata: preferisci il bind predefinito su loopback, e proteggine uno più ampio con regole di firewall, una rete privata e permessi dei comandi restrittivi. L'orchestrator scrive un avviso nel log all'avvio ogni volta che il suo indirizzo è raggiungibile da altri host.
+L'interfaccia di comando non aggiunge autenticazione né cifratura a ZeroMQ. Qualsiasi client che raggiunge la porta può eseguire ogni comando in `allowed_commands`, compresi `shutdown`, `apply_manifest`, `scale_workload`, `cancel_job` e `rerun_job`, leggere le configurazioni degli agent restituite da `ps` e, tramite `invoke`, chiamare ogni capability dei Service, anche quelle con effetti collaterali quando `invoke-control` è consentito. Non esporla a una rete non fidata: preferisci il bind predefinito su loopback, e proteggine uno più ampio con regole di firewall, una rete privata e permessi dei comandi restrittivi. L'orchestrator scrive un avviso nel log all'avvio ogni volta che il suo indirizzo è raggiungibile da altri host.
 </Warning>
 
 ## Permessi dei comandi

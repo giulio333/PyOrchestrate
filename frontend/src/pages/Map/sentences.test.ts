@@ -153,7 +153,7 @@ describe('a workload', () => {
         });
         expect(said(alone, 'workload:sampler')).toEqual({
             title: 'sampler has no Service.',
-            more: 'An AI assistant and the CLI can call it directly.',
+            more: 'Nobody can call its capabilities.',
         });
         expect(said(alone, 'workload:reader'))
             .toEqual({ title: 'reader takes values from limits and site.', more: '' });
@@ -267,12 +267,12 @@ test('the doors', () => {
 
 test('the clients', () => {
     expect(said(mockup(), 'client:mcp_server')).toEqual({
-        title: 'An AI assistant calls the agents directly.',
-        more: 'It goes through the command interface, not through a Service. Last seen 10 s ago.',
+        title: 'An AI assistant calls the Services.',
+        more: 'It goes through the command interface. Last seen 10 s ago.',
     });
     expect(said(mockup(), 'client:cli')).toEqual({
         title: 'The CLI talks to the command interface.',
-        more: 'It can also call the agents directly, without a Service. Not seen yet.',
+        more: 'It can also call the Services. Not seen yet.',
     });
     expect(said(mockup(), 'client:web_interface')).toEqual({
         title: 'This console is a client too.',
@@ -320,4 +320,22 @@ test('the note tells what is refused, then what is missing', () => {
         .toEqual({ note: 'nightly-report could not reach reports', tone: 'bad' });
     expect(note({ ...failing, refused: [...failing.refused, refused(nightly, 'archive', 404)] }))
         .toEqual({ note: 'nightly-report could not reach archive, and 1 more like it', tone: 'bad' });
+});
+
+test('a Service that only the clients call', () => {
+    const map = (changes: Partial<Connections>) => given({
+        services: [{ name: 'store', workload: 'publisher' }],
+        workloads: [deployment('publisher', { capabilities: ['save'] })], ...changes,
+    });
+    expect(said(map({}), 'service:store').more).toBe('Nothing calls it.');
+    expect(said(map({
+        clients: [{ name: 'other', last: NOW }],
+        calls: [
+            called(from('mcp_server', 'client'), 'store', 'publisher'),
+            called(from('other', 'client'), 'store', 'publisher'),
+        ],
+    }), 'service:store').more).toBe('Called by an AI assistant and another client.');
+    expect(said(map({
+        refused: [refused(from('cli', 'client'), 'store', 429, NOW)],
+    }), 'service:store').more).toMatch(/^The CLI could not reach it\. /);
 });

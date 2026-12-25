@@ -32,9 +32,7 @@ orchestrator = Orchestrator(config=config)
 | `run_mode` | `RunMode` | `RunMode.STOP_ON_EMPTY` | Decide whether the orchestrator exits when no work remains |
 | `history_max_events` | `int` | `5000` | Event history capacity |
 | `history_payload_bytes` | `int` | `256` | Maximum stored payload size for each event |
-| `capability_max_pending` | `int` | `4` | [Capability](/learn/agents/capabilities) calls one agent may have waiting at once; one more is refused with `429` |
-| `service_max_pending` | `int` | `16` | [Service calls](/learn/agents/capabilities#calling-a-service-from-an-agent) one agent may have in progress or waiting for a replica at once; one more is refused with `429` |
-| `command_invoke_workers` | `int` | `8` | Worker threads serving `invoke`, that is the capability calls that can be waiting at once |
+| `service_max_pending` | `int` | `16` | [Service calls](/learn/agents/capabilities#calling-a-service-from-an-agent) one agent may have in progress or waiting for a replica at once; one more is refused with `429`. For `invoke` it counts the calls of one kind of client to one Service |
 | `logs_level` | `str` | `"DEBUG"` | Lowest level collected of [what the agents write](/learn/config_and_validation#read-the-logs-from-a-client) with their logger |
 | `logs_lines_per_agent` | `int` | `1000` | Log lines kept in memory of each agent |
 
@@ -295,7 +293,7 @@ pyorchestrate status --socket tcp://192.0.2.10:5555
 ```
 
 <Warning title="No transport authentication">
-The command interface does not add authentication or encryption to ZeroMQ. Any client that reaches the port can run every command in `allowed_commands` — `shutdown`, `apply_manifest`, `scale_workload`, `cancel_job` and `rerun_job` included — read the agent configurations `ps` returns, and through `invoke` call every capability the agents declare, those with side effects too when `invoke-control` is allowed. Do not expose it to an untrusted network: prefer the default loopback binding, and back a wider one with firewall rules, a private network and restrictive command permissions. The orchestrator logs a warning at startup whenever the address it binds is reachable from other hosts.
+The command interface does not add authentication or encryption to ZeroMQ. Any client that reaches the port can run every command in `allowed_commands` — `shutdown`, `apply_manifest`, `scale_workload`, `cancel_job` and `rerun_job` included — read the agent configurations `ps` returns, and through `invoke` call every capability of the Services, those with side effects too when `invoke-control` is allowed. Do not expose it to an untrusted network: prefer the default loopback binding, and back a wider one with firewall rules, a private network and restrictive command permissions. The orchestrator logs a warning at startup whenever the address it binds is reachable from other hosts.
 </Warning>
 
 ## Command Permissions

@@ -27,7 +27,7 @@ Stop the script with Ctrl+C.
 import threading
 import time
 
-from PyOrchestrate import DeploymentSpec
+from PyOrchestrate import DeploymentSpec, ServiceSpec
 from PyOrchestrate.core.agent import LoopingThreadAgent, PeriodicThreadAgent
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
@@ -125,6 +125,9 @@ def build_orchestrator(address: str = ADDRESS) -> Orchestrator:
         name="garden",
     )
     orchestrator.start()
+    # Clients call a Service, and the orchestrator picks a replica that is free.
+    orchestrator.apply_service(ServiceSpec("sensors", workload="sensors"))
+    orchestrator.apply_service(ServiceSpec("valve", workload="valve"))
     orchestrator.apply(DeploymentSpec("sensors", Sensors, 1))
     orchestrator.apply(DeploymentSpec("valve", Valve, 1))
     return orchestrator
