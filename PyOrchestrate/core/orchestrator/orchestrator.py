@@ -64,7 +64,11 @@ from PyOrchestrate.core.plugins.heartbeat import (
     OrchestratorHeartbeatPlugin,
 )
 
-from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
+from PyOrchestrate.web_interface.gateway_routes import (
+    GatewayConfig,
+    RouteSpec,
+    as_tuple,
+)
 
 if TYPE_CHECKING:
     from PyOrchestrate.manifest.runtime import ManifestRuntime
@@ -829,14 +833,14 @@ class Orchestrator(BaseClass):
                 if before is not None and self.resources() != before:
                     self._generation += 1
 
-    def replace_routes(self, routes: tuple[RouteSpec, ...]) -> None:
+    def replace_routes(self, routes: list[RouteSpec] | tuple[RouteSpec, ...]) -> None:
         """Replace every Route of the running HTTP gateway.
 
         The next request uses the new Routes; the listener keeps its address and
         its token. Rejected Routes leave the previous ones serving.
 
         Args:
-            routes: The complete new set.
+            routes: The complete new set, as a list or a tuple.
 
         Raises:
             ValueError: If the Routes are invalid, or one grants side effects and
@@ -846,9 +850,9 @@ class Orchestrator(BaseClass):
         gateway, config = self._gateway, self.config.gateway
         if gateway is None or config is None:
             raise RuntimeError("The orchestrator has no running HTTP gateway")
-        updated = replace(config, routes=routes)
+        updated = replace(config, routes=as_tuple(routes, "routes"))
         with self._changing():
-            gateway.replace_routes(routes)
+            gateway.replace_routes(updated.routes)
             self.config.gateway = updated
 
     def apply_config_map(self, spec: ConfigMapSpec) -> ConfigMapSnapshot:

@@ -31,11 +31,9 @@ def main() -> None:
             max_workers=1,
             run_mode=RunMode.DAEMON,
             gateway=GatewayConfig(
-                routes=(
-                    RouteSpec(
-                        service="reports", path="/reports", capabilities=("summarize",)
-                    ),
-                ),
+                routes=[
+                    RouteSpec("reports", path="/reports", capabilities=["summarize"]),
+                ],
             ),
         )
     )

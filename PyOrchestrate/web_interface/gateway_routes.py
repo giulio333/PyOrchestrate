@@ -2,8 +2,10 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import partial
 import re
 from types import MappingProxyType
+from typing import TypeVar
 
 from PyOrchestrate.core.capabilities.service import valid_name
 
@@ -11,10 +13,45 @@ _HOST_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 _HOSTNAME = re.compile(rf"{_HOST_LABEL}(?:\.{_HOST_LABEL})*", re.ASCII | re.IGNORECASE)
 _PATH_SEGMENT = re.compile(r"[A-Za-z0-9._~-]+")
 
+_T = TypeVar("_T")
 
-@dataclass(frozen=True, kw_only=True)
+
+def as_tuple(value: list[_T] | tuple[_T, ...], name: str) -> tuple[_T, ...]:
+    """Copy a list or a tuple. A string is refused: it would split into letters."""
+    if not isinstance(value, (list, tuple)):
+        raise ValueError(f"{name} must be a list or a tuple, not {value!r}")
+    return tuple(value)
+
+
+@dataclass(frozen=True, init=False)
 class RouteSpec:
-    """Expose named Service capabilities at one exact HTTP address."""
+    """Expose some capabilities of a Service at one HTTP address.
+
+    The address is a ``path`` or a ``hostname``: give exactly one of the two.
+    Clients send it a ``POST`` with the name of the capability and its arguments.
+    A Route that is not valid is refused when the gateway starts, or by
+    ``Orchestrator.replace_routes()``.
+
+    ```python
+    RouteSpec("reports", path="/reports", capabilities=["summarize"])
+    ```
+
+    Args:
+        service: Name of the Service to call, the one given to ``ServiceSpec``.
+        capabilities: List or tuple with the names of the capabilities clients can
+            call, at least one. The others stay hidden.
+        hostname: Host name to answer at, such as ``"reports.example.com"``, without
+            a port. Requests go to its ``/``.
+        path: Path to answer at, such as ``"/reports"``. It must match exactly,
+            upper and lower case included.
+        side_effect_capabilities: List or tuple with the names, among
+            ``capabilities``, that clients can call even though they are declared
+            with ``side_effects=True``. The gateway then needs a token: see
+            ``GatewayConfig.auth_token_env``.
+
+    Raises:
+        ValueError: If a group of names is not a list or a tuple.
+    """
 
     service: str
     capabilities: tuple[str, ...]
@@ -22,10 +59,58 @@ class RouteSpec:
     path: str | None = None
     side_effect_capabilities: tuple[str, ...] = ()
 
+    # Written by hand to accept lists while the fields stay tuples.
+    def __init__(
+        self,
+        service: str,
+        *,
+        capabilities: list[str] | tuple[str, ...],
+        hostname: str | None = None,
+        path: str | None = None,
+        side_effect_capabilities: list[str] | tuple[str, ...] = (),
+    ) -> None:
+        effects = as_tuple(side_effect_capabilities, "side_effect_capabilities")
+        # The class is frozen, so a plain assignment would raise.
+        store = partial(object.__setattr__, self)
+        store("service", service)
+        store("capabilities", as_tuple(capabilities, "capabilities"))
+        store("hostname", hostname)
+        store("path", path)
+        store("side_effect_capabilities", effects)
 
-@dataclass(frozen=True, kw_only=True)
+
+@dataclass(frozen=True, init=False)
 class GatewayConfig:
-    """Enable an orchestrator-owned HTTP listener for the configured Routes."""
+    """Let HTTP clients call the Services of an orchestrator.
+
+    Pass it as ``gateway`` to ``Orchestrator.Config``: the orchestrator opens the
+    address when it starts and closes it when it stops. It needs the ``web`` extra.
+
+    ```python
+    GatewayConfig(
+        routes=[
+            RouteSpec("reports", path="/reports", capabilities=["summarize"]),
+        ],
+        port=8080,
+    )
+    ```
+
+    Args:
+        routes: List or tuple of the Routes to serve. It can be empty, to add them
+            later with ``Orchestrator.replace_routes()``.
+        host: Address to listen on. The default is reachable from this machine
+            only; ``"0.0.0.0"`` listens on every IPv4 interface.
+        port: Port to listen on. With 0 the system chooses a free one, which
+            ``Orchestrator.gateway_address`` tells after the start.
+        timeout: Seconds a request may take before the client gets a 504.
+        auth_token_env: Name of the environment variable that holds the bearer
+            token, not the token itself. When it is set, every request to a Route
+            must send the token. None asks for no token.
+
+    Raises:
+        ValueError: If ``routes`` is not a list or a tuple, or if ``host``, ``port``
+            or ``auth_token_env`` is not valid.
+    """
 
     routes: tuple[RouteSpec, ...]
     host: str = "127.0.0.1"
@@ -33,15 +118,29 @@ class GatewayConfig:
     timeout: float = 5.0
     auth_token_env: str | None = None
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.routes, tuple):
-            raise ValueError("Gateway routes must be a tuple of RouteSpec values")
-        if not valid_name(self.host):
+    # Written by hand to accept a list while the field stays a tuple.
+    def __init__(
+        self,
+        *,
+        routes: list[RouteSpec] | tuple[RouteSpec, ...],
+        host: str = "127.0.0.1",
+        port: int = 8001,
+        timeout: float = 5.0,
+        auth_token_env: str | None = None,
+    ) -> None:
+        if not valid_name(host):
             raise ValueError("Invalid gateway bind host")
-        if type(self.port) is not int or not 0 <= self.port <= 65535:
+        if type(port) is not int or not 0 <= port <= 65535:
             raise ValueError("Invalid gateway bind port")
-        if self.auth_token_env is not None and not valid_name(self.auth_token_env):
+        if auth_token_env is not None and not valid_name(auth_token_env):
             raise ValueError("Invalid gateway token environment variable name")
+        # The class is frozen, so a plain assignment would raise.
+        store = partial(object.__setattr__, self)
+        store("routes", as_tuple(routes, "routes"))
+        store("host", host)
+        store("port", port)
+        store("timeout", timeout)
+        store("auth_token_env", auth_token_env)
 
 
 def _normalize_hostname(value: str) -> str:

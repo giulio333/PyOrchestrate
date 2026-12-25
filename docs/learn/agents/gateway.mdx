@@ -47,20 +47,23 @@ orchestrator = Orchestrator(
     Orchestrator.Config(
         run_mode=RunMode.DAEMON,
         gateway=GatewayConfig(
-            routes=(
-                RouteSpec(service="reports", path="/reports", capabilities=("summarize",)),
+            routes=[
+                RouteSpec("reports", path="/reports", capabilities=["summarize"]),
                 RouteSpec(
-                    service="reports",
+                    "reports",
                     hostname="reports.example.com",
-                    capabilities=("summarize",),
+                    capabilities=["summarize"],
                 ),
-            ),
+            ],
         ),
     )
 )
 orchestrator.apply_service(ServiceSpec("reports", "report-workers"))
 orchestrator.start()
 ```
+
+The [API reference](/api/web) describes every setting of `GatewayConfig` and
+`RouteSpec`.
 
 Set `host` and `port` on `GatewayConfig` to choose another bind address. With
 `port=0`, the OS chooses a free port, available from
@@ -94,14 +97,14 @@ the public edge.
 
 ```python
 config = GatewayConfig(
-    routes=(
+    routes=[
         RouteSpec(
-            service="reports",
+            "reports",
             path="/reports",
-            capabilities=("summarize", "publish"),
-            side_effect_capabilities=("publish",),
+            capabilities=["summarize", "publish"],
+            side_effect_capabilities=["publish"],
         ),
-    ),
+    ],
     auth_token_env="REPORTS_GATEWAY_TOKEN",
 )
 ```
