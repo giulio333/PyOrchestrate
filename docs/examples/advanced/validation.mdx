@@ -113,16 +113,16 @@ if __name__ == "__main__":
     run_validation_example()
 ```
 
-All three agents are started. Registration does not validate anything: an agent
-validates inside `BaseAgent.run()`, after its process has already been started
-and before plugin initialization, `setup()` and `execute()`. So
-`simple_agent_error` starts like the others, fails validation on
-`threshold=150`, and terminates with `AgentTerminationStatus.ERROR` without ever
-reaching `execute()`. It also reports the failure to the orchestrator, so the
-message reaches `pyorchestrate history --type agent_error` and the callbacks
-registered for `OrchestratorEvent.AGENT_ERROR`.
+The first Job never starts. `apply()` validates the configuration before it
+accepts the workload, and `threshold=150` is an error: it raises `ValueError`,
+which the example prints, and no agent is created for `invalid`.
 
-`simple_agent_warning` passes with a warning and runs normally. See
+`validated` passes and runs. A warning alone would not stop it either: with
+`debug=True` and a threshold in the range, this policy accepts the configuration
+and the warning goes to the log.
+
+The agent validates its configuration again when it runs, before plugin
+initialization, `setup()` and `execute()`. See
 [Configuration and Validation](/learn/config_and_validation) for the full
 policy.
 
@@ -199,3 +199,4 @@ if __name__ == "__main__":
     valid = SimpleAgent.Config(threshold=10, debug=False)
     orchestrator.apply(JobSpec("validated", AgentTemplate(SimpleAgent, valid)))
     orchestrator.join()
+```

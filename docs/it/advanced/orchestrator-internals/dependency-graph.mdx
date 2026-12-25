@@ -1,0 +1,14 @@
+---
+title: "Readiness applicativa"
+description: "Coordina in modo esplicito la readiness tra workload."
+---
+
+La pianificazione dei workload si basa sulla capacità e su ciò che è stato accettato. La readiness
+applicativa riguarda invece l'agent o il protocollo che serve. Per le chiamate che passano dal
+[broker delle capability](/it/learn/agents/capabilities), il destinatario deve essere attivo
+e pronto. Se il codice dell'applicazione ha bisogno che un altro workload sia pronto prima di
+lavorare, usa il protocollo di readiness di quel workload con un'attesa limitata.
+
+L'[esempio sulla readiness](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_readiness_barrier.py)
+usa due Job basati su processo e un indicatore di readiness. Se un Job attende l'altro, dai al
+motore capacità sufficiente per entrambi.

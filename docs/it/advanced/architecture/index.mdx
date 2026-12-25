@@ -1,0 +1,265 @@
+---
+title: Architettura
+description: Come si combinano ciò che chiedi per un workload, l'osservazione dell'esecuzione e le chiamate alle capability.
+---
+
+PyOrchestrate viene eseguito dentro un'applicazione Python. Un orchestrator supervisiona
+agent in esecuzione su thread o processi e fornisce le interfacce per gestirli. Il suo
+workload controller trasforma ciò che dichiari in tentativi di esecuzione; componenti
+separati osservano l'esecuzione e instradano i messaggi e le chiamate alle capability.
+
+## Dal workload agli agent in esecuzione
+
+1. L'applicazione avvia un orchestrator e applica un [Job o un Deployment](/it/learn/orchestrator/index)
+   che contiene un template di agent. `apply()` restituisce uno snapshot di ciò che è stato
+   accettato; non attende che un agent si avvii o sia pronto.
+2. Il workload controller confronta la richiesta con le istanze attuali e le allinea.
+   Un Job punta a un risultato finale; un Deployment mantiene il numero desiderato di repliche.
+   Le istanze che possono partire attendono capacità nel worker pool condiviso.
+3. Il controller riserva uno slot per un tentativo. Il lifecycle manager costruisce e avvia
+   l'agent fuori dal thread del controller. Un tentativo è identificato da un identificatore di
+   istanza e da una generazione, quindi un nuovo tentativo è distinto dall'esecuzione precedente
+   della stessa istanza.
+4. Il message router riceve i messaggi degli agent, compresa la readiness. Il runtime monitor
+   osserva quando l'avvio è definito e l'uscita effettiva. Riporta l'esito finale; il controller
+   aggiorna allora il workload, rilascia la riserva e decide se serve altro lavoro o un nuovo
+   tentativo.
+
+Readiness e uscita rispondono a domande diverse: un agent pronto può ricevere chiamate alle
+capability, mentre un agent in arresto occupa ancora il suo slot worker finché il runtime non è
+uscito e l'avvio non è definito. Così un sostituto non può consumare capacità ancora in uso.
+
+Per le singole responsabilità e i casi di errore, vedi i
+[componenti interni dell'orchestrator](/it/advanced/orchestrator-internals/index), il
+[lifecycle manager](/it/advanced/orchestrator-internals/lifecycle-manager), il
+[worker pool](/it/advanced/orchestrator-internals/worker-pool) e il
+[runtime monitor](/it/advanced/orchestrator-internals/runtime-monitor).
+
+## Configurazione e revisioni
+
+Un `AgentTemplate` indica la classe di agent, la configurazione e i plugin. Una spec che riceve
+solo la classe ne ricava un template, con i valori predefiniti della classe.
+Può collegare valori presi dalle [ConfigMap](/it/learn/orchestrator/config-maps). Applicare un
+workload risolve quei valori in una revisione del template; cambiare solo una ConfigMap non
+riavvia le istanze in esecuzione. Le istanze mantengono la revisione assegnata, anche mentre sono
+in coda o in attesa di un nuovo tentativo. Per portare le repliche a una nuova revisione, vedi
+[Revisioni del template di un Deployment](/it/learn/orchestrator/deployments#revisioni-del-template).
+
+## Chiamate e controllo
+
+Una [capability](/it/learn/agents/capabilities) è un metodo di un agent esposto per essere chiamato
+su richiesta. Il broker delle capability valida le richieste e le instrada verso i tentativi degli
+agent. Un Service con nome corrisponde a un workload e seleziona una replica pronta, compatibile e
+con capacità disponibile. Gli agent gestiti possono chiamare direttamente i Service; il
+[gateway HTTP](/it/learn/agents/gateway), facoltativo, espone capability selezionate di un Service
+attraverso le Route configurate. Il gateway e le chiamate interne condividono l'ammissione ai
+Service, ma le chiamate interne non richiedono il gateway.
+
+L'[interfaccia di comando](/it/advanced/orchestrator-internals/command-interface), facoltativa,
+permette il controllo dall'esterno e le chiamate dirette alle capability. La CLI, l'interfaccia web
+e il server MCP passano da qui; l'interfaccia web e il server MCP sono adattatori separati. I
+messaggi degli agent sono gestiti dal
+[message router](/it/advanced/orchestrator-internals/message-router), mentre
+l'[event bus](/it/advanced/orchestrator-internals/event-bus) registra uno storico limitato e chiama
+le callback. I plugin di comunicazione offrono altri pattern di messaggistica tra i componenti
+dell'applicazione.
+
+## Il percorso di una chiamata a un Service
+
+Una chiamata a un Service non va mai direttamente da un agent a un altro. Quando un agent esegue
+`self.call_service("bar", "brew", {})`, sia la richiesta sia la risposta passano
+dall'orchestrator, che conosce le repliche e sa quale è libera.
+In questo esempio l'agent `till`, la cassa, chiede un caffè. `bar` è il Service, dietro cui ci sono
+le repliche di un Deployment `barista`, e `brew` è la capability che prepara il caffè.
+
+La chiamata è sincrona: il thread che la fa si ferma lì finché il risultato non è tornato
+indietro.
+
+```mermaid
+sequenceDiagram
+    participant T as till
+    participant O as Orchestrator
+    participant B as barista
+    T->>+O: richiesta: un caffè
+    Note over T: call_service<br/>attende qui
+    O->>+B: richiesta: un caffè
+    Note over B: esegue brew()
+    B-->>-O: risultato: caffè pronto
+    O-->>-T: risultato: caffè pronto
+    Note over T: prosegue con<br/>il risultato
+```
+
+Ogni freccia qui sopra passa da un canale. Da qui in poi i diagrammi mostrano agent basati su
+processo. Quelli basati su thread seguono lo stesso percorso, ma consegnano i loro messaggi
+direttamente all'orchestrator, senza una pipe. Questo è lo stesso viaggio con i canali disegnati:
+
+```mermaid
+flowchart TB
+    T["<b>till</b><br/>chiama il Service"]
+    B["<b>barista</b><br/>una replica libera, esegue brew()"]
+    ST[("<b>PIPE</b><br/>di till")]
+    SB[("<b>PIPE</b><br/>di questo barista")]
+    O["<b>Orchestrator</b><br/>sceglie la replica"]
+    P[("<b>CODA RISPOSTE</b><br/>di till")]
+    R[("<b>CODA RICHIESTE</b><br/>di questo barista")]
+
+    T -->|"1. richiesta: un caffè"| ST
+    B -->|"3. risultato: caffè pronto"| SB
+    ST --> O
+    SB --> O
+    O -->|"2. richiesta: un caffè"| R
+    O -->|"4. risultato: caffè pronto"| P
+    R --> B
+    P --> T
+
+    classDef pipe fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef request fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
+    classDef reply fill:#bbf7d0,stroke:#15803d,color:#1f2937
+    class ST,SB pipe
+    class R request
+    class P reply
+```
+
+1. `till` scrive la richiesta nella sua pipe, poi attende sulla sua coda delle risposte.
+2. L'orchestrator sceglie una replica pronta e libera e passa la richiesta alla sua coda delle richieste.
+3. La replica esegue `brew()` e scrive il risultato nella propria pipe.
+4. L'orchestrator scrive il risultato nella coda delle risposte di `till`, che prosegue.
+
+Questi messaggi viaggiano su tre tipi di canale:
+
+| Canale | Chi scrive | Chi legge | Quanti |
+|---|---|---|---|
+| Pipe | Un agent basato su processo | L'orchestrator | Una per agent basato su processo |
+| Coda delle richieste | L'orchestrator | Un agent | Una per agent che dichiara capability |
+| Coda delle risposte | L'orchestrator | Un agent | Una per agent di un workload |
+
+Per esempio, una cassa e tre baristi basati su processo usano quattro pipe e quattro code delle
+risposte (una per agent) e tre code delle richieste (una per barista). Ogni nuovo barista ne
+aggiunge una di ciascun tipo. La cassa non ha una coda delle richieste perché non dichiara
+capability.
+
+Ogni canale appartiene a un solo agent. Un processo che muore mentre scrive, anche terminato dal
+sistema, rende inutilizzabile solo la propria pipe: gli altri proseguono. Gli agent basati su
+thread non hanno bisogno di una pipe: consegnano direttamente i loro messaggi, nella memoria
+dell'orchestrator.
+
+La pipe trasporta anche gli altri messaggi dell'agent, come la readiness. Il
+[message router](/it/advanced/orchestrator-internals/message-router) legge tutte le pipe e
+consegna richieste e risultati al broker delle capability. Il broker ricorda chi attende ogni
+risultato e quali repliche sono occupate.
+
+### Più chiamate da un solo chiamante
+
+`call_service` blocca il thread che la chiama finché non arriva il risultato. Per avere più
+chiamate in corso, un agent le fa da più thread.
+
+Tutte le risposte tornano sulla stessa coda delle risposte. Un thread dell'agent, avviato dalla
+prima chiamata, è l'unico a leggerla, e consegna ogni risposta alla chiamata che la attende, in
+qualunque ordine arrivino. La risposta a una chiamata già scaduta viene scartata.
+
+Un agent può avere insieme `service_max_pending` chiamate in corso o in attesa di una replica, 16
+se non [lo cambi](/it/cli/configuration). Una in più viene rifiutata subito con `429`. Quando
+all'agent viene chiesto di fermarsi, le chiamate in corso falliscono subito con `503`: le repliche
+finiscono il loro lavoro, ma i risultati vanno persi.
+
+Ogni replica ha un proprio limite: esegue una chiamata a un Service alla volta. I tre casi che
+seguono mostrano come si combinano i due lati.
+
+#### Una cassa, due baristi
+
+Una cassa con due thread invia due richieste, e ciascuna va a un barista libero. Con un solo thread
+attenderebbe il primo caffè prima di chiedere il secondo, e il barista 2 resterebbe inattivo:
+
+```mermaid
+flowchart LR
+    T1["<b>cassa</b><br/>due thread"] -->|"due richieste"| S[("<b>PIPE</b><br/>della cassa")]
+    S --> O["<b>Orchestrator</b>"]
+    O --> R1[("<b>RICHIESTA</b><br/>del barista 1")] --> B1["<b>barista 1</b><br/>al lavoro"]
+    O --> R2[("<b>RICHIESTA</b><br/>del barista 2")] --> B2["<b>barista 2</b><br/>al lavoro"]
+
+    classDef pipe fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef request fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
+    class S pipe
+    class R1,R2 request
+```
+
+#### Due casse, un barista
+
+Ora il limite è la replica. Prepara un caffè alla volta, quindi la richiesta della seconda cassa
+attende nell'orchestrator, dietro quelle arrivate prima. Il barista la riceve appena il primo caffè
+è pronto:
+
+```mermaid
+flowchart LR
+    T1["<b>cassa 1</b>"] --> S1[("<b>PIPE</b><br/>della cassa 1")] --> O["<b>Orchestrator</b>"]
+    T2["<b>cassa 2</b>"] --> S2[("<b>PIPE</b><br/>della cassa 2")] --> O
+    O --> R1[("<b>RICHIESTA</b><br/>del barista")] --> B1["<b>barista</b><br/>al lavoro per la cassa 1"]
+    O --> L[("<b>IN ATTESA</b><br/>richiesta della cassa 2")]
+    L -.->|"quando il barista è libero"| R1
+
+    classDef pipe fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef request fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
+    classDef waiting fill:#e5e7eb,stroke:#4b5563,color:#1f2937
+    class S1,S2 pipe
+    class R1 request
+    class L waiting
+```
+
+La seconda cassa attende fino al `timeout` della sua chiamata. Se il tempo scade prima, la chiamata
+finisce con `504` e il barista non vede mai la richiesta. La richiesta lascia la fila anche quando
+l'orchestrator arresta la cassa, o quando la cassa muore. Se il barista viene sostituito, la prende
+quello nuovo.
+
+#### N casse, N baristi
+
+Con un barista libero per ogni cassa, tutte le chiamate vengono eseguite insieme:
+
+```mermaid
+flowchart LR
+    T1["<b>cassa 1</b>"] --> S1[("<b>PIPE</b><br/>della cassa 1")] --> O["<b>Orchestrator</b>"]
+    T2["<b>cassa 2</b>"] --> S2[("<b>PIPE</b><br/>della cassa 2")] --> O
+    TN["<b>cassa N</b>"] --> SN[("<b>PIPE</b><br/>della cassa N")] --> O
+    O --> R1[("<b>RICHIESTA</b><br/>del barista 1")] --> B1["<b>barista 1</b><br/>al lavoro"]
+    O --> R2[("<b>RICHIESTA</b><br/>del barista 2")] --> B2["<b>barista 2</b><br/>al lavoro"]
+    O --> RN[("<b>RICHIESTA</b><br/>del barista N")] --> BN["<b>barista N</b><br/>al lavoro"]
+
+    classDef pipe fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef request fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
+    class S1,S2,SN pipe
+    class R1,R2,RN request
+```
+
+I risultati tornano attraverso le pipe dei baristi, e ogni cassa legge solo la propria coda delle
+risposte. Nessuna risposta può finire alla cassa sbagliata:
+
+```mermaid
+flowchart LR
+    B1["<b>barista 1</b>"] --> S1[("<b>PIPE</b><br/>del barista 1")] --> O["<b>Orchestrator</b>"]
+    B2["<b>barista 2</b>"] --> S2[("<b>PIPE</b><br/>del barista 2")] --> O
+    BN["<b>barista N</b>"] --> SN[("<b>PIPE</b><br/>del barista N")] --> O
+    O --> P1[("<b>RISPOSTA</b><br/>della cassa 1")] --> T1["<b>cassa 1</b>"]
+    O --> P2[("<b>RISPOSTA</b><br/>della cassa 2")] --> T2["<b>cassa 2</b>"]
+    O --> PN[("<b>RISPOSTA</b><br/>della cassa N")] --> TN["<b>cassa N</b>"]
+
+    classDef pipe fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef reply fill:#bbf7d0,stroke:#15803d,color:#1f2937
+    class S1,S2,SN pipe
+    class P1,P2,PN reply
+```
+
+Le chiamate eseguite insieme sono quindi al massimo quante i thread che chiamano o quante le repliche
+libere, il minore dei due, e le altre attendono. Aggiungere repliche non accelera un agent che
+chiama il Service in un ciclo da un solo thread. Il
+[gateway HTTP](/it/learn/agents/gateway) non usa una coda delle risposte, e
+`service_max_pending` non lo riguarda. Nemmeno le sue richieste attendono una replica occupata:
+vengono rifiutate subito con `429`.
+
+## Continuare a esplorare
+
+- Comincia dall'[introduzione](/it/learn/introduction/index) e dagli esempi eseguibili di
+  [Job](/it/learn/orchestrator/jobs) o [Deployment](/it/learn/orchestrator/deployments) per
+  costruire un'applicazione.
+- Leggi i [componenti interni dell'orchestrator](/it/advanced/orchestrator-internals/index) per
+  capire chi si occupa di cosa, poi segui la pagina di ogni componente per i dettagli.
+- Leggi il [message channel](/it/advanced/utilities/message-channel) e le
+  [utilità di base](/it/advanced/utilities/index) per il trasporto e gli elementi condivisi.

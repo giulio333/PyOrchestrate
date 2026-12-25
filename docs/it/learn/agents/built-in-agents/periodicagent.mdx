@@ -108,7 +108,7 @@ sequenceDiagram
     Agent->>StateEvents: close_event.set()
 ```
 
-Un limite finito conta le iterazioni tentate. Una `RecoverableException` in `runner()` viene registrata nel log e consuma un’iterazione; la successiva attende comunque `execution_interval`. Una `NonRecoverableException` in `runner()` fa fallire subito il tentativo. Un arresto cooperativo prima del limite registra una cancellazione. Consulta il [runtime monitor](/advanced/orchestrator-internals/runtime-monitor).
+Un limite finito conta le iterazioni tentate. Una `RecoverableException` in `runner()` viene registrata nel log e consuma un’iterazione; la successiva attende comunque `execution_interval`. Una `NonRecoverableException` in `runner()` fa fallire subito il tentativo. Un arresto cooperativo prima del limite registra una cancellazione. Consulta il [runtime monitor](/it/advanced/orchestrator-internals/runtime-monitor).
 
 ## Configurazione
 
@@ -336,7 +336,7 @@ class CPUMonitorAgent(PeriodicProcessAgent):
 
 Mentre è in esecuzione, `pyorchestrate agents` mostra quali di questi metodi usa una
 classe e cosa correggere, per esempio un `super()` mancante. Consulta
-[`agents`](/cli/runtime-commands#agents) (in inglese).
+[`agents`](/it/cli/runtime-commands#agents).
 
 ## Uso avanzato
 

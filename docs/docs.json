@@ -267,12 +267,95 @@
             ]
           },
           {
+            "tab": "CLI",
+            "groups": [
+              {
+                "group": "Riferimento CLI",
+                "pages": [
+                  "it/cli/index",
+                  "it/cli/runtime-commands",
+                  "it/cli/configuration",
+                  "it/cli/web-interface",
+                  "it/cli/mcp-server",
+                  "it/cli/examples"
+                ]
+              }
+            ]
+          },
+          {
             "tab": "Esempi",
             "groups": [
               {
+                "group": "Panoramica",
+                "pages": [
+                  "it/examples/index"
+                ]
+              },
+              {
                 "group": "Esempi di base",
                 "pages": [
+                  "it/examples/basic/project-initialization",
                   "it/examples/basic/standalone-agent"
+                ]
+              },
+              {
+                "group": "Esempi avanzati",
+                "pages": [
+                  "it/examples/advanced/heartbeat-plugin",
+                  "it/examples/advanced/multiple-agents",
+                  "it/examples/advanced/validation"
+                ]
+              },
+              {
+                "group": "Eventi",
+                "pages": [
+                  "it/examples/events/agent-state-events"
+                ]
+              }
+            ]
+          },
+          {
+            "tab": "Avanzate",
+            "groups": [
+              {
+                "group": "Panoramica",
+                "pages": [
+                  "it/advanced/index"
+                ]
+              },
+              {
+                "group": "Componenti interni dell'orchestrator",
+                "pages": [
+                  "it/advanced/orchestrator-internals/index",
+                  "it/advanced/orchestrator-internals/dependency-graph",
+                  "it/advanced/orchestrator-internals/lifecycle-manager",
+                  "it/advanced/orchestrator-internals/worker-pool",
+                  "it/advanced/orchestrator-internals/runtime-monitor",
+                  "it/advanced/orchestrator-internals/event-bus",
+                  "it/advanced/orchestrator-internals/message-router",
+                  "it/advanced/orchestrator-internals/log-collector",
+                  "it/advanced/orchestrator-internals/command-interface"
+                ]
+              },
+              {
+                "group": "Utilità di base",
+                "pages": [
+                  "it/advanced/utilities/index",
+                  "it/advanced/utilities/event-manager",
+                  "it/advanced/utilities/plugin-manager",
+                  "it/advanced/utilities/message-channel"
+                ]
+              },
+              {
+                "group": "Architettura",
+                "pages": [
+                  "it/advanced/architecture/index"
+                ]
+              },
+              {
+                "group": "Agent integrati",
+                "pages": [
+                  "it/advanced/built-in-agents/index"
                 ]
               }
             ]

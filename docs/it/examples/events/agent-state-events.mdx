@@ -1,0 +1,131 @@
+---
+title: Uso degli eventi di stato
+description: Sincronizza il tuo codice con le fasi del ciclo di vita di un agent standalone.
+---
+
+Questo esempio mostra come usare gli eventi di stato di un agent per sincronizzare le operazioni quando lo esegui in **modalità standalone** (senza un **orchestrator**).
+
+## Panoramica
+
+Gli agent PyOrchestrate offrono eventi di stato con cui attendere fasi precise del loro ciclo di vita. Sono particolarmente utili quando esegui gli agent in **modalità standalone**, perché ti permettono di coordinare le attività in base allo stato attuale dell'agent.
+
+In questo esempio creiamo un semplice agent contatore che conta fino a un limite configurato, e mostriamo come usare i suoi eventi di stato.
+
+## Implementare un agent
+
+Creiamo un semplice agent periodico chiamato `SimpleCounterAgent`:
+
+```python
+from PyOrchestrate.core.agent import PeriodicProcessAgent
+
+
+class SimpleCounterAgent(PeriodicProcessAgent):
+
+    class Config(PeriodicProcessAgent.Config):
+        # Maximum number to count to
+        limit: int = 10
+        # Interval between numbers in seconds
+        execution_interval: float = 0.5
+
+    config: Config
+
+    def setup(self) -> None:
+        """
+        Agent initialization: logs the setup information.
+        """
+        super().setup()
+
+        self.count = 0
+
+    def runner(self) -> None:
+        """
+        Counts up to the configured maximum number with regular intervals.
+        """
+        super().runner()
+
+        self.count += 1
+        self.logger.info(f"Count: {self.count} of {self.config.limit}")
+```
+
+Il metodo `runner` viene eseguito periodicamente secondo l'intervallo configurato, e a ogni esecuzione incrementa il contatore e ne scrive il valore nel log. Un esempio così semplice ci permette di concentrarci sugli eventi di stato.
+
+<Tip title="Configurazione">
+Gli agent PyOrchestrate usano una classe `Config` annidata per la configurazione. Quando estendi un agent, puoi sovrascrivere attributi integrati come `execution_interval` e `limit` nella tua classe `Config`. Questo mantiene la sicurezza dei tipi e consente la validazione dei parametri.
+</Tip>
+
+## Usare gli eventi di stato
+
+Gli eventi di stato ti permettono di coordinarti con il ciclo di vita di un agent. Quando esegui un agent in modalità standalone (non gestito da un orchestrator), puoi usarli per sincronizzare le operazioni:
+
+```python
+if __name__ == "__main__":
+
+    agent = SimpleCounterAgent()
+    agent.start()
+
+    agent.state_events.start_event.wait()
+    print("Agent started.")
+
+    agent.state_events.ready_event.wait()
+    print("Agent ready.")
+
+    agent.state_events.close_event.wait()
+    print("Agent closed.")
+```
+
+Questo codice mostra come:
+
+1. Attendere l'avvio dell'agent (`start_event`): l'agent ha iniziato l'inizializzazione
+2. Attendere che l'agent sia pronto (`ready_event`): l'agent ha completato il setup e sta eseguendo la sua funzione principale
+3. Attendere `close_event` per sapere che la pulizia del ciclo di vita è finita. Il runtime monitor conferma separatamente l'uscita effettiva.
+
+Questi eventi di stato funzionano sia con gli agent basati su processo sia con quelli basati su thread, e sono quindi uno strumento potente per coordinare le operazioni in applicazioni complesse.
+
+## Esempio completo
+Ecco l'esempio completo, con l'agent e la funzione principale:
+
+```python
+from PyOrchestrate.core.agent import PeriodicProcessAgent
+
+
+class SimpleCounterAgent(PeriodicProcessAgent):
+
+    class Config(PeriodicProcessAgent.Config):
+        # Maximum number to count to
+        limit: int = 10
+        # Interval between numbers in seconds
+        execution_interval: float = 0.5
+
+    config: Config
+
+    def setup(self) -> None:
+        """
+        Agent initialization: logs the setup information.
+        """
+        super().setup()
+
+        self.count = 0
+
+    def runner(self) -> None:
+        """
+        Counts up to the configured maximum number with regular intervals.
+        """
+        super().runner()
+
+        self.count += 1
+        self.logger.info(f"Count: {self.count} of {self.config.limit}")
+
+if __name__ == "__main__":
+
+    agent = SimpleCounterAgent()
+    agent.start()
+
+    agent.state_events.start_event.wait()
+    print("Agent started.")
+
+    agent.state_events.ready_event.wait()
+    print("Agent ready.")
+
+    agent.state_events.close_event.wait()
+    print("Agent closed.")
+```

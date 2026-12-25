@@ -1,0 +1,149 @@
+---
+title: MessageRouter
+description: Come i messaggi degli agent diventano eventi, risposte alle capability e voci dello storico.
+---
+
+`MessageRouter` ha un `ChannelHandler` in background che legge i messaggi `STATUS` degli agent dall'`AgentInbox` dell'orchestrator ed emette le callback corrispondenti tramite un `EventManager`. Ogni agent basato su processo scrive in una propria pipe, quindi uno che muore mentre scrive non può fermare il router o gli altri agent: vedi [I messaggi degli agent](/it/advanced/utilities/message-channel#i-messaggi-degli-agent).
+
+## Corrispondenza attuale
+
+| `ServiceMessage.payload["event"]` | Evento emesso | Dati della callback |
+|---|---|---|
+| `agent_started` | `OrchestratorEvent.AGENT_STARTED` | `agent_name` |
+| `agent_ready` | `OrchestratorEvent.AGENT_READY` | `agent_name` |
+| `agent_close` | Ritira la readiness di un tentativo gestito | — |
+| `agent_heartbeat` | `OrchestratorEvent.AGENT_HEARTBEAT` | `agent_name` |
+| `service_request` | Nessuno: passato al `CapabilityBroker` | — |
+| `capability_result` | Nessuno: passato al `CapabilityBroker` | — |
+| `agent_error` (o il vecchio `ERROR`) | `OrchestratorEvent.AGENT_ERROR` | `agent_name`, `error_message` |
+
+I messaggi il cui tipo principale non è `STATUS`, e i valori di evento sconosciuti, vengono scritti nel log e ignorati.
+
+Il router alimenta anche il `CapabilityBroker` dell'orchestrator, che serve le chiamate alle
+[capability](/it/learn/agents/capabilities): `agent_ready` gli dice che la generazione
+dell'agent sta servendo le sue capability, una generazione terminata fa fallire con `502` le
+chiamate che la stavano ancora aspettando, e `capability_result`, la risposta a una chiamata,
+viene consegnato alla chiamata che lo attende. `service_request` è una `call_service` fatta da
+un agent: il broker sceglie una replica, tiene la chiamata in attesa di una libera o risponde con
+un errore. Nessuno di questi emette un evento: il broker conta le chiamate, e il
+[comando `connections`](/it/advanced/orchestrator-internals/command-interface#leggere-le-connessioni)
+le riporta. Vedi
+[Il percorso di una chiamata a un Service](/it/advanced/architecture/index#il-percorso-di-una-chiamata-a-un-service).
+
+`agent_close` esclude un tentativo gestito dall'ammissione delle chiamate alle capability. Una
+readiness arrivata in ritardo per quella chiave resta ritirata, e le chiamate già ammesse possono
+ancora rispondere. L'orchestrator pubblica `AGENT_TERMINATED` e l'eventuale errore di un tentativo
+gestito in base all'osservazione finale del [runtime monitor](/it/advanced/orchestrator-internals/runtime-monitor). Una chiusura nel vecchio formato, da una
+sorgente non gestita, può ancora essere instradata come notifica di terminazione.
+
+## Costruzione e ciclo di vita
+
+L'orchestrator costruisce e avvia il router automaticamente:
+
+```python
+self.message_router = MessageRouter(
+    self.event_bus,
+    self.msg_channel,
+    self.logger,
+)
+self.message_router.start()
+```
+
+I metodi principali sono:
+
+```python
+router.start()
+router.is_running()
+router.stop(timeout=2.0)
+```
+
+`stop()` avvisa il `ChannelHandler` interno, attende fino al timeout indicato, poi abbandona il riferimento all'handler. L'implementazione non promette che ogni messaggio in coda venga elaborato prima del ritorno.
+
+## Arresto del thread di polling
+
+Il `ChannelHandler` fa polling in un thread daemon, quindi non tiene mai attivo l'interprete. Due
+regole evitano che quel thread trasformi un'uscita normale in un crash. Valgono per ogni handler,
+compreso quello che appartiene a
+[CommandInterface](/it/advanced/orchestrator-internals/command-interface):
+
+- **Un canale chiuso conclude il ciclo.** Quando `receive()` solleva un'eccezione perché la inbox,
+  l'handle della coda o il socket ZeroMQ non esiste più, l'handler esce dal ciclo e scrive nel log
+  una sola riga `debug`. Non segnala un errore per poi riprovare, perché ripeterebbe lo stesso
+  fallimento a ogni polling.
+- **`atexit` ferma ciò che è rimasto.** Un handler ancora in esecuzione quando l'interprete
+  comincia a uscire viene avvisato e atteso da un hook `atexit`, registrato all'avvio
+  dell'handler. Anche le applicazioni che non chiamano mai `Orchestrator.join()` o `router.stop()`
+  si chiudono quindi in modo pulito.
+
+Durante la finalizzazione dell'interprete non viene scritto nulla nel log: a quel punto `stderr`
+potrebbe essere già in parte smantellato, e scriverci interrompe il processo anziché concluderlo.
+
+<Note>
+  Chiamare `stop()` resta il modo corretto di concludere un router: l'hook `atexit` è una rete di
+  sicurezza, e un handler che ci arriva ha fatto polling su un canale che nessuno legge per tutta la
+  durata dell'applicazione.
+</Note>
+
+## Filtro per generazione
+
+Ogni messaggio di stato gestito contiene l'`AttemptKey` del suo mittente.
+Il lifecycle manager attiva quella chiave quando prepara l'avvio. La chiave combina
+l'identificatore dell'istanza e la generazione, quindi i messaggi di stato e le risposte delle
+capability arrivati in ritardo da tentativi precedenti non possono influire su quello attuale.
+
+Quando un tentativo è uscito, l'orchestrator attende che il router abbia gestito i messaggi
+rimasti, per un secondo al massimo, e poi ritira la sua chiave. I suoi ultimi messaggi, come la
+readiness o il risultato di una capability, non vengono scambiati per messaggi in ritardo.
+
+I messaggi nel vecchio formato, senza generazione, vengono accettati solo quando per quel nome non è
+stata registrata alcuna generazione attiva.
+
+L'attivazione di una nuova generazione rimuove i record di terminazione delle generazioni
+precedenti dello stesso nome di agent. Il router conserva quindi solo lo stato di terminazione
+attuale, senza accumulare una tupla a ogni riavvio.
+
+## Storico degli eventi
+
+Il costruttore accetta un `OrchestratorEventBus`, e ogni evento instradato passa da
+`OrchestratorEventBus.emit()`. Ciascuno raggiunge quindi sia le callback registrate sia
+`EventStore`. Gli errori e la terminazione dei tentativi gestiti raggiungono lo stesso storico
+attraverso l'osservazione finale.
+
+`agent_error` viene registrato con gravità `ERROR` e contiene il messaggio in
+`data.error_message`. Quando l'orchestrator osserva un'uscita inattesa del processo con un codice
+diverso da zero, il record contiene anche `data.exit_code`. I codici di uscita negativi
+identificano il segnale che ha terminato il processo. Per i tentativi gestiti l'orchestrator
+registra l'identificatore dell'istanza, la generazione, l'esito, un motivo facoltativo e, quando
+disponibile, il codice di uscita. Gli esiti sono `succeeded`, `failed`, `cancelled` e
+`unconfirmed`. Per le chiavi dello storico, vedi
+[Event Bus](/it/advanced/orchestrator-internals/event-bus).
+
+<Note>
+  Passare il solo `event_bus.event_manager` funziona ancora, perché anche quello espone `emit()`,
+  ma un router di questo tipo chiama le callback senza registrare nulla nello storico. Passa il bus.
+</Note>
+
+## Forma dei messaggi
+
+Gli agent di solito creano i messaggi così:
+
+```python
+from PyOrchestrate.core.utilities.messaging import ServiceMessage
+
+message = ServiceMessage.create_status(
+    sender="worker",
+    status="ready",
+    event_name="agent_ready",
+    generation_id=2,
+)
+```
+
+`BaseAgent.send_message()` aggiunge la chiave del tentativo gestito. Il router usa quella chiave
+per filtrare i messaggi di stato degli agent prima di smistarli.
+
+## Riferimenti al codice
+
+- `PyOrchestrate/core/orchestrator/message_router.py`
+- `PyOrchestrate/core/orchestrator/channel_handler.py`
+- `PyOrchestrate/core/utilities/agent_inbox.py`
+- `PyOrchestrate/core/utilities/messaging.py`

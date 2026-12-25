@@ -10,8 +10,8 @@ L'orchestrator apre un socket ROUTER e i client esterni si collegano con socket 
 ## Interfacce
 
 - **CLI:** ispezione e controllo interattivi a runtime tramite comandi come `ps`, `status`, `scale`, `cancel`, `rerun`, `history` e `shutdown`.
-- **Interfaccia web:** monitoraggio dal browser tramite la stessa interfaccia di comando, con possibilità di abilitare la modifica del numero di repliche dei Deployment, la cancellazione e la riesecuzione dei Job. Consulta [Interfaccia web](/cli/web-interface).
-- **Server MCP:** `pyorchestrate-mcp` espone alle applicazioni AI gli stessi comandi e le [capability](/it/learn/agents/capabilities) dichiarate dagli agent, sotto forma di tool. Consulta [Server MCP](/cli/mcp-server).
+- **Interfaccia web:** monitoraggio dal browser tramite la stessa interfaccia di comando, con possibilità di abilitare la modifica del numero di repliche dei Deployment, la cancellazione e la riesecuzione dei Job. Consulta [Interfaccia web](/it/cli/web-interface).
+- **Server MCP:** `pyorchestrate-mcp` espone alle applicazioni AI gli stessi comandi e le [capability](/it/learn/agents/capabilities) dichiarate dagli agent, sotto forma di tool. Consulta [Server MCP](/it/cli/mcp-server).
 
 Il [gateway HTTP](/it/learn/agents/gateway) viene eseguito all'interno dell'orchestrator
 ed espone capability selezionate dei Service su route HTTP configurate. Può funzionare
@@ -51,7 +51,7 @@ Tramite la CLI puoi:
 Il controllo dei workload dall'interfaccia web richiede `--allow-control` e i
 comandi corrispondenti in `allowed_commands`.
 
-Consulta [Comandi di runtime](/cli/runtime-commands) per il payload di ogni comando.
+Consulta [Comandi di runtime](/it/cli/runtime-commands) per il payload di ogni comando.
 
 ## Sicurezza
 
@@ -71,6 +71,6 @@ Quando serve l'accesso remoto:
 
 ## Per approfondire
 
-- [Panoramica della CLI](/cli/index)
-- [Configurazione della CLI](/cli/configuration)
-- [Comandi di runtime](/cli/runtime-commands)
+- [Panoramica della CLI](/it/cli/index)
+- [Configurazione della CLI](/it/cli/configuration)
+- [Comandi di runtime](/it/cli/runtime-commands)

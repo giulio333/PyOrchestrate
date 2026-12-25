@@ -1,0 +1,267 @@
+---
+title: OrchestratorEventBus
+description: Chiamata delle callback e storico limitato degli eventi nell'orchestrator attuale.
+---
+
+`OrchestratorEventBus` combina due componenti:
+
+- `EventManager`, che chiama le callback in modo asincrono;
+- `EventStore`, che mantiene uno storico limitato degli eventi.
+
+Chiamare `OrchestratorEventBus.emit()` esegue entrambe le operazioni. Le chiamate dirette
+all'`EventManager` sottostante chiamano le callback senza scrivere nello storico.
+
+## Registrare le callback
+
+Il codice dell'applicazione può usare il metodo di alto livello dell'orchestrator:
+
+```python
+from PyOrchestrate.core.utilities.event import OrchestratorEvent
+
+
+def on_agent_started(agent_name, event_time=None, **kwargs):
+    print(f"{agent_name} started at {event_time}")
+
+
+orchestrator.register_event(
+    OrchestratorEvent.AGENT_STARTED,
+    on_agent_started,
+)
+```
+
+La registrazione equivalente di basso livello:
+
+```python
+orchestrator.event_bus.register_callback(
+    OrchestratorEvent.AGENT_STARTED,
+    on_agent_started,
+)
+```
+
+Le callback vengono eseguite in un pool di thread di `EventManager`. I parametri vengono filtrati
+in base alla firma della callback, e `event_date`/`event_time` vengono aggiunti quando la callback
+li accetta.
+
+## Emettere e registrare un evento
+
+```python
+orchestrator.event_bus.emit(
+    OrchestratorEvent.AGENT_STARTED,
+    agent_name="worker-1",
+)
+```
+
+L'evento viene passato alle callback e conservato con il **valore** dell'enum come nome. Per
+esempio:
+
+| Membro dell'enum | `event_name` conservato |
+|---|---|
+| `OrchestratorEvent.AGENT_STARTED` | `agent_started` |
+| `OrchestratorEvent.AGENT_READY` | `agent_ready` |
+| `OrchestratorEvent.AGENT_TERMINATED` | `agent_terminated` |
+| `OrchestratorEvent.AGENT_ERROR` | `agent_error` |
+| `OrchestratorEvent.AGENT_HEARTBEAT` | `agent_heartbeat` |
+
+Usa questi valori in minuscolo quando filtri lo storico degli eventi.
+
+## Interrogare lo storico
+
+Usa i metodi dell'event bus:
+
+```python
+recent = orchestrator.event_bus.get_history(limit=50)
+worker_events = orchestrator.event_bus.get_history(
+    agent_name="worker-1",
+    limit=20,
+)
+errors = orchestrator.event_bus.get_history(
+    event_type="agent_error",
+    limit=10,
+)
+```
+
+Oppure usa direttamente `EventStore.last()` quando serve `after_seq`:
+
+```python
+events = orchestrator.event_bus.event_store.last(
+    n=50,
+    agent="worker-1",
+    event_name="agent_ready",
+    after_seq=100,
+)
+```
+
+`EventStore` espone `last()`, `latest()`, `latest_all_agents()`, `stats()` e
+`get_capacity_info()`. Non espone un metodo `query()`.
+
+Un `limit`/`n` pari a `0` o inferiore restituisce una lista vuota, sia nei metodi dell'event bus sia
+in `EventStore.last()`.
+
+## Statistiche
+
+`stats()` restituisce `{"by_type": {event_name: count}}`, aggregato su tutti gli archivi
+configurati, quindi gli eventi destinati all'archivio di una policy vengono contati insieme a quelli
+del ring buffer predefinito:
+
+```python
+by_type = orchestrator.event_bus.get_stats()["by_type"]
+heartbeats = by_type.get("agent_heartbeat", 0)
+
+worker_stats = orchestrator.event_bus.get_stats(agent_name="worker-1")
+```
+
+I contatori sono cumulativi dalla creazione dell'archivio e non diminuiscono quando un buffer scarta
+gli eventi più vecchi: rispondono a *quanti eventi sono stati registrati*, mentre
+`get_capacity_info()` riporta quanti sono *ancora conservati*. In un orchestrator attivo a lungo i
+due valori divergono, ed è per questo che la CLI li indica separatamente: vedi
+[Comandi runtime](/it/cli/runtime-commands).
+
+## Cosa arriva nello storico
+
+`Orchestrator` fornisce a `MessageRouter` l'`OrchestratorEventBus` completo, quindi i messaggi sul
+ciclo di vita degli agent attivano le callback registrate *e* vengono registrati.
+
+Lo storico contiene quindi:
+
+- l'ammissione, che emette `AGENT_REGISTERED` e conserva `workload`, `workload_id`,
+  `workload_type` e `revision` come metadati dello storico;
+- gli eventi di avvio, readiness, heartbeat ed errore applicativo ricavati dai messaggi degli agent;
+- i risultati finali e gli errori dei tentativi gestiti, pubblicati dall'orchestrator dopo che il
+  monitor osserva un'uscita effettiva o un avvio abbandonato e definito, che conservano gli stessi
+  quattro campi del workload di `AGENT_REGISTERED`;
+- i record dell'orchestrator come `INIT` e `SHUTDOWN`, le emissioni esplicite sull'event bus e i
+  record di errore dell'interfaccia di comando.
+
+Lo storico delle terminazioni comprende `data.instance_id`, `data.generation_id` e
+`data.outcome` (`succeeded`, `failed`, `cancelled` o `unconfirmed`).
+`data.reason` e `data.exit_code` sono presenti quando disponibili. Questi campi
+sono conservati come metadati dello storico. Una callback di terminazione riceve `agent_name`.
+Una callback per l'errore di un tentativo gestito riceve anche `error_message`. L'archivio resta un
+ring buffer limitato: con più di `history_max_events` record, i più vecchi vengono scartati.
+
+## Storico dalla CLI
+
+Leggi i record recenti conservati:
+
+```bash
+pyorchestrate history --last 20
+pyorchestrate history --agent worker-1
+pyorchestrate history --type agent_error
+pyorchestrate history --after-seq 100
+```
+
+I record JSON riusciti contengono:
+
+```text
+seq
+timestamp
+t_wall
+t_mono_ns
+category
+event_name
+agent
+severity
+data
+```
+
+## Configurazione di EventStore
+
+L'orchestrator crea il suo archivio eventi da questi campi di configurazione:
+
+```python
+config = Orchestrator.Config(
+    history_max_events=1000,
+    history_payload_bytes=512,
+)
+```
+
+`history_max_events` controlla la capacità del ring buffer predefinito.
+`history_payload_bytes` limita ogni valore conservato del payload.
+
+L'archivio predefinito dell'orchestrator usa anche una policy per singolo agent per gli heartbeat:
+
+```python
+from PyOrchestrate.core.orchestrator.event_store import (
+    BucketRingStore,
+    EventStore,
+)
+
+store = EventStore(
+    capacity=1000,
+    event_policies={
+        "agent_heartbeat": BucketRingStore(per_agent_capacity=2),
+    },
+)
+```
+
+`BucketRingStore` è definito in
+`PyOrchestrate.core.orchestrator.event_store`; non è riesportato da
+`PyOrchestrate.core.orchestrator`.
+
+Al momento il costruttore di `Orchestrator` non ha un parametro per un archivio eventi
+personalizzato. Sostituire `orchestrator.event_bus.event_store` dopo la costruzione non è
+equivalente, perché `CommandInterface` mantiene il riferimento all'archivio originale.
+
+## Policy di archiviazione personalizzate
+
+Una policy personalizzata deve implementare l'interfaccia `StorePolicy`:
+
+```python
+class StorePolicy:
+    def append(self, event):
+        ...
+
+    def last(
+        self,
+        n=100,
+        *,
+        agent=None,
+        event_name=None,
+        after_seq=None,
+    ):
+        ...
+
+    def stats(self, *, agent=None):
+        ...
+
+    def capacity_info(self):
+        ...
+```
+
+Le policy vengono scelte in base all'`event_name` esatto conservato.
+
+`last()` deve restituire una lista vuota per un `n` non positivo, e `stats()` deve
+restituire `{event_name: count}` per gli eventi ricevuti dalla policy:
+`EventStore.stats()` somma quei conteggi su tutti gli archivi. Entrambe le policy integrate
+implementano l'interfaccia completa; una policy personalizzata il cui `stats()` solleva un'eccezione
+viene saltata anziché far fallire l'intera richiesta, quindi i suoi eventi mancano semplicemente dai
+totali.
+
+<Warning title="Le letture non devono allocare memoria">
+`agent` arriva a `last()` direttamente dalla richiesta: sia `pyorchestrate history
+--agent NAME` sia `GET /api/history?agent=NAME` lo passano senza controlli.
+Una policy che mantiene uno stato per agent deve trattare un nome sconosciuto come vuoto, senza
+creare una voce per esso, altrimenti un chiamante può far crescere l'archivio senza limiti solo
+chiedendo nomi che non esistono. In passato `BucketRingStore` leggeva qui il suo
+`defaultdict` per indice; ora solo `append()` crea un nuovo spazio.
+</Warning>
+
+## Sicurezza tra thread
+
+- `EventManager` protegge l'inizializzazione differita del pool di thread.
+- `EventStore` serializza letture e scritture con un lock.
+- Gli errori delle callback vengono scritti nel log senza fermare le altre callback.
+
+Arresta in modo esplicito l'esecuzione delle callback quando usi l'event bus fuori dal
+normale ciclo di vita dell'orchestrator:
+
+```python
+orchestrator.event_bus.shutdown()
+```
+
+## Vedi anche
+
+- [Event Manager](/it/advanced/utilities/event-manager)
+- [MessageRouter](/it/advanced/orchestrator-internals/message-router)
+- [Comandi runtime](/it/cli/runtime-commands)
+- [Riferimento API generato](/api/orchestrator)

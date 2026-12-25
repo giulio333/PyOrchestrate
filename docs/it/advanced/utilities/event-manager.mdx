@@ -1,0 +1,78 @@
+---
+title: Event Manager
+description: Come le callback vengono associate agli eventi ed eseguite in un pool di thread.
+---
+
+`EventManager` associa i membri di un enum a delle callback e le esegue in modo asincrono in un pool di thread. Il codice applicativo di solito registra le callback dell'orchestrator con `orchestrator.register_event(...)` o `orchestrator.event_bus.register_callback(...)`.
+
+## Registrare le callback
+
+```python
+from PyOrchestrate.core.utilities.event import OrchestratorEvent
+
+def on_ready(agent_name, event_time):
+    print(f"{agent_name} ready at {event_time}")
+
+orchestrator.register_event(OrchestratorEvent.AGENT_READY, on_ready)
+```
+
+Gli eventi dell'orchestrator supportati sono:
+
+| Evento | Dati passati alla callback dal codice attuale |
+|---|---|
+| `AGENT_REGISTERED` | `agent_name` |
+| `AGENT_STARTED` | `agent_name` |
+| `AGENT_READY` | `agent_name` |
+| `AGENT_TERMINATED` | `agent_name` |
+| `AGENT_ERROR` | `agent_name`, `error_message` |
+| `AGENT_HEARTBEAT` | `agent_name` quando instradato da `MessageRouter` |
+
+`event_date` ed `event_time` vengono aggiunti da `EventManager` quando una callback li accetta o accetta `**kwargs`.
+
+Per i tentativi gestiti, l'orchestrator emette la terminazione e l'eventuale errore del tentativo
+dopo che il [runtime monitor](/it/advanced/orchestrator-internals/runtime-monitor) ne osserva il risultato finale. Lo storico contiene
+`instance_id`, `generation_id`, l'esito (`succeeded`, `failed`,
+`cancelled` o `unconfirmed`) e, quando disponibili, il motivo e il codice di uscita del
+processo. Vedi [Event Bus](/it/advanced/orchestrator-internals/event-bus).
+
+## Semantica delle callback
+
+- le callback vengono eseguite in modo asincrono in un `ThreadPoolExecutor` creato alla prima necessità;
+- il numero massimo predefinito è di 10 worker per le callback;
+- gli argomenti per nome vengono filtrati in base alla firma della callback, a meno che accetti `**kwargs`;
+- le eccezioni delle callback vengono scritte nel log e isolate dagli altri listener;
+- le callback di uno stesso evento vengono inviate in ordine di registrazione, ma l'ordine di completamento non è garantito;
+- i listener sono associati al membro stesso dell'enum, quindi membri di enum diversi che hanno lo stesso nome restano indipendenti.
+
+<Note>
+`AgentEvent` e `OrchestratorEvent` hanno in comune `AGENT_READY`, `AGENT_TERMINATED`, `AGENT_ERROR` e `AGENT_HEARTBEAT`. Una callback registrata per `AgentEvent.AGENT_ERROR` non viene mai chiamata quando l'orchestrator emette `OrchestratorEvent.AGENT_ERROR`: registra il membro dell'enum che la sorgente emette davvero.
+</Note>
+
+## Uso diretto
+
+```python
+from enum import Enum
+from PyOrchestrate.core.utilities.event_manager import EventManager
+
+class TaskEvent(Enum):
+    COMPLETED = "completed"
+
+manager = EventManager(max_workers=4)
+manager.register_event(TaskEvent.COMPLETED, lambda result: print(result))
+manager.emit(TaskEvent.COMPLETED, result="ok")
+manager.shutdown()
+```
+
+`shutdown(wait=True)` attende per impostazione predefinita le callback già inviate. Dopo l'arresto, le nuove emissioni vengono ignorate.
+
+Per un manager che appartiene a un orchestrator, preferisci:
+
+```python
+orchestrator.event_bus.shutdown()
+```
+
+Non esiste un attributo pubblico `orchestrator.event_manager`.
+
+## Lo storico è un livello separato
+
+`EventManager` si limita a chiamare le callback. `OrchestratorEventBus` aggiunge un `EventStore` e registra gli eventi che passano da `event_bus.emit(...)`, che è anche il percorso usato da `MessageRouter` per gli eventi degli agent. Vedi [Event Bus](/it/advanced/orchestrator-internals/event-bus) per il contenuto dello storico.

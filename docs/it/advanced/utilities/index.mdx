@@ -1,0 +1,62 @@
+---
+title: Utilità di base
+description: I componenti di basso livello per eventi, plugin e messaggi condivisi dal framework.
+---
+
+Questi componenti di basso livello supportano l'orchestrator, gli agent, la CLI e i plugin. La maggior parte del codice applicativo dovrebbe usare le API di livello più alto descritte in [Componenti interni dell'orchestrator](/it/advanced/orchestrator-internals/index).
+
+| Utilità | Ruolo |
+|---|---|
+| [EventManager](/it/advanced/utilities/event-manager) | Chiamata asincrona di callback associate ai membri di un enum |
+| [PluginManager](/it/advanced/utilities/plugin-manager) | Individuazione dei plugin, assegnazione del proprietario, inizializzazione e finalizzazione |
+| [MessageChannel](/it/advanced/utilities/message-channel) | Trasporto dei `ServiceMessage` su code o ZeroMQ |
+
+## Come sono composte
+
+```mermaid
+flowchart TD
+    O["OrchestratorEventBus"] --> E["EventManager"]
+    O --> S["EventStore"]
+    R["MessageRouter"] --> E
+    R --> M["AgentInbox"]
+    C["CommandInterface"] --> Z["MessageChannel (zmq_router)"]
+    A["BaseAgent"] --> P["PluginManager"]
+    A -->|"una pipe per ogni processo"| M
+```
+
+`MessageRouter` riceve l'`OrchestratorEventBus`, quindi i suoi eventi del ciclo di vita passano sia dalla chiamata delle callback sia dalla registrazione nell'archivio eventi.
+
+## Esempi per le applicazioni
+
+```python
+from PyOrchestrate.core.orchestrator import Orchestrator
+from PyOrchestrate.core.utilities.event import OrchestratorEvent
+
+orchestrator = Orchestrator()
+orchestrator.register_event(
+    OrchestratorEvent.AGENT_READY,
+    lambda agent_name: print(f"{agent_name} is ready"),
+)
+```
+
+Le istanze di agent espongono `plugin_manager` e `msg_channel`. L'attributo si chiama `msg_channel`, non `message_channel`.
+
+Usa l'accesso diretto a questi componenti soprattutto quando estendi o provi il framework:
+
+```python
+orchestrator.event_bus
+orchestrator.lifecycle_manager
+orchestrator.message_router
+orchestrator.command_interface
+```
+
+## Percorsi di importazione
+
+```python
+from PyOrchestrate.core.agent.base_agent import BaseAgent
+from PyOrchestrate.core.utilities.event_manager import EventManager
+from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
+from PyOrchestrate.core.plugins.plugin_manager import PluginManager
+```
+
+Nota il percorso del package al singolare, `core.agent`.

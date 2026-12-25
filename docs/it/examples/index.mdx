@@ -1,0 +1,33 @@
+---
+title: Esempi
+description: Esempi guidati e script di PyOrchestrate.
+---
+
+<CardGroup cols={3}>
+  <Card title="Esempi di base" icon="play" href="/it/examples/basic/project-initialization">
+    Creazione di un progetto e uso di un agent standalone.
+  </Card>
+  <Card title="Esempi avanzati" icon="bolt" href="/it/examples/advanced/multiple-agents">
+    Più agent, policy di validazione e plugin di heartbeat.
+  </Card>
+  <Card title="Esempi sugli eventi" icon="bell" href="/it/examples/events/agent-state-events">
+    Eventi di stato degli agent e pattern basati sugli eventi.
+  </Card>
+</CardGroup>
+
+## Script di esempio
+
+Il repository contiene anche script Python mirati, che completano le pagine guidate:
+
+| Area | Esempi |
+|---|---|
+| Ciclo di vita degli agent | [`example_base_agent.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_base_agent.py), [`example_periodic_agent.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_periodic_agent.py), [`example_pool_agent.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_pool_agent.py), [`example_readiness_barrier.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_readiness_barrier.py) |
+| Configurazione e callback | [`example_simple_validation.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_simple_validation.py), [`example_agent_callback.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_agent_callback.py), [`example_agent_events.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_agent_events.py) |
+| Plugin e heartbeat | [`example_simplified_plugin_pattern.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_simplified_plugin_pattern.py), [`example_heartbeat_agent.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_heartbeat_agent.py) |
+| Comunicazione | [PAIR](https://github.com/giulio333/PyOrchestrate/blob/main/examples/communication/example_zmq_pair.py), [PUB/SUB](https://github.com/giulio333/PyOrchestrate/blob/main/examples/communication/example_zmq_pubsub.py), [PUSH/PULL](https://github.com/giulio333/PyOrchestrate/blob/main/examples/communication/example_zmq_pushpull.py), [REQ/REP](https://github.com/giulio333/PyOrchestrate/blob/main/examples/communication/example_zmq_reqrep.py), [ROUTER/DEALER](https://github.com/giulio333/PyOrchestrate/blob/main/examples/communication/example_zmq_routerdealer.py), [polling](https://github.com/giulio333/PyOrchestrate/blob/main/examples/communication/example_zmq_polling.py) |
+| Capability degli agent | [`example_capabilities.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_capabilities.py): due agent che un client AI combina tramite `pyorchestrate-mcp`; vedi [Capability](/it/learn/agents/capabilities) |
+| Interfacce runtime | [`example_cli_interface.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/cli/example_cli_interface.py), [`web_interface_example.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/web_interface_example.py) |
+
+<Note>
+Gli esempi possono aprire porte ZeroMQ locali, creare file o restare in esecuzione fino al limite configurato. Leggi la configurazione di ogni script prima di eseguirlo. Il vecchio `examples/cli/py_integration.py` non è elencato di proposito, perché usa ancora un'API client basata su socket Unix che è stata rimossa.
+</Note>

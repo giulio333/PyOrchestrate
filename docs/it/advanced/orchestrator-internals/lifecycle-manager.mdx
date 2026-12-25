@@ -1,0 +1,22 @@
+---
+title: "Lifecycle Manager"
+description: "Gestisce l'avvio, l'arresto e la contabilità dei tentativi."
+---
+
+All'ammissione il lifecycle manager prepara una chiave esatta per il tentativo e lo fa seguire dal
+runtime monitor. Un numero limitato di launcher costruisce gli agent da copie indipendenti del
+template. Ogni launcher tiene lo slot riservato fino alla definizione dell'avvio e all'uscita
+effettiva.
+
+L'avvio viene confermato sotto un lock del tentativo, e il metodo start del runtime viene chiamato
+fuori dal lock. Un arresto registrato prima della conferma impedisce l'avvio. Un arresto registrato
+dopo raggiunge il runtime anche se start ritorna in ritardo. Il tempo disponibile per l'avvio
+comprende la copia del template, la costruzione e la conferma da parte dell'agent.
+
+Ogni arresto esegue `on_stop()` dell'agent in un thread dedicato. Quando il sistema non può avviare
+un altro thread, l'evento di arresto viene impostato direttamente e `on_stop()` viene saltato.
+
+Durante l'arresto dell'orchestrator, un processo che non risponde può essere terminato in modo
+forzato. Un thread ancora attivo o un costruttore bloccato continua a essere seguito finché non si
+conclude. Vedi il [runtime monitor](/it/advanced/orchestrator-internals/runtime-monitor) e il
+[riferimento API](/api/orchestrator).

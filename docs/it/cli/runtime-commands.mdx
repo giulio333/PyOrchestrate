@@ -1,0 +1,743 @@
+---
+title: Comandi runtime
+description: Riferimento dei comandi che ispezionano e controllano un orchestrator in esecuzione.
+---
+
+I comandi runtime ti permettono di ispezionare e controllare un orchestrator PyOrchestrate in esecuzione attraverso un canale ZeroMQ ROUTER/DEALER su TCP. Coprono il monitoraggio, le operazioni sul ciclo di vita degli agent, le chiamate alle loro capability, lo storico degli eventi e l'arresto ordinato, senza dover prima fermare l'applicazione.
+
+## Prerequisiti
+
+L'interfaccia di comando dell'orchestrator deve essere abilitata. Lo è per impostazione predefinita, ma configurarla in modo esplicito rende chiaro l'indirizzo:
+
+```python
+from PyOrchestrate.core.orchestrator import Orchestrator
+
+config = Orchestrator.Config(
+    enable_command_interface=True,
+    command_zmq_address="tcp://127.0.0.1:5555",
+)
+
+orchestrator = Orchestrator(config=config)
+```
+
+`tcp://127.0.0.1:5555` è il valore predefinito da entrambe le parti: l'orchestrator vi fa il bind e i client della CLI vi si connettono. L'esempio sopra lo scrive per esteso, ma un orchestrator che non indica `command_zmq_address` usa lo stesso indirizzo.
+
+<Warning title="Esposizione in rete">
+Un bind diverso da quello di loopback (`tcp://*:5555` copre tutte le interfacce di rete) espone l'interfaccia di comando ad altri host, e questa non autentica nessuno: chi raggiunge la porta può eseguire ogni comando in `allowed_commands`, compreso `shutdown`, e tramite `invoke` ogni capability dichiarata dagli agent, anche quelle con effetti collaterali quando `invoke-control` è consentito. L'orchestrator scrive un avviso nel log all'avvio quando il suo indirizzo è raggiungibile da altri host.
+</Warning>
+
+## Sintassi dei comandi
+
+```bash
+pyorchestrate <command> [arguments] [options]
+```
+
+La maggior parte dei comandi runtime accetta:
+
+- `--socket ZMQ_ADDRESS`: indirizzo ZeroMQ usato dal client. Predefinito: `tcp://127.0.0.1:5555`
+- `--format {table,json}`: formato di output. Predefinito: `table`
+
+L'opzione si chiama `--socket` per compatibilità, ma il suo valore è un indirizzo TCP di ZeroMQ, non il percorso di un socket nel filesystem.
+
+## Formati di output
+
+L'output in tabella è pensato per l'uso interattivo:
+
+```bash
+pyorchestrate ps
+```
+
+L'output JSON è utile per gli script:
+
+```bash
+pyorchestrate ps --format json
+```
+
+Le risposte JSON riuscite contengono direttamente i dati del comando, senza un involucro `status` o `data`:
+
+```json
+{
+  "agents": [],
+  "running_count": 0,
+  "max_workers": 5,
+  "waiting_count": 0
+}
+```
+
+Gli errori mantengono la loro risposta strutturata, descritta in
+[Risposte di errore](#risposte-di-errore).
+
+## Risposte di errore
+
+Un comando che fallisce risponde con un payload strutturato al posto dei propri dati.
+`--format json` lo stampa senza modifiche:
+
+```json
+{
+  "status": "error",
+  "error": "Agent ghost not found",
+  "code": 404,
+  "data": {},
+  "request_id": "0e5a6e0e-1d1e-4f39-9a2f-2d9a2e5f7c31",
+  "timestamp": "2026-01-01T00:00:00",
+  "protocol_version": "1.0"
+}
+```
+
+L'output in tabella mostra lo stesso payload su una sola riga, anche per `stats`:
+
+```text
+Error: Agent ghost not found
+```
+
+Il motivo è sempre in `error`, e `code` lo classifica:
+
+| Codice | Significato |
+|---|---|
+| `400` | Il comando o i suoi argomenti non sono validi. Per `invoke`, argomenti malformati o che non corrispondono allo schema della capability |
+| `403` | Il comando non è in `allowed_commands`: vedi [`commands`](#commands). Per `invoke`, anche una capability con effetti collaterali chiamata senza `invoke-control` |
+| `404` | Il workload o l'istanza sono sconosciuti oppure, per `invoke`, l'istanza non ha quella capability |
+| `409` | Il tipo di workload non è compatibile o le ammissioni sono chiuse. Per `apply`, il manifest non si può applicare a questo orchestrator così com'è ora. Per `invoke`, il destinatario non è più pronto |
+| `429` | Per `invoke`, l'agent ha già `capability_max_pending` chiamate a capability in attesa |
+| `500` | Il comando è fallito in modo imprevisto; per `invoke`, la capability ha sollevato un'eccezione (`<ExceptionType>: <message>`) o ha restituito un valore che non corrisponde al tipo dichiarato |
+| `502` | L'agent è terminato o è stato riavviato durante un `invoke` |
+| `503` | Per `invoke`, l'orchestrator si sta arrestando |
+| `504` | Il tempo di `invoke` è scaduto: la chiamata non è mai iniziata, oppure è iniziata e potrebbe essere ancora in esecuzione |
+
+<Note>
+  Tranne che per `apply`, la CLI stampa l'errore e termina comunque con stato `0`. Negli script
+  leggi `status` dal payload di `--format json`, non lo stato di uscita.
+</Note>
+
+## Comandi disponibili
+
+| Comando | Scopo |
+|---|---|
+| `ps` | Elenca le istanze di agent ammesse e il loro stato |
+| `status` | Mostra lo stato dell'orchestrator o di un agent |
+| `workloads` | Elenca Deployment e Job |
+| `workload-status` | Ispeziona un workload |
+| `scale` | Imposta il numero di repliche di un Deployment |
+| `cancel` | Annulla un Job |
+| `apply` | Applica un manifest YAML modificato |
+| `commands` | Elenca i comandi consentiti dalla configurazione attuale dell'orchestrator |
+| `capabilities` | Elenca le capability dichiarate dagli agent |
+| `invoke` | Chiama una capability di un agent e ne stampa il risultato |
+| `agents` | Mostra come sono fatte le classi di agent in uso, e cosa correggere |
+| `history` | Legge gli eventi recenti dell'orchestrator |
+| `history-stats` | Mostra statistiche aggregate sugli eventi |
+| `stats` | Aggiorna di continuo le statistiche sulle risorse degli agent |
+| `shutdown` | Richiede l'arresto ordinato dell'orchestrator |
+
+## `ps`
+
+Elenca le istanze di agent ammesse:
+
+```bash
+pyorchestrate ps [--socket ZMQ_ADDRESS] [--format {table,json}]
+```
+
+La tabella mostra le istanze ammesse. Per gli avvii in sospeso usa `workloads`, perché le istanze in coda non hanno ancora un runtime.
+
+Ogni voce della lista JSON `agents` contiene anche `lifecycle_state`, lo stato che il
+processo padre tiene per quella voce: `registered`, `starting`, `running`, `stopping`,
+`terminated`, `failed` o `quarantined`. È più preciso di `alive`, che dice solo se
+l'oggetto thread o processo è ancora in esecuzione. Lo stesso campo è presente in
+`status AGENT_NAME` e in `stats`.
+
+Un agent registrato ma non ancora inizializzato riporta la `config` con cui è stato
+registrato, o `null` se non ne è stata fornita una.
+
+Ogni voce dice anche a cosa appartiene l'istanza: `workload`, il nome del suo Deployment o
+Job, e `revision`, il numero della revisione del template da cui è stata avviata, che
+durante un [rollout](/it/learn/orchestrator/deployments) è diverso da una replica
+all'altra. Entrambi sono `null` per un agent registrato fuori da un workload.
+Le voci di `stats` contengono gli stessi due campi.
+
+## `status`
+
+Mostra lo stato complessivo dell'orchestrator:
+
+```bash
+pyorchestrate status [--socket ZMQ_ADDRESS] [--format {table,json}]
+```
+
+Mostra un solo agent:
+
+```bash
+pyorchestrate status AGENT_NAME [--socket ZMQ_ADDRESS] [--format {table,json}]
+```
+
+La forma per un agent ne riporta lo stato attuale del runtime e del ciclo di vita:
+
+```json
+{
+  "name": "consumer",
+  "alive": false,
+  "lifecycle_state": "registered",
+  "started": false,
+  "in_queue": false
+}
+```
+
+La risposta JSON per l'orchestrator ha questa forma:
+
+```json
+{
+  "total_agents": 3,
+  "running_agents": 2,
+  "max_workers": 5,
+  "waiting_agents": 1,
+  "command_interface_enabled": true,
+  "command_zmq_address": "tcp://127.0.0.1:5555",
+  "run_mode": "daemon",
+  "check_interval": 1,
+  "min_ready_time": 3.0,
+  "agent_start_timeout": 30.0,
+  "agent_stop_timeout": 10.0,
+  "history_max_events": 5000,
+  "allowed": "production",
+  "gateway": "127.0.0.1:8001"
+}
+```
+
+Da `run_mode` in poi sono le [impostazioni](/it/cli/configuration) con cui è in esecuzione.
+`allowed` è il nome del preset, `all` senza restrizioni o `custom` per un insieme di
+comandi. `gateway` è l'indirizzo del [gateway HTTP](/it/learn/agents/gateway) in
+esecuzione, o `null`.
+
+## Comandi per i workload
+
+```bash
+pyorchestrate workloads
+pyorchestrate workload-status worker
+pyorchestrate scale worker 0
+pyorchestrate cancel report
+pyorchestrate rerun report
+```
+
+Ogni operazione accetta `--socket` e `--format`. Uno `scale` o un `cancel` riuscito
+restituisce lo stesso snapshot dello stato, con il numero di repliche o l'annullamento
+accettato e i conteggi attuali dei tentativi. I tentativi possono continuare ad arrestarsi
+dopo la risposta.
+
+`rerun` avvia una [nuova esecuzione di un Job](/it/learn/orchestrator/jobs#rieseguire-un-job)
+che ha un risultato, e restituisce lo snapshot della nuova esecuzione, con un altro
+`workload_id`, `result` di nuovo a `null` e il conteggio dei soli suoi tentativi. Risponde
+`409` per un Job non concluso, per un Deployment e quando non esiste più una ConfigMap o una
+chiave di cui il Job ha bisogno, e `404` per un nome sconosciuto.
+
+Applica i workload e pubblica le ConfigMap da Python o con un [manifest](#apply).
+Le ConfigMap contengono valori non sensibili.
+
+Le risposte con l'elenco e il dettaglio dei workload comprendono `available`, le repliche
+pronte da almeno `min_ready_time`, `spec_version`, `template_revision` e un array
+`instance_revisions` con le revisioni e il numero di istanze di ciascuna, in ordine di
+revisione. Questi campi contengono solo metadati.
+
+I nomi dei comandi usati nel trasporto e nei permessi sono `list_workloads`,
+`workload_status`, `scale_workload`, `cancel_job` e `rerun_job`.
+
+## `apply`
+
+Porta un orchestrator in esecuzione allo stato descritto da un manifest YAML, che sia
+stato avviato da `pyorchestrate run` o da un programma Python:
+
+```bash
+pyorchestrate apply -f FILE [--dry-run] [--prune] [--wait SECONDS]
+                    [--if-generation N] [--socket ZMQ_ADDRESS] [--format {table,json}]
+```
+
+Vedi [Applicare le modifiche](/it/cli/configuration#applicare-le-modifiche) per le opzioni e
+per l'effetto di ogni campo. A differenza degli altri comandi runtime stampa gli errori su
+stderr e termina con `1` quando fallisce.
+
+Nel protocollo il comando è `apply_manifest`, e i suoi argomenti sono il manifest come dati
+JSON e un oggetto con le chiavi facoltative `dry_run`, `prune`, `expected_generation` ed
+`expected_instance`. Risponde con le modifiche:
+
+```json
+{
+  "generation": 2,
+  "changes": [
+    {
+      "kind": "deployment",
+      "name": "system-disk",
+      "action": "update",
+      "detail": "replicas 1 -> 2"
+    }
+  ],
+  "dry_run": false
+}
+```
+
+`action` è `create`, `update`, `rollout` o `delete`.
+
+Per applicare solo sopra lo stato che hai letto, passa la `generation` e la `instance`
+restituite da `get_manifest`. Servono entrambe: un orchestrator riavviato conta le
+generazioni da capo, quindi lo stesso numero può indicare un'altra configurazione. Se una
+delle due è diversa, la risposta è `409` e non cambia nulla.
+
+`get_manifest`, che non ha un comando nella CLI, non accetta argomenti e legge ciò che è in
+esecuzione. Come `ps` restituisce valori di configurazione, e ogni preset lo consente:
+
+| Campo | Significato |
+|---|---|
+| `instance` | Cambia quando l'orchestrator viene riavviato. Passalo come `expected_instance` |
+| `generation` | Cresce a ogni modifica delle risorse, `scale` compreso. Passalo come `expected_generation` |
+| `document` | Il manifest di ciò che è in esecuzione ora, comunque sia stato avviato |
+| `code_only` | Il `path` e il `text` di [ciò che un manifest non può esprimere](/it/cli/configuration#orchestrator-avviati-da-python) |
+| `gateway` | La `port` del gateway HTTP mentre è in esecuzione, `null` quando è spento. `document` ha una sezione `gateway` solo quando ci sono Route da elencare: per aggiungere la prima, scrivi lì questa porta |
+| `workloads` | Lo stesso elenco di `list_workloads`, Job compresi |
+| `agents` | Per ogni classe di agent, il tipo dei campi della sua `config` e le sue `capabilities`, con l'indicazione degli effetti collaterali. I valori predefiniti della classe non sono compresi |
+
+Il server MCP non offre nessuno dei due comandi.
+
+## `commands`
+
+Ispeziona i permessi dei comandi applicati da `allowed_commands`:
+
+```bash
+pyorchestrate commands [--socket ZMQ_ADDRESS] [--format {table,json}]
+```
+
+Il risultato comprende i comandi consentiti, quelli non consentiti e se le restrizioni sono attive.
+
+## `capabilities`
+
+Elenca le [capability](/it/learn/agents/capabilities) di ogni agent che ne dichiara, o di un solo agent:
+
+```bash
+pyorchestrate capabilities [AGENT_NAME] [--socket ZMQ_ADDRESS] [--format {table,json}]
+```
+
+L'output in tabella ha una riga per capability, con lo stato del ciclo di vita dell'agent e se è pronto a servire chiamate:
+
+```text
+AGENT    STATE    READY  CAPABILITY  SIDE EFFECTS  DESCRIPTION
+sensors  running  yes    moisture    no            Current soil moisture per garden zone, in percent.
+valve    running  yes    open        yes           Opens the irrigation valve of a garden zone ('A' or 'B') for the given number of seconds.
+```
+
+L'output JSON contiene, per ogni agent, `name`, `state`, `ready` e le sue `capabilities`, ciascuna con `name`, `description`, `side_effects`, `timeout`, `input_schema` e `output_schema`:
+
+```json
+{
+  "agents": [
+    {
+      "name": "sensors",
+      "state": "running",
+      "ready": true,
+      "capabilities": [
+        {
+          "name": "moisture",
+          "description": "Current soil moisture per garden zone, in percent.",
+          "side_effects": false,
+          "timeout": 30.0,
+          "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": {"type": "number"}
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+Gli agent senza capability sono omessi. Le capability elencate appartengono alle istanze seguite in quel momento.
+
+## `invoke`
+
+Chiama una capability e ne stampa il risultato:
+
+```bash
+pyorchestrate invoke AGENT_NAME CAPABILITY \
+  [--args JSON] \
+  [--timeout SECONDS] \
+  [--socket ZMQ_ADDRESS] \
+  [--format {table,json}]
+```
+
+Opzioni:
+
+- `--args JSON`: gli argomenti, come oggetto JSON. Predefinito: `{}`
+- `--timeout SECONDS`: quanto può durare la chiamata, contando da quando
+  l'orchestrator la riceve. Non può superare il `timeout` della capability, che
+  vale quando l'opzione è omessa
+
+```bash
+pyorchestrate invoke valve open --args '{"zone": "B", "seconds": 5}'
+```
+
+L'output in tabella stampa solo il risultato, come JSON:
+
+```text
+"Valve of zone B open for 5 s"
+```
+
+`--format json` stampa l'intero oggetto `data`:
+
+```json
+{
+  "agent": "valve",
+  "capability": "open",
+  "result": "Valve of zone B open for 5 s"
+}
+```
+
+La CLI attende la risposta cinque secondi in più della durata massima della chiamata, cioè
+il `timeout` della capability, che legge prima con `capabilities`, oppure `--timeout`: così
+il `504` dell'orchestrator arriva per primo. Se anche quel tempo passa senza una risposta,
+stampa `No answer within N s; the call may still be running.`: una chiamata iniziata non
+viene mai interrotta. Vedi [Timeout](/it/learn/agents/capabilities#timeout).
+
+Per chiamare una capability con effetti collaterali serve `invoke-control` in
+`allowed_commands`, oltre a `invoke`; vedi
+[Permessi](/it/learn/agents/capabilities#permessi). I codici con cui un `invoke` può
+fallire sono elencati in [Risposte di errore](#risposte-di-errore).
+
+Nel protocollo, `invoke` accetta `[agent, capability]`, `[agent, capability, arguments]` o
+`[agent, capability, arguments, timeout]`, dove `arguments` è un oggetto e `timeout` un
+numero di secondi maggiore di zero.
+
+## `agents`
+
+Mostra come sono fatte le classi di agent in uso, e cosa correggere nel modo in cui usano il
+loro [template](/it/learn/agents/types), senza aprirne il codice:
+
+```bash
+pyorchestrate agents [CLASS_NAME] [--socket ZMQ_ADDRESS] [--format {table,json}]
+```
+
+L'interfaccia web mostra le stesse informazioni nelle sue [pagine Agents](/it/cli/web-interface#agents).
+
+Senza un nome elenca le classi, prima quelle con un errore e poi quelle con un avviso:
+
+```text
+CLASS        TEMPLATE  RUNS IN  WORKLOADS               CHECKS
+DiskMonitor  Periodic  thread   system-disk, temp-disk  1 tip
+```
+
+Una classe è in uso finché la esegue un Deployment o un Job presente in `workloads`,
+compresi i Job conclusi. Durante un [rollout](/it/learn/orchestrator/deployments) verso
+un'altra classe sono elencate entrambe, e quella ancora eseguita dalle repliche più vecchie
+compare come `system-disk (older revision)`.
+Gli agent dentro un [PoolAgent](/it/learn/agents/built-in-agents/poolagent) non sono
+elencati.
+
+Con un nome descrive nel dettaglio una sola classe:
+
+```text
+DiskMonitor
+Periodic agent, in a thread
+agents.DiskMonitor  agents.py:17
+
+Checks the free space of a disk at every interval.
+
+Checks
+  tip      Say what it does  agents.py:27
+           Add a docstring to: runner().
+
+Used by
+  system-disk
+  temp-disk
+
+Methods PyOrchestrate calls
+  setup()     from the template  Called once, before the work starts. Override it to initialize what the agent needs, calling super().setup() first.
+  runner()    agents.py:27       No docstring.
+  on_stop()   from the template  Called when the agent is asked to stop, by whoever stops it.
+  on_close()  from the template  Called last, in the agent itself. Override it to release what setup() opened.
+
+Capabilities
+  status() -> DiskStatus | None  agents.py:36
+    Result of the latest disk check
+
+Settings
+  NAME                TYPE              DEFAULT      FROM
+  path                str               set in code  Config
+  min_free_percent    float             set in code  Config
+  execution_interval  float             1            Periodic
+  delay_compensation  bool              false        Periodic
+  limit               int               -1           Looping
+  min_interval        float             0            Looping
+  logger_config       LoggerConfig      -            Base
+  validation_policy   ValidationPolicy  -            Base
+
+Attributes
+  latest  DiskStatus | None
+```
+
+Due classi con lo stesso nome sono elencate per identificatore, cioè il modulo e il nome
+qualificato, che è quello da indicare: il solo nome riceve `409`. Una classe non in uso
+riceve `404`.
+
+### Cosa viene controllato
+
+| Livello | Significato |
+|---|---|
+| `mistake` | Da correggere: l'agent fallisce, non svolge il suo lavoro o tralascia quello del template |
+| `warning` | Funziona, ma perde qualcosa o si basa su ciò che potrebbe cambiare |
+| `tip` | Un consiglio |
+
+| `code` | Livello | Segnalato quando |
+|---|---|---|
+| `final-overridden` | `mistake`, o `warning` se chiama `super()` | È ridefinito un metodo con cui il template esegue l'agent, come `cycle()` in un PeriodicAgent: `runner()` non verrebbe mai chiamato |
+| `super-not-called` | `mistake` | Un metodo non chiama quello del template, che lì svolge la sua parte: `setup()` di ogni agent, `execute()` di un BaseAgent e `on_close()` di un PoolAgent |
+| `config-settings-missing` | `mistake` | `Config` non estende quella del template e le mancano alcune impostazioni |
+| `config-not-extended` | `warning` | Le ha tutte, ma non la loro validazione |
+| `docstrings-missing` | `tip` | La classe, il suo metodo obbligatorio o un suo metodo pubblico non ha una docstring |
+| `annotation-missing` | `tip` | La classe ridefinisce `Config` o `Plugin` senza `config: Config` o `plugin: Plugin` |
+
+Viene controllato solo l'uso del template, e nel dubbio non viene segnalato nulla: una classe
+senza nulla da correggere può comunque essere sbagliata. Chiamare `super()` per primo in ogni
+hook resta la regola, anche dove il template non fa ancora nulla e questo comando tace.
+
+### Cosa non viene mostrato
+
+La classe viene letta così com'è stata caricata e mai eseguita, quindi modificare il suo file
+non cambia nulla finché l'orchestrator non viene riavviato.
+
+- I valori scritti nel codice non vengono mai mostrati, perché potrebbero essere segreti: il
+  valore predefinito di un'impostazione è `set in code`, quello di un parametro è `...`, e
+  attributi e plugin hanno solo un nome e un tipo. Docstring, nomi e annotazioni sono mostrati
+  così come sono.
+- Un metodo scritto non viene necessariamente chiamato.
+- La riga della classe stessa richiede Python 3.13. Quelle dei suoi metodi ci sono sempre.
+- Mancano gli attributi creati dentro un metodo e le impostazioni create solo
+  nell'`__init__` di una `Config`. Un'impostazione del template a cui `__init__` o una
+  property assegna un valore è `set in code`.
+- Impostazioni e plugin sono quelli della classe. Un
+  [`AgentTemplate`](/it/learn/orchestrator/index#configurare-l’agent) può darne altri a un
+  workload, e l'orchestrator può aggiungere un plugin di heartbeat.
+
+### JSON
+
+`--format json` restituisce la risposta del comando `agent_classes`:
+
+| Campo | Contenuto |
+|---|---|
+| `instance` | Identifica l'orchestrator in esecuzione, come in [`history`](#history) |
+| `classes` | Una voce per classe |
+| `services` | Il `name` di ogni Service e il suo `workload` |
+| `routes` | `address`, `service` e `capabilities` di ogni Route del [gateway](/it/learn/agents/gateway) |
+
+Una voce di `classes` ha `id`, `workloads` (ciascuno con `name`, `type` e `current`, che è
+false quando solo le repliche più vecchie eseguono la classe), `error` e ciò che restituisce
+[`describe_agent_class`](/api/agent). Quando una classe non può essere descritta, `error` è il
+tipo di eccezione, il cui testo è nel log dell'orchestrator, accompagnato solo da `id`,
+`name`, `module` e `workloads`.
+
+## `history`
+
+Legge gli eventi recenti dall'archivio eventi dell'orchestrator:
+
+```bash
+pyorchestrate history \
+  [--last N] \
+  [--agent AGENT_NAME] \
+  [--type EVENT_NAME] \
+  [--after-seq SEQUENCE] \
+  [--socket ZMQ_ADDRESS] \
+  [--format {table,json}]
+```
+
+Opzioni:
+
+- `--last N`: numero massimo di eventi recenti. Il valore predefinito dell'orchestrator è
+  `100`, e un valore pari a `0` o inferiore non restituisce eventi
+- `--agent AGENT_NAME`: restituisce gli eventi di un agent
+- `--type EVENT_NAME`: restituisce gli eventi con un certo nome
+- `--after-seq SEQUENCE`: restituisce gli eventi successivi a un numero di sequenza
+
+Ogni evento restituito come JSON comprende `seq`, `timestamp`, `t_wall`, `t_mono_ns`, `category`, `event_name`, `agent`, `severity` e `data`.
+
+La risposta contiene anche `instance` e `now`. `instance` identifica l'orchestrator in
+esecuzione: quando cambia, l'orchestrator è stato riavviato e `seq` è ripartito, quindi
+scarta l'ultimo numero di sequenza che hai letto. `now` è l'orologio dell'orchestrator in
+secondi, lo stesso di `t_wall`: `now - t_wall` è l'età di un evento, qualunque cosa dica
+l'orologio del client.
+
+I nomi degli eventi del ciclo di vita sono conservati come valori enum in minuscolo, per esempio `agent_registered` e `agent_started`; gli eventi che l'orchestrator registra direttamente, come `CAPABILITY_INVOKED`, `CLI_ERROR` e `SHUTDOWN`, sono in maiuscolo.
+
+Lo storico copre gli eventi di registrazione, quelli del ciclo di vita ricevuti dagli agent
+(`agent_started`, `agent_ready`, `agent_heartbeat`, `agent_error`, `agent_terminated`) e le
+chiamate esplicite a `orchestrator.event_bus.emit(...)`.
+`agent_error` viene conservato con gravità `ERROR` e contiene il messaggio riportato in
+`data.error_message`.
+
+L'evento `agent_registered` di un'istanza avviata per un workload dice quale nel suo `data`:
+`workload` (il nome), `workload_id`, `workload_type` (`deployment` o `job`) e `revision`. I
+valori sono stringhe, `revision` compresa: `"2"`. L'evento `agent_terminated` dell'istanza, e
+l'`agent_error` pubblicato insieme quando l'esecuzione è fallita, contengono gli stessi
+quattro campi, così la fine di un'esecuzione indica il suo workload anche quando il suo
+evento `agent_registered` non è più nello storico. Un `agent_error` riportato da un messaggio
+di un agent in esecuzione non li contiene. Come ogni valore in `data`, sono troncati a
+`history_payload_bytes` caratteri: sotto 36, la lunghezza di un identificatore,
+`workload_id` finisce con `...`.
+
+Anche le chiamate alle capability vengono registrate, come `CAPABILITY_INVOKED` nella
+categoria `capability`, con l'esito (`ok` o il codice di errore) in `data.outcome`.
+Un `invoke` rifiutato prima di raggiungere il broker delle capability, perché non consentito
+o con argomenti malformati, non viene registrato.
+Vedi [Storico delle capability](/it/learn/agents/capabilities#storico).
+
+<Note>
+  L'archivio è un ring buffer la cui dimensione è data da `history_max_events` (`5000` per
+  impostazione predefinita), quindi un orchestrator attivo a lungo finisce per scartare gli
+  eventi più vecchi.
+</Note>
+
+## `history-stats`
+
+Mostra statistiche aggregate sull'archivio eventi:
+
+```bash
+pyorchestrate history-stats \
+  [--agent AGENT_NAME] \
+  [--socket ZMQ_ADDRESS] \
+  [--format {table,json}]
+```
+
+Usa `--agent` per limitare le statistiche a un solo agent.
+
+L'output separa due grandezze che misurano cose diverse:
+
+- **Default buffer** e **Retained in all buffers** contano gli eventi ancora in memoria.
+  Diminuiscono quando i ring buffer scartano gli eventi più vecchi, e riguardano sempre
+  l'intero orchestrator, anche con `--agent`.
+- **Event Type Breakdown** conta tutti gli eventi *registrati dall'avvio dell'orchestrator*,
+  per nome, e tiene conto di `--agent`. I suoi contatori non diminuiscono mai, quindi in un
+  orchestrator attivo a lungo superano quelli degli eventi in memoria.
+
+Il conteggio per tipo copre tutti gli archivi, compreso quello per singolo agent che
+l'orchestrator installa per `agent_heartbeat`: vedi
+[Event Bus](/it/advanced/orchestrator-internals/event-bus).
+
+## `stats`
+
+Aggiorna di continuo le statistiche sulle risorse delle istanze di agent ammesse:
+
+```bash
+pyorchestrate stats [--socket ZMQ_ADDRESS] [--interval SECONDS]
+```
+
+L'intervallo di aggiornamento predefinito è `2.0` secondi. Premi `Ctrl+C` per fermare il monitoraggio.
+
+A differenza degli altri comandi runtime, `stats` non ha `--format`: mostra una tabella aggiornata di continuo.
+
+Un agent senza un proprio processo attivo, cioè basato su thread oppure basato su processo ma
+non ancora avviato, mostra `N/A` nelle colonne delle risorse al posto di una misura.
+
+Un aggiornamento che fallisce stampa il motivo riportato dall'orchestrator, nella forma
+descritta in [Risposte di errore](#risposte-di-errore), e l'aggiornamento successivo riprova.
+Ecco cosa succede quando `stats` non è in `allowed_commands`:
+
+```text
+Error: Command 'stats' is not allowed. Allowed commands: ps, status
+```
+
+## `shutdown`
+
+Richiede l'arresto ordinato dell'orchestrator:
+
+```bash
+pyorchestrate shutdown [--socket ZMQ_ADDRESS] [--format {table,json}]
+```
+
+Il comando registra la richiesta di arresto e ritorna subito: la risposta conferma che
+l'arresto è *iniziato*, non che è concluso.
+
+La richiesta fa uscire `Orchestrator.join()` dal suo ciclo. L'orchestrator ferma allora ogni
+agent, li attende entro `agent_stop_timeout` (`10.0` secondi per impostazione predefinita) e
+termina in modo forzato gli agent basati su processo che hanno ignorato la richiesta
+cooperativa, insieme ai processi che hanno avviato, per esempio gli agent di un pool. Non
+tocca quelli in un proprio gruppo di processi. Solo dopo vengono chiusi il message router,
+l'interfaccia di comando e i plugin.
+
+<Warning>
+  Un agent basato su thread non può essere terminato in modo forzato. Se ignora il suo
+  `stop_event` sopravvive al timeout, viene messo in quarantena e registrato nel log come
+  `CRITICAL`; poiché non è un thread daemon, tiene attivo anche l'interprete. Rispetta sempre
+  `control_events.stop_event` negli agent basati su thread di lunga durata.
+</Warning>
+
+## Connettersi a un altro indirizzo
+
+Usa lo stesso indirizzo TCP configurato nell'orchestrator. Per un listener solo locale:
+
+```python
+config = Orchestrator.Config(
+    enable_command_interface=True,
+    command_zmq_address="tcp://127.0.0.1:5555",
+)
+```
+
+```bash
+pyorchestrate status --socket tcp://127.0.0.1:5555
+```
+
+Per un orchestrator remoto, sostituisci l'host del client con l'indirizzo del server:
+
+```bash
+pyorchestrate status --socket tcp://192.0.2.10:5555
+```
+
+Assicurati che l'indirizzo di bind, il firewall e i permessi dei comandi corrispondano all'esposizione voluta.
+
+## Esempio di automazione
+
+Poiché l'output JSON riuscito contiene direttamente i dati del comando, leggi i campi dall'oggetto radice:
+
+```bash
+STATUS=$(pyorchestrate status --format json)
+RUNNING=$(echo "$STATUS" | jq '.running_agents')
+TOTAL=$(echo "$STATUS" | jq '.total_agents')
+
+echo "Running agents: $RUNNING/$TOTAL"
+```
+
+## Risoluzione dei problemi
+
+### Connessione non riuscita
+
+Verifica che:
+
+1. il processo dell'orchestrator sia in esecuzione;
+2. `enable_command_interface` sia `True`;
+3. l'indirizzo del client punti alla porta ZeroMQ configurata;
+4. la porta sia raggiungibile attraverso il firewall locale.
+
+Prova l'indirizzo locale predefinito:
+
+```bash
+pyorchestrate status --socket tcp://127.0.0.1:5555
+```
+
+Controlla se un processo è in ascolto sulla porta:
+
+```bash
+lsof -nP -iTCP:5555 -sTCP:LISTEN
+```
+
+### Comando rifiutato
+
+Un rifiuto risponde con il codice `403` ed elenca già ciò che è consentito:
+
+```text
+Error: Command 'shutdown' is not allowed. Allowed commands: commands, ps, status
+```
+
+Ispeziona i permessi attivi:
+
+```bash
+pyorchestrate commands --socket tcp://127.0.0.1:5555
+```
+
+Poi aggiorna `allowed_commands` in `Orchestrator.Config` se l'operazione rifiutata deve essere consentita.

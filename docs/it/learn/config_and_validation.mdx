@@ -126,8 +126,8 @@ dell'orchestrator.
 ### Leggere i log da un client
 
 L'orchestrator raccoglie anche in memoria ciò che i suoi agent scrivono con `self.logger`.
-Leggilo nella [pagina Logs](/cli/web-interface#logs) della console web, o con il
-[comando `logs`](/advanced/orchestrator-internals/command-interface#read-the-logs-of-the-agents).
+Leggilo nella [pagina Logs](/it/cli/web-interface#logs) della console web, o con il
+[comando `logs`](/it/advanced/orchestrator-internals/command-interface#leggere-i-log-degli-agent).
 Negli agent non c'è nulla da cambiare.
 
 - Raccoglie da `DEBUG` in su. Imposta `logs_level` in `Orchestrator.Config` per avere meno
@@ -144,7 +144,7 @@ config = Orchestrator.Config(logs_level="INFO", logs_lines_per_agent=5000)
 ```
 
 Non viene raccolto nulla se nessun client può chiederlo: consulta
-[Command Permissions](/cli/configuration#command-permissions).
+[Permessi dei comandi](/it/cli/configuration#permessi-dei-comandi).
 
 Consulta l'API reference di [`LoggerConfig`](/api/base) e
 [`LoggerFactory`](/api/utilities).
@@ -160,7 +160,7 @@ e lascia invariato qualsiasi workload già accettato.
 
 Un agent ripete la validazione nel proprio runtime, prima dell'inizializzazione
 dei plugin, di `setup()` e di `execute()`. Se questa validazione fallisce, il
-tentativo segnala un errore nello [storico degli eventi](/advanced/orchestrator-internals/event-bus).
+tentativo segnala un errore nello [storico degli eventi](/it/advanced/orchestrator-internals/event-bus).
 
 ### Validazione personalizzata
 

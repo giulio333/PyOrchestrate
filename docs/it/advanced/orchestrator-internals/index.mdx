@@ -1,0 +1,24 @@
+---
+title: "Componenti interni dell'orchestrator"
+description: "Come il motore trasforma ciò che chiedi per un workload in tentativi di esecuzione osservati."
+---
+
+| Componente | Responsabilità |
+| --- | --- |
+| Workload controller | Serializza le operazioni, mantiene lo stato desiderato, ordina gli avvii possibili e governa i nuovi tentativi |
+| [Worker pool](/it/advanced/orchestrator-internals/worker-pool) | Riserva e rilascia gli slot in base alla chiave del tentativo |
+| [Lifecycle manager](/it/advanced/orchestrator-internals/lifecycle-manager) | Costruisce, avvia e arresta i tentativi |
+| [Runtime monitor](/it/advanced/orchestrator-internals/runtime-monitor) | Verifica l'uscita effettiva ed emette una sola osservazione finale per tentativo |
+| [Message router](/it/advanced/orchestrator-internals/message-router) | Instrada la readiness, le risposte delle capability e i messaggi degli agent |
+| [Log collector](/it/advanced/orchestrator-internals/log-collector) | Conserva ciò che gli agent scrivono con il loro logger, perché i client possano leggerlo |
+| [Event bus](/it/advanced/orchestrator-internals/event-bus) | Registra dati diagnostici in quantità limitata e chiama le callback degli eventi |
+| [Interfaccia di comando](/it/advanced/orchestrator-internals/command-interface) | Fa passare le richieste di CLI, web e MCP per lo stesso punto di controllo |
+
+Solo il controller decide quando ammettere un'istanza in sospeso o revocarla.
+Costruzione e avvio vengono eseguiti fuori dal thread del controller. La readiness può arrivare
+prima che l'avvio sia definito, e l'endpoint di una capability diventa selezionabile quando il
+tentativo è sia attivo sia pronto. La chiusura logica ritira la readiness. L'uscita effettiva
+libera la capacità e determina il risultato del workload o un nuovo tentativo.
+
+Un errore mentre il controller fa avanzare un workload viene scritto nel log, e quel passo viene
+ritentato dopo un secondo. Gli altri workload proseguono.

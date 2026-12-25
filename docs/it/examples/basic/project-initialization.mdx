@@ -1,0 +1,128 @@
+---
+title: Agent per dati meteo
+description: Crea un progetto e un agent periodico che interroga un'API e scrive il risultato nel log.
+---
+
+Questo esempio mostra come creare un agent che raccoglie periodicamente dati meteo da un'API e scrive il risultato nel log.
+
+## Panoramica
+
+Immagina di aver bisogno di un agent che recupera le informazioni meteo ogni 10 secondi. In questo caso l'agent integrato `PeriodicAgent` è ideale, perché esegue una funzione a intervalli regolari.
+
+## Creare il progetto
+
+Comincia creando un nuovo progetto PyOrchestrate con questo comando:
+
+```bash
+pyorchestrate create weather_collector
+```
+
+`create` prepara la struttura di un progetto. Lo starter riportato più avanti applica un Job per eseguire l'agent.
+
+Dopo l'esecuzione, la struttura del progetto dovrebbe essere questa:
+
+```plaintext
+weather_collector/
+├── models/
+├── configurations/
+├── starter.py
+```
+
+## Preparare la configurazione
+
+Nella cartella `configurations`, crea `weather_config.py` con una classe di configurazione
+chiamata `WCConfig`:
+
+```python
+from PyOrchestrate.core.agent.periodic_agent import PeriodicProcessAgent
+
+class WCConfig(PeriodicProcessAgent.Config):
+    limit: int = 2
+    execution_interval: float = 2
+    url: str = "https://catfact.ninja/fact"
+```
+
+Qui `WCConfig` eredita da `PeriodicProcessAgent.Config`. Le proprietà `limit` ed `execution_interval` provengono dalla classe base, mentre `url` è un campo personalizzato. Con questa configurazione l'agent interroga l'URL indicato ogni `execution_interval` secondi, per un massimo di `limit` iterazioni.
+
+## Implementare un agent
+
+Poi, nella cartella `models`, crea `weathercollector.py` con un agent chiamato
+`WeatherCollector`:
+
+```python
+from typing import TypeAlias
+
+import requests
+from PyOrchestrate.core.agent.periodic_agent import PeriodicProcessAgent
+from PyOrchestrate.core.base.exceptions import RecoverableException
+
+from configurations.weather_config import WCConfig
+
+class WeatherCollector(PeriodicProcessAgent):
+
+    Config: TypeAlias = WCConfig  # Associate the configuration class with the agent
+    config: Config                # Type hint for the config attribute
+
+    def setup(self):
+        super().setup()
+        self.logger.info("Initializing WeatherCollector configuration...")
+
+    def runner(self):
+        super().runner()
+
+        self.logger.info(f"Requesting data from {self.config.url}...")
+
+        try:
+            response = requests.get(self.config.url)
+            response.raise_for_status()
+            data = response.json()
+            self.logger.info(f"Received data: {data}")
+        except requests.RequestException as e:
+            raise RecoverableException(f"Request error: {e}")
+```
+
+Il metodo `runner` viene eseguito periodicamente e scrive la risposta nel log. Se una richiesta fallisce, solleva una `RecoverableException`, che evita l'arresto dell'agent.
+
+<Note>
+**Installa la dipendenza dell'esempio**
+
+`requests` non è una dipendenza di PyOrchestrate: la usano solo gli esempi. Installala
+prima di eseguire questo progetto:
+
+```bash
+pip install requests
+```
+</Note>
+
+<Tip>
+**Usa l'attributo `Config` con l'iniziale maiuscola**
+
+Quando aggiungi un nuovo agent, ridefinisci l'attributo interno `Config`, con la `C`
+maiuscola, per usare una classe di configurazione personalizzata, come mostrato con
+`WCConfig`. Non assegnare invece l'attributo minuscolo `config`: `BaseAgent.__init__` lo
+sostituisce con la configurazione fornita o con un'istanza di `self.Config()`. In quel caso
+l'agent userebbe senza avvisi la sua configurazione di base, e `self.config.url` non
+esisterebbe.
+</Tip>
+
+## Collegarlo a un orchestrator
+
+Infine, aggiorna `starter.py` per registrare il nuovo agent:
+
+```python
+import os, sys
+
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+# Imports
+from PyOrchestrate import JobSpec, Orchestrator
+from models.weathercollector import WeatherCollector
+
+if __name__ == "__main__":
+    orchestrator = Orchestrator()
+    orchestrator.start()
+    orchestrator.apply(JobSpec("WeatherCollector", WeatherCollector))
+    orchestrator.join()
+```
+
+Questo codice importa l'agent `WeatherCollector` e lo registra presso l'orchestrator, che ne gestisce l'esecuzione.

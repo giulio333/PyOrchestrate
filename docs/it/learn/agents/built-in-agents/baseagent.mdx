@@ -100,7 +100,7 @@ sequenceDiagram
     Agent->>StateEvents: close_event.set()
 ```
 
-Un tentativo gestito segnala il successo al completamento dell’esecuzione e della pulizia. Un errore in una delle due fasi fa fallire il tentativo. Il monitor conferma che il thread o processo sia terminato prima che l’orchestrator liberi lo slot. Consulta il [runtime monitor](/advanced/orchestrator-internals/runtime-monitor).
+Un tentativo gestito segnala il successo al completamento dell’esecuzione e della pulizia. Un errore in una delle due fasi fa fallire il tentativo. Il monitor conferma che il thread o processo sia terminato prima che l’orchestrator liberi lo slot. Consulta il [runtime monitor](/it/advanced/orchestrator-internals/runtime-monitor).
 
 ## Configurazione
 
@@ -324,7 +324,7 @@ class TemperatureMonitorAgent(BaseProcessAgent):
 
 Mentre è in esecuzione, `pyorchestrate agents` mostra quali di questi metodi usa una
 classe e cosa correggere, per esempio un `super()` mancante. Consulta
-[`agents`](/cli/runtime-commands#agents) (in inglese).
+[`agents`](/it/cli/runtime-commands#agents).
 
 ## Uso avanzato
 

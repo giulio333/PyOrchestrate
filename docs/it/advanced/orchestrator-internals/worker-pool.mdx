@@ -1,0 +1,18 @@
+---
+title: "Worker Pool"
+description: "Tiene conto degli slot occupati in base all'identità esatta del tentativo."
+---
+
+Il worker pool mantiene un registro delle riserve, con chiave
+`AttemptKey(instance_id, generation)`. Il workload controller richiede uno slot prima di
+affidare l'avvio a un launcher, e rilascia quella riserva esatta quando il runtime monitor
+conferma che il tentativo è definito e che è effettivamente uscito. Rilasciare uno slot non
+ha effetti sulla pianificazione.
+
+Un'osservazione finale duplicata non può rilasciare lo slot di un sostituto.
+I tentativi in arresto e i thread ancora attivi mantengono la propria riserva finché non si
+concludono, anche quando il tempo disponibile per l'arresto è scaduto.
+
+Il workload controller gestisce gli avvii in sospeso e decide quali tentativi ammettere o
+arrestare. Vedi il [riferimento API](/api/orchestrator) e il
+[runtime monitor](/it/advanced/orchestrator-internals/runtime-monitor).

@@ -1,0 +1,418 @@
+---
+title: Più agent standalone
+description: Esegui insieme più agent standalone, ciascuno con la propria configurazione.
+---
+
+Questo esempio avanzato mostra come creare, configurare ed eseguire contemporaneamente più agent standalone, ciascuno con configurazione e comportamento diversi.
+
+## Panoramica
+
+In molte applicazioni reali servono più agent che lavorano in parallelo per osservare aspetti diversi di un sistema. Questo esempio mostra come:
+
+1. Creare un agent che simula un sensore, con parametri configurabili
+2. Creare più istanze della stessa classe di agent con configurazioni diverse
+3. Avviare tutti gli agent insieme e attendere che completino il loro lavoro
+
+## Implementare un agent
+
+Creiamo un `VirtualSensorAgent` che simula le letture di diversi tipi di sensori:
+
+```python
+import random
+import time
+from typing import List, Optional
+from enum import Enum
+from dataclasses import dataclass
+
+from PyOrchestrate.core.agent import PeriodicProcessAgent
+
+
+class SensorType(Enum):
+    """Supported sensor types."""
+
+    TEMPERATURE = "temperature"
+    HUMIDITY = "humidity"
+    PRESSURE = "pressure"
+
+
+@dataclass
+class SensorReading:
+    """Represents a sensor reading with timestamp."""
+
+    timestamp: float
+    sensor_type: SensorType
+    value: float
+    location: str
+
+
+class VirtualSensorAgent(PeriodicProcessAgent):
+    """
+    An agent that simulates periodic readings from a virtual sensor.
+    Each agent can be configured to simulate a specific type of sensor
+    with customized initial values and variance.
+    """
+
+    class Config(PeriodicProcessAgent.Config):
+        sensor_type: SensorType = SensorType.TEMPERATURE
+        location: str = "Main room"
+        initial_value: float = 20.0
+        max_variance: float = 1.0
+        max_readings: int = 20
+        execution_interval: float = 1.0
+
+    config: Config
+
+    def setup(self) -> None:
+        """
+        Agent initialization: sets initial values and prepares storage
+        for sensor readings.
+        """
+        super().setup()
+
+        # Current sensor value
+        self.current_value = self.config.initial_value
+        # List of readings
+        self.readings: List[SensorReading] = []
+
+        self.logger.info(
+            f"Sensor agent {self.config.sensor_type.value} started in {self.config.location}"
+        )
+        self.logger.info(
+            f"Initial values: {self.current_value} ± {self.config.max_variance}"
+        )
+
+    def generate_sensor_reading(self) -> SensorReading:
+        """
+        Generates a new sensor reading with a small random variation.
+
+        Returns:
+            SensorReading: The new sensor reading.
+        """
+        variance = random.uniform(-self.config.max_variance, self.config.max_variance)
+
+        self.current_value += variance
+
+        if self.config.sensor_type == SensorType.TEMPERATURE:
+            self.current_value = max(min(self.current_value, 40.0), -10.0)
+        elif self.config.sensor_type == SensorType.HUMIDITY:
+            self.current_value = max(min(self.current_value, 100.0), 0.0)
+        elif self.config.sensor_type == SensorType.PRESSURE:
+            self.current_value = max(self.current_value, 900.0)
+
+        # Create and return a new reading
+        return SensorReading(
+            timestamp=time.time(),
+            sensor_type=self.config.sensor_type,
+            value=round(self.current_value, 2),
+            location=self.config.location,
+        )
+
+    def runner(self) -> None:
+        """
+        Performs a periodic reading from the virtual sensor.
+        Terminates the agent when it reaches the maximum number of readings.
+        """
+        super().runner()
+
+        if len(self.readings) >= self.config.max_readings:
+            self.logger.info(
+                f"Agent {self.config.sensor_type.value} has completed {self.config.max_readings} readings"
+            )
+            self.stop()
+            return
+
+        # Generate a new reading
+        reading = self.generate_sensor_reading()
+        self.readings.append(reading)
+
+        self.logger.info(
+            f"Reading {len(self.readings)}/{self.config.max_readings}: "
+            f"{reading.sensor_type.value} in {reading.location} = "
+            f"{reading.value}"
+        )
+```
+
+Questo agent simula sensori in grado di misurare temperatura, umidità o pressione. Genera letture con variazioni casuali e applica limiti adatti a ogni tipo di sensore.
+
+## Eseguire più agent
+
+Una volta definita la classe dell'agent, possiamo crearne più istanze con configurazioni diverse:
+
+```python
+def run_multiple_sensor_agents():
+    """
+    Creates and starts multiple VirtualSensorAgent instances with different configurations.
+    Waits for all agents to complete and prints a summary.
+    """
+    # Create three different sensor configurations
+    temperature_config = VirtualSensorAgent.Config(
+        sensor_type=SensorType.TEMPERATURE,
+        location="Kitchen",
+        initial_value=22.5,
+        max_variance=0.5,
+        max_readings=15,
+        execution_interval=0.8,
+    )
+
+    humidity_config = VirtualSensorAgent.Config(
+        sensor_type=SensorType.HUMIDITY,
+        location="Bathroom",
+        initial_value=65.0,
+        max_variance=2.0,
+        max_readings=10,
+        execution_interval=1.2,
+    )
+
+    pressure_config = VirtualSensorAgent.Config(
+        sensor_type=SensorType.PRESSURE,
+        location="Outside",
+        initial_value=1013.25,
+        max_variance=0.75,
+        max_readings=12,
+        execution_interval=1.5,
+    )
+
+    # Create agent instances
+    temperature_agent = VirtualSensorAgent(config=temperature_config)
+    humidity_agent = VirtualSensorAgent(config=humidity_config)
+    pressure_agent = VirtualSensorAgent(config=pressure_config)
+
+    # List of agents to manage them together
+    agents = [temperature_agent, humidity_agent, pressure_agent]
+
+    # Start all agents
+    print("Starting sensor agents...")
+    for agent in agents:
+        agent.start()
+
+    # Wait for all agents to complete
+    for agent in agents:
+        agent.join()
+
+if __name__ == "__main__":
+    run_multiple_sensor_agents()
+```
+
+## Come funziona
+
+1. **Configurazione:** creiamo tre configurazioni diverse per gli agent sensore. Ogni configurazione indica:
+   - Il tipo di sensore (temperatura, umidità o pressione)
+   - La posizione del sensore
+   - Il valore iniziale e la variazione massima delle letture
+   - Il numero massimo di letture da raccogliere
+   - L'intervallo di esecuzione (ogni quanto viene fatta una lettura)
+
+2. **Creazione delle istanze:** creiamo un'istanza di `VirtualSensorAgent` per ogni configurazione. Ogni agent è indipendente e simula il proprio tipo di sensore.
+
+3. **Esecuzione parallela:** avviamo tutti gli agent in parallelo. Ciascuno viene eseguito nel proprio processo, perché eredita da `PeriodicProcessAgent`.
+
+4. **Sincronizzazione:** usiamo il metodo `join()` per attendere che tutti gli agent completino il loro lavoro. Ogni agent si ferma da solo dopo aver raccolto il numero massimo di letture configurato.
+
+## Quando usare questo pattern
+
+Valuta l'uso di più agent standalone quando:
+
+- Devi osservare o controllare più componenti indipendenti
+- Vuoi isolare gli errori (se un agent fallisce, gli altri continuano a funzionare)
+- I tuoi agent devono essere eseguiti con frequenze diverse
+- Vuoi sfruttare più core della CPU per migliorare le prestazioni
+
+<Tip title="Configurazione">
+Quando crei più istanze della stessa classe di agent con configurazioni diverse, conviene creare oggetti di configurazione dedicati anziché modificare i valori predefiniti. Così ogni agent ha un comportamento chiaro e ben definito.
+</Tip>
+
+## Esempio completo
+
+Ecco il codice completo dell'esempio:
+
+```python
+#!/usr/bin/env python3
+
+import random
+import time
+from typing import List, Optional
+from enum import Enum
+from dataclasses import dataclass
+
+from PyOrchestrate.core.agent import PeriodicProcessAgent
+
+
+class SensorType(Enum):
+    """Supported sensor types."""
+
+    TEMPERATURE = "temperature"
+    HUMIDITY = "humidity"
+    PRESSURE = "pressure"
+
+
+@dataclass
+class SensorReading:
+    """Represents a sensor reading with timestamp."""
+
+    timestamp: float
+    sensor_type: SensorType
+    value: float
+    location: str
+
+
+class VirtualSensorAgent(PeriodicProcessAgent):
+    """
+    An agent that simulates periodic readings from a virtual sensor.
+    Each agent can be configured to simulate a specific type of sensor
+    with customized initial values and variance.
+    """
+
+    class Config(PeriodicProcessAgent.Config):
+        sensor_type: SensorType = SensorType.TEMPERATURE
+        location: str = "Main room"
+        initial_value: float = 20.0
+        max_variance: float = 1.0
+        max_readings: int = 20
+        execution_interval: float = 1.0
+
+    config: Config
+
+    def setup(self) -> None:
+        """
+        Agent initialization: sets initial values and prepares storage
+        for sensor readings.
+        """
+        super().setup()
+
+        # Current sensor value
+        self.current_value = self.config.initial_value
+        # List of readings
+        self.readings: List[SensorReading] = []
+
+        self.logger.info(
+            f"Sensor agent {self.config.sensor_type.value} started in {self.config.location}"
+        )
+        self.logger.info(
+            f"Initial values: {self.current_value} ± {self.config.max_variance}"
+        )
+
+    def generate_sensor_reading(self) -> SensorReading:
+        """
+        Generates a new sensor reading with a small random variation.
+
+        Returns:
+            SensorReading: The new sensor reading.
+        """
+        # Simulate a variation of the sensor value
+        variance = random.uniform(-self.config.max_variance, self.config.max_variance)
+
+        # Update the current value
+        self.current_value += variance
+
+        # Apply limits specific to sensor type
+        if self.config.sensor_type == SensorType.TEMPERATURE:
+            # Temperature has a realistic lower and upper limit
+            self.current_value = max(min(self.current_value, 40.0), -10.0)
+        elif self.config.sensor_type == SensorType.HUMIDITY:
+            # Humidity between 0% and 100%
+            self.current_value = max(min(self.current_value, 100.0), 0.0)
+        elif self.config.sensor_type == SensorType.PRESSURE:
+            # Atmospheric pressure cannot be negative
+            self.current_value = max(self.current_value, 900.0)
+
+        # Create and return a new reading
+        return SensorReading(
+            timestamp=time.time(),
+            sensor_type=self.config.sensor_type,
+            value=round(self.current_value, 2),
+            location=self.config.location,
+        )
+
+    def runner(self) -> None:
+        """
+        Performs a periodic reading from the virtual sensor.
+        Terminates the agent when it reaches the maximum number of readings.
+        """
+        super().runner()
+
+        if len(self.readings) >= self.config.max_readings:
+            self.logger.info(
+                f"Agent {self.config.sensor_type.value} has completed {self.config.max_readings} readings"
+            )
+            self.stop()
+            return
+
+        # Generate a new reading
+        reading = self.generate_sensor_reading()
+        self.readings.append(reading)
+
+        # Log the reading
+        self.logger.info(
+            f"Reading {len(self.readings)}/{self.config.max_readings}: "
+            f"{reading.sensor_type.value} in {reading.location} = "
+            f"{reading.value}"
+        )
+
+        self.logger.debug(
+            f"Timestamp: {reading.timestamp}, Raw value: {self.current_value}"
+        )
+
+    def get_readings(self) -> List[SensorReading]:
+        """
+        Returns all readings recorded by this agent.
+
+        Returns:
+            List[SensorReading]: List of sensor readings.
+        """
+        return self.readings
+
+
+def run_multiple_sensor_agents():
+    """
+    Creates and starts multiple VirtualSensorAgent instances with different configurations.
+    Waits for all agents to complete and prints a summary.
+    """
+    # Create three different sensor configurations
+    temperature_config = VirtualSensorAgent.Config(
+        sensor_type=SensorType.TEMPERATURE,
+        location="Kitchen",
+        initial_value=22.5,
+        max_variance=0.5,
+        max_readings=15,
+        execution_interval=0.8,
+    )
+
+    humidity_config = VirtualSensorAgent.Config(
+        sensor_type=SensorType.HUMIDITY,
+        location="Bathroom",
+        initial_value=65.0,
+        max_variance=2.0,
+        max_readings=10,
+        execution_interval=1.2,
+    )
+
+    pressure_config = VirtualSensorAgent.Config(
+        sensor_type=SensorType.PRESSURE,
+        location="Outside",
+        initial_value=1013.25,
+        max_variance=0.75,
+        max_readings=12,
+        execution_interval=1.5,
+    )
+
+    # Create agent instances
+    temperature_agent = VirtualSensorAgent(config=temperature_config)
+    humidity_agent = VirtualSensorAgent(config=humidity_config)
+    pressure_agent = VirtualSensorAgent(config=pressure_config)
+
+    # List of agents to manage them together
+    agents = [temperature_agent, humidity_agent, pressure_agent]
+
+    # Start all agents
+    print("Starting sensor agents...")
+    for agent in agents:
+        agent.start()
+
+    # Wait for all agents to complete
+    for agent in agents:
+        agent.join()
+
+
+if __name__ == "__main__":
+    run_multiple_sensor_agents()
+```

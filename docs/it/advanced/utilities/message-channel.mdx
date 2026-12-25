@@ -1,0 +1,115 @@
+---
+title: Message Channel
+description: Il trasporto interno dei messaggi tra agent, orchestrator e client.
+---
+
+`MessageChannel` trasporta oggetti `ServiceMessage` attraverso una coda tra thread, una coda tra processi o ZeroMQ. È un'API interna del framework; per la comunicazione tra agent a livello applicativo usa normalmente i [plugin di comunicazione](/it/learn/agents/plugins/communication-plugins).
+
+## Tipi di canale
+
+| `a_type` | Backend | Uso attuale |
+|---|---|---|
+| `thread` | `queue.Queue` | Richieste alle capability e risposte dei Service per un agent basato su thread |
+| `process` | `multiprocessing.Queue` | Richieste alle capability e risposte dei Service per un agent basato su processo |
+| `zmq_router` | ZeroMQ ROUTER | Server dei comandi dell'orchestrator |
+| `zmq_dealer` | ZeroMQ DEALER | Client dei comandi della CLI e del web |
+
+Un agent creato senza un orchestrator crea un canale del proprio tipo, che nessuno legge se non lo fai tu.
+
+## I messaggi degli agent
+
+I messaggi che gli agent inviano al loro orchestrator non usano `MessageChannel`. Vanno a `Orchestrator.msg_channel`, un `AgentInbox`:
+
+| Agent | Il suo `msg_channel` | Come viaggia il messaggio |
+|---|---|---|
+| Processo | Un `AgentPipe`, creato da `AgentInbox.open()` solo per quel tentativo | Una pipe in cui non scrive nessun altro agent |
+| Thread | L'`AgentInbox` stesso | La memoria dell'orchestrator |
+
+Un solo thread, quello del [message router](/it/advanced/orchestrator-internals/message-router), li legge tutti.
+
+- **Un agent che muore danneggia solo se stesso.** Un processo può essere terminato in qualsiasi istante, anche mentre scrive. I processi che scrivono non condividono alcun lock, quindi non ne lascia nessuno occupato, e il lettore non attende mai il resto di un messaggio: uno rimasto a metà viene scartato con la sua pipe.
+- **I messaggi di un tentativo arrivano in ordine**, e quelli scritti da un processo prima di uscire vengono gestiti prima della pubblicazione della sua terminazione.
+- **`send()` non attende l'orchestrator.** Un thread dell'agent scrive nella pipe. Un agent che termina normalmente attende prima che tutto ciò che ha inviato sia scritto; uno terminato di forza perde ciò che non lo era.
+- **Il payload deve essere serializzabile con pickle**, anche per gli agent basati su thread. Altrimenti `send_message()` solleva un'eccezione.
+
+## ServiceMessage
+
+```python
+from PyOrchestrate.core.utilities.messaging import ServiceMessage
+
+status = ServiceMessage.create_status(
+    sender="worker",
+    status="ready",
+    event_name="agent_ready",
+)
+
+command = ServiceMessage.create_command(
+    sender="client",
+    command="status",
+    args=[],
+)
+```
+
+Quando un messaggio `STATUS` viene inviato con `BaseAgent.send_message()`, per i
+runtime gestiti viene aggiunta automaticamente l'`AttemptKey` attuale dell'agent. Il router la
+controlla prima di accettare uno stato o il risultato di una capability. Anche il
+`generation_id` numerico resta nei normali messaggi di stato del ciclo di vita.
+
+La inbox trasporta le notifiche di stato dagli agent all'orchestrator. La conferma dell'avvio e
+l'arresto cooperativo usano invece eventi condivisi di stato e di controllo: `start_event`
+conclude l'attesa dell'avvio e `stop_event` richiede la terminazione dell'agent. Avvio e arresto
+non sono messaggi.
+
+Il messaggio serializzato contiene:
+
+| Campo | Descrizione |
+|---|---|
+| `sender` | Identificatore del mittente |
+| `event_name` | Valore serializzato di `ServiceMessage.type`: `COMMAND` o `STATUS` |
+| `payload` | Dizionario specifico del messaggio |
+| `timestamp` | Momento della creazione in formato ISO |
+
+`to_json()`, `to_bytes()` e `from_bytes()` aiutano nella serializzazione. `to_bytes()` aggiunge un a capo finale, ma ZeroMQ invia la rappresentazione JSON come frame di trasporto e non come flusso delimitato da righe.
+
+## Inviare e ricevere
+
+```python
+from PyOrchestrate.core.utilities.messaging import MessageChannel
+
+channel = MessageChannel("thread")
+channel.send("ignored-for-queues", status)
+received = channel.receive(timeout=1.0)
+channel.close()
+```
+
+Per i canali su coda, `target` viene ignorato e `receive()` restituisce `None` allo scadere del timeout. `close()` su un canale tra processi attende che ciò che questo processo ha inviato sia nella pipe; un canale tra thread non ha nulla da rilasciare.
+
+Per un client dei comandi DEALER:
+
+```python
+client = MessageChannel(
+    "zmq_dealer",
+    "tcp://127.0.0.1:5555",
+)
+response = client.send_and_receive(command, timeout=5.0)
+client.close()
+```
+
+`send_and_receive()` è valido solo per `zmq_dealer`; altrimenti solleva `ValueError`. L'argomento `auto_close` vale `False` per impostazione predefinita.
+
+## Garanzie e limiti attuali
+
+- I costruttori limitano `a_type` ai quattro valori letterali supportati.
+- `ServiceMessage.from_bytes()` solleva un'eccezione per JSON malformato, campi mancanti o timestamp non validi.
+- Il percorso di ricezione ZeroMQ di livello più basso intercetta i messaggi malformati e restituisce `None`.
+- Un `request_id` generato viaggia nei payload dei comandi, ma `MessageChannel` non lo usa per abbinare più risposte in sospeso.
+- Questa classe non impone un limite alla dimensione dei messaggi.
+- `close()` usa ZeroMQ con `LINGER=0`; non svuota i messaggi applicativi in sospeso.
+- La risposta di un ROUTER con `send()` va all'identità della sua ricezione più recente. Per rispondere a un client più tardi, dopo aver ricevuto altre richieste nel frattempo, leggi `last_identity` subito dopo `receive()` e rispondi con `send_to(identity, msg)`, dal thread che riceve sul canale, come per ogni uso del socket.
+- `discard()` chiude un canale tra processi senza attendere i messaggi messi in coda da questo processo, che vengono scartati. L'orchestrator lo usa per le code di richieste alle capability in cui scrive.
+
+Questi dettagli contano quando riusi direttamente il componente; il percorso supportato dei comandi di CLI e web passa da `CommandInterface`, che risponde a `invoke` con `send_to`: vedi [`invoke` asincrono](/it/advanced/orchestrator-internals/command-interface#invoke-asincrono).
+
+## Riferimento API
+
+Per le firme generate, vedi [`MessageChannel`, `ServiceMessage`, `AgentInbox` e `AgentPipe`](/api/utilities).

@@ -1,0 +1,192 @@
+---
+title: Plugin di heartbeat dell'orchestrator
+description: Invia heartbeat periodici dagli agent e raccogline le statistiche.
+---
+
+Questo esempio mostra come usare il plugin di heartbeat dell'orchestrator per inviare messaggi
+STATUS periodici di heartbeat e raccogliere semplici statistiche.
+
+## Panoramica
+
+Questo esempio mostra i passi minimi per collegare il supporto agli heartbeat del framework a un
+orchestrator e a un agent. Si concentra sul flusso generale usato anche dagli altri esempi di
+questa cartella:
+
+1. Implementa un agent che svolge un lavoro ed espone gli hook del ciclo di vita (qui: `CriticalAgent`).
+2. Aggiungi il plugin di heartbeat all'orchestrator tramite la sottoclasse `Plugin`.
+3. Registra l'agent presso l'orchestrator e avvia l'orchestrator.
+4. Il plugin di heartbeat emette messaggi STATUS periodici e offre una piccola API per raccogliere
+   statistiche durante l'esecuzione (usata in `on_close` nell'esempio).
+
+## Inserimento automatico e plugin personali
+
+Un orchestrator con un `OrchestratorHeartbeatPlugin` fornisce a ogni agent che registra un
+`AgentHeartbeatTimerPlugin`: per questo `self.plugin.heartbeat` è disponibile nell'agent senza
+dichiarare nulla.
+
+L'heartbeat viene aggiunto al contenitore di plugin che l'agent avrebbe usato comunque, quindi i
+plugin che dichiari nella classe interna `Plugin` dell'agent, o che passi come `custom_plugin`,
+restano accanto a esso:
+
+```python
+class CollectorAgent(PeriodicProcessAgent):
+	class Plugin(PeriodicProcessAgent.Plugin):
+		publisher = ZeroMQPubSub("tcp://*:5556", SocketType.PUB)
+
+	plugin: Plugin
+```
+
+`CollectorAgent` viene eseguito sia con `plugin.publisher` sia con `plugin.heartbeat`.
+
+<Tip>
+	Per controllare l'heartbeat di un agent specifico, dichiara tu stesso un
+	`AgentHeartbeatTimerPlugin` nella sua classe `Plugin`. Un agent che ha già un `heartbeat`
+	mantiene l'istanza che ha dichiarato, e l'inserimento automatico non la tocca.
+</Tip>
+
+## Implementare un agent
+
+Il `CriticalAgent` dell'esempio è un piccolo `PeriodicProcessAgent` che mostra come gli heartbeat si
+integrano nel ciclo di vita. I punti principali:
+
+1) Inizializzazione (`setup`): usa `setup` per preparare lo stato e segnalare l'avvio nel log:
+
+```python
+def setup(self):
+	super().setup()
+	self.logger.info("CriticalAgent setup complete")
+```
+
+2) Lavoro periodico (`runner`): il ciclo principale dell'agent scrive nel log per mostrare che è attivo:
+
+```python
+def runner(self):
+	super().runner()
+	# Simulate work
+	self.logger.info("CriticalAgent working...")
+```
+
+3) Hook di chiusura (`on_close`): chiedi al plugin di heartbeat le statistiche finali:
+
+```python
+def on_close(self):
+	super().on_close()
+	if self.plugin.heartbeat:
+		stats = self.plugin.heartbeat.get_status()
+		self.logger.info(f"Final Heartbeat Stats: {stats}")
+```
+
+## Configurare un orchestrator
+
+L'orchestrator configura il plugin di heartbeat esponendolo nella classe interna `Plugin`.
+
+
+Aggiungi il plugin alla classe interna `Plugin` dell'orchestrator. Questo breve frammento mostra
+l'assegnazione usata nell'esempio:
+
+```python
+class Plugin(OrchestratorPlugin):
+	heartbeat = OrchestratorHeartbeatPlugin(agent_send_interval=2)
+```
+
+Controlla la modalità di esecuzione dell'orchestrator con la sua classe `Config`:
+
+```python
+class Config(Orchestrator.Config):
+	run_mode = RunMode.DAEMON
+```
+
+## Eseguire questo esempio
+
+Per eseguire l'esempio, segui i passi usati anche negli altri:
+
+1. Crea un'istanza di `MyOrchestrator`.
+2. Avvia il motore e applica il workload.
+3. Chiama `orchestrator.join()` per attendere la terminazione.
+
+In concreto, la parte finale dell'esempio completo esegue questi passi:
+
+```python
+orchestrator = MyOrchestrator()
+orchestrator.start()
+orchestrator.apply(JobSpec("CriticalAgent", CriticalAgent))
+orchestrator.join()
+```
+
+## Quando usarlo
+
+Usa questo esempio quando vuoi verificare o documentare come il plugin di heartbeat si integra con
+l'orchestrator e gli agent. È un riferimento breve e autonomo, che mostra le interazioni con il ciclo
+di vita e come raccogliere le statistiche finali degli heartbeat.
+
+```python
+"""
+Example demonstrating the OrchestratorHeartbeatPlugin.
+
+This example shows how to use the heartbeat plugin to send periodic
+heartbeat messages to the orchestrator for monitoring purposes.
+"""
+
+from PyOrchestrate import JobSpec
+from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
+from PyOrchestrate.core.orchestrator.orchestrator import OrchestratorPlugin
+from PyOrchestrate.core.agent import PeriodicProcessAgent
+from PyOrchestrate.core.plugins.heartbeat import (
+	OrchestratorHeartbeatPlugin,
+)
+
+
+class CriticalAgent(PeriodicProcessAgent):
+	"""Agent that demonstrates heartbeat functionality."""
+
+	class Config(PeriodicProcessAgent.Config):
+		"""Configuration for the CriticalAgent."""
+
+		limit = 10
+		execution_interval = 3.0  # Execute every 3 seconds
+
+	config: Config
+
+	def setup(self):
+		"""Setup method called when agent starts."""
+		super().setup()
+		self.logger.info("CriticalAgent setup complete")
+
+	def runner(self):
+		"""Main agent logic."""
+		super().runner()
+
+		# Simulate some work
+		self.logger.info("CriticalAgent working...")
+
+	def on_close(self):
+		super().on_close()
+
+		if self.plugin.heartbeat:
+			stats = self.plugin.heartbeat.get_status()
+			self.logger.info(f"Final Heartbeat Stats: {stats}")
+
+
+
+class MyOrchestrator(Orchestrator):
+	class Plugin(OrchestratorPlugin):
+		"""Plugins for the orchestrator."""
+
+		heartbeat = OrchestratorHeartbeatPlugin(agent_send_interval=2)
+
+	class Config(Orchestrator.Config):
+		"""Configuration for the MyOrchestrator."""
+
+		run_mode = RunMode.DAEMON
+
+
+if __name__ == "__main__":
+
+	# Create orchestrator with heartbeat plugin
+	orchestrator = MyOrchestrator()
+
+	orchestrator.start()
+	orchestrator.apply(JobSpec("CriticalAgent", CriticalAgent))
+	orchestrator.join()
+
+```
