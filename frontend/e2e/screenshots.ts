@@ -54,6 +54,9 @@ const PAGES = [
     {
         name: 'manifest', path: '/manifest', height: 1000, shows: previewed,
     },
+    {
+        name: 'manifest-index', path: '/manifest', height: 1000, shows: edited,
+    },
 ];
 
 /** The page of the manifest with a change previewed, and nothing applied. */
@@ -67,6 +70,17 @@ async function previewed(page: Page) {
     await page.locator('button:not([aria-disabled])', { hasText: /^Apply \d+ changes$/ }).waitFor();
     await page.evaluate(() => scrollTo(0, 0));
     return page.getByRole('heading', { level: 1 });
+}
+
+/** The same page with an edit and no preview: what is beside the form is its index. */
+async function edited(page: Page) {
+    const source = page.getByRole('textbox', { name: 'site source' });
+    await source.fill('floor-4');
+    await source.blur();
+    const index = page.getByRole('navigation', { name: 'On this page' });
+    await index.getByText('1 edited').waitFor();
+    await page.evaluate(() => scrollTo(0, 0));
+    return index.getByRole('button', { name: 'Deployments' });
 }
 
 /** A free port, or `port` itself: an error if it is taken. */

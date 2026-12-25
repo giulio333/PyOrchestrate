@@ -1,6 +1,8 @@
 // The page that changes the running configuration. Nothing changes before a preview
 // of it has been seen, and the draft is lost only by discarding it.
-import { Activity, memo, useRef, useState } from 'react';
+import {
+    Activity, memo, type RefObject, useEffect, useLayoutEffect, useRef, useState,
+} from 'react';
 import { useEngine } from '../../api/queries';
 import type { EngineState } from '../../api/state';
 import type { ManifestState } from '../../api/types';
@@ -11,14 +13,17 @@ import { Notice } from '../../ui/Notice';
 import { useHeadingAfter } from '../focus';
 import { Changes } from './Changes';
 import { ConfigMaps } from './ConfigMaps';
+import { GoTo, Index } from './Contents';
 import { Deployments } from './Deployments';
 import { refusals, viewOf } from './draft';
+import { partsOf } from './entries';
 import styles from './Manifest.module.css';
 import { Capacity, Jobs } from './Others';
 import { Routes } from './Routes';
 import { Services } from './Services';
 import { useDraft, useStillUnderPointer } from './useDraft';
 import { useStillField } from './useStillField';
+import { Whereabouts } from './whereabouts';
 import { noteOf } from './words';
 import { Yaml } from './Yaml';
 
@@ -54,6 +59,16 @@ const Form = memo(function Form({ live, data }: { live: ManifestState; data: Eng
     );
 });
 
+/** What is read in the form that `body` holds, while it is shown. */
+function useWhereabouts(body: RefObject<HTMLElement | null>, isShown: boolean): Whereabouts {
+    const [whereabouts] = useState(() => new Whereabouts());
+    useEffect(() => (isShown ? whereabouts.attach(body.current!) : undefined),
+        [whereabouts, body, isShown]);
+    // After useStillField, which may scroll the page.
+    useLayoutEffect(() => { if (isShown) whereabouts.drawn(); });
+    return whereabouts;
+}
+
 function Loaded({ live, data, refusal, answered }: {
     live: ManifestState; data: EngineState; refusal?: string; answered: boolean;
 }) {
@@ -62,6 +77,12 @@ function Loaded({ live, data, refusal, answered }: {
     useStillUnderPointer(store);
     const body = useRef<HTMLDivElement>(null);
     useStillField(body);
+    const isForm = shown === 'form';
+    const index = {
+        whereabouts: useWhereabouts(body, isForm),
+        parts: partsOf(state,
+            data.workloads.filter(item => item.workload_type === 'job').length),
+    };
     const { note, tone } = noteOf(state, answered && !refusal);
     // Just opened, the state may be of the last visit: it is not one to apply on.
     const current = answered && data.manifest !== null && !refusal;
@@ -85,14 +106,20 @@ function Loaded({ live, data, refusal, answered }: {
                     <Choice label="View" options={VIEWS} value={shown} onChange={setShown} />
                 </div>
             </div>
-            <div ref={body} className={styles.body}>
-                {/* It stays, with what is open in it, and is not drawn at each key of the text. */}
-                <Activity mode={shown === 'form' ? 'visible' : 'hidden'}>
-                    <Form live={live} data={data} />
-                </Activity>
-                {shown === 'yaml' && <Yaml />}
+            <div className={styles.body}>
+                {/* Out of what holds the field in use still: it stays by itself. */}
+                {isForm && <GoTo {...index} />}
+                <div ref={body}>
+                    {/* It stays, with what is open in it, and is not drawn at each key of the text. */}
+                    <Activity mode={isForm ? 'visible' : 'hidden'}>
+                        <Form live={live} data={data} />
+                    </Activity>
+                    {!isForm && <Yaml />}
+                </div>
             </div>
-            <Changes workloads={data.workloads} current={current} />
+            <Changes workloads={data.workloads} current={current}
+                index={isForm && <Index {...index} />}
+                onGo={isForm ? index.whereabouts.go : undefined} />
         </main>
     );
 }

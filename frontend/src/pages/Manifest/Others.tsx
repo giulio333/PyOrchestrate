@@ -3,6 +3,7 @@ import type { ManifestState, ManifestView, Workload } from '../../api/types';
 import { Fact } from '../../ui/Fact';
 import pages from '../Overview.module.css';
 import { number, remove } from './edits';
+import { placeOf } from './entries';
 import { Row, Section, TextField } from './Parts';
 import { jobState, wasHint } from './words';
 
@@ -13,7 +14,7 @@ export function Capacity({ live, view }: { live: ManifestState; view: ManifestVi
     const inCode = live.code_only.filter(item => item.path[0] === 'orchestrator'
         || (item.path[0] === 'gateway' && item.path[1] !== 'routes'));
     return (
-        <Section title="Orchestrator">
+        <Section title="Orchestrator" place={placeOf('orchestrator')}>
             <Row>
                 <TextField path={path} label="Worker slots" name="Worker slots" numeric
                     value={slots(view)} hint={wasHint(slots(live.view), slots(view))}
@@ -32,7 +33,7 @@ export function Jobs({ workloads }: { workloads: Workload[] }) {
     const jobs = workloads.filter(item => item.workload_type === 'job');
     if (!jobs.length) return null;
     return (
-        <Section title="Jobs">
+        <Section title="Jobs" place={placeOf('jobs')}>
             {jobs.map(item => (
                 <Fact key={item.name} label={item.name} hint="Read only">{jobState(item)}</Fact>
             ))}

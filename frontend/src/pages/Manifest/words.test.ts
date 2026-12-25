@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { ManifestChange } from '../../api/types';
 import { job, workload } from '../../timeline/fake';
 import { type DraftState, START } from './draft';
+import { placeOf } from './entries';
 import { manifest, VIEW, viewWith } from './fake';
 import { keyOf } from './fields';
 import { type DraftAction, reduce } from './reduce';
@@ -82,12 +83,13 @@ describe('a row of the changes', () => {
         expect(rowsOf(TWO, change('deployment', 'collector', 'rollout', 'config changed, replicas 1 -> 2'),
             change('configMap', 'site', 'update'))).toEqual([
             {
-                name: 'collector', removed: false, effect: 'Replaces 1 replica, config changed',
+                name: 'collector', removed: false, at: placeOf('deployments', 'collector'),
+                effect: 'Replaces 1 replica, config changed',
                 fields: [{ field: 'replicas', before: '1', after: '2' },
                     { field: 'interval', before: '1.0', after: '0.5' }],
             },
             {
-                name: 'ConfigMap site', removed: false, effect: '',
+                name: 'ConfigMap site', removed: false, at: placeOf('configMaps', 'site'), effect: '',
                 fields: [{ field: 'source', before: 'floor-2', after: 'floor-3' }],
             },
         ]);
@@ -137,27 +139,40 @@ describe('a row of the changes', () => {
             change('service', 'app', 'update', 'workload collector -> extra'),
             change('route', '/news', 'delete'),
             change('orchestrator', 'maxWorkers', 'update', '3 -> 4'))).toEqual([
-            { name: 'extra', removed: false, word: 'Added', fields: [], effect: 'replicas 1' },
             {
-                name: 'Service app', removed: false, effect: '',
+                name: 'extra', removed: false, at: placeOf('deployments', 'extra'), word: 'Added',
+                fields: [], effect: 'replicas 1',
+            },
+            {
+                name: 'Service app', removed: false, at: placeOf('services', 'app'), effect: '',
                 fields: [{ field: 'workload', before: 'collector', after: 'extra' }],
             },
+            // Nowhere to be found in the form.
             { name: 'Route /news', removed: true, word: 'Removed', fields: [], effect: '' },
             // Nothing differs in the view, and the server says it does: it is shown.
-            { name: 'Worker slots', removed: false, fields: [], effect: '3 -> 4' },
+            {
+                name: 'Worker slots', removed: false, at: placeOf('orchestrator'), fields: [],
+                effect: '3 -> 4',
+            },
         ]);
     });
 
     test('the worker slots are a value of their own', () => {
         const view = viewWith(all => { all.orchestrator.maxWorkers = 4; });
         expect(rowsOf(view, change('orchestrator', 'maxWorkers', 'update', '3 -> 4'))).toEqual([{
-            name: 'Worker slots', removed: false, effect: '',
+            name: 'Worker slots', removed: false, at: placeOf('orchestrator'), effect: '',
             fields: [{ field: undefined, before: '3', after: '4' }],
         }]);
     });
 
     test('is never without words', () => {
         expect(rowsOf(TWO, change('service', 'news', 'update'))[0]!.effect).toBe('Changed');
+    });
+
+    test('leads nowhere when the form does not have it', () => {
+        const [service, route] = rowsOf(TWO, change('service', 'coded', 'update'),
+            change('route', '/coded', 'update'));
+        expect([service!.at, route!.at]).toEqual([undefined, undefined]);
     });
 
     test('a Route changes under its address', () => {
@@ -167,7 +182,8 @@ describe('a row of the changes', () => {
         });
         expect(rowsOf(view, change('route', '/capacity', 'update',
             'service app -> news, capabilities changed'))[0]).toEqual({
-            name: 'Route /capacity', removed: false, effect: 'capabilities changed',
+            name: 'Route /capacity', removed: false, at: placeOf('gateway', 'routes', 1),
+            effect: 'capabilities changed',
             fields: [{ field: 'service', before: 'app', after: 'news' },
                 { field: 'capabilities', before: 'status', after: 'none' }],
         });

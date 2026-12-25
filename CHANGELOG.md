@@ -50,6 +50,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `time.sleep()` in `cycle()`. The default, 0, changes nothing. See
   [LoopingAgent](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/loopingagent#limit-how-often-the-cycle-runs).
 
+- The Manifest page of the web console has an index beside the form, **On this page**: its
+  sections, the names in the one you are reading, and which of them the draft edits, adds
+  or has refused. Press an entry to go there. The names in a preview lead to the form
+  too. On a narrow page one line over the form opens the same list as a menu. See
+  [Edit the running configuration](https://pyorchestrate.mintlify.app/cli/web-interface#edit-the-running-configuration).
+
 - The header of the web console chooses the theme of every page: that of the system, as before,
   light or dark. The browser remembers it. See
   [Web Interface](https://pyorchestrate.mintlify.app/cli/web-interface#web-console).

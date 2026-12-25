@@ -19,6 +19,7 @@ export function useMedia(asked: string): boolean {
     return useSyncExternalStore(watch, () => matchMedia(asked).matches);
 }
 
+export const isMotionReduced = () => matchMedia(REDUCED).matches;
 export const useReducedMotion = () => useMedia(REDUCED);
 
 /** A duration token in milliseconds; the build may write it in seconds. */

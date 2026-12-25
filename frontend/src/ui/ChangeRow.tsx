@@ -11,6 +11,8 @@ export interface ChangedField {
 
 export interface ChangeRowProps extends Partial<ChangedField> {
     name: string;
+    /** Pressed, the name leads to the thing. */
+    onName?: () => void;
     /** When several fields change, each has a line of its own. */
     fields?: ChangedField[];
     /** The whole thing goes: a cross stands before the words. */
@@ -33,11 +35,15 @@ function Values({ before, after }: ChangedField) {
     );
 }
 
-export function ChangeRow({ name, field, before, after, fields, removed, effect }: ChangeRowProps) {
+export function ChangeRow(
+    { name, onName, field, before, after, fields, removed, effect }: ChangeRowProps,
+) {
     return (
         <div className={styles.change}>
             <div className={styles.head}>
-                <span>{name}</span>
+                {onName
+                    ? <button type="button" onClick={onName}>{name}</button>
+                    : <span>{name}</span>}
                 {field && <Chip>{field}</Chip>}
             </div>
             {after !== undefined && (

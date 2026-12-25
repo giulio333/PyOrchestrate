@@ -55,6 +55,22 @@ export const EXAMPLE: Program = {
     workloads: { 'system-disk': 1, 'temp-disk': 1 },
 };
 
+const DISKS = Array.from({ length: 12 }, (_, i) => `disk-${String(i + 1).padStart(2, '0')}`);
+
+/** The example with twelve more Deployments, `disk-01` to `disk-12`, that run nothing. */
+export const LONG: Program = {
+    ...EXAMPLE,
+    prepare: async (folder, port) => {
+        const args = await EXAMPLE.prepare(folder, port);
+        const file = join(folder, 'orchestrator.yaml');
+        const disks = DISKS.map(name => `  ${name}:\n    agent: DiskMonitor\n    replicas: 0\n`);
+        const text = await readFile(file, 'utf8');
+        await writeFile(file, changed(text, '\nservices:', `\n${disks.join('')}\nservices:`));
+        return args;
+    },
+    workloads: { ...EXAMPLE.workloads, ...Object.fromEntries(DISKS.map(name => [name, 0])) },
+};
+
 /** A program that sets in code what a manifest cannot hold. */
 export const CODE: Program = {
     prepare: async (_, port) => [`${ROOT}frontend/e2e/manifest_engine.py`, String(port)],

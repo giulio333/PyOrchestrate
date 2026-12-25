@@ -5,6 +5,7 @@ import type { ChangedField } from '../../ui/ChangeRow';
 import { type Difference, differences, quoted } from './differences';
 import { type DraftState, isPreviewed, viewOf } from './draft';
 import { lookUp } from './edits';
+import { placeOf } from './entries';
 import { type SettingRow, settingsOf } from './fields';
 
 const SECTIONS: Record<string, string[]> = {
@@ -18,6 +19,8 @@ const KINDS: Record<string, string> = {
 
 export interface Row {
     name: string;
+    /** The place in the form, when it has one. */
+    at?: string;
     removed: boolean;
     word?: 'Added' | 'Removed';
     fields: ChangedField[];
@@ -73,6 +76,18 @@ function effectOf(change: ManifestChange, fields: ChangedField[], live: Manifest
     return [`Replaces ${replicas}`, detail].filter(Boolean).join(', ');
 }
 
+/** Of what is removed, or made in code, there is nothing in the form. */
+function placeIn(state: DraftState, { kind, name }: ManifestChange): string | undefined {
+    if (kind === 'orchestrator') return placeOf(kind);
+    if (kind === 'route') {
+        const route = state.routes.known.find(({ path }) => path === name);
+        return route && placeOf('gateway', 'routes', route.id);
+    }
+    const section = SECTIONS[kind]?.[0] as 'deployments' | 'configMaps' | 'services' | undefined;
+    const isThere = section && lookUp<unknown>(viewOf(state)[section], name) !== undefined;
+    return isThere ? placeOf(section, name) : undefined;
+}
+
 /** One row for each change, also when nothing differs that the page can name. */
 export function changeRows(state: DraftState): Row[] {
     const { live, previewed } = state;
@@ -89,7 +104,7 @@ export function changeRows(state: DraftState): Row[] {
         const effect = effectOf(change, fields, live);
         return {
             name: kind === 'orchestrator' ? 'Worker slots' : `${KINDS[kind] ?? ''}${name}`,
-            removed, ...(whole && { word }), fields,
+            at: placeIn(state, change), removed, ...(whole && { word }), fields,
             effect: effect || whole || fields.length ? effect : 'Changed',
         };
     });

@@ -3,6 +3,7 @@ import type { ManifestState, ManifestView, Setting } from '../../api/types';
 import { Adder } from './Adder';
 import { typedValue } from './adding';
 import { addValue, lookUp, newValue, type ReadAs, remove, valueEdits } from './edits';
+import { placeOf } from './entries';
 import { textOf } from './fields';
 import { Action, Removable, Resource, Row, Section, TextField } from './Parts';
 import { useDraft } from './useDraft';
@@ -33,9 +34,9 @@ export function ConfigMaps({ live, view }: { live: ManifestState; view: Manifest
     const { store } = useDraft();
     const maps = view.configMaps ?? {};
     return (
-        <Section title="ConfigMaps">
+        <Section title="ConfigMaps" place={placeOf('configMaps')}>
             {Object.entries(maps).map(([map, values]) => (
-                <Resource key={map} name={map} action={(
+                <Resource key={map} name={map} place={placeOf('configMaps', map)} action={(
                     <Action name={`Remove ConfigMap ${map}`}
                         onPress={() => void store.edit(() => [remove(['configMaps', map])])}>
                         Remove
