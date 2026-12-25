@@ -1,0 +1,150 @@
+// The map as a drawing, as wide as the window lets it be.
+import {
+    type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore,
+} from 'react';
+import type { EngineState } from '../../api/state';
+import { useKeptRange } from '../runsOfEngine';
+import { layout, type Layout } from './layout';
+import { lit as litBy } from './lighting';
+import { Lines } from './Lines';
+import styles from './Map.module.css';
+import type { MapModel, NodeId } from './model';
+import { type How, Leaving, PartNode } from './Nodes';
+import { partsOf, type Told } from './parts';
+import { sentence } from './sentences';
+import { useLeaving } from './useLeaving';
+import { useMeasure } from './useMeasure';
+
+const MOST = 1660;
+const SIDE = 40;
+
+function watchWidth(changed: () => void) {
+    const observer = new ResizeObserver(changed);
+    observer.observe(document.documentElement);
+    return () => observer.disconnect();
+}
+
+/** Without the scrollbar, which `100vw` would count. */
+const useWidth = () => Math.min(MOST, useSyncExternalStore(
+    watchWidth, () => document.documentElement.clientWidth) - 2 * SIDE);
+
+interface Pointed { pointer: NodeId | null; focus: NodeId | null; last: How }
+
+/**
+ * The part to follow: the one under the pointer or with the focus, whichever moved last,
+ * or a client held.
+ */
+function usePointed(boxes: Layout['boxes']) {
+    const [{ pointer, focus, last }, setPointed] = useState<Pointed>(
+        { pointer: null, focus: null, last: 'pointer' });
+    const [kept, setKept] = useState<NodeId | null>(null);
+    // Where the pointer was: a page that scrolls under it brings a part there too.
+    const at = useRef('');
+    useEffect(() => {
+        const release = ({ key }: KeyboardEvent) => {
+            if (key !== 'Escape') return;
+            setKept(null);
+            setPointed(old => ({ ...old, pointer: null, focus: null }));
+        };
+        const moved = ({ clientX, clientY }: PointerEvent) => { at.current = `${clientX} ${clientY}`; };
+        addEventListener('keydown', release);
+        addEventListener('pointermove', moved);
+        return () => {
+            removeEventListener('keydown', release);
+            removeEventListener('pointermove', moved);
+        };
+    }, []);
+    const point = useCallback((id: NodeId | null, how: How, where?: string) => {
+        const moved = id !== null && where !== at.current;
+        setPointed(old => ({ ...old, [how]: id, last: moved ? how : old.last }));
+    }, []);
+    const keep = useCallback((id: NodeId) => setKept(old => (old === id ? null : id)), []);
+    // One that has gone would leave the rest dark.
+    const there = (id: NodeId | null) => (id !== null && boxes[id] ? id : null);
+    const [first, second] = last === 'pointer' ? [pointer, focus] : [focus, pointer];
+    return { active: there(first) ?? there(second) ?? there(kept), kept, point, keep };
+}
+
+const MOST_NAMED = 2;
+
+/** The capabilities on the lines that are lit. */
+function Labels({ model, placed, lines, direct }: {
+    model: MapModel; placed: Layout; lines: ReadonlySet<string>; direct: boolean;
+}) {
+    return model.lines
+        .filter(line => lines.has(line.id) && line.capabilities.length > 0
+            // Of an agent its own calls matter: that anyone may call it is said below.
+            && (line.kind === 'call' || (line.kind === 'direct' && direct)))
+        .map(({ id, capabilities }) => {
+            const { x, y } = placed.lines[id]!.label;
+            const others = capabilities.length - MOST_NAMED;
+            return (
+                <span key={id} className={styles.capability} style={{ left: x, top: y }}
+                    aria-hidden="true">
+                    {capabilities.slice(0, MOST_NAMED).join(', ')}{others > 0 && ` +${others}`}
+                </span>
+            );
+        });
+}
+
+export function Drawing({ model, slots, older, ...told }: Told & {
+    model: MapModel;
+    slots: EngineState['slots'];
+    /** The link to the Jobs that are not drawn. */
+    older: ReactNode;
+}) {
+    const width = useWidth();
+    const measure = useMeasure();
+    const placed = useMemo(() => layout(model, width, measure), [model, width, measure]);
+    const { active, kept, point, keep } = usePointed(placed.boxes);
+    const lit = useMemo(() => (active === null ? null : litBy(model, active)), [model, active]);
+    const { connections, workloads, runs, now: at } = told;
+    const parts = useMemo(
+        () => partsOf(model, placed, { connections, workloads, runs, now: at }),
+        [model, placed, connections, workloads, runs, at]);
+    const leaving = useLeaving(parts);
+    const address = useKeptRange();
+    const says = useMemo(() => new Map(parts.map(({ id }) =>
+        [id, sentence(id, model, connections, connections.now)])), [parts, model, connections]);
+    const now = (active !== null && says.get(active))
+        || sentence(null, model, connections, connections.now);
+    return (
+        <>
+            <section className={styles.map} data-lit={lit ? true : undefined}
+                aria-label="Connections" style={{ width, height: placed.height }}>
+                <Lines model={model} placed={placed} lit={lit} width={width} />
+                <div className={styles.name} style={{ left: placed.orchestrator.x + 60 }}>
+                    Orchestrator
+                </div>
+                <div className={styles.slots}>{slots.used} of {slots.total} slots in use</div>
+                {placed.columns.map(({ title, x }) => (
+                    <div key={title} className={styles.column} style={{ left: x }}>{title}</div>
+                ))}
+                {parts.map(part => (
+                    <PartNode key={part.id} part={part} says={says.get(part.id)!}
+                        href={part.kind === 'workload' ? address(part.href!) : part.href}
+                        lit={lit?.nodes.has(part.id) ?? false} kept={kept === part.id}
+                        onPoint={point} onKeep={keep} />
+                ))}
+                {leaving.map(part => <Leaving key={part.id} part={part} />)}
+                {lit && (
+                    <Labels model={model} placed={placed} lines={lit.lines}
+                        direct={!active!.startsWith('workload:') && !active!.startsWith('service:')} />
+                )}
+                {placed.older && (
+                    <div className={styles.older} style={{ left: placed.older.x, top: placed.older.y }}>
+                        {older}
+                    </div>
+                )}
+            </section>
+            {/* Already the description of the part: it is not announced again. */}
+            <div className={styles.bar}
+                style={{ width, marginLeft: `calc(50% - ${width / 2}px)` }}>
+                <div className={styles.says} data-testid="sentence">
+                    <p className={styles.title}>{now.title}</p>
+                    <p className={styles.detail}>{now.more}</p>
+                </div>
+            </div>
+        </>
+    );
+}

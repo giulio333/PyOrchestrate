@@ -1,0 +1,83 @@
+{
+  "status": 200,
+  "body": {
+    "instance": "a2b1fc2335044c1893b7f4cef1f8a6ee",
+    "now": 1798193779.182661,
+    "gateway": null,
+    "commands": "tcp://127.0.0.1:5599",
+    "clients": [
+      {
+        "name": "web_interface",
+        "last": 1798193779.1781828
+      }
+    ],
+    "routes": [],
+    "services": [
+      {
+        "name": "collector",
+        "workload": "collector"
+      }
+    ],
+    "config_maps": [
+      "site"
+    ],
+    "workloads": [
+      {
+        "name": "cleanup",
+        "type": "job",
+        "classes": [
+          "Cleanup"
+        ],
+        "capabilities": [],
+        "config_maps": [],
+        "written_calls": []
+      },
+      {
+        "name": "collector",
+        "type": "deployment",
+        "classes": [
+          "Collector"
+        ],
+        "capabilities": [],
+        "config_maps": [
+          "site"
+        ],
+        "written_calls": []
+      },
+      {
+        "name": "nightly-report",
+        "type": "job",
+        "classes": [
+          "Report"
+        ],
+        "capabilities": [],
+        "config_maps": [],
+        "written_calls": []
+      },
+      {
+        "name": "publisher",
+        "type": "deployment",
+        "classes": [
+          "Publisher"
+        ],
+        "capabilities": [],
+        "config_maps": [],
+        "written_calls": []
+      },
+      {
+        "name": "sampler",
+        "type": "deployment",
+        "classes": [
+          "Sampler"
+        ],
+        "capabilities": [
+          "reading"
+        ],
+        "config_maps": [],
+        "written_calls": []
+      }
+    ],
+    "calls": [],
+    "refused": []
+  }
+}

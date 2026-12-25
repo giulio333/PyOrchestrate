@@ -10,7 +10,8 @@ import wrongToken from './fixtures/error-wrong-token.json';
 import workloads from './fixtures/workloads.json';
 import type { LogFilters } from './logs';
 import {
-    askForManifest, askForStats, cancelMutation, changeToken, classesQuery, consoleQuery, ENGINE_KEY,
+    askForConnections, askForManifest, askForStats, cancelMutation, changeToken,
+    classesQuery, consoleQuery, ENGINE_KEY,
     engineError, engineQuery, holdReadings, logsError, logsQuery, rerunMutation,
     retryDelay, scaleMutation,
 } from './queries';
@@ -547,6 +548,36 @@ test('a manifest asked for with a refused token is not read', async () => {
     askForManifest(client);
     await tick(10_000);
     expect(fake.calls).toHaveLength(before);
+});
+
+const maps = () => fake.paths().filter(path => path === '/api/connections').length;
+
+test('the connections are read at once when asked for, and until nobody asks', async () => {
+    const observer = watch();
+    await tick();
+    expect(maps()).toBe(0);
+    const stop = askForConnections(client);
+    await tick();
+    expect([readings(), maps(), manifests()]).toEqual([2, 1, 0]);
+    expect(observer.getCurrentResult().data?.connections).toMatchObject({ state: { refused: [] } });
+    await tick(2000);
+    expect(maps()).toBe(2);
+    stop();
+    await tick(4000);
+    expect(maps()).toBe(2);
+    expect(observer.getCurrentResult().data?.connections).toBeNull();
+});
+
+test('the connections are not read while the readings are held', async () => {
+    watch();
+    await tick();
+    const release = holdReadings(client);
+    askForConnections(client);
+    await tick(10_000);
+    expect(maps()).toBe(0);
+    release();
+    await tick();
+    expect(maps()).toBe(1);
 });
 
 test('readings wait while the orchestrator is busy with one command', async () => {

@@ -110,7 +110,9 @@ changed manifest to that process, where `ManifestRuntime` applies the difference
 (`frontend/src/pages/Manifest/`) keeps the draft as YAML text: a JSON number would
 lose the difference between `10.0` and `10`. `frontend/e2e/manifest*.spec.ts` drive it
 in Chrome. Its index knows a section or a resource of the form by its `place`: a new kind
-needs one, and an entry in `entries.ts`.
+needs one, and an entry in `entries.ts`. The `/map` page (`pages/Map/`) is three pure steps,
+`model.ts`, `layout.ts` and `sentences.ts`, under components that decide nothing: a place
+must never depend on state or traffic, which `layout.test.ts` checks.
 
 ## Working on the code
 

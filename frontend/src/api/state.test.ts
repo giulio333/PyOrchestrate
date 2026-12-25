@@ -5,6 +5,7 @@ import { runName } from '../timeline/runName';
 import { arrange, buildRuns, visible } from '../timeline/runs';
 import { duration, time } from '../ui/format';
 import { event, type Fake, fakeFetch, events, EVENTS, history, INSTANCE, NOW } from './fake';
+import connections from './fixtures/connections.json';
 import recordedNext from './fixtures/history-next.json';
 import workloads from './fixtures/workloads.json';
 import { type EngineState, engineNow, readState } from './state';
@@ -93,6 +94,37 @@ test.each([
 test.each([[401, 'locked'], [503, 'offline']])('fails whole when the manifest is answered %i', async (status, kind) => {
     fake.manifest = { status, body: { detail: 'why' } };
     await expect(readState(null, { stats: false, manifest: true })).rejects.toMatchObject({ kind });
+});
+
+test('reads the connections after the rest, and only when asked', async () => {
+    expect((await read()).connections).toBeNull();
+    fake.calls.length = 0;
+    const state = await readState(null, { stats: false, connections: true });
+    expect(fake.paths()).toEqual(
+        ['/api/workloads', '/api/agents', '/api/history', '/api/connections']);
+    expect(state.connections).toEqual({ state: { ...connections.body, instance: INSTANCE } });
+});
+
+test.each([
+    [501, 'of an earlier version'], [403, 'not allowed'],
+])('reads the rest when the connections are answered %i, and keeps what was said', async (status, detail) => {
+    fake.connections = { status, body: { detail } };
+    const state = await readState(null, { stats: false, connections: true });
+    expect(state.connections).toEqual({ refusal: detail });
+    expect(state.agents).toHaveLength(4);
+});
+
+test('connections of another orchestrator are not put with the rest', async () => {
+    fake.connections = { status: 200, body: { ...connections.body, instance: 'another' } };
+    const state = await readState(null, { stats: false, connections: true });
+    expect(state.instance).toBe(INSTANCE);
+    expect(state.connections).toBeNull();
+});
+
+test.each([[401, 'locked'], [503, 'offline']])('fails whole when the connections are answered %i', async (status, kind) => {
+    fake.connections = { status, body: { detail: 'why' } };
+    await expect(readState(null, { stats: false, connections: true }))
+        .rejects.toMatchObject({ kind });
 });
 
 test('keeps of an event what the console uses', async () => {

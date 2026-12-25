@@ -1,21 +1,14 @@
 // The right column of the History page: the name and the type to show.
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useRef, useState } from 'react';
 import { Chevron } from '../ui/Chevron';
 import { Field } from '../ui/Field';
+import { useMedia } from '../ui/motion';
 import { useDraft, type useFilters } from './filters';
 import styles from './History.module.css';
 import pages from './Overview.module.css';
 
 // Where History.module.css has one column.
 const NARROW = '(max-width: 899.98px)';
-
-function watch(changed: () => void) {
-    const query = matchMedia(NARROW);
-    query.addEventListener('change', changed);
-    return () => query.removeEventListener('change', changed);
-}
-
-const useNarrow = () => useSyncExternalStore(watch, () => matchMedia(NARROW).matches);
 
 interface TypesProps {
     /** The types there are, with how many events of each. */
@@ -69,7 +62,7 @@ interface HistoryFiltersProps {
 export function HistoryFilters({ filters, counts }: HistoryFiltersProps) {
     const { view, agent, type, set } = filters;
     const [draft, setDraft] = useDraft(agent);
-    const narrow = useNarrow();
+    const narrow = useMedia(NARROW);
     const write = (value: string) => {
         setDraft(value);
         set({ agent: value }, true);

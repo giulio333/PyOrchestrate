@@ -76,12 +76,12 @@ pyorchestrate-web --socket tcp://127.0.0.1:6000
   className="hidden dark:block"
 />
 
-The server has these pages: the Overview at `/`, one page per workload at
-`/workloads/<name>`, the [agent classes](#agents) at `/agents`, the event history at
+The server has these pages: the Overview at `/`, the [Map](#map) at `/map`, one page per
+workload at `/workloads/<name>`, the [agent classes](#agents) at `/agents`, the event history at
 `/history`, [what the agents write](#logs) at `/logs` and the
 [manifest](#edit-the-running-configuration) at `/manifest`. The
 pages hold no data, so they open without a token; the data comes from the
-[API](#available-endpoints). The header leads to Agents, History, Logs and Manifest, has a
+[API](#available-endpoints). The header leads to Map, Agents, History, Logs and Manifest, has a
 search over workload and agent names, and shows the address of the orchestrator.
 While a manifest is previewed or applied it says `Previewing` or `Applying`
 instead: until the orchestrator answers, every page stands still.
@@ -183,6 +183,77 @@ page says why nothing can be changed.
 ```bash
 pyorchestrate-web --allow-control
 ```
+
+### Map
+
+<img
+  src="/images/console-map-light.png"
+  alt="The Map page: clients outside the orchestrator, its two doors, and inside it Routes, Services, workloads and ConfigMaps with the lines between them"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-map-dark.png"
+  alt="The Map page: clients outside the orchestrator, its two doors, and inside it Routes, Services, workloads and ConfigMaps with the lines between them"
+  className="hidden dark:block"
+/>
+
+`/map` draws what the orchestrator is made of, how it is connected and who calls whom,
+as it happens. The box is the orchestrator, and on its edge are the two ways in: the
+[gateway](/learn/agents/gateway), for HTTP clients, and the
+[command interface](/advanced/orchestrator-internals/command-interface), for the
+[MCP server](/cli/mcp-server) of an AI assistant, the CLI and this console. Inside, from
+left to right, are the Routes, the
+[Services](/learn/agents/capabilities#calling-a-service-from-an-agent), the workloads and
+the [ConfigMaps](/learn/orchestrator/config-maps).
+
+A line goes from who calls to the Service that is called. It comes from the code of the
+agent, where the call is written with its names, and from the calls really made:
+
+| Mark | Meaning |
+|---|---|
+| Green line, with dots that run along it | A call is in progress, or the last one was less than 10 seconds ago. The dots are not single calls |
+| Grey line | It has called since the orchestrator started, or was stopped while its call waited for a replica |
+| Dotted line | It can call: the call is in its code, but it has not tried since the orchestrator started |
+| Red dotted line | The last call was refused: the Service is not registered, no replica is ready or free in time, too many calls of the agent were already waiting, the capability or its arguments do not fit, or it has side effects that the caller did not allow |
+| Thick bar | The Service is the way into that workload |
+| Thin line without an arrow | The workload takes values from the ConfigMap |
+
+A line is one for all the capabilities that an agent calls of a Service. While some of its
+calls go on it stays green also when others are refused: the sentence and the line under
+the title tell of those.
+
+The line under the title tells of a refused call, or of a Service that the code calls and
+nobody has registered. Such a Service has a dashed outline.
+
+Point at a part, or move to it with Tab, and only what is connected to it stays lit. The
+sentence at the bottom tells what it calls, the file and the line where that is written,
+and why a call was refused. A click opens the page of a workload, the
+[Manifest](#edit-the-running-configuration) for a Route, a Service, a ConfigMap or the
+gateway, and [Agents](#agents) for the command interface. A client has no page: a click
+keeps its lines lit, until another click or Esc.
+
+An AI assistant and the CLI call the agents directly, not through a Service. As they can
+call every agent that has a capability, their lines are drawn only while they call, or
+when you point at them, at the command interface or at the workload.
+
+Jobs are those that the [Overview](#overview) lists, and the ones behind a Service. No
+part changes place because something was called. Only a Job that starts or ends moves
+what is below: the other Jobs, and the Services that are not registered. In a window under 1200 pixels there is no room for the drawing, and the
+page lists the workloads with the same sentences.
+
+What the Map does not know:
+
+- A Service or a capability whose name is decided while the agent runs, until it is
+  called. The sentence says that there is such a call.
+- Calls made by code outside the class of the agent, until they are made.
+- Links between agents that do not go through the orchestrator, such as those of the
+  [communication plugins](/learn/agents/plugins/communication-plugins), and the agents
+  inside a pool, which is drawn as one workload.
+- A gateway mounted in a server of your own, and its calls.
+- Whether the CLI or an AI assistant is allowed to call: their dotted lines are there also
+  where the [command permissions](/cli/configuration#command-permissions) leave `invoke` out.
+- Whether a client is what it says it is: the name is the one it gives.
+- Anything from before the orchestrator started: the calls are counted in memory.
 
 ### Agents
 
@@ -404,6 +475,7 @@ console as to any client:
 | `stats` | Process, CPU and memory of the replicas. Without it those cells stay empty and the page says why |
 | `get_manifest` | The Settings of a Deployment and the Manifest page |
 | `agent_classes` | The Agents pages, and the link from a workload to its class. Without it the pages say what to allow |
+| `connections` | The Map page. Without it the page says what to allow |
 | `status` | The settings of the orchestrator on the Agents page. Without it only the worker slots are there |
 | `logs` | The Logs page. Without it nothing is collected, and the page says what to allow |
 | `scale_workload` | Scale |
@@ -577,6 +649,7 @@ Programs that send no `Origin`, such as `curl`, need nothing more.
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/` | Open the Overview page of the console |
+| `GET` | `/map` | Open the drawing of how everything is connected |
 | `GET` | `/workloads/{name}` | Open the page of one workload |
 | `GET` | `/history` | Open the event history page |
 | `GET` | `/logs` | Open the page of what the agents write |
