@@ -37,7 +37,7 @@
   "examples/basic/project-initialization.mdx": "aff060baa60fc8ea87c356d40ce515fa2583f41ee70ee5a141d4f2711b6c42f3",
   "examples/advanced/heartbeat-plugin.mdx": "9c428c4efbd08f99dc4a3670442ef15cefeab728d161a36359470e28fd45aaf4",
   "examples/advanced/multiple-agents.mdx": "2d9075d92ca7586cfcf896bc4bd978ad000f248b4ccae9721f5ba005dfe4fbf2",
-  "examples/advanced/validation.mdx": "85dd1e2e8818957e564e2610ca4aa0ed40c1bf7c8b9442ef55ef850755f8fa9c",
+  "examples/advanced/validation.mdx": "d2d336a02a1021fee2aa6517e74aa0ffaf747d218367edbf3da65e26140d98e2",
   "examples/events/agent-state-events.mdx": "e06e79dc869a652396481bb00dc1e4762baf61ce127b41f8cde38e163d1f3796",
   "advanced/index.mdx": "70b610f3d585132fb99d5610b727949dc28bdc0dcde4bb36cc3cf0a5631ae416",
   "advanced/orchestrator-internals/index.mdx": "9fd771239d74817396cce67f5e2526751be7df91bb57204c907d0be87a63497f",

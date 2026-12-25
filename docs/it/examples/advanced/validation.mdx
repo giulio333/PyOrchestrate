@@ -112,16 +112,16 @@ if __name__ == "__main__":
     run_validation_example()
 ```
 
-Tutti e tre gli agent vengono avviati. La registrazione non valida nulla: un agent
-esegue la validazione dentro `BaseAgent.run()`, dopo l'avvio del suo processo e prima
-dell'inizializzazione dei plugin, di `setup()` e di `execute()`. Quindi
-`simple_agent_error` si avvia come gli altri, non supera la validazione per
-`threshold=150` e termina con `AgentTerminationStatus.ERROR` senza mai
-raggiungere `execute()`. Segnala inoltre l'errore all'orchestrator, quindi il
-messaggio raggiunge `pyorchestrate history --type agent_error` e le callback
-registrate per `OrchestratorEvent.AGENT_ERROR`.
+Il primo Job non parte mai. `apply()` valida la configurazione prima di accettare
+il workload, e `threshold=150` è un errore: solleva `ValueError`, che l'esempio
+stampa, e per `invalid` non viene creato alcun agent.
 
-`simple_agent_warning` supera la validazione con un avviso e viene eseguito normalmente. Vedi
+`validated` supera la validazione e viene eseguito. Nemmeno un avviso da solo lo
+fermerebbe: con `debug=True` e una soglia nell'intervallo, questa policy accetta la
+configurazione e l'avviso finisce nel log.
+
+L'agent valida di nuovo la sua configurazione quando viene eseguito, prima
+dell'inizializzazione dei plugin, di `setup()` e di `execute()`. Vedi
 [Configurazione e validazione](/it/learn/config_and_validation) per la policy
 completa.
 
