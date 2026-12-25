@@ -75,6 +75,7 @@ The handler recognizes:
 | `capabilities` | List the capabilities agents declare |
 | `invoke` | Call a capability of an agent |
 | `agent_classes` | Tell how the [agent classes in use](/cli/runtime-commands#agents) are made |
+| `connections` | Tell [how the parts are connected](#read-the-connections) and who called whom |
 | `logs` | Read [what the agents write](#read-the-logs-of-the-agents) with their logger |
 | `shutdown` | Request graceful shutdown |
 
@@ -173,6 +174,94 @@ The answer is:
 | `409` | This orchestrator is inside a pool, and the one that runs the pool collects the lines |
 | `503` | `start()` was not called yet, or the port for the lines could not be opened |
 
+## Read the connections
+
+`connections` tells what the orchestrator is made of, how its parts are connected and who
+called whom. It takes no arguments. Send it with the [client](#client-example):
+
+```python
+from PyOrchestrate.client import request
+
+response = request(
+    "tcp://127.0.0.1:5555", "connections", sender="my-client", timeout=5.0
+)
+for call in response["data"]["calls"]:
+    print(call["from"]["name"], "->", call["service"], call["count"])
+```
+
+The answer holds names only, never the value of a ConfigMap, an argument or a result:
+
+```json
+{
+  "instance": "5d2f...",
+  "now": 1798189000.0,
+  "gateway": {"host": "127.0.0.1", "port": 8001},
+  "commands": "tcp://127.0.0.1:5555",
+  "clients": [{"name": "mcp_server", "last": 1798188990.0}],
+  "routes": [
+    {"address": "/reports", "service": "reports", "capabilities": ["summarize"]}
+  ],
+  "services": [{"name": "reports", "workload": "report-workers"}],
+  "config_maps": ["limits", "site"],
+  "workloads": [
+    {
+      "name": "collector",
+      "type": "deployment",
+      "classes": ["Collector"],
+      "capabilities": [],
+      "config_maps": ["site"],
+      "written_calls": [
+        {"service": "store", "capability": "save", "file": "collector.py", "line": 48}
+      ]
+    }
+  ],
+  "calls": [
+    {
+      "from": {"kind": "workload", "name": "collector"},
+      "service": "store",
+      "workload": "publisher",
+      "capability": "save",
+      "count": 12,
+      "last": 1798188999.0,
+      "running": 0
+    }
+  ],
+  "refused": [
+    {
+      "from": {"kind": "workload", "name": "nightly-report"},
+      "service": "archive",
+      "count": 3,
+      "last": 1798188990.0,
+      "code": 404
+    }
+  ]
+}
+```
+
+- `gateway` is `null` when the orchestrator runs none.
+- `clients` tells when each client last sent a command: `cli`, `web_interface`, `mcp_server`,
+  and `other` for all the rest. A client says itself who it is, so this is no proof.
+- `classes` has the current class first. During a rollout to another class the one that older
+  replicas still run comes after it, and `written_calls` has the calls of both.
+- `written_calls` are the [`call_service`](/learn/agents/capabilities#calling-a-service-from-an-agent)
+  found in the code of the agent class and of its bases, which is read and never run. A name is
+  told only when it is written as text in the call: `service` or `capability` is `null` when the
+  code chooses it at run time, and `capability` also when the workload behind the Service has none
+  of that name. Calls made by functions outside the class are not found.
+- `calls` counts the calls that left for a replica since the orchestrator started, whatever
+  their outcome. `from` is a `workload`, a `route` of the gateway, or a `client` of this
+  interface, whose calls go straight to the agent and have a `null` `service`. `running` is
+  how many still wait for an answer, `last` when the last one left.
+- `refused` counts the calls to a Service that never reached a replica, with the `code` of the
+  last one: `404` when the Service does not exist, `409` when no replica is ready, `504` when
+  none was free in time. An error raised by the capability is not a refusal. The last 16
+  Services refused to each caller are kept.
+
+The counts are in memory and start again with the orchestrator, when `instance` changes. What
+no longer exists is left out. Calls through a gateway of your own, made with
+`create_gateway_app`, are not in the answer: only those of the gateway that the orchestrator
+runs are.
+
 ## Lifecycle command routing
 
 Workload commands reach the controller through the orchestrator API:
@@ -208,6 +297,7 @@ Allows operational inspection, and the capabilities without side effects:
 agent_classes
 capabilities
 commands
+connections
 get_manifest
 list_workloads
 workload_status
@@ -236,6 +326,7 @@ Allows:
 agent_classes
 capabilities
 commands
+connections
 get_manifest
 history
 history-stats

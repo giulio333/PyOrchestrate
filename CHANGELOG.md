@@ -58,6 +58,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that others could change things too with `--allow-control`. See
   [Logs](https://pyorchestrate.mintlify.app/cli/web-interface#logs).
 
+- The new command `connections` tells how the parts of an orchestrator are connected: Routes,
+  Services, workloads and ConfigMaps, the `call_service` written in the code of each agent, and
+  the calls really made by agents, Routes and clients, with those that found no replica. It
+  gives names only, every preset allows it, and `pyorchestrate-web` serves it at
+  `/api/connections`. If `allowed_commands` is a set of your own, add `connections` to it. See
+  [Read the connections](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/command-interface#read-the-connections).
+
 - The orchestrator collects what its agents write with `self.logger`, and the new command
   `logs` reads it, by workload, agent, level and text. An agent that crashed shows the files,
   lines and functions the exception came from, and one that failed without writing, such as a
