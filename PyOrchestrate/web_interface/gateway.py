@@ -27,6 +27,10 @@ __all__ = ["RouteSpec", "create_gateway_app"]
 
 _BODY_LIMIT = 64 * 1024
 _JSON_DEPTH_LIMIT = 64
+_USAGE = (
+    "Send a POST with Content-Type: application/json and a body like "
+    '{"capability": "<name>", "arguments": {}}'
+)
 _ERROR_NAMES = {
     400: "invalid_request",
     401: "unauthorized",
@@ -148,6 +152,52 @@ def _request_route(request: Request, table: RouteTable) -> RouteSpec | None:
     return table.match(host, raw_path)
 
 
+async def _describe(orchestrator: Orchestrator, route: RouteSpec) -> JSONResponse:
+    """Tell what the Route offers, without running anything."""
+    # A Route with grants always requires the token, so its caller has them.
+    specs = await run_in_threadpool(
+        orchestrator.capability_broker.describe_service,
+        route.service,
+        route.capabilities,
+        route.side_effect_capabilities,
+    )
+    capabilities = [spec.to_dict() for spec in specs]
+    for entry in capabilities:
+        # The timeout of the gateway is usually shorter: this one would mislead.
+        del entry["timeout"]
+    return JSONResponse(
+        {"usage": _USAGE, "capabilities": capabilities},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+async def _invoke(
+    orchestrator: Orchestrator,
+    route: RouteSpec,
+    request: Request,
+    *,
+    authenticated: bool,
+    deadline: float,
+) -> JSONResponse:
+    capability, args = await _read_invocation(request)
+    if capability not in route.capabilities:
+        return _error(404)
+    result = await run_in_threadpool(
+        orchestrator.capability_broker.invoke_service,
+        route.service,
+        capability,
+        args,
+        allow_side_effects=authenticated
+        and capability in route.side_effect_capabilities,
+        deadline=deadline,
+        route=route.hostname or route.path,
+    )
+    try:
+        return JSONResponse({"result": result})
+    except (TypeError, ValueError, RecursionError):
+        return _error(500)
+
+
 def replace_routes(app: FastAPI, routes: Iterable[RouteSpec]) -> None:
     """Swap the Routes of a gateway app; a rejected set leaves the old ones."""
     table = RouteTable(routes)
@@ -163,7 +213,11 @@ def create_gateway_app(
     auth_token: str | None = None,
     timeout: float = 5.0,
 ) -> FastAPI:
-    """Build a gateway for a caller-owned orchestrator in this process."""
+    """Build a gateway for a caller-owned orchestrator in this process.
+
+    On the address of a Route, a ``POST`` calls a capability and a ``GET`` lists
+    those that can be called, with their arguments, without running anything.
+    """
     if not valid_timeout(timeout):
         raise ValueError("Invalid gateway timeout")
     if auth_token is not None and (
@@ -185,8 +239,10 @@ def create_gateway_app(
     async def http_error(_: Request, error: HTTPException) -> JSONResponse:
         return _error(error.status_code, headers=error.headers)
 
-    @app.post("/{route_path:path}")
-    async def invoke(request: Request) -> JSONResponse:
+    # One route for both methods: with two, the `Allow` of a 405 would name only
+    # the method of the first.
+    @app.api_route("/{route_path:path}", methods=["GET", "POST"])
+    async def serve(request: Request) -> JSONResponse:
         deadline = time() + timeout
         route = _request_route(request, app.state.routes)
         if route is None:
@@ -196,18 +252,14 @@ def create_gateway_app(
             return _error(401, headers={"WWW-Authenticate": "Bearer"})
         try:
             async with asyncio.timeout(max(0, deadline - time())):
-                capability, args = await _read_invocation(request)
-                if capability not in route.capabilities:
-                    return _error(404)
-                result = await run_in_threadpool(
-                    orchestrator.capability_broker.invoke_service,
-                    route.service,
-                    capability,
-                    args,
-                    allow_side_effects=authenticated
-                    and capability in route.side_effect_capabilities,
+                if request.method == "GET":
+                    return await _describe(orchestrator, route)
+                return await _invoke(
+                    orchestrator,
+                    route,
+                    request,
+                    authenticated=authenticated,
                     deadline=deadline,
-                    route=route.hostname or route.path,
                 )
         except CapabilityError as error:
             status = error.code if error.code in _ERROR_NAMES else 500
@@ -216,9 +268,5 @@ def create_gateway_app(
             return _error(504)
         except ClientDisconnect:
             return _error(400)
-        try:
-            return JSONResponse({"result": result})
-        except (TypeError, ValueError, RecursionError):
-            return _error(500)
 
     return app

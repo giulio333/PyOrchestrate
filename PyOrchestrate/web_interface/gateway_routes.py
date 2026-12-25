@@ -29,6 +29,7 @@ class RouteSpec:
 
     The address is a ``path`` or a ``hostname``: give exactly one of the two.
     Clients send it a ``POST`` with the name of the capability and its arguments.
+    A ``GET`` lists what they can call there, without running anything.
     A Route that is not valid is refused when the gateway starts, or by
     ``Orchestrator.replace_routes()``.
 

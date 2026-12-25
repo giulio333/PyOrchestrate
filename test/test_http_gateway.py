@@ -72,6 +72,16 @@ def invoke(port, path="/reports", name="identity", args=None, *, token=None, **o
     return send(port, path, body, headers=headers, **options)
 
 
+def describe(port, path="/reports", body=b"", *, token=None, **options):
+    headers = [] if token is None else [("Authorization", f"Bearer {token}")]
+    return send(port, path, body, method="GET", headers=headers, **options)
+
+
+def described_names(response):
+    assert response[0] == 200
+    return [entry["name"] for entry in response[1]["capabilities"]]
+
+
 def error_response(response, status, code):
     assert response[:2] == (status, {"error": {"code": code}})
 
@@ -180,9 +190,10 @@ def test_route_registration_and_matching(engine):
         error_response(
             send(port, "/reports", headers=[("Host", "other")]), 400, "invalid_request"
         )
-        response = send(port, "/reports", method="GET")
+        response = send(port, "/reports", method="PUT")
         error_response(response, 405, "method_not_allowed")
-        assert response[2]["Allow"] == "POST"
+        # Starlette joins a set: the order changes from one process to another.
+        assert set(response[2]["Allow"].split(", ")) == {"GET", "POST"}
 
     with serve(create_gateway_app(engine, [host_route])) as port:
         error_response(
@@ -250,6 +261,118 @@ def test_gateway_validate_arguments_and_hide_internal_capabilities(engine):
         for name in ("identity", "missing"):
             error_response(invoke(port, name=name), 404, "target_not_found")
     assert executions == ["Weekly report"]
+
+
+class Publisher(Worker):
+    executions: list[str]
+
+    @capability(description="Summarize a report")
+    def summarize(self, title: str) -> str:
+        self.executions.append(title)
+        return f"{title} summarized"
+
+    @capability(description="Publish a report", side_effects=True)
+    def publish(self) -> None:
+        self.executions.append("published")
+
+
+def test_get_describes_the_route(engine):
+    routes = [
+        path_route("summarize", "missing", "publish"),
+        RouteSpec(
+            service="reports", hostname="reports.example", capabilities=("identity",)
+        ),
+    ]
+    with serve(create_gateway_app(engine, routes)) as port:
+        error_response(describe(port, "/unknown"), 404, "route_not_found")
+        error_response(describe(port), 404, "target_not_found")
+        engine.apply_service(ServiceSpec("reports", "worker"))
+        error_response(describe(port), 409, "no_ready_replica")
+        deploy(engine, "worker", Publisher)
+        status, body, headers = describe(port)
+        assert status == 200
+        assert headers["Cache-Control"] == "no-store"
+        assert body == {
+            "usage": "Send a POST with Content-Type: application/json and a body like "
+            '{"capability": "<name>", "arguments": {}}',
+            "capabilities": [
+                {
+                    "name": "summarize",
+                    "description": "Summarize a report",
+                    "side_effects": False,
+                    "input_schema": {
+                        "type": "object",
+                        "properties": {"title": {"type": "string"}},
+                        "required": ["title"],
+                        "additionalProperties": False,
+                    },
+                    "output_schema": {"type": "string"},
+                }
+            ],
+        }
+        by_host = describe(port, "/", host="reports.example")
+        assert described_names(by_host) == ["identity"]
+
+
+def test_get_never_runs_a_capability(engine):
+    class Recorder(Publisher):
+        executions = []
+
+    engine.apply_service(ServiceSpec("reports", "worker"))
+    deploy(engine, "worker", Recorder)
+    body = b'{"capability":"summarize","arguments":{"title":"Weekly report"}}'
+    query = "/reports?capability=summarize&arguments=%7B%22title%22:%22a%22%7D"
+    with serve(create_gateway_app(engine, [path_route("summarize")])) as port:
+        assert described_names(describe(port, query)) == ["summarize"]
+        assert described_names(describe(port, body=body)) == ["summarize"]
+        traffic = engine.capability_broker.traffic()
+        assert (traffic.calls, traffic.refusals) == ({}, {})
+        assert Recorder.executions == []
+        # The same body does run with a POST.
+        json_header = [("Content-Type", "application/json")]
+        assert send(port, "/reports", body, headers=json_header)[0] == 200
+        assert Recorder.executions == ["Weekly report"]
+
+
+def test_get_answers_while_every_replica_is_busy(engine):
+    entered, release = Event(), Event()
+
+    class Held(Worker):
+        @capability(description="Hold a report")
+        def hold(self) -> None:
+            entered.set()
+            assert release.wait(8)
+
+    engine.apply_service(ServiceSpec("reports", "worker"))
+    deploy(engine, "worker", Held)
+    with serve(create_gateway_app(engine, [path_route("hold")], timeout=8)) as port:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            try:
+                held = pool.submit(invoke, port, name="hold")
+                assert entered.wait(5)
+                error_response(invoke(port, name="hold"), 429, "replicas_busy")
+                assert described_names(describe(port)) == ["hold"]
+            finally:
+                release.set()
+            assert held.result(5)[0] == 200
+
+
+def test_get_requires_the_token(engine):
+    engine.apply_service(ServiceSpec("reports", "worker"))
+    deploy(engine, "worker", Publisher)
+    routes = [
+        path_route("summarize", "publish", effects=("publish",)),
+        path_route("summarize", "publish", path="/readonly"),
+    ]
+    with serve(create_gateway_app(engine, routes, auth_token=TOKEN)) as port:
+        for token in (None, "invalid"):
+            response = describe(port, token=token)
+            error_response(response, 401, "unauthorized")
+            assert response[2]["WWW-Authenticate"] == "Bearer"
+        granted = describe(port, token=TOKEN)
+        assert described_names(granted) == ["summarize", "publish"]
+        readonly = describe(port, "/readonly", token=TOKEN)
+        assert described_names(readonly) == ["summarize"]
 
 
 def test_gateway_limits_json_container_depth_before_dispatch(engine):
@@ -553,6 +676,14 @@ def test_routes_can_be_replaced_while_serving(gateway):
     assert invoke(port, "/latest")[0] == 200
     assert gateway.gateway_address == address
     assert gateway.config.gateway.routes == (replacement,)
+
+
+def test_get_follows_replaced_routes(gateway):
+    port = gateway.gateway_address[1]
+    assert described_names(describe(port)) == ["identity"]
+    gateway.replace_routes((path_route("broken", path="/latest"),))
+    error_response(describe(port), 404, "route_not_found")
+    assert described_names(describe(port, "/latest")) == ["broken"]
 
 
 def test_rejected_routes_leave_the_previous_ones_serving(gateway):

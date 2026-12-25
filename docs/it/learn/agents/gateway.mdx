@@ -34,6 +34,48 @@ Per una capability senza argomenti usa un oggetto vuoto. Nomi e tipi degli argom
 seguono la dichiarazione della capability. Il gateway accetta richieste fino a 64 KiB
 e 64 livelli di oggetti e array JSON, incluso l'oggetto esterno della richiesta.
 
+## Vedere cosa offre una Route
+
+Apri l'indirizzo di una Route nel browser, o inviagli una `GET`, per leggere quali
+capability puoi chiamare e quali argomenti accettano. Una `GET` non esegue mai una
+capability: il gateway ne ignora la query string e il corpo.
+
+```bash
+curl -sS http://127.0.0.1:8001/reports
+```
+
+```json
+{
+  "usage": "Send a POST with Content-Type: application/json and a body like {\"capability\": \"<name>\", \"arguments\": {}}",
+  "capabilities": [
+    {
+      "name": "summarize",
+      "description": "Summarize a report",
+      "side_effects": false,
+      "input_schema": {
+        "type": "object",
+        "properties": {"title": {"type": "string"}},
+        "required": ["title"],
+        "additionalProperties": false
+      },
+      "output_schema": {"type": "string"}
+    }
+  ]
+}
+```
+
+L'elenco contiene le capability della Route che una replica pronta accetterebbe, anche
+se tutte le repliche sono occupate. Una capability con effetti collaterali che la Route
+[non concede](#controllare-l’accesso) è omessa. Senza repliche pronte la risposta è
+`409`, come per una chiamata.
+
+<Note>
+  Un gateway senza token mostra nomi, descrizioni e argomenti a chiunque possa
+  raggiungerlo, che può anche chiamarle. Con un token serve anche per la `GET`: il
+  browser non può inviarlo dalla barra degli indirizzi e riceve `401`, quindi usa
+  `curl` o un altro client HTTP.
+</Note>
+
 ## Configurare le Route
 
 Passa un `GatewayConfig` a `Orchestrator.Config` per abilitare il listener HTTP.
@@ -73,7 +115,7 @@ se il listener deve rimanere attivo mentre i workload scalano a zero.
 
 Ogni Route usa un selettore. Le Route basate sul percorso richiedono una
 corrispondenza esatta, distinguendo maiuscole e minuscole. Le Route basate
-sull'hostname corrispondono a `POST /` usando l'header `Host` della richiesta,
+sull'hostname corrispondono al percorso `/` usando l'header `Host` della richiesta,
 senza distinguere maiuscole e minuscole e ignorando un eventuale punto finale e
 la porta. Un hostname corrispondente ha precedenza su una Route con percorso `/`.
 Mantieni `Host` quando usi un proxy per le Route basate sull'hostname. Per provare
@@ -127,7 +169,7 @@ Gli errori restituiscono un codice stabile in `{"error":{"code":"..."}}`.
 | 401 | `unauthorized` | Autenticazione bearer non riuscita |
 | 403 | `forbidden` | La Route non consente gli effetti collaterali della capability |
 | 404 | `route_not_found` / `target_not_found` | Route, Service o capability esposta non trovati |
-| 405 | `method_not_allowed` | Il gateway accetta POST |
+| 405 | `method_not_allowed` | Il gateway accetta GET e POST |
 | 409 | `no_ready_replica` | Il Service non ha repliche pronte |
 | 413 / 415 | `body_too_large` / `unsupported_media_type` | Corpo troppo grande o tipo di contenuto non supportato |
 | 429 | `replicas_busy` | Le repliche compatibili non hanno capacità libera; a differenza di `call_service`, una richiesta non la aspetta |
