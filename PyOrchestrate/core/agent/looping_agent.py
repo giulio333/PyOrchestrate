@@ -2,6 +2,7 @@ from abc import abstractmethod, ABC
 from typing import final, List, TypeAlias
 import multiprocessing
 import threading
+import time
 
 from PyOrchestrate.core.base.exceptions import (
     RecoverableException,
@@ -22,6 +23,8 @@ class LoopingAgentConfig(BaseAgent.Config):
 
     Attributes:
         limit (int): The maximum number of iterations, defaults to -1 (infinite).
+        min_interval (float): The minimum time, in seconds, between the start of a
+            cycle and the start of the next one. Defaults to 0 (no wait).
         logger_config (LoggerConfig): Logger configuration.
 
     Examples:
@@ -50,11 +53,26 @@ class LoopingAgentConfig(BaseAgent.Config):
     The maximum number of iterations, defaults to -1 (infinite).
     """
 
-    def __init__(self, limit: int | None = None, **kwargs):
+    min_interval: float = 0
+    """
+    The minimum time, in seconds, between the start of a cycle and the start of the
+    next one. A cycle that lasts longer is followed at once by the next. Defaults to
+    0 (no wait).
+    """
+
+    def __init__(
+        self,
+        limit: int | None = None,
+        min_interval: float | None = None,
+        **kwargs,
+    ):
         super().__init__(**kwargs)
 
         if limit is not None:
             self.limit = limit
+
+        if min_interval is not None:
+            self.min_interval = min_interval
 
     def validate(self) -> List[ValidationResult]:
         """
@@ -70,6 +88,15 @@ class LoopingAgentConfig(BaseAgent.Config):
                 ValidationResult(
                     field="limit",
                     message="Limit must be greater than or equal to -1.",
+                    severity=ValidationSeverity.CRITICAL,
+                )
+            )
+
+        if self.min_interval < 0:
+            results.append(
+                ValidationResult(
+                    field="min_interval",
+                    message="Minimum interval must be greater than or equal to 0.",
                     severity=ValidationSeverity.CRITICAL,
                 )
             )
@@ -115,6 +142,7 @@ class LoopingAgent(BaseAgent):
         Execute the agent cycle method in a loop.
 
         If the limit is set, the loop will stop after reaching that, otherwise it will run indefinitely.
+        Cycles shorter than `min_interval` are followed by a wait, which a stop interrupts.
 
         Warnings:
             Do not override this method.
@@ -128,20 +156,36 @@ class LoopingAgent(BaseAgent):
         # without limit
         if self.config.limit == -1:
             while not self.control_events.stop_event.is_set():
+                started = time.monotonic()
                 self.safe_cycle()
+                self._wait_min_interval(started)
 
         # with limit
         else:
             limit_reached = True
-            for _ in range(self.config.limit):
+            for remaining in reversed(range(self.config.limit)):
                 if self.control_events.stop_event.is_set():
                     limit_reached = False
                     break
+                started = time.monotonic()
                 self.safe_cycle()
+                if remaining:
+                    self._wait_min_interval(started)
 
             if limit_reached:
                 self._execution_completed = True
                 self.logger.debug(f"Reached limit ({self.config.limit}).")
+
+    @property
+    def _min_interval(self) -> float:
+        # A Config that does not extend the one of the template may lack it.
+        return getattr(self.config, "min_interval", LoopingAgentConfig.min_interval)
+
+    def _wait_min_interval(self, started: float) -> None:
+        """Wait for what is left of `min_interval`, or for a stop."""
+        left = self._min_interval - (time.monotonic() - started)
+        if left > 0:
+            self.control_events.stop_event.wait(left)
 
     @final
     def safe_cycle(self) -> None:
@@ -206,6 +250,7 @@ class LoopingAgent(BaseAgent):
         """
         super()._info()
         self.logger.debug(f"Config: limit: {self.config.limit}")
+        self.logger.debug(f"Config: min_interval: {self._min_interval}")
 
 
 class LoopingProcessAgent(LoopingAgent, multiprocessing.Process, ABC):

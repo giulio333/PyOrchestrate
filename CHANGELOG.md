@@ -44,6 +44,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `LoopingAgent.Config.min_interval` puts a limit on how often `cycle()` runs: the minimum
+  time, in seconds, between the start of a cycle and the start of the next one. A cycle that
+  lasted longer is followed by no wait, and a stop interrupts the wait, unlike a
+  `time.sleep()` in `cycle()`. The default, 0, changes nothing. See
+  [LoopingAgent](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/loopingagent#limit-how-often-the-cycle-runs).
+
 - The header of the web console chooses the theme of every page: that of the system, as before,
   light or dark. The browser remembers it. See
   [Web Interface](https://pyorchestrate.mintlify.app/cli/web-interface#web-console).
