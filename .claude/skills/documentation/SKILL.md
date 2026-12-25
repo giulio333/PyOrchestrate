@@ -1,6 +1,6 @@
 ---
 name: documentation
-description: Build, preview and maintain the PyOrchestrate documentation — the Mintlify site in docs/ and the Sphinx-generated API reference. Use when editing pages under docs/, adding a page, changing docstrings, regenerating the API reference artifact, or when the local preview shows stale, missing or 404 content.
+description: Use when writing, editing, translating, restyling or reviewing the PyOrchestrate documentation - a page under docs/ or its Italian version in docs/it/, a diagram or an image, a Mintlify component, snippet or CSS, a docstring, the Sphinx API reference artifact - and when the local preview shows stale, missing or 404 content.
 ---
 
 # PyOrchestrate documentation
@@ -59,6 +59,146 @@ Run it before pushing any documentation change.
 > `http://localhost:3000/api/...`. The correct slugs are `/api/<rst-name>`, per
 > `directory: "api"` in `docs.json`.
 
+## Who a page is for
+
+| Pages | Reader | What the page is |
+| --- | --- | --- |
+| `docs/advanced/` | Knows the framework, wants to know how it works inside | In depth: mechanisms, guarantees, edge cases, failure modes |
+| Everything else, `docs/examples/advanced/` included | Sees PyOrchestrate for the first time | Short and clear |
+
+A page for a new reader has these parts, in this order:
+
+1. One or two sentences: what the thing is and when you need it.
+2. The smallest example that runs, with what it prints or does.
+3. The two or three things most readers do next, each with a short example.
+4. Links: to the Advanced page for how it works, to `/api/...` for signatures.
+
+- One page, one topic, about 800 words at most (`wc -w`, code included). When an
+  edit takes a page over that, move the inner workings to `docs/advanced/` or split
+  it. A page that is already over, or in another order, is not part of your change:
+  say so in the report.
+- Explain a term the first time it appears, or link to the page that does.
+- Short sentences, present tense, "you". No marketing words.
+- `cli/runtime-commands` and `cli/configuration` are looked up, not read. The parts
+  above and the 800 words are not for them: one section per command or setting, with
+  the command first.
+
+## Two languages
+
+English is the source, Italian follows it **in the same change**. What to do
+depends on what exists:
+
+| Case | Do |
+| --- | --- |
+| `docs/it/<path>` exists | Update it, then its digest in `docs/translation-sources.json` |
+| New English page | Write both versions, both entries in `docs/docs.json`, and the digest |
+| Old English page with no Italian version | Edit the English one only, and say in the report that the translation is missing |
+
+`docs/TRANSLATIONS.md` has the terms that stay in English, the rules for code and
+links, and the command that lists the missing pages. The digest is of the English
+file, so compute it after your last edit to it, then run:
+
+```bash
+python3 scripts/check_doc_translations.py    # exits 0 even with warnings: read it
+```
+
+It knows only the pages in `translation-sources.json`: a page that was never
+translated is not reported.
+
+## Diagrams
+
+Never draw with ASCII characters. Choose by what the reader has to see:
+
+| To show | Use |
+| --- | --- |
+| Steps in time, messages between components, states, a hierarchy of classes | A ```` ```mermaid ```` block |
+| A concept, an overview, a comparison | A Napkin image, in two versions |
+| A tree of files | `<Tree>` with `<Tree.Folder>` and `<Tree.File>` |
+
+When both of the first two fit, as with an overview of parts that talk to each other,
+take Napkin on a page for new readers and Mermaid in `docs/advanced/`.
+
+One idea for each diagram, about seven nodes at most, and the names the code uses.
+Check every arrow against the code: a diagram is a claim like any sentence.
+
+**Mermaid** switches between light and dark by itself, with Mintlify's own colours.
+Leave `%%{init}%%` themes out: the local preview shows them, Mintlify says it
+ignores them, and one set of colours cannot suit both themes. Use `classDef` only
+when a colour means something, and look at it in both.
+
+**Napkin** ([app.napkin.ai](https://app.napkin.ai)) has no connector: make the image
+yourself in the browser, do not hand the work to the user.
+
+1. Prepare the text and the file names. One line for each node, `Name: what it does`:
+   the second half helps Napkin choose, and comes out of the picture at step 5.
+2. Open Napkin with Claude in Chrome, the user's choice for this: in the browser pane of
+   the desktop app each export opens a save window that only the user sees. If Chrome
+   is not connected, ask them to connect it. If Napkin shows the sign-in page, ask
+   them to sign in there, then go on: the rest is yours.
+3. **Nuovo Napkin → Elementi visivi → Napkin vuoto**, never a document that is already
+   there. Click the title and type it, then the text, with the `Return` key between
+   lines: a line break inside typed text is lost. ("Incollando il mio testo" takes
+   only a real paste.)
+4. Put the pointer on the text and click the blue bolt beside it. Choose a layout
+   under "Suggerimenti IA", then the style: the first two are the user's own brands,
+   "PyOrchestrate · Chiaro" (light) and "PyOrchestrate · Scuro" (dark), with the
+   colours and fonts of the site. Never a preset style. Start from the light one.
+5. Leave only names in the picture: click a title or a description twice, select all,
+   delete. Then check the icons: Napkin picks some that mean something else. To change
+   one, click it twice, press the last button of the small bar above it and search in
+   English. Drag the drawing up to close the space the title left: the frame follows.
+   Do it now, so that both versions have the changes.
+6. Export the light one: the download button beside the visual, PNG, "Sfondo" off, 2x.
+   Then **Brand Studio** (top right) → "I tuoi brand" → "…" on "PyOrchestrate · Scuro"
+   → "Applica a questo visual", and export again. Ask once before you download, naming
+   the two files. They land in `~/Downloads` with the same name, "(1)" added to the
+   second: rename each one at once, or light and dark get mixed up.
+7. Open both files, check that they have the same size and that every fact agrees with
+   the code, then move them to `docs/images/` and add them to the page.
+
+Until step 7 the page has no `<img>` for it: a missing file is a broken image on the
+site. If Napkin cannot be reached, finish the rest and report the image as missing.
+
+Files go in `docs/images/` as `<name>-light` and `<name>-dark`:
+
+```mdx
+<img src="/images/<name>-light.png" alt="What the picture says" className="block dark:hidden" />
+<img src="/images/<name>-dark.png" alt="What the picture says" className="hidden dark:block" />
+```
+
+**A picture has names in it (Job, Deployment, MCP server), the sentences are in the
+page.** One pair then serves both languages, and it can be read on a phone, where a
+sentence under an icon is too small. If a picture cannot do without a sentence, make an
+Italian pair too, `<name>-it-light` and `<name>-it-dark`. The `alt` text says what the
+picture shows, in the language of the page.
+
+The pictures of the web console are not drawn: `npm run screenshots` in `frontend/`
+takes them from a real orchestrator.
+
+## Look and components
+
+The site is minimal: text, code, a few pictures, much space. The colours and fonts
+are the ones in `docs/docs.json`, never new ones.
+
+- **At most two callouts on a page** (`<Note>`, `<Tip>`, `<Warning>`, `<Info>`), for
+  what costs the reader time or data if missed. The rest is normal text. On a page
+  that already has more, a new one takes the place of one that matters less.
+- **Mintlify's components first**: `<Steps>`, `<Tabs>`, `<Card>`, `<Accordion>`,
+  `<Tree>` cover most needs.
+- **A component of ours** is for something Mintlify has not, used on two pages or
+  more. It goes in `docs/snippets/<name>.jsx` and is imported with
+  `import { Name } from "/snippets/<name>.jsx"`.
+  - Named export only. React hooks are there without an import; npm packages need
+    Mintlify's Enterprise plan.
+  - Visible text comes in as props, so English and Italian share the component.
+  - It works in light and dark, on a phone and with the keyboard.
+- **A `.css` file anywhere in `docs/` applies to every page**, with no import. Keep
+  one file, and select with `data-component-item` or a class of ours: Mintlify's own
+  class names change.
+
+Look at each page you changed in the preview, in both languages, in light and dark,
+at the width of a phone too.
+
 ## Writing pages
 
 - **Python snippets are tested.** `test/test_docs_snippets.py` checks every
@@ -72,17 +212,16 @@ Run it before pushing any documentation change.
 - **Pages are `.mdx`, never `.md`.** In `.md` Mintlify does not render
   components: `<Tip>`, `<Warning>` and `<Card>` come out as raw text or vanish
   entirely, and the problem only surfaces once deployed.
-- **Every page has a `title` in the frontmatter.**
+- **Every page has a `title` and a `description` in the frontmatter.** Mintlify
+  shows the title as the heading of the page: do not repeat it with a `#`.
 - **Links and images use absolute paths from the docs root, without the
   extension:** `/learn/agents/index`, not `./index.mdx` nor
   `../agents/index.md`.
 - **Every page must be listed in `docs/docs.json`**, otherwise it exists but is
   unreachable from the navigation.
-- Diagrams come in light/dark pairs, swapped with `className="block dark:hidden"`
-  and `"hidden dark:block"`.
 - When a page moves, add a `redirects` entry in `docs.json` instead of leaving
   the old URL dead.
-- Everything is written in English, like the rest of the repo.
+- English everywhere, except in `docs/it/`.
 
 ## API reference
 
@@ -144,10 +283,13 @@ Documentation moves in the same change as the code — this is the rule stated i
 2. If you renamed or removed something, grep `docs/` for the **old** name too:
    stale mentions and warnings that are no longer true, on pages otherwise
    unrelated to your change, are the usual leftovers.
-3. Docstrings updated → `./scripts/build_api_reference.sh` → commit
+3. Update the Italian version of each page you touched, and its digest: see
+   [Two languages](#two-languages).
+4. Docstrings updated → `./scripts/build_api_reference.sh` → commit
    `docs/sdk-artifacts/`.
-4. New module → add it to a `.rst` in `sphinx/` and to `sphinx/index.rst`.
-5. New page → add it to `docs/docs.json`.
-6. Add the user-visible change to `CHANGELOG.md` under `[Unreleased]`, marked
-   **Breaking** when it breaks code a user already wrote.
-7. Preview locally with the cache cleared before pushing.
+5. New module → add it to a `.rst` in `sphinx/` and to `sphinx/index.rst`.
+6. New page → add it to `docs/docs.json`, in both languages.
+7. Add the user-visible change to `CHANGELOG.md` under `[Unreleased]`, marked
+   **Breaking** when it breaks code a user already wrote. A change to the pages alone
+   needs no entry.
+8. Preview locally with the cache cleared before pushing.

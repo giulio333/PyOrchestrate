@@ -53,9 +53,9 @@ orchestrator.apply(JobSpec("sales", AgentTemplate(TitledReport, config)))
 Puoi leggere lo stato di un singolo workload con `workload(name)` oppure ottenere tutti i workload con `workloads()`. Durante l'esecuzione puoi anche chiedere di annullare un Job, [rieseguire un Job concluso](/it/learn/orchestrator/jobs#rieseguire-un-job) o cambiare il numero di repliche di un Deployment:
 
 ```python
-orchestrator.cancel("report")       # Richiede l'annullamento del Job
-orchestrator.rerun("report")        # Lo esegue di nuovo, una volta concluso
-orchestrator.scale("workers", 2)   # Richiede due repliche del Deployment
+orchestrator.cancel("report")       # Request cancellation of the Job
+orchestrator.rerun("report")        # Run it again, once it has ended
+orchestrator.scale("workers", 2)   # Request two Deployment replicas
 ```
 
 Queste chiamate si riferiscono a workload già applicati a un orchestrator in esecuzione. Accettare una richiesta non significa che l'operazione sia già conclusa: gli agent vengono avviati e arrestati in modo asincrono. Usa `workload(name)` per verificare lo stato aggiornato.

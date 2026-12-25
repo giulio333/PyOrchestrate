@@ -127,7 +127,7 @@ context.term()  # yours to terminate, once every socket on it is closed
 
 ## Messaggi ancora in coda all'arresto
 
-`send()` consegna il messaggio a ZeroMQ e ritorna prima che raggiunga il peer. Quando viene eseguito `finalize()`, i messaggi ancora in coda hanno un secondo per partire, poi vengono scartati. Un agente il cui peer non c'è più può quindi sempre fermarsi.
+`send()` consegna il messaggio a ZeroMQ e ritorna prima che raggiunga il peer. Quando viene eseguito `finalize()`, i messaggi ancora in coda hanno un secondo per partire, poi vengono scartati. Un agent il cui peer non c'è più può quindi sempre fermarsi.
 
 Imposta `zmq.LINGER` dopo `initialize()` per concedere un tempo diverso, in millisecondi:
 
@@ -140,7 +140,7 @@ results.initialize()
 results.setsockopt(zmq.LINGER, 5000)  # up to five seconds; 0 drops the queue at once
 ```
 
-Il valore `-1`, che in ZeroMQ significa nessun limite, viene sostituito dal secondo predefinito. L'attesa rientra nell'`agent_stop_timeout` dell'orchestratore, 10 secondi per impostazione predefinita.
+Il valore `-1`, che in ZeroMQ significa nessun limite, viene sostituito dal secondo predefinito. L'attesa rientra nell'`agent_stop_timeout` dell'orchestrator, 10 secondi per impostazione predefinita.
 
 ## Creare un plugin socket
 

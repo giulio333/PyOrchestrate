@@ -15,8 +15,10 @@ version in `.python-version` (3.13) and CI runs the suite on 3.11, 3.12 and
 documentation pages, commit messages, changelog entries, issue and pull request
 text. This applies to what you write too, whatever language the conversation is
 being held in. `CONTRIBUTING.md` states the policy for humans — contributions
-in other languages are sent back for translation — and it applies to you
-without exception.
+in other languages are sent back for translation — and it applies to you too.
+The one exception is `docs/it/`, the Italian version of the documentation pages:
+English is the source, and a page that has an Italian version changes in both
+languages together.
 
 ## Code and documentation ship together
 
@@ -24,9 +26,9 @@ without exception.
 same change.** Whatever the trigger — an issue, a pull request, a drive-by fix
 — anything that touches `PyOrchestrate/` carries with it:
 
-1. the narrative pages under `docs/` that describe that behaviour. Grep the
-   docs for the class, method or CLI command you touched rather than assuming
-   nothing covers it;
+1. the narrative pages under `docs/` that describe that behaviour, and their
+   Italian versions in `docs/it/`. Grep the docs for the class, method or CLI
+   command you touched rather than assuming nothing covers it;
 2. an entry in `CHANGELOG.md` under `[Unreleased]`, marked **Breaking** when it
    breaks code a user already wrote;
 3. the updated docstrings and the regenerated `docs/sdk-artifacts/` (see
@@ -178,7 +180,7 @@ the docstrings by Sphinx. **Load the `documentation` skill before editing
 anything under `docs/`, `sphinx/` or the docstrings** — it carries the build
 and preview commands and the failure modes that cost hours when rediscovered
 from scratch (stale `.mint` cache, `mint` CLI version, `broken-links` false
-positives).
+positives), and the rules for how a page is written, translated and illustrated.
 
 The five rules that are worth having in mind at all times:
 

@@ -278,7 +278,8 @@ over the Model Context Protocol, each agent capability as a tool (requires the
 Bug reports, feature requests and pull requests are welcome. Read
 [CONTRIBUTING.md](CONTRIBUTING.md) first: it covers the development
 environment, the checks CI runs and how the documentation is built. Everything
-in this repository is written in English.
+in this repository is written in English, apart from the Italian version of the
+documentation.
 
 ## License
 

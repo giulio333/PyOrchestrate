@@ -7,7 +7,9 @@ know to get a change merged.
 
 **The repository is in English** — code, comments, docstrings, documentation
 pages, commit messages and issues. Contributions in other languages will be
-asked to be translated before review.
+asked to be translated before review. The one exception is `docs/it/`, the
+Italian version of the documentation: see
+[`docs/TRANSLATIONS.md`](docs/TRANSLATIONS.md).
 
 ## Development environment
 
