@@ -1,0 +1,76 @@
+---
+title: Plugin Manager
+description: Come i plugin vengono individuati, assegnati a un proprietario, inizializzati e finalizzati.
+---
+
+`PluginManager` individua gli oggetti plugin nel contenitore `Plugin` di un agent o di un orchestrator, assegna loro il proprietario e ne chiama i metodi del ciclo di vita.
+
+## Costruzione
+
+```python
+from PyOrchestrate.core.plugins.plugin_manager import PluginManager
+
+manager = PluginManager(plugin_container)
+manager.set_owner(owner)
+```
+
+Il costruttore conserva il contenitore ma non ne estrae subito i plugin. L'individuazione è differita e avviene quando `set_owner()`, `plugin_info()`, `initialize_plugins()` o `get_plugin()` ha bisogno per la prima volta dell'elenco.
+
+## Regole di individuazione
+
+I nomi degli attributi pubblici vengono raccolti, in questo ordine, da:
+
+- la classe del contenitore di plugin e le sue classi padre, a partire dalla classe base;
+- l'istanza del contenitore;
+- `_custom_attr`, che contiene gli argomenti per nome del costruttore.
+
+Ogni nome viene risolto con `getattr()`, quindi la precedenza dipende dalle regole di risoluzione degli attributi del contenitore. I valori vengono ignorati quando sono `None`, una funzione, un metodo o una classe. Gli altri valori pubblici sono trattati come istanze di plugin, e devono implementare il protocollo dei plugin.
+
+I plugin vengono inizializzati e finalizzati nell'ordine in cui i loro nomi vengono trovati la prima volta: quelli ereditati, poi quelli della classe, poi quelli aggiunti solo dal costruttore. Una sottoclasse sostituisce un plugin ereditato assegnando lo stesso nome, o lo rimuove assegnando `None`.
+
+## Metodi del ciclo di vita
+
+| Metodo | Comportamento |
+|---|---|
+| `set_owner(owner)` | Memorizza il proprietario, individua i plugin se necessario, poi chiama `plugin.set_owner(owner)` |
+| `plugin_info()` | Scrive nel log i nomi e i tipi dei plugin individuati quando esiste un proprietario |
+| `initialize_plugins()` | Chiama `initialize()` su ogni plugin individuato |
+| `finalize_plugins()` | Esegue la finalizzazione dei plugin individuati. Con `raise_errors=True`, propaga il primo errore dopo aver dato agli altri la possibilità di fare pulizia. |
+| `get_plugin(name)` | Restituisce il plugin con quel nome o `None` |
+
+Le eccezioni di un singolo plugin vengono scritte nel log e il manager prosegue con gli altri. Questo isolamento significa anche che un errore di inizializzazione non viene risollevato automaticamente all'agent o all'orchestrator proprietario.
+
+## Ciclo di vita gestito dal framework
+
+`Orchestrator` crea il suo plugin manager durante la costruzione, imposta il proprietario e inizializza subito i plugin. Li finalizza verso la fine dell'arresto. La pulizia degli agent usa `raise_errors=True`, quindi un errore nella finalizzazione di un plugin fa fallire il tentativo.
+
+`BaseAgent` crea un plugin manager durante la costruzione dell'agent, ma imposta il proprietario e inizializza i plugin dentro `run()`, dopo la validazione della configurazione. La finalizzazione avviene nel blocco `finally` di `run()`, dopo `on_close()`.
+
+```mermaid
+flowchart LR
+    V["validate_config()"] --> O["set_owner(agent)"]
+    O --> I["initialize_plugins()"]
+    I --> S["setup()"]
+    S --> E["execute()"]
+    E --> C["on_close()"]
+    C --> F["finalize_plugins()"]
+```
+
+Il ciclo di vita dei plugin è gestito da `BaseAgent` e `Orchestrator`; `AgentLifecycleManager` non inizializza né finalizza i plugin degli agent.
+
+## Recuperare un plugin
+
+Il codice dell'agent e dell'orchestrator può recuperare un plugin con il nome del suo attributo pubblico nel contenitore:
+
+```python
+heartbeat = orchestrator.plugin_manager.get_plugin("heartbeat")
+transport = agent.plugin_manager.get_plugin("transport")
+```
+
+Per i modi di definire i plugin in un'applicazione, vedi [Plugin di comunicazione](/it/learn/agents/plugins/communication-plugins).
+
+## Riferimenti al codice
+
+- `PyOrchestrate/core/plugins/plugin_manager.py`
+- `PyOrchestrate/core/agent/base_agent.py`
+- `PyOrchestrate/core/orchestrator/orchestrator.py`

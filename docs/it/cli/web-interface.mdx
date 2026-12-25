@@ -193,7 +193,7 @@ pyorchestrate-web --allow-control
 `/map` disegna di cosa è fatto l'orchestrator, com'è collegato e chi chiama chi, mentre accade. Il
 riquadro è l'orchestrator, e sul bordo ci sono i due punti di ingresso: il
 [gateway](/it/learn/agents/gateway), per i client HTTP, e
-l'[interfaccia di comando](/advanced/orchestrator-internals/command-interface), per il
+l'[interfaccia di comando](/it/advanced/orchestrator-internals/command-interface), per il
 [server MCP](/it/cli/mcp-server) di un assistente AI, la CLI e questa console. All'interno, da
 sinistra a destra, ci sono le Route, i
 [Service](/it/learn/agents/capabilities#chiamare-un-service-da-un-agent), i workload e le
@@ -393,7 +393,7 @@ L'elenco contiene 200 righe; **Show older** ne aggiunge altre 200.
 
 `/logs` mostra ciò che gli agent scrivono con `self.logger`, tutti insieme, con le righe più recenti
 in fondo. Le nuove righe compaiono da sole. Negli agent non c'è nulla da cambiare: l'orchestrator
-[raccoglie le righe](/advanced/orchestrator-internals/log-collector) quando consente il comando
+[raccoglie le righe](/it/advanced/orchestrator-internals/log-collector) quando consente il comando
 `logs`.
 
 Sotto il titolo c'è il numero di righe scritte dall'avvio dell'orchestrator dagli agent che hai
@@ -436,7 +436,7 @@ Le righe sono tenute in memoria e vanno perse quando l'orchestrator si arresta: 
 pagina ricomincia da capo, e lo dice. I file di log contengono tutto ciò che gli agent hanno scritto,
 ma non il punto da cui è partito un crash né le righe aggiunte dall'orchestrator. Per sapere quanto a
 lungo le righe vengono conservate, e cosa non viene raccolto, come `print()`, vedi
-[LogCollector](/advanced/orchestrator-internals/log-collector#what-is-kept).
+[LogCollector](/it/advanced/orchestrator-internals/log-collector#cosa-viene-conservato).
 
 ### Connessione
 
@@ -735,11 +735,11 @@ che non consente modifiche.
 | `503` | L'orchestrator non risponde |
 
 `/api/connections` risponde con il solo
-[risultato di `connections`](/advanced/orchestrator-internals/command-interface#read-the-connections),
+[risultato di `connections`](/it/advanced/orchestrator-internals/command-interface#leggere-le-connessioni),
 e con `{"detail": "..."}` quando fallisce, con gli stessi stati di `/api/agent-classes`.
 
 `/api/logs` risponde con il solo
-[risultato di `logs`](/advanced/orchestrator-internals/command-interface#read-the-logs-of-the-agents),
+[risultato di `logs`](/it/advanced/orchestrator-internals/command-interface#leggere-i-log-degli-agent),
 e con `{"detail": "..."}` quando fallisce:
 
 | Stato | Significato |
@@ -851,7 +851,7 @@ curl \
 ## Filtri dei log
 
 `GET /api/logs` accetta i filtri del
-[comando `logs`](/advanced/orchestrator-internals/command-interface#read-the-logs-of-the-agents),
+[comando `logs`](/it/advanced/orchestrator-internals/command-interface#leggere-i-log-degli-agent),
 tutti facoltativi: `workload`, `agent`, `min_level`, `text`, `limit`, `after_seq` e `after_count`.
 
 ```bash

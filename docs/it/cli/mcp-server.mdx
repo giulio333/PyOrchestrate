@@ -5,7 +5,7 @@ description: Rendi un orchestrator in esecuzione accessibile alle applicazioni A
 
 `pyorchestrate-mcp` espone un orchestrator in esecuzione alle applicazioni AI che usano il [Model Context Protocol](https://modelcontextprotocol.io): Claude Desktop, Claude Code, Codex e altri client MCP. Il modello può così elencare gli agent, leggerne lo stato, le statistiche e lo storico degli eventi, chiamare le [capability](/it/learn/agents/capabilities) che dichiarano e, con `--allow-control`, cambiare le repliche dei Deployment e annullare i Job.
 
-È un adattatore sottile, come l'[interfaccia web](/it/cli/web-interface): ogni chiamata a un tool diventa un comando inviato all'[interfaccia di comando](/advanced/orchestrator-internals/command-interface) ZeroMQ dell'orchestrator, ed è l'orchestrator a decidere cosa è consentito.
+È un adattatore sottile, come l'[interfaccia web](/it/cli/web-interface): ogni chiamata a un tool diventa un comando inviato all'[interfaccia di comando](/it/advanced/orchestrator-internals/command-interface) ZeroMQ dell'orchestrator, ed è l'orchestrator a decidere cosa è consentito.
 
 <img src="/images/mcp-overview-light.png" alt="Un'applicazione AI chiama il server MCP, che passa il comando all'orchestrator, che raggiunge gli agent." className="block dark:hidden" />
 <img src="/images/mcp-overview-dark.png" alt="Un'applicazione AI chiama il server MCP, che passa il comando all'orchestrator, che raggiunge gli agent." className="hidden dark:block" />
@@ -107,7 +107,7 @@ Oltre a questi, ogni capability dichiarata da un agent è un tool a sé, descrit
 </Note>
 
 <Note>
-L'arresto è asincrono. L'orchestrator segue il tentativo finché il [runtime monitor](/advanced/orchestrator-internals/runtime-monitor) non ne osserva l'uscita effettiva. In quell'intervallo lo slot resta occupato.
+L'arresto è asincrono. L'orchestrator segue il tentativo finché il [runtime monitor](/it/advanced/orchestrator-internals/runtime-monitor) non ne osserva l'uscita effettiva. In quell'intervallo lo slot resta occupato.
 </Note>
 
 ## Tool delle capability

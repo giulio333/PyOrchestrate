@@ -1,0 +1,55 @@
+---
+title: RuntimeMonitor
+description: Come PyOrchestrate osserva un tentativo su thread o processo e ne riporta l'esito finale.
+---
+
+Il runtime monitor combina l'esito riportato da un agent con la prova che il suo runtime è
+uscito. Produce una sola osservazione finale per ogni tentativo seguito, compreso un avvio che si
+è concluso senza creare un runtime attivo. L'orchestrator usa queste osservazioni
+indipendentemente da `join()`.
+
+## La vita di un tentativo
+
+1. Il worker pool riserva uno slot per il tentativo preparato.
+2. Il launcher costruisce l'agent, conferma l'avvio e lo avvia.
+3. Il launcher comunica che l'avvio è definito quando ne ha completato la gestione.
+4. L'agent esegue i suoi hook e pubblica il proprio esito logico dopo la pulizia.
+5. Il monitor osserva che l'avvio è definito e l'uscita effettiva, poi legge l'esito.
+6. L'orchestrator aggiorna la voce, pubblica nello storico, rilascia lo slot e, separatamente,
+   fa partire gli avvii in attesa.
+
+Un agent veloce può uscire prima che il launcher comunichi che l'avvio è definito. In quel caso il
+monitor attende la comunicazione, così un runtime avviato solo in parte non può perdere la sua
+riserva. Un sistema in esecuzione avanza senza che un chiamante lo attenda.
+Durante l'arresto, un tentativo ancora attivo può mantenere il suo slot e completare la
+contabilità locale dopo la chiusura del router e dei listener degli eventi.
+
+## Tipi di esito
+
+| Tipo | Significato |
+|---|---|
+| `AttemptKey` | Identificatore stabile dell'istanza più la generazione di questo avvio |
+| `OutcomeKind` | `SUCCEEDED`, `FAILED`, `CANCELLED` o `UNCONFIRMED` |
+| `AttemptOutcome` | Tipo di esito e un motivo diagnostico facoltativo, di lunghezza limitata |
+
+## Canale degli esiti
+
+Un thread scrive in una cella protetta da un lock, che contiene un solo risultato. Un processo
+scrive un solo record di dimensione limitata in una pipe unidirezionale. Il motivo diagnostico è
+limitato a 120 byte UTF-8. Dopo l'uscita effettiva, il lettore verifica se c'è un record prima di
+leggere, così un esito mancante non può fargli attendere la chiusura di un'estremità ereditata
+della pipe.
+
+## Classificazione
+
+`scan()` controlla prima se c'è un risultato del launcher, come un timeout, un avvio fallito o un
+annullamento. Se l'avvio si è definito normalmente, un codice di uscita del processo diverso da
+zero è `FAILED`, o `CANCELLED` quando era già stato richiesto un arresto. Altrimenti viene usato
+l'esito riportato. Se manca, il risultato è `CANCELLED` per un arresto richiesto e `UNCONFIRMED`
+per un'uscita senza spiegazione. Il solo codice di uscita zero non basta a stabilire il successo.
+
+Il monitor si occupa dell'osservazione e consegna il risultato all'orchestrator.
+Avvio e arresto spettano al lifecycle manager, la contabilità degli slot al pool e la
+pubblicazione degli eventi all'orchestrator.
+
+Vedi il [riferimento API generato](/api/orchestrator).

@@ -1,0 +1,31 @@
+---
+title: Agent
+description: Dove trovare la documentazione degli agent integrati e di ciò che avviene al di sotto.
+---
+
+In PyOrchestrate, gli **agent** sono gli elementi fondamentali.
+
+Ogni agent viene eseguito come **processo** o **thread** e fa da contenitore per la tua logica. Che ti serva un'esecuzione continua, un'attività periodica o un'operazione singola, gli agent sono progettati per adattarsi a situazioni diverse e ai tuoi flussi di lavoro.
+
+## Gli agent integrati
+
+Ogni agent integrato ha una sola pagina, nella sezione Guide. Quelle pagine sono il riferimento ufficiale: questa sezione conteneva copie più brevi di `BaseAgent` e `LoopingAgent`, che con il tempo non corrispondevano più.
+
+<CardGroup cols={2}>
+  <Card title="BaseAgent" icon="box" href="/it/learn/agents/built-in-agents/baseagent">
+    La base di ogni agent: ciclo di vita, `run()` e i metodi da ridefinire.
+  </Card>
+  <Card title="LoopingAgent" icon="repeat" href="/it/learn/agents/built-in-agents/loopingagent">
+    Esecuzione continua fino all'arresto o al raggiungimento di un limite.
+  </Card>
+  <Card title="PeriodicAgent" icon="timer" href="/it/learn/agents/built-in-agents/periodicagent">
+    Un LoopingAgent a intervallo fisso, con compensazione facoltativa del ritardo.
+  </Card>
+  <Card title="PoolAgent" icon="network" href="/it/learn/agents/built-in-agents/poolagent">
+    Un agent con un proprio orchestrator, che supervisiona un gruppo di agent figli.
+  </Card>
+</CardGroup>
+
+## Approfondire
+
+Per ciò che avviene al di sotto degli agent, cioè come vengono pianificati, come il loro stato raggiunge l'orchestrator e come viaggiano i messaggi, vedi [Componenti interni dell'orchestrator](/it/advanced/orchestrator-internals/index) e [Message Channel](/it/advanced/utilities/message-channel).

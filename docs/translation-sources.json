@@ -38,5 +38,21 @@
   "examples/advanced/heartbeat-plugin.mdx": "9c428c4efbd08f99dc4a3670442ef15cefeab728d161a36359470e28fd45aaf4",
   "examples/advanced/multiple-agents.mdx": "2d9075d92ca7586cfcf896bc4bd978ad000f248b4ccae9721f5ba005dfe4fbf2",
   "examples/advanced/validation.mdx": "85dd1e2e8818957e564e2610ca4aa0ed40c1bf7c8b9442ef55ef850755f8fa9c",
-  "examples/events/agent-state-events.mdx": "e06e79dc869a652396481bb00dc1e4762baf61ce127b41f8cde38e163d1f3796"
+  "examples/events/agent-state-events.mdx": "e06e79dc869a652396481bb00dc1e4762baf61ce127b41f8cde38e163d1f3796",
+  "advanced/index.mdx": "70b610f3d585132fb99d5610b727949dc28bdc0dcde4bb36cc3cf0a5631ae416",
+  "advanced/orchestrator-internals/index.mdx": "9fd771239d74817396cce67f5e2526751be7df91bb57204c907d0be87a63497f",
+  "advanced/orchestrator-internals/dependency-graph.mdx": "9cc4b082f4cd55ad07d3500b42cbe5b8c9633dc205d99a5452ecb64d561adbbd",
+  "advanced/orchestrator-internals/lifecycle-manager.mdx": "216eecd0036b84481f75c025bedb89e0109aec5ac6239de315a0966071c13cd7",
+  "advanced/orchestrator-internals/worker-pool.mdx": "9a7c411505dd1005f900d40782d67776279f303c85bf586cf480ee410801ccc8",
+  "advanced/orchestrator-internals/runtime-monitor.mdx": "9280218522cb0e45f6cd0a02292f0e277ddf23464ab6b63e4ebfd00bb53a76cc",
+  "advanced/orchestrator-internals/event-bus.mdx": "9f5f243d83168d7a9be8fe6da7cd9e9435bbfa761f3f0272191db8eb0183873d",
+  "advanced/orchestrator-internals/message-router.mdx": "44386431c13940cf1552063ac42f68c81536571290661c3075cb6677016920a7",
+  "advanced/orchestrator-internals/log-collector.mdx": "a9fd1c4689985bcebaca119a42b807d2978e6007ed73848d88183924b4904221",
+  "advanced/orchestrator-internals/command-interface.mdx": "d5640a99c2c937f93c17df4456bb62267153a1516febd6345745256684536fc3",
+  "advanced/utilities/index.mdx": "979f13e6db8f8de3648e14c279c38f869311eb0710e63ec9d0e8ecbd4e402cc7",
+  "advanced/utilities/event-manager.mdx": "40f6ae74ddc2719e663ec3b7afd20472e3b6393acdd08d53913e04ad1c64aed8",
+  "advanced/utilities/plugin-manager.mdx": "8c43e03fe4537cbf306d6918792e304c846ef2dc12fb7fbaf1d513c0b2a36e25",
+  "advanced/utilities/message-channel.mdx": "e3eac2f5e8b82f3d88bd0ee4fa6f31b87a5535def64393d9bf25904c53e586cd",
+  "advanced/architecture/index.mdx": "c9defe9c95cc5144cd72ad6599fc6ab0eda963c553225a7905b3d450f343c7fd",
+  "advanced/built-in-agents/index.mdx": "5b35fa7dc0af80cb97ee4fbbd07ab6a82f30555e19fa976feccbe17ac7048bc2"
 }

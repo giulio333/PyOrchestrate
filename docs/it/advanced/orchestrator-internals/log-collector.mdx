@@ -1,0 +1,96 @@
+---
+title: LogCollector
+description: Come ciò che gli agent scrivono con il loro logger arriva all'orchestrator, e cosa ne viene conservato.
+---
+
+Un agent scrive con `self.logger` sulla console e nel proprio file. L'orchestrator raccoglie
+inoltre quelle righe in memoria, per la [pagina Logs](/it/cli/web-interface#logs) della console web
+e per qualsiasi client che invii il
+[comando `logs`](/it/advanced/orchestrator-internals/command-interface#leggere-i-log-degli-agent).
+Ciò che gli agent scrivono non cambia, e nemmeno la console e i file.
+
+Il collector esiste solo quando qualcuno può leggere le righe: l'interfaccia di comando è
+abilitata e `logs` è tra i suoi `allowed_commands`. Altrimenti non c'è alcuna porta, nessun
+thread e nessuna memoria occupata.
+
+## Il percorso di una riga
+
+```mermaid
+flowchart LR
+    PROC[Agent in un altro processo] -->|ZeroMQ| COLLECTOR[LogCollector]
+    THREAD[Agent nel processo<br/>dell'orchestrator] -->|Chiamata diretta| COLLECTOR
+    COLLECTOR --> MEMORY[(Memoria)]
+    MEMORY --> LOGS[comando logs]
+```
+
+- Un agent nel processo dell'orchestrator consegna direttamente le sue righe.
+- Ogni altro processo ha una connessione ZeroMQ, verso una porta di `127.0.0.1` scelta dal
+  sistema. Gli agent che vivono nello stesso processo la condividono.
+- Ogni messaggio contiene un codice casuale creato all'avvio dell'orchestrator. Senza, il
+  messaggio viene ignorato: un altro programma della macchina non può aggiungere righe.
+
+Le righe non viaggiano sulla
+[pipe dei messaggi degli agent](/it/advanced/utilities/message-channel#i-messaggi-degli-agent):
+quella conserva ogni messaggio finché non è scritto, mentre le righe vengono scartate quando sono
+troppe.
+
+## Un agent non attende mai
+
+L'invio non attende mai che si liberi spazio. Quando l'orchestrator resta indietro e da ogni lato ci
+sono 1000 righe in attesa, l'agent scarta quelle nuove e le conta. Fino a 100 errori vengono invece
+messi da parte, e inviati appena c'è spazio.
+
+La riga successiva che arriva dice in `not_received` quante sono andate perse prima. Quelle perse
+alla fine sono segnalate da una riga dell'orchestrator. La risposta di `logs` contiene il totale.
+
+Un agent che termina impiega fino a un secondo per consegnare ciò che resta. Chiude la
+connessione quando il collector ha confermato di aver letto tutto.
+
+## Agent che falliscono senza dirlo
+
+Un costruttore che solleva un'eccezione, un avvio troppo lungo e un processo terminato di forza non
+lasciano righe dell'agent. Lo stesso vale per un agent che non riesce ad aprire il suo file di log, o
+il cui livello nasconde gli errori. Per ogni tentativo fallito senza che l'agent lo dica nelle sue
+righe, l'orchestrator ne aggiunge una a suo nome: un `ERROR` con il motivo riportato nello storico,
+contrassegnato con `by_orchestrator`. Se il processo è terminato prima di poter dire di aver finito,
+la riga aggiunge che le sue ultime righe potrebbero mancare.
+
+## Cosa non viene raccolto
+
+- `print()`, il modulo `logging` e i messaggi scritti con il `logger` di loguru anziché con
+  `self.logger`.
+- Le righe di un agent che si assegna un `self.logger` di un'altra libreria.
+- Ciò che un agent scrive dopo aver rimosso i sink di loguru, con `logger.remove()` o
+  `LoggerFactory.close_all()`. Un `WARNING` lo segnala quando l'agent termina.
+- Ciò che scrive un processo creato dall'agent stesso con un fork.
+
+Tutto questo va comunque dove scrive quel logger.
+
+## Cosa viene conservato
+
+| Cosa | Quanto |
+|---|---|
+| Righe di ogni agent | Le ultime 1000, o `logs_lines_per_agent` |
+| Errori di ogni agent | In più, gli ultimi 100, da `ERROR` in su |
+| Agent terminati | Gli ultimi 20 con errori e gli ultimi 20 senza |
+| Un messaggio, e un trace | 8192 caratteri ciascuno; `cut` dice che c'era altro |
+
+Ogni agent ha uno spazio proprio, quindi uno che scrive molto non toglie nulla agli altri, né ai
+propri errori. Tutto va perso quando l'orchestrator si arresta: i file contengono tutto ciò che gli
+agent hanno scritto, ma non il `trace` di un crash né le righe aggiunte dall'orchestrator.
+
+## Eccezioni
+
+Una riga scritta con `logger.exception()`, e quella di un agent andato in crash, hanno un
+`trace`: le eccezioni, dalla prima avvenuta, ciascuna con i file, le righe e le funzioni
+attraversate. Quelle dentro un `ExceptionGroup`, come quello di un `asyncio.TaskGroup` fallito,
+vengono prima di esso. Il testo del codice e i valori delle variabili sono omessi, perché potrebbero
+essere segreti. Il messaggio dell'eccezione è riportato com'è stato scritto.
+
+## Figli di un pool
+
+I figli di un `PoolAgent` inviano le loro righe all'orchestrator che esegue il pool, come
+`pool/child` e con il workload del pool. L'orchestrator dentro il pool non raccoglie nulla, anche se
+ha un'interfaccia di comando: il suo comando `logs` risponde `409`.
+
+Vedi il [riferimento API generato](/api/orchestrator).

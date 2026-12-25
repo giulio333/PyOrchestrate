@@ -1,0 +1,510 @@
+---
+title: CommandInterface
+description: Come i client esterni raggiungono l'orchestrator, comando per comando, e cosa ricevono in risposta.
+---
+
+`CommandInterface` espone ai client esterni le operazioni dell'orchestrator in esecuzione. L'orchestrator riceve i comandi `ServiceMessage` da un socket ZeroMQ ROUTER; i client della CLI e del web si connettono con socket DEALER.
+
+## Responsabilità
+
+| Responsabilità | Implementazione |
+|---|---|
+| Trasporto | `MessageChannel("zmq_router", address)` |
+| Gestione delle richieste | `CommandHandler.execute_command_msg()`, nel thread del socket o, per `invoke`, in un pool di worker |
+| Controllo dei permessi | `CommandPermissions` e `allowed_commands` |
+| Protocollo delle risposte | Risposte strutturate ai comandi come `ServiceMessage` |
+| Storico degli errori | Le operazioni fallite dell'interfaccia vengono registrate come eventi `CLI_ERROR` |
+| Ciclo di vita | Avviata e arrestata con i channel handler dell'orchestrator |
+
+## Architettura
+
+```mermaid
+flowchart LR
+    CLI[Client CLI<br/>DEALER] -->|ServiceMessage| ROUTER[CommandInterface<br/>ROUTER]
+    WEB[Interfaccia web<br/>DEALER] -->|ServiceMessage| ROUTER
+    ROUTER --> HANDLER[CommandHandler]
+    HANDLER --> ORCH[Componenti dell'orchestrator]
+    ORCH --> HANDLER
+    HANDLER -->|Risposta al comando| ROUTER
+```
+
+ROUTER/DEALER è asincrono e supporta più client. Non è il pattern rigido REQ/REP.
+
+## Configurazione
+
+```python
+from PyOrchestrate.core.orchestrator import Orchestrator
+
+config = Orchestrator.Config(
+    enable_command_interface=True,
+    command_zmq_address="tcp://127.0.0.1:5555",
+    allowed_commands="monitoring",
+)
+
+orchestrator = Orchestrator(config=config)
+```
+
+| Opzione | Predefinito | Descrizione |
+|---|---|---|
+| `enable_command_interface` | `True` | Crea e avvia l'interfaccia di comando esterna |
+| `command_zmq_address` | `"tcp://127.0.0.1:5555"` | Indirizzo di bind del ROUTER, solo loopback per impostazione predefinita |
+| `allowed_commands` | `None` | Nome di un preset, insieme esplicito di comandi o tutti i comandi |
+| `command_invoke_workers` | `8` | Thread worker che servono `invoke`, cioè quante chiamate a capability possono essere in attesa insieme |
+
+L'interfaccia di comando si avvia durante l'inizializzazione di `Orchestrator` e si ferma durante il suo arresto. `stop()` conclude il thread di polling prima di chiudere il socket ROUTER, e a un'interfaccia che nessuno ha fermato si applicano le stesse [regole di arresto dell'handler del router](/it/advanced/orchestrator-internals/message-router#arresto-del-thread-di-polling).
+
+## Comandi
+
+L'handler riconosce:
+
+| Comando | Operazione |
+|---|---|
+| `ps` | Elenca gli agent registrati |
+| `status` | Legge lo stato dell'orchestrator o di un agent |
+| `list_workloads`, `workload_status` | Legge gli snapshot dei workload |
+| `scale_workload` | Imposta il numero di repliche di un Deployment |
+| `cancel_job` | Annulla un Job |
+| `rerun_job` | Riesegue un Job concluso |
+| `get_manifest` | Legge le risorse in esecuzione come manifest, con i loro valori |
+| `apply_manifest` | Applica un [manifest YAML](/it/cli/configuration#applicare-le-modifiche) |
+| `commands` | Ispeziona i permessi in vigore |
+| `stats` | Legge le statistiche sulle risorse |
+| `history` | Legge lo storico degli eventi |
+| `history-stats` | Legge le statistiche aggregate sugli eventi |
+| `capabilities` | Elenca le capability dichiarate dagli agent |
+| `invoke` | Chiama una capability di un agent |
+| `agent_classes` | Descrive come sono fatte le [classi di agent in uso](/it/cli/runtime-commands#agents) |
+| `connections` | Descrive [come sono collegate le parti](#leggere-le-connessioni) e chi ha chiamato chi |
+| `logs` | Legge [ciò che gli agent scrivono](#leggere-i-log-degli-agent) con il loro logger |
+| `shutdown` | Richiede l'arresto ordinato |
+
+`allowed_commands` accetta anche `invoke-control`, che però è un permesso e non un comando: consente a `invoke` di chiamare le capability dichiarate con effetti collaterali. Vedi [Capability](/it/learn/agents/capabilities#permessi).
+
+## `invoke` asincrono
+
+Ogni comando tranne `invoke` viene eseguito e riceve risposta nel thread del socket, in ordine di arrivo. Una chiamata a una capability può richiedere secondi, quindi `invoke` riceve risposta in modo asincrono:
+
+1. il thread del socket registra il momento di arrivo, passa la richiesta e l'identità del client a un pool di `command_invoke_workers` thread e torna a ricevere;
+2. un worker passa la chiamata al `CapabilityBroker` dell'orchestrator, che la mette in coda per l'agent e attende la risposta, la scadenza o la fine dell'agent;
+3. il worker mette in coda la risposta, e il thread del socket la invia a quel client dopo il polling successivo, al massimo ogni 50 ms: il socket viene usato solo dal proprio thread.
+
+Una capability lenta non blocca quindi `ps`, `scale_workload` o qualsiasi altro comando. La scadenza della chiamata si conta dal momento di arrivo registrato al passo 1: una richiesta che ha atteso un worker libero oltre la scadenza riceve `504` e non viene mai inviata all'agent.
+
+Quando l'interfaccia si ferma, il pool non accetta altro lavoro, le richieste non ancora iniziate vengono annullate e le risposte non ancora inviate vengono scartate. L'orchestrator fa fallire le chiamate ancora in attesa prima di fermare l'interfaccia, quindi nessun worker resta ad aspettare un agent.
+
+## Leggere i log degli agent
+
+`logs` restituisce le righe più recenti conservate dal
+[log collector](/it/advanced/orchestrator-internals/log-collector), dalla più vecchia alla più
+recente. Le mostra la [pagina Logs](/it/cli/web-interface#logs) della console web. Per ora nessun
+comando della CLI lo fa: invialo con il [client](#esempio-di-client).
+
+```python
+from PyOrchestrate.client import request
+
+filters = {"workload": "report", "min_level": "WARNING"}
+response = request(
+    "tcp://127.0.0.1:5555", "logs", [filters], sender="my-client", timeout=5.0
+)
+for line in response["data"]["lines"]:
+    print(line["level"], line["agent"], line["message"])
+```
+
+Il suo unico argomento è un oggetto, o lo stesso oggetto come testo JSON, e ogni campo è facoltativo:
+
+| Filtro | Righe che lascia passare |
+|---|---|
+| `workload`, `agent` | Di quel workload, o di quell'agent |
+| `min_level` | Di quel livello e superiori, con il nome usato da loguru |
+| `text` | Con quel testo nel messaggio, senza distinguere maiuscole e minuscole |
+| `limit` | Le più recenti, al massimo 1000, che è anche il valore predefinito |
+| `after_seq`, `after_count` | Arrivate dopo una risposta precedente: i suoi `last_seq` e `count` |
+
+La risposta è:
+
+```json
+{
+  "lines": [
+    {
+      "seq": 7,
+      "t": 1798131112.4,
+      "level": "ERROR",
+      "level_no": 40,
+      "agent": "report",
+      "workload": "report",
+      "instance_id": "0b1c...",
+      "generation": 1,
+      "message": "[report] Lifecycle failed: 'path'",
+      "trace": "report.py:14 in execute\nKeyError: 'path'",
+      "cut": false,
+      "not_received": 0,
+      "by_orchestrator": false
+    }
+  ],
+  "last_seq": 7,
+  "count": 7,
+  "skipped": 0,
+  "not_received": 0,
+  "errors": 1,
+  "warnings": 0,
+  "level": "DEBUG",
+  "instance": "5d2f...",
+  "now": 1798131113.0
+}
+```
+
+- `t` è il momento in cui l'agent ha scritto la riga, in secondi. `seq` è l'ordine di arrivo.
+- `level_no` è il numero che loguru dà al livello: un errore vale 40 o più, un avviso 30 o
+  più.
+- `last_seq` è il numero dell'ultima riga ricevuta, qualunque siano i filtri.
+- `count`, `errors` e `warnings` contano tutte le righe ricevute dal workload o dall'agent
+  scelto dall'avvio dell'orchestrator, qualunque siano `min_level` e `text`. `not_received`
+  conta allo stesso modo le righe che gli agent hanno dovuto scartare.
+- `skipped` conta le righe escluse dai limiti di una risposta e, con `after_count`, quelle
+  arrivate nel frattempo e non più conservate. Una risposta contiene al massimo circa un
+  milione di caratteri.
+- `level` è il livello minimo raccolto. `instance` cambia quando l'orchestrator viene
+  riavviato, e i numeri ripartono da capo.
+
+| Codice | Quando |
+|---|---|
+| `400` | Un filtro è sconosciuto o non ha senso |
+| `403` | `logs` non è tra gli `allowed_commands` |
+| `409` | Questo orchestrator è dentro un pool, e le righe le raccoglie quello che esegue il pool |
+| `503` | `start()` non è ancora stato chiamato, o non è stato possibile aprire la porta per le righe |
+
+## Leggere le connessioni
+
+`connections` dice di cosa è fatto l'orchestrator, come sono collegate le sue parti e chi ha
+chiamato chi. Non accetta argomenti. Invialo con il [client](#esempio-di-client):
+
+```python
+from PyOrchestrate.client import request
+
+response = request(
+    "tcp://127.0.0.1:5555", "connections", sender="my-client", timeout=5.0
+)
+for call in response["data"]["calls"]:
+    print(call["from"]["name"], "->", call["service"], call["count"])
+```
+
+La risposta contiene solo nomi, mai il valore di una ConfigMap, di un argomento o di un risultato:
+
+```json
+{
+  "instance": "5d2f...",
+  "now": 1798189000.0,
+  "gateway": {"host": "127.0.0.1", "port": 8001},
+  "commands": "tcp://127.0.0.1:5555",
+  "clients": [{"name": "mcp_server", "last": 1798188990.0}],
+  "routes": [
+    {"address": "/reports", "service": "reports", "capabilities": ["summarize"]}
+  ],
+  "services": [{"name": "reports", "workload": "report-workers"}],
+  "config_maps": ["limits", "site"],
+  "workloads": [
+    {
+      "name": "collector",
+      "type": "deployment",
+      "classes": ["Collector"],
+      "capabilities": [],
+      "config_maps": ["site"],
+      "written_calls": [
+        {"service": "store", "capability": "save", "file": "collector.py", "line": 48}
+      ]
+    }
+  ],
+  "calls": [
+    {
+      "from": {"kind": "workload", "name": "collector"},
+      "service": "store",
+      "workload": "publisher",
+      "capability": "save",
+      "count": 12,
+      "last": 1798188999.0,
+      "running": 0
+    }
+  ],
+  "refused": [
+    {
+      "from": {"kind": "workload", "name": "nightly-report"},
+      "service": "archive",
+      "count": 3,
+      "last": 1798188990.0,
+      "code": 404
+    }
+  ]
+}
+```
+
+- `gateway` è `null` quando l'orchestrator non ne esegue uno.
+- `clients` dice quando ogni client ha inviato un comando l'ultima volta: `cli`, `web_interface`,
+  `mcp_server` e `other` per tutti gli altri. È il client stesso a dire chi è, quindi non è una
+  prova.
+- `classes` riporta per prima la classe attuale. Durante un rollout verso un'altra classe, quella
+  ancora eseguita dalle repliche più vecchie viene dopo, e `written_calls` contiene le chiamate di
+  entrambe.
+- `written_calls` sono le [`call_service`](/it/learn/agents/capabilities#chiamare-un-service-da-un-agent)
+  trovate nel codice della classe di agent e delle sue classi base, che viene letto e mai eseguito.
+  Un nome viene riportato solo quando è con certezza il testo scritto nella chiamata: `service` o
+  `capability` è `null` quando il codice lo sceglie durante l'esecuzione, o quando gli argomenti
+  della chiamata contengono una condizione, una comprehension o `*args`. `capability` è `null` anche
+  quando il workload dietro il Service non ne ha una con quel nome. Le chiamate fatte da funzioni
+  esterne alla classe non vengono trovate.
+- `calls` conta le chiamate partite verso una replica dall'avvio dell'orchestrator, qualunque sia
+  il loro esito. `from` è un `workload`, una `route` del gateway o un `client` di questa
+  interfaccia, le cui chiamate vanno direttamente all'agent e hanno `service` a `null`. `running`
+  è il numero di quelle che attendono ancora una risposta, `last` il momento in cui è partita
+  l'ultima.
+- `refused` conta le chiamate a un Service che non hanno mai raggiunto una replica, con il `code`
+  dell'ultima, dalla tabella seguente. Un errore sollevato dalla capability non è un rifiuto. Per
+  ogni chiamante vengono conservati gli ultimi 16 Service rifiutati.
+
+| Codice | Perché la chiamata è stata rifiutata |
+|---|---|
+| `400` | Gli argomenti non corrispondono alla capability |
+| `403` | La capability ha effetti collaterali, e il chiamante non li ha consentiti |
+| `404` | Il Service non esiste, o il suo workload non ha quella capability. `services` dice quale dei due |
+| `409` | Nessuna replica è pronta |
+| `429` | Ogni replica è occupata, per una Route, o l'agent ha troppe chiamate in corso |
+| `503` | L'agent chiamante è stato arrestato mentre attendeva una replica |
+| `504` | Nessuna replica si è liberata in tempo |
+
+I conteggi sono in memoria e ripartono da capo con l'orchestrator, quando `instance` cambia. Ciò che
+non esiste più viene omesso. Le chiamate attraverso un tuo gateway, creato con `create_gateway_app`,
+non sono nella risposta: ci sono solo quelle del gateway eseguito dall'orchestrator.
+
+## Percorso dei comandi del ciclo di vita
+
+I comandi sui workload raggiungono il controller attraverso l'API dell'orchestrator:
+
+```text
+CLI or web client
+    -> ZeroMQ COMMAND ServiceMessage
+    -> CommandInterface
+    -> CommandHandler
+    -> Orchestrator API
+    -> Workload controller
+```
+
+Le operazioni `scale_workload`, `cancel_job` e `rerun_job` confermano che la richiesta è stata
+accettata. Una riesecuzione legge la spec del Job e le ConfigMap pubblicate in quel momento e le
+valida fuori dal controller, che mette poi la nuova esecuzione al posto di quella conclusa, a meno
+che un'altra riesecuzione o una modifica di quelle ConfigMap sia arrivata prima. Per le altre due il
+controller revoca gli avvii in sospeso e registra richieste di arresto per i tentativi ammessi. Una
+richiesta di arresto mantiene riservato lo slot fino all'uscita osservata.
+
+`shutdown` chiude le ammissioni e risveglia chi è in attesa in `join()`, per completare la chiusura.
+Per i payload delle risposte, vedi [Comandi runtime](/it/cli/runtime-commands).
+
+## Preset dei permessi
+
+`CommandPermissions` offre quattro preset:
+
+### `production`
+
+Consente l'ispezione operativa e le capability senza effetti collaterali:
+
+```text
+agent_classes
+capabilities
+commands
+connections
+get_manifest
+list_workloads
+workload_status
+history
+history-stats
+invoke
+ps
+stats
+status
+```
+
+### `development`
+
+Consente ogni comando, e il permesso `invoke-control`. È l'unico preset con `logs`:
+ciò che scrivono gli agent può essere riservato.
+
+### `read_only`
+
+Consente le stesse operazioni di sola lettura di `production`.
+
+### `monitoring`
+
+Consente:
+
+```text
+agent_classes
+capabilities
+commands
+connections
+get_manifest
+history
+history-stats
+ps
+stats
+status
+```
+
+Elenca le capability ma non può chiamarle.
+
+Usa un preset:
+
+```python
+config = Orchestrator.Config(
+    allowed_commands="production",
+)
+```
+
+Oppure un insieme esplicito:
+
+```python
+config = Orchestrator.Config(
+    allowed_commands={"ps", "status", "commands"},
+)
+```
+
+`None` consente tutti i comandi registrati, compreso `invoke-control`. Le liste non sono accettate.
+
+## Protocollo delle richieste
+
+I client creano un messaggio di comando:
+
+```python
+from PyOrchestrate.core.utilities.messaging import ServiceMessage
+
+request = ServiceMessage.create_command(
+    sender="my-client",
+    command="status",
+    args=[],
+)
+```
+
+Il payload contiene il comando, gli argomenti, l'identificatore della richiesta, il timestamp e metadati facoltativi.
+
+Le risposte riuscite hanno un payload di questa forma:
+
+```json
+{
+  "status": "success",
+  "code": 0,
+  "data": {
+    "total_agents": 2
+  },
+  "error": null,
+  "request_id": "...",
+  "protocol_version": "..."
+}
+```
+
+Per le risposte riuscite, il formato JSON della CLI stampa solo l'oggetto `data`. Chi usa direttamente `MessageChannel` e l'interfaccia web riceve il payload completo.
+
+## Esempio di client
+
+`PyOrchestrate.client.request` invia un comando e restituisce il payload completo della risposta. La CLI, l'interfaccia web e il server MCP passano tutti da qui:
+
+```python
+from PyOrchestrate.client import OrchestratorUnavailable, request
+
+try:
+    response = request("tcp://127.0.0.1:5555", "status", sender="my-client", timeout=5.0)
+except OrchestratorUnavailable as error:
+    print(f"orchestrator not reachable: {error}")
+else:
+    print(response["data"] if response["status"] == "success" else response["error"])
+```
+
+Ogni chiamata apre un proprio canale e lo chiude prima di ritornare. `OrchestratorUnavailable.timed_out` distingue una risposta mancante da un canale che non si è potuto aprire. Vedi il [riferimento API del client](/api/client).
+
+La CLI lo racchiude in `CommandClient`, che restituisce `None` quando l'orchestrator non risponde:
+
+```python
+from PyOrchestrate.cli import CommandClient
+
+client = CommandClient("tcp://127.0.0.1:5555")
+response = client.send_command("status")
+
+if response and response["status"] == "success":
+    print(response["data"])
+else:
+    print(response)
+```
+
+## Storico degli eventi
+
+L'interfaccia di comando registra gli errori come eventi:
+
+```text
+category: cli
+event_name: CLI_ERROR
+severity: ERROR
+```
+
+Al momento i comandi riusciti non vengono registrati come eventi di audit dedicati, con un'eccezione: ogni `invoke`, riuscito o no, viene registrato come `CAPABILITY_INVOKED` nella categoria `capability`. Vedi [Storico delle capability](/it/learn/agents/capabilities#storico).
+
+I messaggi sul ciclo di vita degli agent instradati da `MessageRouter` vengono registrati, quindi `history` comprende avvio, readiness, heartbeat, errore e terminazione, insieme agli eventi emessi dall'orchestrator stesso.
+
+## Sicurezza di rete
+
+L'indirizzo predefinito dell'orchestrator, `tcp://127.0.0.1:5555`, fa il bind sull'interfaccia di loopback: lo raggiungono solo i client sulla stessa macchina. Esporlo oltre è una scelta esplicita:
+
+```python
+config = Orchestrator.Config(
+    command_zmq_address="tcp://*:5555",
+)
+```
+
+`CommandInterface` scrive un avviso nel log all'avvio ogni volta che il suo indirizzo è raggiungibile da altri host: un carattere jolly, un indirizzo instradabile o un nome host che non riesce a risolvere in loopback. L'avviso spiega l'esposizione: qualsiasi client che raggiunge la porta può eseguire i comandi consentiti, compreso `shutdown`, e tramite `invoke` ogni capability dichiarata dagli agent, anche quelle con effetti collaterali quando `invoke-control` è consentito. I trasporti diversi da TCP (`ipc://`, `inproc://`) non raggiungono mai la rete e non generano avvisi.
+
+Il trasporto dei comandi non aggiunge autenticazione né cifratura, quindi chi raggiunge la porta esegue comandi come l'orchestrator. Quando l'accesso remoto è necessario:
+
+1. usa una rete privata fidata;
+2. limita la porta con regole di firewall;
+3. configura per `allowed_commands` un preset o un insieme restrittivo;
+4. evita di esporre il socket ROUTER direttamente alla rete Internet pubblica.
+
+L'autenticazione web protegge l'accesso HTTP a `pyorchestrate-web`; non autentica i client ZeroMQ diretti.
+
+## Gestione degli errori
+
+I comandi rifiutati o non validi restituiscono un payload di errore strutturato:
+
+```json
+{
+  "status": "error",
+  "code": 403,
+  "data": {},
+  "error": "Command 'shutdown' is not allowed...",
+  "request_id": "...",
+  "protocol_version": "..."
+}
+```
+
+I tipi di errore più comuni comprendono:
+
+- richiesta malformata (codice 400): un payload che non è un oggetto, un `command`
+  che non è una stringa, o `args` che non è una lista;
+- comando non consentito;
+- comando sconosciuto;
+- nome dell'agent obbligatorio mancante;
+- agent sconosciuto;
+- timeout del trasporto o indirizzo non disponibile. Un frame che non è affatto un messaggio
+  JSON non riceve risposta, quindi il suo mittente attende il proprio timeout.
+
+## Test
+
+Prova l'handler senza aprire un socket di rete costruendo `CommandHandler` attorno a un vero `Orchestrator` creato con `enable_command_interface=False`. Un orchestrator simulato risponde a qualsiasi attributo, quindi nasconde un handler che legge qualcosa che non esiste più. Prova separatamente l'integrazione ROUTER/DEALER, perché richiede una porta TCP locale.
+
+Per un orchestrator in esecuzione:
+
+```bash
+pyorchestrate status --socket tcp://127.0.0.1:5555
+pyorchestrate commands --socket tcp://127.0.0.1:5555
+```
+
+## Vedi anche
+
+- [Configurazione della CLI](/it/cli/configuration)
+- [Comandi runtime](/it/cli/runtime-commands)
+- [MessageChannel](/it/advanced/utilities/message-channel)

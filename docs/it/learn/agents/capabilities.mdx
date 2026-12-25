@@ -7,7 +7,7 @@ description: Metodi degli agent che CLI, script e client AI possono chiamare tra
 
 Una **capability** è un metodo di un agent che client e altri agent gestiti possono chiamare mentre l'agent è in esecuzione. L'agent continua a svolgere il proprio lavoro in `execute`, `cycle` o `runner`; la capability è un secondo punto di accesso, utilizzabile su richiesta.
 
-I client esterni usano l'[interfaccia di comando](/advanced/orchestrator-internals/command-interface) dell'orchestrator:
+I client esterni usano l'[interfaccia di comando](/it/advanced/orchestrator-internals/command-interface) dell'orchestrator:
 
 - la CLI, con [`pyorchestrate capabilities` e `pyorchestrate invoke`](/it/cli/runtime-commands#capabilities);
 - uno script, tramite `PyOrchestrate.client.request`;
@@ -48,7 +48,7 @@ with ThreadPoolExecutor(max_workers=4) as pool:
 
 Quando tutte le repliche compatibili sono occupate, la chiamata aspetta il suo turno, in ordine di arrivo tra le chiamate `call_service`. Le chiamate dirette, come `pyorchestrate invoke`, vanno subito all'agent che indicano e non entrano in questa fila. `timeout` comprende anche l'attesa: se nessuna replica si libera in tempo, la chiamata finisce con `504` e la capability non viene eseguita. Aumentalo quando le chiamate davanti possono essere lunghe. Due Service che si chiamano a vicenda possono aspettarsi così, fino al timeout.
 
-Un agent può avere [`service_max_pending`](/it/cli/configuration) chiamate in corso o in attesa, 16 come valore predefinito. Vedi [Più chiamate da un solo chiamante, in inglese](/advanced/architecture/index#several-calls-from-one-caller).
+Un agent può avere [`service_max_pending`](/it/cli/configuration) chiamate in corso o in attesa, 16 come valore predefinito. Vedi [Più chiamate da un solo chiamante](/it/advanced/architecture/index#più-chiamate-da-un-solo-chiamante).
 
 Quando all'agent chiamante viene chiesto di fermarsi, le sue chiamate in corso falliscono subito con `503`, e così ogni chiamata successiva, anche in `on_close()`. Se `setup()` o `execute()` non intercetta l'errore, l'agent risulta annullato e non fallito. Intercettalo in `on_close()`: un errore che esce dalla pulizia è un fallimento. La replica termina il lavoro e il risultato va perso. In un agent che finisce da solo, `on_close()` può ancora chiamare un Service. Un `PoolAgent` si ferma da sé quando il lavoro è finito, quindi il suo `on_close()` non può farlo.
 
