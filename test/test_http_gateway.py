@@ -547,12 +547,12 @@ def test_routes_can_be_replaced_while_serving(gateway):
     address = gateway.gateway_address
     port = address[1]
     assert invoke(port)[0] == 200
-    replacement = (path_route("identity", path="/latest"),)
-    gateway.replace_routes(replacement)
+    replacement = path_route("identity", path="/latest")
+    gateway.replace_routes([replacement])
     error_response(invoke(port), 404, "route_not_found")
     assert invoke(port, "/latest")[0] == 200
     assert gateway.gateway_address == address
-    assert gateway.config.gateway.routes == replacement
+    assert gateway.config.gateway.routes == (replacement,)
 
 
 def test_rejected_routes_leave_the_previous_ones_serving(gateway):
@@ -561,7 +561,7 @@ def test_rejected_routes_leave_the_previous_ones_serving(gateway):
     for routes, reason in (
         ((path_route("identity"), path_route("broken")), "Duplicate"),
         ((effects,), "bearer token"),
-        ([path_route("identity")], "tuple"),
+        (path_route("identity"), "routes must be a list or a tuple"),
     ):
         with pytest.raises(ValueError, match=reason):
             gateway.replace_routes(routes)

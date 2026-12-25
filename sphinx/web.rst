@@ -36,6 +36,7 @@ PyOrchestrate.web_interface.gateway_routes
 
 .. automodule:: PyOrchestrate.web_interface.gateway_routes
    :members: GatewayConfig, RouteSpec
+   :exclude-members: as_tuple
 
 PyOrchestrate.web_interface.gateway
 -----------------------------------

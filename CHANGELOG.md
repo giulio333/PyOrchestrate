@@ -218,6 +218,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `GatewayConfig` and `RouteSpec` are shorter to write: `routes`, `capabilities` and
+  `side_effect_capabilities` accept a list as well as a tuple, and so does
+  `Orchestrator.replace_routes()`; the name of the Service can be the first argument,
+  without `service=`. A single string, such as `capabilities=("summarize")` with its comma
+  forgotten, is refused where it is written and not when the gateway starts. Their
+  docstrings describe every setting, with an example. See
+  [HTTP gateway](https://pyorchestrate.mintlify.app/learn/agents/gateway#configure-routes).
+
 - The runtime monitor now reclaims worker slots and advances the startup queue
   even when the caller never enters `join()`. Thread and process attempts
   report explicit outcomes, and a surviving runtime or unfinished launch
