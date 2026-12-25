@@ -33,6 +33,48 @@ Use an empty object for a capability that takes no arguments. Argument names
 and types follow the capability declaration. The gateway accepts up to 64 KiB
 and 64 levels of JSON objects and arrays, including the outer request object.
 
+## See what a Route offers
+
+Open the address of a Route in a browser, or send it a `GET`, to read which
+capabilities you can call and which arguments they take. A `GET` never runs a
+capability: the gateway ignores its query string and its body.
+
+```bash
+curl -sS http://127.0.0.1:8001/reports
+```
+
+```json
+{
+  "usage": "Send a POST with Content-Type: application/json and a body like {\"capability\": \"<name>\", \"arguments\": {}}",
+  "capabilities": [
+    {
+      "name": "summarize",
+      "description": "Summarize a report",
+      "side_effects": false,
+      "input_schema": {
+        "type": "object",
+        "properties": {"title": {"type": "string"}},
+        "required": ["title"],
+        "additionalProperties": false
+      },
+      "output_schema": {"type": "string"}
+    }
+  ]
+}
+```
+
+The list has the capabilities of the Route that a ready replica would accept, even
+if every replica is busy. A capability with side effects that the Route
+[does not grant](#control-access) is left out. With no ready replica the answer is
+`409`, as for a call.
+
+<Note>
+  A gateway without a token shows these names, descriptions and arguments to
+  whoever can reach it, who can also call them. With a token, the `GET` needs it
+  too: a browser cannot send it from the address bar and gets `401`, so use `curl`
+  or another HTTP client.
+</Note>
+
 ## Configure Routes
 
 Pass a `GatewayConfig` to `Orchestrator.Config` to enable the HTTP listener.
@@ -71,7 +113,7 @@ Set `host` and `port` on `GatewayConfig` to choose another bind address. With
 when the listener should stay up while workloads scale to zero.
 
 Each Route uses one selector. Path Routes match exact, case-sensitive paths.
-Hostname Routes match `POST /` using the request's `Host`, ignoring case,
+Hostname Routes match the path `/` using the request's `Host`, ignoring case,
 an optional final dot and the port. A matching hostname takes precedence over
 a path Route at `/`. Preserve `Host` when proxying hostname Routes. To try the
 hostname configuration locally, send the same JSON request to
@@ -123,7 +165,7 @@ Errors return a stable code in `{"error":{"code":"..."}}`.
 | 401 | `unauthorized` | Bearer authentication failed |
 | 403 | `forbidden` | The Route does not permit the capability's side effects |
 | 404 | `route_not_found` / `target_not_found` | The Route, Service, or exposed capability was not found |
-| 405 | `method_not_allowed` | The gateway accepts POST |
+| 405 | `method_not_allowed` | The gateway accepts GET and POST |
 | 409 | `no_ready_replica` | The Service has no ready replica |
 | 413 / 415 | `body_too_large` / `unsupported_media_type` | Body too large or unsupported content type |
 | 429 | `replicas_busy` | Compatible replicas have no free capacity; unlike `call_service`, a request does not wait for one |

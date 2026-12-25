@@ -19,7 +19,11 @@ from PyOrchestrate import (
 )
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.attempt import OutcomeKind
-from PyOrchestrate.core.capabilities import CapabilityError, capability
+from PyOrchestrate.core.capabilities import (
+    CapabilityError,
+    capability,
+    collect_capabilities,
+)
 from PyOrchestrate.core.utilities.event import AgentEvent, OrchestratorEvent
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
 from test.test_workload_lifecycle import wait_for
@@ -216,6 +220,57 @@ if __name__ == "__main__":
     from test.test_internal_service import run_spawn_scenario as run
 
     run(Path(sys.argv[1]))
+
+
+class Reader(BaseThreadAgent):
+    def execute(self):
+        super().execute()
+        self.control_events.stop_event.wait(30)
+
+    @capability(description="Read a report")
+    def read(self) -> str:
+        return "report"
+
+    @capability(description="Write a report", side_effects=True)
+    def write(self) -> None:
+        pass
+
+
+def described(engine, capabilities, grants=()):
+    specs = engine.capability_broker.describe_service("reports", capabilities, grants)
+    return [spec.name for spec in specs]
+
+
+def assert_not_described(engine, code):
+    with pytest.raises(CapabilityError) as error:
+        described(engine, ("read",))
+    assert error.value.code == code
+
+
+def test_describe_service_lists_what_can_be_called(engine):
+    assert_not_described(engine, 404)
+    engine.apply_service(ServiceSpec("reports", "workers"))
+    assert_not_described(engine, 409)
+    deploy(engine, "workers", Reader)
+    assert described(engine, ("write", "missing", "read")) == ["read"]
+    assert described(engine, ("write", "read"), ("write",)) == ["write", "read"]
+    engine.capability_broker.close()
+    assert_not_described(engine, 503)
+
+
+def test_describe_service_checks_each_replica(engine):
+    class OtherVersion(Reader):
+        @capability(description="Read and mark a report", side_effects=True)
+        def read(self) -> str:
+            return "report"
+
+    engine.apply_service(ServiceSpec("reports", "workers"))
+    deploy(engine, "workers", Reader, replicas=2)
+    wait_for(lambda: engine.workload("workers").ready == 2)
+    first = min(engine.memory.agents, key=lambda entry: entry.name)
+    first.capabilities = collect_capabilities(OtherVersion)
+    specs = engine.capability_broker.describe_service("reports", ("read",), ())
+    assert [spec.description for spec in specs] == ["Read a report"]
 
 
 def test_broker_service_waiter_shares_execution_capacity(engine):

@@ -7,6 +7,7 @@ import threading
 import time
 import uuid
 from collections import Counter
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -438,6 +439,69 @@ class CapabilityBroker:
             )
             self._ledger.sent(call.connection, time.time())
 
+    def describe_service(
+        self,
+        service: str,
+        capabilities: Iterable[str],
+        side_effect_capabilities: Collection[str],
+    ) -> list[CapabilitySpec]:
+        """Return the declarations of the capabilities a caller could use now.
+
+        They come from the ready replicas, busy ones included. Nothing is run, and
+        `traffic` does not count it.
+
+        Args:
+            service: Name of the Service.
+            capabilities: Names the caller may use.
+            side_effect_capabilities: Those it may use even if they are declared
+                with ``side_effects=True``.
+
+        Returns:
+            One declaration for each name that some ready replica would accept, in
+            the order of ``capabilities``. The other names are left out.
+
+        Raises:
+            CapabilityError: 404 for an unknown Service, 409 when it has no ready
+                replica, 503 when the orchestrator is shutting down.
+        """
+        with self._lock:
+            if self._closed:
+                raise CapabilityError("orchestrator is shutting down", 503)
+            mapping = self._services.get(service)
+            if mapping is None:
+                raise CapabilityError(f"Unknown Service '{service}'", 404)
+            replicas = [
+                entry for entry, _ in self._ready_replicas_unlocked(mapping.workload)
+            ]
+        if not replicas:
+            raise CapabilityError(f"Service '{service}' has no ready replica", 409)
+        found = []
+        for name in capabilities:
+            # Replicas may run different versions: one that refuses the call must
+            # not hide another that accepts it.
+            for entry in replicas:
+                spec = entry.capabilities.get(name)
+                if spec is not None and (
+                    not spec.side_effects or name in side_effect_capabilities
+                ):
+                    found.append(spec)
+                    break
+        return found
+
+    def _ready_replicas_unlocked(
+        self, workload: str
+    ) -> Iterator[tuple[AgentEntry, AttemptKey]]:
+        """Yield the replicas that can take calls, by name, with their attempt."""
+        for entry in sorted(self.memory.agents, key=lambda entry: entry.name):
+            key = self._ready.get(entry.name)
+            if (
+                entry.workload_name == workload
+                and key is not None
+                and entry.current_attempt_key == key
+                and entry.state is AgentLifecycleState.RUNNING
+            ):
+                yield entry, key
+
     def _select_service(
         self, service: str, capability: str, args: dict[str, Any], consent: bool
     ) -> tuple[AgentEntry, AttemptKey, MessageChannel, CapabilitySpec]:
@@ -446,16 +510,7 @@ class CapabilityBroker:
             raise CapabilityError(f"Unknown Service '{service}'", 404)
         saturated = False
         incompatible = None
-        for entry in sorted(self.memory.agents, key=lambda entry: entry.name):
-            if entry.workload_name != mapping.workload:
-                continue
-            key = self._ready.get(entry.name)
-            if (
-                key is None
-                or entry.current_attempt_key != key
-                or entry.state is not AgentLifecycleState.RUNNING
-            ):
-                continue
+        for entry, key in self._ready_replicas_unlocked(mapping.workload):
             try:
                 spec = self._check_entry(entry, capability, args, consent)
             except CapabilityError as error:

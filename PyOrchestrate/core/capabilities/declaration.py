@@ -39,7 +39,8 @@ def capability(
     collected, not here.
 
     Args:
-        description: What the capability does, shown to the AI client.
+        description: What the capability does, shown to AI clients and to
+            whoever reads a gateway Route.
         side_effects: Whether calling it changes the world (not just reads).
         timeout: Seconds the caller waits for the result, counted from when
             the request reaches the orchestrator or, for a Service call, from

@@ -44,6 +44,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A `GET` on the address of a gateway Route lists the capabilities you can call there,
+  with their descriptions and arguments, so opening it in a browser tells how to use it
+  instead of answering `405`. It never runs a capability. A gateway without a token
+  shows this to whoever can reach it; with one, the `GET` needs the token too. A `GET` on
+  an address without a Route answers `404`, and the `Allow` header of a `405` names both
+  methods. See
+  [HTTP gateway](https://pyorchestrate.mintlify.app/learn/agents/gateway#see-what-a-route-offers).
+
 - `LoopingAgent.Config.min_interval` puts a limit on how often `cycle()` runs: the minimum
   time, in seconds, between the start of a cycle and the start of the next one. A cycle that
   lasted longer is followed by no wait, and a stop interrupts the wait, unlike a
