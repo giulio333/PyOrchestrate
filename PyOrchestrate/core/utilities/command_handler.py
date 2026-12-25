@@ -50,6 +50,7 @@ class CommandPermissions:
         "commands",
         "capabilities",
         "agent_classes",
+        "connections",
         # In no other preset: what agents write may be confidential.
         "logs",
         "invoke",
@@ -71,6 +72,7 @@ class CommandPermissions:
         "commands",
         "capabilities",
         "agent_classes",
+        "connections",
         "invoke",
     }
 
@@ -88,6 +90,7 @@ class CommandPermissions:
         "commands",
         "capabilities",
         "agent_classes",
+        "connections",
         "invoke",
     }
 
@@ -103,6 +106,7 @@ class CommandPermissions:
         "commands",
         "capabilities",
         "agent_classes",
+        "connections",
     }
 
     @classmethod
@@ -297,6 +301,8 @@ class CommandHandler:
             return self._cmd_capabilities(args)
         elif command == "agent_classes":
             return self._cmd_agent_classes(args)
+        elif command == "connections":
+            return self._cmd_connections(args)
         elif command == "logs":
             return self._cmd_logs(args)
         elif command == "invoke":
@@ -768,6 +774,22 @@ class CommandHandler:
             ) from error
         except AmbiguousClassError as error:
             raise CommandException(str(error), code=409) from error
+
+    def _cmd_connections(self, args: list) -> dict:
+        """Tell how the parts of the orchestrator are connected.
+
+        Args:
+            args: Empty.
+
+        Raises:
+            CommandException: 400 when there are arguments.
+        """
+        # Imported here: it reads the agents, which import this package.
+        from PyOrchestrate.core.orchestrator.connections import list_connections
+
+        if args:
+            raise CommandException("connections takes no arguments", code=400)
+        return list_connections(self.orchestrator)
 
     def _cmd_logs(self, args: list) -> dict:
         """Return what the agents wrote with their logger.
