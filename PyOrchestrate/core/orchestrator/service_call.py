@@ -32,7 +32,8 @@ class Reply(Protocol):
     """Where the outcome of a call goes.
 
     `CapabilityBroker` calls it once for each call, under its own lock and from any
-    thread: an implementation only hands the outcome over, and never waits.
+    thread: an implementation only hands the outcome over. It never waits, and never
+    calls the broker back, which would wait for itself.
     """
 
     def send(self, outcome: Outcome) -> None: ...

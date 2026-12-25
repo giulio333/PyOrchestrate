@@ -5,9 +5,12 @@ from contextlib import contextmanager
 from threading import Event, Lock
 import time
 
+import pytest
+
 from PyOrchestrate import AgentTemplate, DeploymentSpec, Orchestrator, ServiceSpec
 from PyOrchestrate.core.agent import BaseThreadAgent
-from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.core.capabilities import CapabilityError, capability
+from PyOrchestrate.core.orchestrator.call_ledger import Caller
 from PyOrchestrate.core.orchestrator.service_call import Outcome, ServiceCall
 from test.test_workload_lifecycle import wait_for
 
@@ -33,11 +36,15 @@ class Worker(BaseThreadAgent):
         door(key).wait(10)
         return key
 
-    @capability(description="Take some time", timeout=1.0)
+    @capability(description="Take some time", timeout=2.0)
     def nap(self, seconds: float) -> str:
         STARTED.append("nap")
         time.sleep(seconds)
         return "rested"
+
+    @capability(description="Start from the beginning", side_effects=True)
+    def reset(self) -> None:
+        pass
 
 
 class Collected:
@@ -206,9 +213,9 @@ def test_deadline_during_the_run_is_504_once():
 
 def test_waited_call_has_its_whole_timeout():
     with workers(1) as engine:
-        first = call(engine, "nap", args={"seconds": 0.7})
-        second = call(engine, "nap", args={"seconds": 0.7})
-        # Together they take longer than the timeout of one, which is a second.
+        first = call(engine, "nap", args={"seconds": 1.2})
+        second = call(engine, "nap", args={"seconds": 1.2})
+        # Together they take longer than the timeout of one, which is two seconds.
         assert first.one().result == second.one().result == "rested"
 
 
@@ -219,7 +226,7 @@ def test_line_longer_than_the_capability_timeout_is_504():
         started = time.monotonic()
         waiting = call(engine, "nap", args={"seconds": 0.0})
         assert waiting.code() == 504
-        assert 0.9 < time.monotonic() - started < 2.0
+        assert 1.9 < time.monotonic() - started < 4.0
         assert STARTED == ["a"]
 
 
@@ -244,3 +251,77 @@ def test_close_answers_the_line():
         assert [reply.code() for reply in (running, *waiting)] == [503] * 3
         assert call(engine, key="d").code() == 503
         assert STARTED == ["a"]
+
+
+class Broken(Collected):
+    """A reply that fails to hand the outcome over."""
+
+    def send(self, outcome: Outcome) -> None:
+        super().send(outcome)
+        raise RuntimeError("nobody there")
+
+
+def test_a_reply_that_fails_does_not_hold_the_line():
+    with workers(1) as engine:
+        call(engine, key="a")
+        wait_for(lambda: STARTED == ["a"])
+        broken = Broken()
+        engine.capability_broker.submit(
+            ServiceCall(
+                "reports",
+                "hold",
+                {"key": "b"},
+                False,
+                broken,
+                deadline=time.time() + 0.3,
+            )
+        )
+        after = call(engine, key="c")
+        door("c").set()
+        wait_for(lambda: broken.outcomes)
+        door("a").set()
+        assert after.one().result == "c"
+        time.sleep(0.2)
+        assert STARTED == ["a", "c"]
+        assert len(broken.outcomes) == len(after.outcomes) == 1
+
+
+def test_a_blocked_caller_keeps_the_time_by_itself(monkeypatch):
+    with workers(1) as engine:
+        broker = engine.capability_broker
+        monkeypatch.setattr(broker, "advance_services", lambda: None)
+        started = time.monotonic()
+        with pytest.raises(CapabilityError) as error:
+            broker.invoke_service(
+                "reports",
+                "nap",
+                {"seconds": 3.0},
+                allow_side_effects=False,
+                deadline=time.time() + 8,
+            )
+        assert error.value.code == 504
+        # The timeout of the capability, not the deadline of the caller.
+        assert time.monotonic() - started < 2.8
+
+
+def test_the_outcome_tells_if_the_capability_has_side_effects():
+    with workers(1) as engine:
+        reply = Collected()
+        engine.capability_broker.submit(
+            ServiceCall("reports", "reset", {}, True, reply)
+        )
+        assert reply.one().side_effects is True
+        assert call(engine, "nap", args={"seconds": 0.0}).one().side_effects is False
+
+
+def test_a_call_that_expires_in_line_is_counted_once():
+    with workers(1) as engine:
+        caller = Caller("client", "cli")
+        call(engine, key="a", caller=caller)
+        wait_for(lambda: STARTED == ["a"])
+        late = call(engine, key="b", caller=caller, deadline=time.time() + 0.2)
+        assert late.code() == 504
+        traffic = engine.capability_broker.traffic()
+        assert [calls.count for calls in traffic.calls.values()] == [1]
+        refused = traffic.refusals[caller, "reports"]
+        assert (refused.count, refused.code) == (1, 504)
