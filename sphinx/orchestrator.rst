@@ -135,3 +135,8 @@ PyOrchestrate.core.orchestrator.call_ledger
 -------------------------------------------
 
 .. automodule:: PyOrchestrate.core.orchestrator.call_ledger
+
+PyOrchestrate.core.orchestrator.service_call
+--------------------------------------------
+
+.. automodule:: PyOrchestrate.core.orchestrator.service_call

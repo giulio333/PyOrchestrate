@@ -5,8 +5,6 @@ from contextlib import contextmanager
 from threading import Event, Lock
 import time
 
-import pytest
-
 from PyOrchestrate import AgentTemplate, DeploymentSpec, Orchestrator, ServiceSpec
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.capabilities import capability

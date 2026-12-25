@@ -729,7 +729,7 @@ class CapabilityBroker:
                 call.finish(error=CapabilityError(message, 500))
 
     def close(self) -> None:
-        """Fail every waiting call with 503 and refuse the next ones.
+        """Answer every call, in line or running, with 503 and refuse the next ones.
 
         Also discards the current request queue of every agent: the broker is
         its writer, and an unread request left in a process queue could hold
