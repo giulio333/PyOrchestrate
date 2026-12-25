@@ -15,8 +15,10 @@ function watch(changed: () => void) {
     return () => query.removeEventListener('change', changed);
 }
 
+export const isMotionReduced = () => matchMedia(REDUCED).matches;
+
 export function useReducedMotion(): boolean {
-    return useSyncExternalStore(watch, () => matchMedia(REDUCED).matches);
+    return useSyncExternalStore(watch, isMotionReduced);
 }
 
 /** A duration token in milliseconds; the build may write it in seconds. */
