@@ -2,6 +2,7 @@
 import { vi } from 'vitest';
 import agentClasses from './fixtures/agent-classes.json';
 import agents from './fixtures/agents.json';
+import connections from './fixtures/connections.json';
 import consoleInfo from './fixtures/console.json';
 import recorded from './fixtures/history.json';
 import recordedLogs from './fixtures/logs.json';
@@ -93,6 +94,7 @@ export interface Fake {
     every: Answer | null;
     post: Answer;
     manifest: Answer;
+    connections: Answer;
 }
 
 const USUAL: Record<string, Reply> = {
@@ -119,6 +121,7 @@ export function fakeFetch(): Fake {
         every: null,
         post: { status: 200, body: { status: 'success', data: {} } },
         manifest: { status: 200, body: { instance: INSTANCE, generation: 1, yaml: 'version: 1' } },
+        connections,
     };
     const next = (path: string, method?: string): Answer => {
         if (fake.every) return fake.every;
@@ -130,6 +133,7 @@ export function fakeFetch(): Fake {
             return fake.logs.length > 1 ? fake.logs.shift()! : fake.logs[0]!;
         }
         if (path === '/api/manifest') return fake.manifest;
+        if (path === '/api/connections') return fake.connections;
         return USUAL[path] ?? { status: 404, body: { detail: 'Not Found' } };
     };
     vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {

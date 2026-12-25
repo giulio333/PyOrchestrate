@@ -21,11 +21,13 @@ export function retryDelay(failures: number): number {
     return Math.min(INTERVAL_MS * 2 ** failures, LONGEST_MS);
 }
 
+type Optional = 'stats' | 'manifest' | 'connections';
+
 /** What the one polling of a client has to remember between readings. */
 interface Polling {
     failures: number;
-    statsCallers: number;
-    manifestCallers: number;
+    /** How many want each of what is read only when someone does. */
+    callers: Record<Optional, number>;
     /** Until it resolves nothing is read. */
     held: Promise<void> | null;
     error: Error | null;
@@ -39,7 +41,8 @@ function pollingOf(client: QueryClient): Polling {
     let polling = pollings.get(client);
     if (!polling) {
         polling = {
-            failures: 0, statsCallers: 0, manifestCallers: 0, held: null, error: null,
+            failures: 0, held: null, error: null,
+            callers: { stats: 0, manifest: 0, connections: 0 },
             logs: { failures: 0, error: null },
         };
         pollings.set(client, polling);
@@ -47,21 +50,28 @@ function pollingOf(client: QueryClient): Polling {
     return polling;
 }
 
-/** Have the statistics read until the returned function is called. */
-export function askForStats(client: QueryClient): () => void {
-    const polling = pollingOf(client);
-    polling.statsCallers += 1;
-    return () => { polling.statsCallers -= 1; };
+function askFor(client: QueryClient, what: Optional): () => void {
+    const { callers } = pollingOf(client);
+    callers[what] += 1;
+    return () => { callers[what] -= 1; };
 }
 
-/** Have the manifest read, at once if it was not, until the returned function is called. */
-export function askForManifest(client: QueryClient): () => void {
-    const polling = pollingOf(client);
-    polling.manifestCallers += 1;
+/** The same, reading at once if it was not read. */
+function askNowFor(client: QueryClient, what: 'manifest' | 'connections'): () => void {
+    const stop = askFor(client, what);
     const { data } = client.getQueryState<EngineState>(ENGINE_KEY) ?? {};
-    if (data?.manifest === null && !refusesToken(polling.error)) readAgain(client);
-    return () => { polling.manifestCallers -= 1; };
+    if (data?.[what] === null && !refusesToken(pollingOf(client).error)) readAgain(client);
+    return stop;
 }
+
+/** Have the statistics read until the returned function is called. */
+export const askForStats = (client: QueryClient) => askFor(client, 'stats');
+
+/** Have the manifest read, at once if it was not, until the returned function is called. */
+export const askForManifest = (client: QueryClient) => askNowFor(client, 'manifest');
+
+/** Have the connections read, at once if they were not, until the returned function is called. */
+export const askForConnections = (client: QueryClient) => askNowFor(client, 'connections');
 
 /**
  * Read nothing until the returned function is called, then read at once. The
@@ -87,8 +97,10 @@ async function read(client: QueryClient, signal: AbortSignal): Promise<EngineSta
     signal.throwIfAborted();
     const previous = client.getQueryData<EngineState>(ENGINE_KEY) ?? null;
     try {
-        const [stats, manifest] = [polling.statsCallers > 0, polling.manifestCallers > 0];
-        const state = await readState(previous, { stats, manifest }, signal);
+        const { stats, manifest, connections } = polling.callers;
+        const state = await readState(previous, {
+            stats: stats > 0, manifest: manifest > 0, connections: connections > 0,
+        }, signal);
         const failed = polling.failures > 0;
         Object.assign(polling, { failures: 0, error: null });
         // The server may have been started again, allowing other things.
@@ -175,12 +187,15 @@ export function changeToken(client: QueryClient, token: string | null): void {
 
 /** The one polling of the engine, however many components call this. */
 export function useEngine(
-    { stats = false, manifest = false }: { stats?: boolean; manifest?: boolean } = {},
+    { stats = false, manifest = false, connections = false }:
+    { stats?: boolean; manifest?: boolean; connections?: boolean } = {},
 ) {
     const client = useQueryClient();
     // Declared before the query, so the first reading already knows.
     useEffect(() => (stats ? askForStats(client) : undefined), [client, stats]);
     useEffect(() => (manifest ? askForManifest(client) : undefined), [client, manifest]);
+    useEffect(
+        () => (connections ? askForConnections(client) : undefined), [client, connections]);
     const { data, error, dataUpdatedAt } = useQuery(engineQuery(client));
     return { data, dataUpdatedAt, error: engineError(client, { data, error }) };
 }
