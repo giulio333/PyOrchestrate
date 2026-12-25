@@ -59,6 +59,15 @@ Run it before pushing any documentation change.
 > `http://localhost:3000/api/...`. The correct slugs are `/api/<rst-name>`, per
 > `directory: "api"` in `docs.json`.
 
+> **Two previews on one machine show each other's pages.** `mint dev` keeps what it
+> builds in `~/.mintlify`, whatever the port and the checkout, so starting a second
+> one changes the first. Give the second a copy of its own:
+>
+> ```bash
+> mkdir -p <dir> && cp -R ~/.mintlify <dir>/.mintlify
+> HOME=<dir> mint dev --port 3010    # from docs/, <dir> an absolute path
+> ```
+
 ## Who a page is for
 
 | Pages | Reader | What the page is |
