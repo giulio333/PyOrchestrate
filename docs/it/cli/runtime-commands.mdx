@@ -23,7 +23,7 @@ orchestrator = Orchestrator(config=config)
 `tcp://127.0.0.1:5555` è il valore predefinito da entrambe le parti: l'orchestrator vi fa il bind e i client della CLI vi si connettono. L'esempio sopra lo scrive per esteso, ma un orchestrator che non indica `command_zmq_address` usa lo stesso indirizzo.
 
 <Warning title="Esposizione in rete">
-Un bind diverso da quello di loopback (`tcp://*:5555` copre tutte le interfacce di rete) espone l'interfaccia di comando ad altri host, e questa non autentica nessuno: chi raggiunge la porta può eseguire ogni comando in `allowed_commands`, compreso `shutdown`, e tramite `invoke` ogni capability dichiarata dagli agent, anche quelle con effetti collaterali quando `invoke-control` è consentito. L'orchestrator scrive un avviso nel log all'avvio quando il suo indirizzo è raggiungibile da altri host.
+Un bind diverso da quello di loopback (`tcp://*:5555` copre tutte le interfacce di rete) espone l'interfaccia di comando ad altri host, e questa non autentica nessuno: chi raggiunge la porta può eseguire ogni comando in `allowed_commands`, compreso `shutdown`, e tramite `invoke` ogni capability dei Service, anche quelle con effetti collaterali quando `invoke-control` è consentito. L'orchestrator scrive un avviso nel log all'avvio quando il suo indirizzo è raggiungibile da altri host.
 </Warning>
 
 ## Sintassi dei comandi
@@ -96,11 +96,11 @@ Il motivo è sempre in `error`, e `code` lo classifica:
 |---|---|
 | `400` | Il comando o i suoi argomenti non sono validi. Per `invoke`, argomenti malformati o che non corrispondono allo schema della capability |
 | `403` | Il comando non è in `allowed_commands`: vedi [`commands`](#commands). Per `invoke`, anche una capability con effetti collaterali chiamata senza `invoke-control` |
-| `404` | Il workload o l'istanza sono sconosciuti oppure, per `invoke`, l'istanza non ha quella capability |
-| `409` | Il tipo di workload non è compatibile o le ammissioni sono chiuse. Per `apply`, il manifest non si può applicare a questo orchestrator così com'è ora. Per `invoke`, il destinatario non è più pronto |
-| `429` | Per `invoke`, l'agent ha già `capability_max_pending` chiamate a capability in attesa |
+| `404` | Il workload o l'istanza sono sconosciuti. Per `invoke`, il Service è sconosciuto, o non ha quella capability o quella replica |
+| `409` | Il tipo di workload non è compatibile o le ammissioni sono chiuse. Per `apply`, il manifest non si può applicare a questo orchestrator così com'è ora. Per `invoke`, nessuna replica è pronta, oppure non lo è quella precisa |
+| `429` | Per `invoke`, questo tipo di client ha già `service_max_pending` chiamate al Service in corso o in attesa |
 | `500` | Il comando è fallito in modo imprevisto; per `invoke`, la capability ha sollevato un'eccezione (`<ExceptionType>: <message>`) o ha restituito un valore che non corrisponde al tipo dichiarato |
-| `502` | L'agent è terminato o è stato riavviato durante un `invoke` |
+| `502` | La replica è terminata durante un `invoke` |
 | `503` | Per `invoke`, l'orchestrator si sta arrestando |
 | `504` | Il tempo di `invoke` è scaduto: la chiamata non è mai iniziata, oppure è iniziata e potrebbe essere ancora in esecuzione |
 
@@ -121,8 +121,8 @@ Il motivo è sempre in `error`, e `code` lo classifica:
 | `cancel` | Annulla un Job |
 | `apply` | Applica un manifest YAML modificato |
 | `commands` | Elenca i comandi consentiti dalla configurazione attuale dell'orchestrator |
-| `capabilities` | Elenca le capability dichiarate dagli agent |
-| `invoke` | Chiama una capability di un agent e ne stampa il risultato |
+| `capabilities` | Elenca i Service e le loro capability |
+| `invoke` | Chiama una capability di un Service e ne stampa il risultato |
 | `agents` | Mostra come sono fatte le classi di agent in uso, e cosa correggere |
 | `history` | Legge gli eventi recenti dell'orchestrator |
 | `history-stats` | Mostra statistiche aggregate sugli eventi |
@@ -305,29 +305,44 @@ Il risultato comprende i comandi consentiti, quelli non consentiti e se le restr
 
 ## `capabilities`
 
-Elenca le [capability](/it/learn/agents/capabilities) di ogni agent che ne dichiara, o di un solo agent:
+Elenca i Service e le [capability](/it/learn/agents/capabilities) che si possono chiamare tramite ciascuno, o quelle di un solo Service:
 
 ```bash
-pyorchestrate capabilities [AGENT_NAME] [--socket ZMQ_ADDRESS] [--format {table,json}]
+pyorchestrate capabilities [SERVICE] [--socket ZMQ_ADDRESS] [--format {table,json}]
 ```
 
-L'output in tabella ha una riga per capability, con lo stato del ciclo di vita dell'agent e se è pronto a servire chiamate:
+L'output in tabella ha una riga per capability. `READY` conta le repliche pronte a servire chiamate, tra quelle esistenti:
 
 ```text
-AGENT    STATE    READY  CAPABILITY  SIDE EFFECTS  DESCRIPTION
-sensors  running  yes    moisture    no            Current soil moisture per garden zone, in percent.
-valve    running  yes    open        yes           Opens the irrigation valve of a garden zone ('A' or 'B') for the given number of seconds.
+SERVICE  WORKLOAD  READY  CAPABILITY  SIDE EFFECTS  DESCRIPTION
+sensors  sensors   1/1    moisture    no            Current soil moisture per garden zone, in percent.
+valve    valve     1/1    open        yes           Opens the irrigation valve of a garden zone ('A' or 'B') for the given number of seconds.
 ```
 
-L'output JSON contiene, per ogni agent, `name`, `state`, `ready` e le sue `capabilities`, ciascuna con `name`, `description`, `side_effects`, `timeout`, `input_schema` e `output_schema`:
+Un workload che dichiara capability e non ha un Service è indicato sotto la tabella, perché nessuno può chiamarlo:
+
+```text
+Without a Service, so they cannot be called: pump
+```
+
+Con un Service, una seconda tabella ne elenca le repliche. `BUSY` indica una replica che sta eseguendo una chiamata, e prende la successiva quando ha finito:
+
+```text
+REPLICA  STATE    READY  BUSY
+valve    running  yes    no
+```
+
+L'output JSON contiene, per ogni Service, `name`, `workload`, le sue `replicas` e le sue `capabilities`, ciascuna di queste con `name`, `description`, `side_effects`, `timeout`, `input_schema` e `output_schema`. `without_service` c'è solo quando non è stato indicato un Service:
 
 ```json
 {
-  "agents": [
+  "services": [
     {
       "name": "sensors",
-      "state": "running",
-      "ready": true,
+      "workload": "sensors",
+      "replicas": [
+        {"name": "sensors", "state": "running", "ready": true, "busy": false}
+      ],
       "capabilities": [
         {
           "name": "moisture",
@@ -347,19 +362,21 @@ L'output JSON contiene, per ogni agent, `name`, `state`, `ready` e le sue `capab
         }
       ]
     }
-  ]
+  ],
+  "without_service": []
 }
 ```
 
-Gli agent senza capability sono omessi. Le capability elencate appartengono alle istanze seguite in quel momento.
+Le capability sono quelle che le repliche pronte accettano: possono avere ancora la classe precedente a un `apply`. Quando nessuna è pronta sono quelle della classe attuale.
 
 ## `invoke`
 
 Chiama una capability e ne stampa il risultato:
 
 ```bash
-pyorchestrate invoke AGENT_NAME CAPABILITY \
+pyorchestrate invoke SERVICE CAPABILITY \
   [--args JSON] \
+  [--replica NAME] \
   [--timeout SECONDS] \
   [--socket ZMQ_ADDRESS] \
   [--format {table,json}]
@@ -368,9 +385,13 @@ pyorchestrate invoke AGENT_NAME CAPABILITY \
 Opzioni:
 
 - `--args JSON`: gli argomenti, come oggetto JSON. Predefinito: `{}`
-- `--timeout SECONDS`: quanto può durare la chiamata, contando da quando
-  l'orchestrator la riceve. Non può superare il `timeout` della capability, che
-  vale quando l'opzione è omessa
+- `--replica NAME`: l'unica replica che può rispondere, con il suo nome completo, come lo
+  mostra `pyorchestrate capabilities SERVICE`. Quando è occupata la chiamata aspetta lei.
+  Predefinito: una replica libera qualsiasi
+- `--timeout SECONDS`: quanto può durare la chiamata, compresa l'attesa di una replica
+  libera, contando da quando l'orchestrator la riceve. Da quando una replica ha la chiamata
+  vale anche il `timeout` della capability. Quando l'opzione è omessa la chiamata aspetta una
+  replica al massimo per quel `timeout`, e il risultato per altrettanto
 
 ```bash
 pyorchestrate invoke valve open --args '{"zone": "B", "seconds": 5}'
@@ -386,14 +407,15 @@ L'output in tabella stampa solo il risultato, come JSON:
 
 ```json
 {
-  "agent": "valve",
+  "service": "valve",
+  "replica": "valve",
   "capability": "open",
   "result": "Valve of zone B open for 5 s"
 }
 ```
 
 La CLI attende la risposta cinque secondi in più della durata massima della chiamata, cioè
-il `timeout` della capability, che legge prima con `capabilities`, oppure `--timeout`: così
+`--timeout`, oppure due volte il `timeout` della capability, che legge prima con `capabilities`: così
 il `504` dell'orchestrator arriva per primo. Se anche quel tempo passa senza una risposta,
 stampa `No answer within N s; the call may still be running.`: una chiamata iniziata non
 viene mai interrotta. Vedi [Timeout](/it/learn/agents/capabilities#timeout).
@@ -403,9 +425,9 @@ Per chiamare una capability con effetti collaterali serve `invoke-control` in
 [Permessi](/it/learn/agents/capabilities#permessi). I codici con cui un `invoke` può
 fallire sono elencati in [Risposte di errore](#risposte-di-errore).
 
-Nel protocollo, `invoke` accetta `[agent, capability]`, `[agent, capability, arguments]` o
-`[agent, capability, arguments, timeout]`, dove `arguments` è un oggetto e `timeout` un
-numero di secondi maggiore di zero.
+Nel protocollo, `invoke` accetta `[service, capability, arguments, timeout, replica]`, con
+gli ultimi tre facoltativi: `arguments` è un oggetto, e `timeout` un numero di secondi
+maggiore di zero o `null`.
 
 ## `agents`
 
@@ -582,10 +604,9 @@ di un agent in esecuzione non li contiene. Come ogni valore in `data`, sono tron
 `history_payload_bytes` caratteri: sotto 36, la lunghezza di un identificatore,
 `workload_id` finisce con `...`.
 
-Anche le chiamate alle capability vengono registrate, come `CAPABILITY_INVOKED` nella
-categoria `capability`, con l'esito (`ok` o il codice di errore) in `data.outcome`.
-Un `invoke` rifiutato prima di raggiungere il broker delle capability, perché non consentito
-o con argomenti malformati, non viene registrato.
+Anche ogni `invoke` viene registrato, come `CAPABILITY_INVOKED` nella categoria `capability`,
+con il Service in `data.service` e l'esito (`ok` o il codice di errore) in `data.outcome`. Non
+viene registrato quando non è consentito o ha argomenti malformati.
 Vedi [Storico delle capability](/it/learn/agents/capabilities#storico).
 
 <Note>

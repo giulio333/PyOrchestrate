@@ -207,7 +207,7 @@ scritta con i suoi nomi, e dalle chiamate fatte davvero:
 | Linea verde, con punti che la percorrono | Una chiamata è in corso, o l'ultima è di meno di 10 secondi fa. I punti non sono singole chiamate |
 | Linea grigia | Ha chiamato da quando l'orchestrator è stato avviato, o è stato arrestato mentre la sua chiamata attendeva una replica |
 | Linea punteggiata | Può chiamare: la chiamata è nel suo codice, ma non ci ha provato da quando l'orchestrator è stato avviato |
-| Linea punteggiata rossa | L'ultima chiamata è stata rifiutata: il Service non è registrato, nessuna replica è pronta o si è liberata in tempo, troppe chiamate dell'agent erano già in attesa, la capability o i suoi argomenti non corrispondono, oppure ha effetti collaterali che il chiamante non ha consentito |
+| Linea punteggiata rossa | L'ultima chiamata è stata rifiutata: il Service non è registrato, nessuna replica è pronta o si è liberata in tempo, troppe chiamate di chi chiama erano già in attesa, la capability o i suoi argomenti non corrispondono, oppure ha effetti collaterali che il chiamante non ha consentito |
 | Barra spessa | Il Service è il punto di ingresso di quel workload |
 | Linea sottile senza freccia | Il workload prende valori dalla ConfigMap |
 
@@ -225,9 +225,10 @@ rifiutata. Un clic apre la pagina di un workload, la pagina
 il gateway, e [Agents](#agents) per l'interfaccia di comando. Un client non ha una pagina: un clic
 tiene in evidenza le sue linee, fino a un altro clic o a Esc.
 
-Un assistente AI e la CLI chiamano gli agent direttamente, non attraverso un Service. Poiché
-possono chiamare ogni agent che ha una capability, le loro linee sono disegnate solo mentre
-chiamano, o quando punti loro, l'interfaccia di comando o il workload.
+Anche un assistente AI e la CLI chiamano i Service, attraverso l'interfaccia di comando. Poiché
+possono chiamare ogni Service che ha una capability, le loro linee sono disegnate solo mentre
+chiamano, o quando punti loro, l'interfaccia di comando o il Service. Un Service di cui hanno
+sbagliato il nome non viene disegnato.
 
 I Job sono quelli elencati nella pagina [Overview](#overview), più quelli dietro un Service.
 Nessun elemento cambia posto perché qualcosa è stato chiamato. Solo un Job che inizia o finisce

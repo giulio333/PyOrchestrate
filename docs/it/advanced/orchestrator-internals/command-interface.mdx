@@ -10,7 +10,7 @@ description: Come i client esterni raggiungono l'orchestrator, comando per coman
 | Responsabilità | Implementazione |
 |---|---|
 | Trasporto | `MessageChannel("zmq_router", address)` |
-| Gestione delle richieste | `CommandHandler.execute_command_msg()`, nel thread del socket o, per `invoke`, in un pool di worker |
+| Gestione delle richieste | `CommandHandler.execute_command_msg()`, nel thread del socket; `CapabilityBroker` per `invoke` |
 | Controllo dei permessi | `CommandPermissions` e `allowed_commands` |
 | Protocollo delle risposte | Risposte strutturate ai comandi come `ServiceMessage` |
 | Storico degli errori | Le operazioni fallite dell'interfaccia vengono registrate come eventi `CLI_ERROR` |
@@ -49,7 +49,6 @@ orchestrator = Orchestrator(config=config)
 | `enable_command_interface` | `True` | Crea e avvia l'interfaccia di comando esterna |
 | `command_zmq_address` | `"tcp://127.0.0.1:5555"` | Indirizzo di bind del ROUTER, solo loopback per impostazione predefinita |
 | `allowed_commands` | `None` | Nome di un preset, insieme esplicito di comandi o tutti i comandi |
-| `command_invoke_workers` | `8` | Thread worker che servono `invoke`, cioè quante chiamate a capability possono essere in attesa insieme |
 
 L'interfaccia di comando si avvia durante l'inizializzazione di `Orchestrator` e si ferma durante il suo arresto. `stop()` conclude il thread di polling prima di chiudere il socket ROUTER, e a un'interfaccia che nessuno ha fermato si applicano le stesse [regole di arresto dell'handler del router](/it/advanced/orchestrator-internals/message-router#arresto-del-thread-di-polling).
 
@@ -71,8 +70,8 @@ L'handler riconosce:
 | `stats` | Legge le statistiche sulle risorse |
 | `history` | Legge lo storico degli eventi |
 | `history-stats` | Legge le statistiche aggregate sugli eventi |
-| `capabilities` | Elenca le capability dichiarate dagli agent |
-| `invoke` | Chiama una capability di un agent |
+| `capabilities` | Elenca i Service e le loro capability |
+| `invoke` | Chiama una capability di un Service |
 | `agent_classes` | Descrive come sono fatte le [classi di agent in uso](/it/cli/runtime-commands#agents) |
 | `connections` | Descrive [come sono collegate le parti](#leggere-le-connessioni) e chi ha chiamato chi |
 | `logs` | Legge [ciò che gli agent scrivono](#leggere-i-log-degli-agent) con il loro logger |
@@ -82,15 +81,30 @@ L'handler riconosce:
 
 ## `invoke` asincrono
 
-Ogni comando tranne `invoke` viene eseguito e riceve risposta nel thread del socket, in ordine di arrivo. Una chiamata a una capability può richiedere secondi, quindi `invoke` riceve risposta in modo asincrono:
+Ogni comando tranne `invoke` viene eseguito e riceve risposta nel thread del socket, in ordine di arrivo. Una chiamata a una capability può richiedere secondi, quindi `invoke` riceve risposta più tardi:
 
-1. il thread del socket registra il momento di arrivo, passa la richiesta e l'identità del client a un pool di `command_invoke_workers` thread e torna a ricevere;
-2. un worker passa la chiamata al `CapabilityBroker` dell'orchestrator, che la mette in coda per l'agent e attende la risposta, la scadenza o la fine dell'agent;
-3. il worker mette in coda la risposta, e il thread del socket la invia a quel client dopo il polling successivo, al massimo ogni 50 ms: il socket viene usato solo dal proprio thread.
+1. il thread del socket passa la chiamata al `CapabilityBroker` dell'orchestrator, con l'identità del client come destinazione della risposta, e torna a ricevere;
+2. il broker la tratta come la `call_service` di un agent: la invia a una replica libera, o la tiene nella stessa fila finché una non si libera;
+3. l'esito viene messo in coda dal thread che lo ha, e il thread del socket lo registra nello storico e lo invia a quel client dopo il polling successivo, al massimo ogni 50 ms: il socket viene usato solo dal proprio thread.
 
-Una capability lenta non blocca quindi `ps`, `scale_workload` o qualsiasi altro comando. La scadenza della chiamata si conta dal momento di arrivo registrato al passo 1: una richiesta che ha atteso un worker libero oltre la scadenza riceve `504` e non viene mai inviata all'agent.
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant I as CommandInterface
+    participant B as CapabilityBroker
+    participant R as Replica
+    C->>I: invoke
+    I->>B: submit
+    Note over B: aspetta una replica libera
+    B->>R: richiesta
+    R->>B: risultato
+    B->>I: esito
+    I->>C: risposta
+```
 
-Quando l'interfaccia si ferma, il pool non accetta altro lavoro, le richieste non ancora iniziate vengono annullate e le risposte non ancora inviate vengono scartate. L'orchestrator fa fallire le chiamate ancora in attesa prima di fermare l'interfaccia, quindi nessun worker resta ad aspettare un agent.
+Nessun thread aspetta una chiamata, quindi una capability lenta non blocca né `ps` né le chiamate agli altri Service. Ogni tipo di client può avere `service_max_pending` chiamate a un Service in corso o in attesa. Come si conta il tempo di una chiamata è spiegato in [Timeout](/it/learn/agents/capabilities#timeout).
+
+All'arresto l'orchestrator ferma gli agent, e il broker risponde poi `503` a ogni chiamata ancora in corso o in attesa. Una chiamata il cui agent basato su processo ha dovuto essere terminato ha già ricevuto `502`. L'interfaccia invia ciò che è pronto prima di chiudersi, e il socket ha fino a mezzo secondo per consegnarlo.
 
 ## Leggere i log degli agent
 
@@ -253,7 +267,7 @@ La risposta contiene solo nomi, mai il valore di una ConfigMap, di un argomento 
   esterne alla classe non vengono trovate.
 - `calls` conta le chiamate partite verso una replica dall'avvio dell'orchestrator, qualunque sia
   il loro esito. `from` è un `workload`, una `route` del gateway o un `client` di questa
-  interfaccia, le cui chiamate vanno direttamente all'agent e hanno `service` a `null`. `running`
+  interfaccia. `running`
   è il numero di quelle che attendono ancora una risposta, `last` il momento in cui è partita
   l'ultima.
 - `refused` conta le chiamate a un Service che non hanno mai raggiunto una replica, con il `code`
@@ -266,7 +280,7 @@ La risposta contiene solo nomi, mai il valore di una ConfigMap, di un argomento 
 | `403` | La capability ha effetti collaterali, e il chiamante non li ha consentiti |
 | `404` | Il Service non esiste, o il suo workload non ha quella capability. `services` dice quale dei due |
 | `409` | Nessuna replica è pronta |
-| `429` | Ogni replica è occupata, per una Route, o l'agent ha troppe chiamate in corso |
+| `429` | Ogni replica è occupata, per una Route, o l'agent o il client ha troppe chiamate in corso |
 | `503` | L'agent chiamante è stato arrestato mentre attendeva una replica |
 | `504` | Nessuna replica si è liberata in tempo |
 
@@ -455,7 +469,7 @@ config = Orchestrator.Config(
 )
 ```
 
-`CommandInterface` scrive un avviso nel log all'avvio ogni volta che il suo indirizzo è raggiungibile da altri host: un carattere jolly, un indirizzo instradabile o un nome host che non riesce a risolvere in loopback. L'avviso spiega l'esposizione: qualsiasi client che raggiunge la porta può eseguire i comandi consentiti, compreso `shutdown`, e tramite `invoke` ogni capability dichiarata dagli agent, anche quelle con effetti collaterali quando `invoke-control` è consentito. I trasporti diversi da TCP (`ipc://`, `inproc://`) non raggiungono mai la rete e non generano avvisi.
+`CommandInterface` scrive un avviso nel log all'avvio ogni volta che il suo indirizzo è raggiungibile da altri host: un carattere jolly, un indirizzo instradabile o un nome host che non riesce a risolvere in loopback. L'avviso spiega l'esposizione: qualsiasi client che raggiunge la porta può eseguire i comandi consentiti, compreso `shutdown`, e tramite `invoke` ogni capability dei Service, anche quelle con effetti collaterali quando `invoke-control` è consentito. I trasporti diversi da TCP (`ipc://`, `inproc://`) non raggiungono mai la rete e non generano avvisi.
 
 Il trasporto dei comandi non aggiunge autenticazione né cifratura, quindi chi raggiunge la porta esegue comandi come l'orchestrator. Quando l'accesso remoto è necessario:
 

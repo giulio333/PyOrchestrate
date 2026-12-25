@@ -21,11 +21,12 @@ I messaggi il cui tipo principale non è `STATUS`, e i valori di evento sconosci
 
 Il router alimenta anche il `CapabilityBroker` dell'orchestrator, che serve le chiamate alle
 [capability](/it/learn/agents/capabilities): `agent_ready` gli dice che la generazione
-dell'agent sta servendo le sue capability, una generazione terminata fa fallire con `502` le
-chiamate che la stavano ancora aspettando, e `capability_result`, la risposta a una chiamata,
-viene consegnato alla chiamata che lo attende. `service_request` è una `call_service` fatta da
+dell'agent sta servendo le sue capability, una generazione terminata fa fallire con `502` la
+chiamata che stava eseguendo, e `capability_result`, la risposta a una chiamata,
+viene consegnato a chi l'ha fatta. `service_request` è una `call_service` fatta da
 un agent: il broker sceglie una replica, tiene la chiamata in attesa di una libera o risponde con
-un errore. Nessuno di questi emette un evento: il broker conta le chiamate, e il
+un errore. Le chiamate della CLI, del server MCP e delle Route arrivano al broker per altre vie, e
+da lì in poi sono servite allo stesso modo. Nessuno di questi emette un evento: il broker conta le chiamate, e il
 [comando `connections`](/it/advanced/orchestrator-internals/command-interface#leggere-le-connessioni)
 le riporta. Vedi
 [Il percorso di una chiamata a un Service](/it/advanced/architecture/index#il-percorso-di-una-chiamata-a-un-service).
