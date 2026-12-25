@@ -64,8 +64,8 @@ function useWhereabouts(body: RefObject<HTMLElement | null>, isShown: boolean): 
     const [whereabouts] = useState(() => new Whereabouts());
     useEffect(() => (isShown ? whereabouts.attach(body.current!) : undefined),
         [whereabouts, body, isShown]);
-    // What was drawn may have moved the rest, or gone.
-    useLayoutEffect(() => { if (isShown) whereabouts.look(); });
+    // After useStillField, which may scroll the page.
+    useLayoutEffect(() => { if (isShown) whereabouts.drawn(); });
     return whereabouts;
 }
 

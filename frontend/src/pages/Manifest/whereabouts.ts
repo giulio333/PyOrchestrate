@@ -8,6 +8,8 @@ import { moveFocus } from '../focus';
 const LINE = 110;
 // Farther than this many windows, a page that scrolls by is only a wait.
 const NEAR = 1.5;
+// Longer than a browser takes for the farthest of those.
+const JUMP_MS = 1000;
 
 /** A section or a resource, and how far it is from the top of the window. */
 export interface Placed {
@@ -34,19 +36,35 @@ export function readingOf(places: Placed[], { height, scrolled, most }: Sight): 
 }
 
 const farthest = () => document.documentElement.scrollHeight - innerHeight;
+const pixels = (length: string) => parseFloat(length) || 0;
 
-/** Where the window will be once `element` is on top, as far as it can get there. */
+/** Where the window is once `element` is on top, or as near to it as it can get. */
 function endFor(element: HTMLElement): number {
-    const margin = parseFloat(getComputedStyle(element).scrollMarginTop) || 0;
-    const wanted = scrollY + element.getBoundingClientRect().top - margin;
+    const room = pixels(getComputedStyle(element).scrollMarginTop)
+        + pixels(getComputedStyle(document.documentElement).scrollPaddingTop);
+    const wanted = scrollY + element.getBoundingClientRect().top - room;
     return Math.max(0, Math.min(wanted, farthest()));
+}
+
+const isAt = (end: number) => Math.abs(scrollY - end) < 2;
+
+/** Where the page was asked to go. */
+interface Jump {
+    key: string;
+    element: HTMLElement;
+    behavior: ScrollBehavior;
+    /** The end it was last sent to: what is drawn meanwhile may move it. */
+    end: number;
+    arrived: boolean;
+    /** After this it is not to be carried on, whatever stopped it. */
+    until: number;
 }
 
 export class Whereabouts {
     current: string | undefined;
     private body: HTMLElement | null = null;
-    /** What was gone to, also when it cannot reach the line, and where that leaves the window. */
-    private chosen: { key: string; end: number; arrived: boolean } | null = null;
+    /** What was gone to is what is read, also when it cannot reach the line. */
+    private jump: Jump | null = null;
     private frame = 0;
     private readonly listeners = new Set<() => void>();
 
@@ -60,41 +78,62 @@ export class Whereabouts {
         this.body = body;
         const listening = new AbortController();
         const options = { signal: listening.signal, passive: true };
-        const moved = () => { this.chosen = null; };
         addEventListener('scroll', this.look, options);
         addEventListener('resize', this.look, options);
-        addEventListener('scrollend', this.arrive, options);
-        addEventListener('wheel', moved, options);
-        addEventListener('touchmove', moved, options);
+        for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
+            addEventListener(type, this.takeOver, options);
+        }
         this.look();
         return () => {
             listening.abort();
             cancelAnimationFrame(this.frame);
             this.frame = 0;
             this.body = null;
-            this.chosen = null;
+            this.jump = null;
         };
     }
 
-    /** Once for each frame, when what was drawn has been put in its place. */
-    readonly look = () => {
+    /** Once for each frame. */
+    private readonly look = () => {
         this.frame ||= requestAnimationFrame(() => {
             this.frame = 0;
             this.follow();
         });
     };
 
+    /**
+     * After each drawing, which may have moved what is gone to. To hold the field in use
+     * still the page is then scrolled at once, and that stops a jump on its way.
+     */
+    readonly drawn = () => {
+        const { jump } = this;
+        if (jump && !jump.arrived && jump.element.isConnected && performance.now() < jump.until) {
+            const end = endFor(jump.element);
+            if (Math.abs(end - jump.end) >= 1) this.send({ ...jump, end });
+        }
+        this.look();
+    };
+
     readonly go = (key: string) => {
         const element = this.places().find(({ dataset }) => dataset.place === key);
         if (!element) return;
-        const { top } = element.getBoundingClientRect();
-        const isNear = Math.abs(top) <= NEAR * innerHeight;
-        this.chosen = { key, end: endFor(element), arrived: false };
-        element.scrollIntoView({
-            block: 'start', behavior: isNear && !isMotionReduced() ? 'smooth' : 'instant',
+        const isNear = Math.abs(element.getBoundingClientRect().top) <= NEAR * innerHeight;
+        this.send({
+            key, element, behavior: isNear && !isMotionReduced() ? 'smooth' : 'instant',
+            end: endFor(element), arrived: false, until: performance.now() + JUMP_MS,
         });
         moveFocus(element.querySelector('h2, h3'), { preventScroll: true });
         this.tell(key);
+    };
+
+    private send(jump: Jump) {
+        jump.element.scrollIntoView({ block: 'start', behavior: jump.behavior });
+        this.jump = { ...jump, arrived: isAt(jump.end) };
+    }
+
+    /** Whoever uses the page while it is on its way may be scrolling it elsewhere. */
+    private readonly takeOver = () => {
+        if (!this.jump?.arrived) this.jump = null;
     };
 
     /** In the order of the page. */
@@ -102,22 +141,16 @@ export class Whereabouts {
         return [...this.body?.querySelectorAll<HTMLElement>('[data-place]') ?? []];
     }
 
-    /** Something else may have stopped the window before it got there. */
-    private readonly arrive = () => {
-        if (this.chosen) this.chosen = { ...this.chosen, end: scrollY, arrived: true };
-    };
-
     private follow() {
-        const places = this.places();
-        const { chosen } = this;
-        if (chosen) {
-            const isThere = Math.abs(scrollY - chosen.end) < 2;
-            const isGone = !places.some(({ dataset }) => dataset.place === chosen.key);
-            if (isThere) chosen.arrived = true;
-            if (isGone || (chosen.arrived && !isThere)) this.chosen = null;
+        const { jump } = this;
+        if (jump) {
+            const isThere = jump.element.isConnected && isAt(endFor(jump.element));
+            const isOver = jump.arrived || performance.now() >= jump.until;
+            if (isThere) jump.arrived = true;
+            else if (isOver || !jump.element.isConnected) this.jump = null;
         }
-        this.tell(this.chosen?.key ?? readingOf(
-            places.map(element => ({
+        this.tell(this.jump?.key ?? readingOf(
+            this.places().map(element => ({
                 key: element.dataset.place!, top: element.getBoundingClientRect().top,
             })),
             { height: innerHeight, scrolled: scrollY, most: farthest() },

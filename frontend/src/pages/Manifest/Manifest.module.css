@@ -71,9 +71,9 @@
         padding-bottom: 50vh;
     }
 
-    /* Below the line that says where one is. */
+    /* The line over the form has its own room. */
     .page [data-place] {
-        scroll-margin-top: 64px;
+        scroll-margin-top: var(--space-2);
     }
 
     .page .aside {

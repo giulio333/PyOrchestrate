@@ -124,6 +124,11 @@
         display: none;
     }
 
+    /* Nothing that a jump or a key scrolls to is left under the line. */
+    :global(:root):has(.line) {
+        scroll-padding-top: 56px;
+    }
+
     .line {
         position: sticky;
         top: 0;

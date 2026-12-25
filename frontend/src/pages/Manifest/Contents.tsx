@@ -34,17 +34,18 @@ function Said({ children }: { children: string | undefined }) {
     );
 }
 
+function bringInSight(box: HTMLElement) {
+    const item = box.querySelector('[aria-current]');
+    if (!item) return;
+    const [seen, own] = [box.getBoundingClientRect(), item.getBoundingClientRect()];
+    const isSeen = own.top >= seen.top + own.height && own.bottom <= seen.bottom - own.height;
+    // Not scrollIntoView, which would move the page as well.
+    if (!isSeen) box.scrollTop += (own.top + own.bottom - seen.top - seen.bottom) / 2;
+}
+
 /** The current name stays in sight, and an edge fades when there are more beyond it. */
 function useInSight(list: RefObject<HTMLElement | null>, current: string | undefined) {
-    useLayoutEffect(() => {
-        const box = list.current;
-        const item = box?.querySelector<HTMLElement>('[aria-current]');
-        if (!box || !item) return;
-        const [seen, own] = [box.getBoundingClientRect(), item.getBoundingClientRect()];
-        const isSeen = own.top >= seen.top + own.height && own.bottom <= seen.bottom - own.height;
-        // Not scrollIntoView, which would move the page as well.
-        if (!isSeen) box.scrollTop += (own.top + own.bottom - seen.top - seen.bottom) / 2;
-    }, [list, current]);
+    useLayoutEffect(() => { bringInSight(list.current!); }, [list, current]);
     useLayoutEffect(() => {
         const box = list.current!;
         const fade = () => {
@@ -52,7 +53,8 @@ function useInSight(list: RefObject<HTMLElement | null>, current: string | undef
             box.toggleAttribute('data-above', scrollTop > 1);
             box.toggleAttribute('data-below', scrollTop + clientHeight < scrollHeight - 1);
         };
-        const resized = new ResizeObserver(fade);
+        // The list gives way to what comes above it.
+        const resized = new ResizeObserver(() => { bringInSight(box); fade(); });
         resized.observe(box);
         box.addEventListener('scroll', fade, { passive: true });
         return () => {

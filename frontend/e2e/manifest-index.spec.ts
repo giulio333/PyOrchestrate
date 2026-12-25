@@ -112,6 +112,71 @@ test('a refusal above does not move what was gone to', async ({ page, console })
     await expect(entry(page, 'disk-02')).toHaveAttribute('aria-current', 'location');
 });
 
+for (const [what, wait] of [['at once', 0], ['on the way', 150]] as const) {
+    test(`a refusal does not stop a jump to the next one, ${what}`, async ({ page, console }) => {
+        await open(page, console);
+        await page.route('**/api/manifest/draft', async route => {
+            await page.waitForTimeout(wait);
+            await route.continue();
+        });
+        // Close enough for the page to scroll there in sight.
+        await entry(page, 'disk-01').click();
+        await expectOnTop(title(page, 'disk-01'));
+        await typeOver(page, 'disk-01 execution_interval', '[1');
+        await entry(page, 'disk-02').click();
+        await expect(entry(page, 'disk-01')).toHaveText(/Refused$/);
+        await expectOnTop(title(page, 'disk-02'));
+        await expect(entry(page, 'disk-02')).toHaveAttribute('aria-current', 'location');
+        // Nor does putting it right.
+        await entry(page, 'disk-01').click();
+        await expectOnTop(title(page, 'disk-01'));
+        await typeOver(page, 'disk-01 execution_interval', '3');
+        await entry(page, 'disk-02').click();
+        await expect(entry(page, 'disk-01')).toHaveText(/Edited$/);
+        await expectOnTop(title(page, 'disk-02'));
+    });
+}
+
+test('a key that scrolls takes over from a jump', async ({ page, console }) => {
+    await open(page, console);
+    await entry(page, 'disk-01').click();
+    await expectOnTop(title(page, 'disk-01'));
+    await entry(page, 'disk-02').click();
+    await page.keyboard.press('End');
+    await expect(entry(page, 'Orchestrator')).toHaveAttribute('aria-current', 'location',
+        { timeout: 1500 });
+    // There already: nothing scrolls.
+    await entry(page, 'Orchestrator').click();
+    await page.keyboard.press('Home');
+    await expect(entry(page, 'Deployments')).toHaveAttribute('aria-current', 'location',
+        { timeout: 1500 });
+});
+
+test('a wheel that scrolls nothing changes nothing', async ({ page, console }) => {
+    // So high that the page ends before the Routes are on top.
+    await page.setViewportSize({ width: 1280, height: 1100 });
+    await open(page, console);
+    await entry(page, 'Orchestrator').click();
+    await entry(page, 'Routes').click();
+    const scrolled = await page.evaluate(() => scrollY);
+    expect(scrolled).toBe(await page.evaluate(() =>
+        document.documentElement.scrollHeight - innerHeight));
+    await page.mouse.wheel(0, 300);
+    await page.waitForTimeout(2500);
+    expect(await page.evaluate(() => scrollY)).toBe(scrolled);
+    await expect(entry(page, 'Routes')).toHaveAttribute('aria-current', 'location');
+});
+
+test('the current name stays in sight when the list gives way', async ({ page, console }) => {
+    await open(page, console);
+    await entry(page, 'disk-06').click();
+    await expectOnTop(title(page, 'disk-06'));
+    await set(page, 'disk-06 replicas', '1');
+    await expect(entry(page, 'disk-06')).toHaveText(/Edited$/);
+    await expect(discardButton(page)).toBeVisible();
+    await expect(entry(page, 'disk-06')).toBeInViewport({ ratio: 0.95 });
+});
+
 test('what was gone to may be removed, here or elsewhere', async ({ page, console }) => {
     await open(page, console);
     await entry(page, 'disk-12').click();
@@ -213,6 +278,37 @@ test.describe('on a window with nothing to scroll', () => {
 
 test.describe('on a phone', () => {
     test.use({ viewport: { width: 390, height: 844 } });
+
+    test('the first draft, which moves the form, does not stop a jump', async ({
+        page, console,
+    }) => {
+        await open(page, console);
+        await menu(page).selectOption('disk-01');
+        await expect(title(page, 'disk-01')).toBeFocused();
+        await page.route('**/api/manifest/draft', async route => {
+            await page.waitForTimeout(150);
+            await route.continue();
+        });
+        await typeOver(page, 'disk-01 replicas', '1');
+        await menu(page).selectOption('disk-02');
+        await expect(discardButton(page)).toBeAttached();
+        await expect.poll(async () => await top(title(page, 'disk-02'))).toBeLessThan(90);
+        await expect(title(page, 'disk-02')).toBeInViewport();
+    });
+
+    test('the line does not cover what gets the focus', async ({ page, console }) => {
+        await open(page, console);
+        await field(page, 'disk-06 path').focus();
+        const height = (await menu(page).boundingBox())!.height;
+        for (let stop = 0; stop < 40; stop++) {
+            await page.keyboard.press('Shift+Tab');
+            const [above, label] = await page.evaluate(() => {
+                const { activeElement: at } = document;
+                return [at!.getBoundingClientRect().top, at!.getAttribute('aria-label')];
+            });
+            expect(above, `${label}`).toBeGreaterThanOrEqual(height);
+        }
+    });
 
     test('one line says where one is, and opens a menu', async ({ page, console }) => {
         await open(page, console);
