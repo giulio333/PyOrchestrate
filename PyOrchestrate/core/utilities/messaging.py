@@ -286,6 +286,10 @@ class MessageSender(Protocol):
     def send(self, target: str, msg: ServiceMessage) -> None: ...
 
 
+# How long closing a ROUTER may wait for the messages already sent.
+_ROUTER_LINGER_MS = 500
+
+
 class MessageReceiver(Protocol):
     """What a ``ChannelHandler`` reads its messages from."""
 
@@ -509,7 +513,8 @@ class MessageChannel:
         self._zmq_context = zmq.Context()
         self._zmq_socket = self._zmq_context.socket(zmq.ROUTER)
         assert self._zmq_socket is not None
-        self._zmq_socket.setsockopt(zmq.LINGER, 0)  # Don't wait on close
+        # The last answers leave before the socket does, if their clients read them.
+        self._zmq_socket.setsockopt(zmq.LINGER, _ROUTER_LINGER_MS)
         self._zmq_socket.bind(self.zmq_address)
 
     def _setup_zmq_dealer(self):

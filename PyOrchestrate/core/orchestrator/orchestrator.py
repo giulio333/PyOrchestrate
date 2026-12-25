@@ -119,14 +119,10 @@ class OrchestratorConfig(BaseClass.Config):
         run_mode (RunMode): Required lifecycle policy. Defaults to RunMode.STOP_ON_EMPTY.
         history_max_events (int): Maximum number of events to store in history (ring buffer size). Defaults to 5000.
         history_payload_bytes (int): Maximum size for event payload data. Defaults to 256.
-        capability_max_pending (int): Capability calls one agent may have waiting for
-            an answer at once; beyond it a call is refused with 429. A call answered
-            504 stops counting, even if the agent is still running it. Defaults to 4.
         service_max_pending (int): Service calls one agent may have in progress or
-            waiting for a replica at once; beyond it a call is refused with 429.
+            waiting for a replica at once; beyond it a call is refused with 429. For
+            ``invoke`` it counts the calls of one kind of client to one Service.
             Defaults to 16.
-        command_invoke_workers (int): Worker threads the command interface uses to
-            serve ``invoke`` commands. Defaults to 8.
         logs_level (str): Lowest level collected of what the agents write with their
             logger. Defaults to "DEBUG".
         logs_lines_per_agent (int): Lines kept in memory of each agent. Defaults to 1000.
@@ -165,12 +161,8 @@ class OrchestratorConfig(BaseClass.Config):
     """Maximum number of events to store in history (ring buffer size)."""
     history_payload_bytes: int = 256
     """Maximum size for event payload data."""
-    capability_max_pending: int = 4
-    """Capability calls one agent may have waiting at once; beyond it, 429."""
     service_max_pending: int = 16
     """Service calls one agent may have in progress or waiting at once; beyond it, 429."""
-    command_invoke_workers: int = 8
-    """Worker threads the command interface uses to serve ``invoke`` commands."""
     logs_level: str = "DEBUG"
     """Lowest level collected of what the agents write with their logger.
 
@@ -195,8 +187,6 @@ class OrchestratorConfig(BaseClass.Config):
         run_mode: RunMode | None = None,
         history_max_events: int | None = None,
         history_payload_bytes: int | None = None,
-        capability_max_pending: int | None = None,
-        command_invoke_workers: int | None = None,
         gateway: GatewayConfig | None = None,
         min_ready_time: float | None = None,
         service_max_pending: int | None = None,
@@ -220,10 +210,6 @@ class OrchestratorConfig(BaseClass.Config):
                 (stops when all agents finish).
             history_max_events (int | None, optional): Maximum number of events to store in history (ring buffer size). Defaults to None.
             history_payload_bytes (int | None, optional): Maximum size for event payload data. Defaults to None.
-            capability_max_pending (int | None, optional): Capability calls one agent may have
-                waiting for an answer at once. Defaults to None, which keeps 4.
-            command_invoke_workers (int | None, optional): Worker threads serving ``invoke``
-                commands. Defaults to None, which keeps 8.
             gateway (GatewayConfig | None, optional): Embedded HTTP listener and Routes.
             min_ready_time (float | None, optional): Seconds a replica must stay ready before a
                 rollout replaces the next one. Defaults to None, which keeps 3.0.
@@ -266,14 +252,8 @@ class OrchestratorConfig(BaseClass.Config):
         if history_payload_bytes is not None:
             self.history_payload_bytes = history_payload_bytes
 
-        if capability_max_pending is not None:
-            self.capability_max_pending = capability_max_pending
-
         if service_max_pending is not None:
             self.service_max_pending = service_max_pending
-
-        if command_invoke_workers is not None:
-            self.command_invoke_workers = command_invoke_workers
 
         if logs_level is not None:
             self.logs_level = logs_level
@@ -373,11 +353,7 @@ class OrchestratorConfig(BaseClass.Config):
                 )
             )
 
-        for field in (
-            "capability_max_pending",
-            "service_max_pending",
-            "command_invoke_workers",
-        ):
+        for field in ("service_max_pending",):
             if getattr(self, field) <= 0:
                 results.append(
                     ValidationResult(
@@ -530,12 +506,10 @@ class Orchestrator(BaseClass):
 
         self.capability_broker = CapabilityBroker(
             self.memory,
-            event_store,
             self.logger,
-            max_pending=self.config.capability_max_pending,
             service_max_pending=self.config.service_max_pending,
         )
-        """Sends capability calls to the agents and waits for their answers."""
+        """Sends the calls of the Services to the agents and hands over the answers."""
         self.message_router.capability_broker = self.capability_broker
         self.message_router.on_readiness = lambda key, ready: self._controller.observe(
             key, ready=ready
@@ -562,7 +536,6 @@ class Orchestrator(BaseClass):
                 allowed_commands=self.config.allowed_commands,
                 event_store=event_store,
                 logger=self.logger,
-                invoke_workers=self.config.command_invoke_workers,
             )
 
         self._shutdown_completed = False
@@ -1118,11 +1091,10 @@ class Orchestrator(BaseClass):
             )
         finally:
             # Before the router and the command interface stop: the calls still
-            # waiting fail now instead of at their capability timeout. After the
-            # agents, so a call they finish while stopping still gets its
-            # answer. Even if the steps above raised: a call left waiting would
-            # keep its `invoke` worker, a non-daemon thread, and with it the
-            # process alive until the capability timeout.
+            # waiting fail now, and the interface sends their answers before it
+            # closes its socket. After the agents, so a call they finish while
+            # stopping still gets its answer. Even if the steps above raised: a
+            # call left waiting would hold its caller until the timeout.
             with self._history_lock:
                 self._monitor_closing.set()
             try:

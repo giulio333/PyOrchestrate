@@ -8,13 +8,12 @@ from typing import Any, Callable, Iterator
 import pytest
 
 from PyOrchestrate.client import request
-from PyOrchestrate import AgentTemplate, DeploymentSpec
+from PyOrchestrate import AgentTemplate, DeploymentSpec, ServiceSpec
 from PyOrchestrate.core.agent import LoopingThreadAgent
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.utilities.command_handler import CommandPermissions
-
-PORTS = iter(range(5680, 5700))
+from test.submitting import free_address
 
 
 class Sensors(LoopingThreadAgent):
@@ -58,7 +57,7 @@ def wait_for(condition: Callable[[], bool], timeout: float = 10.0) -> None:
 @contextmanager
 def serving(allowed_commands: Any = None) -> Iterator[tuple[Orchestrator, str]]:
     """A DAEMON orchestrator with its command interface on a port of its own."""
-    address = f"tcp://127.0.0.1:{next(PORTS)}"
+    address = free_address()
     orchestrator = Orchestrator(
         config=Orchestrator.Config(
             run_mode=RunMode.DAEMON,
@@ -70,6 +69,8 @@ def serving(allowed_commands: Any = None) -> Iterator[tuple[Orchestrator, str]]:
         name="commands_orchestrator",
     )
     orchestrator.start()
+    for name, workload in (("readings", "sensors"), ("taps", "valve")):
+        orchestrator.apply_service(ServiceSpec(name, workload))
     orchestrator.apply(DeploymentSpec("sensors", AgentTemplate(Sensors), 1))
     orchestrator.apply(DeploymentSpec("valve", AgentTemplate(Valve), 1))
     orchestrator.apply(DeploymentSpec("plain", AgentTemplate(Plain), 1))
@@ -89,66 +90,182 @@ def send(address: str, command: str, args: list | None = None) -> dict:
 
 
 @pytest.fixture
-def orch() -> Iterator[str]:
-    with serving() as (_, address):
-        yield address
+def scene() -> Iterator[tuple[Orchestrator, str]]:
+    with serving() as both:
+        yield both
 
 
-def test_capabilities_lists_agents_with_schema_and_state(orch):
+@pytest.fixture
+def orch(scene) -> str:
+    return scene[1]
+
+
+def listed(address: str, service: str) -> dict:
+    return send(address, "capabilities", [service])["data"]["services"][0]
+
+
+def names_of(entry: dict) -> set[str]:
+    return {spec["name"] for spec in entry["capabilities"]}
+
+
+def test_capabilities_lists_the_services(orch):
     response = send(orch, "capabilities")
 
     assert response["status"] == "success"
-    agents = {entry["name"]: entry for entry in response["data"]["agents"]}
-    assert set(agents) == {"sensors", "valve"}  # Plain declares nothing
-    sensors = agents["sensors"]
-    assert sensors["ready"] is True
-    assert sensors["state"] == "running"
-    names = {spec["name"] for spec in sensors["capabilities"]}
-    assert names == {"current", "echo"}
-    assert all("description" in spec for spec in sensors["capabilities"])
+    services = {entry["name"]: entry for entry in response["data"]["services"]}
+    assert list(services) == ["readings", "taps"]
+    readings = services["readings"]
+    assert readings["workload"] == "sensors"
+    assert readings["replicas"] == [
+        {"name": "sensors", "state": "running", "ready": True, "busy": False}
+    ]
+    assert names_of(readings) == {"current", "echo"}
+    assert all("input_schema" in spec for spec in readings["capabilities"])
+    assert response["data"]["without_service"] == []
 
 
-def test_capabilities_of_one_agent(orch):
-    response = send(orch, "capabilities", ["valve"])
+def test_capabilities_tells_what_nobody_can_call(scene):
+    orchestrator, address = scene
+    orchestrator.remove_service("taps")
 
-    assert [a["name"] for a in response["data"]["agents"]] == ["valve"]
+    data = send(address, "capabilities")["data"]
+
+    assert [entry["name"] for entry in data["services"]] == ["readings"]
+    # `plain` declares nothing, so there is nothing to call.
+    assert data["without_service"] == ["valve"]
 
 
-def test_capabilities_of_unknown_agent_is_404(orch):
-    response = send(orch, "capabilities", ["nobody"])
+def test_capabilities_of_one_service(orch):
+    data = send(orch, "capabilities", ["taps"])["data"]
 
-    assert response["status"] == "error"
-    assert response["code"] == 404
+    assert list(data) == ["services"]
+    assert [entry["name"] for entry in data["services"]] == ["taps"]
+
+
+def test_capabilities_of_unknown_service_is_404(orch):
+    # The name of a workload is not the name of a Service.
+    for name in ("nobody", "valve"):
+        response = send(orch, "capabilities", [name])
+        assert (response["status"], response["code"]) == ("error", 404)
+
+
+def test_capabilities_of_several_replicas_are_listed_once(scene):
+    orchestrator, address = scene
+    orchestrator.scale("sensors", 2)
+    wait_for(lambda: orchestrator.workload("sensors").ready == 2)
+
+    entry = listed(address, "readings")
+
+    assert len(entry["replicas"]) == 2
+    assert len(entry["capabilities"]) == 2
+
+
+def test_capabilities_stay_with_no_replica(scene):
+    orchestrator, address = scene
+    orchestrator.scale("sensors", 0)
+    wait_for(lambda: orchestrator.memory.get_agent("sensors") is None)
+
+    entry = listed(address, "readings")
+
+    assert entry["replicas"] == []
+    assert names_of(entry) == {"current", "echo"}
+
+
+def test_capabilities_are_those_of_the_class_that_runs(scene):
+    orchestrator, address = scene
+    # Without a rollout the replica goes on with the class it has.
+    orchestrator.apply(DeploymentSpec("sensors", AgentTemplate(Valve), 1))
+
+    assert names_of(listed(address, "readings")) == {"current", "echo"}
+
+
+def test_a_service_without_its_workload_has_nothing(scene):
+    orchestrator, address = scene
+    orchestrator.apply_service(ServiceSpec("empty", "nowhere"))
+
+    entry = listed(address, "empty")
+
+    assert (entry["replicas"], entry["capabilities"]) == ([], [])
 
 
 def test_invoke_returns_result_payload(orch):
-    response = send(orch, "invoke", ["sensors", "current"])
+    response = send(orch, "invoke", ["readings", "current"])
 
     assert response["status"] == "success"
     assert response["data"] == {
-        "agent": "sensors",
+        "service": "readings",
+        "replica": "sensors",
         "capability": "current",
         "result": {"A": 41.0, "B": 18.0},
     }
 
 
+def test_an_agent_cannot_be_called_by_name(orch):
+    response = send(orch, "invoke", ["sensors", "current"])
+
+    assert response["code"] == 404
+    assert "Unknown Service 'sensors'" in response["error"]
+    assert "ServiceSpec" in response["error"]
+
+
+def test_invoke_an_exact_replica(scene):
+    orchestrator, address = scene
+    orchestrator.scale("sensors", 2)
+    wait_for(lambda: orchestrator.workload("sensors").ready == 2)
+
+    for replica in listed(address, "readings")["replicas"]:
+        name = replica["name"]
+        answer = send(address, "invoke", ["readings", "current", {}, None, name])
+        assert answer["data"]["replica"] == name
+    refused = send(address, "invoke", ["readings", "current", {}, None, "valve"])
+    assert refused["code"] == 404
+
+
+def test_every_invoke_is_in_the_history(scene):
+    orchestrator, address = scene
+    send(address, "invoke", ["readings", "echo", {"zone": "A"}])
+    send(address, "invoke", ["readings", "echo", {"zone": 1}])
+
+    done, refused = orchestrator.event_bus.event_store.last(
+        n=10, event_name="CAPABILITY_INVOKED"
+    )
+
+    assert (done.category, done.agent, done.severity) == (
+        "capability",
+        "sensors",
+        "INFO",
+    )
+    assert float(done.data.pop("duration_ms")) >= 0
+    assert done.data == {
+        "service": "readings",
+        "client": "other",
+        "capability": "echo",
+        "side_effects": "False",
+        "outcome": "ok",
+        "args": '{"zone": "A"}',
+    }
+    # No replica took it.
+    assert (refused.agent, refused.severity) == (None, "ERROR")
+    assert refused.data["outcome"] == "400"
+
+
 def test_invoke_passes_arguments(orch):
-    response = send(orch, "invoke", ["sensors", "echo", {"zone": "A"}])
+    response = send(orch, "invoke", ["readings", "echo", {"zone": "A"}])
 
     assert response["data"]["result"] == "A"
 
 
 def test_invoke_unknown_capability_is_404(orch):
-    assert send(orch, "invoke", ["sensors", "nope"])["code"] == 404
+    assert send(orch, "invoke", ["readings", "nope"])["code"] == 404
 
 
 def test_invoke_side_effects_needs_invoke_control():
     with serving({"invoke", "capabilities"}) as (_, address):
-        denied = send(address, "invoke", ["valve", "open", {"zone": "A"}])
+        denied = send(address, "invoke", ["taps", "open", {"zone": "A"}])
         assert denied["status"] == "error"
         assert denied["code"] == 403
     with serving({"invoke", "invoke-control"}) as (_, address):
-        granted = send(address, "invoke", ["valve", "open", {"zone": "A"}])
+        granted = send(address, "invoke", ["taps", "open", {"zone": "A"}])
         assert granted["status"] == "success"
         assert granted["data"]["result"] == "open A"
 
@@ -156,8 +273,8 @@ def test_invoke_side_effects_needs_invoke_control():
 def test_production_preset_allows_reads_but_not_side_effects():
     with serving("production") as (_, address):
         assert send(address, "capabilities")["status"] == "success"
-        assert send(address, "invoke", ["sensors", "current"])["status"] == "success"
-        denied = send(address, "invoke", ["valve", "open", {"zone": "A"}])
+        assert send(address, "invoke", ["readings", "current"])["status"] == "success"
+        denied = send(address, "invoke", ["taps", "open", {"zone": "A"}])
         assert denied["code"] == 403
 
 
@@ -165,20 +282,20 @@ def test_default_none_allows_invoke_control(orch):
     allowed = send(orch, "commands")["data"]["allowed_commands"]
 
     assert "invoke-control" in allowed
-    response = send(orch, "invoke", ["valve", "open", {"zone": "B"}])
+    response = send(orch, "invoke", ["taps", "open", {"zone": "B"}])
     assert response["data"]["result"] == "open B"
 
 
 def test_invoke_with_malformed_args_is_400(orch):
-    assert send(orch, "invoke", ["sensors"])["code"] == 400
-    assert send(orch, "invoke", ["sensors", "current", [1]])["code"] == 400
+    assert send(orch, "invoke", ["readings"])["code"] == 400
+    assert send(orch, "invoke", ["readings", "current", [1]])["code"] == 400
     assert send(orch, "invoke", [1, "current"])["code"] == 400
     assert send(orch, "invoke", [])["code"] == 400
 
 
 def test_invoke_accepts_a_positive_timeout_as_fourth_argument(orch):
-    response = send(orch, "invoke", ["sensors", "echo", {"zone": "C"}, 2.5])
-    as_int = send(orch, "invoke", ["sensors", "current", {}, 3])
+    response = send(orch, "invoke", ["readings", "echo", {"zone": "C"}, 2.5])
+    as_int = send(orch, "invoke", ["readings", "current", {}, 3])
 
     assert response["status"] == "success"
     assert response["data"]["result"] == "C"
@@ -186,21 +303,22 @@ def test_invoke_accepts_a_positive_timeout_as_fourth_argument(orch):
 
 
 def test_invoke_rejects_a_timeout_that_is_not_a_positive_number(orch):
-    # One orchestrator for every value: each `orch` takes a port of PORTS.
-    for timeout in (0, -1, -0.5, "5", None, True, [5], {}):
-        response = send(orch, "invoke", ["sensors", "current", {}, timeout])
+    for timeout in (0, -1, -0.5, "5", True, [5], {}, float("inf"), float("nan"), 1e10):
+        response = send(orch, "invoke", ["readings", "current", {}, timeout])
 
         assert response["status"] == "error", timeout
         assert response["code"] == 400, timeout
         assert "timeout" in response["error"].lower(), timeout
 
-    too_many = send(orch, "invoke", ["sensors", "current", {}, 5, "extra"])
+    too_many = send(orch, "invoke", ["readings", "current", {}, 5, "sensors", "extra"])
     assert too_many["code"] == 400
     assert "Usage" in too_many["error"]
+    assert send(orch, "invoke", ["readings", "current", {}, 5, 7])["code"] == 400
+    assert send(orch, "invoke", ["readings", "current", {}, None])["code"] == 0
 
 
 def test_invoke_control_is_not_a_command(orch):
-    response = send(orch, "invoke-control", ["valve", "open"])
+    response = send(orch, "invoke-control", ["taps", "open"])
 
     assert response["status"] == "error"
     assert response["code"] == 400

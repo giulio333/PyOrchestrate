@@ -6,9 +6,10 @@ processing for the orchestrator. It encapsulates ZeroMQ command channel setup,
 command handler integration, and message processing logic.
 """
 
+import json
 import queue
 import time
-from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from typing import Any, Optional, TYPE_CHECKING
 
 from PyOrchestrate.core.utilities.messaging import (
@@ -17,15 +18,41 @@ from PyOrchestrate.core.utilities.messaging import (
     is_local_only,
 )
 from PyOrchestrate.core.utilities.command_handler import (
+    CommandException,
     CommandHandler,
     check_request_payload,
 )
 from PyOrchestrate.core.orchestrator.call_ledger import client_name
 from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
 from PyOrchestrate.core.orchestrator.event_store import EventStore
+from PyOrchestrate.core.orchestrator.service_call import Outcome
 
 if TYPE_CHECKING:
     from loguru import Logger
+
+
+@dataclass(frozen=True)
+class _ClientReply:
+    """Answer a client of the command interface, once the socket thread gets to it."""
+
+    outbox: "queue.SimpleQueue[_Answer]"
+    identity: bytes
+    request_id: Any
+    client: str
+    args: list
+    started: float
+
+    def send(self, outcome: Outcome) -> None:
+        self.outbox.put(_Answer(self, outcome, time.monotonic() - self.started))
+
+
+@dataclass(frozen=True)
+class _Answer:
+    """The outcome of an ``invoke``, to be recorded and sent."""
+
+    reply: _ClientReply
+    outcome: Outcome
+    seconds: float
 
 
 class CommandInterface:
@@ -42,15 +69,13 @@ class CommandInterface:
     This class provides clean lifecycle management with start/stop methods
     and automatic error handling with event store integration.
 
-    ``invoke`` is answered asynchronously: the request goes to a pool of worker
-    threads together with the identity of the client, and the socket thread
-    goes back to receiving at once. A worker queues the reply, and the socket
-    thread sends it after its next poll (every 50 ms at most), so a slow
-    capability does not hold up ``ps``, ``stop`` or other calls. Every other
-    command is executed and answered in the socket thread, in arrival order.
-    The arrival time of an ``invoke`` is taken in the socket thread and passed
-    to the worker: the call's deadline counts from it, so a call that waited
-    for a free worker past its deadline is answered 504 and never started.
+    ``invoke`` is answered later: the socket thread hands the call to the
+    `CapabilityBroker` with the identity of the client, and goes back to receiving
+    at once. The outcome is queued by whoever has it, and the socket thread records
+    it in the event history and sends it after its next poll (every 50 ms at most).
+    So no thread waits for a call, and a slow capability does not hold up ``ps`` or
+    the calls to other Services. Every other command is executed and answered in
+    the socket thread, in arrival order.
 
     Example:
         ```python
@@ -81,7 +106,6 @@ class CommandInterface:
         allowed_commands: set[str] | str | None,
         event_store: EventStore,
         logger: "Logger",
-        invoke_workers: int = 8,
     ):
         """
         Initialize the command interface.
@@ -95,8 +119,6 @@ class CommandInterface:
             allowed_commands: Set of allowed commands, preset name, or None for all
             event_store: EventStore for tracking command execution
             logger: Logger instance for logging
-            invoke_workers: Worker threads serving ``invoke`` commands, that is
-                the capability calls that can be waiting at once
         """
         self.orchestrator = orchestrator
         self.zmq_address = zmq_address
@@ -118,22 +140,17 @@ class CommandInterface:
         # Channel handler (will be started later)
         self._channel_handler: Optional[ChannelHandler] = None
 
-        # `invoke` runs here; the replies come back through the outbox, which
-        # only the channel handler thread empties: it owns the socket.
-        self._invoke_executor = ThreadPoolExecutor(
-            max_workers=invoke_workers, thread_name_prefix="OrchestratorInvoke"
-        )
-        self._outbox: "queue.SimpleQueue[tuple[bytes, ServiceMessage]]" = (
-            queue.SimpleQueue()
-        )
+        # Outcomes come from any thread, but only the channel handler thread owns the
+        # socket: it empties this.
+        self._outbox: "queue.SimpleQueue[_Answer]" = queue.SimpleQueue()
 
         if not is_local_only(zmq_address):
             self.logger.warning(
                 f"Command interface bound to {zmq_address}, which is reachable "
                 "from other hosts. It performs no authentication: any client "
                 "that reaches the port can run the allowed commands, including "
-                "'shutdown' and, through 'invoke', every capability the agents "
-                "declare, those with side effects too when 'invoke-control' is "
+                "'shutdown' and, through 'invoke', every capability of the "
+                "Services, those with side effects too when 'invoke-control' is "
                 "allowed. Bind tcp://127.0.0.1:5555 for local-only access, or "
                 "restrict allowed_commands."
             )
@@ -175,16 +192,12 @@ class CommandInterface:
         Stops the channel handler thread and closes the command channel.
         This method blocks until the handler thread terminates or timeout expires.
 
-        The ``invoke`` pool stops taking work first; calls not started yet are
-        cancelled, and replies not sent by then are discarded. A call still
-        running is not waited for: the orchestrator fails the pending
-        capability calls before stopping the interface, so its worker returns.
+        The answers that are ready are sent first. The orchestrator closes the
+        `CapabilityBroker` before it stops the interface, so every call has one.
 
         Args:
             timeout: Maximum time to wait for handler thread to stop (seconds)
         """
-        self._invoke_executor.shutdown(wait=False, cancel_futures=True)
-
         if self._channel_handler:
             self._channel_handler.stop(timeout=timeout)
             self._channel_handler = None
@@ -202,8 +215,7 @@ class CommandInterface:
         It validates the request, executes the command via CommandHandler, tracks
         errors to event store, and sends response back to the client.
 
-        An ``invoke`` is not executed here: it is handed to the worker pool with
-        the identity of the client, and answered once the call returns.
+        An ``invoke`` is only started here, and answered once its outcome is known.
 
         Args:
             request_msg: ServiceMessage containing command request
@@ -227,7 +239,7 @@ class CommandInterface:
                 raise ValueError("Command is required")
 
             if command == "invoke":
-                self._dispatch_invoke(request_msg, request_id)
+                self._start_invoke(request_msg, request_id)
                 return
 
             response_msg = self._execute(request_msg, request_id)
@@ -255,29 +267,19 @@ class CommandInterface:
                     ),
                 )
 
-    def _execute(
-        self,
-        request_msg: ServiceMessage,
-        request_id: Any,
-        received_at: float | None = None,
-    ) -> ServiceMessage:
+    def _execute(self, request_msg: ServiceMessage, request_id: Any) -> ServiceMessage:
         """
         Execute a command and return its response, errors included.
 
         Args:
             request_msg: The validated command request.
             request_id: Identifier of the request, echoed in an error response.
-            received_at: Arrival time of an ``invoke``; None for the others.
 
         Returns:
             ServiceMessage: The response to send to the client.
         """
         try:
-            if received_at is None:
-                return self.command_handler.execute_command_msg(request_msg)
-            return self.command_handler.execute_command_msg(
-                request_msg, received_at=received_at
-            )
+            return self.command_handler.execute_command_msg(request_msg)
         except Exception as e:
             # Convert command execution errors to structured error responses
             self.logger.warning(f"Command handling failed: {e}")
@@ -289,65 +291,103 @@ class CommandInterface:
                 request_id=request_id,
             )
 
-    def _dispatch_invoke(self, request_msg: ServiceMessage, request_id: Any) -> None:
+    def _start_invoke(self, request_msg: ServiceMessage, request_id: Any) -> None:
         """
-        Hand an ``invoke`` to the worker pool, to be answered when it returns.
+        Hand an ``invoke`` to the broker, to be answered when its outcome is known.
 
         Args:
             request_msg: The validated ``invoke`` request.
             request_id: Identifier of the request.
         """
-        # Taken here, in the socket thread, not when a worker picks it up.
-        received_at = time.time()
         identity = self.command_channel.last_identity
         if identity is None:
             raise RuntimeError("no client identity to answer the invoke to")
+        args = request_msg.payload.get("args", [])
+        reply = _ClientReply(
+            self._outbox,
+            identity,
+            request_id,
+            client_name(request_msg.sender),
+            args,
+            time.monotonic(),
+        )
         try:
-            self._invoke_executor.submit(
-                self._run_invoke, identity, request_msg, request_id, received_at
+            call = self.command_handler.service_call(
+                args, sender=request_msg.sender, received_at=time.time(), reply=reply
             )
-        except RuntimeError:
-            # The pool is shut down: the interface is stopping.
-            self.command_channel.send(
-                "cli",
+        except CommandException as error:
+            self.command_channel.send_to(
+                identity,
                 ServiceMessage.create_command_response(
-                    sender="orchestrator",
+                    sender="command_handler",
                     status="error",
-                    error="command interface is stopping",
-                    code=503,
+                    error=str(error),
+                    code=error.code,
                     request_id=request_id,
                 ),
             )
-
-    def _run_invoke(
-        self,
-        identity: bytes,
-        request_msg: ServiceMessage,
-        request_id: Any,
-        received_at: float,
-    ) -> None:
-        """
-        Execute an ``invoke`` in a worker thread and queue its reply.
-
-        Args:
-            identity: Identity of the client that sent the request.
-            request_msg: The ``invoke`` request.
-            request_id: Identifier of the request.
-            received_at: ``time.time()`` when the socket thread received it.
-        """
-        response = self._execute(request_msg, request_id, received_at=received_at)
-        self._outbox.put((identity, response))
+            return
+        self.orchestrator.capability_broker.submit(call)
 
     def _send_ready_replies(self) -> None:
         """
-        Send the replies the workers queued; runs in the channel handler thread.
+        Record and send the outcomes that are ready; runs in the socket thread.
         """
         while True:
             try:
-                identity, response_msg = self._outbox.get_nowait()
+                answer = self._outbox.get_nowait()
             except queue.Empty:
                 return
-            self.command_channel.send_to(identity, response_msg)
+            try:
+                self._record_invoke(answer)
+            finally:
+                self._answer(answer)
+
+    def _answer(self, answer: _Answer) -> None:
+        """Send the outcome of an ``invoke`` to its client."""
+        reply, outcome = answer.reply, answer.outcome
+        service, capability = reply.args[:2]
+        error = outcome.error
+        self.command_channel.send_to(
+            reply.identity,
+            ServiceMessage.create_command_response(
+                sender="command_handler",
+                status="error" if error else "success",
+                error=str(error) if error else None,
+                code=error.code if error else 0,
+                data=(
+                    None
+                    if error
+                    else {
+                        "service": service,
+                        "replica": outcome.replica,
+                        "capability": capability,
+                        "result": outcome.result,
+                    }
+                ),
+                request_id=reply.request_id,
+            ),
+        )
+
+    def _record_invoke(self, answer: _Answer) -> None:
+        """Record one ``invoke`` in the event store; the result is not kept."""
+        reply, outcome = answer.reply, answer.outcome
+        service, capability, *rest = reply.args
+        self.event_store.record(
+            category="capability",
+            event_name="CAPABILITY_INVOKED",
+            agent=outcome.replica,
+            severity="ERROR" if outcome.error else "INFO",
+            data={
+                "service": service,
+                "client": reply.client,
+                "capability": capability,
+                "side_effects": str(outcome.side_effects),
+                "outcome": str(outcome.error.code) if outcome.error else "ok",
+                "duration_ms": str(round(answer.seconds * 1000)),
+                "args": json.dumps(rest[0] if rest else {}, default=str),
+            },
+        )
 
     def _record_error(self, error: Exception) -> None:
         """
