@@ -6,6 +6,7 @@ import json
 import threading
 import time
 import uuid
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +21,14 @@ from PyOrchestrate.core.capabilities.service import (
     valid_name,
     MAX_SERVICE_TIMEOUT,
 )
+from PyOrchestrate.core.orchestrator.call_ledger import (
+    Caller,
+    CallLedger,
+    Calls,
+    Connection,
+    Refusals,
+    client_name,
+)
 from PyOrchestrate.core.orchestrator.memory import AgentLifecycleState, AgentEntry
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
 
@@ -30,7 +39,18 @@ if TYPE_CHECKING:
     from PyOrchestrate.core.orchestrator.memory import OMemory
     from PyOrchestrate.core.utilities.messaging import MessageChannel
 
-__all__ = ["CapabilityBroker"]
+__all__ = ["CapabilityBroker", "Traffic"]
+
+
+@dataclass(frozen=True)
+class Traffic:
+    """The calls of the agents, the Routes and the clients, read at one moment."""
+
+    calls: dict[Connection, Calls]
+    running: dict[Connection, int]
+    """How many calls still wait for their answer, for the connections with some."""
+    refusals: dict[tuple[Caller, str], Refusals]
+    """By caller and Service."""
 
 
 @dataclass(frozen=True)
@@ -68,6 +88,7 @@ class _QueuedCall:
     args: dict[str, Any]
     allow_side_effects: bool
     reply: _ServiceReply
+    caller: Caller | None
 
 
 @dataclass
@@ -78,6 +99,8 @@ class _PendingCall:
     key: AttemptKey
     service_reply: _ServiceReply | None = None
     deadline: float = float("inf")
+    connection: Connection | None = None
+    """None when nobody said who calls."""
     done: threading.Event = field(default_factory=threading.Event)
     result: Any = None
     error: CapabilityError | None = None
@@ -104,7 +127,9 @@ class CapabilityBroker:
     `advance_services`, called by the router after every read, hands it to the
     first replica that is free. `invoke_service` never waits for a replica.
 
-    Every `invoke` is recorded in the `EventStore`, errors included.
+    Every `invoke` is recorded in the `EventStore`, errors included. Service calls
+    are not, as they would push the other events out: `traffic` tells how many there
+    were, with those of the callers that said who they are.
     """
 
     def __init__(
@@ -144,6 +169,7 @@ class CapabilityBroker:
         # Service calls of the agents that found every replica busy, oldest first.
         self._queued: list[_QueuedCall] = []
         self._services: dict[str, ServiceSpec] = {}
+        self._ledger = CallLedger()
         self._closed = False
 
     def invoke(
@@ -155,6 +181,7 @@ class CapabilityBroker:
         allow_side_effects: bool,
         timeout: float | None = None,
         started_at: float | None = None,
+        client: str | None = None,
     ) -> Any:
         """Call a capability of an agent and wait for its result.
 
@@ -170,6 +197,8 @@ class CapabilityBroker:
                 orchestrator; the budget is counted from it. None counts it
                 from now. A call whose deadline has already passed is answered
                 504 without being sent to the agent.
+            client: Which client of the command interface calls, for `traffic`.
+                None leaves the call out of it.
 
         Returns:
             The capability's result, JSON-ready.
@@ -187,7 +216,8 @@ class CapabilityBroker:
         outcome = "error"
         try:
             spec = self._check(agent_name, capability, args, allow_side_effects)
-            result = self._call(agent_name, spec, args, timeout, started_at)
+            caller = None if client is None else Caller("client", client_name(client))
+            result = self._call(agent_name, spec, args, timeout, started_at, caller)
             outcome = "ok"
             return result
         except CapabilityError as error:
@@ -216,6 +246,21 @@ class CapabilityBroker:
         with self._lock:
             del self._services[name]
 
+    def traffic(self) -> Traffic:
+        """Return what was called since the orchestrator started, and by whom."""
+        with self._lock:
+            running = Counter(
+                call.connection
+                for call in self._pending.values()
+                if call.connection is not None
+            )
+            return Traffic(self._ledger.calls(), dict(running), self._ledger.refusals())
+
+    def _refuse_unlocked(self, caller: Caller | None, service: Any, code: int) -> None:
+        """Count a Service call that will not reach a replica."""
+        if caller is not None and valid_name(service) and not self._closed:
+            self._ledger.refused(caller, service, code, time.time())
+
     def route_service(
         self, sender: str, key: AttemptKey, payload: dict[str, Any]
     ) -> None:
@@ -241,16 +286,24 @@ class CapabilityBroker:
                 reply = _ServiceReply(key, entry.service_replies, request_id, now + 1)
                 reply.send(error=CapabilityError("Invalid Service deadline", 400))
                 return
+            workload = entry.workload_name
+            caller = None if workload is None else Caller("workload", workload)
             if deadline <= now:
+                self._refuse_unlocked(caller, payload.get("service"), 504)
                 return
             reply = _ServiceReply(key, entry.service_replies, request_id, deadline)
             try:
-                self._admit_service(payload, reply, now)
+                self._admit_service(payload, reply, now, caller)
             except CapabilityError as error:
+                self._refuse_unlocked(caller, payload.get("service"), error.code)
                 reply.send(error=error)
 
     def _admit_service(
-        self, payload: dict[str, Any], reply: _ServiceReply, now: float
+        self,
+        payload: dict[str, Any],
+        reply: _ServiceReply,
+        now: float,
+        caller: Caller | None,
     ) -> None:
         if self._closed:
             raise CapabilityError("orchestrator is shutting down", 503)
@@ -278,7 +331,7 @@ class CapabilityBroker:
             raise CapabilityError(
                 f"This agent already has {pending} Service calls pending", 429
             )
-        call = _QueuedCall(service, capability, args, consent, reply)
+        call = _QueuedCall(service, capability, args, consent, reply, caller)
         try:
             self._dispatch_queued_unlocked(call)
         except CapabilityError as error:
@@ -294,6 +347,7 @@ class CapabilityBroker:
             allow_side_effects=call.allow_side_effects,
             deadline=call.reply.deadline,
             service_reply=call.reply,
+            caller=call.caller,
         )
 
     def invoke_service(
@@ -304,8 +358,13 @@ class CapabilityBroker:
         *,
         allow_side_effects: bool,
         deadline: float,
+        route: str | None = None,
     ) -> Any:
-        """Invoke a Service from a trusted adapter using an absolute deadline."""
+        """Invoke a Service from a trusted adapter using an absolute deadline.
+
+        ``route`` is the address of the Route that calls, for `traffic`; None leaves
+        the call out of it.
+        """
         if not (
             valid_name(service)
             and valid_name(capability)
@@ -316,14 +375,20 @@ class CapabilityBroker:
             and -float("inf") < deadline < float("inf")
         ):
             raise CapabilityError("Invalid Service request", 400)
+        caller = None if route is None else Caller("route", route)
         with self._lock:
-            request_id, call = self._dispatch_service_unlocked(
-                service,
-                capability,
-                args,
-                allow_side_effects=allow_side_effects,
-                deadline=deadline,
-            )
+            try:
+                request_id, call = self._dispatch_service_unlocked(
+                    service,
+                    capability,
+                    args,
+                    allow_side_effects=allow_side_effects,
+                    deadline=deadline,
+                    caller=caller,
+                )
+            except CapabilityError as error:
+                self._refuse_unlocked(caller, service, error.code)
+                raise
         return self._wait_for_result(request_id, call)
 
     def _dispatch_service_unlocked(
@@ -335,6 +400,7 @@ class CapabilityBroker:
         allow_side_effects: bool,
         deadline: float,
         service_reply: _ServiceReply | None = None,
+        caller: Caller | None = None,
     ) -> tuple[str, _PendingCall]:
         if self._closed:
             raise CapabilityError("orchestrator is shutting down", 503)
@@ -353,8 +419,24 @@ class CapabilityBroker:
         call = _PendingCall(entry.name, key, service_reply, deadline)
         self._pending[request_id] = call
         self._executing[request_id] = key
+        self._count_unlocked(call, caller, service, entry, capability)
         self._send_unlocked(channel, entry.name, request_id, spec, args, deadline)
         return request_id, call
+
+    def _count_unlocked(
+        self,
+        call: _PendingCall,
+        caller: Caller | None,
+        service: str | None,
+        entry: AgentEntry,
+        capability: str,
+    ) -> None:
+        """Count a call that leaves for a replica, if it is known who makes it."""
+        if caller is not None and entry.workload_name is not None:
+            call.connection = Connection(
+                caller, service, entry.workload_name, capability
+            )
+            self._ledger.sent(call.connection, time.time())
 
     def _select_service(
         self, service: str, capability: str, args: dict[str, Any], consent: bool
@@ -413,6 +495,7 @@ class CapabilityBroker:
         for call in self._queued:
             if call.reply.deadline <= now:
                 # The caller has given up and raised the error on its own side.
+                self._refuse_unlocked(call.caller, call.service, 504)
                 continue
             if call.reply.caller in self._stopping:
                 # It may still wait for the answer, in `on_stop()`.
@@ -426,6 +509,7 @@ class CapabilityBroker:
                     continue
                 except CapabilityError as error:
                     if error.code not in (409, 429):
+                        self._refuse_unlocked(call.caller, call.service, error.code)
                         call.reply.send(error=error)
                         continue
                     unavailable.add(target)
@@ -602,6 +686,7 @@ class CapabilityBroker:
         args: dict[str, Any],
         timeout: float | None,
         started_at: float | None,
+        caller: Caller | None,
     ) -> Any:
         """Queue the request, then wait for its outcome: 409, 429 and later."""
         limit = min(timeout or spec.timeout, spec.timeout)
@@ -616,7 +701,8 @@ class CapabilityBroker:
             )
         request_id = uuid.uuid4().hex
         with self._lock:
-            call, channel = self._register(agent_name, request_id, deadline)
+            call, channel, entry = self._register(agent_name, request_id, deadline)
+            self._count_unlocked(call, caller, None, entry, spec.name)
             self._send_unlocked(channel, agent_name, request_id, spec, args, deadline)
         return self._wait_for_result(
             request_id,
@@ -661,7 +747,7 @@ class CapabilityBroker:
 
     def _register(
         self, agent_name: str, request_id: str, deadline: float
-    ) -> tuple[_PendingCall, MessageChannel]:
+    ) -> tuple[_PendingCall, MessageChannel, AgentEntry]:
         """Register a direct call under the broker lock."""
         if self._closed:
             raise CapabilityError("orchestrator is shutting down", 503)
@@ -686,7 +772,7 @@ class CapabilityBroker:
         call = _PendingCall(agent_name, key, deadline=deadline)
         self._pending[request_id] = call
         self._executing[request_id] = key
-        return call, channel
+        return call, channel, entry
 
     def _fail_unlocked(self, request_ids: list[str], message: str, code: int) -> None:
         """Fail the given calls; the caller holds the lock."""
