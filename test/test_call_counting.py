@@ -276,3 +276,20 @@ def test_calls_to_a_service_stay_out_of_the_history(ready):
 
     events = ready.engine.capability_broker.event_store.last(1000)
     assert [event for event in events if event.category == "capability"] == []
+
+
+@pytest.mark.parametrize("stop", ["scale", "remove"])
+def test_a_caller_stopped_while_in_line_was_refused(ready, stop):
+    broker = ready.engine.capability_broker
+    ready.hold()
+    waiting = ready.call(timeout=10)
+    wait_for(lambda: broker._queued)
+    if stop == "scale":
+        ready.engine.scale("consumer", 0)
+    else:
+        ready.engine.remove("consumer")
+    assert code_of(waiting) == 503
+
+    wait_for(lambda: broker.traffic().refusals)
+    refusals = broker.traffic().refusals[CONSUMER, "reports"]
+    assert (refusals.count, refusals.code) == (1, 503)

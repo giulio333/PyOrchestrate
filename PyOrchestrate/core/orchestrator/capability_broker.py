@@ -499,6 +499,7 @@ class CapabilityBroker:
                 continue
             if call.reply.caller in self._stopping:
                 # It may still wait for the answer, in `on_stop()`.
+                self._refuse_unlocked(call.caller, call.service, 503)
                 error = CapabilityError("The calling agent is stopping", 503)
                 call.reply.send(error=error)
                 continue
@@ -589,6 +590,9 @@ class CapabilityBroker:
             for request_id, call in list(self._pending.items()):
                 if call.service_reply is not None and call.service_reply.caller == key:
                     del self._pending[request_id]
+            for queued in self._queued:
+                if queued.reply.caller == key:
+                    self._refuse_unlocked(queued.caller, queued.service, 503)
             self._queued = [call for call in self._queued if call.reply.caller != key]
 
     def resolve(self, agent_name: str, payload: dict[str, Any]) -> None:

@@ -11,15 +11,22 @@ from PyOrchestrate.core.agent.class_parts import (
     codes_in,
     function_of,
     functions_under,
-    names_in,
 )
 from PyOrchestrate.core.agent.template_info import user_classes
 
 _CALL = "call_service"
-# They take no part in the arguments of a call.
+# They do nothing to the stack that is of interest here.
 _IGNORED = {
-    *("CACHE", "EXTENDED_ARG", "KW_NAMES", "NOP", "NOT_TAKEN", "PUSH_NULL", "RESUME"),
+    *("CACHE", "EXTENDED_ARG", "KW_NAMES", "NOP", "NOT_TAKEN", "PRECALL", "RESUME"),
 }
+_JUMPS = {*dis.hasjrel, *dis.hasjabs}
+# What pushes values without touching those already there.
+_PUSHES = (
+    *("LOAD_CONST", "LOAD_FAST", "LOAD_GLOBAL", "LOAD_NAME", "LOAD_DEREF"),
+    *("LOAD_CLOSURE", "LOAD_SMALL_INT", "PUSH_NULL"),
+)
+_ATTRIBUTES = ("LOAD_ATTR", "LOAD_METHOD", "LOAD_SUPER_ATTR")
+_Names = tuple[str | None, str | None]
 _found: WeakKeyDictionary[type, "tuple[WrittenCall, ...]"] = WeakKeyDictionary()
 
 
@@ -64,77 +71,129 @@ def _calls_of(cls: type) -> Iterator[WrittenCall]:
         for function in functions_under(method):
             file = Path(function.__code__.co_filename).name
             for code in codes_in(function.__code__):
-                for service, capability, line in _read(code):
+                for service, capability, line in _calls_in(code):
                     yield WrittenCall(service, capability, file, line)
 
 
 def _methods(cls: type) -> Iterator[FunctionType]:
     """Yield what the user wrote, without the methods that an override replaces."""
     replaced: set[str] = set()
+    bases = {base.__name__ for base in cls.__mro__[1:]}
     for owner in user_classes(cls):
         for name, value in vars(owner).items():
-            found = function_of(value)
-            if found is None or name in replaced:
+            if name in replaced:
                 continue
-            yield found[1]
-            if name not in names_in(found[1]):  # It does not call the one of a base.
+            found = function_of(value)
+            if found is not None:
+                yield found[1]
+            if found is None or not _calls_base(found[1], name, bases):
                 replaced.add(name)
 
 
-def _read(code: CodeType) -> Iterator[tuple[str | None, str | None, int | None]]:
+def _calls_base(function: FunctionType, name: str, bases: set[str]) -> bool:
+    """Tell whether a method uses the one of a base: ``super().name``, ``Base.name``."""
+    for item in functions_under(function):
+        for code in codes_in(item.__code__):
+            listed = _instructions(code)
+            for at, found in enumerate(listed):
+                if found.argval != name or found.opname not in _ATTRIBUTES:
+                    continue
+                if found.opname == "LOAD_SUPER_ATTR" or not at:
+                    return True
+                before = listed[at - 1]
+                if before.opname.startswith("LOAD_") and before.argval in bases:
+                    return True
+                if before.opname == "CALL":  # Of `super`, before Python 3.12.
+                    called = listed[at - 2 - (before.arg or 0)]
+                    if called.argval == "super":
+                        return True
+    return False
+
+
+def _instructions(code: CodeType) -> list[dis.Instruction]:
+    return [item for item in dis.get_instructions(code) if item.opname not in _IGNORED]
+
+
+def _calls_in(code: CodeType) -> Iterator[tuple[str | None, str | None, int | None]]:
     """Yield Service, capability and line of each call in a piece of code."""
     listed = list(dis.get_instructions(code))
     for at, item in enumerate(listed):
-        if item.argval != _CALL or item.opname not in ("LOAD_ATTR", "LOAD_METHOD"):
-            continue
-        rest = listed[at + 1 :]
-        line = item.positions.lineno if item.positions else None
-        yield *_names(code, rest), line
+        if item.argval == _CALL and item.opname in _ATTRIBUTES:
+            line = item.positions.lineno if item.positions else None
+            yield *_arguments(code, item, listed[at + 1 :]), line
 
 
-def _names(
-    code: CodeType, rest: list[dis.Instruction]
-) -> tuple[str | None, str | None]:
-    """Return Service and capability, given the instructions after ``call_service``."""
-    loaded = [item for item in rest if item.opname not in _IGNORED]
-    first = _text(loaded)
-    # Where the second argument starts is known only after a first one of one step.
-    second = _text(loaded[1:]) if first is not None else None
-    keywords = _keywords(code, rest)
-    if "service" in keywords:
-        found = dict(zip(keywords, (first, second)))
-        return found.get("service"), found.get("capability")
-    if "capability" in keywords and keywords[0] != "capability":
-        return first, None
-    return first, second
+def _arguments(
+    code: CodeType, loaded: dis.Instruction, rest: list[dis.Instruction]
+) -> _Names:
+    """Return the Service and the capability given to a ``call_service``.
 
-
-def _text(loaded: list[dis.Instruction]) -> str | None:
-    """Return the text loaded first, None if it is a piece of something longer."""
-    if not loaded or not loaded[0].opname.startswith("LOAD_CONST"):
-        return None
-    value, depth = loaded[0].argval, 1
-    if not isinstance(value, str):
-        return None
-    for item in loaded[1:]:
-        effect = dis.stack_effect(item.opcode, item.arg, jump=False)
-        depth += effect
-        if depth < 1:  # The call took it.
-            return value
-        if depth == 1 and effect <= 0:  # An f-string or an operator did.
-            return None
-    return None
-
-
-def _keywords(code: CodeType, rest: list[dis.Instruction]) -> tuple[str, ...]:
-    """Return the names of the arguments passed by keyword, up to the next call."""
+    It follows what the interpreter would have on its stack, from ``call_service`` to
+    what takes it. Whatever is not surely a piece of text, or not surely an argument
+    of that call, is None.
+    """
+    # The method, with the object it is bound to when it is called at once.
+    effect = dis.stack_effect(loaded.opcode, loaded.arg)
+    taken = {"LOAD_ATTR": 1, "LOAD_METHOD": 1, "LOAD_SUPER_ATTR": 3}[loaded.opname]
+    stack: list[object] = [None] * (effect + taken)
+    keywords: tuple[str, ...] = ()
     for item in rest:
-        if item.argval == _CALL:
+        if item.opname == "KW_NAMES":  # Up to Python 3.12, just before the call.
+            keywords = code.co_consts[item.arg or 0]
+        if item.opname in _IGNORED:
+            continue
+        if item.opcode in _JUMPS or item.opname == "SWAP":
             break
-        names = item.argval
-        if item.opname == "KW_NAMES" and item.arg is not None:
-            # Python 3.11 tells the index of the constant only.
-            names = code.co_consts[item.arg]
-        if isinstance(names, tuple) and ("service" in names or "capability" in names):
-            return names
-    return ()
+        effect = dis.stack_effect(item.opcode, item.arg)
+        if item.opname in ("CALL", "CALL_KW"):
+            if item.opname == "CALL_KW":  # From Python 3.13, on top of the stack.
+                keywords = _as_names(stack.pop())
+            count = item.arg or 0
+            if count + 2 >= len(stack):
+                return _given(stack, count, keywords)
+            del stack[len(stack) - count - 2 :]
+            stack.append(None)
+            keywords = ()
+            continue
+        if item.opname.startswith(_PUSHES):
+            text = item.argval if item.opname.startswith("LOAD_CONST") else None
+            stack += [text] * effect
+            continue
+        # The rest leaves one value, or two for a method, in place of what it takes.
+        left = 2 if effect > 0 and item.opname in _ATTRIBUTES else 1
+        if left - effect >= len(stack):
+            break
+        if left > effect:
+            del stack[effect - left :]
+        stack += [None] * left
+    return None, None
+
+
+def _as_names(value: object) -> tuple[str, ...]:
+    return value if isinstance(value, tuple) else ()
+
+
+def _given(stack: list[object], count: int, keywords: tuple[str, ...]) -> _Names:
+    """Return the two names, from the stack at the call that takes ``call_service``.
+
+    Args:
+        stack: From ``call_service`` up; what is under it is not known.
+        count: How many arguments the call has, those by keyword included.
+        keywords: The names of the last ones.
+    """
+    if len(stack) == count + 2:  # It is what is called.
+        arguments = stack[2:]
+        first_keyword = count - len(keywords)
+        by_name = dict(zip(keywords, arguments[first_keyword:]))
+        positional = arguments[:first_keyword]
+    elif len(stack) <= count:  # Passed on: what follows it, by position, is for it.
+        by_name = {}
+        positional = stack[1 : max(1, len(stack) - len(keywords))]
+    else:
+        return None, None
+    names = dict(zip(("service", "capability"), positional)) | by_name
+    service, capability = names.get("service"), names.get("capability")
+    return (
+        service if isinstance(service, str) else None,
+        capability if isinstance(capability, str) else None,
+    )
