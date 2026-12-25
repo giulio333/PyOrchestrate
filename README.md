@@ -235,7 +235,7 @@ with an empty agent list. Runtime commands use ZeroMQ.
 | `history` / `history-stats` | event history and aggregated statistics |
 | `stats` | live resource usage, like `docker stats` |
 | `commands` | list the commands this orchestrator allows |
-| `capabilities` / `invoke` | list the capabilities agents declare and call one |
+| `capabilities` / `invoke` | list the capabilities of the Services and call one |
 | `agents [CLASS]` | show how the agent classes in use are made, and what to correct in them |
 | `shutdown` | shut the orchestrator down gracefully |
 
@@ -263,7 +263,7 @@ unless you add `--allow-control`. HTTP does not encrypt the token, so do this on
 on a network you trust.
 
 `pyorchestrate-mcp` exposes the orchestrator to AI applications
-over the Model Context Protocol, each agent capability as a tool (requires the
+over the Model Context Protocol, each capability of a Service as a tool (requires the
 `mcp` extra).
 
 → [CLI reference](https://pyorchestrate.mintlify.app/cli/index) ·

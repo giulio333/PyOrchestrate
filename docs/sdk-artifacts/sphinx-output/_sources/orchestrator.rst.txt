@@ -140,3 +140,8 @@ PyOrchestrate.core.orchestrator.service_call
 --------------------------------------------
 
 .. automodule:: PyOrchestrate.core.orchestrator.service_call
+
+PyOrchestrate.core.orchestrator.service_listing
+-----------------------------------------------
+
+.. automodule:: PyOrchestrate.core.orchestrator.service_listing

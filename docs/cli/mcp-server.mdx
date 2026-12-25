@@ -4,7 +4,7 @@ title: MCP Server
 
 # PyOrchestrate MCP Server
 
-`pyorchestrate-mcp` exposes a running orchestrator to AI applications that speak the [Model Context Protocol](https://modelcontextprotocol.io) — Claude Desktop, Claude Code, Codex and other MCP clients. The model can then list the agents, read their state, statistics and event history, call the [capabilities](/learn/agents/capabilities) the agents declare and, with `--allow-control`, scale Deployments and cancel Jobs.
+`pyorchestrate-mcp` exposes a running orchestrator to AI applications that speak the [Model Context Protocol](https://modelcontextprotocol.io) — Claude Desktop, Claude Code, Codex and other MCP clients. The model can then list the agents, read their state, statistics and event history, call the [capabilities](/learn/agents/capabilities) of the Services and, with `--allow-control`, scale Deployments and cancel Jobs.
 
 It is a thin adapter, like the [web interface](/cli/web-interface): every tool call becomes a command sent to the orchestrator's ZeroMQ [command interface](/advanced/orchestrator-internals/command-interface), and the orchestrator decides what is permitted.
 
@@ -38,6 +38,7 @@ The orchestrator must have its command interface enabled. See [CLI Configuration
 |---|---|---|
 | `--address` | `tcp://127.0.0.1:5555` | ZeroMQ address of the orchestrator command interface |
 | `--allow-control` | disabled | Also expose `scale_workload`, `cancel_job`, `rerun_job` and the capabilities declared with side effects |
+| `--service NAME` | all | Show only the capabilities of this Service; repeat it for more. See [Capability Tools](#capability-tools) |
 | `--timeout` | `5.0` | Seconds each tool call waits for the orchestrator; must be positive. A capability tool may wait longer, see [Capability Tools](#capability-tools) |
 
 ## Configure a Client
@@ -92,7 +93,7 @@ Enable `--allow-control` to expose Deployment scaling, Job cancellation and reru
 | `stats` | `stats` | CPU, memory, threads and uptime per agent |
 | `history` | `history` | Most recent events, filtered by agent or event name; `last` from 1 to 1000 |
 | `history_stats` | `history-stats` | Number of events of each type, optionally for one agent |
-| `list_capabilities` | `capabilities` | The capabilities of each agent, or of one, with the agent's state and readiness |
+| `list_capabilities` | `capabilities` | The capabilities of each Service, or of one, with the state and readiness of its replicas |
 | `scale_workload` | `scale_workload` | Set a Deployment target with `--allow-control` |
 | `cancel_job` | `cancel_job` | Cancel a Job with `--allow-control` |
 | `rerun_job` | `rerun_job` | [Run an ended Job again](/learn/orchestrator/jobs#run-a-job-again) with `--allow-control` |
@@ -101,7 +102,7 @@ The tools return the `data` object of the response documented in [Runtime Comman
 
 `scale_workload`, `cancel_job` and `rerun_job` are marked as not read-only, and the last two as destructive too: a cancelled Job cannot be resumed, only run again from the beginning, and every rerun carries out the work of the Job once more. Whether you are asked to confirm a call depends on the client and its settings. `shutdown` is never exposed.
 
-Besides these, every capability an agent declares is a tool of its own, described below.
+Besides these, every capability of a Service is a tool of its own, described below.
 
 <Note>
 `stats` measures processes. A thread agent runs inside the orchestrator's process and has no process of its own, so its `pid` is `null` and its resource fields are `N/A`.
@@ -113,17 +114,18 @@ Stopping is asynchronous. The orchestrator tracks the attempt until the [runtime
 
 ## Capability Tools
 
-Each [capability](/learn/agents/capabilities) becomes a tool named `<agent>__<capability>` — for the [garden example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_capabilities.py), `sensors__moisture` and `valve__open`. The tool's description is the capability's `description`, and its input schema is the schema generated from the method's annotations. Calling it sends `invoke` to the orchestrator and returns the capability's result as JSON text.
+Each [capability](/learn/agents/capabilities) of a Service becomes a tool named `<service>__<capability>` — for the [garden example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_capabilities.py), `sensors__moisture` and `valve__open`. The tool's description is the capability's `description`, and its input schema is the schema generated from the method's annotations. Calling it sends `invoke` to the orchestrator, which picks a free replica, and returns the capability's result as JSON text. There is one tool however many replicas run.
 
 - **Names.** Every character outside `[A-Za-z0-9_-]` becomes `_`. A name longer than 64 characters, or one already taken — by a fixed tool or by an earlier capability — is skipped, with a warning on stderr.
+- **Which Services.** All of them, or those named with `--service`. The option limits what the model sees, not what can be called: the command interface does not check who calls. A workload without a Service has no tool.
 - **Side effects.** A capability declared with `side_effects=True` is listed only with `--allow-control`, and marked as destructive. Whether a call requires your confirmation depends on the client and its settings. The others are marked read-only.
-- **Waiting.** A capability tool waits for the longer of `--timeout` and the capability's own `timeout` plus five seconds, so the orchestrator's `504` arrives before the server gives up.
-- **Errors.** A refused or failed call comes back as a tool error with the code and the message listed in [Capabilities — Errors](/learn/agents/capabilities#errors), for example `409: Agent 'valve' is not running or not ready`. `list_capabilities` tells the model which agents are ready.
+- **Waiting.** When every replica is busy the call waits for one, for at most the capability's `timeout`, and then has that long to run. The tool waits for the longer of `--timeout` and twice that `timeout` plus five seconds, so the orchestrator's `504` arrives before the server gives up.
+- **Errors.** A refused or failed call comes back as a tool error with the code and the message listed in [Capabilities — Errors](/learn/agents/capabilities#errors), for example `409: Service 'valve' has no ready replica`. `list_capabilities` tells the model which replicas are ready.
 
 The server asks the orchestrator for its capabilities every time the client lists the tools. If the orchestrator does not answer, or refuses the `capabilities` command, only the fixed tools are listed and a warning is written on stderr.
 
 <Note>
-MCP clients usually read the tool list once, when they connect. Reconnect the client to discover tools for replicas that appeared after it first read the tool list.
+MCP clients usually read the tool list once, when they connect. Reconnect the client to discover the tools of a Service registered after that. More or fewer replicas change nothing in the list.
 </Note>
 
 ## Permissions

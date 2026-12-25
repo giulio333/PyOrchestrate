@@ -25,7 +25,7 @@ Advanced commands for real-time control of running orchestrators:
 - **Workloads**: `workloads` and `workload-status` inspect desired and observed state, `scale` and `cancel` change intent and `rerun` runs an ended Job again
 - **Manifest changes**: `apply` - [Apply a changed YAML manifest](/cli/configuration#apply-changes) without a restart
 - **Command permissions**: `commands` - Show which runtime commands are allowed
-- **Agent capabilities**: `capabilities`/`invoke` - List the [capabilities](/learn/agents/capabilities) agents declare and call them
+- **Agent capabilities**: `capabilities`/`invoke` - List the [capabilities](/learn/agents/capabilities) of the Services and call them
 - **Agent classes**: `agents` - [Show how an agent class is made](/cli/runtime-commands#agents) and what to correct in it
 - **Event tracking**: `history`/`history-stats` - Get event history and statistics
 - **Real-time monitoring**: `stats` - Continuous monitoring like `docker stats`
@@ -132,7 +132,7 @@ graph TD
 ## Security Considerations
 
 - **Network binding**: `command_zmq_address` defaults to `tcp://127.0.0.1:5555`, reachable from this machine only
-- **Remote exposure**: Binding to `tcp://*:5555` exposes the command interface on every network interface. Nothing on the interface authenticates the client, so whoever reaches the port can run every allowed command, `invoke` of the agents' capabilities included; the orchestrator logs a warning at startup when it binds such an address
+- **Remote exposure**: Binding to `tcp://*:5555` exposes the command interface on every network interface. Nothing on the interface authenticates the client, so whoever reaches the port can run every allowed command, `invoke` of the Services' capabilities included; the orchestrator logs a warning at startup when it binds such an address
 - **Command Validation**: All commands are validated before execution
 - **Command Restrictions**: Use `allowed_commands` to select a preset or provide an explicit set of permitted commands
 
