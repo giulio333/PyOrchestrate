@@ -32,5 +32,11 @@
   "cli/configuration.mdx": "acca5ac881cc6c99f5f339f21cbcc4ec501f7d0624f72b9d5ae650d0db796a0a",
   "cli/web-interface.mdx": "2bd55b224e5ded997ce0fb8338fc67dc63d0418acc00975b72a08824f80da34a",
   "cli/mcp-server.mdx": "37091c6f994f323102269059546968eae253a8e34fb395786332db0bc12ae760",
-  "cli/examples.mdx": "9ed1e01c17c615ffcd826b8b624614508e5d66e3fd921bd461c48e701b682183"
+  "cli/examples.mdx": "9ed1e01c17c615ffcd826b8b624614508e5d66e3fd921bd461c48e701b682183",
+  "examples/index.mdx": "af8cd1741ecab6d0e44978c8222b0f952aa1f580aecec90294092a43ddd711d8",
+  "examples/basic/project-initialization.mdx": "aff060baa60fc8ea87c356d40ce515fa2583f41ee70ee5a141d4f2711b6c42f3",
+  "examples/advanced/heartbeat-plugin.mdx": "9c428c4efbd08f99dc4a3670442ef15cefeab728d161a36359470e28fd45aaf4",
+  "examples/advanced/multiple-agents.mdx": "2d9075d92ca7586cfcf896bc4bd978ad000f248b4ccae9721f5ba005dfe4fbf2",
+  "examples/advanced/validation.mdx": "85dd1e2e8818957e564e2610ca4aa0ed40c1bf7c8b9442ef55ef850755f8fa9c",
+  "examples/events/agent-state-events.mdx": "e06e79dc869a652396481bb00dc1e4762baf61ce127b41f8cde38e163d1f3796"
 }

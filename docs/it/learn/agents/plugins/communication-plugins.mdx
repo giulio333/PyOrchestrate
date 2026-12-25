@@ -169,4 +169,4 @@ Il costruttore ereditato accetta `address`, un `context` facoltativo e un `hwm` 
 Il plugin manager chiama `initialize()` automaticamente e il tuo codice può chiamarlo ancora. Senza il controllo `if self._initialized: return`, una seconda chiamata lascia il primo socket aperto.
 </Warning>
 
-Un plugin che non deve accedere al proprio agent non deve definire `set_owner()`: l'implementazione predefinita ignora il proprietario. Ridefiniscilo se vuoi conservarne il riferimento, come fa il [plugin heartbeat](/examples/advanced/heartbeat-plugin).
+Un plugin che non deve accedere al proprio agent non deve definire `set_owner()`: l'implementazione predefinita ignora il proprietario. Ridefiniscilo se vuoi conservarne il riferimento, come fa il [plugin heartbeat](/it/examples/advanced/heartbeat-plugin).

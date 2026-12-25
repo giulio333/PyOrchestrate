@@ -286,9 +286,30 @@
             "tab": "Esempi",
             "groups": [
               {
+                "group": "Panoramica",
+                "pages": [
+                  "it/examples/index"
+                ]
+              },
+              {
                 "group": "Esempi di base",
                 "pages": [
+                  "it/examples/basic/project-initialization",
                   "it/examples/basic/standalone-agent"
+                ]
+              },
+              {
+                "group": "Esempi avanzati",
+                "pages": [
+                  "it/examples/advanced/heartbeat-plugin",
+                  "it/examples/advanced/multiple-agents",
+                  "it/examples/advanced/validation"
+                ]
+              },
+              {
+                "group": "Eventi",
+                "pages": [
+                  "it/examples/events/agent-state-events"
                 ]
               }
             ]
