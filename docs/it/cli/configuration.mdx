@@ -1,0 +1,524 @@
+---
+title: Configurazione della CLI
+description: Impostazioni dell'interfaccia di comando, manifest YAML, permessi e arresto di un orchestrator controllato dalla CLI.
+---
+
+I comandi runtime della CLI comunicano con l'orchestrator attraverso un canale ZeroMQ ROUTER/DEALER su TCP. Le impostazioni che li riguardano sono in `Orchestrator.Config`.
+
+## Configurazione di base
+
+```python
+from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
+
+config = Orchestrator.Config(
+    enable_command_interface=True,
+    command_zmq_address="tcp://127.0.0.1:5555",
+    run_mode=RunMode.DAEMON,
+)
+
+orchestrator = Orchestrator(config=config)
+```
+
+`RunMode.DAEMON` è utile per un orchestrator che deve restare disponibile per i comandi runtime anche quando nessun agent è in esecuzione.
+
+## Interfaccia di comando: opzioni
+
+| Opzione | Tipo | Predefinito | Descrizione |
+|---|---|---|---|
+| `enable_command_interface` | `bool` | `True` | Abilita l'interfaccia di comando esterna |
+| `command_zmq_address` | `str` | `"tcp://127.0.0.1:5555"` | Indirizzo su cui l'orchestrator fa il bind del suo socket ZeroMQ ROUTER. Per impostazione predefinita è quello di loopback, quindi lo raggiunge solo questa macchina |
+| `allowed_commands` | `set[str]`, preset `str` o `None` | `None` | Limita i comandi accettati; `None` li consente tutti |
+| `run_mode` | `RunMode` | `RunMode.STOP_ON_EMPTY` | Decide se l'orchestrator termina quando non resta lavoro |
+| `history_max_events` | `int` | `5000` | Capacità dello storico degli eventi |
+| `history_payload_bytes` | `int` | `256` | Dimensione massima del payload conservato per ogni evento |
+| `capability_max_pending` | `int` | `4` | Chiamate a [capability](/it/learn/agents/capabilities) che possono essere in attesa insieme per un agent; una in più viene rifiutata con `429` |
+| `service_max_pending` | `int` | `16` | [Chiamate a Service](/it/learn/agents/capabilities#chiamare-un-service-da-un-agent) che un agent può avere insieme in corso o in attesa di una replica; una in più viene rifiutata con `429` |
+| `command_invoke_workers` | `int` | `8` | Thread worker che servono `invoke`, cioè quante chiamate a capability possono essere in attesa insieme |
+| `logs_level` | `str` | `"DEBUG"` | Livello minimo raccolto di [ciò che gli agent scrivono](/it/learn/config_and_validation#leggere-i-log-da-un-client) con il loro logger |
+| `logs_lines_per_agent` | `int` | `1000` | Righe di log tenute in memoria per ogni agent |
+
+Il client della CLI si connette a `tcp://127.0.0.1:5555` per impostazione predefinita. La sua opzione `--socket` accetta un indirizzo ZeroMQ:
+
+```bash
+pyorchestrate status --socket tcp://127.0.0.1:5555
+```
+
+## Eseguire un manifest YAML
+
+Un manifest descrive le risorse eseguite da un orchestrator, così puoi cambiare
+repliche, impostazioni o Route senza modificare il codice Python. Gli agent restano
+classi Python: il manifest ne indica i nomi e `--agents` dice quale modulo le definisce.
+
+```yaml
+version: 1
+
+orchestrator:
+  maxWorkers: 3
+  # Lets the pyorchestrate CLI inspect and change it while it runs.
+  commands:
+    port: 5555
+    allow: development
+
+# Values shared by several Deployments.
+configMaps:
+  disk-defaults:
+    min_free_percent: 10.0
+
+deployments:
+  system-disk:
+    agent: DiskMonitor
+    replicas: 1
+    config:
+      path: /
+      execution_interval: 5.0
+    configRefs:
+      min_free_percent: {configMap: disk-defaults}
+
+  temp-disk:
+    agent: DiskMonitor
+    replicas: 1
+    config:
+      path: /tmp
+      execution_interval: 30.0
+    configRefs:
+      min_free_percent: {configMap: disk-defaults}
+
+services:
+  system-disk:
+    workload: system-disk
+  temp-disk:
+    workload: temp-disk
+
+gateway:
+  port: 8001
+  routes:
+    - path: /disk/system
+      service: system-disk
+      capabilities: [status]
+    - path: /disk/temp
+      service: temp-disk
+      capabilities: [status]
+```
+
+Installa l'extra `manifest`, e anche `web` quando il file ha un `gateway`:
+
+```bash
+pip install "PyOrchestrate[manifest,web]"
+```
+
+Controlla il file, poi eseguilo. Questi comandi usano
+l'[esempio di manifest YAML](https://github.com/giulio333/PyOrchestrate/tree/main/examples/yaml_manifest),
+il cui agent controlla lo spazio libero di due dischi. La cartella contiene
+`orchestrator.yaml` e `agents.py`:
+
+```bash
+cd examples/yaml_manifest
+pyorchestrate validate -f orchestrator.yaml --agents agents
+pyorchestrate run -f orchestrator.yaml --agents agents
+```
+
+| Opzione | Descrizione |
+|---|---|
+| `-f`, `--file` | Il manifest |
+| `--agents MODULE` | Modulo Python da importare, scritto come in un'istruzione `import`: `my_agents` per `my_agents.py`. Il manifest può indicare le classi di agent concrete definite nel modulo, non quelle che il modulo importa |
+| `--agents MODULE:ATTRIBUTE` | Una mappa da nomi a classi di agent in quel modulo, per avere nomi che resistono a una rinomina della classe o agent distribuiti in più moduli |
+| `--app-dir` | Cartella da cui importare `MODULE`. Il valore predefinito è quella corrente |
+| `--command-port` | Solo per `run`. Porta dell'interfaccia di comando, al posto di quella del manifest. Apre l'interfaccia anche quando il manifest non ha una sezione `commands` |
+
+Entrambi i comandi importano il modulo, che quindi non deve avviare l'applicazione
+durante l'importazione, ed eseguono i validatori di `Config` degli agent.
+
+`validate` controlla tutto il file senza avviare agent né aprire porte. Termina con `0`
+se il file è valido, `1` per un errore nel file o nel modulo degli agent e `2` per un uso
+errato della riga di comando. Le porte libere e l'extra `web` vengono controllati solo
+da `run`.
+
+`run` fa gli stessi controlli, poi tiene un orchestrator in primo piano fino a Ctrl+C, a
+`SIGTERM` o a un comando `shutdown` consentito. `Manifest started` significa che le risorse
+sono state ammesse: le repliche potrebbero essere ancora in avvio, e il gateway risponde
+`409` finché una non è pronta. Con una sezione `commands` puoi seguirle da un altro terminale:
+
+```bash
+pyorchestrate workload-status system-disk
+```
+
+Le modifiche fatte con comandi come `scale` non vengono scritte nel file: durano fino al
+successivo `apply` o al riavvio.
+
+### Applicare le modifiche
+
+Modifica il file, poi applicalo all'orchestrator in esecuzione da un altro terminale.
+Il processo resta attivo e cambia solo ciò che differisce dal suo stato attuale:
+
+```bash
+pyorchestrate apply -f orchestrator.yaml --dry-run
+pyorchestrate apply -f orchestrator.yaml --wait 60
+```
+
+```text
+configMap   disk-defaults  update
+deployment  system-disk    rollout  config changed, replicas 1 -> 2
+deployment  temp-disk      rollout  config changed
+Manifest applied (generation 2)
+Every Deployment is ready
+```
+
+`apply` richiede `orchestrator.commands` con `allow: development`; il preset predefinito
+`production` lo rifiuta. Non accetta `--agents`: il processo in esecuzione controlla il
+file con le classi di agent che ha già. Le modifiche al **codice** degli agent richiedono
+un riavvio. L'[interfaccia web](/it/cli/web-interface#modificare-la-configurazione-in-esecuzione)
+fa le stesse modifiche da un modulo.
+
+| Opzione | Descrizione |
+|---|---|
+| `-f`, `--file` | Il manifest completo, non solo la parte modificata |
+| `--socket` | Indirizzo dell'interfaccia di comando, `tcp://127.0.0.1:5555` per impostazione predefinita |
+| `--dry-run` | Mostra le modifiche senza applicarle |
+| `--prune` | Rimuove le risorse che non sono più nel file. Senza questa opzione, un file che rimuove qualcosa viene rifiutato e le risorse vengono elencate |
+| `--wait SECONDS` | Attende che ogni Deployment abbia tutte le repliche sulle impostazioni attuali, pronte da almeno 3 secondi. Allo scadere del tempo termina con `1` e non annulla nulla |
+| `--if-generation N` | Rifiuta il file se l'orchestrator non è alla generazione `N`, perché qualcos'altro lo ha modificato. La generazione è `1` dopo `run`. Cresce di uno a ogni `apply` che cambia qualcosa e a ogni modifica fatta con `scale` o dal codice Python. I Job non contano |
+| `--format` | `table` o `json` |
+
+Termina con `0` quando il file è stato applicato, `1` per un errore e `2` per un uso
+errato della riga di comando.
+
+| Campo modificato | Effetto |
+|---|---|
+| `configMaps` | Nuovi valori. Il rollout riguarda solo i Deployment le cui impostazioni cambiano |
+| `deployments.NAME.replicas` | Avvia o arresta repliche, e prevale su uno `scale` precedente |
+| `deployments.NAME.agent`, `config`, `configRefs` | [Rollout](/it/learn/orchestrator/deployments#distribuire-una-revisione): le repliche vengono sostituite una alla volta. Con una sola replica c'è una breve interruzione |
+| `services`, `gateway.routes` | In uso dalla richiesta successiva |
+| `orchestrator.maxWorkers` | Gli slot in più sono disponibili subito. Ridurli non ferma mai un agent in esecuzione |
+| `gateway.port`, `gateway` aggiunto o rimosso, `orchestrator.commands` | Richiedono un riavvio: l'intero file viene rifiutato e i campi vengono elencati |
+
+Il file viene controllato per intero prima di cambiare qualcosa. Se le nuove impostazioni
+sono valide ma l'agent fallisce entro 3 secondi da quando è pronto, il rollout si ferma lì
+e le altre repliche continuano con quelle vecchie. Per tornare indietro, applica il file
+precedente. Un errore che arriva più tardi non viene rilevato dal rollout.
+
+Un agent basato su processo, sostituito o rimosso, che ignora l'arresto viene terminato
+dopo 10 secondi. Per un agent basato su thread non è possibile: finché non termina mantiene
+il suo slot worker e blocca il rollout, quindi fai in modo che rispetti
+`control_events.stop_event`.
+
+Se le risorse cambiano mentre il file viene controllato, il file viene rifiutato e non
+viene applicato nulla. Se l'orchestrator rifiuta una modifica a metà, per esempio perché si
+sta arrestando, l'errore elenca ciò che è già stato applicato. Applica di nuovo il file per
+completare.
+
+### Orchestrator avviati da Python
+
+`apply` funziona anche su un orchestrator avviato da un programma Python, quando i suoi
+[permessi dei comandi](#permessi-dei-comandi) consentono `apply_manifest`: il valore
+predefinito `allowed_commands=None` lo consente. Il file può indicare le classi dei
+Deployment applicati dal programma. Quando due di loro hanno lo stesso nome, usa
+`module.Class`.
+
+<Warning>
+Anche qui il file è lo stato desiderato completo. Con `--prune`, i Deployment che non
+contiene vengono rimossi, compresi quelli creati dal programma.
+</Warning>
+
+Alcune impostazioni non si possono esprimere in un manifest. Vengono mantenute, `--prune`
+non le rimuove mai e la [pagina Manifest](/it/cli/web-interface#modificare-la-configurazione-in-esecuzione)
+le mostra come ciò che non può scrivere: i Job come `Read only`, le impostazioni
+dell'orchestrator e del gateway con il solo nome, le altre come `Set in code`. Sono:
+
+- i Job, i plugin e i campi di `Config` senza un'annotazione di tipo supportata o con un
+  valore di un altro tipo, come `5` in un campo `float`;
+- tutti i campi di una `Config` che non si può ricostruire dai suoi valori predefiniti: il
+  costruttore richiede argomenti o calcola un campo da un altro che imposti, oppure è
+  un'istanza di una sottoclasse della `Config` dell'agent;
+- i Service di un Job e le Route con un hostname o con effetti collaterali;
+- le altre impostazioni di `Orchestrator.Config` e del gateway.
+
+Un file che nomina uno di questi Service, Route o campi con un tipo lo sostituisce. Quando
+il file aggiunge il Deployment che mancava a uno di questi Service, anche il Service va
+elencato, oppure rimosso con `--prune`.
+Un altro `agent` viene rifiutato per un Deployment che in questo modo perderebbe delle
+impostazioni. Il programma non cambia: quando riparte, applica i propri valori.
+
+Un manifest imposta i campi di una `Config` dopo averla costruita. Se il costruttore calcola
+un campo da un altro, come un URL da un host, calcolalo invece nel `setup` dell'agent,
+altrimenti conserva il valore dell'host predefinito.
+
+### Campi del manifest
+
+| Campo | Descrizione |
+|---|---|
+| `version` | Obbligatorio, l'intero `1` |
+| `orchestrator.maxWorkers` | Slot worker, `5` per impostazione predefinita. Devono bastare per le repliche di tutti i Deployment |
+| `orchestrator.commands` | Apre l'[interfaccia di comando](#permessi-dei-comandi) su `127.0.0.1` per la CLI, l'interfaccia web e il server MCP. Senza questa sezione resta chiusa |
+| `orchestrator.commands.port` | `5555` per impostazione predefinita, la porta a cui si connette la CLI |
+| `orchestrator.commands.allow` | Preset dei permessi, `production` per impostazione predefinita. `development` consente anche [`apply`](#applicare-le-modifiche), `scale`, `cancel`, `shutdown` e le capability con effetti collaterali |
+| `configMaps.NAME` | Impostazioni compatibili con JSON, per chiave, da condividere tra Deployment. Non metterci segreti |
+| `deployments.NAME` | Obbligatorio, almeno uno. `agent` e `replicas` sono obbligatori |
+| `deployments.NAME.config` | Valori per i campi della `Config` dell'agent, per nome di campo. Gli altri campi mantengono il valore predefinito della classe |
+| `deployments.NAME.configRefs` | Campi che prendono il valore da una ConfigMap: `FIELD: {configMap: NAME}`. La chiave è il nome del campo; aggiungi `key: KEY` quando è diversa. Un campo non può essere anche in `config` |
+| `services.NAME.workload` | Il Deployment dietro il Service |
+| `gateway.port` | Porta HTTP su `127.0.0.1`, `8001` per impostazione predefinita; `0` ne sceglie una libera |
+| `gateway.routes` | Ogni Route richiede `path`, `service` e `capabilities`. Da un manifest non si possono esporre capability con effetti collaterali |
+
+I campi sconosciuti vengono rifiutati. Il file è un singolo documento UTF-8 di al massimo
+256 KiB e 32 livelli di annidamento, senza anchor, alias, chiavi di merge né tag.
+
+<Note>
+Senza virgolette, solo `true`, `false`, `null` e i numeri JSON hanno un tipo. Tutto il resto
+è una stringa, compresi `no`, `on`, `012` e `2026-12-22`. Un campo `float` richiede un
+decimale: scrivi `5.0`, non `5`.
+</Note>
+
+## Indirizzi di bind e di connessione
+
+Il valore predefinito fa il bind sull'interfaccia di loopback, quella a cui si connettono la
+CLI e i client web locali. Nulla la può raggiungere da fuori della macchina:
+
+```python
+config = Orchestrator.Config(
+    command_zmq_address="tcp://127.0.0.1:5555",
+)
+```
+
+Per l'accesso da un'altra interfaccia di rete:
+
+```python
+config = Orchestrator.Config(
+    command_zmq_address="tcp://*:5555",
+)
+```
+
+I client devono sostituire il carattere jolly con un indirizzo che possono raggiungere:
+
+```bash
+pyorchestrate status --socket tcp://192.0.2.10:5555
+```
+
+<Warning title="Nessuna autenticazione del trasporto">
+L'interfaccia di comando non aggiunge autenticazione né cifratura a ZeroMQ. Qualsiasi client che raggiunge la porta può eseguire ogni comando in `allowed_commands`, compresi `shutdown`, `apply_manifest`, `scale_workload`, `cancel_job` e `rerun_job`, leggere le configurazioni degli agent restituite da `ps` e, tramite `invoke`, chiamare ogni capability dichiarata dagli agent, anche quelle con effetti collaterali quando `invoke-control` è consentito. Non esporla a una rete non fidata: preferisci il bind predefinito su loopback, e proteggine uno più ampio con regole di firewall, una rete privata e permessi dei comandi restrittivi. L'orchestrator scrive un avviso nel log all'avvio ogni volta che il suo indirizzo è raggiungibile da altri host.
+</Warning>
+
+## Permessi dei comandi
+
+I permessi vengono applicati dall'orchestrator a ogni richiesta, qualunque client la invii: la CLI, l'[interfaccia web](/it/cli/web-interface) e il [server MCP](/it/cli/mcp-server) sono tutti soggetti allo stesso `allowed_commands`.
+
+`allowed_commands=None` abilita ogni comando registrato. In alternativa puoi usare un preset:
+
+| Preset | Uso previsto |
+|---|---|
+| `"production"` | Comandi operativi di sola lettura, compresi workload, classi di agent, connessioni e storico, e chiamate alle capability senza effetti collaterali |
+| `"development"` | Tutti i comandi, compreso `logs`, e chiamate alle capability con effetti collaterali |
+| `"read_only"` | Uguale a `"production"` |
+| `"monitoring"` | Stato, statistiche, classi di agent, connessioni, storico, ispezione dei comandi ed elenco delle capability, senza poterle chiamare |
+
+```python
+config = Orchestrator.Config(
+    command_zmq_address="tcp://127.0.0.1:5555",
+    allowed_commands="monitoring",
+)
+```
+
+Oppure indica un insieme esplicito:
+
+```python
+config = Orchestrator.Config(
+    command_zmq_address="tcp://127.0.0.1:5555",
+    allowed_commands={"ps", "status", "commands"},
+)
+```
+
+I nomi dei comandi disponibili sono:
+
+```text
+agent_classes
+apply_manifest
+capabilities
+commands
+connections
+get_manifest
+list_workloads
+workload_status
+history
+history-stats
+invoke
+logs
+ps
+shutdown
+scale_workload
+stats
+status
+cancel_job
+rerun_job
+```
+
+<Warning>
+`logs` restituisce ciò che gli agent scrivono con il loro logger, che può essere riservato. Con
+`allowed_commands=None`, il valore predefinito, può leggerlo ogni client che raggiunge
+l'interfaccia di comando. Scegli un altro preset o un insieme senza `logs` per lasciarlo solo
+nei file di log: in quel caso non viene raccolto nulla.
+</Warning>
+
+L'insieme accetta anche `invoke-control`, che è un permesso e non un comando: insieme a `invoke` permette di chiamare le capability dichiarate con effetti collaterali. `None` lo comprende. Vedi [Permessi delle capability](/it/learn/agents/capabilities#permessi).
+
+I nomi sconosciuti in un insieme personalizzato vengono ignorati. Passare una lista non è valido: usa un `set`.
+
+Ispeziona i permessi in vigore durante l'esecuzione:
+
+```bash
+pyorchestrate commands
+```
+
+## Orchestrator di lunga durata
+
+`RunMode.STOP_ON_EMPTY` termina quando tutto il lavoro registrato è concluso. Per un servizio controllato dalla CLI, usa `RunMode.DAEMON` e arrestalo in modo esplicito:
+
+```python
+from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
+
+config = Orchestrator.Config(
+    enable_command_interface=True,
+    command_zmq_address="tcp://127.0.0.1:5555",
+    allowed_commands="development",
+    run_mode=RunMode.DAEMON,
+)
+
+orchestrator = Orchestrator(config=config)
+orchestrator.start()
+orchestrator.join()
+```
+
+```bash
+pyorchestrate shutdown
+```
+
+`join()` ritorna quando gli agent sono stati arrestati e ne è stata attesa la terminazione.
+Aumenta `agent_stop_timeout` (`10.0` secondi per impostazione predefinita) quando gli agent
+hanno bisogno di più tempo per finire il lavoro in corso prima che l'arresto diventi forzato.
+
+### Interrompere dal terminale
+
+Ctrl+C è una richiesta di arresto, come il comando `shutdown`: `join()` ferma gli agent, li
+attende entro `agent_stop_timeout` e ritorna, senza sollevare `KeyboardInterrupt`. Premilo di
+nuovo per terminare subito gli agent basati su processo che non si sono ancora fermati.
+
+Il segnale non interrompe il codice degli agent. Viene chiesto loro di fermarsi, quindi
+`on_stop()` e `on_close()` vengono eseguiti come in ogni altro arresto. Lo ricevono invece i
+programmi avviati da un agent, per esempio con `subprocess`.
+
+Un programma che attende altrove, e non in `join()`, riceve direttamente il
+`KeyboardInterrupt`. Chiama `shutdown()` in un `finally`:
+
+```python
+import time
+
+orchestrator.start()
+try:
+    while True:
+        time.sleep(1)
+except KeyboardInterrupt:
+    pass
+finally:
+    orchestrator.shutdown()
+```
+
+Senza quella chiamata, gli agent basati su processo vengono fermati solo se l'eccezione
+termina il programma. Se il programma la intercetta e arriva alla fine, li attende fino al
+Ctrl+C successivo. Gli agent basati su thread lo tengono attivo in entrambi i casi.
+
+<Note>
+  Su Windows anche gli agent basati su processo ricevono il segnale, e terminano con un
+  proprio `KeyboardInterrupt`.
+</Note>
+
+### Arrestare dal codice
+
+La CLI non è il solo modo di uscire da un ciclo `DAEMON`. Anche `Orchestrator.stop()` lo
+conclude, quindi un gestore di segnali o un thread di supervisione può arrestare il servizio
+senza un socket di comando:
+
+```python
+import signal
+
+signal.signal(signal.SIGTERM, lambda *_: orchestrator.stop())
+
+orchestrator.start()
+orchestrator.join()   # returns once stop() is called
+```
+
+`stop()` *richiede* soltanto la terminazione. Quando nessun `join()` in esecuzione le dà
+seguito, per esempio in un orchestrator incorporato in un altro programma, chiama invece
+[`shutdown()`](/api/orchestrator): ferma gli agent, li attende, poi rilascia tutto ciò che
+appartiene all'orchestrator e restituisce i nomi degli agent ancora attivi.
+
+```python
+survivors = orchestrator.shutdown()
+```
+
+<Warning>
+  Entrambi sono definitivi. Il pool di worker smette di accettare avvii, quindi un
+  orchestrator arrestato non può essere riavviato: creane uno nuovo.
+</Warning>
+
+## Validazione
+
+La configurazione viene validata quando l'orchestrator viene creato. Puoi anche esaminare direttamente i risultati della validazione:
+
+```python
+config = Orchestrator.Config(
+    enable_command_interface=True,
+    command_zmq_address="tcp://127.0.0.1:5555",
+)
+
+for result in config.validate():
+    print(result.severity, result.field, result.message)
+```
+
+Quando l'interfaccia di comando è abilitata, `command_zmq_address` deve avere un valore non vuoto.
+
+## Container
+
+ZeroMQ su TCP non richiede un volume condiviso per il socket. L'orchestrator e il suo client hanno bisogno di connettività di rete e della stessa porta.
+
+Per due container sulla stessa rete Compose:
+
+```yaml
+services:
+  orchestrator:
+    build: .
+    command: python orchestrator.py
+
+  monitor:
+    build: .
+    command:
+      - pyorchestrate-web
+      - --host
+      - 0.0.0.0
+      - --socket
+      - tcp://orchestrator:5555
+```
+
+L'indirizzo predefinito `tcp://127.0.0.1:5555` non è raggiungibile da un altro container, quindi in questa composizione l'orchestrator deve fare il bind esplicito su `tcp://*:5555`. Non pubblicare la porta `5555`, così resta nella rete Docker: pubblicarla sull'host mette una porta di controllo senza autenticazione sulle sue interfacce.
+
+## Risoluzione dei problemi
+
+### Connessione non riuscita
+
+Controlla l'indirizzo di bind configurato e quello usato dal client:
+
+```bash
+pyorchestrate status --socket tcp://127.0.0.1:5555
+lsof -nP -iTCP:5555 -sTCP:LISTEN
+```
+
+### Comando rifiutato
+
+Ispeziona i permessi in vigore:
+
+```bash
+pyorchestrate commands
+```
+
+Poi aggiorna `allowed_commands` se l'operazione deve essere consentita.
+
+### Indirizzo già in uso
+
+Un solo orchestrator può fare il bind su un dato indirizzo e una data porta. Scegli un'altra porta sia nella configurazione dell'orchestrator sia nel comando del client.

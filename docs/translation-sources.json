@@ -26,5 +26,11 @@
   "learn/agents/plugins/zeromqpushpull/zeromqpushpull.mdx": "c14ad4d0e4c15946f5d270d106a6a8a006851a7c99326c3a7b3347656ec14521",
   "learn/agents/plugins/zeromqrouterdealer/zeromqrouterdealer.mdx": "a7e1f770756b54a0fd6a9dd9f46c5c5ae2a6b0c7b8508b8398adab54b52be22b",
   "learn/agents/plugins/zeromqpair/zeromqpair.mdx": "ebe0ebaa05d8c2d58ec42219dc6e8876680447a6e2e5ddba3eb142e8c9d3f7d7",
-  "learn/agents/plugins/zeromqpoller/zeromqpoller.mdx": "58f0733b8b6067a99d10ef49bd4a1abfd0b9c7ed4ad077d0cbfa143934eb8658"
+  "learn/agents/plugins/zeromqpoller/zeromqpoller.mdx": "58f0733b8b6067a99d10ef49bd4a1abfd0b9c7ed4ad077d0cbfa143934eb8658",
+  "cli/index.mdx": "0135a8aa58c1d8411ebcc303a10213f2167a54f17ccea2a1ac133b16ae9fa80c",
+  "cli/runtime-commands.mdx": "1f0b31043c31606dac6982f09e17cc99542385783dec063fc086225010670242",
+  "cli/configuration.mdx": "acca5ac881cc6c99f5f339f21cbcc4ec501f7d0624f72b9d5ae650d0db796a0a",
+  "cli/web-interface.mdx": "2bd55b224e5ded997ce0fb8338fc67dc63d0418acc00975b72a08824f80da34a",
+  "cli/mcp-server.mdx": "37091c6f994f323102269059546968eae253a8e34fb395786332db0bc12ae760",
+  "cli/examples.mdx": "9ed1e01c17c615ffcd826b8b624614508e5d66e3fd921bd461c48e701b682183"
 }

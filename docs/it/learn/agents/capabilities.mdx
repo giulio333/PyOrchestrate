@@ -9,9 +9,9 @@ Una **capability** è un metodo di un agent che client e altri agent gestiti pos
 
 I client esterni usano l'[interfaccia di comando](/advanced/orchestrator-internals/command-interface) dell'orchestrator:
 
-- la CLI, con [`pyorchestrate capabilities` e `pyorchestrate invoke`](/cli/runtime-commands#capabilities);
+- la CLI, con [`pyorchestrate capabilities` e `pyorchestrate invoke`](/it/cli/runtime-commands#capabilities);
 - uno script, tramite `PyOrchestrate.client.request`;
-- un'applicazione AI, tramite il [server MCP](/cli/mcp-server), che trasforma ogni capability in un tool chiamato `<agent>__<capability>`.
+- un'applicazione AI, tramite il [server MCP](/it/cli/mcp-server), che trasforma ogni capability in un tool chiamato `<agent>__<capability>`.
 
 <img src="/images/capability-clients-light.png" alt="Tre modi per chiamare le capability: un'applicazione AI tramite MCP, uno script tramite il client Python e la CLI." className="block dark:hidden" />
 <img src="/images/capability-clients-dark.png" alt="Tre modi per chiamare le capability: un'applicazione AI tramite MCP, uno script tramite il client Python e la CLI." className="hidden dark:block" />
@@ -48,7 +48,7 @@ with ThreadPoolExecutor(max_workers=4) as pool:
 
 Quando tutte le repliche compatibili sono occupate, la chiamata aspetta il suo turno, in ordine di arrivo tra le chiamate `call_service`. Le chiamate dirette, come `pyorchestrate invoke`, vanno subito all'agent che indicano e non entrano in questa fila. `timeout` comprende anche l'attesa: se nessuna replica si libera in tempo, la chiamata finisce con `504` e la capability non viene eseguita. Aumentalo quando le chiamate davanti possono essere lunghe. Due Service che si chiamano a vicenda possono aspettarsi così, fino al timeout.
 
-Un agent può avere [`service_max_pending`](/cli/configuration) chiamate in corso o in attesa, 16 come valore predefinito. Vedi [Più chiamate da un solo chiamante, in inglese](/advanced/architecture/index#several-calls-from-one-caller).
+Un agent può avere [`service_max_pending`](/it/cli/configuration) chiamate in corso o in attesa, 16 come valore predefinito. Vedi [Più chiamate da un solo chiamante, in inglese](/advanced/architecture/index#several-calls-from-one-caller).
 
 Quando all'agent chiamante viene chiesto di fermarsi, le sue chiamate in corso falliscono subito con `503`, e così ogni chiamata successiva, anche in `on_close()`. Se `setup()` o `execute()` non intercetta l'errore, l'agent risulta annullato e non fallito. Intercettalo in `on_close()`: un errore che esce dalla pulizia è un fallimento. La replica termina il lavoro e il risultato va perso. In un agent che finisce da solo, `on_close()` può ancora chiamare un Service. Un `PoolAgent` si ferma da sé quando il lavoro è finito, quindi il suo `on_close()` non può farlo.
 
@@ -71,7 +71,7 @@ Gli errori sollevano `CapabilityError`. Il timeout predefinito del chiamante è 
 L'esempio eseguibile usa `enable_command_interface=False`. Avvialo con `uv run python examples/example_internal_service.py`.
 [Visualizza l'esempio di Service interno](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_internal_service.py)
 
-La pagina [Map](/cli/web-interface#map) della console web disegna quale agent chiama quale Service, a partire dal codice e dalle chiamate fatte davvero.
+La pagina [Map](/it/cli/web-interface#map) della console web disegna quale agent chiama quale Service, a partire dal codice e dalle chiamate fatte davvero.
 
 Usa il [gateway HTTP](/it/learn/agents/gateway) per esporre capability selezionate di un Service a un hostname o percorso.
 
@@ -267,7 +267,7 @@ Il thread si trova nello stesso ambiente dell'agent. In un agent basato su proce
 
 Un `504` può quindi significare che la chiamata non è mai iniziata oppure che è iniziata e potrebbe essere ancora in esecuzione. Per una capability con effetti collaterali, leggi lo stato prima di riprovare, oppure rendi la capability idempotente.
 
-Al massimo `capability_max_pending` chiamate (valore predefinito `4`) possono attendere contemporaneamente per un agent; un'ulteriore chiamata viene subito rifiutata con `429`, così un agent bloccato non può occupare tutti i worker dell'interfaccia di comando. Una chiamata che ha ricevuto `504` smette di essere conteggiata, anche se l'agent la sta ancora eseguendo. Sia questo limite sia il numero di worker che servono `invoke`, `command_invoke_workers` (predefinito `8`), sono impostazioni di [`Orchestrator.Config`](/cli/configuration#command-interface-options).
+Al massimo `capability_max_pending` chiamate (valore predefinito `4`) possono attendere contemporaneamente per un agent; un'ulteriore chiamata viene subito rifiutata con `429`, così un agent bloccato non può occupare tutti i worker dell'interfaccia di comando. Una chiamata che ha ricevuto `504` smette di essere conteggiata, anche se l'agent la sta ancora eseguendo. Sia questo limite sia il numero di worker che servono `invoke`, `command_invoke_workers` (predefinito `8`), sono impostazioni di [`Orchestrator.Config`](/it/cli/configuration#interfaccia-di-comando-opzioni).
 
 ## Arresto durante una chiamata
 
@@ -279,7 +279,7 @@ Una chiamata in esecuzione che a sua volta attende un Service non viene completa
 
 ## Permessi
 
-Due comandi e un permesso, tutti configurati tramite [`allowed_commands`](/cli/configuration#command-permissions):
+Due comandi e un permesso, tutti configurati tramite [`allowed_commands`](/it/cli/configuration#permessi-dei-comandi):
 
 | Nome | Consente |
 |---|---|
@@ -316,7 +316,7 @@ sensors  running  yes    moisture    no            Current soil moisture per gar
 valve    running  yes    open        yes           Opens the irrigation valve of a garden zone ('A' or 'B') for the given number of seconds.
 ```
 
-Consulta [Comandi di runtime](/cli/runtime-commands#capabilities) per le opzioni e i payload JSON.
+Consulta [Comandi di runtime](/it/cli/runtime-commands#capabilities) per le opzioni e i payload JSON.
 
 Da Python, invia il comando `invoke` con `PyOrchestrate.client.request`. I suoi argomenti sono l'agent, la capability, l'oggetto degli argomenti e, facoltativamente, un tempo disponibile in secondi:
 
@@ -338,7 +338,7 @@ else:
 
 Attendi più a lungo del `timeout` della capability, come fa la CLI che attende cinque secondi in più, affinché il `504` dell'orchestrator arrivi prima del timeout del client.
 
-Da un'applicazione AI, registra il [server MCP](/cli/mcp-server); le capability del giardino appaiono come tool `sensors__moisture` e `valve__open`.
+Da un'applicazione AI, registra il [server MCP](/it/cli/mcp-server); le capability del giardino appaiono come tool `sensors__moisture` e `valve__open`.
 
 ## Errori
 
@@ -376,7 +376,7 @@ Una descrizione ha un costo: il client MCP invia al modello la descrizione di og
 
 ## Storico
 
-Ogni `invoke` che raggiunge il broker delle capability dell'orchestrator viene registrato nello [storico degli eventi](/cli/runtime-commands#history), con categoria `capability` e nome evento `CAPABILITY_INVOKED`. Il campo `data` contiene `capability`, `side_effects`, `outcome` (`ok` o il codice di errore), `duration_ms` e `args`, con ogni valore troncato a `history_payload_bytes`. Il risultato non viene registrato. Questo comprende le chiamate riuscite e fallite e quelle rifiutate dal broker (`400` per argomenti fuori schema, `403` per effetti collaterali, `404`, `409`, `429`, `503`); un `invoke` rifiutato prima di raggiungere il broker, perché il comando non è consentito o i suoi argomenti sono malformati, non lascia traccia.
+Ogni `invoke` che raggiunge il broker delle capability dell'orchestrator viene registrato nello [storico degli eventi](/it/cli/runtime-commands#history), con categoria `capability` e nome evento `CAPABILITY_INVOKED`. Il campo `data` contiene `capability`, `side_effects`, `outcome` (`ok` o il codice di errore), `duration_ms` e `args`, con ogni valore troncato a `history_payload_bytes`. Il risultato non viene registrato. Questo comprende le chiamate riuscite e fallite e quelle rifiutate dal broker (`400` per argomenti fuori schema, `403` per effetti collaterali, `404`, `409`, `429`, `503`); un `invoke` rifiutato prima di raggiungere il broker, perché il comando non è consentito o i suoi argomenti sono malformati, non lascia traccia.
 
 ```bash
 pyorchestrate history --type CAPABILITY_INVOKED
@@ -386,7 +386,7 @@ pyorchestrate history --type CAPABILITY_INVOKED
 
 - Una `BaseException` che non è una `Exception`, come `SystemExit` o `KeyboardInterrupt`, sollevata dentro una capability termina il thread delle capability dell'agent. Le chiamate successive a quell'agent ricevono `504` fino al suo riavvio.
 - Un programma che termina senza chiamare `orchestrator.shutdown()` attende le chiamate `invoke` ancora in corso, ciascuna per al massimo il `timeout` della relativa capability, prima che l'interprete termini.
-- I client MCP leggono normalmente l'elenco dei tool una sola volta, quando si collegano. Consulta [Server MCP](/cli/mcp-server#capability-tools).
+- I client MCP leggono normalmente l'elenco dei tool una sola volta, quando si collegano. Consulta [Server MCP](/it/cli/mcp-server#tool-delle-capability).
 
 ## Riferimento API
 

@@ -1,0 +1,224 @@
+---
+title: Esempi della CLI
+description: Comandi pronti per avviare, ispezionare, controllare e arrestare un orchestrator dal terminale.
+---
+
+Questi esempi usano l'interfaccia di comando ZeroMQ e l'indirizzo locale predefinito del client, `tcp://127.0.0.1:5555`.
+
+## Avviare un orchestrator controllato dalla CLI
+
+Usa la modalità daemon quando l'orchestrator deve restare disponibile dopo la conclusione dei suoi agent:
+
+```python
+from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
+
+config = Orchestrator.Config(
+    enable_command_interface=True,
+    command_zmq_address="tcp://127.0.0.1:5555",
+    run_mode=RunMode.DAEMON,
+)
+
+orchestrator = Orchestrator(config=config)
+
+# Register agents here.
+
+orchestrator.start()
+orchestrator.join()
+```
+
+In un altro terminale:
+
+```bash
+pyorchestrate status
+pyorchestrate ps
+pyorchestrate commands
+```
+
+## Usare un altro indirizzo
+
+Configura l'orchestrator:
+
+```python
+config = Orchestrator.Config(
+    command_zmq_address="tcp://127.0.0.1:5560",
+)
+```
+
+Passa lo stesso indirizzo a ogni client:
+
+```bash
+pyorchestrate ps --socket tcp://127.0.0.1:5560
+pyorchestrate-web --socket tcp://127.0.0.1:5560
+```
+
+## Ispezionare gli agent
+
+```bash
+# List every registered agent
+pyorchestrate ps
+
+# Inspect the orchestrator
+pyorchestrate status
+
+# Inspect a single agent
+pyorchestrate status Worker
+
+# List Deployments and Jobs
+pyorchestrate workloads
+```
+
+## Controllare i workload
+
+```bash
+pyorchestrate workload-status worker
+pyorchestrate scale worker 0
+pyorchestrate cancel report
+pyorchestrate rerun report
+```
+
+`scale` imposta il numero desiderato di repliche di un Deployment. `cancel` registra la
+richiesta di annullare un Job. `rerun` avvia una nuova esecuzione di un Job concluso. Lo
+stato mostra lo snapshot risultante mentre i tentativi finiscono di arrestarsi.
+
+## Interrogare lo storico degli eventi
+
+```bash
+# Last 20 events
+pyorchestrate history --last 20
+
+# Events for one agent
+pyorchestrate history --agent Worker
+
+# Events with one event name: lifecycle events are lowercase enum values;
+# events the orchestrator records directly, such as CAPABILITY_INVOKED, are uppercase
+pyorchestrate history --type agent_registered
+
+# Events after a known sequence number
+pyorchestrate history --after-seq 100
+
+# Aggregated statistics
+pyorchestrate history-stats
+
+# Aggregated statistics for one agent
+pyorchestrate history-stats --agent Worker
+```
+
+Lo storico contiene gli eventi di registrazione, quelli di avvio, readiness, heartbeat ed errore applicativo ricevuti dagli agent, gli errori e le terminazioni dei tentativi osservati dall'orchestrator e tutto ciò che viene emesso con `orchestrator.event_bus.emit(...)`. È un ring buffer la cui dimensione è data da `history_max_events`: quando è pieno, gli eventi più vecchi vengono scartati.
+
+## Ripartire dopo il crash di un worker
+
+Dalla radice del repository, esegui la demo:
+
+```bash
+uv run python examples/cli/example_crash_recovery.py
+```
+
+Il Deployment mantiene attivo un processo. Il primo tentativo termina di proposito
+con il codice 7. Dopo il backoff, il controller avvia un sostituto.
+
+Lascia la demo in esecuzione e apri un secondo terminale nella radice del repository.
+Ispeziona il crash e il sostituto, poi arresta la demo:
+
+```bash
+uv run pyorchestrate history --agent worker --type agent_error --format json
+uv run pyorchestrate workload-status worker
+uv run pyorchestrate shutdown
+```
+
+Lo storico mostra il codice di uscita 7. Lo stato del workload mostra un secondo tentativo
+dopo l'ammissione del sostituto. Se il Deployment è ancora in backoff, ripeti
+`workload-status worker` prima di arrestare.
+
+Se la porta `5555` è già in uso, avvia la demo con `--port 5556` e aggiungi
+`--socket tcp://127.0.0.1:5556` a ogni comando della CLI, compreso `shutdown`.
+
+## Osservare il consumo di risorse
+
+Aggiorna ogni cinque secondi:
+
+```bash
+pyorchestrate stats --interval 5
+```
+
+Premi `Ctrl+C` per fermare il monitoraggio.
+
+## Automazione con JSON
+
+```bash
+pyorchestrate workloads --format json | jq '.workloads'
+```
+
+## Controllo di salute
+
+```bash
+#!/usr/bin/env bash
+
+set -u
+
+ZMQ_ADDRESS="tcp://127.0.0.1:5555"
+
+if ! STATUS=$(pyorchestrate status --socket "$ZMQ_ADDRESS" --format json) ||
+   ! SUMMARY=$(jq -er '
+     select((.running_agents | type) == "number" and
+            (.total_agents | type) == "number")
+     | "Orchestrator reachable: \(.running_agents)/\(.total_agents) agents running"
+   ' <<< "$STATUS" 2>/dev/null); then
+  echo "Health check failed: no valid status from $ZMQ_ADDRESS" >&2
+  exit 1
+fi
+
+echo "$SUMMARY"
+```
+
+La CLI può stampare come testo gli errori di connessione. Questo controllo rifiuta anche le
+risposte JSON che non contengono entrambi i conteggi numerici degli agent.
+
+## Monitoraggio web in sola lettura
+
+```bash
+pyorchestrate-web \
+  --host 127.0.0.1 \
+  --port 8000 \
+  --socket tcp://127.0.0.1:5555
+```
+
+Apri:
+
+```text
+http://127.0.0.1:8000
+```
+
+Richiedi i dati in formato JSON:
+
+```bash
+curl http://127.0.0.1:8000/api/orchestrator/status
+```
+
+## Monitoraggio web con autenticazione
+
+```bash
+AUTH_TOKEN=$(openssl rand -hex 32)
+
+pyorchestrate-web \
+  --host 127.0.0.1 \
+  --port 8000 \
+  --socket tcp://127.0.0.1:5555 \
+  --enable-auth \
+  --auth-token "$AUTH_TOKEN"
+```
+
+```bash
+curl \
+  -H "Authorization: Bearer $AUTH_TOKEN" \
+  http://127.0.0.1:8000/api/agents
+```
+
+## Arresto ordinato
+
+Per un orchestrator in modalità daemon:
+
+```bash
+pyorchestrate shutdown
+```
+
+Se i comandi sono limitati, `allowed_commands` deve comprendere `shutdown`.

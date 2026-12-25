@@ -1,0 +1,859 @@
+---
+title: Interfaccia web
+description: Console web e API REST per osservare un orchestrator in esecuzione e cambiare ciò che esegue.
+---
+
+L'interfaccia web è una console con controllo facoltativo dei workload, insieme a un'API REST che risponde in JSON. Usa la stessa interfaccia di comando ZeroMQ della CLI. La console è in inglese: in questa pagina i nomi delle pagine, dei pulsanti e dei messaggi sono quelli che vedi sullo schermo.
+
+Usa il [gateway HTTP](/it/learn/agents/gateway) per esporre su HTTP le capability di un Service.
+
+## Provare la console
+
+Da un checkout del repository, un solo comando avvia un orchestrator con alcuni workload e la
+console collegata, con ogni modifica consentita. L'extra `manifest` serve per le impostazioni
+di un Deployment e per la pagina Manifest:
+
+```bash
+uv run --extra web --extra manifest python examples/web_interface_example.py
+```
+
+Apri `http://127.0.0.1:8000/`; Ctrl-C ferma entrambi. `--port` sposta la console se la porta
+8000 è occupata. L'orchestrator dell'esempio è in ascolto su `tcp://127.0.0.1:5555`. Se un tuo
+orchestrator usa già quella porta, l'esempio non ti serve: [avvia solo il server](#avviare-il-server),
+che si connette al tuo. Per eseguirli entrambi, cambia `ORCHESTRATOR_ADDRESS` nel file. Leggi
+[`web_interface_example.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/web_interface_example.py)
+per vedere cosa dichiara.
+
+## Avviare il server
+
+La console e l'API richiedono l'extra `web`. Node.js non serve: le pagine sono già compilate
+nel pacchetto.
+
+```bash
+pip install "PyOrchestrate[web]"
+pyorchestrate-web
+```
+
+Poi apri `http://127.0.0.1:8000`.
+
+Impostazioni predefinite:
+
+| Opzione | Predefinito | Descrizione |
+|---|---|---|
+| `--host` | `127.0.0.1` | Host su cui il server HTTP fa il bind |
+| `--port` | `8000` | Porta del server HTTP |
+| `--socket` | `tcp://127.0.0.1:5555` | Indirizzo ZeroMQ dell'orchestrator |
+| `--enable-auth` | disabilitata | Richiede l'autenticazione con bearer token |
+| `--allow-control` | disabilitata | Consente le richieste di scale, annullamento e riesecuzione, le anteprime e le modifiche del manifest |
+| `--auth-token` | nessuno | Token richiesto quando l'autenticazione è abilitata |
+
+L'opzione si chiama `--socket` per compatibilità, ma si aspetta un indirizzo TCP di ZeroMQ.
+
+Il log degli accessi omette le richieste `GET` sotto `/api` riuscite, che una console aperta
+invia ogni uno o due secondi. Errori, modifiche e pagine vengono registrati.
+
+Su un indirizzo raggiungibile da altre macchine, per esempio con `--host 0.0.0.0`, il server
+stampa un avviso quando non richiede un token: vedi [Autenticazione](#autenticazione).
+
+Per un orchestrator su un altro indirizzo:
+
+```bash
+pyorchestrate-web --socket tcp://127.0.0.1:6000
+```
+
+## Console web
+
+<img
+  src="/images/console-overview-light.png"
+  alt="La pagina Overview: il numero di agent in esecuzione, una timeline delle loro esecuzioni e l'elenco dei workload"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-overview-dark.png"
+  alt="La pagina Overview: il numero di agent in esecuzione, una timeline delle loro esecuzioni e l'elenco dei workload"
+  className="hidden dark:block"
+/>
+
+Il server ha queste pagine: Overview in `/`, [Map](#map) in `/map`, una pagina per workload in
+`/workloads/<name>`, le [classi di agent](#agents) in `/agents`, lo storico degli eventi in
+`/history`, [ciò che gli agent scrivono](#logs) in `/logs` e il
+[manifest](#modificare-la-configurazione-in-esecuzione) in `/manifest`. Le pagine non
+contengono dati, quindi si aprono senza token; i dati arrivano dall'[API](#endpoint-disponibili).
+L'intestazione porta a Map, Agents, History, Logs e Manifest, permette di cercare tra i nomi di
+workload e agent e mostra l'indirizzo dell'orchestrator.
+Durante l'anteprima o l'applicazione di un manifest mostra invece `Previewing` o `Applying`:
+finché l'orchestrator non risponde, tutte le pagine restano ferme.
+
+Il simbolo alla fine dell'intestazione sceglie il tema di tutte le pagine: `System`, che segue
+quello del computer, `Light` o `Dark`. Il browser lo ricorda per l'indirizzo della console, e le
+altre schede aperte si adeguano.
+
+### Overview
+
+Il titolo conta gli agent in esecuzione, con una riga sotto: l'ultimo errore ancora aperto,
+altrimenti ciò che sta cambiando (repliche in avvio, in attesa di uno slot worker libero o in
+arresto, un rollout), altrimenti quanti Job sono falliti, altrimenti `All workloads are fine`.
+Più sotto ci sono la [timeline](#leggere-la-timeline) e gli ultimi eventi. A destra, ogni
+Deployment mostra le repliche pronte come un anello, la revisione e lo stato, ogni Job il suo
+risultato o ciò che sta aspettando, e gli slot worker mostrano quanti sono in uso. Un nome apre
+la pagina del workload.
+
+Prima vengono i Job senza un risultato, poi quelli conclusi, dal più recente: oltre i cinque, i
+più vecchi vengono raccolti, ma mai uno fallito nell'ultima ora o in un momento sconosciuto. Un
+Job è terminato quando è terminata la sua esecuzione nello storico; se questa manca, quando la
+console l'ha visto terminare; se non l'ha visto, il momento è sconosciuto.
+
+### Leggere la timeline
+
+Il tempo scorre da sinistra a destra e finisce adesso, sul bordo destro. Scegli quanto indietro
+andare: 15 minuti, 1 ora, 6 ore o 24 ore. L'intervallo resta nell'indirizzo e si conserva tra la
+pagina Overview e quelle dei workload, qualunque pagina tu apra nel frattempo. Ogni workload ha
+un gruppo di righe, e ogni linea è una singola esecuzione di un singolo agent, dall'inizio alla
+fine. Un nuovo tentativo resta sulla riga dell'esecuzione fallita.
+
+| Segno | Significato |
+|---|---|
+| Linea verde | Una replica di un Deployment, sulla revisione corrente |
+| Linea grigia | Un'esecuzione su una revisione precedente, un'esecuzione precedente di un Job che è stato [rieseguito](/it/learn/orchestrator/jobs#rieseguire-un-job), o l'esecuzione di un workload poi sostituito da un altro con lo stesso nome |
+| Linea nera (bianca nel tema scuro) | Un'esecuzione di un Job |
+| Punto sul bordo destro | L'agent è in esecuzione ora. Ha un alone verde solo per una replica di un Deployment sulla revisione corrente |
+| Croce | L'esecuzione è fallita |
+| Punto piccolo | L'esecuzione è riuscita |
+| Linea che si interrompe | L'esecuzione è stata arrestata |
+| Linea punteggiata | La pausa tra un'esecuzione fallita e il tentativo successivo, il prossimo sulla riga |
+
+Punta una linea, o raggiungila con Tab e i tasti freccia, e il titolo della pagina ne indica il
+workload (nella pagina di un workload, l'agent), la revisione, quando è iniziata o finita e
+perché è fallita.
+
+Accanto al nome, `2 waiting for a slot` conta le repliche per cui
+[`max_workers`](/api/orchestrator) non ha posto. `and 3 more` conta le righe omesse: un workload
+ne mostra al massimo 12 e la pagina 40, prima quelle con un errore o una revisione più recente.
+Le esecuzioni troppo brevi per essere distinte sono disegnate una sola volta, scegliendo quella
+fallita se c'è. `Nothing ran in the last 15 minutes` (oppure `hour`, `6 hours`, `24 hours`)
+prende il posto delle righe quando l'intervallo non contiene esecuzioni, a meno che lo
+[storico inizi](#limiti) dentro quell'intervallo.
+
+### Pagina di un workload
+
+<img
+  src="/images/console-workload-light.png"
+  alt="La pagina di un Deployment: le sue esecuzioni, le repliche, il controllo Scale e le impostazioni"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-workload-dark.png"
+  alt="La pagina di un Deployment: le sue esecuzioni, le repliche, il controllo Scale e le impostazioni"
+  className="hidden dark:block"
+/>
+
+La pagina di un Deployment dice quante repliche sono pronte, ne mostra le esecuzioni sulla stessa
+timeline ed elenca le repliche con l'identificatore del processo (`Thread` per un agent basato su
+thread), il tempo di attività, la CPU e la memoria; un thread non ha CPU o memoria proprie, quindi
+entrambe riportano `Not measured`. La pagina di un Job dice com'è terminato, o da quando è in
+esecuzione. **Logs**, accanto all'intervallo di tempo, porta a
+[ciò che scrivono i suoi agent](#logs), e il nome di una replica a ciò che scrive quella.
+
+A destra:
+
+- **Scale**, per un Deployment. Scegli un numero, fino a quanto consentono gli slot worker liberi,
+  e premi `Scale to N`: prima non viene inviato nulla. Uno scale a 0 chiede un'altra conferma, e
+  dice quando non resta altro da eseguire. Il pulsante indica poi ciò che si sta ancora avviando o
+  arrestando, o che è in attesa di uno slot.
+- **Cancel**, per un Job non concluso. La pagina chiede un'altra conferma prima di inviarlo.
+- **Run again**, per un Job concluso, comunque sia andata. Avvia subito, senza chiedere, una
+  [nuova esecuzione](/it/learn/orchestrator/jobs#rieseguire-un-job), con i valori attuali delle
+  ConfigMap. Il pulsante dice `Starting` finché la pagina non ha letto la nuova esecuzione, che la
+  timeline mostra sulla riga della precedente.
+- **Settings**, per un Deployment: la classe di agent, che porta alla [sua pagina](#agents), e la
+  configurazione, con la ConfigMap da cui proviene un valore. Richiede l'extra `manifest`.
+- **Agent**, per un Job, e per un Deployment senza l'extra `manifest`: solo la classe di agent.
+
+Scale, Cancel e Run again richiedono `--allow-control` sul server web e il
+[permesso dell'orchestrator](#permessi-richiesti). Senza, la pagina spiega perché non si può
+modificare nulla.
+
+```bash
+pyorchestrate-web --allow-control
+```
+
+### Map
+
+<img
+  src="/images/console-map-light.png"
+  alt="La pagina Map: i client fuori dall'orchestrator, i suoi due punti di ingresso e, all'interno, Route, Service, workload e ConfigMap con le linee che li collegano"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-map-dark.png"
+  alt="La pagina Map: i client fuori dall'orchestrator, i suoi due punti di ingresso e, all'interno, Route, Service, workload e ConfigMap con le linee che li collegano"
+  className="hidden dark:block"
+/>
+
+`/map` disegna di cosa è fatto l'orchestrator, com'è collegato e chi chiama chi, mentre accade. Il
+riquadro è l'orchestrator, e sul bordo ci sono i due punti di ingresso: il
+[gateway](/it/learn/agents/gateway), per i client HTTP, e
+l'[interfaccia di comando](/advanced/orchestrator-internals/command-interface), per il
+[server MCP](/it/cli/mcp-server) di un assistente AI, la CLI e questa console. All'interno, da
+sinistra a destra, ci sono le Route, i
+[Service](/it/learn/agents/capabilities#chiamare-un-service-da-un-agent), i workload e le
+[ConfigMap](/it/learn/orchestrator/config-maps).
+
+Una linea va da chi chiama al Service chiamato. Proviene dal codice dell'agent, dove la chiamata è
+scritta con i suoi nomi, e dalle chiamate fatte davvero:
+
+| Segno | Significato |
+|---|---|
+| Linea verde, con punti che la percorrono | Una chiamata è in corso, o l'ultima è di meno di 10 secondi fa. I punti non sono singole chiamate |
+| Linea grigia | Ha chiamato da quando l'orchestrator è stato avviato, o è stato arrestato mentre la sua chiamata attendeva una replica |
+| Linea punteggiata | Può chiamare: la chiamata è nel suo codice, ma non ci ha provato da quando l'orchestrator è stato avviato |
+| Linea punteggiata rossa | L'ultima chiamata è stata rifiutata: il Service non è registrato, nessuna replica è pronta o si è liberata in tempo, troppe chiamate dell'agent erano già in attesa, la capability o i suoi argomenti non corrispondono, oppure ha effetti collaterali che il chiamante non ha consentito |
+| Barra spessa | Il Service è il punto di ingresso di quel workload |
+| Linea sottile senza freccia | Il workload prende valori dalla ConfigMap |
+
+Una sola linea rappresenta tutte le capability di un Service chiamate da un agent. Finché alcune
+sue chiamate proseguono resta verde anche se altre vengono rifiutate: di queste parlano la
+frase e la riga sotto il titolo.
+
+La riga sotto il titolo segnala una chiamata rifiutata, o un Service che il codice chiama e che
+nessuno ha registrato. Un Service di questo tipo ha il contorno tratteggiato.
+
+Punta un elemento, o raggiungilo con Tab, e resta in evidenza solo ciò che gli è collegato. La
+frase in basso dice cosa chiama, il file e la riga in cui è scritto e perché una chiamata è stata
+rifiutata. Un clic apre la pagina di un workload, la pagina
+[Manifest](#modificare-la-configurazione-in-esecuzione) per una Route, un Service, una ConfigMap o
+il gateway, e [Agents](#agents) per l'interfaccia di comando. Un client non ha una pagina: un clic
+tiene in evidenza le sue linee, fino a un altro clic o a Esc.
+
+Un assistente AI e la CLI chiamano gli agent direttamente, non attraverso un Service. Poiché
+possono chiamare ogni agent che ha una capability, le loro linee sono disegnate solo mentre
+chiamano, o quando punti loro, l'interfaccia di comando o il workload.
+
+I Job sono quelli elencati nella pagina [Overview](#overview), più quelli dietro un Service.
+Nessun elemento cambia posto perché qualcosa è stato chiamato. Solo un Job che inizia o finisce
+sposta ciò che sta sotto: gli altri Job e i Service non registrati. In una finestra sotto i 1200
+pixel non c'è spazio per il disegno, e la pagina elenca i workload con le stesse frasi.
+
+Ciò che la pagina Map non sa:
+
+- Un Service o una capability il cui nome viene deciso mentre l'agent è in esecuzione, finché non
+  viene chiamato. La frase dice che esiste una chiamata di questo tipo.
+- Le chiamate fatte da codice esterno alla classe dell'agent, finché non avvengono.
+- I collegamenti tra agent che non passano dall'orchestrator, come quelli dei
+  [plugin di comunicazione](/it/learn/agents/plugins/communication-plugins), e gli agent dentro un
+  pool, che è disegnato come un solo workload.
+- Un gateway montato in un tuo server, e le sue chiamate.
+- Se la CLI o un assistente AI hanno il permesso di chiamare: le loro linee punteggiate ci sono
+  anche dove i [permessi dei comandi](/it/cli/configuration#permessi-dei-comandi) escludono `invoke`.
+- Se un client è davvero ciò che dice di essere: il nome è quello che lui stesso dichiara.
+- Tutto ciò che è successo prima dell'avvio dell'orchestrator: le chiamate sono contate in memoria.
+
+### Agents
+
+<img
+  src="/images/console-agents-light.png"
+  alt="La pagina Agents: le classi di agent in uso con ciò che è stato trovato in ciascuna, i workload a cui appartengono e le impostazioni dell'orchestrator"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-agents-dark.png"
+  alt="La pagina Agents: le classi di agent in uso con ciò che è stato trovato in ciascuna, i workload a cui appartengono e le impostazioni dell'orchestrator"
+  className="hidden dark:block"
+/>
+
+`/agents` dice di cosa sono fatti i workload. Elenca le classi di agent in uso, con il loro
+template, il primo paragrafo della docstring e il problema più grave trovato nel modo in cui usano
+il template: prima le classi con un errore, poi quelle con un avviso. La riga sotto il titolo
+riporta il più importante. **How they are connected** va da una
+[Route](/it/learn/agents/gateway) al suo Service, al workload e alla classe; una Route o un Service
+che non porta da nessuna parte lo segnala. **Orchestrator** mostra gli slot worker e le
+impostazioni riportate da [`status`](/it/cli/runtime-commands#status). Di queste, solo gli slot
+worker si possono cambiare durante l'esecuzione, nella
+[pagina Manifest](#modificare-la-configurazione-in-esecuzione).
+
+<img
+  src="/images/console-agent-class-light.png"
+  alt="La pagina di una classe di agent: i metodi chiamati da PyOrchestrate, le capability, i metodi e le impostazioni, ciò che è stato trovato e i workload che la usano"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-agent-class-dark.png"
+  alt="La pagina di una classe di agent: i metodi chiamati da PyOrchestrate, le capability, i metodi e le impostazioni, ciò che è stato trovato e i workload che la usano"
+  className="hidden dark:block"
+/>
+
+La pagina di una classe permette di capire un agent senza aprirne il codice:
+
+- **Methods PyOrchestrate calls**, in due gruppi, ciascuno nell'ordine di esecuzione. **Used by
+  this agent** contiene quelli con il tuo codice, con il file e la riga. **You can also write**
+  contiene quelli facoltativi lasciati al template. Una croce indica un metodo che non va
+  ridefinito, e `super() not called` uno che dimentica una chiamata di cui il template ha bisogno.
+  Il simbolo del metodo che si ripete è verde mentre un agent della classe è in esecuzione, a meno
+  che un errore prenda il posto di ciò che lo ripete. Punta un simbolo per leggerne il significato.
+- **Capabilities**, con gli indirizzi a cui il gateway apre ciascuna, **Methods of its own**,
+  **Settings** e **Attributes**. Ciò che una classe non ha viene omesso.
+- **Checks**: cosa correggere, con il file e la riga; omesso quando non c'è nulla. I livelli e i
+  casi sono quelli di [`pyorchestrate agents`](/it/cli/runtime-commands#cosa-viene-controllato).
+- **Used by**: i workload della classe. Durante un rollout verso un'altra classe, quella ancora
+  eseguita dalle repliche più vecchie riporta `Older revision`, e quella nuova
+  `Not rolled out yet` finché una replica non la usa.
+
+Una docstring ha una linea alla sua sinistra, tranne quella sotto il titolo. Tra i metodi chiamati
+da PyOrchestrate, il testo senza la linea è di PyOrchestrate. Di una docstring si vede il primo
+paragrafo, e **More** apre il resto. Un valore scritto nel codice non viene mai mostrato, perché
+potrebbe essere un segreto: la pagina dice `Set in code`. Cos'altro manca è descritto in
+[Cosa non viene mostrato](/it/cli/runtime-commands#cosa-non-viene-mostrato).
+
+Queste pagine sono in sola lettura. Vengono rilette quando le apri e quando un workload viene
+aggiunto, rimosso, modificato o completa un rollout. Le classi sono quelle caricate
+dall'orchestrator: dopo aver modificato un file, riavvialo.
+
+### Quanto dura una modifica
+
+Uno scale, un annullamento o una riesecuzione dalla console, come quelli della CLI, e una modifica
+applicata dalla pagina Manifest cambiano l'orchestrator in esecuzione. Non scrivono alcun file.
+Dopo un riavvio, l'orchestrator dichiara di nuovo ciò che dice il tuo programma o il tuo manifest.
+
+- **Un orchestrator avviato da un manifest:** per conservare la modifica, usa **Download YAML** nella
+  [pagina Manifest](#modificare-la-configurazione-in-esecuzione) e sostituisci il tuo file.
+- **Un orchestrator avviato da Python:** riporta la modifica nel codice.
+- **Un Job annullato** resta annullato finché non viene rieseguito. Dopo un riavvio, un programma
+  che applica il Job lo esegue di nuovo: per evitarlo, toglilo dal codice. I manifest non
+  dichiarano Job.
+
+Ridurre a zero tutti i Deployment termina un orchestrator eseguito con `RunMode.STOP_ON_EMPTY`,
+quando non resta altro da eseguire. Prima di uno scale a 0 senza altro da eseguire, la console
+avvisa che l'orchestrator potrebbe terminare: non conosce la modalità di esecuzione.
+
+### History
+
+<img
+  src="/images/console-history-light.png"
+  alt="La pagina History: cosa è stato avviato, arrestato e cosa è fallito oggi, una frase per ciascuno, dal più recente"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-history-dark.png"
+  alt="La pagina History: cosa è stato avviato, arrestato e cosa è fallito oggi, una frase per ciascuno, dal più recente"
+  className="hidden dark:block"
+/>
+
+`/history` racconta cosa è successo, dal più recente e giorno per giorno: cosa è stato avviato, cosa
+è stato arrestato, cosa è terminato e cosa è fallito, con una croce e il motivo. Le repliche di un
+Deployment che si avviano o si arrestano una subito dopo l'altra, entro cinque secondi, formano una
+sola riga: `collector stopped 5 replicas`. Anche un rollout è una sola riga,
+`collector replaced 3 replicas, now on revision 2`, e il suo numero cresce mentre procede: gli avvii
+di una revisione più recente prendono il posto delle repliche arrestate. I suoi passi possono
+distare fino a un minuto, perché [ciascuno attende](/it/learn/orchestrator/deployments#distribuire-una-revisione)
+che le nuove repliche siano pronte, `min_ready_time` compreso: con agent più lenti viene raccontato
+in più righe.
+
+Una replica conta come sostituita quando si arresta e una di revisione più recente si avvia entro un
+minuto. Le altre sono raccontate come uno scale, anche quando una sola modifica fa entrambe le cose:
+un Deployment passato a una nuova revisione e portato da 2 a 5 repliche mostra
+`collector started 3 replicas` e `collector replaced 2 replicas, now on revision 2`.
+Finché non arriva l'arresto corrispondente, un avvio è raccontato come un avvio.
+
+Ciò che nel frattempo fanno altri Deployment e Job non separa nulla: due Deployment con un rollout
+contemporaneo, come dopo una modifica della ConfigMap che leggono entrambi, sono due righe, ciascuna
+al posto del suo primo evento. Un errore e un Job hanno sempre una riga propria, e un Job rieseguito
+ha quelle di ogni esecuzione. Gli ultimi eventi della pagina Overview sono le stesse righe.
+
+Apri una riga per leggere i dati del suo evento. Quella che ne unisce diversi li elenca per primi,
+ciascuno con l'ora e l'agent e, in un rollout, con `started` o `stopped`. Da lì
+`Every event of this agent` porta a tutto ciò che ha fatto quell'agent, e `Logs of this agent` a
+[ciò che ha scritto](#logs). Tornando a **What happened**, quel nome viene tolto dal campo, a meno
+che un workload abbia lo stesso nome.
+
+**Every event** mostra ciò che l'orchestrator ha registrato, parola per parola: l'agent, il nome
+interno come `agent_error`, con una croce sugli errori, e gli eventi che non hanno una frase,
+heartbeat compresi. Lì puoi anche filtrare per tipo, ciascuno con il suo conteggio.
+
+Il campo sopra l'elenco, o alla sua destra su uno schermo largo, trova qualsiasi parte di un nome,
+senza distinguere maiuscole e minuscole: del workload in **What happened**, dell'agent in
+**Every event**. Tra virgolette doppie il nome deve corrispondere per intero, maiuscole comprese:
+`"collector"` esclude `collector-9a1623d0`.
+
+Il titolo conta gli eventi della vista che corrispondono, compresi quelli uniti in una sola riga. La
+vista e i filtri restano nell'indirizzo della pagina, quindi un ricaricamento o un link li conserva.
+L'elenco contiene 200 righe; **Show older** ne aggiunge altre 200.
+
+### Logs
+
+<img
+  src="/images/console-logs-light.png"
+  alt="La pagina Logs: le righe di tutti gli agent, con ogni livello nel suo colore, il numero di righe, errori e avvisi e i filtri"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-logs-dark.png"
+  alt="La pagina Logs: le righe di tutti gli agent, con ogni livello nel suo colore, il numero di righe, errori e avvisi e i filtri"
+  className="hidden dark:block"
+/>
+
+`/logs` mostra ciò che gli agent scrivono con `self.logger`, tutti insieme, con le righe più recenti
+in fondo. Le nuove righe compaiono da sole. Negli agent non c'è nulla da cambiare: l'orchestrator
+[raccoglie le righe](/advanced/orchestrator-internals/log-collector) quando consente il comando
+`logs`.
+
+Sotto il titolo c'è il numero di righe scritte dall'avvio dell'orchestrator dagli agent che hai
+scelto, e quante sono errori e avvisi. Il livello e il testo con cui filtri non cambiano questi
+numeri. Premi gli errori per vedere solo quelli. In una finestra piccola il numero di righe è omesso.
+
+Ogni livello ha il suo aspetto, e uno definito da te ha quello del numero che raggiunge:
+
+| Livello | Aspetto |
+|---|---|
+| `DEBUG`, `TRACE` | Grigio, compreso il messaggio. Qui si trova la maggior parte di ciò che il framework dice di sé |
+| `INFO`, `SUCCESS` | Blu |
+| `WARNING` | Ambra, con una linea a sinistra del messaggio |
+| `ERROR` | Rosso, con una linea a sinistra del messaggio |
+| `CRITICAL` | Come un errore, con la parola su fondo rosso |
+
+Quando un errore è causato da un'eccezione, sotto il messaggio ci sono i file, le righe e le funzioni
+attraversate; il testo del codice e i valori delle variabili non vengono mai mostrati.
+
+**Filtri.** Scegli il livello minimo, un workload, uno dei suoi agent o una parte del messaggio, senza
+distinguere maiuscole e minuscole: `Info` esclude ciò che sta sotto, `Warnings` mostra anche gli
+errori. I filtri restano nell'indirizzo, quindi un ricaricamento o un link li conserva. I figli di un
+[`PoolAgent`](/it/learn/agents/built-in-agents/poolagent) si chiamano `pool/child` e seguono il
+workload del pool.
+
+**Pause** tiene ferme le righe, e lo stesso fa lo scorrimento verso l'alto. Il pulsante dice allora
+quante righe sono nuove e riporta in fondo, come fa un cambio di filtri. Gli errori vengono contati
+comunque.
+
+Ciò che manca viene segnalato nel punto in cui manca:
+
+| Riga | Significato |
+|---|---|
+| `340 lines of sensors not received` | L'agent ha scritto più in fretta di quanto l'orchestrator potesse ricevere, e le ha scartate: non attende mai |
+| `340 lines skipped` | Sono arrivate più righe di quante la pagina potesse leggerne, mille alla volta, o mentre la sua scheda era nascosta |
+| `Earlier lines are in the log files` | L'orchestrator tiene le ultime 1000 righe di ogni agent, più i suoi ultimi 100 errori; la pagina ne contiene 5000 |
+| `Added by the orchestrator` | L'agent non ha potuto dirlo da sé: perché è fallito, per esempio perché il suo processo è stato terminato, o che le sue ultime righe sono andate perse o potrebbero mancare |
+
+Le righe sono tenute in memoria e vanno perse quando l'orchestrator si arresta: dopo un nuovo avvio la
+pagina ricomincia da capo, e lo dice. I file di log contengono tutto ciò che gli agent hanno scritto,
+ma non il punto da cui è partito un crash né le righe aggiunte dall'orchestrator. Per sapere quanto a
+lungo le righe vengono conservate, e cosa non viene raccolto, come `print()`, vedi
+[LogCollector](/advanced/orchestrator-internals/log-collector#what-is-kept).
+
+### Connessione
+
+La console legge l'orchestrator ogni due secondi, i log ogni secondo e solo nella loro pagina, e nulla
+mentre la sua scheda è nascosta. Quando non c'è risposta, l'ultima lettura resta sulla pagina,
+sbiadita, sotto un avviso con l'ora; i controlli attendono, e la pausa tra due tentativi raddoppia,
+fino a 15 secondi. Dopo un riavvio dell'orchestrator la console si accorge che è un altro e rilegge
+tutto.
+
+### Permessi richiesti
+
+I [permessi dei comandi](/it/cli/configuration#permessi-dei-comandi) si applicano alla console come a
+qualsiasi client:
+
+| Comando | Necessario per |
+|---|---|
+| `list_workloads`, `ps`, `history` | Tutto. Se ne manca uno, la console mostra il rifiuto al posto dei dati |
+| `commands` | Offrire Scale, Cancel e Run again |
+| `stats` | Processo, CPU e memoria delle repliche. Senza, quelle celle restano vuote e la pagina spiega perché |
+| `get_manifest` | Le impostazioni di un Deployment e la pagina Manifest |
+| `agent_classes` | Le pagine Agents e il link da un workload alla sua classe. Senza, le pagine dicono cosa consentire |
+| `connections` | La pagina Map. Senza, la pagina dice cosa consentire |
+| `status` | Le impostazioni dell'orchestrator nella pagina Agents. Senza, ci sono solo gli slot worker |
+| `logs` | La pagina Logs. Senza, non viene raccolto nulla e la pagina dice cosa consentire |
+| `scale_workload` | Scale |
+| `cancel_job` | Cancel |
+| `rerun_job` | Run again |
+| `apply_manifest` | Anteprima e applicazione nella pagina Manifest |
+
+Ogni preset li consente tutti tranne gli ultimi cinque. Questi sono nel preset `development`, e sono
+consentiti quando `allowed_commands` non è impostato. Un orchestrator avviato da un manifest usa il
+preset `production` per impostazione predefinita, quindi i log e queste modifiche richiedono
+`allow: development` in `orchestrator.commands`.
+La console non usa `history-stats`.
+
+### Limiti
+
+- L'orchestrator conserva gli ultimi [`history_max_events`](/api/orchestrator) eventi, 5000 per
+  impostazione predefinita, e una pagina li legge quando si apre. Nulla viene escluso per la sua età:
+  un orchestrator tranquillo mostra ancora ciò che ha fatto giorni fa.
+- Una pagina lasciata aperta conserva ciò che ha letto, fino a 20.000 eventi, quindi può ricordare più
+  dell'orchestrator. Se degli eventi sono stati scartati prima che la pagina potesse leggerli,
+  riparte da ciò che l'orchestrator conserva.
+- La timeline risale al massimo a 24 ore. Quando alcuni eventi sono stati scartati e il più vecchio
+  rimasto cade nell'intervallo mostrato, la pagina dice `History starts at` con l'ora.
+- Di ogni agent vengono conservati solo gli ultimi due heartbeat.
+
+## Modificare la configurazione in esecuzione
+
+<img
+  src="/images/console-manifest-light.png"
+  alt="La pagina Manifest: il modulo e, accanto, le modifiche in anteprima, il pulsante che le applica e Download YAML"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-manifest-dark.png"
+  alt="La pagina Manifest: il modulo e, accanto, le modifiche in anteprima, il pulsante che le applica e Download YAML"
+  className="hidden dark:block"
+/>
+
+`/manifest` mostra Deployment, ConfigMap, Service, Route e slot worker dell'orchestrator, e li
+modifica senza riavvio. Funziona allo stesso modo sia che l'abbia avviato
+[`pyorchestrate run`](/it/cli/configuration#eseguire-un-manifest-yaml) sia che l'abbia avviato un
+programma Python. Installa anche l'extra `manifest` e consenti le modifiche. Deve consentirle anche
+l'orchestrator: in un manifest, `orchestrator.commands` richiede `allow: development`.
+
+```bash
+pip install "PyOrchestrate[web,manifest]"
+pyorchestrate-web --allow-control
+```
+
+1. Modifica il modulo, o passa a **YAML**. Entrambi mostrano la stessa bozza. Una modifica nel modulo
+   elimina i commenti scritti nello YAML.
+2. **Preview changes** elenca cosa cambierebbe, una riga per risorsa, come
+   `pyorchestrate apply --dry-run --prune`.
+3. Lo stesso pulsante diventa **Apply 2 changes**, con il numero delle righe, ed esegue esattamente ciò
+   che hai visto in anteprima. Se l'anteprima rimuove qualcosa, devi prima spuntare
+   `Remove 1 resource`.
+
+La riga sotto il titolo dice a che punto sei: che una bozza non cambia nulla finché non la applichi,
+cosa non va nella bozza, che è stata applicata, o perché la pagina è in sola lettura. Accanto a un
+campo, `Was 1.0` segnala una modifica della bozza, `From a ConfigMap`, `Class default` e `Set in code`
+dicono da dove viene un valore, e `3 ready` o `1 of 3 ready` come stanno le repliche. **Use a value
+instead** scrive un valore al posto di quello di una ConfigMap. **Take from a ConfigMap** fa il
+contrario: scegline una e premi **Take this value**, o torna indietro con **Write it here**.
+
+**On this page**, accanto al modulo, elenca le sue sezioni e i nomi in quella che stai leggendo. Premi
+una voce per raggiungerla. Accanto, `Edited` o `Added` segnala ciò che la bozza cambia, e una croce
+rossa un valore rifiutato; una sezione dice quante delle sue risorse sono diverse, `2 edited`. Quando
+ci sono modifiche da applicare, il loro elenco prende il posto dell'indice, e anche i loro nomi portano
+al modulo. Una pagina stretta ha invece una riga sopra il modulo, con la sezione e la risorsa che stai
+leggendo: premila per avere lo stesso elenco come menu. Una finestra troppo bassa per i nomi mostra
+solo le sezioni.
+
+<img
+  src="/images/console-manifest-index-light.png"
+  alt="La pagina Manifest con una modifica: accanto al modulo, On this page elenca le sezioni, i nomi dei Deployment e 1 edited"
+  className="block dark:hidden"
+/>
+<img
+  src="/images/console-manifest-index-dark.png"
+  alt="La pagina Manifest con una modifica: accanto al modulo, On this page elenca le sezioni, i nomi dei Deployment e 1 edited"
+  className="hidden dark:block"
+/>
+
+Un valore rifiutato, o rimasto senza risposta, resta dove l'hai scritto o scelto, evidenziato e con il
+motivo sotto. Non puoi chiedere un'anteprima finché non viene accettato o riportato com'era. Per
+inviarlo di nuovo, entra nel campo ed esci, o premi ancora **Take this value** per quello di una
+ConfigMap. Il motivo per cui un testo YAML è sbagliato si trova sotto il testo.
+
+**Discard draft** elimina le modifiche. Dopo un'applicazione, **Load previous version** crea una bozza
+di ciò che era in esecuzione prima, da vedere in anteprima e applicare come le altre. La bozza resta
+nella memoria della pagina: sopravvive a una visita alle altre pagine e a una nuova richiesta del
+token, ma non a un ricaricamento.
+
+La pagina legge l'orchestrator ogni due secondi, quindi uno `scale`, un `apply` o una modifica fatta dal
+codice Python compaiono da soli. Se hai una bozza, questa non viene toccata: la pagina elenca ciò che è
+cambiato altrove e chiede una nuova anteprima. Una bozza è l'intera configurazione, quindi applicarla
+annulla anche quelle modifiche: l'anteprima lo mostra. Un'anteprima vale inoltre per una sola esecuzione
+dell'orchestrator: se nel frattempo viene riavviato, non viene applicato nulla e la pagina chiede una
+nuova anteprima.
+
+<Warning title="Il file e il programma non cambiano">
+Una modifica applicata dura quanto l'esecuzione dell'orchestrator: vedi
+[come conservarla](#quanto-dura-una-modifica). **Download YAML** salva la bozza, o ciò che è in
+esecuzione quando non ce n'è una. Le sue prime righe indicano ciò che è impostato nel codice e non è nel
+file.
+</Warning>
+
+Ciò che un manifest non può esprimere viene mantenuto così com'è: vedi
+[Orchestrator avviati da Python](/it/cli/configuration#orchestrator-avviati-da-python).
+Le impostazioni di un Deployment, i Service e le Route di questo tipo sono contrassegnati con
+`Set in code`; dove la pagina offre **Use a value instead**, un valore prende il posto
+dell'impostazione. I Job sono elencati come `Read only`. Le impostazioni dell'orchestrator e del gateway
+sono solo nominate, in una riga: `Also set in code: gateway.host`.
+
+Un manifest richiede almeno un Deployment e, con una sezione `gateway`, una Route, quindi non puoi
+rimuovere gli ultimi rimasti. Un gateway avviato senza Route riceve qui la prima, senza riavvio. Quando
+il gateway è spento la pagina lo dice: per accenderlo serve un riavvio.
+
+La pagina mostra i valori di configurazione, ConfigMap comprese, a chiunque possa aprire il server. Non
+metterci segreti, e fai in modo che l'agent li legga dal suo ambiente.
+Senza `--allow-control` la pagina può modificare e scaricare una bozza, ma non mostrarne l'anteprima né
+applicarla.
+
+## Autenticazione
+
+Abilita in modo esplicito l'autenticazione con bearer token:
+
+```bash
+pyorchestrate-web \
+  --enable-auth \
+  --auth-token "replace-with-a-secret-token"
+```
+
+La console chiede il token. Lo tiene solo nella memoria della pagina, mai nell'archivio del browser, nei
+cookie o nell'indirizzo, quindi ricaricando la pagina lo chiede di nuovo.
+
+Passa il token con `--auth-token`: il server non lo legge da una variabile d'ambiente.
+
+Richiesta autenticata:
+
+```bash
+curl \
+  -H "Authorization: Bearer replace-with-a-secret-token" \
+  http://127.0.0.1:8000/api/orchestrator/status
+```
+
+<Warning title="Usa TLS per l'accesso remoto">
+HTTP non cifra i bearer token. Mantieni il server su loopback, o mettilo dietro un reverse proxy HTTPS fidato prima di consentire l'accesso remoto.
+</Warning>
+
+Senza un token, chi raggiunge il server può leggere tutto ciò che la console mostra, compreso ciò che
+scrivono gli agent, che può essere riservato. Il server stampa un avviso quando viene avviato così su un
+indirizzo raggiungibile da altre macchine. Per escludere i log, usa un insieme di
+[comandi](/it/cli/configuration#permessi-dei-comandi) senza `logs`.
+
+Un altro sito non può usare il tuo browser per modificare il sistema: una `POST` con un header `Origin`,
+come quelle dei browser, viene rifiutata con `415` se il suo `Content-Type` non è `application/json`. Un
+browser chiede al server prima di inviare quel tipo a un altro sito, e solo le origini consentite dal
+server ricevono un sì. I programmi che non inviano `Origin`, come `curl`, non hanno bisogno di altro.
+
+## Endpoint disponibili
+
+| Metodo | Endpoint | Descrizione |
+|---|---|---|
+| `GET` | `/` | Apre la pagina Overview della console |
+| `GET` | `/map` | Apre il disegno di come tutto è collegato |
+| `GET` | `/workloads/{name}` | Apre la pagina di un workload |
+| `GET` | `/history` | Apre la pagina dello storico degli eventi |
+| `GET` | `/logs` | Apre la pagina di ciò che scrivono gli agent |
+| `GET` | `/agents` | Apre la pagina delle classi di agent in uso |
+| `GET` | `/agents/{id}` | Apre la pagina di una classe di agent |
+| `GET` | `/manifest` | Apre la pagina che modifica la configurazione in esecuzione |
+| `GET` | `/api/health` | Controlla il servizio web stesso |
+| `GET` | `/api/console` | Legge [cosa si può modificare](#cosa-si-può-modificare) da questo server |
+| `GET` | `/api/orchestrator/status` | Legge lo stato dell'orchestrator |
+| `GET` | `/api/agents` | Elenca gli agent registrati |
+| `GET` | `/api/agents/{agent_name}` | Legge lo stato di un agent |
+| `GET` | `/api/agent-classes` | Legge come sono fatte le classi di agent in uso, e cosa le collega |
+| `GET` | `/api/workloads` | Elenca gli snapshot dei workload |
+| `GET` | `/api/workloads/{name}` | Ispeziona un workload |
+| `POST` | `/api/workloads/{name}/scale` | Imposta il numero di repliche di un Deployment con `{"replicas": 0}` |
+| `POST` | `/api/workloads/{name}/cancel` | Annulla un Job |
+| `POST` | `/api/workloads/{name}/rerun` | Riesegue un Job concluso |
+| `GET` | `/api/orchestrator/stats` | Legge le statistiche degli agent e dell'orchestrator |
+| `GET` | `/api/history` | Legge lo storico degli eventi |
+| `GET` | `/api/history/stats` | Legge le statistiche aggregate sugli eventi |
+| `GET` | `/api/connections` | Legge come sono collegate le parti dell'orchestrator, e chi ha chiamato chi |
+| `GET` | `/api/logs` | Legge [ciò che scrivono gli agent](#filtri-dei-log) |
+| `GET` | `/api/manifest` | Legge la configurazione in esecuzione come manifest |
+| `POST` | `/api/manifest/draft` | Controlla un testo YAML e vi applica delle modifiche, senza toccare l'orchestrator |
+| `POST` | `/api/manifest/preview` | Mostra cosa cambierebbe un testo YAML |
+| `POST` | `/api/manifest/apply` | Applica un testo YAML |
+| `GET` | `/docs` | Apre il riferimento API generato da FastAPI |
+
+In un percorso, usa la codifica percentuale per il nome di un workload, o per l'`id` di una classe, che
+contiene una barra o un altro carattere riservato: `a/b` è `/api/workloads/a%2Fb`.
+
+L'interfaccia non espone endpoint per avviare, arrestare o riavviare gli agent, né per arrestare l'orchestrator. Per consentire a un'applicazione AI di ispezionare o controllare l'orchestrator, vedi il [server MCP](/it/cli/mcp-server).
+
+`/api/agents/{agent_name}` e gli endpoint dei workload usano gli stessi gestori della CLI, quindi restituiscono i payload descritti in [Comandi runtime](/it/cli/runtime-commands).
+
+## Cosa si può modificare
+
+`/api/console` dice a un client con quale orchestrator parla il server e se può cambiare le repliche di
+un Deployment, annullare un Job o rieseguirlo:
+
+```bash
+curl http://127.0.0.1:8000/api/console
+```
+
+| Campo | Descrizione |
+|---|---|
+| `version` | Versione di PyOrchestrate del server web |
+| `socket` | Indirizzo dell'orchestrator, il valore di `--socket` |
+| `can_scale` | `--allow-control` è impostato e l'orchestrator consente `scale_workload` |
+| `can_cancel` | `--allow-control` è impostato e l'orchestrator consente `cancel_job` |
+| `can_rerun` | `--allow-control` è impostato e l'orchestrator consente `rerun_job` |
+| `read_only` | Perché il client non dovrebbe offrire modifiche: manca `--allow-control`, oppure i [permessi dei comandi](/it/cli/configuration#permessi-dei-comandi) dell'orchestrator non consentono nessuno dei tre comandi, o non consentono `commands`. `null` quando è possibile almeno una modifica |
+
+Un orchestrator che non consente il comando `commands` non dice cos'altro consente, quindi ogni
+indicatore è `false`, anche se una richiesta verrebbe accettata.
+
+## Risposte
+
+Ogni endpoint `/api` risponde in JSON, e valori come i nomi degli agent e i payload degli eventi vengono
+restituiti così come sono:
+
+```bash
+curl http://127.0.0.1:8000/api/agents
+```
+
+## Codici di stato
+
+Per gli endpoint di monitoraggio, lo stato HTTP dice se l'orchestrator è stato raggiunto, non se il
+comando è riuscito:
+
+| Stato | Significato |
+|---|---|
+| `200` | L'orchestrator ha risposto. Il corpo è il payload della sua risposta, anche quando è una [risposta di errore](/it/cli/runtime-commands#risposte-di-errore) |
+| `401` | L'autenticazione è abilitata e il bearer token manca o è sbagliato |
+| `500` | La richiesta non è stata nemmeno inviata, per esempio perché `--socket` non è un indirizzo ZeroMQ valido |
+| `503` | L'orchestrator non ha risposto entro cinque secondi: non è in esecuzione, o non è in ascolto su `--socket` |
+
+Un agent sconosciuto è quindi un `200` con `"status": "error"` e `"code": 404`, mentre un orchestrator
+spento è un `503`:
+
+```bash
+curl -i http://127.0.0.1:8000/api/agents/ghost
+```
+
+```json
+{
+  "status": "error",
+  "error": "Agent ghost not found",
+  "code": 404,
+  "data": {}
+}
+```
+
+I campi di correlazione sono qui omessi; la forma completa è in
+[Risposte di errore](/it/cli/runtime-commands#risposte-di-errore).
+
+`/api/console` risponde con il solo risultato, e con `{"detail": "..."}` quando fallisce: `503` quando
+l'orchestrator non risponde. Un comando `commands` rifiutato non è un fallimento: la risposta è un `200`
+che non consente modifiche.
+
+`/api/agent-classes` risponde con il solo
+[risultato di `agent_classes`](/it/cli/runtime-commands#json), e con `{"detail": "..."}` quando fallisce:
+
+| Stato | Significato |
+|---|---|
+| `403` | L'orchestrator non consente `agent_classes`: aggiungilo ai suoi [permessi dei comandi](/it/cli/configuration#permessi-dei-comandi) |
+| `501` | L'orchestrator è di una versione precedente, senza questo comando: aggiornalo. Dove non consente nemmeno `commands`, la risposta è `403` |
+| `503` | L'orchestrator non risponde |
+
+`/api/connections` risponde con il solo
+[risultato di `connections`](/advanced/orchestrator-internals/command-interface#read-the-connections),
+e con `{"detail": "..."}` quando fallisce, con gli stessi stati di `/api/agent-classes`.
+
+`/api/logs` risponde con il solo
+[risultato di `logs`](/advanced/orchestrator-internals/command-interface#read-the-logs-of-the-agents),
+e con `{"detail": "..."}` quando fallisce:
+
+| Stato | Significato |
+|---|---|
+| `400`, `422` | Un filtro non ha senso |
+| `403` | L'orchestrator non consente `logs`: aggiungilo ai suoi [permessi dei comandi](/it/cli/configuration#permessi-dei-comandi), o usa il preset `development`. Le righe vengono raccolte dall'avvio successivo |
+| `409` | L'orchestrator non raccoglie nulla: è dentro un pool, o non ha potuto aprire la porta per le righe |
+| `501` | L'orchestrator è di una versione precedente, senza questo comando: aggiornalo. Dove non consente nemmeno `commands`, la risposta è `403` |
+| `503` | L'orchestrator non risponde |
+
+Anche gli endpoint `/api/manifest` rispondono con il solo risultato, e con `{"detail": "..."}` quando
+falliscono. Il loro stato segnala il fallimento:
+
+| Stato | Significato |
+|---|---|
+| `400` | Lo YAML o il manifest non è valido. Un errore YAML riporta riga e colonna |
+| `403` | Il server è in esecuzione senza `--allow-control`, o l'orchestrator non consente il comando |
+| `409` | Il manifest non si può applicare nella situazione attuale: nel frattempo qualcosa è cambiato o l'orchestrator è stato riavviato, una rimozione non è stata confermata, o un campo richiede un riavvio |
+| `422` | Il corpo della richiesta non ha la forma attesa |
+| `501` | L'extra `manifest` non è installato |
+| `503` | L'orchestrator non risponde, o un'anteprima ha richiesto più di 30 secondi |
+| `504` | L'orchestrator ha ricevuto il manifest ma non ha risposto entro 30 secondi. Le modifiche potrebbero essere state applicate: rileggi il manifest |
+
+Su ogni endpoint, `415` è la risposta a una `POST` di un browser che non è JSON, come spiega
+[Autenticazione](#autenticazione).
+
+Le richieste ZeroMQ vengono eseguite in thread worker. Un orchestrator lento o irraggiungibile non blocca l'event loop web, quindi `/api/health` può ancora rispondere mentre le richieste di monitoraggio attendono il loro timeout di cinque secondi. L'interfaccia di comando può comunque elaborare i comandi in sequenza.
+
+## Filtri dello storico
+
+`GET /api/history` legge lo stesso archivio del comando `history` della CLI, che comprende gli eventi del ciclo di vita degli agent instradati da `MessageRouter`.
+
+Accetta:
+
+| Parametro della query | Descrizione |
+|---|---|
+| `last` | Numero massimo di eventi recenti; un valore pari a `0` o inferiore non restituisce eventi |
+| `agent` | Filtra per nome dell'agent |
+| `event_type` | Filtra per nome dell'evento |
+| `after_seq` | Restituisce gli eventi successivi a un numero di sequenza |
+
+```bash
+curl "http://127.0.0.1:8000/api/history?last=20&agent=Worker"
+```
+
+## Topologia di produzione
+
+Quando possibile, mantieni privati entrambi i servizi interni:
+
+```text
+Browser
+   |
+HTTPS reverse proxy
+   |
+pyorchestrate-web :8000
+   |
+ZeroMQ TCP :5555
+   |
+Orchestrator
+```
+
+Esempio:
+
+```bash
+pyorchestrate-web \
+  --host 127.0.0.1 \
+  --port 8000 \
+  --socket tcp://127.0.0.1:5555 \
+  --enable-auth \
+  --auth-token "$AUTH_TOKEN"
+```
+
+Qui è la shell a espandere `AUTH_TOKEN`.
+
+## Risoluzione dei problemi
+
+### Il server web non è disponibile
+
+Verifica il listener HTTP:
+
+```bash
+curl -i http://127.0.0.1:8000/api/health
+lsof -nP -iTCP:8000 -sTCP:LISTEN
+```
+
+Con `--enable-auth` anche l'endpoint di salute chiede il token: un `401` significa che il server è
+attivo.
+
+### I dati non vengono caricati
+
+L'endpoint di salute controlla solo il servizio web. Prova separatamente l'indirizzo ZeroMQ:
+
+```bash
+pyorchestrate status --socket tcp://127.0.0.1:5555
+```
+
+Verifica che l'interfaccia di comando dell'orchestrator sia abilitata e che il suo bind sia sull'indirizzo previsto.
+
+### Autenticazione non riuscita
+
+Passa lo stesso token indicato all'avvio:
+
+```bash
+curl \
+  -H "Authorization: Bearer replace-with-a-secret-token" \
+  http://127.0.0.1:8000/api/health
+```
+
+## Filtri dei log
+
+`GET /api/logs` accetta i filtri del
+[comando `logs`](/advanced/orchestrator-internals/command-interface#read-the-logs-of-the-agents),
+tutti facoltativi: `workload`, `agent`, `min_level`, `text`, `limit`, `after_seq` e `after_count`.
+
+```bash
+curl "http://127.0.0.1:8000/api/logs?workload=report&min_level=WARNING"
+```

@@ -126,7 +126,7 @@ dell'orchestrator.
 ### Leggere i log da un client
 
 L'orchestrator raccoglie anche in memoria ciò che i suoi agent scrivono con `self.logger`.
-Leggilo nella [pagina Logs](/cli/web-interface#logs) della console web, o con il
+Leggilo nella [pagina Logs](/it/cli/web-interface#logs) della console web, o con il
 [comando `logs`](/advanced/orchestrator-internals/command-interface#read-the-logs-of-the-agents).
 Negli agent non c'è nulla da cambiare.
 
@@ -144,7 +144,7 @@ config = Orchestrator.Config(logs_level="INFO", logs_lines_per_agent=5000)
 ```
 
 Non viene raccolto nulla se nessun client può chiederlo: consulta
-[Command Permissions](/cli/configuration#command-permissions).
+[Permessi dei comandi](/it/cli/configuration#permessi-dei-comandi).
 
 Consulta l'API reference di [`LoggerConfig`](/api/base) e
 [`LoggerFactory`](/api/utilities).

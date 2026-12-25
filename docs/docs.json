@@ -267,6 +267,22 @@
             ]
           },
           {
+            "tab": "CLI",
+            "groups": [
+              {
+                "group": "Riferimento CLI",
+                "pages": [
+                  "it/cli/index",
+                  "it/cli/runtime-commands",
+                  "it/cli/configuration",
+                  "it/cli/web-interface",
+                  "it/cli/mcp-server",
+                  "it/cli/examples"
+                ]
+              }
+            ]
+          },
+          {
             "tab": "Esempi",
             "groups": [
               {

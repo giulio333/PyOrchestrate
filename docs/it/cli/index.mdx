@@ -1,0 +1,145 @@
+---
+title: Panoramica della CLI
+description: Crea un progetto, controlla un orchestrator in esecuzione e intervieni su ciò che esegue dal terminale.
+---
+
+L'interfaccia a riga di comando (CLI) di PyOrchestrate offre strumenti per gestire l'orchestrator e gli agent, sia durante lo sviluppo sia mentre sono in esecuzione.
+
+La CLI ha due categorie principali di funzioni:
+
+## Comandi di progetto
+
+I comandi di base per creare e preparare un progetto:
+
+- **Creazione di un progetto**: `create` crea un nuovo progetto PyOrchestrate con la struttura corretta
+- **Manifest**: `validate` e `run` controllano un [manifest YAML](/it/cli/configuration#eseguire-un-manifest-yaml) ed eseguono l'orchestrator che descrive
+- **Versione**: `--version` mostra la versione della CLI
+
+## Comandi runtime
+
+I comandi avanzati per controllare in tempo reale gli orchestrator in esecuzione:
+
+- **Monitoraggio degli agent**: `ps` mostra lo stato e le statistiche degli agent in esecuzione
+- **Ispezione del sistema**: `status` dà un resoconto dell'orchestrator, o di un singolo agent con `status AGENT_NAME`
+- **Workload**: `workloads` e `workload-status` mostrano lo stato desiderato e quello osservato, `scale` e `cancel` cambiano ciò che vuoi ottenere e `rerun` riesegue un Job concluso
+- **Modifiche al manifest**: `apply` [applica un manifest YAML modificato](/it/cli/configuration#applicare-le-modifiche) senza riavvio
+- **Permessi dei comandi**: `commands` mostra quali comandi runtime sono consentiti
+- **Capability degli agent**: `capabilities` e `invoke` elencano le [capability](/it/learn/agents/capabilities) dichiarate dagli agent e le chiamano
+- **Classi di agent**: `agents` [mostra com'è fatta una classe di agent](/it/cli/runtime-commands#agents) e cosa correggere
+- **Eventi**: `history` e `history-stats` leggono lo storico degli eventi e le sue statistiche
+- **Monitoraggio in tempo reale**: `stats` aggiorna di continuo i dati, come `docker stats`
+- **Gestione remota**: `shutdown` arresta in modo ordinato l'orchestrator tramite ZeroMQ
+
+Gli stessi comandi runtime sono disponibili in un browser con l'[interfaccia web](/it/cli/web-interface) e per le applicazioni AI con il [server MCP](/it/cli/mcp-server).
+
+## Interfaccia web
+
+PyOrchestrate offre anche una console web per osservare l'orchestrator e cambiare ciò che esegue:
+
+- **Console web**: `pyorchestrate-web` mostra la timeline delle esecuzioni, i workload, le repliche e lo storico degli eventi
+- **Classi di agent**: [com'è fatta ciascuna](/it/cli/web-interface#agents) e cosa correggere
+- **Controllo dei workload**: con `--allow-control` puoi cambiare le repliche dei Deployment, annullare i Job e rieseguirli
+- **Configurazione**: [modifica ciò che è in esecuzione](/it/cli/web-interface#modificare-la-configurazione-in-esecuzione) da un modulo o in YAML, con un'anteprima
+- **Autenticazione**: un token facoltativo per proteggere l'accesso
+- **Accesso remoto**: leggi i dati dell'orchestrator da un browser o da un client REST
+
+### Formati di output
+
+I comandi runtime hanno due formati di output, tranne `stats`, che usa una tabella aggiornata di continuo:
+
+- **Tabella** (`--format table`): output leggibile, con tabelle formattate (predefinito)
+- **JSON** (`--format json`): output per script e automazioni
+
+<Tip title="Controllo in tempo reale">
+I comandi runtime si prestano ai flussi DevOps, all'integrazione con i sistemi di monitoraggio e alla gestione dinamica degli agent, senza fermare l'orchestrator.
+</Tip>
+
+## Installazione
+
+La CLI viene installata insieme a PyOrchestrate:
+
+```bash
+pip install .
+```
+
+Verifica l'installazione:
+
+```bash
+pyorchestrate --help
+```
+
+## Primi passi
+
+### Creare e avviare un progetto
+
+```bash
+pyorchestrate create my-project
+cd my-project
+python starter.py
+```
+
+Lo starter generato viene eseguito in modalità daemon, con l'interfaccia di comando su
+`tcp://127.0.0.1:5555`. Resta disponibile anche senza agent registrati.
+Se la cartella di destinazione contiene già `starter.py`, `create` segnala un errore e
+conserva il file.
+
+In un altro terminale, ispeziona l'orchestrator e poi arrestalo:
+
+```bash
+pyorchestrate status
+pyorchestrate ps
+pyorchestrate shutdown
+```
+
+Per controllare dalla CLI un progetto esistente, vedi [Configurazione della CLI](/it/cli/configuration#orchestrator-di-lunga-durata).
+
+### Monitoraggio web
+
+Dal checkout dei sorgenti di PyOrchestrate, installa l'extra `web`. Con l'orchestrator
+in esecuzione, avvia il monitoraggio in un altro terminale:
+
+```bash
+pip install ".[web]"
+pyorchestrate-web
+```
+
+Apri `http://127.0.0.1:8000`. Per la configurazione e l'autenticazione, vedi
+[Interfaccia web](/it/cli/web-interface).
+
+## Architettura
+
+La CLI ha due componenti principali:
+
+### 1. Comandi diretti
+Comandi che lavorano sui file del progetto, sulle configurazioni e sui manifest, senza un orchestrator in esecuzione.
+
+### 2. Comandi basati su ZeroMQ
+Comandi che comunicano con un orchestrator in esecuzione attraverso un canale ZeroMQ ROUTER/DEALER su TCP, per controllarlo e osservarlo in tempo reale.
+
+```mermaid
+graph TD
+    A[Client CLI] --> B{Tipo di comando}
+    B -->|Diretto| C[File del progetto]
+    B -->|Runtime| D[ZeroMQ su TCP]
+    A1[Interfaccia web] --> D
+    D --> E[Orchestrator in esecuzione]
+    E --> F[Gestione degli agent]
+    E --> G[Statistiche]
+    E --> H[Gestione dei comandi]
+```
+
+## Considerazioni di sicurezza
+
+- **Indirizzo di rete**: `command_zmq_address` vale `tcp://127.0.0.1:5555` per impostazione predefinita, raggiungibile solo da questa macchina
+- **Esposizione remota**: il bind su `tcp://*:5555` espone l'interfaccia di comando su tutte le interfacce di rete. Nulla autentica il client, quindi chi raggiunge la porta può eseguire ogni comando consentito, compreso `invoke` sulle capability degli agent; quando usa un indirizzo di questo tipo, l'orchestrator scrive un avviso nel log all'avvio
+- **Validazione dei comandi**: ogni comando viene validato prima dell'esecuzione
+- **Restrizione dei comandi**: usa `allowed_commands` per scegliere un preset o indicare un insieme esplicito di comandi consentiti
+
+## Prossimi passi
+
+- Scopri i [comandi runtime](/it/cli/runtime-commands) per controllare l'orchestrator in tempo reale
+- Esplora l'[interfaccia web](/it/cli/web-interface) per il monitoraggio dal browser
+- Consulta le opzioni di [configurazione](/it/cli/configuration) dell'interfaccia di comando
+- Guarda gli [esempi](/it/cli/examples) pratici di uso della CLI in situazioni diverse
+
+La CLI di PyOrchestrate unisce sviluppo ed esercizio: offre strumenti comodi per chi sviluppa e funzioni di gestione pronte per la produzione.

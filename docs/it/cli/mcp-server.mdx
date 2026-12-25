@@ -1,0 +1,140 @@
+---
+title: Server MCP
+description: Rendi un orchestrator in esecuzione accessibile alle applicazioni AI tramite il Model Context Protocol.
+---
+
+`pyorchestrate-mcp` espone un orchestrator in esecuzione alle applicazioni AI che usano il [Model Context Protocol](https://modelcontextprotocol.io): Claude Desktop, Claude Code, Codex e altri client MCP. Il modello può così elencare gli agent, leggerne lo stato, le statistiche e lo storico degli eventi, chiamare le [capability](/it/learn/agents/capabilities) che dichiarano e, con `--allow-control`, cambiare le repliche dei Deployment e annullare i Job.
+
+È un adattatore sottile, come l'[interfaccia web](/it/cli/web-interface): ogni chiamata a un tool diventa un comando inviato all'[interfaccia di comando](/advanced/orchestrator-internals/command-interface) ZeroMQ dell'orchestrator, ed è l'orchestrator a decidere cosa è consentito.
+
+<img src="/images/mcp-overview-light.png" alt="Un'applicazione AI chiama il server MCP, che passa il comando all'orchestrator, che raggiunge gli agent." className="block dark:hidden" />
+<img src="/images/mcp-overview-dark.png" alt="Un'applicazione AI chiama il server MCP, che passa il comando all'orchestrator, che raggiunge gli agent." className="hidden dark:block" />
+
+## Installazione
+
+```bash
+pip install "PyOrchestrate[mcp]"
+```
+
+L'extra `mcp` installa l'SDK MCP e il comando `pyorchestrate-mcp`. Per eseguirlo senza un'installazione globale, usa `uvx`:
+
+```bash
+uvx --from "PyOrchestrate[mcp]" pyorchestrate-mcp
+```
+
+## Come viene eseguito
+
+Non avvii tu `pyorchestrate-mcp`. Lo avvia il client MCP come processo figlio, e gli parla attraverso lo standard input e lo standard output (il trasporto `stdio`): resta quindi attivo quanto la sessione del client.
+
+All'avvio non si connette all'orchestrator. Ogni chiamata a un tool apre una connessione, invia un comando e la chiude, quindi:
+
+- il client si avvia anche se l'orchestrator non è ancora in esecuzione, e fino a quel momento ogni chiamata risponde `Cannot reach orchestrator at ...`;
+- se riavvii l'orchestrator durante una sessione non devi riconfigurare nulla: la chiamata successiva raggiunge quello nuovo.
+
+L'interfaccia di comando dell'orchestrator deve essere abilitata. Vedi [Configurazione della CLI](/it/cli/configuration).
+
+| Opzione | Predefinito | Descrizione |
+|---|---|---|
+| `--address` | `tcp://127.0.0.1:5555` | Indirizzo ZeroMQ dell'interfaccia di comando dell'orchestrator |
+| `--allow-control` | disabilitata | Espone anche `scale_workload`, `cancel_job`, `rerun_job` e le capability dichiarate con effetti collaterali |
+| `--timeout` | `5.0` | Secondi di attesa dell'orchestrator per ogni chiamata a un tool; deve essere positivo. Il tool di una capability può attendere di più, vedi [Tool delle capability](#tool-delle-capability) |
+
+## Configurare un client
+
+Usa il percorso assoluto del comando quando il client non eredita il `PATH` della tua shell, per esempio `/path/to/project/.venv/bin/pyorchestrate-mcp`.
+
+<Tabs>
+  <Tab title="Claude Code">
+    ```bash
+    claude mcp add pyorchestrate -- pyorchestrate-mcp --allow-control
+    ```
+  </Tab>
+  <Tab title="Claude Desktop">
+    Aggiungi il server a `claude_desktop_config.json` e riavvia l'applicazione:
+
+    ```json
+    {
+      "mcpServers": {
+        "pyorchestrate": {
+          "command": "pyorchestrate-mcp",
+          "args": ["--allow-control"]
+        }
+      }
+    }
+    ```
+  </Tab>
+  <Tab title="Codex">
+    ```bash
+    codex mcp add pyorchestrate -- pyorchestrate-mcp --allow-control
+    ```
+
+    Oppure, in `~/.codex/config.toml`:
+
+    ```toml
+    [mcp_servers.pyorchestrate]
+    command = "pyorchestrate-mcp"
+    args = ["--allow-control"]
+    ```
+  </Tab>
+</Tabs>
+
+Usa `--allow-control` per esporre la modifica delle repliche dei Deployment, l'annullamento e la riesecuzione dei Job e le capability con effetti collaterali.
+
+## Tool
+
+| Tool | Comando | Descrizione |
+|---|---|---|
+| `list_agents` | `ps` | Agent registrati, con tipo, stato e configurazione |
+| `agent_status` | `status` | Stato di un agent, o dell'orchestrator se non indichi un nome |
+| `list_workloads` | `list_workloads` | Deployment e Job accettati |
+| `workload_status` | `workload_status` | Snapshot del workload indicato |
+| `stats` | `stats` | CPU, memoria, thread e tempo di attività di ogni agent |
+| `history` | `history` | Eventi più recenti, filtrati per agent o per nome; `last` va da 1 a 1000 |
+| `history_stats` | `history-stats` | Numero di eventi di ogni tipo, anche per un solo agent |
+| `list_capabilities` | `capabilities` | Capability di ogni agent, o di uno solo, con il suo stato e la sua readiness |
+| `scale_workload` | `scale_workload` | Imposta il numero di repliche di un Deployment, con `--allow-control` |
+| `cancel_job` | `cancel_job` | Annulla un Job, con `--allow-control` |
+| `rerun_job` | `rerun_job` | [Riesegue un Job concluso](/it/learn/orchestrator/jobs#rieseguire-un-job), con `--allow-control` |
+
+I tool restituiscono l'oggetto `data` della risposta descritta in [Comandi runtime](/it/cli/runtime-commands). L'errore di un comando, come un agent sconosciuto o un comando negato, torna al modello come errore del tool, con il codice e il messaggio dell'orchestrator, per esempio `404: Agent ghost not found`.
+
+`scale_workload`, `cancel_job` e `rerun_job` sono contrassegnati come non di sola lettura, e gli ultimi due anche come distruttivi: un Job annullato non può riprendere, solo ripartire dall'inizio, e ogni riesecuzione svolge di nuovo il lavoro del Job. La richiesta di confermare una chiamata dipende dal client e dalle sue impostazioni. `shutdown` non viene mai esposto.
+
+Oltre a questi, ogni capability dichiarata da un agent è un tool a sé, descritto più avanti.
+
+<Note>
+`stats` misura i processi. Un agent basato su thread viene eseguito nel processo dell'orchestrator e non ne ha uno proprio, quindi il suo `pid` è `null` e i campi delle risorse sono `N/A`.
+</Note>
+
+<Note>
+L'arresto è asincrono. L'orchestrator segue il tentativo finché il [runtime monitor](/advanced/orchestrator-internals/runtime-monitor) non ne osserva l'uscita effettiva. In quell'intervallo lo slot resta occupato.
+</Note>
+
+## Tool delle capability
+
+Ogni [capability](/it/learn/agents/capabilities) diventa un tool chiamato `<agent>__<capability>`: per l'[esempio del giardino](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_capabilities.py), `sensors__moisture` e `valve__open`. La descrizione del tool è la `description` della capability, e il suo schema di input è quello generato dalle annotazioni del metodo. Chiamarlo invia `invoke` all'orchestrator e restituisce il risultato della capability come testo JSON.
+
+- **Nomi.** Ogni carattere fuori da `[A-Za-z0-9_-]` diventa `_`. Un nome più lungo di 64 caratteri, o già usato da un tool fisso o da una capability precedente, viene saltato con un avviso su stderr.
+- **Effetti collaterali.** Una capability dichiarata con `side_effects=True` compare solo con `--allow-control`, ed è contrassegnata come distruttiva. Se la chiamata richiede la tua conferma dipende dal client e dalle sue impostazioni. Le altre sono contrassegnate come di sola lettura.
+- **Attesa.** Il tool di una capability attende il più lungo tra `--timeout` e il `timeout` della capability più cinque secondi, così il `504` dell'orchestrator arriva prima che il server rinunci.
+- **Errori.** Una chiamata rifiutata o fallita torna come errore del tool, con il codice e il messaggio elencati in [Errori delle capability](/it/learn/agents/capabilities#errori), per esempio `409: Agent 'valve' is not running or not ready`. `list_capabilities` dice al modello quali agent sono pronti.
+
+Il server chiede le capability all'orchestrator ogni volta che il client elenca i tool. Se l'orchestrator non risponde, o rifiuta il comando `capabilities`, vengono elencati solo i tool fissi e un avviso compare su stderr.
+
+<Note>
+Di solito i client MCP leggono l'elenco dei tool una sola volta, quando si connettono. Riconnetti il client per scoprire i tool delle repliche comparse dopo quella prima lettura.
+</Note>
+
+## Permessi
+
+`--allow-control` decide solo quali tool vengono elencati: quelli di controllo e le capability con effetti collaterali. Cosa è consentito lo decide sempre `allowed_commands` dell'orchestrator, la stessa impostazione che vale per la CLI e per l'interfaccia web: con il preset `production`, per esempio, `scale_workload`, `cancel_job` e `rerun_job` sono elencati, ma ogni chiamata restituisce `403: Command 'scale_workload' is not allowed`. Vedi [Permessi dei comandi](/it/cli/configuration#permessi-dei-comandi).
+
+Lo stesso vale per le capability con effetti collaterali: `--allow-control` le elenca, ma per chiamarne una serve anche `invoke-control` in `allowed_commands`. I preset `production` e `read_only` consentono `invoke` senza `invoke-control`, quindi lì un tool di questo tipo risponde `403`; il valore predefinito, `allowed_commands=None`, li consente entrambi. Vedi [Permessi delle capability](/it/learn/agents/capabilities#permessi).
+
+<Warning title="Solo per uso locale">
+L'interfaccia di comando non autentica i client. Mantieni l'orchestrator su `127.0.0.1`, esegui il server MCP sulla stessa macchina e limita `allowed_commands` quando il modello deve solo osservare.
+</Warning>
+
+## API Python
+
+I tool e il punto di ingresso da riga di comando sono descritti nel [riferimento API di MCP](/api/mcp). La connessione passa da `PyOrchestrate.client.request`, condivisa con la CLI e l'interfaccia web: vedi il [riferimento API del client](/api/client).

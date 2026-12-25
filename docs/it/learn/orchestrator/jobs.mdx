@@ -38,7 +38,7 @@ Un Job che ha un risultato, sia esso riuscito, fallito o annullato, può essere 
 orchestrator.rerun("report")
 ```
 
-oppure dall'esterno del programma, con `pyorchestrate rerun report` o con il pulsante nella pagina del Job della [console web](/cli/web-interface#workload-page).
+oppure dall'esterno del programma, con `pyorchestrate rerun report` o con il pulsante nella pagina del Job della [console web](/it/cli/web-interface#pagina-di-un-workload).
 
 La nuova esecuzione parte dall'ultima specifica applicata, dall'inizio, e i suoi tentativi si contano da zero. I valori collegati a una [ConfigMap](/it/learn/orchestrator/config-maps) sono quelli pubblicati ora: puoi quindi correggerne uno ed eseguire di nuovo il Job. Le altre impostazioni restano quelle che hai applicato.
 
