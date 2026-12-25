@@ -170,6 +170,14 @@ test('has the proportions of the mockup', () => {
     expect(height).toBe(810);
 });
 
+test('the gateway is level with its only Route, however close the rows are', () => {
+    const connections = sixty();
+    const { boxes } = layout(
+        modelOf({ ...connections, routes: connections.routes.slice(0, 1) }), 1440, measure);
+    const middle = ({ y, height }: Box) => y + height / 2;
+    expect(middle(boxes['door:gateway']!)).toBe(middle(boxes['route:/agent-00']!));
+});
+
 test('leaves out the columns with nothing in them', () => {
     const titles = (connections: Connections) =>
         layout(modelOf(connections), 1440, measure).columns.map(item => item.title);

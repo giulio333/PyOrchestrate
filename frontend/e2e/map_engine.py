@@ -22,6 +22,7 @@ from PyOrchestrate import (
     RunMode,
     ServiceSpec,
 )
+from PyOrchestrate.client import request
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
@@ -126,10 +127,15 @@ def add_workloads(engine: Orchestrator) -> None:
 
 
 def obey(engine: Orchestrator, line: str) -> None:
-    """``call <name>``, ``register-archive``, ``remove <name>``, ``many``, ``odd-names``."""
+    """Do one of ``call <name>``, ``invoke <client>``, ``register-archive``,
+    ``remove <name>``, ``many`` and ``odd-names``.
+    """
     command, _, name = line.partition(" ")
     if command == "call":
         ASKED[name].put(True)
+    elif command == "invoke":
+        address = engine.config.command_zmq_address
+        request(address, "invoke", ["publisher", "save"], sender=name, timeout=5)
     elif command == "register-archive":
         engine.apply_service(ServiceSpec("archive", "publisher"))
     elif command == "remove":

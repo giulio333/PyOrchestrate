@@ -138,7 +138,9 @@ function placeBoxes(model: MapModel, columns: Columns, width: number, measure: M
         boxes[`route:${name}`] = around(columns.route, y, wide, ROUTE.height);
     }
 
-    const last = placeOutside(boxes, model, columns, routes.map(item => item.y), measure);
+    const last = placeOutside(boxes, model, columns, {
+        first: rows[0]?.middle ?? FIRST_ROW, routes: routes.map(item => item.y), measure,
+    });
     const lower = Math.max(bottom + (model.olderJobs ? 40 : 0), last,
         ...[...routes, ...configs].map(({ y }) => y + 40));
     return { boxes, rows, rowOf, configX, bottom, lower };
@@ -146,10 +148,9 @@ function placeBoxes(model: MapModel, columns: Columns, width: number, measure: M
 
 /** The clients and the doors. Their places depend on the Routes only. */
 function placeOutside(
-    boxes: Record<NodeId, Box>, model: MapModel, { door }: Columns, routes: number[],
-    measure: Measure,
+    boxes: Record<NodeId, Box>, model: MapModel, { door }: Columns,
+    { first, routes, measure }: { first: number; routes: number[]; measure: Measure },
 ): number {
-    const first = FIRST_ROW + ROW / 2;
     const mean = routes.reduce((sum, y) => sum + y, 0) / routes.length;
     const gateway = routes.length ? clamp(mean, first, first + ROW) : first;
     const client = (id: NodeId, y: number) => {
