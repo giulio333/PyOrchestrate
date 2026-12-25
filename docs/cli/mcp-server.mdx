@@ -8,6 +8,9 @@ title: MCP Server
 
 It is a thin adapter, like the [web interface](/cli/web-interface): every tool call becomes a command sent to the orchestrator's ZeroMQ [command interface](/advanced/orchestrator-internals/command-interface), and the orchestrator decides what is permitted.
 
+<img src="/images/mcp-overview-light.png" alt="An AI application calls the MCP server, which passes the command to the orchestrator, which reaches the agents." className="block dark:hidden" />
+<img src="/images/mcp-overview-dark.png" alt="An AI application calls the MCP server, which passes the command to the orchestrator, which reaches the agents." className="hidden dark:block" />
+
 ## Install
 
 ```bash
