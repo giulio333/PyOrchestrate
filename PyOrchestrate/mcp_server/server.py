@@ -3,16 +3,17 @@ Tools of the PyOrchestrate MCP server.
 
 :func:`create_server` builds an MCP server whose tools forward to a running
 orchestrator through :func:`PyOrchestrate.client.request`: a fixed set of
-orchestration tools, plus one tool per capability the agents declare, read
-from the orchestrator every time the client lists the tools.
+orchestration tools, plus one tool per capability of each Service, read from the
+orchestrator every time the client lists the tools.
 """
 
 import json
 import logging
 import re
 from functools import partial
-from typing import Annotated, Any, Dict, List, NamedTuple, Optional, Tuple
+from typing import Annotated, Any, Collection, Dict, List, NamedTuple, Optional, Tuple
 
+import anyio
 import anyio.to_thread
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -50,6 +51,9 @@ _MAX_TOOL_NAME = 64
 # Seconds added to a capability's own timeout while waiting for `invoke`, so
 # that the orchestrator's 504 arrives before the client gives up.
 _INVOKE_MARGIN = 5.0
+# Threads for the calls to capabilities, which can last long: apart from those that
+# the other tools share, so that these always answer.
+_CAPABILITY_THREADS = 100
 
 
 def _forward(
@@ -65,41 +69,49 @@ def _forward(
     return payload.get("data") or {}
 
 
-def tool_name(agent: str, capability: str) -> Optional[str]:
+def tool_name(service: str, capability: str) -> Optional[str]:
     """Return the MCP tool name of a capability, or ``None`` if it is too long.
 
-    The name is ``<agent>__<capability>``, with every character outside
+    The name is ``<service>__<capability>``, with every character outside
     ``[A-Za-z0-9_-]`` replaced by ``_``.
 
     Args:
-        agent: Name of the agent declaring the capability.
+        service: Name of the Service that offers the capability.
         capability: Name of the capability.
 
     Returns:
         Optional[str]: The tool name, or ``None`` beyond 64 characters.
     """
-    name = _INVALID_TOOL_CHARACTERS.sub("_", f"{agent}__{capability}")
+    name = _INVALID_TOOL_CHARACTERS.sub("_", f"{service}__{capability}")
     return name if len(name) <= _MAX_TOOL_NAME else None
 
 
 class _Target(NamedTuple):
     """The capability a tool name stands for."""
 
-    agent: str
+    service: str
     capability: str
     timeout: float
 
 
 class _CapabilityServer(MCPServer[Any]):
-    """An ``MCPServer`` that adds one tool per agent capability to its own."""
+    """An ``MCPServer`` that adds one tool per capability of a Service to its own."""
 
     def __init__(
-        self, address: str, *, allow_control: bool, timeout: float, **kwargs: Any
+        self,
+        address: str,
+        *,
+        allow_control: bool,
+        timeout: float,
+        services: Optional[Collection[str]],
+        **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
         self._address = address
         self._allow_control = allow_control
         self._timeout = timeout
+        self._services = services
+        self._limiter = anyio.CapacityLimiter(_CAPABILITY_THREADS)
         self._targets: Dict[str, _Target] = {}
 
     async def list_tools(self) -> list[Tool]:
@@ -135,46 +147,70 @@ class _CapabilityServer(MCPServer[Any]):
             target = self._targets.get(name)
         if target is None:
             return await super().call_tool(name, arguments, context)
+        # The time to wait for a free replica, then the time to run.
+        longest = 2 * target.timeout + _INVOKE_MARGIN
         data = await anyio.to_thread.run_sync(
             partial(
                 _forward,
                 self._address,
-                max(self._timeout, target.timeout + _INVOKE_MARGIN),
+                max(self._timeout, longest),
                 "invoke",
-                [target.agent, target.capability, arguments],
-            )
+                [target.service, target.capability, arguments],
+            ),
+            limiter=self._limiter,
         )
         text = json.dumps(data.get("result"))
         return CallToolResult(content=[TextContent(type="text", text=text)])
 
+    def read_services(self, name: Optional[str] = None) -> Dict[str, Any]:
+        """Ask the orchestrator for its Services, and keep those to be shown.
+
+        Args:
+            name: The only one to ask for, or None for all.
+
+        Raises:
+            ToolError: The orchestrator is unreachable or refuses the command, or
+                this server does not show the Service.
+        """
+        shown = self._services
+        if name is not None and shown is not None and name not in shown:
+            raise ToolError(f"404: This server does not show the Service {name!r}")
+        args = [] if name is None else [name]
+        data = _forward(self._address, self._timeout, "capabilities", args)
+        if shown is None or name is not None:
+            return data
+        services = data.get("services", [])
+        for missing in sorted(set(shown) - {entry["name"] for entry in services}):
+            logger.warning("Service %r is not registered", missing)
+        return {"services": [entry for entry in services if entry["name"] in shown]}
+
     def _read_capabilities(
         self, reserved: set[str]
     ) -> Tuple[List[Tool], Dict[str, _Target]]:
-        """Ask the orchestrator for its capabilities and build their tools.
+        """Ask the orchestrator for the capabilities and build their tools.
 
         Raises:
             ToolError: The orchestrator is unreachable or refuses the command.
         """
-        data = _forward(self._address, self._timeout, "capabilities")
         seen = set(reserved)
         tools: List[Tool] = []
         targets: Dict[str, _Target] = {}
-        for agent in data.get("agents", []):
-            for spec in agent.get("capabilities", []):
+        for service in self.read_services()["services"]:
+            for spec in service["capabilities"]:
                 if spec.get("side_effects") and not self._allow_control:
                     continue
-                name = tool_name(agent["name"], spec["name"])
+                name = tool_name(service["name"], spec["name"])
                 if name is None or name in seen:
                     logger.warning(
-                        "Capability %r of agent %r not exposed: tool name %s",
+                        "Capability %r of Service %r not exposed: tool name %s",
                         spec["name"],
-                        agent["name"],
+                        service["name"],
                         "too long" if name is None else f"{name!r} already in use",
                     )
                     continue
                 seen.add(name)
                 tools.append(_capability_tool(name, spec))
-                targets[name] = _Target(agent["name"], spec["name"], spec["timeout"])
+                targets[name] = _Target(service["name"], spec["name"], spec["timeout"])
         return tools, targets
 
 
@@ -189,7 +225,11 @@ def _capability_tool(name: str, spec: Dict[str, Any]) -> Tool:
 
 
 def create_server(
-    address: str, *, allow_control: bool = False, timeout: float = 5.0
+    address: str,
+    *,
+    allow_control: bool = False,
+    timeout: float = 5.0,
+    services: Optional[Collection[str]] = None,
 ) -> MCPServer:
     """Build an MCP server exposing the orchestrator at ``address``.
 
@@ -201,13 +241,14 @@ def create_server(
     be started after the server, and every tool call reports an unreachable
     orchestrator as a tool error.
 
-    Each agent capability is also a tool, named by :func:`tool_name`, read
+    Each capability of a Service is also a tool, named by :func:`tool_name`, read
     from the orchestrator every time the tools are listed: when it does not
     answer, only the fixed tools are listed. A capability with side effects is
     listed only with ``allow_control``. A name that is too long, or already
-    taken, is skipped with a warning logged on stderr. Calling a capability
-    tool waits for the longer of ``timeout`` and the capability's own timeout
-    plus five seconds.
+    taken, is skipped with a warning logged on stderr. The orchestrator chooses the
+    replica that answers. Calling a capability tool waits for the longer of
+    ``timeout`` and twice the capability's own timeout plus five seconds: the time to
+    find a free replica, and the time to run.
 
     Args:
         address: ZeroMQ address of the orchestrator command interface.
@@ -215,6 +256,9 @@ def create_server(
             run them again, and list the capabilities with side effects.
         timeout: Seconds each tool call waits for the orchestrator; a
             capability tool may wait longer, as described above.
+        services: Names of the only Services to show, or None for all. It limits what
+            the model sees, and protects nothing: whoever reaches ``address`` can
+            call the others.
 
     Returns:
         MCPServer: The server, ready to be run on a transport.
@@ -228,13 +272,14 @@ def create_server(
         address,
         allow_control=allow_control,
         timeout=timeout,
+        services=services,
         name="PyOrchestrate",
         version=__version__,
         instructions=(
             "Inspect a running PyOrchestrate orchestrator: its agents, their "
-            "state and the history of lifecycle events. Each capability an "
-            "agent declares is a tool named <agent>__<capability>; "
-            "list_capabilities shows which agents are ready to serve them."
+            "state and the history of lifecycle events. Each capability of a "
+            "Service is a tool named <service>__<capability>, answered by any free "
+            "replica; list_capabilities shows which replicas are ready."
         ),
     )
 
@@ -286,9 +331,9 @@ def create_server(
         return send("stats")
 
     @server.tool(name="list_capabilities", annotations=_READ_ONLY)
-    def list_capabilities(agent: Optional[str] = None) -> Dict[str, Any]:
-        """List the capabilities of each agent, or of one, with the agent's state."""
-        return send("capabilities", [agent] if agent else [])
+    def list_capabilities(service: Optional[str] = None) -> Dict[str, Any]:
+        """List the capabilities of each Service, or of one, with its replicas."""
+        return server.read_services(service or None)
 
     if allow_control:
 

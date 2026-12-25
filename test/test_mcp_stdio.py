@@ -14,7 +14,7 @@ from mcp import ClientSession  # noqa: E402
 from mcp.client.stdio import StdioServerParameters, stdio_client  # noqa: E402
 
 from PyOrchestrate import __version__  # noqa: E402
-from PyOrchestrate import AgentTemplate, DeploymentSpec
+from PyOrchestrate import AgentTemplate, DeploymentSpec, ServiceSpec
 from PyOrchestrate.core.agent import LoopingThreadAgent  # noqa: E402
 from PyOrchestrate.core.capabilities import capability  # noqa: E402
 from PyOrchestrate.core.orchestrator.orchestrator import (  # noqa: E402
@@ -156,6 +156,8 @@ def capability_orchestrator():
         name="mcp_stdio_capability_orchestrator",
     )
     result.start()
+    for name in ("sensors", "hidden"):
+        result.apply_service(ServiceSpec(name, "sensors"))
     result.apply(DeploymentSpec("sensors", AgentTemplate(Sensors), 1))
     joiner = threading.Thread(target=result.join, daemon=True)
     joiner.start()
@@ -174,7 +176,9 @@ def test_stdio_process_lists_and_calls_a_capability_tool(capability_orchestrator
         result = await session.call_tool("sensors__echo", {"zone": "A"})
         return {tool.name: tool for tool in tools.tools}, result
 
-    _, (tools, result) = run_session(["--address", CAPABILITY_ADDRESS], scenario)
+    _, (tools, result) = run_session(
+        ["--address", CAPABILITY_ADDRESS, "--service", "sensors"], scenario
+    )
 
     assert set(tools) == READ_TOOLS | {"sensors__echo"}
     assert tools["sensors__echo"].description == "Echo a zone."
