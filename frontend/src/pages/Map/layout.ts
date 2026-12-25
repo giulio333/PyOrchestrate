@@ -104,7 +104,7 @@ function placeBoxes(model: MapModel, columns: Columns, width: number, measure: M
     const lowest = rows.at(-1)?.middle ?? FIRST_ROW;
     const configMost = Math.min(180, width * 0.13);
     const configWidth = (name: string) =>
-        Math.min(measure(name, 'name') + CONFIG.padding, configMost);
+        Math.min(measure(name, 'pill') + CONFIG.padding, configMost);
     const configX = Math.min(columns.config,
         width - 40 - Math.max(0, ...model.configMaps.map(configWidth)) / 2);
     const configs = stack(model.configMaps.map(name => {

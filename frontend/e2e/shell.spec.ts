@@ -11,7 +11,7 @@ test('the overview shows the header, with nothing to complain about', async ({ p
     const header = page.getByRole('banner');
     await expect(header.getByRole('link', { name: 'PyOrchestrate, overview' })).toBeVisible();
     await expect(header.getByRole('navigation').getByRole('link'))
-        .toHaveText(['Overview', 'Agents', 'History', 'Logs', 'Manifest']);
+        .toHaveText(['Overview', 'Map', 'Agents', 'History', 'Logs', 'Manifest']);
     await expect(link(page, 'Overview')).toHaveAttribute('aria-current', 'page');
     await expect(link(page, 'History')).not.toHaveAttribute('aria-current');
     await page.waitForLoadState('networkidle');
@@ -44,6 +44,12 @@ test('the font and the favicon come from the console itself', async ({ page, con
 test('the pages of the header', async ({ page, console }) => {
     const found = complaints(page);
     await page.goto(console.url);
+    await link(page, 'Map').click();
+    await expect(page).toHaveURL(`${console.url}/map`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Map');
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+    await expect(link(page, 'Map')).toHaveAttribute('aria-current', 'page');
+    await expect(page).toHaveTitle('Map | PyOrchestrate');
     await link(page, 'Agents').click();
     await expect(page).toHaveURL(`${console.url}/agents`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Agents');
@@ -79,7 +85,7 @@ test('on a phone the pages of the header are on one line', async ({ page, consol
     await page.evaluate(() => document.fonts.ready);
     const tops = await page.getByRole('navigation', { name: 'Pages' }).getByRole('link')
         .evaluateAll(links => links.map(item => item.getBoundingClientRect().top));
-    expect(tops).toHaveLength(5);
+    expect(tops).toHaveLength(6);
     expect(new Set(tops).size).toBe(1);
 });
 

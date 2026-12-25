@@ -7,7 +7,8 @@ import { type Box, type Layout, layout } from './layout';
 import type { MapModel } from './model';
 
 const measure = (text: string) => text.length * 8;
-const WIDTHS = [1120, 1440, 1660];
+// A window of 1200 px with a scrollbar leaves 1105.
+const WIDTHS = [1100, 1440, 1660];
 const gateway = { host: '127.0.0.1', port: 8001 };
 const LONG = 'n'.repeat(120);
 
