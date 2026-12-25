@@ -212,12 +212,14 @@ function aService(name: string, known: Known): Sentence {
 function aRoute(address: string, known: Known): Sentence {
     const { service, capabilities } =
         known.connections.routes.find(item => item.address === address)!;
-    const refused = known.calls('from', `route:${address}`).filter(has('refused'));
+    const refused = known.calls('from', `route:${address}`)
+        .filter(line => line.code !== null);
     return {
         title: `${address} reaches the Service ${service}.`,
         more: joined([
             capabilities.length > 0 && `It opens ${few(capabilities)}.`,
-            refused.length > 0 && `The last call was refused. ${known.reasons(refused)}`,
+            refused.length > 0 && `${refused.some(has('refused')) ? 'The last' : 'A'} call was refused. `
+                + known.reasons(refused),
         ]),
     };
 }

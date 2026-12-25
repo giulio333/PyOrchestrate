@@ -228,6 +228,13 @@ test('a Route', () => {
     const busy = { ...mockup(), calls: [], refused: [refused(from('/reports', 'route'), 'reports', 429)] };
     expect(said(busy, 'route:/reports').more)
         .toBe('It opens summarize. The last call was refused. Every replica is busy.');
+    const route = from('/reports', 'route');
+    const both = {
+        ...mockup(), refused: [refused(route, 'reports', 429, NOW - 1)],
+        calls: [called(route, 'reports', 'report-workers', { capability: 'summarize', last: NOW - 5 })],
+    };
+    expect(said(both, 'route:/reports').more)
+        .toBe('It opens summarize. A call was refused. Every replica is busy.');
 });
 
 test('a ConfigMap', () => {
