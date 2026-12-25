@@ -578,6 +578,7 @@ Programs that send no `Origin`, such as `curl`, need nothing more.
 | `GET` | `/api/orchestrator/stats` | Read agent and orchestrator statistics |
 | `GET` | `/api/history` | Read event history |
 | `GET` | `/api/history/stats` | Read aggregated event statistics |
+| `GET` | `/api/connections` | Read how the parts of the orchestrator are connected, and who called whom |
 | `GET` | `/api/logs` | Read [what the agents write](#log-filters) |
 | `GET` | `/api/manifest` | Read the running configuration as a manifest |
 | `POST` | `/api/manifest/draft` | Check a YAML text and carry out edits on it, without touching the orchestrator |
@@ -666,6 +667,11 @@ command is not a failure: the answer is a `200` that allows no change.
 | `403` | The orchestrator does not allow `agent_classes`: add it to its [command permissions](/cli/configuration#command-permissions) |
 | `501` | The orchestrator is of an earlier version, which has no such command: update it. Where it does not allow `commands` either, the answer is `403` |
 | `503` | The orchestrator does not answer |
+
+`/api/connections` answers with the
+[result of `connections`](/advanced/orchestrator-internals/command-interface#read-the-connections)
+alone, and with `{"detail": "..."}` when it fails, with the same statuses as
+`/api/agent-classes`.
 
 `/api/logs` answers with the
 [result of `logs`](/advanced/orchestrator-internals/command-interface#read-the-logs-of-the-agents)

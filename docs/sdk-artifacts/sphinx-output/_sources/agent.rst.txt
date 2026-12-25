@@ -31,6 +31,11 @@ PyOrchestrate.core.agent.checks
 
 .. automodule:: PyOrchestrate.core.agent.checks
 
+PyOrchestrate.core.agent.service_calls
+--------------------------------------
+
+.. automodule:: PyOrchestrate.core.agent.service_calls
+
 PyOrchestrate.core.agent.template_info
 --------------------------------------
 

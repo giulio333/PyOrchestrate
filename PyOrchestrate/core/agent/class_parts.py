@@ -1,5 +1,6 @@
 """Read the parts of an agent class without running anything of it."""
 
+from collections.abc import Iterator
 import functools
 import inspect
 from pathlib import Path
@@ -45,36 +46,51 @@ def written(cls: type) -> dict[str, type]:
     return {name: owner for name, owner in owners.items() if owner in users}
 
 
-def names_in(function: object, _seen: set[int] | None = None) -> set[str]:
+def functions_under(function: object) -> Iterator[FunctionType]:
+    """Yield a function and the ones that its decorators hide, each of them once.
+
+    Args:
+        function: The function; anything else yields nothing.
+    """
+    seen: set[int] = set()
+    waiting = [function]
+    while waiting:
+        item = waiting.pop()
+        if not isinstance(item, FunctionType) or id(item) in seen:
+            continue
+        seen.add(id(item))
+        yield item
+        waiting.append(getattr(item, "__wrapped__", None))
+        for cell in item.__closure__ or ():
+            try:
+                waiting.append(cell.cell_contents)
+            except ValueError:  # Not assigned yet.
+                pass
+
+
+def codes_in(code: CodeType) -> Iterator[CodeType]:
+    """Yield a piece of code and the ones of its inner functions."""
+    yield code
+    for constant in code.co_consts:
+        if isinstance(constant, CodeType):
+            yield from codes_in(constant)
+
+
+def names_in(function: object) -> set[str]:
     """Return every name a function mentions, looking under its decorators.
 
     Args:
         function: The function; anything else mentions nothing.
     """
-    seen = set() if _seen is None else _seen
-    if not isinstance(function, FunctionType) or id(function) in seen:
-        return set()
-    seen.add(id(function))
     found: set[str] = set()
-    codes = [function.__code__]
-    while codes:
-        code = codes.pop()
-        found.update(code.co_names)
-        for constant in code.co_consts:
-            if isinstance(constant, CodeType):
-                codes.append(constant)
-            elif isinstance(constant, str):
-                found.add(constant)
-            elif isinstance(constant, tuple):  # The keywords of a call.
-                found.update(item for item in constant if isinstance(item, str))
-    under: list[object] = [getattr(function, "__wrapped__", None)]
-    for cell in function.__closure__ or ():
-        try:
-            under.append(cell.cell_contents)
-        except ValueError:  # Not assigned yet.
-            pass
-    for item in under:
-        found |= names_in(item, seen)
+    for item in functions_under(function):
+        for code in codes_in(item.__code__):
+            found.update(code.co_names)
+            for constant in code.co_consts:
+                if isinstance(constant, str):
+                    found.add(constant)
+                elif isinstance(constant, tuple):  # The keywords of a call.
+                    found.update(name for name in constant if isinstance(name, str))
     return found
 
 

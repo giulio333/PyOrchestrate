@@ -92,6 +92,8 @@ class WorkloadController:
         """The same with the classes of the Jobs, in the order they came."""
         self.classes_in_use: tuple[ClassInUse, ...] = ()
         """Published with the snapshots."""
+        self.used_config_maps: Mapping[str, tuple[str, ...]] = MappingProxyType({})
+        """The names of the ConfigMaps each workload takes values from, Jobs too."""
         self.instance_names: frozenset[str] = frozenset()
         """The agents that run or will run again, published with the snapshots."""
 
@@ -443,6 +445,12 @@ class WorkloadController:
         )
         self.classes_in_use = tuple(
             item for state in self._states.values() for item in state.classes()
+        )
+        self.used_config_maps = MappingProxyType(
+            {
+                name: tuple(sorted({item.name for item in state.prepared.config_maps}))
+                for name, state in self._states.items()
+            }
         )
         self.instance_names = frozenset(
             item.name

@@ -27,6 +27,9 @@ _NOT_TOLD = (
 _CLASSES_NOT_ALLOWED = (
     "The orchestrator does not allow agent_classes: add it to its command permissions."
 )
+_CONNECTIONS_NOT_ALLOWED = (
+    "The orchestrator does not allow connections: add it to its command permissions."
+)
 _LOGS_NOT_ALLOWED = (
     "The orchestrator does not allow logs: add it to its command permissions, or use "
     "the development preset. Lines are collected from the next start on."
@@ -123,6 +126,14 @@ def add_console_routes(
         answer = client.send_command("agent_classes")
         if answer.get("code") == 403:
             raise _refusal_of(client, "agent_classes", _CLASSES_NOT_ALLOWED)
+        return data_of(answer)
+
+    @app.get("/api/connections", dependencies=protected)
+    def get_connections() -> dict[str, Any]:
+        """Return how the parts of the orchestrator are connected, and who called."""
+        answer = client.send_command("connections")
+        if answer.get("code") == 403:
+            raise _refusal_of(client, "connections", _CONNECTIONS_NOT_ALLOWED)
         return data_of(answer)
 
     @app.get("/api/logs", dependencies=protected)

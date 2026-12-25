@@ -21,7 +21,7 @@ GET_ROUTES = sorted(
     and route.path.startswith("/api/")
 )
 # Different in every answer, whoever asks.
-VOLATILE = {"request_id", "timestamp", "now"}
+VOLATILE = {"request_id", "timestamp", "now", "last"}
 
 
 def stable(value):

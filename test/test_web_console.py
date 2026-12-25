@@ -205,3 +205,58 @@ def test_agent_classes_need_the_token():
 
     assert anonymous.status_code == 401
     assert known.status_code == 200, known.text
+
+
+def test_connections_are_the_answer_of_the_command():
+    with running() as engine:
+        engine.apply(DeploymentSpec("api", AgentTemplate(Server), 1))
+        with web(engine.config.command_zmq_address) as client:
+            response = client.get("/api/connections")
+        expected = json.loads(json.dumps(send(engine, "connections")))
+
+    assert response.status_code == 200, response.text
+    data = response.json()
+    # The console is a client too, and each reading has its time.
+    assert [item["name"] for item in data.pop("clients")] == ["web_interface"]
+    assert data.pop("now") <= expected.pop("now")
+    del expected["clients"]
+    assert data == expected
+    assert [item["name"] for item in data["workloads"]] == ["api"]
+
+
+# Without `commands` it cannot tell a refusal from a command it does not have.
+@pytest.mark.parametrize("allowed", [{"commands", "ps"}, {"ps"}])
+def test_connections_not_allowed(allowed):
+    with running(allowed) as engine:
+        with web(engine.config.command_zmq_address) as client:
+            response = client.get("/api/connections")
+
+    assert response.status_code == 403
+    assert response.json() == {
+        "detail": "The orchestrator does not allow connections: add it to its "
+        "command permissions."
+    }
+
+
+def test_connections_of_an_earlier_orchestrator(monkeypatch):
+    earlier = CommandPermissions.ALL_COMMANDS - {"connections"}
+    monkeypatch.setattr(CommandPermissions, "ALL_COMMANDS", earlier)
+    with running() as engine:
+        with web(engine.config.command_zmq_address) as client:
+            response = client.get("/api/connections")
+
+    assert response.status_code == 501
+    assert "which has no connections command" in response.json()["detail"]
+
+
+def test_connections_need_the_token():
+    with running() as engine:
+        address = engine.config.command_zmq_address
+        with web(address, enable_auth=True, auth_token="secret") as client:
+            anonymous = client.get("/api/connections")
+            known = client.get(
+                "/api/connections", headers={"Authorization": "Bearer secret"}
+            )
+
+    assert anonymous.status_code == 401
+    assert known.status_code == 200, known.text
