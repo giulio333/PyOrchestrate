@@ -15,7 +15,9 @@ export interface Line {
     kind: 'call' | 'direct' | 'way' | 'values';
     state: LineState;
     capabilities: string[];
-    /** Why the last attempt was refused, only of a `refused` line. */
+    /** Those only in the code, while others of the line have been called. */
+    untried: string[];
+    /** Why an attempt was refused, where there is something to look at. */
     code: number | null;
 }
 
@@ -26,6 +28,8 @@ export interface Row {
 
 export interface MapModel {
     rows: Row[];
+    /** How many of the rows, the first ones, neither a Job nor a call can add. */
+    steady: number;
     routes: string[];
     configMaps: string[];
     clients: { id: NodeId; seen: number | null }[];
@@ -42,6 +46,8 @@ export interface MapData {
     endedSeen: Record<string, number>;
     /** On the clock of the orchestrator. */
     now: number;
+    /** The Services that were not registered in the drawings before, in their order. */
+    asked?: string[];
 }
 
 /** The console reads every 2 s and many agents call every 5: with less it would flicker. */
@@ -61,15 +67,20 @@ export const nameOf = (id: NodeId) => id.slice(id.indexOf(':') + 1);
 
 type Told = Pick<Line, 'state' | 'code'>;
 
-/** What the calls of one line and its refusals, one at most, come to. */
-function told(calls: MadeCalls[], refusal: RefusedCalls | undefined, now: number): Told {
+/**
+ * What the calls of one line and its refusals, one at most, come to. A refusal does not
+ * say of which capability: where there are `several`, one served does not close it.
+ */
+function told(
+    calls: MadeCalls[], refusal: RefusedCalls | undefined, several: boolean, now: number,
+): Told {
+    const looked = refusal && refusal.code !== STOPPED ? refusal : null;
+    const isLast = looked && calls.every(call => looked.last > call.last);
     if (calls.some(call => call.running > 0 || now - call.last < LIVE_S)) {
-        return { state: 'live', code: null };
+        const isNew = several && looked && now - looked.last < LIVE_S;
+        return { state: 'live', code: isLast || isNew ? looked.code : null };
     }
-    const served = Math.max(-Infinity, ...calls.map(call => call.last));
-    if (refusal && refusal.code !== STOPPED && refusal.last > served) {
-        return { state: 'refused', code: refusal.code };
-    }
+    if (isLast) return { state: 'refused', code: looked.code };
     return { state: calls.length || refusal ? 'called' : 'possible', code: null };
 }
 
@@ -82,9 +93,14 @@ function mostActive(found: Told[]): Told {
 const sorted = (names: Iterable<string | null>) =>
     [...new Set(names)].filter(name => name !== null).sort();
 
+// The first `>` is the one between the two: a name may have others.
+const idOf = (from: NodeId, to: NodeId) => `${from.replace(/[%>]/g, encodeURIComponent)}>${to}`;
+
 const join = (
     from: NodeId, to: NodeId, kind: Line['kind'], capabilities: Iterable<string | null>, how: Told,
-): Line => ({ id: `${from}>${to}`, from, to, kind, capabilities: sorted(capabilities), ...how });
+): Line => ({
+    id: idOf(from, to), from, to, kind, capabilities: sorted(capabilities), untried: [], ...how,
+});
 
 /** What a line may be made of: its code, its calls and its refusals, by their ends. */
 class Traffic {
@@ -123,8 +139,13 @@ class Traffic {
     line(from: NodeId, to: NodeId, kind: Line['kind'], known: (string | null)[]): Line {
         const key = JSON.stringify([from, to]);
         const calls = this.#calls.get(key) ?? [];
-        return join(from, to, kind, [...known, ...calls.map(call => call.capability)],
-            told(calls, this.#refusals.get(key), this.now));
+        const made = new Set<string | null>(calls.map(call => call.capability));
+        const several = new Set([...known, ...made]).size > 1;
+        return {
+            ...join(from, to, kind, [...known, ...made],
+                told(calls, this.#refusals.get(key), several, this.now)),
+            untried: made.size ? sorted(known.filter(name => !made.has(name))) : [],
+        };
     }
 }
 
@@ -215,16 +236,27 @@ function rowsOf({ routes, services }: Connections, workloads: Workload[], jobs: 
 
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The Services that are only asked for. Always last: a new one is to move nothing. */
-function notRegistered({ services }: Connections, lines: Line[]): Row[] {
-    const registered = new Set(services.map(({ name }) => `service:${name}`));
-    const asked = lines.map(line => line.to)
-        .filter(id => id.startsWith('service:') && !registered.has(id));
-    return sorted(asked).map(id =>
-        ({ workload: null, services: [{ name: nameOf(id), registered: false }] }));
+/**
+ * The Services that are only asked for. They come last, those in the code first and the
+ * others in the order in which they were seen: a new one is to move nothing.
+ */
+function notRegistered({ services, workloads }: Connections, lines: Line[], asked: string[]): Row[] {
+    const registered = new Set(services.map(({ name }) => name));
+    const missing = sorted(lines.map(line => line.to).filter(id => id.startsWith('service:'))
+        .map(nameOf)).filter(name => !registered.has(name));
+    const inCode = new Set(workloads.flatMap(item => item.written_calls).map(call => call.service));
+    const place = (name: string) => {
+        if (inCode.has(name)) return -1;
+        const at = asked.indexOf(name);
+        return at < 0 ? asked.length : at;
+    };
+    return missing.sort((a, b) => place(a) - place(b))
+        .map(name => ({ workload: null, services: [{ name, registered: false }] }));
 }
 
-export function mapModel({ connections, workloads, runs, endedSeen, now }: MapData): MapModel {
+export function mapModel(
+    { connections, workloads, runs, endedSeen, now, asked = [] }: MapData,
+): MapModel {
     const { services, gateway, routes } = connections;
     const { shown, older } = orderJobs(
         workloads.filter(item => item.workload_type === 'job'), runs, endedSeen, now);
@@ -246,7 +278,8 @@ export function mapModel({ connections, workloads, runs, endedSeen, now }: MapDa
         .filter(item => item.from.kind === 'route').map(item => item.last);
     const seen = new Map(connections.clients.map(({ name, last }) => [name, last]));
     return {
-        rows: [...rows, ...notRegistered(connections, lines)],
+        rows: [...rows, ...notRegistered(connections, lines, asked)],
+        steady: rows.length - shown.filter(item => !behind.has(item.name)).length,
         routes: routes.map(({ address }) => address),
         configMaps: sorted([
             ...connections.config_maps, ...connections.workloads.flatMap(item => item.config_maps),

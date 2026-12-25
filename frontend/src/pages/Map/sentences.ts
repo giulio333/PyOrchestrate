@@ -33,7 +33,7 @@ function lastSeen(seen: number | null, now: number): string {
 const REASONS: Record<number, string> = {
     400: 'The arguments do not fit.',
     403: 'It has side effects, and the caller did not allow them.',
-    404: 'It has no such capability.',
+    404: 'It had no such capability, or was not registered yet.',
     409: 'No replica is ready.',
     429: 'Every replica is busy.',
     504: 'No replica was free in time.',
@@ -48,8 +48,16 @@ class Known {
 
     isRegistered = (service: string) => this.#registered.has(service);
 
-    reason = (line: Line): string => (line.code === 404 && !this.isRegistered(nameOf(line.to))
-        ? 'There is no Service with this name.' : REASONS[line.code!] ?? '');
+    reason = ({ code, from, to }: Line): string => {
+        if (code === 404 && !this.isRegistered(nameOf(to))) {
+            return 'There is no Service with this name.';
+        }
+        // Behind a busy Service the calls of an agent wait, as many as it may have.
+        if (code === 429 && !from.startsWith('route:')) {
+            return 'Too many calls of this agent were waiting already.';
+        }
+        return REASONS[code!] ?? '';
+    };
 
     reasons = (lines: Line[]) => [...new Set(lines.map(this.reason))].filter(Boolean).join(' ');
 
@@ -59,9 +67,21 @@ class Known {
 
 const has = (...states: Line['state'][]) => (line: Line) => states.includes(line.state);
 
+interface Called { to: NodeId; capabilities: string[] }
+
 /** `latest of sensors and save of store`; only the Service where nothing else is known. */
-const whatIsCalled = (lines: Line[]) => few(lines.map(({ to, capabilities }) => (
+const whatIsCalled = (lines: Called[]) => few(lines.map(({ to, capabilities }) => (
     capabilities.length ? `${few(capabilities)} of ${nameOf(to)}` : nameOf(to))));
+
+/** The lines as they were called, and what is left of them that never was. */
+function triedAndNot(lines: Line[]): { made: Called[]; possible: Called[] } {
+    const made = lines.filter(has('live', 'called')).map(({ to, capabilities, untried }) =>
+        ({ to, capabilities: capabilities.filter(name => !untried.includes(name)) }));
+    const possible = lines.flatMap(line => (line.state === 'possible' ? [line]
+        : line.untried.length && line.state !== 'refused'
+            ? [{ to: line.to, capabilities: line.untried }] : []));
+    return { made, possible };
+}
 
 /** `collector.py, lines 42 and 48`. */
 function places(calls: WrittenCall[]): string {
@@ -81,20 +101,25 @@ function places(calls: WrittenCall[]): string {
 /** What the workload does by itself: null if it calls nothing. */
 function calling(name: string, known: Known, atRunTime: boolean): Sentence | null {
     const lines = known.calls('from', `workload:${name}`);
-    const [refused, made, possible] = [
-        lines.filter(has('refused')), lines.filter(has('live', 'called')),
-        lines.filter(has('possible')),
-    ];
+    const refused = lines.filter(has('refused'));
+    const { made, possible } = triedAndNot(lines);
+    // Of a line that is green for its other calls.
+    const some = lines.filter(line => line.code !== null && line.state !== 'refused');
+    const also = some.length > 0
+        && `A call to ${few(some.map(line => nameOf(line.to)))} was refused. ${known.reasons(some)}`;
     const could = possible.length > 0 && `It can also call ${whatIsCalled(possible)}.`;
     if (refused.length) {
         return {
             title: `${name} could not reach ${few(refused.map(line => nameOf(line.to)))}.`,
             more: joined([
-                known.reasons(refused), made.length > 0 && `It calls ${whatIsCalled(made)}.`, could,
+                known.reasons(refused), made.length > 0 && `It calls ${whatIsCalled(made)}.`,
+                also, could,
             ]),
         };
     }
-    if (made.length) return { title: `${name} calls ${whatIsCalled(made)}.`, more: could || '' };
+    if (made.length) {
+        return { title: `${name} calls ${whatIsCalled(made)}.`, more: joined([also, could]) };
+    }
     if (possible.length) {
         return {
             title: `${name} can call ${whatIsCalled(possible)}, and has not tried yet.`, more: '',
@@ -106,12 +131,17 @@ function calling(name: string, known: Known, atRunTime: boolean): Sentence | nul
 
 function aWorkload(name: string, known: Known): Sentence {
     const found = known.connections.workloads.find(item => item.name === name);
+    // The two are read one after the other: the next reading has it.
+    if (!found) return { title: `${name} has just been added.`, more: '' };
     const services = known.connections.services
         .filter(item => item.workload === name).map(item => item.name);
-    const maps = [...found?.config_maps ?? []].sort();
-    const written = found?.written_calls.filter(call => call.service !== null) ?? [];
-    const atRunTime = found?.written_calls.filter(call => call.service === null) ?? [];
+    const maps = [...found.config_maps].sort();
+    const written = found.written_calls.filter(call => call.service !== null);
+    const atRunTime = found.written_calls.filter(call => call.service === null);
     const calls = calling(name, known, atRunTime.length > 0);
+    // One that is called without being in the code may be the one chosen at run time.
+    const inCode = new Set(written.map(call => `service:${call.service}`));
+    const isSeen = known.calls('from', `workload:${name}`).some(line => !inCode.has(line.to));
     const values = maps.length > 0 && `Takes values from ${few(maps)}.`;
     if (calls) {
         return {
@@ -120,7 +150,7 @@ function aWorkload(name: string, known: Known): Sentence {
                 calls.more, written.length > 0 && `Written in ${places(written)}.`,
                 atRunTime.length > 0 && (calls.title.endsWith('run time.')
                     ? `Written in ${places(atRunTime)}.`
-                    : `It also calls a Service chosen at run time, in ${places(atRunTime)}.`),
+                    : `It ${isSeen ? '' : 'also '}calls a Service chosen at run time, in ${places(atRunTime)}.`),
                 services.length > 0 && `Reached as ${few(services)}.`, values,
             ]),
         };
@@ -128,7 +158,7 @@ function aWorkload(name: string, known: Known): Sentence {
     if (services.length) {
         return { title: `${name} is reached as ${few(services)}.`, more: values || '' };
     }
-    if (found?.capabilities.length) {
+    if (found.capabilities.length) {
         return {
             title: `${name} has no Service.`,
             more: joined([
@@ -137,6 +167,15 @@ function aWorkload(name: string, known: Known): Sentence {
     }
     if (maps.length) return { title: `${name} takes values from ${few(maps)}.`, more: '' };
     return { title: `${name} is connected to nothing.`, more: '' };
+}
+
+/** The Jobs that have the Service in their code and are told of as `12 more jobs`. */
+function notDrawn(service: string, { model, connections }: Known): string[] {
+    const drawn = new Set(model.rows.map(row => row.workload));
+    return connections.workloads
+        .filter(({ name, type, written_calls }) => type === 'job' && !drawn.has(name)
+            && written_calls.some(call => call.service === service))
+        .map(({ name }) => name);
 }
 
 function aService(name: string, known: Known): Sentence {
@@ -154,10 +193,14 @@ function aService(name: string, known: Known): Sentence {
         lines.filter(has('refused')), lines.filter(has('live', 'called')),
         lines.filter(has('possible')),
     ];
+    const some = made.filter(line => line.code !== null);
+    const hidden = notDrawn(name, known);
     const more = joined([
         refused.length > 0 && `${callers(refused)} could not reach it. ${known.reasons(refused)}`,
         made.length > 0 && `Called by ${callers(made)}.`,
+        some.length > 0 && `A call of ${callers(some)} was refused. ${known.reasons(some)}`,
         possible.length > 0 && `${callers(possible)} can call it.`,
+        hidden.length > 0 && `${few(hidden)}, not drawn here, can call it.`,
     ]);
     const { workload } = known.connections.services.find(item => item.name === name)!;
     if (!known.model.rows.some(row => row.workload === workload)) {
@@ -287,6 +330,10 @@ export function mapNote({ lines, rows }: MapModel): { note?: string; tone?: 'bad
     const refused = calls.filter(has('refused'));
     if (refused.length) {
         return tell(refused, ({ from, to }) => `${nameOf(from)} could not reach ${nameOf(to)}`);
+    }
+    const some = calls.filter(line => line.code !== null);
+    if (some.length) {
+        return tell(some, ({ from, to }) => `A call of ${nameOf(from)} to ${nameOf(to)} was refused`);
     }
     const missing = new Set(rows.flatMap(row => row.services)
         .filter(service => !service.registered).map(service => `service:${service.name}`));

@@ -1,5 +1,7 @@
 // The map as a drawing, as wide as the window lets it be.
-import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import {
+    type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore,
+} from 'react';
 import type { EngineState } from '../../api/state';
 import { useKeptRange } from '../runsOfEngine';
 import { layout, type Layout } from './layout';
@@ -7,7 +9,7 @@ import { lit as litBy } from './lighting';
 import { Lines } from './Lines';
 import styles from './Map.module.css';
 import type { MapModel, NodeId } from './model';
-import { Leaving, PartNode } from './Nodes';
+import { type How, Leaving, PartNode } from './Nodes';
 import { partsOf, type Told } from './parts';
 import { sentence } from './sentences';
 import { useLeaving } from './useLeaving';
@@ -26,29 +28,41 @@ function watchWidth(changed: () => void) {
 const useWidth = () => Math.min(MOST, useSyncExternalStore(
     watchWidth, () => document.documentElement.clientWidth) - 2 * SIDE);
 
-/** The part to follow: the one under the pointer, or with the focus, or a client held. */
+interface Pointed { pointer: NodeId | null; focus: NodeId | null; last: How }
+
+/**
+ * The part to follow: the one under the pointer or with the focus, whichever moved last,
+ * or a client held.
+ */
 function usePointed(boxes: Layout['boxes']) {
-    const [pointed, setPointed] = useState<Record<'pointer' | 'focus', NodeId | null>>(
-        { pointer: null, focus: null });
+    const [{ pointer, focus, last }, setPointed] = useState<Pointed>(
+        { pointer: null, focus: null, last: 'pointer' });
     const [kept, setKept] = useState<NodeId | null>(null);
+    // Where the pointer was: a page that scrolls under it brings a part there too.
+    const at = useRef('');
     useEffect(() => {
         const release = ({ key }: KeyboardEvent) => {
             if (key !== 'Escape') return;
             setKept(null);
-            setPointed({ pointer: null, focus: null });
+            setPointed(old => ({ ...old, pointer: null, focus: null }));
         };
+        const moved = ({ clientX, clientY }: PointerEvent) => { at.current = `${clientX} ${clientY}`; };
         addEventListener('keydown', release);
-        return () => removeEventListener('keydown', release);
+        addEventListener('pointermove', moved);
+        return () => {
+            removeEventListener('keydown', release);
+            removeEventListener('pointermove', moved);
+        };
     }, []);
+    const point = useCallback((id: NodeId | null, how: How, where?: string) => {
+        const moved = id !== null && where !== at.current;
+        setPointed(old => ({ ...old, [how]: id, last: moved ? how : old.last }));
+    }, []);
+    const keep = useCallback((id: NodeId) => setKept(old => (old === id ? null : id)), []);
     // One that has gone would leave the rest dark.
     const there = (id: NodeId | null) => (id !== null && boxes[id] ? id : null);
-    return {
-        active: there(pointed.pointer) ?? there(pointed.focus) ?? there(kept),
-        kept,
-        point: (id: NodeId | null, how: 'pointer' | 'focus') =>
-            setPointed(old => ({ ...old, [how]: id })),
-        keep: (id: NodeId) => setKept(old => (old === id ? null : id)),
-    };
+    const [first, second] = last === 'pointer' ? [pointer, focus] : [focus, pointer];
+    return { active: there(first) ?? there(second) ?? there(kept), kept, point, keep };
 }
 
 const MOST_NAMED = 2;
@@ -90,10 +104,10 @@ export function Drawing({ model, slots, older, ...told }: Told & {
         [model, placed, connections, workloads, runs, at]);
     const leaving = useLeaving(parts);
     const address = useKeptRange();
-    const says = useMemo(
-        () => (id: NodeId | null) => sentence(id, model, connections, connections.now),
-        [model, connections]);
-    const now = says(active);
+    const says = useMemo(() => new Map(parts.map(({ id }) =>
+        [id, sentence(id, model, connections, connections.now)])), [parts, model, connections]);
+    const now = (active !== null && says.get(active))
+        || sentence(null, model, connections, connections.now);
     return (
         <>
             <section className={styles.map} data-lit={lit ? true : undefined}
@@ -107,9 +121,10 @@ export function Drawing({ model, slots, older, ...told }: Told & {
                     <div key={title} className={styles.column} style={{ left: x }}>{title}</div>
                 ))}
                 {parts.map(part => (
-                    <PartNode key={part.id} part={part} says={says(part.id)}
+                    <PartNode key={part.id} part={part} says={says.get(part.id)!}
+                        href={part.kind === 'workload' ? address(part.href!) : part.href}
                         lit={lit?.nodes.has(part.id) ?? false} kept={kept === part.id}
-                        onPoint={point} onKeep={keep} address={address} />
+                        onPoint={point} onKeep={keep} />
                 ))}
                 {leaving.map(part => <Leaving key={part.id} part={part} />)}
                 {lit && (
@@ -123,9 +138,12 @@ export function Drawing({ model, slots, older, ...told }: Told & {
                 )}
             </section>
             {/* Already the description of the part: it is not announced again. */}
-            <div className={styles.says} data-testid="sentence">
-                <p className={styles.title}>{now.title}</p>
-                <p className={styles.detail}>{now.more}</p>
+            <div className={styles.bar}
+                style={{ width, marginLeft: `calc(50% - ${width / 2}px)` }}>
+                <div className={styles.says} data-testid="sentence">
+                    <p className={styles.title}>{now.title}</p>
+                    <p className={styles.detail}>{now.more}</p>
+                </div>
             </div>
         </>
     );

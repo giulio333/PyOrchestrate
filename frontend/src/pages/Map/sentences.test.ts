@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import type { Connections } from '../../api/types';
+import { job, workload } from '../../timeline/fake';
 import {
     aJob, called, deployment, from, given, mockup, modelOf, NOW, refused, written,
 } from './fake';
+import { mapModel } from './model';
 import { ago, counted, mapNote, sentence } from './sentences';
 
 const said = (connections: Connections, node: string | null) =>
@@ -63,9 +65,9 @@ describe('a workload', () => {
         [400, 'archive', 'The arguments do not fit.'],
         [403, 'archive', 'It has side effects, and the caller did not allow them.'],
         [404, 'archive', 'There is no Service with this name.'],
-        [404, 'reports', 'It has no such capability.'],
+        [404, 'reports', 'It had no such capability, or was not registered yet.'],
         [409, 'reports', 'No replica is ready.'],
-        [429, 'reports', 'Every replica is busy.'],
+        [429, 'reports', 'Too many calls of this agent were waiting already.'],
         [504, 'reports', 'No replica was free in time.'],
     ])('refused with %i by %s', (code, service, reason) => {
         const connections = report(
@@ -83,6 +85,51 @@ describe('a workload', () => {
         });
         expect(said(connections, 'workload:nightly-report').more).toBe(
             'There is no Service with this name. It calls save of store. Written in jobs.py, line 12.');
+    });
+
+    test('refused now and then, while other calls go on', () => {
+        const connections = report({
+            calls: [called(nightly, 'store', 'publisher', { last: NOW - 3 })],
+            refused: [refused(nightly, 'store', 403, NOW - 1)],
+        }, [written('store', 'save')]);
+        expect(said(connections, 'workload:nightly-report')).toEqual({
+            title: 'nightly-report calls save of store.',
+            more: 'A call to store was refused. It has side effects, and the caller did not allow '
+                + 'them. Written in jobs.py, line 12.',
+        });
+        expect(said(connections, 'service:store').more).toBe('Called by nightly-report. A call '
+            + 'of nightly-report was refused. It has side effects, and the caller did not allow them.');
+        expect(mapNote(modelOf(connections)))
+            .toEqual({ note: 'A call of nightly-report to store was refused', tone: 'bad' });
+    });
+
+    test('that has not tried all it can call', () => {
+        const connections = report(
+            { calls: [called(nightly, 'store', 'publisher')] },
+            [written('store', 'save'), written('store', 'delete'), written('reports', 'summarize')]);
+        expect(said(connections, 'workload:nightly-report')).toEqual({
+            title: 'nightly-report calls save of store.',
+            more: 'It can also call delete of store and summarize of reports. '
+                + 'Written in jobs.py, line 12.',
+        });
+    });
+
+    test('that is too new for its connections to be known', () => {
+        const connections = given();
+        const model = mapModel({
+            connections, workloads: [workload('fresh')], runs: [], endedSeen: {}, now: NOW,
+        });
+        expect(sentence('workload:fresh', model, connections, NOW))
+            .toEqual({ title: 'fresh has just been added.', more: '' });
+    });
+
+    test('that chooses at run time the Service it is seen to call', () => {
+        const connections = report(
+            { calls: [called(nightly, 'store', 'publisher')] }, [written(null, null, 20)]);
+        expect(said(connections, 'workload:nightly-report')).toEqual({
+            title: 'nightly-report calls save of store.',
+            more: 'It calls a Service chosen at run time, in jobs.py, line 20.',
+        });
     });
 
     test('that chooses a Service at run time', () => {
@@ -133,6 +180,29 @@ describe('a Service', () => {
         expect(said(report(), 'service:store').more).toBe('Nothing calls it.');
         expect(said(report({ refused: [refused(nightly, 'store', 409)] }), 'service:store').more)
             .toBe('nightly-report could not reach it. No replica is ready.');
+    });
+
+    test('called by a Job that is not drawn', () => {
+        const connections = given({
+            services: [{ name: 'store', workload: 'publisher' }],
+            workloads: [
+                deployment('publisher'),
+                ...['one', 'two', 'three', 'four', 'five', 'six'].map(name => aJob(name)),
+                aJob('old', { written_calls: [written('store', 'save')] }),
+            ],
+        });
+        const workloads = connections.workloads.map(({ name, type }) => (type === 'job'
+            ? job(name, { workload_id: name, result: 'succeeded' }) : workload(name)));
+        const model = mapModel({
+            connections, workloads, runs: [], endedSeen: { old: 1 }, now: NOW,
+        });
+        // The five that are drawn are the first of those without a time.
+        const drawn = model.rows.map(row => row.workload);
+        const shown = { ...model, rows: model.rows.filter(row => row.workload !== 'old'),
+            lines: model.lines.filter(line => line.from !== 'workload:old') };
+        expect(drawn).toContain('publisher');
+        expect(sentence('service:store', shown, connections, NOW).more)
+            .toBe('old, not drawn here, can call it.');
     });
 
     test('that is not registered', () => {

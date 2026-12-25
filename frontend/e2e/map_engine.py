@@ -109,6 +109,18 @@ class Nightly(BaseThreadAgent):
             self.call_service("reports", "summarize", {})
 
 
+class Talker(Waiting):
+    """Has so much to say that it takes more than a line."""
+
+    def on_stop(self):
+        super().on_stop()
+        self.call_service("first-of-the-services-with-a-very-long-name", "save", {})
+        self.call_service("second-of-the-services-with-a-very-long-name", "save", {})
+        for name in ("one", "two"):
+            self.call_service(name, "save", {})
+        self.call_service("third-of-the-services-with-a-very-long-name", "save", {})
+
+
 ODD = ("a/b <i>x</i>", "e" * 120)
 
 
@@ -128,7 +140,7 @@ def add_workloads(engine: Orchestrator) -> None:
 
 def obey(engine: Orchestrator, line: str) -> None:
     """Do one of ``call <name>``, ``invoke <client>``, ``register-archive``,
-    ``remove <name>``, ``many`` and ``odd-names``.
+    ``remove <name>``, ``many``, ``talker`` and ``odd-names``.
     """
     command, _, name = line.partition(" ")
     if command == "call":
@@ -145,6 +157,8 @@ def obey(engine: Orchestrator, line: str) -> None:
             engine.apply(
                 DeploymentSpec(f"many-{number:02}", AgentTemplate(Collector), 0)
             )
+    elif command == "talker":
+        engine.apply(DeploymentSpec("talker", AgentTemplate(Talker), 0))
     elif command == "odd-names":
         for odd in ODD:
             engine.apply(DeploymentSpec(odd, AgentTemplate(Publisher), 1))

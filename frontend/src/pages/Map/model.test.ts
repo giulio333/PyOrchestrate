@@ -26,7 +26,7 @@ describe('the state of a line', () => {
         expect(drawn({})).toEqual({
             id: 'workload:collector>service:store', from: 'workload:collector',
             to: 'service:store', kind: 'call', state: 'possible', capabilities: ['save'],
-            code: null,
+            untried: [], code: null,
         });
     });
 
@@ -64,6 +64,51 @@ describe('the state of a line', () => {
             ],
             refused: [refused(collector, 'store', 429, NOW - 1)],
         })).toMatchObject({ state: 'live', capabilities: ['load', 'save'] });
+    });
+
+    test('a line that is green still tells of a refusal of now', () => {
+        const with403 = (last: number, served: number, ...more: string[]) => drawn({
+            workloads: [
+                deployment('collector', {
+                    written_calls: ['save', ...more].map(name => written('store', name)),
+                }),
+                deployment('publisher'),
+            ],
+            calls: [called(collector, 'store', 'publisher', { last: served })],
+            refused: [refused(collector, 'store', 403, last)],
+        });
+        expect(with403(NOW - 1, NOW - 3)).toMatchObject({ state: 'live', code: 403 });
+        // Served since: with others in the code, it may still be refused for one of those.
+        expect(with403(NOW - 3, NOW - 1)).toMatchObject({ state: 'live', code: null });
+        expect(with403(NOW - 3, NOW - 1, 'delete')).toMatchObject({ state: 'live', code: 403 });
+        expect(with403(NOW - 12, NOW - 1, 'delete')).toMatchObject({ code: null });
+    });
+
+    test('knows what is only in the code from what was called', () => {
+        const map = given({
+            services: [{ name: 'store', workload: 'publisher' }],
+            workloads: [
+                deployment('collector', {
+                    written_calls: [written('store', 'save'), written('store', 'delete')],
+                }),
+                deployment('publisher'),
+            ],
+            calls: [called(collector, 'store', 'publisher')],
+        });
+        expect(line(map, 'workload:collector', 'service:store')).toMatchObject({
+            state: 'called', capabilities: ['delete', 'save'], untried: ['delete'],
+        });
+    });
+
+    test('two lines never have the same id', () => {
+        const model = modelOf(given({
+            workloads: [
+                deployment('a', { written_calls: [written('b>service:c')] }),
+                deployment('a>service:b', { written_calls: [written('c')] }),
+            ],
+        }));
+        const ids = model.lines.filter(item => item.kind === 'call').map(item => item.id);
+        expect(new Set(ids).size).toBe(2);
     });
 
     test('a call that is not in the code, and one whose Service is not known', () => {
@@ -259,6 +304,19 @@ describe('the order', () => {
         const after = modelOf(many({ refused: [refused(from('a-alone'), 'archive', 404)] }));
         expect(after.rows.slice(0, -1)).toEqual(before);
     });
+});
+
+test('Services that are not registered stay in the order they were first asked for', () => {
+    const asking = (...names: string[]) => given({
+        workloads: [deployment('a', { written_calls: [written('written')] })],
+        refused: names.map(name => refused(from('a'), name, 404)),
+    });
+    const order = (connections: Connections, asked: string[]) => mapModel({
+        connections, workloads: listed(connections), runs: [], endedSeen: {}, now: NOW, asked,
+    }).rows.slice(1).map(row => row.services[0]!.name);
+    expect(order(asking('later'), [])).toEqual(['written', 'later']);
+    expect(order(asking('early', 'later'), ['written', 'later']))
+        .toEqual(['written', 'later', 'early']);
 });
 
 test('the Jobs are those of the Overview, and those behind a Service', () => {

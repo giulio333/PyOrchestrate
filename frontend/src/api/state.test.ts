@@ -102,7 +102,7 @@ test('reads the connections after the rest, and only when asked', async () => {
     const state = await readState(null, { stats: false, connections: true });
     expect(fake.paths()).toEqual(
         ['/api/workloads', '/api/agents', '/api/history', '/api/connections']);
-    expect(state.connections).toEqual({ state: connections.body });
+    expect(state.connections).toEqual({ state: { ...connections.body, instance: INSTANCE } });
 });
 
 test.each([
@@ -112,6 +112,13 @@ test.each([
     const state = await readState(null, { stats: false, connections: true });
     expect(state.connections).toEqual({ refusal: detail });
     expect(state.agents).toHaveLength(4);
+});
+
+test('connections of another orchestrator are not put with the rest', async () => {
+    fake.connections = { status: 200, body: { ...connections.body, instance: 'another' } };
+    const state = await readState(null, { stats: false, connections: true });
+    expect(state.instance).toBe(INSTANCE);
+    expect(state.connections).toBeNull();
 });
 
 test.each([[401, 'locked'], [503, 'offline']])('fails whole when the connections are answered %i', async (status, kind) => {

@@ -1,5 +1,5 @@
 // The Map: what the orchestrator is made of, how it is connected and who calls whom.
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useEngine } from '../../api/queries';
 import type { EngineState } from '../../api/state';
@@ -25,9 +25,14 @@ function Loaded({ data, connections }: { data: EngineState; connections: Connect
     const home = useKeptRange()('/');
     const { workloads, endedSeen, slots } = data;
     // Once per reading, not at every part pointed at.
+    const [asked, setAsked] = useState<string[]>([]);
     const model = useMemo(
-        () => mapModel({ connections, workloads, runs, endedSeen, now: connections.now }),
-        [connections, workloads, runs, endedSeen]);
+        () => mapModel({ connections, workloads, runs, endedSeen, now: connections.now, asked }),
+        [connections, workloads, runs, endedSeen, asked]);
+    // The next ones go after these, whatever their names.
+    const added = model.rows.flatMap(row => row.services)
+        .filter(({ name, registered }) => !registered && !asked.includes(name));
+    if (added.length) setAsked([...asked, ...added.map(({ name }) => name)]);
     const told = { model, connections, workloads, runs, now: data.clock.engine };
     const older = model.olderJobs > 0 && (
         <Link to={home}>{model.olderJobs} more {model.olderJobs === 1 ? 'job' : 'jobs'}</Link>

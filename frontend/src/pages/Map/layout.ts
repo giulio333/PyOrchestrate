@@ -61,8 +61,9 @@ type Columns = ReturnType<typeof columnsOf>;
 
 interface Placed { middle: number; half: number }
 
-function placeRows(rows: Row[]): { rows: Placed[]; bottom: number } {
-    const step = rows.length > AIRY_ROWS ? CLOSE_ROW : ROW;
+/** A Job that starts, or a call, adds a row below: it is not to draw the others closer. */
+function placeRows(rows: Row[], steady: number): { rows: Placed[]; bottom: number } {
+    const step = steady > AIRY_ROWS ? CLOSE_ROW : ROW;
     let top = FIRST_ROW;
     const placed = rows.map(({ services }) => {
         const extra = SERVICE_STEP * Math.max(0, services.length - 1);
@@ -86,7 +87,7 @@ function stack<T extends { at: number }>(items: T[], step: number): (T & { y: nu
 /** Everything the boxes are made from; `lines` only tells what is declared. */
 function placeBoxes(model: MapModel, columns: Columns, width: number, measure: Measure) {
     const boxes: Record<NodeId, Box> = {};
-    const { rows, bottom } = placeRows(model.rows);
+    const { rows, bottom } = placeRows(model.rows, model.steady);
     const doorHalf = (measure(DOORS.commands, 'pill') + DOOR.padding) / 2;
 
     const serviceMost = 2 * Math.min(110, columns.ring - RING - 20 - columns.service);
@@ -97,11 +98,12 @@ function placeBoxes(model: MapModel, columns: Columns, width: number, measure: M
     }));
 
     // A ConfigMap goes by its first workload: a Job that ends does not move it.
-    const rowOf = new Map(model.rows.map(({ workload }, i) => [`workload:${workload}`, i]));
+    const rowOf = new Map<NodeId, number>(model.rows.flatMap(({ workload }, i) =>
+        (workload === null ? [] : [[`workload:${workload}`, i] as const])));
     const firstUser = (name: string) => Math.min(...model.lines
         .filter(line => line.from === `config:${name}`)
         .map(line => rows[rowOf.get(line.to)!]!.middle));
-    const lowest = rows.at(-1)?.middle ?? FIRST_ROW;
+    const lowest = (rows[model.steady - 1] ?? rows[0])?.middle ?? FIRST_ROW;
     const configMost = Math.min(180, width * 0.13);
     const configWidth = (name: string) =>
         Math.min(measure(name, 'pill') + CONFIG.padding, configMost);

@@ -135,6 +135,20 @@ test('the keyboard goes through every part, from left to right', async ({ page, 
     expect(await litParts(page)).toEqual([]);
 });
 
+test('the last to move is followed, the pointer or the focus', async ({ page, console }) => {
+    await open(page, console.url);
+    await part(page, 'Deployment collector').hover();
+    await expect(sentence(page)).toContainText('collector can call');
+    await part(page, 'Deployment lost').focus();
+    await page.keyboard.press('Tab');
+    await expect(part(page, 'Job nightly')).toBeFocused();
+    await expect(sentence(page)).toContainText('nightly can call');
+    await page.mouse.move(5, 5);
+    await expect(sentence(page)).toContainText('nightly can call');
+    await part(page, 'Deployment workers').hover();
+    await expect(sentence(page)).toContainText('workers is reached as reports.');
+});
+
 test('each part opens its page, and back is the map', async ({ page, console }) => {
     await open(page, console.url);
     for (const [name, path] of [
@@ -203,6 +217,52 @@ test('many workloads and odd names', async ({ page, console }) => {
     await expect(sentence(page)).toContainText('archive is not registered.');
     const [end, bar] = [await last.boundingBox(), await sentence(page).boundingBox()];
     expect(end!.y + end!.height).toBeLessThan(bar!.y);
+});
+
+test('the sentence hides no part that has the focus', async ({ page, console }) => {
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await open(page, console.url);
+    console.tell('many');
+    const many = map(page).getByRole('link', { name: /^Deployment many-/ });
+    await expect(many).toHaveCount(60);
+    await many.first().focus();
+    for (let i = 1; i < 25; i += 1) {
+        await page.keyboard.press('Tab');
+        const hidden = await many.nth(i).evaluate(item => {
+            const bar = document.querySelector('[data-testid=sentence]')!;
+            return item.matches(':focus')
+                ? item.getBoundingClientRect().bottom - bar.getBoundingClientRect().top : NaN;
+        });
+        expect(hidden).toBeLessThanOrEqual(0);
+    }
+});
+
+test('a sentence of many lines does not flicker under the pointer', async ({ page, console }) => {
+    await page.setViewportSize({ width: 1240, height: 700 });
+    await open(page, console.url);
+    console.tell('talker');
+    const talker = part(page, 'Deployment talker');
+    await talker.scrollIntoViewIfNeeded();
+    // Its last pixels just over the bar, as it is with nothing pointed at.
+    await page.evaluate(() => {
+        const item = document.querySelector('[aria-label="Deployment talker"]')!;
+        const bar = document.querySelector('[data-testid=sentence]')!;
+        scrollBy(0, item.getBoundingClientRect().bottom - bar.getBoundingClientRect().top - 4);
+    });
+    const [at, bar] = [await talker.boundingBox(), await sentence(page).boundingBox()];
+    await sentence(page).evaluate(item => {
+        const counted = window as unknown as { changes: number };
+        counted.changes = 0;
+        new MutationObserver(() => { counted.changes += 1; })
+            .observe(item, { subtree: true, childList: true, characterData: true });
+    });
+    await page.mouse.move(at!.x + 30, bar!.y - 8);
+    await expect(sentence(page)).toContainText('talker can call');
+    await page.waitForTimeout(1000);
+    expect((await sentence(page).boundingBox())!.height).toBeGreaterThan(bar!.height);
+    // The two lines of the one sentence.
+    expect(await page.evaluate(() => (window as unknown as { changes: number }).changes))
+        .toBeLessThanOrEqual(2);
 });
 
 test('nothing is cut or wider than the window, at any width', async ({ page, console }) => {

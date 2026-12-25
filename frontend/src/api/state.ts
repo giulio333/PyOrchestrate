@@ -173,6 +173,14 @@ async function readManifest(signal?: AbortSignal): Promise<ManifestReading> {
     return { asked, ...await readOrRefusal<ManifestState>('/api/manifest', signal) };
 }
 
+/** null when another orchestrator has just taken the place of this one. */
+async function readConnections(
+    instance: string, signal?: AbortSignal,
+): Promise<ConnectionsReading | null> {
+    const found = await readOrRefusal<Connections>('/api/connections', signal);
+    return 'state' in found && found.state.instance !== instance ? null : found;
+}
+
 export async function readState(
     previous: EngineState | null,
     options: { stats: boolean; manifest?: boolean; connections?: boolean },
@@ -193,9 +201,8 @@ export async function readState(
     const stats = options.stats ? await readStats(signal) : null;
     const statsRefused = options.stats && stats === null;
     const manifest = options.manifest ? await readManifest(signal) : null;
-    const connections = options.connections
-        ? await readOrRefusal<Connections>('/api/connections', signal) : null;
     const { instance } = answer;
+    const connections = options.connections ? await readConnections(instance, signal) : null;
     const endedSeen = endsSeen(previous, workloads, clock.engine);
     return {
         workloads, agents, slots, stats, statsRefused, manifest, connections,

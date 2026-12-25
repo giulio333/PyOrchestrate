@@ -1,5 +1,5 @@
 // The parts of the map, each a link to where it can be seen better.
-import { type ReactNode, useState } from 'react';
+import { memo, useState } from 'react';
 import { Link } from 'react-router';
 import { JobMark } from '../../ui/JobMark';
 import { useSettled } from '../../ui/motion';
@@ -47,6 +47,9 @@ const placeOf = ({ box: { x, y, width, height } }: Part) => ({ left: x, top: y, 
 const classOf = ({ kind, off }: Part, more = '') =>
     `${styles.part} ${styles[kind]} ${off ? styles.off : ''} ${more}`;
 
+/** What moved onto a part. */
+export type How = 'pointer' | 'focus';
+
 interface PartNodeProps {
     part: Part;
     /** What the map says of it. */
@@ -54,13 +57,17 @@ interface PartNodeProps {
     lit: boolean;
     /** Of a client: it stays lit without being pointed at. */
     kept: boolean;
-    onPoint: (id: NodeId | null, how: 'pointer' | 'focus') => void;
+    /** Where it leads, null for a client. */
+    href: string | null;
+    /** `where` tells a pointer that moves from a page that moves under it. */
+    onPoint: (id: NodeId | null, how: How, where?: string) => void;
     onKeep: (id: NodeId) => void;
-    address: (href: string) => string;
 }
 
-export function PartNode({ part, says, lit, kept, onPoint, onKeep, address }: PartNodeProps) {
-    const { id, called, href, mark, more } = part;
+export const PartNode = memo(function PartNode(
+    { part, says, href, lit, kept, onPoint, onKeep }: PartNodeProps,
+) {
+    const { id, called, mark, more } = part;
     // One that was already there when the page was opened does not come in.
     const [arrives] = useState(useSettled());
     const shared = {
@@ -69,7 +76,8 @@ export function PartNode({ part, says, lit, kept, onPoint, onKeep, address }: Pa
         'data-lit': lit || undefined,
         'aria-label': called,
         'aria-description': `${stateOf(mark) || (more && `${more}. `)}${says.title} ${says.more}`.trim(),
-        onPointerEnter: () => onPoint(id, 'pointer'),
+        onPointerEnter: ({ clientX, clientY }: { clientX: number; clientY: number }) =>
+            onPoint(id, 'pointer', `${clientX} ${clientY}`),
         onPointerLeave: () => onPoint(null, 'pointer'),
         onFocus: ({ target }: { target: Element }) => {
             // A press gives the focus too, and would leave it lit.
@@ -77,15 +85,15 @@ export function PartNode({ part, says, lit, kept, onPoint, onKeep, address }: Pa
         },
         onBlur: () => onPoint(null, 'focus'),
     };
-    const written: ReactNode = <Written part={part} />;
+    const written = <Written part={part} />;
     return href === null
         ? (
             <button type="button" aria-pressed={kept} onClick={() => onKeep(id)} {...shared}>
                 {written}
             </button>
         )
-        : <Link to={part.kind === 'workload' ? address(href) : href} {...shared}>{written}</Link>;
-}
+        : <Link to={href} {...shared}>{written}</Link>;
+});
 
 export function Leaving({ part }: { part: Part }) {
     return (

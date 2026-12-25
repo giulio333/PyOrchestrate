@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Connections } from '../../api/types';
 import {
-    called, deployment, from, given, mockup, modelOf, NOW, refused, written,
+    aJob, called, deployment, from, given, mockup, modelOf, NOW, refused, written,
 } from './fake';
 import { type Box, type Layout, layout } from './layout';
 import type { MapModel } from './model';
@@ -200,6 +200,42 @@ test('what happens moves nothing', () => {
         ...model, lines: model.lines.map(line => ({ ...line, state: 'live', code: null })),
     });
     expect(layout(states(modelOf(quiet)), 1440, measure)).toEqual(before);
+});
+
+describe('at the edge between airy and close rows', () => {
+    const twelve = (changes: Partial<Connections> = {}, more: Connections['workloads'] = []) => given({
+        gateway, config_maps: ['unused'],
+        routes: [{ address: '/a', service: 'store', capabilities: [] }],
+        services: [{ name: 'store', workload: 'w-00' }],
+        workloads: [
+            ...Array.from({ length: 12 }, (_, i) => deployment(`w-${String(i).padStart(2, '0')}`)),
+            ...more,
+        ],
+        ...changes,
+    });
+    const before = layout(modelOf(twelve()), 1440, measure).boxes;
+
+    test('a refused call to a name of run time moves nothing', () => {
+        const after = layout(modelOf(twelve({
+            refused: [refused(from('w-03'), 'archive', 404)],
+        })), 1440, measure);
+        expect(after.boxes).toMatchObject(before);
+    });
+
+    test('a Job that starts moves nothing above it', () => {
+        const after = layout(modelOf(twelve({}, [aJob('job')])), 1440, measure);
+        expect(after.boxes).toMatchObject(before);
+    });
+});
+
+test('a workload called null keeps its lines', () => {
+    const model = modelOf(given({
+        workloads: [deployment('null', { written_calls: [written('missing')] })],
+    }));
+    const { lines, boxes } = layout(model, 1440, measure);
+    const { y, height } = boxes['workload:null']!;
+    expect(along(lines[model.lines.find(line => line.kind === 'call')!.id]!.path)[0]!.y)
+        .toBeCloseTo(y + height / 2);
 });
 
 test('says where the Jobs that are not drawn are told', () => {

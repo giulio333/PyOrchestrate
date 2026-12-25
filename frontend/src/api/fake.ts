@@ -121,7 +121,8 @@ export function fakeFetch(): Fake {
         every: null,
         post: { status: 200, body: { status: 'success', data: {} } },
         manifest: { status: 200, body: { instance: INSTANCE, generation: 1, yaml: 'version: 1' } },
-        connections,
+        // Recorded from another orchestrator than the history.
+        connections: { ...connections, body: { ...connections.body, instance: INSTANCE } },
     };
     const next = (path: string, method?: string): Answer => {
         if (fake.every) return fake.every;

@@ -179,6 +179,8 @@
     text-align: left;
     text-decoration: none;
     cursor: pointer;
+    /* Reached with the keyboard, it stops over the sentence. */
+    scroll-margin: var(--space-6) 0 160px;
 }
 
 .words,
@@ -367,17 +369,31 @@
     color: var(--ink-soft);
 }
 
-/* In sight also where the map is taller than the window. */
-.says {
+/*
+ * In sight also where the map is taller than the window. The bar keeps its height, and a
+ * sentence of more lines goes over what is above it without taking the pointer from there.
+ */
+.bar {
     position: sticky;
     bottom: 0;
-    min-height: 88px;
+    height: 88px;
     margin-top: var(--space-4);
+}
+
+.says {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    min-height: 100%;
+    max-width: var(--width-page);
+    margin: 0 auto;
     padding: var(--space-3) 0 var(--space-4);
     background: var(--page);
     /* From one side of the window to the other, as the map is wider than the page. */
     box-shadow: 0 0 0 100vmax var(--page);
     clip-path: inset(0 -100vmax);
+    pointer-events: none;
 }
 
 .says p {
