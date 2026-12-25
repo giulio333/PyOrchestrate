@@ -125,6 +125,7 @@ The `PeriodicAgent` class defines its own configuration object via the `Config` 
 | limit | -1 | The number of times the agent will cycle. A value of -1 means the agent will run indefinitely. |
 | execution_interval | 1.0 | The interval between two consecutive executions in seconds. |
 | delay_compensation | False | Compensate the delay in the execution to maintain precise intervals. |
+| min_interval | 0 | Inherited from [LoopingAgent](/learn/agents/built-in-agents/loopingagent#limit-how-often-the-cycle-runs). Leave it at 0: `execution_interval` already sets the pace. |
 
 To learn more about the configuration object, click [here](/learn/config_and_validation).
 

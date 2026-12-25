@@ -151,6 +151,10 @@ def _super_not_called(cls: type, template: Template) -> Iterator[Check]:
             )
 
 
+# The template works without these: see LoopingAgent._min_interval.
+_OPTIONAL_SETTINGS = {"min_interval"}
+
+
 def _config(cls: type, template: Template) -> Iterator[Check]:
     base = next(item for item in cls.__mro__ if is_framework(item))
     wanted, given = parts(base, "Config"), parts(cls, "Config")
@@ -162,7 +166,7 @@ def _config(cls: type, template: Template) -> Iterator[Check]:
         *(vars(part) for part in given),
     )
     needed = dict.fromkeys(name for part in wanted for name in members(part))
-    missing = [name for name in needed if name not in have]
+    missing = [name for name in needed if name not in have | _OPTIONAL_SETTINGS]
     place = _place_of(cls)
     extend = f"Make it extend {base.__name__}.Config."
     if missing:
