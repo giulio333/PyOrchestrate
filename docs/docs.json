@@ -24,10 +24,13 @@
   "icons": {
     "library": "lucide"
   },
-  "favicon": "/images/favicon.ico",
+  "favicon": {
+    "light": "/images/mark-light.svg",
+    "dark": "/images/mark-dark.svg"
+  },
   "logo": {
-    "light": "/images/pyorchestrate-logo-original.png",
-    "dark": "/images/pyorchestrate-logo-original.png"
+    "light": "/images/mark-light.svg",
+    "dark": "/images/mark-dark.svg"
   },
   "navbar": {
     "links": [

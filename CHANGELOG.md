@@ -333,6 +333,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   manifest can list. `get_manifest` and `ManifestRuntime.describe()` now return
   `gateway`, with the `port` it was given, or `null` when it is off. See
   [`apply`](https://pyorchestrate.mintlify.app/cli/runtime-commands#apply).
+- In Safari, the icon of the web console stayed black in a dark browser. It is now white
+  there, and follows the system while the page is open.
 - In Safari, the web console drew the ring of the keyboard focus around the title of
   every page opened with a click. It is now there only for who opens it with the keys.
 - The title of the Manifest page of the web console lost the keyboard focus once the
