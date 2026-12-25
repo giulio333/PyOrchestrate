@@ -203,7 +203,21 @@ class CapabilityBroker:
     def _reject_unlocked(self, call: ServiceCall, error: CapabilityError) -> None:
         """Count and answer a Service call that will not reach a replica."""
         self._refuse_unlocked(call.caller, call.service, error.code)
-        self._deliver(call.reply, Outcome(error=error))
+        effects = self._has_side_effects(call)
+        self._deliver(call.reply, Outcome(error=error, side_effects=effects))
+
+    def _has_side_effects(self, call: ServiceCall) -> bool | None:
+        """Tell what the replicas declare of a capability that none of them ran."""
+        mapping = self._services.get(call.service)
+        if mapping is None:
+            return None
+        declared = [
+            entry.capabilities[call.capability].side_effects
+            for entry in self.memory.agents
+            if entry.workload_name == mapping.workload
+            and call.capability in entry.capabilities
+        ]
+        return any(declared) if declared else None
 
     def route_service(
         self, sender: str, key: AttemptKey, payload: dict[str, Any]

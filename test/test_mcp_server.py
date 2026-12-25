@@ -418,7 +418,7 @@ def test_list_capabilities_tool(orch):
 
 @pytest.fixture
 def several() -> Iterator[str]:
-    """Three replicas of each, and a long line."""
+    """Two replicas of each, and a long line."""
     yield from capability_orchestrator(
         {"sensors": Sensors, "slow": Slow}, replicas=2, service_max_pending=60
     )
@@ -449,6 +449,87 @@ def test_only_the_chosen_services_are_shown(orch, caplog):
     for name in ("list_capabilities", "sensors__current"):
         with pytest.raises(ToolError):
             call(server, name, {"service": "sensors"})
+
+
+class Quick(LoopingThreadAgent):
+    def cycle(self) -> None:
+        super().cycle()
+        time.sleep(0.01)
+
+    @capability(description="Answer at once.", timeout=0.2)
+    def work(self) -> str:
+        return "quick"
+
+
+class Thorough(Quick):
+    @capability(description="Take some time.", timeout=5.0)
+    def work(self) -> str:
+        time.sleep(1.0)
+        return "thorough"
+
+
+class Dangerous(Quick):
+    @capability(description="Change the world.", side_effects=True)
+    def work(self) -> str:
+        return "done"
+
+
+@pytest.fixture
+def changing() -> Iterator[tuple[Orchestrator, str]]:
+    address = free_address()
+    orchestrator = make_capability_orchestrator(
+        address, {"desk": Quick}, min_ready_time=0.1
+    )
+    wait_until(lambda: orchestrator.workload("desk workers").ready == 1, timeout=10)
+    try:
+        yield orchestrator, address
+    finally:
+        orchestrator.shutdown()
+
+
+def replace(orchestrator: Orchestrator, agent_class: type) -> None:
+    """Put another class behind the Service, as a new version would."""
+    name = "desk workers"
+    orchestrator.apply(DeploymentSpec(name, AgentTemplate(agent_class), 1))
+    orchestrator.rollout(name)
+    wait_until(
+        lambda: [entry.agent_class for entry in orchestrator.memory.agents]
+        == [agent_class]
+        and orchestrator.workload(name).ready == 1,
+        timeout=10,
+    )
+
+
+def test_a_listed_tool_follows_the_new_timeout(changing, monkeypatch):
+    orchestrator, address = changing
+    monkeypatch.setattr("PyOrchestrate.mcp_server.server._INVOKE_MARGIN", 0.1)
+    server = create_server(address, timeout=0.5)
+    list_tools(server)
+
+    replace(orchestrator, Thorough)
+
+    assert call(server, "desk__work", {}) == "thorough"
+
+
+def test_a_listed_tool_that_gained_side_effects_needs_the_control(changing):
+    orchestrator, address = changing
+    server = create_server(address)
+    list_tools(server)
+
+    replace(orchestrator, Dangerous)
+
+    with pytest.raises(ToolError, match="--allow-control"):
+        call(server, "desk__work", {})
+    assert call(create_server(address, allow_control=True), "desk__work", {}) == "done"
+
+
+def test_a_call_with_no_answer_may_still_be_running(several, monkeypatch):
+    server = create_server(several, timeout=0.3)
+    # The server gives up before the orchestrator answers.
+    monkeypatch.setattr("PyOrchestrate.mcp_server.server._INVOKE_MARGIN", -60.0)
+
+    with pytest.raises(ToolError, match="may still be running"):
+        call(server, "slow__wait", {"seconds": 1.0})
 
 
 def test_slow_capabilities_do_not_hold_the_other_tools(several):

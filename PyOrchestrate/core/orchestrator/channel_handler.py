@@ -140,9 +140,9 @@ class ChannelHandler:
                                  Lower values provide faster shutdown response but higher CPU usage.
             after_poll (Callable, optional): Called in the handler thread after
                 every receive attempt, whether a message arrived or not, and
-                after that message was handled, and once more when it stops. It lets the owner of the channel
-                do socket work that must stay in this thread, such as sending
-                replies prepared elsewhere. An exception it raises is logged
+                after that message was handled, and once more when the loop ends.
+                It lets the owner of the channel do socket work that must stay in
+                this thread, such as sending replies prepared elsewhere. An exception it raises is logged
                 and the loop goes on.
         """
         self.channel = channel

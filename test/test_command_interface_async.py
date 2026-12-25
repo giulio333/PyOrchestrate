@@ -183,7 +183,7 @@ def test_concurrent_invokes_get_their_own_answers(orch):
 def test_a_call_that_expires_in_line_never_starts():
     ACTED.clear()
     with serving() as (orchestrator, address):
-        busy = Call(address, "invoke", ["slow", "wait", {"seconds": 1.5}])
+        busy = Call(address, "invoke", ["slow", "wait", {"seconds": 2.5}])
         time.sleep(0.2)
         # One with a budget of 0.3 s, one with the timeout of `act`, a second.
         budget = Call(address, "invoke", ["slow", "act", {"tag": "budget"}, 0.3])
@@ -211,13 +211,15 @@ def test_a_call_that_expires_in_line_never_starts():
 
 def test_a_full_line_holds_up_nothing_else():
     with serving(service_max_pending=16) as (orchestrator, address):
-        line = [
-            Call(address, "invoke", ["slow", "wait", {"seconds": 0.1}], timeout=20.0)
+        broker = orchestrator.capability_broker
+        # The first one holds the replica while the others get in line.
+        line = [Call(address, "invoke", ["slow", "wait", {"seconds": 3.0}], 20.0)]
+        wait_for(lambda: len(broker._pending) == 1)
+        line += [
+            Call(address, "invoke", ["slow", "wait", {"seconds": 0.0}], timeout=20.0)
             for _ in range(15)
         ]
-        line.append(Call(address, "invoke", ["slow", "wait", {"seconds": 1.5}], 20.0))
-        broker = orchestrator.capability_broker
-        wait_for(lambda: len(broker._queued) + len(broker._pending) == 16)
+        wait_for(lambda: len(broker._queued) == 15)
 
         started = time.monotonic()
         refused = send(address, "invoke", ["slow", "wait", {"seconds": 0.0}])
@@ -231,6 +233,34 @@ def test_a_full_line_holds_up_nothing_else():
             call.join(timeout=15)
             assert call.response is not None
             assert call.response["status"] == "success"
+
+
+def test_an_answer_that_fails_does_not_lose_the_others(monkeypatch):
+    with serving(agent_stop_timeout=0.5) as (orchestrator, address):
+        store, record = orchestrator.event_bus.event_store, []
+
+        def broken(**event):
+            if event["event_name"] == "CAPABILITY_INVOKED":
+                record.append(event)
+                raise RuntimeError("no room")
+
+        calls = [Call(address, "invoke", ["slow", "wait", {"seconds": 3.0}])]
+        wait_for(lambda: len(orchestrator.capability_broker._pending) == 1)
+        calls.append(Call(address, "invoke", ["slow", "wait", {"seconds": 0}, 9.0]))
+        calls += [
+            Call(address, "invoke", ["slow", "act", {"tag": "x"}, 9.0])
+            for _ in range(3)
+        ]
+        wait_for(lambda: len(orchestrator.capability_broker._queued) == 4)
+        monkeypatch.setattr(store, "record", broken)
+
+        orchestrator.shutdown()
+
+        for call in calls:
+            call.join(timeout=5)
+            assert call.response is not None, call.error
+            assert call.response["code"] == 503
+        assert len(record) == 5
 
 
 def test_shutdown_answers_every_client():

@@ -406,15 +406,13 @@ def test_capability_result_is_not_an_unknown_event(orch):
     assert not [line for line in warnings if "Unknown agent event" in line]
 
 
-@pytest.mark.parametrize(
-    "field",
-    ["service_max_pending"],
-)
-def test_config_rejects_non_positive_capability_limits(field):
+def test_config_rejects_a_non_positive_limit():
     with pytest.raises(ConfigValidationError):
         Orchestrator(
             config=Orchestrator.Config(
-                run_mode=RunMode.DAEMON, enable_command_interface=False, **{field: 0}
+                run_mode=RunMode.DAEMON,
+                enable_command_interface=False,
+                service_max_pending=0,
             )
         )
 

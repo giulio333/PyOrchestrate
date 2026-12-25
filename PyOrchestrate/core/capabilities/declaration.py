@@ -42,9 +42,8 @@ def capability(
         description: What the capability does, shown to AI clients and to
             whoever reads a gateway Route.
         side_effects: Whether calling it changes the world (not just reads).
-        timeout: Seconds the caller waits for the result, counted from when
-            the request reaches the orchestrator or, for a Service call, from
-            when a replica takes it; past it the caller gets a 504. A call not
+        timeout: Seconds the caller waits for the result, counted from when a
+            replica takes the call; past it the caller gets a 504. A call not
             started by then is never started; one already running is not
             interrupted and runs to its end. Must be positive.
 
@@ -68,8 +67,9 @@ class CapabilitySpec:
         name: The method name.
         description: What the capability does.
         side_effects: Whether calling it changes the world.
-        timeout: Seconds the caller waits for the result before a 504; a
-            call already running is not interrupted.
+        timeout: Seconds the caller waits for the result, from when a replica
+            takes the call, before a 504; a call already running is not
+            interrupted.
         input_schema: JSON Schema of the arguments object.
         output_schema: JSON Schema of the result.
         hints: Resolved type hints (``"return"`` included); not compared or

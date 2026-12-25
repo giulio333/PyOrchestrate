@@ -391,9 +391,10 @@ Options:
   `pyorchestrate capabilities SERVICE` shows it. When it is busy the call waits for
   it. Default: any free replica
 - `--timeout SECONDS`: how long the call may take, the wait for a free replica
-  included, counted from when the orchestrator receives it. The run is also limited
-  by the capability's own `timeout`. When the option is left out the call waits for
-  at most that `timeout`, and then has the whole of it to run
+  included, counted from when the orchestrator receives it. Once a
+  replica has the call, the capability's own `timeout` applies as well. When the
+  option is left out the call waits for a replica for at most that `timeout`, and
+  for the result for as long again
 
 ```bash
 pyorchestrate invoke valve open --args '{"zone": "B", "seconds": 5}'

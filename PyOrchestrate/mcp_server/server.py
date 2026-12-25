@@ -10,7 +10,6 @@ orchestrator every time the client lists the tools.
 import json
 import logging
 import re
-from functools import partial
 from typing import Annotated, Any, Collection, Dict, List, NamedTuple, Optional, Tuple
 
 import anyio
@@ -63,6 +62,10 @@ def _forward(
     try:
         payload = request(address, command, args, sender="mcp_server", timeout=timeout)
     except OrchestratorUnavailable as e:
+        if command == "invoke" and e.timed_out:
+            raise ToolError(
+                f"No answer within {timeout:g} s; the call may still be running"
+            ) from e
         raise ToolError(str(e)) from e
     if payload.get("status") != "success":
         raise ToolError(f"{payload.get('code')}: {payload.get('error')}")
@@ -91,7 +94,6 @@ class _Target(NamedTuple):
 
     service: str
     capability: str
-    timeout: float
 
 
 class _CapabilityServer(MCPServer[Any]):
@@ -147,20 +149,33 @@ class _CapabilityServer(MCPServer[Any]):
             target = self._targets.get(name)
         if target is None:
             return await super().call_tool(name, arguments, context)
-        # The time to wait for a free replica, then the time to run.
-        longest = 2 * target.timeout + _INVOKE_MARGIN
         data = await anyio.to_thread.run_sync(
-            partial(
-                _forward,
-                self._address,
-                max(self._timeout, longest),
-                "invoke",
-                [target.service, target.capability, arguments],
-            ),
-            limiter=self._limiter,
+            self._invoke, target, arguments, limiter=self._limiter
         )
         text = json.dumps(data.get("result"))
         return CallToolResult(content=[TextContent(type="text", text=text)])
+
+    def _invoke(self, target: _Target, arguments: Dict[str, Any]) -> Dict[str, Any]:
+        """Call a capability, as it is now and not as it was when it was listed.
+
+        A client reads the list once, and a rollout may change what is behind it: the
+        timeout, or whether it has side effects.
+        """
+        timeout = 0.0
+        for service in self.read_services(target.service)["services"]:
+            for spec in service["capabilities"]:
+                if spec["name"] != target.capability:
+                    continue
+                if spec["side_effects"] and not self._allow_control:
+                    raise ToolError(
+                        f"403: Capability {target.capability!r} now has side effects, "
+                        "and this server runs without --allow-control"
+                    )
+                timeout = spec["timeout"]
+        # The time to wait for a free replica, then the time to run.
+        wait = max(self._timeout, 2 * timeout + _INVOKE_MARGIN)
+        args = [target.service, target.capability, arguments]
+        return _forward(self._address, wait, "invoke", args)
 
     def read_services(self, name: Optional[str] = None) -> Dict[str, Any]:
         """Ask the orchestrator for its Services, and keep those to be shown.
@@ -210,7 +225,7 @@ class _CapabilityServer(MCPServer[Any]):
                     continue
                 seen.add(name)
                 tools.append(_capability_tool(name, spec))
-                targets[name] = _Target(service["name"], spec["name"], spec["timeout"])
+                targets[name] = _Target(service["name"], spec["name"])
         return tools, targets
 
 

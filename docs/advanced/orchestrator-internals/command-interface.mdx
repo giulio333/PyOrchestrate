@@ -105,7 +105,7 @@ sequenceDiagram
 
 No thread waits for a call, so a slow capability holds up neither `ps` nor the calls to other Services. Each kind of client can have `service_max_pending` calls to one Service in progress or waiting. How the time of a call is counted is in [Timeouts](/learn/agents/capabilities#timeouts).
 
-At shutdown the orchestrator stops the agents, and the broker then answers `503` to every call still running or waiting. The interface sends what is ready before it closes, and the socket keeps up to half a second to deliver it.
+At shutdown the orchestrator stops the agents, and the broker then answers `503` to every call still running or waiting. A call whose process agent had to be terminated has got `502` by then. The interface sends what is ready before it closes, and the socket keeps up to half a second to deliver it.
 
 ## Read the logs of the agents
 

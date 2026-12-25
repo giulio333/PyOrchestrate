@@ -338,10 +338,12 @@ class CommandInterface:
                 answer = self._outbox.get_nowait()
             except queue.Empty:
                 return
-            try:
-                self._record_invoke(answer)
-            finally:
-                self._answer(answer)
+            for step in (self._record_invoke, self._answer):
+                try:
+                    step(answer)
+                except Exception as error:
+                    # The other clients still wait for theirs.
+                    self.logger.error(f"Failed to finish an invoke: {error}")
 
     def _answer(self, answer: _Answer) -> None:
         """Send the outcome of an ``invoke`` to its client."""
@@ -373,20 +375,22 @@ class CommandInterface:
         """Record one ``invoke`` in the event store; the result is not kept."""
         reply, outcome = answer.reply, answer.outcome
         service, capability, *rest = reply.args
+        data = {
+            "service": service,
+            "client": reply.client,
+            "capability": capability,
+            "outcome": str(outcome.error.code) if outcome.error else "ok",
+            "duration_ms": str(round(answer.seconds * 1000)),
+            "args": json.dumps(rest[0] if rest else {}, default=str),
+        }
+        if outcome.side_effects is not None:
+            data["side_effects"] = str(outcome.side_effects)
         self.event_store.record(
             category="capability",
             event_name="CAPABILITY_INVOKED",
             agent=outcome.replica,
             severity="ERROR" if outcome.error else "INFO",
-            data={
-                "service": service,
-                "client": reply.client,
-                "capability": capability,
-                "side_effects": str(outcome.side_effects),
-                "outcome": str(outcome.error.code) if outcome.error else "ok",
-                "duration_ms": str(round(answer.seconds * 1000)),
-                "args": json.dumps(rest[0] if rest else {}, default=str),
-            },
+            data=data,
         )
 
     def _record_error(self, error: Exception) -> None:

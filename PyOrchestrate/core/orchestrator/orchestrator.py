@@ -353,15 +353,14 @@ class OrchestratorConfig(BaseClass.Config):
                 )
             )
 
-        for field in ("service_max_pending",):
-            if getattr(self, field) <= 0:
-                results.append(
-                    ValidationResult(
-                        field=field,
-                        message=f"{field} must be greater than 0.",
-                        severity=ValidationSeverity.ERROR,
-                    )
+        if self.service_max_pending <= 0:
+            results.append(
+                ValidationResult(
+                    field="service_max_pending",
+                    message="service_max_pending must be greater than 0.",
+                    severity=ValidationSeverity.ERROR,
                 )
+            )
 
         if not _is_level(self.logs_level):
             results.append(

@@ -119,13 +119,13 @@ Each [capability](/learn/agents/capabilities) of a Service becomes a tool named 
 - **Names.** Every character outside `[A-Za-z0-9_-]` becomes `_`. A name longer than 64 characters, or one already taken — by a fixed tool or by an earlier capability — is skipped, with a warning on stderr.
 - **Which Services.** All of them, or those named with `--service`. The option limits what the model sees, not what can be called: the command interface does not check who calls. A workload without a Service has no tool.
 - **Side effects.** A capability declared with `side_effects=True` is listed only with `--allow-control`, and marked as destructive. Whether a call requires your confirmation depends on the client and its settings. The others are marked read-only.
-- **Waiting.** When every replica is busy the call waits for one, for at most the capability's `timeout`, and then has that long to run. The tool waits for the longer of `--timeout` and twice that `timeout` plus five seconds, so the orchestrator's `504` arrives before the server gives up.
+- **Waiting.** When every replica is busy the call waits for one, for at most the capability's `timeout`, and then waits as long again for the result. The tool waits for the longer of `--timeout` and twice that `timeout` plus five seconds, so the orchestrator's `504` arrives before the server gives up.
 - **Errors.** A refused or failed call comes back as a tool error with the code and the message listed in [Capabilities — Errors](/learn/agents/capabilities#errors), for example `409: Service 'valve' has no ready replica`. `list_capabilities` tells the model which replicas are ready.
 
 The server asks the orchestrator for its capabilities every time the client lists the tools. If the orchestrator does not answer, or refuses the `capabilities` command, only the fixed tools are listed and a warning is written on stderr.
 
 <Note>
-MCP clients usually read the tool list once, when they connect. Reconnect the client to discover the tools of a Service registered after that. More or fewer replicas change nothing in the list.
+MCP clients usually read the tool list once, when they connect. Reconnect the client to discover the tools of a Service registered after that. More or fewer replicas change nothing in the list. After a [rollout](/learn/orchestrator/deployments), a tool already listed uses the new timeout, and is refused if it now has side effects and the server runs without `--allow-control`.
 </Note>
 
 ## Permissions

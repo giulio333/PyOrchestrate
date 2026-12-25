@@ -15,7 +15,11 @@ from PyOrchestrate.core.workloads.state import WorkloadSnapshot
 from PyOrchestrate.core.orchestrator.memory import AgentLifecycleState
 from typing import TYPE_CHECKING, Any, Dict, List, Set
 
-from PyOrchestrate.core.capabilities.service import valid_name, valid_timeout
+from PyOrchestrate.core.capabilities.service import (
+    MAX_SERVICE_TIMEOUT,
+    valid_name,
+    valid_timeout,
+)
 from PyOrchestrate.core.logs.command import read_logs
 from PyOrchestrate.core.orchestrator.call_ledger import Caller, client_name
 from PyOrchestrate.core.orchestrator.event_store import EventRecord
@@ -841,7 +845,7 @@ class CommandHandler:
         if timeout is not None and not valid_timeout(timeout):
             raise CommandException(
                 f"Invalid timeout {timeout!r}: expected a number of seconds "
-                "greater than zero",
+                f"greater than zero and up to {MAX_SERVICE_TIMEOUT:.0f}",
                 code=400,
             )
         client = client_name(sender)

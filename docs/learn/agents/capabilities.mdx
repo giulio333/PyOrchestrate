@@ -204,7 +204,7 @@ The decorator takes three settings — see the [API reference](/api/capabilities
 |---|---|---|
 | `description` | required | What the capability does. It is all a client — and an AI model — knows about it, see [Writing Descriptions](#writing-descriptions) |
 | `side_effects` | `False` | Whether the call changes the world rather than only reading it. It decides which permission the call needs, see [Permissions](#permissions) |
-| `timeout` | `30.0` | Seconds the caller waits for the result, see [Timeouts](#timeouts) |
+| `timeout` | `30.0` | Seconds the caller waits for the result once a replica has the call, see [Timeouts](#timeouts) |
 
 The rest follows from the method:
 
@@ -287,9 +287,9 @@ The thread lives where the agent lives. In a process agent it runs in the agent'
 
 ## Timeouts
 
-`timeout` is how long the capability may run, counted from when a replica takes the call. A client of the command interface can wait for a free replica for the same time before that. So a call that waited has its whole time to run.
+`timeout` is how long the caller waits for the result, counted from when a replica takes the call. A client of the command interface can wait for a free replica for the same time before that. So a call that waited still has its whole time.
 
-A caller may set a limit of its own for waiting and running together, with `pyorchestrate invoke --timeout` or the fourth argument of the `invoke` command. It can be longer than the capability's `timeout`, to wait more, but the run never lasts longer than that.
+A caller may set a limit of its own for waiting and running together, with `pyorchestrate invoke --timeout` or the fourth argument of the `invoke` command. It can be longer than the capability's `timeout`, to wait more for a replica: once a replica has the call, the capability's `timeout` applies as well.
 
 - A call whose time passes before a replica takes it **never runs**.
 - A call that has started is **never interrupted**: it runs to its end even after the caller has given up.
@@ -306,7 +306,7 @@ Each kind of client (the CLI, the MCP server, all the others) can have [`service
 
 A running call that is itself waiting for a Service does not complete: its `call_service` fails at once with `503`, as [for any agent that stops](#calling-a-service-from-an-agent). Unless the capability catches the error, its caller gets `500`. A rollout stops the old replicas in the same way.
 
-**Shutting down the orchestrator** is bounded by `agent_stop_timeout`. The calls still running or waiting when the agents have been stopped fail with `503`, and so does every call that arrives afterwards. A thread agent still busy with a call past `agent_stop_timeout` is quarantined and finishes the call on its own, after its caller has received `503`. A process agent still alive by then is force-terminated, so its call does not finish.
+**Shutting down the orchestrator** is bounded by `agent_stop_timeout`. The calls still running or waiting when the agents have been stopped fail with `503`, or with `502` when their process agent had to be terminated, and every call that arrives afterwards gets `503`. A thread agent still busy with a call past `agent_stop_timeout` is quarantined and finishes the call on its own, after its caller has received `503`. A process agent still alive by then is force-terminated, so its call does not finish.
 
 ## Permissions
 
@@ -407,7 +407,7 @@ A description is not free: the MCP client sends the description of every listed 
 
 ## History
 
-Every `invoke` is recorded in the [event history](/cli/runtime-commands#history), with category `capability` and event name `CAPABILITY_INVOKED`, so you can read what an AI client did. The event names the replica as its `agent`, or none when no replica took the call. Its `data` holds `service`, `client`, `capability`, `side_effects`, `outcome` (`ok` or the error code), `duration_ms`, the wait included, and the `args`, each value cut to `history_payload_bytes`. The result is not recorded. Only an `invoke` that is not allowed, or whose own arguments are malformed, leaves no record. The calls of agents and Routes are counted, not recorded: see the [Map](/cli/web-interface#map).
+Every `invoke` is recorded in the [event history](/cli/runtime-commands#history), with category `capability` and event name `CAPABILITY_INVOKED`, so you can read what an AI client did. The event names the replica as its `agent`, or none when no replica took the call. Its `data` holds `service`, `client`, `capability`, `side_effects` when the capability is known, `outcome` (`ok` or the error code), `duration_ms`, the wait included, and the `args`, each value cut to `history_payload_bytes`. The result is not recorded. Only an `invoke` that is not allowed, or whose own arguments are malformed, leaves no record. The calls of agents and Routes are counted, not recorded: see the [Map](/cli/web-interface#map).
 
 ```bash
 pyorchestrate history --type CAPABILITY_INVOKED

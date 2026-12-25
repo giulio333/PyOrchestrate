@@ -24,8 +24,8 @@ class Outcome:
     error: CapabilityError | None = None
     replica: str | None = None
     """The agent that took the call; None when no one did."""
-    side_effects: bool = False
-    """Whether the capability that was run declares side effects."""
+    side_effects: bool | None = None
+    """Whether the capability declares side effects; None when nobody declares it."""
 
 
 class Reply(Protocol):

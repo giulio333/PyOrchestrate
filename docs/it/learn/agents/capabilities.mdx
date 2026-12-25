@@ -179,7 +179,7 @@ Il decoratore accetta tre impostazioni; consulta il [riferimento API](/api/capab
 |---|---|---|
 | `description` | obbligatoria | Cosa fa la capability. È tutto ciò che un client, incluso un modello AI, sa su di essa; vedi [Scrivere le descrizioni](#scrivere-le-descrizioni) |
 | `side_effects` | `False` | Indica se la chiamata modifica lo stato anziché limitarsi a leggerlo. Determina il permesso necessario; vedi [Permessi](#permessi) |
-| `timeout` | `30.0` | Secondi di attesa del risultato da parte del chiamante; vedi [Timeout](#timeout) |
+| `timeout` | `30.0` | Secondi di attesa del risultato da parte del chiamante, da quando una replica ha la chiamata; vedi [Timeout](#timeout) |
 
 Il resto deriva dal metodo:
 
@@ -262,9 +262,9 @@ Il thread si trova nello stesso ambiente dell'agent. In un agent basato su proce
 
 ## Timeout
 
-`timeout` è quanto può durare l'esecuzione della capability, misurato da quando una replica prende la chiamata. Prima, un client dell'interfaccia di comando può aspettare una replica libera per lo stesso tempo. Una chiamata che ha aspettato ha quindi tutto il suo tempo per l'esecuzione.
+`timeout` è il tempo che il chiamante attende per il risultato, misurato da quando una replica prende la chiamata. Prima, un client dell'interfaccia di comando può aspettare una replica libera per lo stesso tempo. Una chiamata che ha aspettato ha quindi ancora tutto il suo tempo.
 
-Un chiamante può fissare un limite proprio per attesa ed esecuzione insieme, con `pyorchestrate invoke --timeout` o con il quarto argomento del comando `invoke`. Può superare il `timeout` della capability, per aspettare di più, ma l'esecuzione non dura mai più di quello.
+Un chiamante può fissare un limite proprio per attesa ed esecuzione insieme, con `pyorchestrate invoke --timeout` o con il quarto argomento del comando `invoke`. Può superare il `timeout` della capability, per aspettare di più una replica: da quando una replica ha la chiamata vale anche il `timeout` della capability.
 
 - Una chiamata il cui tempo passa prima che una replica la prenda **non viene mai eseguita**.
 - Una chiamata già iniziata **non viene mai interrotta**: prosegue fino al termine anche dopo che il chiamante ha smesso di attendere.
@@ -281,7 +281,7 @@ Ogni tipo di client (la CLI, il server MCP, tutti gli altri) può avere [`servic
 
 Una chiamata in esecuzione che a sua volta attende un Service non viene completata: la sua `call_service` fallisce subito con `503`, come [per ogni agent che si ferma](#chiamare-un-service-da-un-agent). Se la capability non intercetta l'errore, il suo chiamante riceve `500`. Un rollout ferma le vecchie repliche allo stesso modo.
 
-**L'arresto dell'orchestrator** è limitato da `agent_stop_timeout`. Le chiamate ancora in corso o in attesa quando gli agent sono stati arrestati falliscono con `503`, così come ogni chiamata successiva. Un agent basato su thread ancora impegnato in una chiamata oltre `agent_stop_timeout` viene messo in quarantena e termina la chiamata autonomamente, dopo che il chiamante ha ricevuto `503`. Un agent basato su processo ancora attivo a quel punto viene terminato forzatamente, quindi la sua chiamata non viene completata.
+**L'arresto dell'orchestrator** è limitato da `agent_stop_timeout`. Le chiamate ancora in corso o in attesa quando gli agent sono stati arrestati falliscono con `503`, o con `502` quando il loro agent basato su processo ha dovuto essere terminato, e ogni chiamata successiva riceve `503`. Un agent basato su thread ancora impegnato in una chiamata oltre `agent_stop_timeout` viene messo in quarantena e termina la chiamata autonomamente, dopo che il chiamante ha ricevuto `503`. Un agent basato su processo ancora attivo a quel punto viene terminato forzatamente, quindi la sua chiamata non viene completata.
 
 ## Permessi
 
@@ -382,7 +382,7 @@ Una descrizione ha un costo: il client MCP invia al modello la descrizione di og
 
 ## Storico
 
-Ogni `invoke` viene registrato nello [storico degli eventi](/it/cli/runtime-commands#history), con categoria `capability` e nome evento `CAPABILITY_INVOKED`, così puoi leggere che cosa ha fatto un client AI. L'evento indica la replica come `agent`, o nessuno quando nessuna replica ha preso la chiamata. Il campo `data` contiene `service`, `client`, `capability`, `side_effects`, `outcome` (`ok` o il codice di errore), `duration_ms`, attesa compresa, e `args`, con ogni valore troncato a `history_payload_bytes`. Il risultato non viene registrato. Solo un `invoke` non consentito, o con i propri argomenti malformati, non lascia traccia. Le chiamate di agent e Route vengono contate, non registrate: vedi la [Map](/it/cli/web-interface#map).
+Ogni `invoke` viene registrato nello [storico degli eventi](/it/cli/runtime-commands#history), con categoria `capability` e nome evento `CAPABILITY_INVOKED`, così puoi leggere che cosa ha fatto un client AI. L'evento indica la replica come `agent`, o nessuno quando nessuna replica ha preso la chiamata. Il campo `data` contiene `service`, `client`, `capability`, `side_effects` quando la capability è nota, `outcome` (`ok` o il codice di errore), `duration_ms`, attesa compresa, e `args`, con ogni valore troncato a `history_payload_bytes`. Il risultato non viene registrato. Solo un `invoke` non consentito, o con i propri argomenti malformati, non lascia traccia. Le chiamate di agent e Route vengono contate, non registrate: vedi la [Map](/it/cli/web-interface#map).
 
 ```bash
 pyorchestrate history --type CAPABILITY_INVOKED

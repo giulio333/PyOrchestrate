@@ -249,6 +249,19 @@ def test_every_invoke_is_in_the_history(scene):
     assert refused.data["outcome"] == "400"
 
 
+def test_a_refused_invoke_tells_if_it_would_have_had_side_effects(scene):
+    orchestrator, address = scene
+    send(address, "invoke", ["taps", "open", {"zone": 1}])
+    send(address, "invoke", ["nowhere", "open", {"zone": "A"}])
+
+    known, unknown = orchestrator.event_bus.event_store.last(
+        n=10, event_name="CAPABILITY_INVOKED"
+    )
+
+    assert known.data["side_effects"] == "True"
+    assert "side_effects" not in unknown.data
+
+
 def test_invoke_passes_arguments(orch):
     response = send(orch, "invoke", ["readings", "echo", {"zone": "A"}])
 
@@ -314,6 +327,8 @@ def test_invoke_rejects_a_timeout_that_is_not_a_positive_number(orch):
     assert too_many["code"] == 400
     assert "Usage" in too_many["error"]
     assert send(orch, "invoke", ["readings", "current", {}, 5, 7])["code"] == 400
+    too_long = send(orch, "invoke", ["readings", "current", {}, 2e9])
+    assert "1000000000" in too_long["error"]
     assert send(orch, "invoke", ["readings", "current", {}, None])["code"] == 0
 
 
