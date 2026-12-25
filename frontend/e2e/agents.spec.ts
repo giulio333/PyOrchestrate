@@ -329,6 +329,7 @@ test.describe('the page of a class', () => {
             ['execution_interval', 'float', '1', 'Periodic'],
             ['delay_compensation', 'bool', 'false', 'Periodic'],
             ['limit', 'int', '-1', 'Looping'],
+            ['min_interval', 'float', '0', 'Looping'],
             ['logger_config', 'LoggerConfig', 'Not shown', 'Base'],
             ['validation_policy', 'ValidationPolicy', 'Not shown', 'Base'],
         ]);

@@ -44,6 +44,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `LoopingAgent.Config.min_interval` puts a limit on how often `cycle()` runs: the minimum
+  time, in seconds, between the start of a cycle and the start of the next one. A cycle that
+  lasted longer is followed by no wait, and a stop interrupts the wait, unlike a
+  `time.sleep()` in `cycle()`. The default, 0, changes nothing. See
+  [LoopingAgent](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/loopingagent#limit-how-often-the-cycle-runs).
+
 - The header of the web console chooses the theme of every page: that of the system, as before,
   light or dark. The browser remembers it. See
   [Web Interface](https://pyorchestrate.mintlify.app/cli/web-interface#web-console).
@@ -342,6 +348,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   manifest can list. `get_manifest` and `ManifestRuntime.describe()` now return
   `gateway`, with the `port` it was given, or `null` when it is off. See
   [`apply`](https://pyorchestrate.mintlify.app/cli/runtime-commands#apply).
+- In Safari, the icon of the web console stayed black in a dark browser. It is now white
+  there, and follows the system while the page is open.
 - In Safari, the web console drew the ring of the keyboard focus around the title of
   every page opened with a click. It is now there only for who opens it with the keys.
 - The title of the Manifest page of the web console lost the keyboard focus once the

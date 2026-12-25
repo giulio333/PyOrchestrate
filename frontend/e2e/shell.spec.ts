@@ -41,6 +41,19 @@ test('the font and the favicon come from the console itself', async ({ page, con
     expect(icon.headers()['content-type']).toContain('image/svg+xml');
 });
 
+test('the icon of the tab is white where the system is dark', async ({ page, console }) => {
+    const fill = async () => {
+        const href = await page.locator('link[rel=icon]').getAttribute('href');
+        const icon = await page.request.get(`${console.url}${href}`);
+        return /<g fill="([^"]+)"/.exec(await icon.text())?.[1];
+    };
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto(console.url);
+    await expect.poll(fill).toBe('#FFFFFF');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect.poll(fill).toBe('#000000');
+});
+
 test('the pages of the header', async ({ page, console }) => {
     const found = complaints(page);
     await page.goto(console.url);

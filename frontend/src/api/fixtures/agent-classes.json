@@ -570,6 +570,14 @@
             "declared_by": "Looping"
           },
           {
+            "name": "min_interval",
+            "type": "float",
+            "default": "0",
+            "set_in_code": false,
+            "origin": "template",
+            "declared_by": "Looping"
+          },
+          {
             "name": "logger_config",
             "type": "LoggerConfig",
             "default": null,

@@ -6,7 +6,7 @@ title: LoopingAgent
 
 The **LoopingAgent** is basically a `BaseAgent` that loops through its core logic until it is stopped. It is ideal for implementing custom logic that needs to run continuously.
 
-It does not provide any sleep or delay mechanism. The derived class must implement its own delay mechanism to control the frequency of the loop.
+By default a cycle starts as soon as the previous one ends. To put a limit on how often it runs, set [`min_interval`](#limit-how-often-the-cycle-runs) instead of calling `time.sleep()` in `cycle()`.
 
 ## Why use LoopingAgent?
 
@@ -116,9 +116,53 @@ The `LoopingAgent` class defines its own configuration object via the `Config` c
 | logger_config | `LoggerConfig()` | Defines configuration for the logger. |
 | validation_policy | `ValidationPolicy()` | Defines the validation policy. |
 | limit | -1 | The number of times the agent will cycle. A value of -1 means the agent will run indefinitely. |
+| min_interval | 0 | The minimum time, in seconds, between the start of a cycle and the start of the next one. With 0 there is no wait. |
 
 
 To learn more about the configuration object, click [here](/learn/config_and_validation).
+
+## Limit how often the cycle runs
+
+An agent that waits for messages in `cycle()` uses no CPU while there are none, but
+under a heavy load it runs without a pause. `min_interval` puts a limit on it:
+
+```python
+from PyOrchestrate.core.agent import LoopingProcessAgent
+from PyOrchestrate.core.plugins.com import SocketType, ZeroMQPubSub
+
+
+class Subscriber(LoopingProcessAgent):
+    class Config(LoopingProcessAgent.Config):
+        min_interval = 0.05  # at most 20 cycles per second
+
+    class Plugin(LoopingProcessAgent.Plugin):
+        zmq = ZeroMQPubSub("tcp://localhost:5556", SocketType.SUB)
+
+    config: Config
+    plugin: Plugin
+
+    def cycle(self) -> None:
+        super().cycle()
+        message = self.plugin.zmq.recv()
+        self.logger.info(f"Received {message!r}")
+```
+
+The agent waits only for what is left of the interval when the cycle ends. The time
+spent in `recv()` counts, so a message that arrives after a quiet period is followed by no
+wait, while the messages of a burst are read one every 50 milliseconds. A `time.sleep(0.05)`
+in `cycle()` would instead delay every cycle, and hold back a stop: the wait of
+`min_interval` ends as soon as the agent is asked to stop.
+
+To run at a regular pace, use a [PeriodicAgent](/learn/agents/built-in-agents/periodicagent).
+
+<Warning title="Messages can be lost">
+`min_interval` slows down the agent, not who sends to it. When messages keep arriving
+faster than the agent reads them, the queue of the socket fills up, and a PUB/SUB
+socket then drops messages without telling. More subscribers of the same topic do
+not help, because each one receives every message: give each a topic of its own, or share
+the work among several agents with
+[PUSH/PULL](/learn/agents/plugins/zeromqpushpull/zeromqpushpull).
+</Warning>
 
 ## Use Case
 

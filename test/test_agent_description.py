@@ -469,6 +469,7 @@ def test_settings_tell_where_they_come_from():
         "execution_interval",
         "delay_compensation",
         "limit",
+        "min_interval",
         "logger_config",
         "validation_policy",
     ]

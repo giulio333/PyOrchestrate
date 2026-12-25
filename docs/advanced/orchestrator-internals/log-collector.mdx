@@ -17,9 +17,12 @@ and no memory taken.
 
 ## The way of a line
 
-```text
-agent in a process of its own  --ZeroMQ-->  LogCollector  -->  memory  -->  logs command
-agent in a thread              ---------------^
+```mermaid
+flowchart LR
+    PROC[Agents in another process] -->|ZeroMQ| COLLECTOR[LogCollector]
+    THREAD[Agents in the process<br/>of the orchestrator] -->|Direct call| COLLECTOR
+    COLLECTOR --> MEMORY[(Memory)]
+    MEMORY --> LOGS[logs command]
 ```
 
 - An agent in the process of the orchestrator hands its lines over directly.
