@@ -30,13 +30,13 @@ function Dots({ id, path, lit }: { id: string; path: string; lit: boolean }) {
 }
 
 /** Of the lines through a door only those that reach it have a head. */
-const hasHead = ({ kind, to }: Line) => kind === 'call' || kind === 'direct'
+const hasHead = ({ kind, to }: Line) => kind === 'call' || kind === 'open'
     || (kind === 'way' && to.startsWith('door:'));
 
 function Way({ line, path, lit }: { line: Line; path: string; lit: boolean }) {
     const kind = line.kind === 'values' ? styles.values : `${styles.line} ${styles[line.state]}`;
-    // What could be called directly is a lot, and would hide the rest.
-    const quiet = line.kind === 'direct' && line.state !== 'live';
+    // What a client could call is a lot, and would hide the rest.
+    const quiet = line.kind === 'open' && line.state !== 'live';
     return (
         <>
             <path className={`${kind} ${quiet ? styles.quiet : ''}`} d={path}

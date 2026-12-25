@@ -169,7 +169,7 @@ def visit(engine: Orchestrator) -> None:
     headers = {"Content-Type": "application/json"}
     urlopen(Request(f"http://127.0.0.1:{GATEWAY_PORT}/readings", body, headers)).close()
     address = engine.config.command_zmq_address
-    request(address, "invoke", ["sensor", "reading"], sender="mcp_server", timeout=5)
+    request(address, "invoke", ["sensors", "reading"], sender="mcp_server", timeout=5)
 
 
 def play(engine: Orchestrator) -> None:

@@ -176,7 +176,7 @@ describe('the ways in', () => {
         ...changes,
     });
     const states = (map: Connections) => Object.fromEntries(modelOf(map).lines
-        .filter(item => item.from !== 'workload:collector' && item.kind !== 'direct')
+        .filter(item => item.from !== 'workload:collector' && item.kind !== 'open')
         .filter(item => !item.to.startsWith('door:commands'))
         .map(item => [item.id, `${item.kind} ${item.state}`]));
 
@@ -228,24 +228,31 @@ describe('the ways in', () => {
             .toEqual({ id: 'client:other', seen: 1 });
     });
 
-    test('an assistant and the CLI go to the agents, not to the Services', () => {
-        const direct = (map: Connections) => modelOf(map).lines
-            .filter(item => item.kind === 'direct').map(item => `${item.id} ${item.state}`);
-        expect(direct(pair())).toEqual([
-            'client:mcp_server>workload:publisher possible',
-            'client:cli>workload:publisher possible',
+    test('an assistant and the CLI can call every Service that offers something', () => {
+        const open = (map: Connections) => modelOf(map).lines
+            .filter(item => item.kind === 'open').map(item => `${item.id} ${item.state}`);
+        expect(open(pair())).toEqual([
+            'client:mcp_server>service:store possible', 'client:cli>service:store possible',
         ]);
-        expect(direct(pair({
+        expect(open(pair({
             clients: [{ name: 'other', last: 1 }],
             calls: [
-                called(from('mcp_server', 'client'), null, 'publisher', { last: NOW - 2 }),
-                called(from('other', 'client'), null, 'publisher'),
+                called(from('mcp_server', 'client'), 'store', 'publisher', { last: NOW - 2 }),
+                called(from('other', 'client'), 'store', 'publisher'),
             ],
+            refused: [refused(from('cli', 'client'), 'store', 429, NOW - 60)],
         }))).toEqual([
-            'client:mcp_server>workload:publisher live',
-            'client:cli>workload:publisher possible',
-            'client:other>workload:publisher called',
+            'client:mcp_server>service:store live', 'client:cli>service:store refused',
+            'client:other>service:store called',
         ]);
+    });
+
+    test('a client that writes a wrong name adds nothing to the drawing', () => {
+        const wrong = modelOf(pair({
+            refused: [refused(from('cli', 'client'), 'stroe', 404, NOW)],
+        }));
+        expect(wrong.rows).toEqual(modelOf(pair()).rows);
+        expect(wrong.lines.map(item => item.id)).toEqual(modelOf(pair()).lines.map(item => item.id));
     });
 });
 

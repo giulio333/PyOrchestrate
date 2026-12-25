@@ -147,7 +147,7 @@ def obey(engine: Orchestrator, line: str) -> None:
         ASKED[name].put(True)
     elif command == "invoke":
         address = engine.config.command_zmq_address
-        request(address, "invoke", ["publisher", "save"], sender=name, timeout=5)
+        request(address, "invoke", ["store", "save"], sender=name, timeout=5)
     elif command == "register-archive":
         engine.apply_service(ServiceSpec("archive", "publisher"))
     elif command == "remove":

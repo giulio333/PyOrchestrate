@@ -12,7 +12,7 @@ const SIGNS = [
 ] as const;
 
 function signsOf({ lines, rows }: MapModel): Set<string> {
-    const seen = lines.filter(line => line.kind !== 'direct' || line.state === 'live');
+    const seen = lines.filter(line => line.kind !== 'open' || line.state === 'live');
     const found = new Set<string>(
         seen.map(line => (line.kind === 'values' ? 'values' : line.state)));
     if (rows.some(row => row.workload !== null && row.services.length)) found.add('stem');

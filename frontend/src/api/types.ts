@@ -306,8 +306,7 @@ export interface CallerRef {
 
 export interface MadeCalls {
     from: CallerRef;
-    /** null for a call straight to an agent. */
-    service: string | null;
+    service: string;
     workload: string;
     capability: string;
     count: number;
