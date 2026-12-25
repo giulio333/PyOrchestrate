@@ -64,6 +64,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that others could change things too with `--allow-control`. See
   [Logs](https://pyorchestrate.mintlify.app/cli/web-interface#logs).
 
+- The web console has a Map page, at `/map`: a live drawing of what the orchestrator is made of,
+  how it is connected and who calls whom. It shows the Routes, the Services, the workloads and
+  the ConfigMaps inside it, the gateway and the command interface on its edge, and outside it
+  the HTTP clients, the AI assistant, the CLI and the console itself. A line is green while a
+  call goes on, grey when one was made, dotted when the call is only in the code, and red when
+  the last one was refused, with the file, the line and the reason a pointer away. On a small
+  window it is a list with the same sentences. It needs the permission `connections`. See
+  [Map](https://pyorchestrate.mintlify.app/cli/web-interface#map).
+
 - The new command `connections` tells how the parts of an orchestrator are connected: Routes,
   Services, workloads and ConfigMaps, the `call_service` written in the code of each agent, and
   the calls really made by agents, Routes and clients, with those that found no replica. It

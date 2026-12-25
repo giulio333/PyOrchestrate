@@ -1,6 +1,6 @@
 // When the console may move.
 import {
-    createContext, createElement, type ReactNode, useContext, useEffect, useLayoutEffect, useRef,
+    createContext, createElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef,
     useState, useSyncExternalStore,
 } from 'react';
 
@@ -9,15 +9,17 @@ export const MORPH = 'workload-name';
 
 const REDUCED = '(prefers-reduced-motion: reduce)';
 
-function watch(changed: () => void) {
-    const query = matchMedia(REDUCED);
-    query.addEventListener('change', changed);
-    return () => query.removeEventListener('change', changed);
+/** Whether the window is as a media query says, now and whenever it changes. */
+export function useMedia(asked: string): boolean {
+    const watch = useCallback((changed: () => void) => {
+        const query = matchMedia(asked);
+        query.addEventListener('change', changed);
+        return () => query.removeEventListener('change', changed);
+    }, [asked]);
+    return useSyncExternalStore(watch, () => matchMedia(asked).matches);
 }
 
-export function useReducedMotion(): boolean {
-    return useSyncExternalStore(watch, () => matchMedia(REDUCED).matches);
-}
+export const useReducedMotion = () => useMedia(REDUCED);
 
 /** A duration token in milliseconds; the build may write it in seconds. */
 export function duration(token: string): number {

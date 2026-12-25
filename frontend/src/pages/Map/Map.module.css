@@ -1,0 +1,453 @@
+/* The signs, under the title. */
+.legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-6);
+    margin: var(--space-4) 0 var(--space-6);
+    padding: 0;
+    color: var(--ink-soft);
+    font-size: 13px;
+    list-style: none;
+}
+
+.legend li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.legend .stem {
+    stroke-width: 6;
+}
+
+/* Wider than the page around it, in the middle of the window. */
+.map {
+    position: relative;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.lines {
+    position: absolute;
+    inset: 0;
+    overflow: visible;
+}
+
+.floor {
+    fill: color-mix(in srgb, var(--surface) 50%, var(--page));
+    stroke: var(--track);
+    stroke-width: 1.5;
+}
+
+.stem {
+    fill: none;
+    stroke: var(--track);
+    stroke-width: 7;
+}
+
+.values {
+    fill: none;
+    stroke: var(--run-past);
+    stroke-width: 1;
+}
+
+.line {
+    fill: none;
+    stroke: var(--run-past);
+    stroke-width: 2;
+    stroke-linecap: round;
+}
+
+.live {
+    stroke: var(--good);
+}
+
+.called {
+    stroke: var(--run-past);
+}
+
+.possible {
+    stroke: var(--ink-soft);
+    stroke-width: 2.5;
+    stroke-dasharray: 0.1 7;
+}
+
+.refused {
+    stroke: var(--bad);
+    stroke-width: 2.5;
+    stroke-dasharray: 0.1 7;
+}
+
+.liveHead {
+    fill: var(--good);
+}
+
+.calledHead {
+    fill: var(--run-past);
+}
+
+.possibleHead {
+    fill: var(--ink-soft);
+}
+
+.refusedHead {
+    fill: var(--bad);
+}
+
+.dot {
+    fill: var(--good);
+    animation: flow var(--time-flow) var(--ease-clock) infinite;
+}
+
+@keyframes flow {
+    from {
+        offset-distance: 0%;
+    }
+
+    to {
+        offset-distance: 100%;
+    }
+}
+
+/* Still, they would lie at the start of their lines. */
+@media (prefers-reduced-motion: reduce) {
+    .dot {
+        display: none;
+    }
+}
+
+/* What is not connected to the part pointed at steps back. */
+.stem,
+.values,
+.line,
+.dot,
+.part {
+    transition: opacity var(--time-slide);
+}
+
+.quiet {
+    opacity: 0;
+}
+
+.quiet[data-lit] {
+    opacity: 1;
+}
+
+.map[data-lit] :is(.stem, .values, .line, .dot, .part):not([data-lit]) {
+    opacity: 0.13;
+}
+
+.map[data-lit] .quiet:not([data-lit]) {
+    opacity: 0;
+}
+
+.name {
+    position: absolute;
+    top: 34px;
+    font-size: 24px;
+    line-height: 32px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+.slots {
+    position: absolute;
+    top: 41px;
+    right: 48px;
+    color: var(--ink-soft);
+    font-size: 14px;
+}
+
+.column {
+    position: absolute;
+    top: 88px;
+    transform: translateX(-50%);
+    color: var(--ink-soft);
+    font-size: 14px;
+}
+
+/* The parts: links, and buttons where there is nothing to open. */
+.part {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+    /* Reached with the keyboard, it stops over the sentence. */
+    scroll-margin: var(--space-6) 0 160px;
+}
+
+.words,
+.more {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.text {
+    min-width: 0;
+}
+
+.more {
+    color: var(--ink-soft);
+    font-size: 13px;
+    line-height: 18px;
+}
+
+.client .words {
+    font-size: 15px;
+}
+
+.client .words,
+.client .more {
+    overflow: visible;
+}
+
+.client.off .words {
+    color: var(--ink-soft);
+}
+
+.client[aria-pressed='true'] .words {
+    text-decoration: underline;
+}
+
+.client {
+    border-radius: var(--radius-choice);
+}
+
+.door {
+    justify-content: center;
+    border-radius: var(--radius-button);
+    background: var(--action);
+    color: var(--on-action);
+    font-size: 14px;
+    line-height: 18px;
+}
+
+.door .more {
+    color: inherit;
+    font-size: 12px;
+    line-height: 14px;
+    opacity: 0.7;
+}
+
+.door.off {
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1.5px var(--track);
+    color: var(--ink-soft);
+}
+
+.route,
+.config,
+.service {
+    justify-content: center;
+    padding: 0 var(--space-3);
+}
+
+.route {
+    border-radius: var(--radius-chip);
+    background: var(--surface-hover);
+    font: 600 13px/18px var(--font-mono);
+}
+
+.config {
+    border-radius: var(--radius-chip);
+    background: var(--page);
+    box-shadow: inset 0 0 0 1.5px var(--track);
+    font-size: 14px;
+}
+
+.service {
+    border-radius: 15px;
+    background: var(--action);
+    color: var(--on-action);
+    font-size: 14px;
+}
+
+.service.off {
+    padding: 0 10.5px;
+    border: 1.5px dashed var(--ink-soft);
+    background: var(--page);
+    color: var(--ink);
+}
+
+.beside {
+    position: absolute;
+    left: calc(100% + var(--space-3));
+    color: var(--ink-soft);
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+.workload {
+    border-radius: 38px;
+}
+
+.workload .text {
+    padding-left: 14px;
+}
+
+.workload .words {
+    font-size: 17px;
+    line-height: 22px;
+}
+
+.ring,
+.job {
+    display: flex;
+    flex: none;
+    justify-content: center;
+    align-items: center;
+    width: 52px;
+    height: 52px;
+    transition: transform var(--time-row) var(--ease-settle);
+}
+
+/* As large as the ring of a row, with a finer line. */
+.ring svg {
+    width: 56px;
+    height: 56px;
+}
+
+.ring svg circle {
+    stroke-width: 3.2;
+}
+
+.job svg {
+    width: 42px;
+    height: 42px;
+}
+
+.workload:hover :is(.ring, .job),
+.workload:focus-visible :is(.ring, .job) {
+    transform: scale(1.06);
+}
+
+.part:is(a):hover .words {
+    text-decoration: underline;
+}
+
+.arrives {
+    animation: arrive var(--time-row) var(--ease-settle);
+}
+
+@keyframes arrive {
+    from {
+        opacity: 0;
+    }
+}
+
+.leaves {
+    animation: arrive var(--time-row) var(--ease-settle) reverse forwards;
+    pointer-events: none;
+}
+
+.capability {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    padding: 3px var(--space-2);
+    border-radius: var(--radius-chip);
+    background: var(--surface-hover);
+    font: 600 12px/16px var(--font-mono);
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.older {
+    position: absolute;
+}
+
+.older a,
+.olderListed a {
+    color: var(--ink-soft);
+}
+
+/*
+ * In sight also where the map is taller than the window. The bar keeps its height, and a
+ * sentence of more lines goes over what is above it without taking the pointer from there.
+ */
+.bar {
+    position: sticky;
+    bottom: 0;
+    height: 88px;
+    margin-top: var(--space-4);
+}
+
+.says {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    min-height: 100%;
+    max-width: var(--width-page);
+    margin: 0 auto;
+    padding: var(--space-3) 0 var(--space-4);
+    background: var(--page);
+    /* From one side of the window to the other, as the map is wider than the page. */
+    box-shadow: 0 0 0 100vmax var(--page);
+    clip-path: inset(0 -100vmax);
+    pointer-events: none;
+}
+
+.says p {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.title {
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+.says .detail {
+    margin-top: var(--space-1);
+    color: var(--ink-soft);
+}
+
+/* The same without the drawing. */
+.list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    margin: var(--space-8) 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.list li {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+}
+
+.told {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.told a {
+    color: inherit;
+    font-weight: 700;
+}
+
+.told p {
+    margin: var(--space-2) 0 0;
+}
+
+.told .soft {
+    margin-top: var(--space-1);
+    color: var(--ink-soft);
+}
+
+.olderListed {
+    margin: var(--space-8) 0 0;
+}

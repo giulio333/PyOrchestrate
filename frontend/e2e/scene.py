@@ -5,13 +5,15 @@
 ``SCENE_SPEED=10`` plays it ten times as fast, to try the script.
 """
 
+import json
 import multiprocessing
 import os
 import sys
 import threading
 import time
+from urllib.request import Request, urlopen
 
-from engine import Cleanup, Collector, Publisher
+from engine import Cleanup
 
 from PyOrchestrate import (
     AgentTemplate,
@@ -21,14 +23,57 @@ from PyOrchestrate import (
     JobSpec,
     Orchestrator,
     RunMode,
+    ServiceSpec,
 )
-from PyOrchestrate.core.agent import BaseThreadAgent, PeriodicThreadAgent
-from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.client import request
+from PyOrchestrate.core.agent import (
+    BaseProcessAgent,
+    BaseThreadAgent,
+    PeriodicThreadAgent,
+)
+from PyOrchestrate.core.capabilities import CapabilityError, capability
+from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
 
 SPEED = float(os.environ.get("SCENE_SPEED", "1"))
 
 # One release makes one sensor fail, whichever takes it.
 LOSE_ONE = threading.Semaphore(0)
+
+
+GATEWAY_PORT = 8001
+
+
+class Collector(BaseProcessAgent):
+    """Collects the readings of a floor."""
+
+    class Config(BaseProcessAgent.Config):
+        source: str = "floor-1"
+        interval: float = 5.0
+
+    config: Config
+
+    def execute(self):
+        """Pass the last reading on, at every interval."""
+        super().execute()
+        while not self.control_events.stop_event.wait(self.config.interval):
+            try:
+                reading = self.call_service("sensors", "reading", {})
+                self.call_service("store", "save", {"reading": reading})
+            except CapabilityError:
+                continue  # No sensor is ready: the next time there may be one.
+
+
+class Publisher(BaseThreadAgent):
+    """Sends what was collected."""
+
+    def execute(self):
+        """Wait to be stopped."""
+        super().execute()
+        self.control_events.stop_event.wait()
+
+    @capability(description="Take a reading to send")
+    def save(self, reading: float | None) -> None:
+        pass
 
 
 class Sensor(PeriodicThreadAgent):
@@ -100,6 +145,8 @@ class Export(BaseThreadAgent):
         while not self.control_events.stop_event.wait(20 / SPEED):
             rows += 5000
             self.logger.info(f"Archived {rows} rows")
+            if rows == 1_000_000:
+                self.call_service("store", "save", {"reading": None})
 
 
 def settle(engine: Orchestrator, seconds: float = 30) -> None:
@@ -114,6 +161,15 @@ def settle(engine: Orchestrator, seconds: float = 30) -> None:
         if time.monotonic() > deadline:
             raise RuntimeError(f"not settled: {engine.workloads()}")
         time.sleep(0.1)
+
+
+def visit(engine: Orchestrator) -> None:
+    """Ask for a reading from outside, over HTTP and as an AI assistant does."""
+    body = json.dumps({"capability": "reading", "arguments": {}}).encode()
+    headers = {"Content-Type": "application/json"}
+    urlopen(Request(f"http://127.0.0.1:{GATEWAY_PORT}/readings", body, headers)).close()
+    address = engine.config.command_zmq_address
+    request(address, "invoke", ["sensor", "reading"], sender="mcp_server", timeout=5)
 
 
 def play(engine: Orchestrator) -> None:
@@ -140,6 +196,8 @@ def play(engine: Orchestrator) -> None:
     collector(3)
     engine.apply(DeploymentSpec("publisher", AgentTemplate(Publisher), 1))
     engine.apply(DeploymentSpec("sensor", AgentTemplate(Sensor), 2))
+    engine.apply_service(ServiceSpec("sensors", "sensor"))
+    engine.apply_service(ServiceSpec("store", "publisher"))
     at(90)
     job("import", Import)
     # The scale before the rollout: after it, the page takes it for one.
@@ -158,16 +216,20 @@ def play(engine: Orchestrator) -> None:
     job("cleanup", Cleanup)
     at(610)
     job("export", Export)
+    at(640)
+    visit(engine)
     at(660)
     settle(engine)
 
 
 def main() -> None:
+    route = RouteSpec(service="sensors", capabilities=("reading",), path="/readings")
     engine = Orchestrator(
         Orchestrator.Config(
             run_mode=RunMode.DAEMON,
             command_zmq_address=f"tcp://127.0.0.1:{int(sys.argv[1])}",
             max_workers=12,
+            gateway=GatewayConfig(routes=(route,), port=GATEWAY_PORT),
         )
     )
     engine.start()

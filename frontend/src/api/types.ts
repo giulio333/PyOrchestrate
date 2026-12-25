@@ -290,3 +290,61 @@ export interface EngineStatus {
     agent_stop_timeout?: number;
     history_max_events?: number;
 }
+
+/** A call to a Service found in the code. What it chooses at run time is null. */
+export interface WrittenCall {
+    service: string | null;
+    capability: string | null;
+    file: string;
+    line: number | null;
+}
+
+export interface CallerRef {
+    kind: 'workload' | 'route' | 'client';
+    name: string;
+}
+
+export interface MadeCalls {
+    from: CallerRef;
+    /** null for a call straight to an agent. */
+    service: string | null;
+    workload: string;
+    capability: string;
+    count: number;
+    last: number;
+    running: number;
+}
+
+/** Calls that reached no replica. */
+export interface RefusedCalls {
+    from: CallerRef;
+    service: string;
+    count: number;
+    last: number;
+    code: number;
+}
+
+export interface ConnectedWorkload {
+    name: string;
+    type: 'deployment' | 'job';
+    classes: string[];
+    capabilities: string[];
+    config_maps: string[];
+    written_calls: WrittenCall[];
+}
+
+/** How the objects of the orchestrator are connected, and who called whom. */
+export interface Connections {
+    instance: string;
+    now: number;
+    /** The address of the command interface. */
+    commands: string;
+    gateway: { host: string; port: number } | null;
+    clients: { name: string; last: number }[];
+    routes: { address: string; service: string; capabilities: string[] }[];
+    services: { name: string; workload: string }[];
+    config_maps: string[];
+    workloads: ConnectedWorkload[];
+    calls: MadeCalls[];
+    refused: RefusedCalls[];
+}

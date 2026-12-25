@@ -37,6 +37,19 @@
     text-decoration: none;
 }
 
+/* Six names in the 327px that a phone has for them. */
+@media (max-width: 479.98px) {
+    .pages {
+        gap: 0 var(--space-2);
+        justify-content: space-between;
+        flex: 1 1 auto;
+    }
+
+    .pages a {
+        font-size: 14px;
+    }
+}
+
 .pages a:hover,
 .pages a[aria-current] {
     color: var(--ink);

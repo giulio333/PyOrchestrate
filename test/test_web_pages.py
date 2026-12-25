@@ -15,6 +15,7 @@ PAGES = [
     "/history",
     "/logs",
     "/manifest",
+    "/map",
     "/workloads/collector",
     "/workloads/a/b%20c",
     "/agents",

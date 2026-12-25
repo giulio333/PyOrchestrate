@@ -40,6 +40,7 @@ def add_page_routes(app: FastAPI, folder: Path = _APP) -> None:
     @get("/history")
     @get("/logs")
     @get("/manifest")
+    @get("/map")
     @get("/workloads/{name:path}")
     @get("/agents")
     @get("/agents/{name:path}")

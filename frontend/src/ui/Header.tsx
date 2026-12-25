@@ -5,7 +5,7 @@ import { Mark } from './Mark';
 import { useReducedMotion } from './motion';
 import { ThemeChoice } from './ThemeChoice';
 
-export type PageName = 'Overview' | 'Agents' | 'History' | 'Logs' | 'Manifest';
+export type PageName = 'Overview' | 'Map' | 'Agents' | 'History' | 'Logs' | 'Manifest';
 
 export interface HeaderProps {
     current: PageName;
@@ -31,6 +31,7 @@ export function Header({ current, home = '/', address, lost, doing, search }: He
             {search && <div className={styles.search}>{search}</div>}
             <nav className={styles.pages} aria-label="Pages">
                 <Link to={home} viewTransition={moves} aria-current={mark('Overview')}>Overview</Link>
+                <Link to="/map" aria-current={mark('Map')}>Map</Link>
                 <Link to="/agents" aria-current={mark('Agents')}>Agents</Link>
                 <Link to="/history" aria-current={mark('History')}>History</Link>
                 <Link to="/logs" aria-current={mark('Logs')}>Logs</Link>
