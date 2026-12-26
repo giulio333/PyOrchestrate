@@ -105,6 +105,17 @@ from PyOrchestrate.core.agent import BaseThreadAgent
 class Report(BaseThreadAgent):
     def execute(self):
         super().execute()
+
+
+class Computed(Report):
+    class Config(BaseThreadAgent.Config):
+        host: str = "a"
+        address: str = ""
+
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.host = kwargs.get("host", "a")
+            self.address = f"https://{self.host}"
 """
 
 JOBS = """
@@ -524,15 +535,20 @@ def test_run_warns_of_the_jobs_nobody_can_run(tmp_path, commands, with_port, why
     assert lines == [f"Warning: {why}, so nobody can run these Jobs: later, other"]
 
 
-def test_wait_works_on_a_file_without_deployments(tmp_path):
+def test_the_file_of_run_changes_nothing_when_applied(tmp_path):
     folder, port = agents_dir(tmp_path), free_port()
+    # Taken apart, this Config would not give back the value of the file.
+    job = "  computed: {agent: Computed, config: {host: b}, start: manual}\n"
     (folder / "jobs.yaml").write_text(
-        JOBS + f"orchestrator: {{commands: {{port: {port}, allow: development}}}}\n"
+        JOBS
+        + job
+        + f"orchestrator: {{commands: {{port: {port}, allow: development}}}}\n"
     )
     with running(*JOBS_ARGS, cwd=folder) as process:
         assert first_line(process) == "Manifest started"
         address = f"tcp://127.0.0.1:{port}"
         result = run_cli(
+            # Also without a Deployment to wait for.
             *("apply", "-f", "jobs.yaml", "--wait", "5", "--socket", address),
             cwd=folder,
         )

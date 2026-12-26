@@ -1,7 +1,7 @@
 """Translate manifest data into the specs the orchestrator already accepts."""
 
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, get_args
 
 from PyOrchestrate.core.agent.base_agent import AgentProtocol
@@ -20,16 +20,16 @@ from PyOrchestrate.core.workloads.config_map import (
 )
 from PyOrchestrate.core.workloads.spec import (
     AgentTemplate,
+    Declaration,
     DeploymentSpec,
     JobSpec,
     JobStart,
     PreparedSpec,
     WorkloadSpec,
     config_from_values,
-    describe_template,
     has_defaults,
     prepare_spec,
-    same_declaration,
+    same_values,
 )
 from PyOrchestrate.manifest.yaml_loader import ManifestError
 from PyOrchestrate.web_interface.gateway_routes import (
@@ -39,6 +39,7 @@ from PyOrchestrate.web_interface.gateway_routes import (
 )
 
 if TYPE_CHECKING:
+    from PyOrchestrate.core.workloads.state import AcceptedJob
     from PyOrchestrate.manifest.projection import LiveManifest
 
 _ENGINE = "PyOrchestrate.core.workloads."
@@ -64,6 +65,8 @@ class CompiledManifest:
     gateway: GatewayConfig | None
     commands: CommandsConfig | None = None
     jobs: tuple[JobSpec, ...] = ()
+    declared_jobs: Mapping[str, Declaration] = field(default_factory=dict)
+    """What the manifest writes of each Job, for an orchestrator to read it back."""
 
 
 @dataclass(frozen=True)
@@ -199,6 +202,16 @@ def _config_refs(value: object, path: str) -> dict[str, ConfigMapRef]:
     return refs
 
 
+def _full_names(
+    agents: Mapping[str, type[AgentProtocol]],
+) -> dict[str, type[AgentProtocol]]:
+    """Return the classes by ``module.Class``, without the names that two share."""
+    found: dict[str, set[type[AgentProtocol]]] = {}
+    for cls in agents.values():
+        found.setdefault(f"{cls.__module__}.{cls.__qualname__}", set()).add(cls)
+    return {name: next(iter(cls)) for name, cls in found.items() if len(cls) == 1}
+
+
 def _template(
     entry: Mapping[str, object],
     path: str,
@@ -216,7 +229,9 @@ def _template(
         opaque: Whether that Config takes no value from a document.
     """
     agent = _string(entry["agent"], f"{path}.agent")
-    if agent not in agents:
+    # The full name of a class is the same whatever other classes there are.
+    agent_class = agents.get(agent) or _full_names(agents).get(agent)
+    if agent_class is None:
         known = ", ".join(sorted(agents))
         raise ManifestError(f"{path}.agent: unknown agent {agent!r} (known: {known})")
     values = _config_values(entry.get("config", {}), f"{path}.config")
@@ -224,7 +239,6 @@ def _template(
     for field in refs:
         if field in values:
             raise ManifestError(f"{path}.configRefs.{field}: already set in config")
-    agent_class = agents[agent]
     if base is None or base.agent_class is not agent_class:
         base, opaque = AgentTemplate(agent_class), False
     if values and (opaque or not has_defaults(getattr(agent_class, "Config"))):
@@ -266,6 +280,29 @@ def _deployment(
     return spec, _prepare(spec, path, maps)
 
 
+def _declared(
+    found: Declaration, values: Mapping[str, ConfigValue], old: "AcceptedJob | None"
+) -> Declaration:
+    """Return the declaration of a Job whose entry has these values.
+
+    Args:
+        found: What its Config tells when it is taken apart.
+        values: The settings of the entry.
+        old: The Job it takes the place of, which may have settings made in code.
+    """
+    if not found.opaque or not values:
+        return replace(found, values=values)
+    # It computes a field from others, and cannot be told apart from them. It was
+    # built from these values, and can be again.
+    code = {
+        name: text
+        for name, text in (old.declaration.code_only if old else {}).items()
+        if name not in values and name not in found.refs
+    }
+    base = old.declaration.base if old else None
+    return Declaration(values, found.refs, code, base)
+
+
 def _start(value: object, path: str) -> JobStart:
     for start in get_args(JobStart):
         if value == start:
@@ -293,18 +330,27 @@ def _job(
     template = _template(entry, path, agents, base, opaque)
     attempts = _integer(entry.get("maxAttempts", 1), f"{path}.maxAttempts", 1)
     start = _start(entry.get("start", "auto"), f"{path}.start")
+    # What the entry says, never worked out from the Config: a default may be the date.
+    values = _config_values(entry.get("config", {}), f"{path}.config")
+    refs = dict(template.config_refs or {})
     if (
         old is None
         or running is None
         or old.agent_class is not template.agent_class
-        or not same_declaration(old.declaration, describe_template(template))
+        or old.declaration.refs != refs
+        or not same_values(old.declaration.values, values)
     ):
         spec = JobSpec(name, template, attempts, start)
-        return _CompiledJob(spec, _prepare(spec, path, maps))
+        ready = _prepare(spec, path, maps)
+        assert ready.declaration is not None
+        return _CompiledJob(
+            spec, replace(ready, declaration=_declared(ready.declaration, values, old))
+        )
     # As applied: built again it may count as edited without being so.
     spec = replace(old.source, max_attempts=attempts, start=start)
     if (attempts, start) != (old.max_attempts, old.start):
-        return _CompiledJob(spec, _prepare(spec, path, maps))
+        ready = _prepare(spec, path, maps)
+        return _CompiledJob(spec, replace(ready, declaration=old.declaration))
     # What is wrong with a Job already must not block the other changes.
     used = {ref.name for ref in old.declaration.refs.values()}
     if any(maps.get(item) != running.config_maps.get(item) for item in used):
@@ -492,6 +538,11 @@ def _compile(
         gateway,
         commands,
         tuple(item.spec for item in jobs.values()),
+        {
+            name: item.prepared.declaration
+            for name, item in jobs.items()
+            if item.prepared is not None and item.prepared.declaration is not None
+        },
     )
     return _Compiled(
         manifest, prepared, {name: item for name, (_, item) in compiled.items()}, jobs

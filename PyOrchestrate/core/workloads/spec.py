@@ -568,17 +568,14 @@ def describe_template(template: AgentTemplate) -> Declaration:
         return _whole_config(owned, owned.config, refs)
 
 
-def same_declaration(one: Declaration, other: Declaration) -> bool:
-    """Tell whether two declarations make the same choices, types included.
+def same_values(
+    one: Mapping[str, ConfigValue], other: Mapping[str, ConfigValue]
+) -> bool:
+    """Tell whether two groups of settings are the same, types included.
 
     In Python ``1`` equals ``1.0`` and ``True``, but they are not the same setting.
-    The settings only code can make are not compared.
     """
-    return (
-        one.opaque == other.opaque
-        and one.refs == other.refs
-        and _same_setting(dict(one.values), dict(other.values))
-    )
+    return _same_setting(dict(one), dict(other))
 
 
 def _definition_key(template: AgentTemplate) -> tuple[object, ...]:

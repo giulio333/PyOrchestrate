@@ -258,7 +258,8 @@ file again to finish.
 `apply` also works on an orchestrator started by a Python program, when its
 [command permissions](#command-permissions) allow `apply_manifest`: the default
 `allowed_commands=None` does. The file can name the classes of the Deployments and Jobs
-the program has applied. When two of them share a name, use `module.Class`.
+the program has applied, as `Class` or `module.Class`. When two of them share a name, use
+`module.Class`.
 
 <Warning>
 The file is the complete desired state here too. With `--prune`, the Deployments

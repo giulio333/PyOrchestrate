@@ -58,12 +58,9 @@ class LiveManifest:
     agents: Mapping[str, type[AgentProtocol]]
     """Every agent class a manifest applied to it may name."""
     bases: Mapping[str, AgentTemplate]
-    """The settings a workload keeps although the document omits them, by its name.
-
-    Also those of the Jobs the document leaves out, for a manifest that names them.
-    """
+    """The settings a Deployment keeps although the document omits them."""
     opaque: frozenset[str]
-    """The workloads whose Config takes no value from the document."""
+    """The Deployments whose Config takes no value from the document."""
     lost_refs: Mapping[str, frozenset[str]]
     """The Config fields whose ConfigMap no longer provides a usable value."""
     code_only: tuple[CodeOnly, ...]
@@ -274,10 +271,6 @@ def project(
         }
     for name, job in resources.jobs.items():
         code_only += _set_in_code(("jobs", name), job.declaration)
-    jobs = {**resources.jobs, **resources.jobs_in_code}
-    for name, job in jobs.items():
-        if job.declaration.base is not None:
-            bases[name] = job.declaration.base
 
     classes = {name: item.agent_class for name, item in resources.deployments.items()}
     services: dict[str, str] = {}
@@ -305,9 +298,10 @@ def project(
             code_only.append(CodeOnly(("gateway", "routes", address), route.service))
     if routes and config.gateway is not None:
         document["gateway"] = {"port": config.gateway.port, "routes": routes}
-    declarations = {n: item.declaration for n, item in resources.deployments.items()}
-    declarations.update({name: job.declaration for name, job in jobs.items()})
-    opaque = frozenset(name for name, item in declarations.items() if item.opaque)
+    opaque = frozenset(
+        name for name, item in resources.deployments.items() if item.declaration.opaque
+    )
+    jobs = {**resources.jobs, **resources.jobs_in_code}
     return LiveManifest(
         document, names, bases, opaque, lost_refs, tuple(code_only), jobs, maps
     )

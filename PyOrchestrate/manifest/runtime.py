@@ -131,6 +131,13 @@ def _written_fields(document: Mapping[str, object], name: str) -> set[str]:
     return {*entry.get("config", {}), *entry.get("configRefs", {})}
 
 
+def _touched(jobs: list[str]) -> ManifestConflict:
+    return ManifestConflict(
+        "these Jobs were created, changed or removed meanwhile: "
+        f"{', '.join(jobs)}; try again"
+    )
+
+
 class ManifestRuntime:
     """Keeps a running orchestrator in line with a manifest.
 
@@ -159,6 +166,8 @@ class ManifestRuntime:
             commands_of(orchestrator.config) if manifest is None else manifest.commands
         )
         self._agents = dict(agents or {})
+        """The classes by the name they were given, which they keep."""
+        self._naming = Lock()
         self._lock = Lock()
 
     @property
@@ -169,9 +178,12 @@ class ManifestRuntime:
     def _read(self) -> tuple[Resources, LiveManifest]:
         engine = self.orchestrator
         resources = engine.resources()
-        return resources, project(
-            resources, engine.config, self._agents, self._commands
-        )
+        # A name that changed with the other classes would make a file that was just
+        # applied invalid.
+        with self._naming:
+            live = project(resources, engine.config, self._agents, self._commands)
+            self._agents = dict(live.agents)
+        return resources, live
 
     def describe(self) -> dict[str, object]:
         """Return the running configuration as plain data, with its values.
@@ -308,10 +320,7 @@ class ManifestRuntime:
     ) -> None:
         names = [name for name, item in found.items() if expected.get(name) != item]
         if names:
-            raise ManifestConflict(
-                "these Jobs were created, changed or removed meanwhile: "
-                f"{', '.join(names)}; try again"
-            )
+            raise _touched(names)
 
     def _plan(
         self,
@@ -397,6 +406,8 @@ class ManifestRuntime:
     def _refuse_taken_name(self, kind: str, name: str) -> None:
         """Raise unless a workload of this name can be created now."""
         controller = self.orchestrator._controller
+        if kind == "job" and name in controller.jobs:
+            raise _touched([name])  # It was not there when the check began.
         for owner, taken in (
             ("Deployment", controller.deployments),
             ("Job", controller.jobs),
@@ -412,7 +423,10 @@ class ManifestRuntime:
             )
 
     def _has_open_run(self, name: str) -> bool:
-        status = self.orchestrator.workload(name)
+        try:
+            status = self.orchestrator.workload(name)
+        except KeyError:  # Removed since it was read, which refuses the changes.
+            return False
         return bool(status.runs_started) and status.result is None
 
     def _jobs(self, wanted: _Wanted, live: LiveManifest) -> list[_Step]:
@@ -429,7 +443,7 @@ class ManifestRuntime:
                 action = "update"
                 details = [] if old.managed else ["managed by the manifest from now on"]
                 if item.prepared is not None:
-                    details += self._job_details(old, item.spec, name in live.bases)
+                    details += self._job_details(old, item.spec)
                     details.append("used by the next run")
             if not details:
                 continue
@@ -442,11 +456,11 @@ class ManifestRuntime:
         return steps
 
     @staticmethod
-    def _job_details(old: AcceptedJob, new: JobSpec, keeps_settings: bool) -> list[str]:
+    def _job_details(old: AcceptedJob, new: JobSpec) -> list[str]:
         """Tell what an edit changes, without configuration values."""
         details = []
         if new.template.agent_class is not old.agent_class:
-            if keeps_settings:
+            if old.declaration.base is not None:
                 raise ManifestConflict(
                     f"job {old.name}: another agent would lose the settings made in "
                     "code"

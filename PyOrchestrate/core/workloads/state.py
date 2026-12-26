@@ -107,7 +107,7 @@ class AcceptedJob:
     definition_key: tuple[object, ...]
     source: JobSpec = field(compare=False)
     """What was applied, with its ConfigMap references."""
-    declaration: Declaration = field(compare=False)
+    declaration: Declaration
     version: str = field(compare=False)
     """Another one after each edit, and for a Job removed and defined again."""
 
@@ -246,8 +246,14 @@ class WorkloadState:
         )
         self.runs_started += 1
 
-    def update_job(self, prepared: PreparedSpec) -> None:
-        """Change what the next run uses; it starts nothing."""
+    def update_job(self, prepared: PreparedSpec, *, redeclare: bool = False) -> None:
+        """Change what the next run uses; it starts nothing.
+
+        Args:
+            prepared: The definition.
+            redeclare: Whether to take its ``declaration`` also when it changes
+                nothing else, because it is what a manifest says word for word.
+        """
         previous, current = self.prepared.spec, prepared.spec
         assert isinstance(previous, JobSpec) and isinstance(current, JobSpec)
         if (
@@ -255,7 +261,11 @@ class WorkloadState:
             and previous.max_attempts == current.max_attempts
             and previous.start == current.start
         ):
-            return  # New values in a ConfigMap are read by the next run.
+            # New values in a ConfigMap are read by the next run.
+            if redeclare:
+                declaration = prepared.declaration
+                self.prepared = replace(self.prepared, declaration=declaration)
+            return
         self.spec_version += 1
         self._accept_template(prepared)
 

@@ -409,10 +409,6 @@ def test_the_jobs_a_program_launches_are_left_alone(start, prune):
 
 
 def test_a_job_of_a_program_renames_no_class_of_the_document(start):
-    def namesake(module: str) -> type[Waiting]:
-        body = {"__module__": module, "__qualname__": "Same"}
-        return type("Same", (Waiting,), body)
-
     engine = start()
     first, second = namesake("first"), namesake("second")
     engine.apply(DeploymentSpec("app", first, 0))
@@ -602,3 +598,199 @@ def test_a_job_touched_during_the_check_is_refused(start, monkeypatch, meanwhile
     with pytest.raises(ManifestConflict, match=f"^{TOUCHED}$"):
         runtime.apply(document)
     assert dict(engine.resources().jobs) == {}
+
+
+def namesake(module: str) -> type[Waiting]:
+    return type("Same", (Waiting,), {"__module__": module, "__qualname__": "Same"})
+
+
+def test_the_file_of_a_takeover_can_be_applied_again_with_namesakes(start):
+    engine = start()
+    engine.apply(job(namesake("first"), name="one", start="manual"))
+    engine.apply(job(namesake("second"), name="two", start="manual"))
+    assert set(runtime_of(engine).describe()["agents"]) == {"first.Same", "second.Same"}
+    document = document_of(engine)
+    document["jobs"] = {"two": {"agent": "second.Same", "start": "manual"}}
+    assert rows(apply(engine, document)) == [("job", "two", "update", TAKEN)]
+    assert rows(apply(engine, document)) == []
+    assert document_of(engine)["jobs"]["two"]["agent"] == "second.Same"
+
+
+def test_a_takeover_renames_no_class_of_a_deployment(start):
+    engine = start()
+    engine.apply(DeploymentSpec("app", namesake("first"), 0))
+    engine.apply(job(namesake("second"), start="manual"))
+    document = document_of(engine)
+    assert document["deployments"]["app"]["agent"] == "Same"
+    document["jobs"] = {"job": {"agent": "second.Same", "start": "manual"}}
+    apply(engine, document)
+    assert document_of(engine)["deployments"] == document["deployments"]
+    assert rows(apply(engine, document)) == []
+
+
+def test_the_full_name_of_a_class_is_always_accepted(start):
+    engine = start()
+    engine.apply(DeploymentSpec("app", namesake("first"), 0))
+    document = document_of(engine)
+    document["deployments"]["app"]["agent"] = "first.Same"
+    assert rows(apply(engine, document)) == []
+
+
+TODAY = ["26"]
+
+
+class Daily(BaseThreadAgent):
+    """One of its defaults is the date."""
+
+    class Config(BaseThreadAgent.Config):
+        day: str = ""
+        url: str = ""
+        path: Path = Path("/x")
+
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.day = kwargs.get("day", TODAY[0])
+
+    config: Config
+
+    def execute(self):
+        super().execute()
+
+
+class Computed(BaseThreadAgent):
+    """One of its settings is made from another."""
+
+    class Config(BaseThreadAgent.Config):
+        host: str = "a"
+        address: str = ""
+
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.host = kwargs.get("host", "a")
+            self.address = f"https://{self.host}"
+
+    config: Config
+
+    def execute(self):
+        super().execute()
+
+
+@pytest.fixture
+def tomorrow() -> Iterator[Callable[[], None]]:
+    TODAY[0] = "26"
+    yield lambda: TODAY.__setitem__(0, "27")
+    TODAY[0] = "26"
+
+
+def daily(engine: Orchestrator, **fields: Any) -> dict[str, Any]:
+    """A document with a Job of ``Daily``, as a person writes it."""
+    document = document_of(engine)
+    document["jobs"] = {"job": {"agent": "Daily", "start": "manual", **fields}}
+    return document
+
+
+@pytest.mark.parametrize("config", [{}, {"url": "x"}, {"day": "26"}, {"day": "27"}])
+def test_a_file_changes_nothing_on_another_day(start, tomorrow, config):
+    engine = start()
+    engine.apply(job(Daily, name="program", start="manual"))
+    document = daily(engine, config=config)
+    apply(engine, document)
+    tomorrow()
+    assert rows(apply(engine, document)) == []
+    # Editing the limits writes no setting that nobody chose.
+    document["jobs"]["job"]["maxAttempts"] = 2
+    apply(engine, document)
+    assert document_of(engine)["jobs"]["job"].get("config", {}) == config
+    assert rows(apply(engine, document)) == []
+
+
+def test_a_job_with_code_settings_is_applied_back_on_another_day(start, tomorrow):
+    engine = start()
+    engine.apply(job(Daily, name="program", start="manual"))
+    engine.apply(job(Daily, config={"path": Path("/y"), "url": "x"}, start="manual"))
+    tomorrow()
+    document = daily(engine, config={"url": "x"})
+    assert rows(apply(engine, document)) == [("job", "job", "update", TAKEN)]
+    assert rows(apply(engine, document_of(engine))) == []
+    document["jobs"]["job"]["config"]["url"] = "z"
+    assert len(apply(engine, document).changes) == 1
+    assert rows(apply(engine, document)) == []
+    assert document_of(engine)["jobs"]["job"]["config"] == {"url": "z"}
+    assert runtime_of(engine).describe()["code_only"] == [
+        {"path": ["jobs", "job", "config", "path"], "text": '"/y"'}
+    ]
+
+
+def test_a_value_equal_to_the_default_of_today_is_kept(start, tomorrow):
+    engine = start()
+    engine.apply(job(Daily, name="program", start="manual"))
+    manage(engine, job(Daily, config={"day": "26"}, start="manual"))
+    document = daily(engine, config={"day": "26"})
+    before = engine.generation
+    assert len(apply(engine, document).changes) == 1
+    assert engine.generation == before + 1
+    assert rows(apply(engine, document)) == []
+    tomorrow()
+    assert document_of(engine)["jobs"]["job"]["config"] == {"day": "26"}
+    assert engine.resources().jobs["job"].source.template.config.day == "26"
+
+
+def test_the_values_of_a_config_that_computes_a_field_stay_in_the_document(start):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Computed, 0))
+    document = document_of(engine)
+    document["jobs"] = {"job": {"agent": "Computed", "config": {"host": "b"}}}
+    apply(engine, document)
+    assert document_of(engine)["jobs"]["job"]["config"] == {"host": "b"}
+    assert rows(apply(engine, document)) == []
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_managed_job_removed_during_the_check_is_no_crash(
+    start, monkeypatch, dry_run
+):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    manage(engine, job(start="manual"))
+    document = document_of(engine)
+    del document["jobs"]
+    runtime = runtime_of(engine)
+    plan = runtime._plan
+
+    def plan_without_the_job(*args):
+        remove_it(engine)
+        return plan(*args)
+
+    monkeypatch.setattr(runtime, "_plan", plan_without_the_job)
+    if dry_run:
+        assert len(runtime.apply(document, prune=True, dry_run=True).changes) == 1
+        return
+    with pytest.raises(ManifestConflict, match="the resources changed while"):
+        runtime.apply(document, prune=True)
+
+
+def test_a_job_created_during_the_check_is_told_as_such(start, monkeypatch):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Download, 0))
+    document = named_as_it_is(engine)
+    runtime = runtime_of(engine)
+    plan = runtime._plan
+
+    def plan_after_the_program(*args):
+        engine.apply(job(start="manual"))
+        return plan(*args)
+
+    monkeypatch.setattr(runtime, "_plan", plan_after_the_program)
+    with pytest.raises(ManifestConflict, match=f"^{TOUCHED}$"):
+        runtime.apply(document)
+
+
+def test_a_deployment_with_the_name_of_an_opaque_job_says_so(start):
+    engine = start()
+    engine.apply(job(Computed, config={"host": "b"}, start="manual"))
+    assert engine.resources().jobs_in_code["job"].declaration.opaque
+    document = document_of(engine)
+    entry = {"agent": "Computed", "replicas": 0, "config": {"host": "c"}}
+    document["deployments"]["job"] = entry
+    with pytest.raises(ManifestConflict, match="a Job has this name"):
+        apply(engine, document)

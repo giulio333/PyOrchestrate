@@ -202,7 +202,7 @@ class WorkloadController:
             elif type(state.prepared.spec) is not type(spec):
                 raise ValueError(f"Conflicting workload spec for {spec.name!r}")
             elif isinstance(spec, JobSpec):
-                state.update_job(prepared)
+                state.update_job(prepared, redeclare=managed)
             else:
                 state.update_deployment(prepared)
             state.managed = state.managed or managed

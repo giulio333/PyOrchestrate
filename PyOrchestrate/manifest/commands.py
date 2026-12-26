@@ -130,7 +130,9 @@ def _admit(
     for spec in specs:
         if stopping():
             return
-        workloads.append(prepare_spec(spec, config_maps=maps))
+        prepared = prepare_spec(spec, config_maps=maps)
+        declared = manifest.declared_jobs.get(spec.name, prepared.declaration)
+        workloads.append(replace(prepared, declaration=declared))
     # As one change: a client sees all the resources, at generation 1.
     with orchestrator._changing():
         for service in manifest.services:

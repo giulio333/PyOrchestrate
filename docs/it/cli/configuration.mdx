@@ -258,8 +258,8 @@ completare.
 `apply` funziona anche su un orchestrator avviato da un programma Python, quando i suoi
 [permessi dei comandi](#permessi-dei-comandi) consentono `apply_manifest`: il valore
 predefinito `allowed_commands=None` lo consente. Il file può indicare le classi dei
-Deployment e dei Job applicati dal programma. Quando due di loro hanno lo stesso nome, usa
-`module.Class`.
+Deployment e dei Job applicati dal programma, come `Class` o `module.Class`. Quando due di
+loro hanno lo stesso nome, usa `module.Class`.
 
 <Warning>
 Anche qui il file è lo stato desiderato completo. Con `--prune`, i Deployment che non

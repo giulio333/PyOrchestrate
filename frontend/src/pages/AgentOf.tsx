@@ -18,7 +18,7 @@ export function AgentOf({ data, workload }: { data: EngineState; workload: Workl
             </div>
         </section>
     ) : null;
-    // A manifest holds no Job.
+    // The settings of a Job are not shown yet.
     if (workload.workload_type === 'job') return box;
     return (
         <Settings instance={data.instance} workload={workload} agent={entry} otherwise={box} />
