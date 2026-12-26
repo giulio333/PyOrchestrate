@@ -199,7 +199,9 @@ export function arrange(runs: Run[], workloads: Workload[]): Group[] {
 /** How to draw the run, `workload` being the one that has its name now. */
 export function runKind(run: Run, workload: Workload | undefined): 'current' | 'past' | 'job' {
     if (workload) {
-        const older = run.revision !== null && run.revision < workload.template_revision;
+        // A newer revision of a Job is for its next run: this one is still the last.
+        const older = workload.workload_type !== 'job'
+            && run.revision !== null && run.revision < workload.template_revision;
         const replaced = run.workloadId !== null
             && !sameId(run.workloadId, workload.workload_id);
         if (older || replaced) return 'past';

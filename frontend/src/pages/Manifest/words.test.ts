@@ -246,6 +246,7 @@ test('what a refused field is called', () => {
 });
 
 test('the state of a Job', () => {
+    expect(jobState(job('a', { runs_started: 0, active: 0 }))).toBe('never run');
     expect(jobState(job('a', { result: 'failed' }))).toBe('failed');
     expect(jobState(job('a', { result: null, active: 0, starting: 1, stopping: 0 }))).toBe('running');
     expect(jobState(job('a', { result: null, active: 1, starting: 0, stopping: 1 }))).toBe('stopping');

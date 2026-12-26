@@ -279,6 +279,9 @@ EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
         DeploymentSpec("hasty", AgentTemplate(Hasty), 1)
     ),
     "markup": lambda engine: engine.apply(JobSpec("markup", AgentTemplate(Markup))),
+    "manual": lambda engine: engine.apply(
+        JobSpec("on-demand", AgentTemplate(Report), start="manual")
+    ),
     "import": lambda engine: engine.apply(JobSpec("import", AgentTemplate(Export))),
     # One name that is the address of the other, once encoded.
     "percent": lambda engine: [

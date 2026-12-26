@@ -3,6 +3,7 @@ import type { Workload } from '../api/types';
 import { type Run, sameId, slotWaiters } from '../timeline/runs';
 import { duration, time } from '../ui/format';
 import { settled, TOLD_S } from './headline';
+import { isOpen, neverRan } from './jobs';
 
 export interface DeploymentLine {
     desired: number;
@@ -14,7 +15,7 @@ export interface DeploymentLine {
 }
 
 export interface JobLine {
-    mark: 'done' | 'failed' | 'running' | 'waiting' | 'stopped';
+    mark: 'done' | 'failed' | 'running' | 'waiting' | 'stopped' | 'idle';
     chip?: string;
     detail?: string;
     state: string;
@@ -72,6 +73,7 @@ const ENDS = {
 } as const;
 
 export function jobRow(workload: Workload, runs: Run[], now: number): JobLine {
+    if (neverRan(workload)) return { mark: 'idle', state: 'Never run', tone: 'plain' };
     const run = lastRun(workload, runs);
     const { result } = workload;
     if (result === null) return unfinished(workload, run, now);
@@ -92,7 +94,8 @@ export function jobRow(workload: Workload, runs: Run[], now: number): JobLine {
 const SHOWN_ENDED = 5;
 
 /**
- * The Jobs as listed: those without a result, then the ended ones, newest first.
+ * The Jobs as listed: those that go on, those that never ran, then the ended ones,
+ * newest first.
  * A Job ended when its run in the history did, else when the console saw it end
  * (`seen`, by workload_id); one with neither time goes last. Beyond five the ended
  * ones are folded, but never a failure of the last hour or of unknown time.
@@ -108,7 +111,7 @@ export function orderJobs(
     const listed = ended.filter((item, i) => i < SHOWN_ENDED || kept(item));
     const names = new Set(listed.map(item => item.job));
     return {
-        shown: [...jobs.filter(job => job.result === null), ...listed.map(item => item.job)],
+        shown: [...jobs.filter(isOpen), ...jobs.filter(neverRan), ...listed.map(item => item.job)],
         older: ended.filter(item => !names.has(item.job)).map(item => item.job),
     };
 }

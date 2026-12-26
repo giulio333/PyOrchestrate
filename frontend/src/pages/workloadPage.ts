@@ -4,6 +4,7 @@ import type { Workload } from '../api/types';
 import { type Group, type Row, type Run, sameId, slotWaiters } from '../timeline/runs';
 import { time } from '../ui/format';
 import { headline, type Note, openFailure, settled } from './headline';
+import { isOpen } from './jobs';
 import { jobRow, revisions } from './lines';
 
 const plural = (count: number) => `${count} ${count === 1 ? 'replica' : 'replicas'}`;
@@ -59,6 +60,7 @@ export function jobWords(
 ): Note & { fact: string } {
     const { state, chip, detail } = jobRow(workload, runs, now);
     const words = (note: string, tone?: 'bad') => ({ fact: state, note, tone });
+    if (state === 'Never run') return words('');
     if (state === 'Running') return words(chip ? `Since ${chip}` : '');
     if (state === 'Waiting') return words(detail ?? '');
     if (state === 'Done') {
@@ -94,7 +96,7 @@ export interface ScaleView {
 export function zeroQuestion({ name }: Workload, workloads: Workload[]): string {
     const question = `Scale ${name} to 0? None of its replicas will run.`;
     const others = workloads.some(item => item.name !== name && (
-        item.workload_type === 'job' ? item.result === null : (item.desired_replicas ?? 0) > 0));
+        isOpen(item) || (item.desired_replicas ?? 0) > 0));
     // `may`: whether it ends is up to its run mode, which the console is not told.
     return others ? question
         : `${question} Nothing else is running, so the orchestrator may end.`;

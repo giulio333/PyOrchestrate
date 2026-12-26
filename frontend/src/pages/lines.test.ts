@@ -62,6 +62,11 @@ test('a running Job says since when and for how long', () => {
     });
 });
 
+test('a Job that never ran says so, and nothing else', () => {
+    expect(jobRow(report({ start: 'manual', runs_started: 0, active: 0 }), [], T))
+        .toEqual({ mark: 'idle', state: 'Never run', tone: 'plain' });
+});
+
 test('a waiting Job says for what', () => {
     expect(ran(null, { queued: 1 })).toEqual({
         mark: 'waiting', detail: 'Waiting for a slot', state: 'Waiting', tone: 'plain',
@@ -137,6 +142,13 @@ describe('orderJobs', () => {
         const jobs = [done('old'), done('new'), job('running'), job('waiting', { queued: 1 })];
         expect(order({ old: 500, new: 100 }, ...jobs))
             .toEqual([['running', 'waiting', 'new', 'old'], []]);
+    });
+
+    it('puts those that never ran between the open and the ended ones, never folded', () => {
+        const idle = (name: string) => job(name, { runs_started: 0 });
+        const ends = Object.fromEntries(six.map((name, i) => [name, 100 * (i + 1)]));
+        expect(order(ends, idle('x'), ...six.map(done), idle('y'), job('running')))
+            .toEqual([['running', 'x', 'y', 'a', 'b', 'c', 'd', 'e'], ['f']]);
     });
 
     it('folds what is beyond five ended ones', () => {

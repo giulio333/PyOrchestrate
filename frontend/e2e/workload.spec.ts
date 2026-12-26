@@ -564,12 +564,12 @@ test.describe('with a Job that goes on', () => {
         await expect(runs(page)).toHaveCount(1);
         // What the press leads to, before and after the answer: no reading comes yet.
         const readings = await held(page, '**/api/workloads');
-        const answer = await held(page, '**/api/workloads/export/rerun');
+        const answer = await held(page, '**/api/workloads/export/run');
         await button(page, 'Run again').press('Enter');
         const starting = button(page, 'Starting');
         await expect(starting).toHaveAttribute('aria-disabled', 'true');
         await expect(starting).toBeFocused();
-        const answered = page.waitForResponse('**/api/workloads/export/rerun');
+        const answered = page.waitForResponse('**/api/workloads/export/run');
         answer();
         await answered;
         await expect(starting).toBeVisible();
@@ -674,7 +674,7 @@ test.describe('of Jobs that ended', () => {
     ] as const) {
         test(`says why when it is ${how}`, async ({ page, console }) => {
             await open(page, console, 'cleanup');
-            await page.route('**/api/workloads/cleanup/rerun',
+            await page.route('**/api/workloads/cleanup/run',
                 route => (answer ? route.fulfill(answer) : route.abort()));
             await button(page, 'Run again').press('Enter');
             await expect(page.getByRole('alert')).toHaveText(words);
@@ -682,6 +682,31 @@ test.describe('of Jobs that ended', () => {
             await expect(button(page, 'Run again')).toBeFocused();
         });
     }
+});
+
+test.describe('with a Job that never ran', () => {
+    test.use({ options: { ...CONTROL, extras: ['manual'] } });
+
+    test('says so and runs it', async ({ page, console }) => {
+        await page.goto(console.url);
+        const row = page.getByRole('link', { name: /on-demand/ });
+        await expect(row).toContainText('Never run');
+        await row.click();
+        await fact(page, 'Never run');
+        await expect(note(page)).toHaveText('');
+        await expect(page.locator('aside button')).toHaveText(['Run']);
+        await expect(runs(page)).toHaveCount(0);
+        await button(page, 'Run').press('Enter');
+        await fact(page, 'Done');
+        await expect(runs(page)).toHaveCount(1);
+        await expect(page.locator('aside button')).toHaveText(['Run again']);
+        await expect(heading(page)).toBeFocused();
+    });
+
+    test('is named as read only on the Manifest page', async ({ page, console }) => {
+        await page.goto(`${console.url}/manifest`);
+        await expect(page.getByRole('region', { name: 'Jobs' })).toContainText('never run');
+    });
 });
 
 /** Show the history as it will look `seconds` from now. */
@@ -720,8 +745,8 @@ test.describe('without control', () => {
 });
 
 for (const [commands, why] of [
-    ['production', 'The orchestrator does not allow scale, cancel and rerun: add '
-        + 'scale_workload, cancel_job and rerun_job to its command permissions, or use the '
+    ['production', 'The orchestrator does not allow scale, cancel and run: add '
+        + 'scale_workload, cancel_job and run_job to its command permissions, or use the '
         + 'development preset.'],
     ['commands,list_workloads,workload_status,ps,history,cancel_job',
         'The orchestrator does not allow scaling: add scale_workload to its command permissions.'],
@@ -743,10 +768,10 @@ for (const [commands, why] of [
                 await expect(rows(page).locator('td:nth-child(2)')).toHaveText(['', '', '']);
             }
             await expect(page.locator('[data-stale]')).toHaveCount(0);
-            // Nor may it run a Job again: cancelling one is another permission.
+            // Nor may it run a Job: cancelling one is another permission.
             await open(page, console, 'cleanup');
             await expect(again(page)).toContainText(commands === 'production' ? why
-                : 'The orchestrator does not allow running a job again: add rerun_job to its '
+                : 'The orchestrator does not allow running a job: add run_job to its '
                     + 'command permissions.');
             await expect(page.locator('aside button')).toHaveCount(0);
         });

@@ -12,7 +12,7 @@ import type { LogFilters } from './logs';
 import {
     askForConnections, askForManifest, askForStats, cancelMutation, changeToken,
     classesQuery, consoleQuery, ENGINE_KEY,
-    engineError, engineQuery, holdReadings, logsError, logsQuery, rerunMutation,
+    engineError, engineQuery, holdReadings, logsError, logsQuery, runMutation,
     retryDelay, scaleMutation,
 } from './queries';
 import type { Workload } from './types';
@@ -206,7 +206,7 @@ test('the pause of the laptop network does not pause the console', () => {
     expect(consoleQuery(client, 'x').networkMode).toBe('always');
     expect(scaleMutation(client).networkMode).toBe('always');
     expect(cancelMutation(client).networkMode).toBe('always');
-    expect(rerunMutation(client).networkMode).toBe('always');
+    expect(runMutation(client).networkMode).toBe('always');
 });
 
 test('scale sends the replicas to the workload, named safely', async () => {
@@ -219,11 +219,11 @@ test('scale sends the replicas to the workload, named safely', async () => {
     });
 });
 
-test('a rerun asks for the job by its name, with the body a browser may send', async () => {
+test('a run asks for the job by its name, with the body a browser may send', async () => {
     fake.post = { status: 200, body: { status: 'success', data: workloads.body.data.workloads[0] } };
-    await new MutationObserver(client, rerunMutation(client)).mutate('a/b');
+    await new MutationObserver(client, runMutation(client)).mutate('a/b');
     expect(fake.calls[0]).toMatchObject({
-        path: '/api/workloads/a%2Fb/rerun', init: { method: 'POST', body: '{}' },
+        path: '/api/workloads/a%2Fb/run', init: { method: 'POST', body: '{}' },
     });
 });
 

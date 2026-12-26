@@ -120,6 +120,7 @@ describe('zeroQuestion', () => {
         expect(ask()).toBe(ends);
         expect(ask(workload('publisher', { desired_replicas: 0 }),
             job('report', { result: 'succeeded' }), job('old', { result: 'failed' }))).toBe(ends);
+        expect(ask(job('idle', { runs_started: 0 }))).toBe(ends);
     });
 
     it('asks only, while something else is to run', () => {
@@ -210,11 +211,14 @@ describe('deploymentNote', () => {
 
 describe('jobWords', () => {
     const job = (more: Parameters<typeof workload>[1] = {}) =>
-        workload('export', { workload_type: 'job', desired_replicas: null, ...more });
+        workload('export', {
+            workload_type: 'job', desired_replicas: null, runs_started: 1, ...more,
+        });
     const attempt = (more: Partial<Run>) => run({ workload: 'export', isJob: true, ...more });
     const ended = attempt({ to: NOW - 514, outcome: 'done' });
 
     it('tells how far the Job is', () => {
+        expect(jobWords(job({ runs_started: 0 }), [], NOW)).toEqual({ fact: 'Never run', note: '' });
         expect(jobWords(job(), [attempt({ from: NOW - 300 })], NOW))
             .toEqual({ fact: 'Running', note: 'Since 14:07' });
         expect(jobWords(job({ next_retry_delay: 1, queued: 1 }), [], NOW))
