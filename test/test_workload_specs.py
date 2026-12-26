@@ -1,9 +1,16 @@
 from dataclasses import FrozenInstanceError, replace
+from pathlib import Path
 import pickle
+from uuid import uuid4
 
 import pytest
 
 from PyOrchestrate.core.agent.base_agent import BaseProcessAgent, BaseThreadAgent
+from PyOrchestrate.core.workloads.config_map import (
+    ConfigMapRef,
+    ConfigMapSpec,
+    prepare_config_map,
+)
 from PyOrchestrate.core.workloads.spec import (
     AgentTemplate,
     DeploymentSpec,
@@ -114,3 +121,71 @@ def test_a_spec_stays_frozen():
 def test_what_is_not_an_agent_class_is_refused(template):
     with pytest.raises(ValueError, match="agent_class|template"):
         prepare_spec(JobSpec("job", template))
+
+
+@pytest.mark.parametrize("start", ["later", "", None, True])
+def test_a_job_starts_in_one_of_two_ways(start):
+    with pytest.raises(ValueError, match="start must be 'auto' or 'manual'"):
+        prepare_spec(JobSpec("job", Worker, start=start))
+
+
+class Labelled(BaseThreadAgent):
+    class Config(BaseThreadAgent.Config):
+        label: str = "a"
+        path: Path = Path("x")
+
+    class Plugin(BaseThreadAgent.Plugin):
+        size: int = 1
+
+    def execute(self):
+        super().execute()
+
+
+BOUND = AgentTemplate(Labelled, config_refs={"label": ConfigMapRef("site", "label")})
+
+
+def key_of(template, label="a"):
+    maps = {"site": prepare_config_map(ConfigMapSpec("site", {"label": label}))}
+    return prepare_spec(JobSpec("job", template), config_maps=maps).definition_key
+
+
+def test_a_config_without_choices_is_the_same_as_none():
+    assert key_of(AgentTemplate(Labelled, Labelled.Config())) == key_of(Labelled)
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        Worker,
+        AgentTemplate(Labelled, Labelled.Config(label="b")),
+        # What only code can set, and a plugin.
+        AgentTemplate(Labelled, Labelled.Config(path=Path("y"))),
+        AgentTemplate(Labelled, plugin=Labelled.Plugin(size=2)),
+        # The same value, from another source.
+        BOUND,
+    ],
+)
+def test_the_definition_is_what_was_applied(template):
+    assert key_of(template) != key_of(Labelled)
+
+
+def test_the_definition_does_not_depend_on_the_values_of_a_config_map():
+    assert key_of(BOUND, "a") == key_of(BOUND, "b")
+
+
+def test_a_default_drawn_at_random_is_not_a_choice():
+    class Drawing(BaseThreadAgent):
+        class Config(BaseThreadAgent.Config):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self.token = str(uuid4())
+
+        def execute(self):
+            super().execute()
+
+    assert key_of(Drawing) == key_of(Drawing)
+    # Nor beside a setting that only code can make.
+    config = Drawing.Config()
+    config.path = Path("y")
+    template = AgentTemplate(Drawing, config)
+    assert key_of(template) == key_of(template)

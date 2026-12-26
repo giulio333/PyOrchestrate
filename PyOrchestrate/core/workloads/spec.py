@@ -49,6 +49,9 @@ def _as_template(template: AgentTemplate | type[AgentProtocol]) -> AgentTemplate
     return AgentTemplate(template) if isinstance(template, type) else template
 
 
+JobStart: TypeAlias = Literal["auto", "manual"]
+
+
 # The two specs write their own __init__ because it takes more than the field
 # holds: whoever reads ``template`` always finds an AgentTemplate.
 @dataclass(frozen=True, init=False)
@@ -76,28 +79,33 @@ class DeploymentSpec:
 
 @dataclass(frozen=True, init=False)
 class JobSpec:
-    """Execute one attempt at a time until success or the attempt limit.
+    """Run an agent to its end, one attempt at a time up to the attempt limit.
 
     Args:
         name: The name of the workload.
         template: The agent class, or an `AgentTemplate` to give it a
             configuration, plugins or ConfigMap references.
-        max_attempts: How many attempts to make before the Job fails.
+        max_attempts: How many attempts a run makes before it fails.
+        start: ``"auto"`` to run the Job as soon as it is defined, ``"manual"`` to
+            wait for `Orchestrator.run_job`.
     """
 
     name: str
     template: AgentTemplate
     max_attempts: int = 1
+    start: JobStart = "auto"
 
     def __init__(
         self,
         name: str,
         template: AgentTemplate | type[AgentProtocol],
         max_attempts: int = 1,
+        start: JobStart = "auto",
     ) -> None:
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "template", _as_template(template))
         object.__setattr__(self, "max_attempts", max_attempts)
+        object.__setattr__(self, "start", start)
 
 
 WorkloadSpec: TypeAlias = DeploymentSpec | JobSpec
@@ -134,9 +142,13 @@ class PreparedSpec:
     config_maps: tuple[PreparedConfigMap, ...] = ()
     """The ConfigMaps the settings were read from."""
     declaration: Declaration | None = None
-    """Set for a Deployment."""
     source: JobSpec | None = field(default=None, compare=False)
-    """What was applied, references included, to run a Job again; None otherwise."""
+    """What was applied, references included, to run a Job; None for a Deployment."""
+    definition_key: tuple[object, ...] | None = field(default=None, compare=False)
+    """What the author of a Job chose in its template; None for a Deployment.
+
+    Unlike ``template_key`` it has the references in place of their values.
+    """
 
     def revision(self, number: int) -> "TemplateRevision":
         return TemplateRevision(number, self.spec.template, self.template_key)
@@ -555,6 +567,23 @@ def describe_template(template: AgentTemplate) -> Declaration:
         return _whole_config(owned, owned.config, refs)
 
 
+def _definition_key(
+    template: AgentTemplate, declaration: Declaration
+) -> tuple[object, ...]:
+    """Identify what a template chooses, whatever the ConfigMaps hold."""
+    base = declaration.base
+    # The values are told on their own: here they may be defaults drawn at random.
+    told = frozenset((*declaration.refs, *declaration.values))
+    config = base.config if base is not None else None
+    return (
+        template.agent_class,
+        _key(dict(declaration.values), "config"),
+        frozenset((name, ref) for name, ref in declaration.refs.items()),
+        None if config is None else _key(_settings(config, told), "config"),
+        None if template.plugin is None else _key(template.plugin, "plugin"),
+    )
+
+
 def _resolve_bindings(
     config_type: type[BaseClass.Config],
     refs: Mapping[str, ConfigMapRef] | None,
@@ -648,6 +677,8 @@ def prepare_spec(
         validate_count("replicas", spec.replicas, 0)
     else:
         validate_count("max_attempts", spec.max_attempts, 1)
+        if spec.start not in get_args(JobStart):
+            raise ValueError("start must be 'auto' or 'manual'")
     if not isinstance(spec.template, AgentTemplate):
         raise ValueError("template must be an agent class or an AgentTemplate")
     cls = spec.template.agent_class
@@ -678,6 +709,13 @@ def prepare_spec(
     )
     prepared = PreparedSpec(replace(spec, template=template), key, used)
     if isinstance(applied, JobSpec):
+        # As applied: the defaults of a Config built here are nobody's choice.
         source = replace(applied, template=_owned(applied.template))
-        return replace(prepared, source=source)
+        declaration = describe_template(source.template)
+        return replace(
+            prepared,
+            source=source,
+            declaration=declaration,
+            definition_key=_definition_key(source.template, declaration),
+        )
     return replace(prepared, declaration=describe_template(spec.template))
