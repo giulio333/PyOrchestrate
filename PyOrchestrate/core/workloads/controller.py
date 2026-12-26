@@ -28,10 +28,10 @@ from PyOrchestrate.core.workloads.spec import (
     JobSpec,
     PreparedSpec,
     TemplateRevision,
-    WorkloadSpec,
 )
 from PyOrchestrate.core.workloads.state import (
     AcceptedDeployment,
+    AcceptedJob,
     ClassInUse,
     Instance,
     JobTicket,
@@ -88,10 +88,12 @@ class WorkloadController:
         self.config_maps: Mapping[str, AcceptedConfigMap] = MappingProxyType({})
         self.deployments: Mapping[str, AcceptedDeployment] = MappingProxyType({})
         """Published with the snapshots, without the ones being removed."""
+        self.jobs: Mapping[str, AcceptedJob] = MappingProxyType({})
+        """The same for the Jobs, whether a manifest manages them or not."""
         self.agent_classes: tuple[type[AgentProtocol], ...] = ()
-        """The classes of every Deployment accepted, removed ones included."""
+        """The classes of every Deployment and managed Job, removed ones included."""
         self.accepted_classes: tuple[type[AgentProtocol], ...] = ()
-        """The same with the classes of the Jobs, in the order they came."""
+        """The same with the classes of the other Jobs, in the order they came."""
         self.classes_in_use: tuple[ClassInUse, ...] = ()
         """Published with the snapshots."""
         self.used_config_maps: Mapping[str, tuple[str, ...]] = MappingProxyType({})
@@ -182,7 +184,10 @@ class WorkloadController:
                 return snapshot
         raise KeyError(name)
 
-    def apply(self, prepared: PreparedSpec) -> WorkloadSnapshot:
+    def apply(
+        self, prepared: PreparedSpec, *, managed: bool = False
+    ) -> WorkloadSnapshot:
+        """Accept a workload. A Job is ``managed`` from when a manifest applies it."""
         spec = prepared.spec
 
         def apply():
@@ -200,9 +205,23 @@ class WorkloadController:
                 state.update_job(prepared)
             else:
                 state.update_deployment(prepared)
-            self._remember_class(spec)
+            state.managed = state.managed or managed
+            self._remember_class(state)
 
         result = self._submit_workload(apply, spec.name)
+        assert result is not None
+        return result
+
+    def manage_job(self, name: str) -> WorkloadSnapshot:
+        """Hand a Job to the manifest as it is."""
+
+        def manage():
+            state = self._job(name)
+            self._refuse_removing(state)
+            state.managed = True
+            self._remember_class(state)
+
+        result = self._submit_workload(manage, name)
         assert result is not None
         return result
 
@@ -215,11 +234,13 @@ class WorkloadController:
                     f"ConfigMap {used.name!r} changed during validation; {advice}"
                 )
 
-    def _remember_class(self, spec: WorkloadSpec) -> None:
+    def _remember_class(self, state: WorkloadState) -> None:
+        spec = state.prepared.spec
         agent_class = spec.template.agent_class
         if agent_class not in self.accepted_classes:
             self.accepted_classes = (*self.accepted_classes, agent_class)
-        if isinstance(spec, DeploymentSpec) and agent_class not in self.agent_classes:
+        lasting = isinstance(spec, DeploymentSpec) or state.managed
+        if lasting and agent_class not in self.agent_classes:
             self.agent_classes = (*self.agent_classes, agent_class)
 
     def _deployment(self, name: str) -> tuple[WorkloadState, DeploymentSpec]:
@@ -464,6 +485,13 @@ class WorkloadController:
                 for name, state in self._states.items()
                 if isinstance(state.prepared.spec, DeploymentSpec)
                 and not state.removing
+            }
+        )
+        self.jobs = MappingProxyType(
+            {
+                name: state.accepted_job()
+                for name, state in self._states.items()
+                if isinstance(state.prepared.spec, JobSpec) and not state.removing
             }
         )
         if self._closing:

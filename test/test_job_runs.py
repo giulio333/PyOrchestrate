@@ -17,6 +17,7 @@ from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.attempt import OutcomeKind
 from PyOrchestrate.core.utilities.validation import check
 from PyOrchestrate.core.workloads.controller import WorkloadTypeError
+from PyOrchestrate.core.workloads.spec import prepare_spec
 from test.test_workload_lifecycle import Failing, Finite, wait_for
 
 
@@ -718,3 +719,142 @@ def test_join_waits_for_a_job_run_again():
     finally:
         agent.release.set()
         engine.shutdown()
+
+
+class Settable(BaseThreadAgent):
+    class Config(BaseThreadAgent.Config):
+        url: str = ""
+
+    config: Config
+
+    def execute(self):
+        super().execute()
+
+
+def manual(name: str = "job", **options) -> JobSpec:
+    return JobSpec(name, Settable, start="manual", **options)
+
+
+def accept_managed(engine: Orchestrator, spec: JobSpec) -> None:
+    """What a manifest does with a Job it declares."""
+    engine._accept(prepare_spec(spec), managed=True)
+
+
+def test_the_resources_hold_what_the_author_of_a_job_declared(engine):
+    template = AgentTemplate(Settable, Settable.Config(url="a"))
+    engine.apply(JobSpec("job", template, max_attempts=2, start="manual"))
+    resources = engine.resources()
+    assert dict(resources.jobs) == {}
+    job = resources.jobs_in_code["job"]
+    assert (job.agent_class, job.max_attempts, job.start) == (Settable, 2, "manual")
+    assert job.declaration.values == {"url": "a"}
+    assert resources.classes_in_code == (Settable,)
+    assert resources.agent_classes == ()
+
+
+def test_the_generation_ignores_the_jobs_of_a_program(engine):
+    before = engine.generation
+    engine.apply(manual())
+    engine.apply(manual(max_attempts=2))
+    engine.run_job("job")
+    ended(engine)
+    engine.remove("job")
+    assert engine.generation == before
+
+
+def test_the_generation_counts_the_definitions_of_a_manifest(engine):
+    before = engine.generation
+    accept_managed(engine, manual())
+    assert engine.generation == before + 1
+    assert engine.resources().agent_classes == (Settable,)
+    engine.run_job("job")
+    ended(engine)
+    assert engine.generation == before + 1
+    # From code: it stays with the manifest.
+    engine.apply(manual(max_attempts=2))
+    assert engine.generation == before + 2
+    assert list(engine.resources().jobs) == ["job"]
+    assert dict(engine.resources().jobs_in_code) == {}
+    engine.remove("job")
+    assert engine.generation == before + 3
+    assert dict(engine.resources().jobs) == {}
+
+
+def test_a_run_with_new_values_is_no_change_of_a_managed_job(engine):
+    engine.apply_config_map(ConfigMapSpec("site", {"url": "a"}))
+    refs = {"url": ConfigMapRef("site", "url")}
+    spec = JobSpec("job", AgentTemplate(Settable, config_refs=refs))
+    maps = {
+        name: item.prepared for name, item in engine.resources().config_maps.items()
+    }
+    engine._accept(prepare_spec(spec, config_maps=maps), managed=True)
+    ended(engine)
+    engine.apply_config_map(ConfigMapSpec("site", {"url": "b"}))
+    before = engine.resources()
+    assert engine.run_job("job").template_revision == 2
+    ended(engine)
+    assert engine.resources() == before
+
+
+def test_a_run_does_not_declare_what_the_constructor_drew_that_day(engine):
+    today = ["26"]
+
+    class Daily(BaseThreadAgent):
+        class Config(BaseThreadAgent.Config):
+            day: str = ""
+
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self.day = kwargs.get("day", today[0])
+
+        config: Config
+
+        def execute(self):
+            super().execute()
+
+    accept_managed(engine, JobSpec("job", AgentTemplate(Daily, Daily.Config())))
+    ended(engine)
+    before = engine.resources()
+    declared = before.jobs["job"].declaration
+    assert dict(declared.values) == {}
+    today[0] = "27"
+    engine.run_job("job")
+    ended(engine)
+    assert engine.resources() == before
+    assert engine.resources().jobs["job"].declaration == declared
+
+
+def test_managing_a_job_only_marks_it(engine):
+    engine.apply(JobSpec("job", Settable))
+    before = ended(engine)
+    generation = engine.generation
+    assert engine._manage_job("job") == before
+    assert engine.workload("job") == before
+    assert engine.generation == generation + 1
+    assert engine.resources().agent_classes == (Settable,)
+    engine._manage_job("job")
+    assert engine.generation == generation + 1
+
+
+def test_only_a_job_that_is_there_can_be_managed(engine):
+    engine.apply(DeploymentSpec("app", Settable, 0))
+    with pytest.raises(WorkloadTypeError):
+        engine._manage_job("app")
+    with pytest.raises(KeyError):
+        engine._manage_job("none")
+
+
+def test_the_version_of_a_job_is_the_one_of_its_definition(engine):
+    def version():
+        return engine.resources().jobs_in_code["job"].version
+
+    engine.apply(manual())
+    first = version()
+    engine.run_job("job")
+    ended(engine)
+    assert version() == first
+    engine.apply(manual(max_attempts=2))
+    edited = version()
+    engine.remove("job")
+    engine.apply(manual())
+    assert len({first, edited, version()}) == 3

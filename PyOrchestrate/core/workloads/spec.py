@@ -142,7 +142,7 @@ class PreparedSpec:
     config_maps: tuple[PreparedConfigMap, ...] = ()
     """The ConfigMaps the settings were read from."""
     declaration: Declaration | None = None
-    """Set for a Deployment."""
+    """What the author chose, with the references in place of their values."""
     source: JobSpec | None = field(default=None, compare=False)
     """What was applied, references included, to run a Job; None for a Deployment."""
     definition_key: tuple[object, ...] | None = field(default=None, compare=False)
@@ -713,6 +713,10 @@ def prepare_spec(
     if isinstance(applied, JobSpec):
         # As applied: the defaults of a Config built here are nobody's choice.
         source = replace(applied, template=_owned(applied.template))
-        key = _definition_key(source.template)
-        return replace(prepared, source=source, definition_key=key)
+        return replace(
+            prepared,
+            declaration=describe_template(source.template),
+            source=source,
+            definition_key=_definition_key(source.template),
+        )
     return replace(prepared, declaration=describe_template(spec.template))

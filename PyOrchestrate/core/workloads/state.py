@@ -1,6 +1,6 @@
 """Immutable workload status and controller-owned records."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 from uuid import UUID, uuid4
 
@@ -11,6 +11,7 @@ from PyOrchestrate.core.workloads.spec import (
     Declaration,
     DeploymentSpec,
     JobSpec,
+    JobStart,
     PreparedSpec,
     TemplateRevision,
 )
@@ -91,6 +92,31 @@ class AcceptedDeployment:
 
 
 @dataclass(frozen=True)
+class AcceptedJob:
+    """The definition of a Job, with its configuration values.
+
+    Two are equal when their author chose the same: running a Job changes nothing
+    here, even when its ConfigMaps have other values.
+    """
+
+    name: str
+    managed: bool
+    """Whether a manifest manages the Job; False for one that only code applied."""
+    max_attempts: int
+    start: JobStart
+    definition_key: tuple[object, ...]
+    source: JobSpec = field(compare=False)
+    """What was applied, with its ConfigMap references."""
+    declaration: Declaration = field(compare=False)
+    version: str = field(compare=False)
+    """Another one after each edit, and for a Job removed and defined again."""
+
+    @property
+    def agent_class(self) -> type[AgentProtocol]:
+        return self.source.template.agent_class
+
+
+@dataclass(frozen=True)
 class ClassInUse:
     """An agent class that a workload runs."""
 
@@ -164,7 +190,10 @@ class WorkloadState:
     run: Run | None = field(default=None, init=False)
     """The last run of a Job, None before the first. A Deployment always has one."""
     runs_started: int = field(default=0, init=False)
-    _provisional_id: UUID = field(default_factory=uuid4, init=False)
+    managed: bool = field(default=False, init=False)
+    """Whether a manifest manages the Job, which code cannot undo."""
+    _definition_id: UUID = field(default_factory=uuid4, init=False)
+    """Of a Job from when it is defined until it is removed."""
 
     def __post_init__(self) -> None:
         self.revision = self.prepared.revision(1)
@@ -173,7 +202,7 @@ class WorkloadState:
 
     @property
     def id(self) -> UUID:
-        return self._provisional_id if self.run is None else self.run.id
+        return self._definition_id if self.run is None else self.run.id
 
     @property
     def has_open_run(self) -> bool:
@@ -204,7 +233,10 @@ class WorkloadState:
             prepared: The same definition, with the values the ConfigMaps have now.
         """
         if prepared is not None:
-            self._accept_template(prepared)
+            # Told apart from the defaults again, it could come out different: a
+            # constructor may take one from the date.
+            declaration = self.prepared.declaration
+            self._accept_template(replace(prepared, declaration=declaration))
         spec = self.prepared.spec
         assert isinstance(spec, JobSpec)
         self.run = Run(
@@ -265,6 +297,21 @@ class WorkloadState:
             config,
             self.minimum_revision < number
             and any(item.revision.number < number for item in self.instances.values()),
+        )
+
+    def accepted_job(self) -> AcceptedJob:
+        source, declaration = self.prepared.source, self.prepared.declaration
+        key = self.prepared.definition_key
+        assert source is not None and declaration is not None and key is not None
+        return AcceptedJob(
+            source.name,
+            self.managed,
+            source.max_attempts,
+            source.start,
+            key,
+            source,
+            declaration,
+            f"{self._definition_id}.{self.spec_version}",
         )
 
     def classes(self) -> tuple[ClassInUse, ...]:
