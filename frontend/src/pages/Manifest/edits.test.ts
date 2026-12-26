@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { CodeOnly } from '../../api/types';
 import {
-    addRoute, addValue, changeAgent, editFor, isData, newValue, Refused, removeDeployment,
+    addRoute, addValue, changeAgent, editFor, isData, jobAttempts, newValue, Refused, removeDeployment,
     removeRoute, removeServices, renameRoute, replaceReference, routeEdit, takeFrom, valueEdits,
 } from './edits';
 import { manifest, VIEW, viewWith } from './fake';
@@ -167,6 +167,16 @@ describe('the settings of a Job', () => {
         ]);
         expect(() => takeFrom('jobs', 'collector', 'interval', 'site', 'limit')(view, known))
             .toThrow('the Job collector is no longer there');
+    });
+
+    test('emptied, the attempts go back to the one there is without them', () => {
+        expect(jobAttempts('nightly', '')(view, known))
+            .toEqual([{ op: 'set', path: at('maxAttempts'), text: '1' }]);
+        expect(jobAttempts('nightly', '4')(view, known))
+            .toEqual([{ op: 'set', path: at('maxAttempts'), text: '4' }]);
+        // For the server to say what is wrong.
+        expect(jobAttempts('nightly', 'many')(view, known))
+            .toEqual([{ op: 'set', path: at('maxAttempts'), string: 'many' }]);
     });
 
     test('a reference that lost its ConfigMap gives way to a value to write', () => {

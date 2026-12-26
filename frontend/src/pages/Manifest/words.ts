@@ -2,6 +2,7 @@
 import type { ManifestState, ManifestView, Workload } from '../../api/types';
 import { type Note, settled } from '../headline';
 import { neverRan } from '../jobs';
+import { ENDS } from '../lines';
 import { differences } from './differences';
 import { baseOf, type DraftState, isPreviewed, viewOf, yamlOf } from './draft';
 import { lookUp, type Path, routesOf, type Workloads } from './edits';
@@ -97,11 +98,25 @@ export function readyHint(workload: Workload | undefined): string {
 
 export function jobState(job: Workload): string {
     const { result, stopping, active, starting } = job;
-    if (neverRan(job)) return 'never run';
-    if (result) return result;
-    if (stopping) return 'stopping';
-    return active || starting ? 'running' : 'waiting';
+    if (neverRan(job)) return 'Never run';
+    if (result) return ENDS[result].state;
+    if (stopping) return 'Stopping';
+    return active || starting ? 'Running' : 'Waiting';
 }
+
+/**
+ * The Jobs that only the program manages. One of the manifest that the draft removes is
+ * not among them: applying the draft, it goes.
+ */
+export const codeJobs = (state: DraftState, workloads: Workload[], view = viewOf(state)) =>
+    workloads.filter(({ workload_type, name }) => workload_type === 'job'
+        && [view, state.live?.view].every(each => lookUp(each?.jobs, name) === undefined));
+
+/** What nothing else can be called. One that the draft has removed can be written again. */
+export const namesInUse = (state: DraftState, view: ManifestView, workloads: Workload[]) => [
+    ...Object.keys(view.deployments ?? {}), ...Object.keys(view.jobs ?? {}),
+    ...codeJobs(state, workloads, view).map(({ name }) => name),
+];
 
 /** Whether `view` has a value of its own for what the code sets at `path`. */
 function holds(view: ManifestView, path: string[]): boolean {
@@ -125,9 +140,7 @@ export function fileOf(state: DraftState, workloads: Workload[]): string {
             .filter(([section, name = '']) =>
                 section !== 'jobs' || lookUp(view.jobs, name) !== undefined)
             .filter(path => !holds(view, path)),
-        ...workloads.filter(({ workload_type, name }) =>
-            workload_type === 'job' && lookUp(view.jobs, name) === undefined)
-            .map(item => ['jobs', item.name]),
+        ...codeJobs(state, workloads).map(({ name }) => ['jobs', name]),
     ];
     if (!missing.length) return yaml;
     // Quoted, because a name may contain a line break.

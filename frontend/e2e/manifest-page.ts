@@ -77,10 +77,28 @@ export const CODE: Program = {
     workloads: { reporter: 1, nightly: 1 },
 };
 
-/** A program whose Job `download` has failed: its URL is wrong. */
+/** A program whose Job `download` has failed: its URL is wrong. `export` never ran. */
 export const JOBS: Program = {
     prepare: async (_, port) => [`${ROOT}frontend/e2e/jobs_engine.py`, String(port)],
-    workloads: { app: 1, download: 0 },
+    workloads: { app: 1, download: 0, export: 0 },
+};
+
+/** A manifest with the same Job `download`, which has failed too. */
+export const JOBS_FILE: Program = {
+    prepare: async (folder, port) => {
+        await copyFile(`${ROOT}frontend/e2e/jobs_engine.py`, join(folder, 'agents.py'));
+        await writeFile(join(folder, 'orchestrator.yaml'), `version: 1
+orchestrator:
+  commands: {port: ${port}, allow: development}
+jobs:
+  download:
+    agent: Download
+    config: {url: "https://example.com/wrong"}
+`);
+        return ['-m', 'PyOrchestrate.cli', 'run', '-f', 'orchestrator.yaml', '--agents', 'agents'];
+    },
+    signalled: true,
+    workloads: { download: 0 },
 };
 
 /** The same program, with Routes of which only one can be written in a manifest. */

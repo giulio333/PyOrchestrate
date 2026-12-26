@@ -2,25 +2,21 @@
 import type { ManifestState, ManifestView, Workload } from '../../api/types';
 import pages from '../Overview.module.css';
 import { Adder } from './Adder';
-import { changeAgent, lookUp, number, removeDeployment, setInCode, setString, setText } from './edits';
+import { lookUp, number, removeDeployment, setString, setText } from './edits';
 import { placeOf } from './entries';
-import { allInCode } from './fields';
-import { Action, ChoiceField, Resource, Row, Section, TextField } from './Parts';
-import { SettingField } from './SettingField';
+import { Action, Resource, Row, Section, TextField } from './Parts';
+import { AgentField, options, Settings } from './Settings';
 import { useDraft } from './useDraft';
-import { hintedSettings, readyHint, wasHint } from './words';
-import { Fact } from '../../ui/Fact';
-
-const options = (names: string[]) => names.map(name => ({ value: name, label: name }));
+import { namesInUse, readyHint, wasHint } from './words';
 
 function Deployment({ live, view, name, workload }: {
     live: ManifestState; view: ManifestView; name: string; workload?: Workload;
 }) {
-    const { store, state } = useDraft();
-    const item = lookUp(view.deployments, name) ?? {};
+    const { store } = useDraft();
     const old = lookUp(live.view.deployments, name);
-    const [agent, replicas] = [String(item.agent), String(item.replicas)];
-    const path = (field: string) => ['deployments', name, field];
+    const replicas = String(lookUp(view.deployments, name)?.replicas);
+    const path = ['deployments', name, 'replicas'];
+    const of = { live, view, section: 'deployments', name } as const;
     return (
         <Resource name={name} place={placeOf('deployments', name)} action={(
             <Action name={`Remove Deployment ${name}`}
@@ -28,27 +24,13 @@ function Deployment({ live, view, name, workload }: {
                 Remove
             </Action>
         )}>
+            <AgentField {...of} />
             <Row>
-                <ChoiceField path={path('agent')} label="Agent" name={`${name} agent`} value={agent}
-                    hint={wasHint(old && String(old.agent), agent)}
-                    options={options(Object.keys(live.agents))}
-                    build={chosen => changeAgent('deployments', name, chosen, live.agents)} />
-            </Row>
-            <Row>
-                <TextField path={path('replicas')} label="Replicas" name={`${name} replicas`}
-                    value={replicas} numeric build={text => () => [number(path('replicas'), text)]}
+                <TextField path={path} label="Replicas" name={`${name} replicas`}
+                    value={replicas} numeric build={text => () => [number(path, text)]}
                     hint={wasHint(old && String(old.replicas), replicas) || readyHint(workload)} />
             </Row>
-            {hintedSettings(live, view, name, state.overriding).map(({ row, hint }) => (
-                <SettingField key={row.field} section="deployments" name={name} row={row}
-                    hint={hint} />
-            ))}
-            {allInCode(live, name) && (
-                <Fact label="Other fields" hint="Set in code">Or the defaults of the class</Fact>
-            )}
-            {setInCode(live.code_only, 'deployments', name, 'plugin').length > 0 && (
-                <Fact label="Plugin" hint="Set in code">Not shown</Fact>
-            )}
+            <Settings {...of} />
         </Resource>
     );
 }
@@ -56,6 +38,7 @@ function Deployment({ live, view, name, workload }: {
 export function Deployments({ live, view, workloads }: {
     live: ManifestState; view: ManifestView; workloads: Workload[];
 }) {
+    const { store } = useDraft();
     const agents = Object.keys(live.agents);
     return (
         <Section title="Deployments" place={placeOf('deployments')}>
@@ -68,7 +51,7 @@ export function Deployments({ live, view, workloads }: {
                 <Adder title="New Deployment" label="Add Deployment"
                     parts={[{ label: 'Name', name: 'New Deployment name' },
                         { label: 'Agent', name: 'New Deployment agent', options: options(agents) }]}
-                    taken={now => Object.keys(now.deployments ?? {})}
+                    taken={now => namesInUse(store.state, now, workloads)}
                     add={(name, agent) => () => [
                         setString(['deployments', name!, 'agent'], agent!),
                         setText(['deployments', name!, 'replicas'], '1'),

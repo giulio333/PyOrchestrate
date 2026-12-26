@@ -5,7 +5,7 @@ import type { ChangedField } from '../../ui/ChangeRow';
 import { type Difference, differences, quoted } from './differences';
 import { baseOf, type DraftState, isPreviewed, viewOf } from './draft';
 import { lookUp, type Workloads } from './edits';
-import { placeOf } from './entries';
+import { type Named, placeOf } from './entries';
 import { type SettingRow, settingsOf } from './fields';
 
 const SECTIONS: Record<string, string[]> = {
@@ -100,15 +100,14 @@ function effectOf(change: ManifestChange, fields: ChangedField[], live: Manifest
     return [`Replaces ${replicas}`, detail].filter(Boolean).join(', ');
 }
 
-/** Of a Job, and of what is removed or made in code, there is nothing in the form. */
+/** Of what is removed or made in code there is nothing in the form. */
 function placeIn(state: DraftState, { kind, name }: ManifestChange): string | undefined {
     if (kind === 'orchestrator') return placeOf(kind);
     if (kind === 'route') {
         const route = state.routes.known.find(({ path }) => path === name);
         return route && placeOf('gateway', 'routes', route.id);
     }
-    if (kind === 'job') return undefined;
-    const section = SECTIONS[kind]?.[0] as 'deployments' | 'configMaps' | 'services' | undefined;
+    const section = SECTIONS[kind]?.[0] as Named | undefined;
     const isThere = section && lookUp<unknown>(viewOf(state)[section], name) !== undefined;
     return isThere ? placeOf(section, name) : undefined;
 }

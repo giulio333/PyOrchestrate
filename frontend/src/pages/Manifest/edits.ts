@@ -135,6 +135,13 @@ export const changeAgent = (
     return [setString([section, name, 'agent'], agent), ...dropped];
 };
 
+export const removeJob = (name: string): Build => view =>
+    (lookUp(view.jobs, name) ? [remove(['jobs', name])] : []);
+
+/** Emptied, it is the one attempt of the default: what is running always writes it. */
+export const jobAttempts = (name: string, text: string): Build => () =>
+    [number(['jobs', name, 'maxAttempts'], text || '1')];
+
 /** Puts a Job of the program in the draft as it is, each value with its type. */
 export const jobEdits = ({ name, view: job }: JobDefinition): Build => view => {
     if (lookUp(view.jobs, name)) return [];  // The YAML names it by now.

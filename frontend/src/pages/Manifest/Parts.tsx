@@ -1,6 +1,9 @@
 // The pieces every section of the form is made of.
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { Choice } from '../../ui/Choice';
+import { Fact } from '../../ui/Fact';
 import { Field } from '../../ui/Field';
+import { naming, Problem } from '../../ui/Labelled';
 import { Select, type SelectProps } from '../../ui/Select';
 import { focusHeading, focusLost, moveFocus } from '../focus';
 import pages from '../Overview.module.css';
@@ -70,12 +73,19 @@ export function Removable({ className, place, children }: {
     return <div ref={box} className={className} data-place={place}>{children}</div>;
 }
 
-export function Resource({ name, place, action, children }: {
-    name: string; place: string; action: ReactNode; children?: ReactNode;
+export function Resource({ name, state, place, action, children }: {
+    name: string;
+    /** How it is doing, beside its name. */
+    state?: string;
+    place: string; action: ReactNode; children?: ReactNode;
 }) {
     return (
         <Removable className={styles.resource} place={place}>
-            <div className={styles.head}><h3 tabIndex={-1}>{name}</h3>{action}</div>
+            <div className={styles.head}>
+                <h3 tabIndex={-1}>{name}</h3>
+                {state && <span className={styles.state}>{state}</span>}
+                {action}
+            </div>
             {children}
         </Removable>
     );
@@ -108,6 +118,25 @@ export function ChoiceField({ path, value, build, ...select }:
     return (
         <Select {...select} value={held} onChange={next => void give(next)} onLeave={leave}
             error={error} />
+    );
+}
+
+/** One of two or three, all in sight; the value may be another that a person wrote. */
+export function SwitchField({ path, value, build, label, name, hint, options }: {
+    path: Path; value: string; build: (value: string) => Build; label: string; name: string;
+    hint?: string; options: { value: string; label: string }[];
+}) {
+    const id = useId();
+    const { held, give, leave, error } = useKept(path, value, build);
+    const { 'aria-describedby': describedBy } = naming(id, { hint, error });
+    return (
+        <Fact label={label} hint={<span id={`${id}hint`}>{hint}</span>}
+            error={error && <Problem id={id}>{error}</Problem>}>
+            <div className={styles.switch}>
+                <Choice label={name} options={options} value={held} describedBy={describedBy}
+                    onChange={next => void give(next)} onLeave={leave} />
+            </div>
+        </Fact>
     );
 }
 

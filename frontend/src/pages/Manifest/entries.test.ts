@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { ManifestView } from '../../api/types';
 import { type DraftState, START } from './draft';
 import { type Part, partsOf, placeOf } from './entries';
-import { manifest, VIEW, viewWith } from './fake';
+import { manifest, named, VIEW, viewWith } from './fake';
 import { matched, NO_ROUTES } from './routeIds';
 
 const routes = matched(NO_ROUTES, VIEW);
@@ -35,8 +35,29 @@ describe('partsOf', () => {
         expect(names(part(LIVE, 'Orchestrator'))).toEqual([]);
     });
 
-    test('has no Jobs without any, as the form', () => {
-        expect(partsOf(LIVE, 0).map(({ title }) => title)).not.toContain('Jobs');
+    test('has the Jobs also without any, as the form, which can add one', () => {
+        expect(partsOf(LIVE, 0).at(-1)).toMatchObject({ title: 'Jobs', count: 0, entries: [] });
+    });
+
+    test('names the Jobs that a manifest manages, and only counts the others', () => {
+        const live = manifest({ view: viewWith(view => {
+            view.jobs = { export: { agent: 'Publisher' }, clean: { agent: 'Publisher' } };
+        }) });
+        const state = drafted(viewWith(view => {
+            view.jobs = {
+                export: { agent: 'Publisher', maxAttempts: 2 }, clean: { agent: 'Publisher' },
+                nightly: named('nightly').view, more: { agent: 'Publisher' },
+            };
+        }), { live, opened: { nightly: named('nightly') } });
+        // Taken over as it is: it is there already, and who manages it changes.
+        expect(signs(state)).toEqual({ export: 'Edited', nightly: 'Edited', more: 'Added' });
+        const jobs = partsOf(state, 2).at(-1)!;
+        expect(names(jobs)).toEqual(['export', 'clean', 'nightly', 'more']);
+        expect(jobs).toMatchObject({ count: 6, edited: 3 });
+        expect(jobs.entries[0]!.key).toBe(placeOf('jobs', 'export'));
+        const refused = drafted(state.draft!.view, { live, opened: {}, refused: {
+            [placeOf('jobs', 'export', 'maxAttempts')]: refusal } });
+        expect(signs(refused).export).toBe('Refused');
     });
 
     test('goes by the places of the form', () => {
@@ -50,7 +71,7 @@ describe('partsOf', () => {
     test('signs what differs from what is running', () => {
         const state = drafted(viewWith(view => { view.deployments.publisher!.replicas = 3; }));
         expect(signs(state)).toEqual({ publisher: 'Edited' });
-        expect(partsOf(state, 0).map(({ edited }) => edited)).toEqual([1, 0, 0, 0, 0]);
+        expect(partsOf(state, 0).map(({ edited }) => edited)).toEqual([1, 0, 0, 0, 0, 0]);
     });
 
     test('signs a value taken from elsewhere, and one of a ConfigMap', () => {

@@ -8,7 +8,7 @@ import { keyOf } from './fields';
 import { type DraftAction, reduce } from './reduce';
 import { changeRows } from './rows';
 import {
-    fieldName, fileOf, hintedSettings, jobState, noteOf, readyHint, wasHint,
+    codeJobs, fieldName, fileOf, hintedSettings, jobState, namesInUse, noteOf, readyHint, wasHint,
 } from './words';
 
 const after = (...actions: DraftAction[]) => actions.reduce(reduce, START);
@@ -206,7 +206,7 @@ describe('a row of a Job', () => {
             config: { source: { string: 'right' } }, maxAttempts: 3, start: undefined });
         expect(rows(withJob({}), view, change('job', 'download', 'update',
             'config changed, maxAttempts 1 -> 3, used by the next run'))).toEqual([{
-            name: 'download', removed: false, at: undefined,
+            name: 'download', removed: false, at: placeOf('jobs', 'download'),
             effect: 'config changed, used by the next run',
             // What is left out is the default, and no change.
             fields: [{ field: 'maxAttempts', before: '1', after: '3' },
@@ -217,10 +217,12 @@ describe('a row of a Job', () => {
     test('says whether a new one starts, and that one goes', () => {
         const effects = (...changes: ManifestChange[]) =>
             rows(withJob({}), withJob(null), ...changes)
-                .map(({ name, word, effect }) => [name, word, effect]);
+                .map(({ name, word, effect, at }) => [name, word, effect, at]);
         expect(effects(change('job', 'now', 'create', 'starts now'),
             change('job', 'download', 'delete', 'stops the current run'))).toEqual([
-            ['now', 'Added', 'starts now'], ['download', 'Removed', 'stops the current run'],
+            // Neither is in this draft: they lead nowhere.
+            ['now', 'Added', 'starts now', undefined],
+            ['download', 'Removed', 'stops the current run', undefined],
         ]);
     });
 
@@ -352,11 +354,43 @@ test('what a refused field is called', () => {
 });
 
 test('the state of a Job', () => {
-    expect(jobState(job('a', { runs_started: 0, active: 0 }))).toBe('never run');
-    expect(jobState(job('a', { result: 'failed' }))).toBe('failed');
-    expect(jobState(job('a', { result: null, active: 0, starting: 1, stopping: 0 }))).toBe('running');
-    expect(jobState(job('a', { result: null, active: 1, starting: 0, stopping: 1 }))).toBe('stopping');
-    expect(jobState(job('a', { result: null, active: 0, starting: 0, stopping: 0 }))).toBe('waiting');
+    expect(jobState(job('a', { runs_started: 0, active: 0 }))).toBe('Never run');
+    // The words of the Overview.
+    expect(jobState(job('a', { result: 'succeeded' }))).toBe('Done');
+    expect(jobState(job('a', { result: 'failed' }))).toBe('Failed');
+    expect(jobState(job('a', { result: 'cancelled' }))).toBe('Stopped');
+    expect(jobState(job('a', { result: null, active: 0, starting: 1, stopping: 0 }))).toBe('Running');
+    expect(jobState(job('a', { result: null, active: 1, starting: 0, stopping: 1 }))).toBe('Stopping');
+    expect(jobState(job('a', { result: null, active: 0, starting: 0, stopping: 0 }))).toBe('Waiting');
+});
+
+describe('the Jobs that are set in code', () => {
+    const WORKLOADS = [workload('app'), job('nightly'), job('managed'), job('launched')];
+    const live = received({
+        view: viewWith(all => { all.jobs = { managed: { agent: 'Collector' } }; }) });
+    const names = (state: DraftState) => codeJobs(state, WORKLOADS).map(({ name }) => name);
+
+    test('are those that neither the manifest nor the draft has', () => {
+        expect(names(after(live))).toEqual(['nightly', 'launched']);
+        const taken = viewWith(all => { all.jobs = { managed: {}, nightly: {} }; });
+        expect(names(after(live, ...drafted(taken).slice(1)))).toEqual(['launched']);
+    });
+
+    test('are not joined by one of the manifest that the draft removes', () => {
+        const removed = after(live, ...drafted(VIEW).slice(1));
+        expect(names(removed)).toEqual(['nightly', 'launched']);
+        expect(fileOf(removed, WORKLOADS)).not.toContain('managed');
+    });
+
+    test('keep their names for themselves, and so do those of the draft', () => {
+        const removed = after(live, ...drafted(VIEW).slice(1));
+        // Not `managed`, which can be written again.
+        expect(namesInUse(removed, VIEW, WORKLOADS))
+            .toEqual(['collector', 'publisher', 'nightly', 'launched']);
+        const view = viewWith(all => { all.jobs = { extra: {}, nightly: {} }; });
+        expect(namesInUse(after(live), view, WORKLOADS))
+            .toEqual(['collector', 'publisher', 'extra', 'nightly', 'launched']);
+    });
 });
 
 describe('the file to keep', () => {

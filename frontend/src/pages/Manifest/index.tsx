@@ -15,16 +15,17 @@ import { Changes } from './Changes';
 import { ConfigMaps } from './ConfigMaps';
 import { GoTo, Index } from './Contents';
 import { Deployments } from './Deployments';
-import { refusals, viewOf } from './draft';
+import { baseOf, refusals, viewOf } from './draft';
 import { partsOf } from './entries';
 import styles from './Manifest.module.css';
-import { Capacity, Jobs } from './Others';
+import { Jobs } from './Jobs';
+import { Capacity } from './Others';
 import { Routes } from './Routes';
 import { Services } from './Services';
 import { useDraft, useStillUnderPointer } from './useDraft';
 import { useStillField } from './useStillField';
 import { Whereabouts } from './whereabouts';
-import { noteOf } from './words';
+import { codeJobs, noteOf } from './words';
 import { Yaml } from './Yaml';
 
 const VIEWS = [{ value: 'form', label: 'Form' }, { value: 'yaml', label: 'YAML' }];
@@ -40,8 +41,11 @@ function Elsewhere({ lines }: { lines: string[] }) {
     );
 }
 
-const Form = memo(function Form({ live, data }: { live: ManifestState; data: EngineState }) {
+const Form = memo(function Form({ data, whereabouts }: {
+    data: EngineState; whereabouts: Whereabouts;
+}) {
     const { state } = useDraft();
+    const live = baseOf(state);
     const view = viewOf(state);
     const { workloads } = data;
     const wrong = state.draft !== null && !state.draft.view;
@@ -54,7 +58,7 @@ const Form = memo(function Form({ live, data }: { live: ManifestState; data: Eng
             <Services live={live} view={view} />
             <Routes live={live} view={view} />
             <Capacity live={live} view={view} />
-            <Jobs workloads={workloads} />
+            <Jobs live={live} view={view} workloads={workloads} whereabouts={whereabouts} />
         </fieldset>
     );
 });
@@ -80,8 +84,7 @@ function Loaded({ live, data, refusal, answered }: {
     const isForm = shown === 'form';
     const index = {
         whereabouts: useWhereabouts(body, isForm),
-        parts: partsOf(state,
-            data.workloads.filter(item => item.workload_type === 'job').length),
+        parts: partsOf(state, codeJobs(state, data.workloads).length),
     };
     const { note, tone } = noteOf(state, answered && !refusal);
     // Just opened, the state may be of the last visit: it is not one to apply on.
@@ -112,7 +115,7 @@ function Loaded({ live, data, refusal, answered }: {
                 <div ref={body}>
                     {/* It stays, with what is open in it, and is not drawn at each key of the text. */}
                     <Activity mode={isForm ? 'visible' : 'hidden'}>
-                        <Form live={live} data={data} />
+                        <Form data={data} whereabouts={index.whereabouts} />
                     </Activity>
                     {!isForm && <Yaml />}
                 </div>
