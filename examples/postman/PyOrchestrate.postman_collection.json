@@ -81,6 +81,10 @@
     {
       "key": "manifestInstance",
       "value": ""
+    },
+    {
+      "key": "manifestJobs",
+      "value": "null"
     }
   ],
   "item": [
@@ -551,6 +555,7 @@
                   "    // Stored as JSON strings, quotes included, so the bodies below use them as they are.",
                   "    pm.collectionVariables.set(\"manifestYaml\", JSON.stringify(data.yaml));",
                   "    pm.collectionVariables.set(\"manifestInstance\", JSON.stringify(data.instance));",
+                  "    pm.collectionVariables.set(\"manifestJobs\", \"null\");",
                   "    pm.collectionVariables.set(\"manifestGeneration\", data.generation);",
                   "}"
                 ]
@@ -590,7 +595,21 @@
               }
             }
           },
-          "response": []
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    // The versions of the Jobs that were previewed: **Apply manifest** checks them.",
+                  "    pm.collectionVariables.set(\"manifestJobs\", JSON.stringify(pm.response.json().jobs));",
+                  "}"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Apply manifest",
@@ -616,7 +635,7 @@
             "description": "Applies the manifest. With `prune` set to true it also removes what the manifest no longer lists. After a change, send **Get manifest** again. Needs `pyorchestrate-web --allow-control`.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"yaml\": {{manifestYaml}},\n  \"expected_generation\": {{manifestGeneration}},\n  \"expected_instance\": {{manifestInstance}},\n  \"prune\": false\n}",
+              "raw": "{\n  \"yaml\": {{manifestYaml}},\n  \"expected_generation\": {{manifestGeneration}},\n  \"expected_instance\": {{manifestInstance}},\n  \"expected_jobs\": {{manifestJobs}},\n  \"prune\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"

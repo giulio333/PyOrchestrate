@@ -37,6 +37,8 @@ class PreviewRequest(BaseModel):
     yaml: StrictStr
     expected_generation: StrictInt
     expected_instance: StrictStr | None = None
+    expected_jobs: dict[str, StrictStr | None] | None = None
+    """The ``jobs`` of the preview to apply."""
 
 
 class ApplyRequest(PreviewRequest):
@@ -142,6 +144,7 @@ def add_manifest_routes(
             "prune": prune,
             "expected_generation": body.expected_generation,
             "expected_instance": body.expected_instance,
+            "expected_jobs": body.expected_jobs,
         }
         # Any answer will do: it tells a wrong address from a slow apply.
         client.send_command("commands", timeout=CHECK_TIMEOUT)

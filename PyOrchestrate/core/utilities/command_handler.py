@@ -479,6 +479,7 @@ class CommandHandler:
             "prune": False,
             "expected_generation": None,
             "expected_instance": None,
+            "expected_jobs": None,
         }
         if unknown := args[1].keys() - options.keys():
             raise CommandException(f"Unknown options: {sorted(unknown)}", 400)
@@ -490,6 +491,12 @@ class CommandHandler:
             raise CommandException("expected_generation must be an integer", 400)
         if not isinstance(options["expected_instance"], (str, type(None))):
             raise CommandException("expected_instance must be a string", 400)
+        jobs = options["expected_jobs"]
+        if jobs is not None and not (
+            isinstance(jobs, dict)
+            and all(isinstance(item, (str, type(None))) for item in jobs.values())
+        ):
+            raise CommandException("expected_jobs must map names to versions", 400)
         try:
             document = check_document(args[0])
             runtime = runtime_of(self.orchestrator)

@@ -443,3 +443,162 @@ def test_the_last_job_can_go_only_when_a_deployment_stays(start):
     document["jobs"] = {}
     with pytest.raises(ManifestError, match="at least one Deployment or Job"):
         apply(engine, document, prune=True)
+
+
+def named_as_it_is(engine: Orchestrator, **fields: Any) -> dict[str, Any]:
+    """The document of what is running, with the code Job ``job`` added to it."""
+    document = document_of(engine)
+    document["jobs"] = {"job": {"agent": "Download", **fields}}
+    return document
+
+
+TAKEN = "managed by the manifest from now on"
+
+
+def test_taking_over_an_ended_job_does_not_start_it(start):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    engine.apply(job(config={"url": "right"}))
+    before = ended(engine)
+    document = named_as_it_is(engine, config={"url": "right"})
+    generation = engine.generation
+
+    result = apply(engine, document)
+
+    assert rows(result) == [("job", "job", "update", TAKEN)]
+    assert result.generation == generation + 1
+    # The same run of the same definition, not even edited.
+    assert engine.workload("job") == before
+    assert document_of(engine)["jobs"]["job"]["config"] == {"url": "right"}
+    assert rows(apply(engine, document)) == []
+    del document["jobs"]
+    assert rows(apply(engine, document, prune=True)) == [("job", "job", "delete", "")]
+
+
+def test_taking_over_with_changes_says_both(start):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    engine.apply(job(config={"url": "wrong", "path": Path("/y")}))
+    ended(engine)
+    document = named_as_it_is(engine, config={"url": "right"}, maxAttempts=2)
+
+    result = apply(engine, document)
+
+    detail = f"{TAKEN}, config changed, maxAttempts 1 -> 2, used by the next run"
+    assert rows(result) == [("job", "job", "update", detail)]
+    assert engine.workload("job").runs_started == 1
+    assert runtime_of(engine).describe()["code_only"] == [
+        {"path": ["jobs", "job", "config", "path"], "text": '"/y"'}
+    ]
+    engine.run_job("job")
+    assert ended(engine).result.value == "succeeded"
+
+
+def test_a_broken_job_can_be_taken_over_as_it_is(start):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    shared_url(engine, "right")
+    engine.apply(job(refs=URL, start="manual"))
+    engine.remove_config_map("site")
+    document = named_as_it_is(
+        engine, configRefs={"url": {"configMap": "site"}}, start="manual"
+    )
+    assert rows(apply(engine, document)) == [("job", "job", "update", TAKEN)]
+
+
+def test_a_job_taken_over_stays_managed_when_the_program_applies_it_again(start):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    engine.apply(job(start="manual"))
+    apply(engine, named_as_it_is(engine, start="manual"))
+    generation = engine.generation
+    engine.apply(job(start="manual"))
+    assert engine.generation == generation
+    engine.apply(job(start="manual", max_attempts=4))
+    assert engine.generation == generation + 1
+    assert document_of(engine)["jobs"]["job"]["maxAttempts"] == 4
+
+
+def edit_it(engine):
+    engine.apply(job(start="manual", max_attempts=4))
+
+
+def remove_it(engine):
+    engine.remove("job")
+    wait_for(lambda: not any(item.name == "job" for item in engine.workloads()))
+
+
+def define_it_again(engine):
+    remove_it(engine)
+    engine.apply(job(start="manual"))
+
+
+TOUCHED = "these Jobs were created, changed or removed meanwhile: job; try again"
+
+
+@pytest.mark.parametrize("meanwhile", [edit_it, remove_it, define_it_again])
+def test_a_job_the_program_touches_after_the_preview_is_refused(start, meanwhile):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    engine.apply(job(start="manual"))
+    document = named_as_it_is(engine)
+    preview = apply(engine, document, dry_run=True)
+    meanwhile(engine)
+    before = engine.resources()
+    options = {
+        "expected_generation": preview.generation,
+        "expected_jobs": preview.jobs,
+    }
+    # The generation is still the one of the preview: only this tells.
+    assert before.generation == preview.generation
+    for dry_run in (True, False):
+        with pytest.raises(ManifestConflict, match=f"^{TOUCHED}$"):
+            apply(engine, document, dry_run=dry_run, **options)
+    assert engine.resources() == before
+    assert apply(engine, document, dry_run=True).jobs != preview.jobs
+
+
+def test_a_job_the_program_creates_after_the_preview_is_refused(start):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    engine.apply(job(name="other", start="manual"))
+    document = named_as_it_is(engine)
+    preview = apply(engine, document, dry_run=True)
+    assert rows(preview) == [("job", "job", "create", "starts now")]
+    assert dict(preview.jobs) == {"job": None}
+    engine.apply(job(start="manual"))
+    with pytest.raises(ManifestConflict, match=f"^{TOUCHED}$"):
+        apply(engine, document, expected_jobs=preview.jobs)
+    assert engine.workload("job").runs_started == 0
+
+
+def test_a_run_after_the_preview_does_not_make_it_old(start):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    engine.apply(job(start="manual"))
+    document = named_as_it_is(engine, start="manual", maxAttempts=2)
+    preview = apply(engine, document, dry_run=True)
+    engine.run_job("job")
+    ended(engine)
+    result = apply(engine, document, expected_jobs=preview.jobs)
+    assert result.changes == preview.changes
+
+
+@pytest.mark.parametrize("meanwhile", [edit_it, define_it_again])
+def test_a_job_touched_during_the_check_is_refused(start, monkeypatch, meanwhile):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    engine.apply(job(start="manual"))
+    document = named_as_it_is(engine, maxAttempts=2)
+    runtime = runtime_of(engine)
+    plan = runtime._plan
+
+    def plan_then_touch_the_job(*args):
+        steps = plan(*args)
+        meanwhile(engine)
+        return steps
+
+    monkeypatch.setattr(runtime, "_plan", plan_then_touch_the_job)
+    with pytest.raises(ManifestConflict, match=f"^{TOUCHED}$"):
+        runtime.apply(document)
+    assert dict(engine.resources().jobs) == {}
