@@ -98,8 +98,8 @@ Deployment mostra le repliche pronte come un anello, la revisione e lo stato, og
 risultato o ciò che sta aspettando, e gli slot worker mostrano quanti sono in uso. Un nome apre
 la pagina del workload.
 
-Prima vengono i Job senza un risultato, poi quelli conclusi, dal più recente: oltre i cinque, i
-più vecchi vengono raccolti, ma mai uno fallito nell'ultima ora o in un momento sconosciuto. Un
+Prima vengono i Job in corso, poi quelli mai eseguiti, poi quelli conclusi, dal più recente: oltre
+i cinque, i più vecchi vengono raccolti, ma mai uno fallito nell'ultima ora o in un momento sconosciuto. Un
 Job è terminato quando è terminata la sua esecuzione nello storico; se questa manca, quando la
 console l'ha visto terminare; se non l'ha visto, il momento è sconosciuto.
 
@@ -114,7 +114,7 @@ fine. Un nuovo tentativo resta sulla riga dell'esecuzione fallita.
 | Segno | Significato |
 |---|---|
 | Linea verde | Una replica di un Deployment, sulla revisione corrente |
-| Linea grigia | Un'esecuzione su una revisione precedente, un'esecuzione precedente di un Job che è stato [rieseguito](/it/learn/orchestrator/jobs#rieseguire-un-job), o l'esecuzione di un workload poi sostituito da un altro con lo stesso nome |
+| Linea grigia | Un'esecuzione di un Deployment su una revisione precedente, un'esecuzione precedente di un Job che è stato [rieseguito](/it/learn/orchestrator/jobs#rieseguire-un-job), o l'esecuzione di un workload poi sostituito da un altro con lo stesso nome |
 | Linea nera (bianca nel tema scuro) | Un'esecuzione di un Job |
 | Punto sul bordo destro | L'agent è in esecuzione ora. Ha un alone verde solo per una replica di un Deployment sulla revisione corrente |
 | Croce | L'esecuzione è fallita |
@@ -150,8 +150,8 @@ prende il posto delle righe quando l'intervallo non contiene esecuzioni, a meno 
 La pagina di un Deployment dice quante repliche sono pronte, ne mostra le esecuzioni sulla stessa
 timeline ed elenca le repliche con l'identificatore del processo (`Thread` per un agent basato su
 thread), il tempo di attività, la CPU e la memoria; un thread non ha CPU o memoria proprie, quindi
-entrambe riportano `Not measured`. La pagina di un Job dice com'è terminato, o da quando è in
-esecuzione. **Logs**, accanto all'intervallo di tempo, porta a
+entrambe riportano `Not measured`. La pagina di un Job dice com'è terminato, da quando è in
+esecuzione, o `Never run` se non è mai stato eseguito. **Logs**, accanto all'intervallo di tempo, porta a
 [ciò che scrivono i suoi agent](#logs), e il nome di una replica a ciò che scrive quella.
 
 A destra:
@@ -161,7 +161,7 @@ A destra:
   dice quando non resta altro da eseguire. Il pulsante indica poi ciò che si sta ancora avviando o
   arrestando, o che è in attesa di uno slot.
 - **Cancel**, per un Job non concluso. La pagina chiede un'altra conferma prima di inviarlo.
-- **Run again**, per un Job concluso, comunque sia andata. Avvia subito, senza chiedere, una
+- **Run**, per un Job mai eseguito, e **Run again**, per uno concluso, comunque sia andata. Avvia subito, senza chiedere, una
   [nuova esecuzione](/it/learn/orchestrator/jobs#rieseguire-un-job), con i valori attuali delle
   ConfigMap. Il pulsante dice `Starting` finché la pagina non ha letto la nuova esecuzione, che la
   timeline mostra sulla riga della precedente.
@@ -169,7 +169,7 @@ A destra:
   configurazione, con la ConfigMap da cui proviene un valore. Richiede l'extra `manifest`.
 - **Agent**, per un Job, e per un Deployment senza l'extra `manifest`: solo la classe di agent.
 
-Scale, Cancel e Run again richiedono `--allow-control` sul server web e il
+Scale, Cancel e Run richiedono `--allow-control` sul server web e il
 [permesso dell'orchestrator](#permessi-richiesti). Senza, la pagina spiega perché non si può
 modificare nulla.
 
@@ -312,7 +312,7 @@ dall'orchestrator: dopo aver modificato un file, riavvialo.
 
 ### Quanto dura una modifica
 
-Uno scale, un annullamento o una riesecuzione dalla console, come quelli della CLI, e una modifica
+Uno scale, un annullamento o un'esecuzione dalla console, come quelli della CLI, e una modifica
 applicata dalla pagina Manifest cambiano l'orchestrator in esecuzione. Non scrivono alcun file.
 Dopo un riavvio, l'orchestrator dichiara di nuovo ciò che dice il tuo programma o il tuo manifest.
 
@@ -456,7 +456,7 @@ qualsiasi client:
 | Comando | Necessario per |
 |---|---|
 | `list_workloads`, `ps`, `history` | Tutto. Se ne manca uno, la console mostra il rifiuto al posto dei dati |
-| `commands` | Offrire Scale, Cancel e Run again |
+| `commands` | Offrire Scale, Cancel e Run |
 | `stats` | Processo, CPU e memoria delle repliche. Senza, quelle celle restano vuote e la pagina spiega perché |
 | `get_manifest` | Le impostazioni di un Deployment e la pagina Manifest |
 | `agent_classes` | Le pagine Agents e il link da un workload alla sua classe. Senza, le pagine dicono cosa consentire |
@@ -465,7 +465,7 @@ qualsiasi client:
 | `logs` | La pagina Logs. Senza, non viene raccolto nulla e la pagina dice cosa consentire |
 | `scale_workload` | Scale |
 | `cancel_job` | Cancel |
-| `rerun_job` | Run again |
+| `run_job` | Run e Run again |
 | `apply_manifest` | Anteprima e applicazione nella pagina Manifest |
 
 Ogni preset li consente tutti tranne gli ultimi cinque. Questi sono nel preset `development`, e sono
@@ -643,7 +643,7 @@ server ricevono un sì. I programmi che non inviano `Origin`, come `curl`, non h
 | `GET` | `/api/workloads/{name}` | Ispeziona un workload |
 | `POST` | `/api/workloads/{name}/scale` | Imposta il numero di repliche di un Deployment con `{"replicas": 0}` |
 | `POST` | `/api/workloads/{name}/cancel` | Annulla un Job |
-| `POST` | `/api/workloads/{name}/rerun` | Riesegue un Job concluso |
+| `POST` | `/api/workloads/{name}/run` | Esegue un Job, per la prima volta o di nuovo |
 | `GET` | `/api/orchestrator/stats` | Legge le statistiche degli agent e dell'orchestrator |
 | `GET` | `/api/history` | Legge lo storico degli eventi |
 | `GET` | `/api/history/stats` | Legge le statistiche aggregate sugli eventi |
@@ -665,7 +665,7 @@ L'interfaccia non espone endpoint per avviare, arrestare o riavviare gli agent, 
 ## Cosa si può modificare
 
 `/api/console` dice a un client con quale orchestrator parla il server e se può cambiare le repliche di
-un Deployment, annullare un Job o rieseguirlo:
+un Deployment, annullare un Job o eseguirlo:
 
 ```bash
 curl http://127.0.0.1:8000/api/console
@@ -677,7 +677,7 @@ curl http://127.0.0.1:8000/api/console
 | `socket` | Indirizzo dell'orchestrator, il valore di `--socket` |
 | `can_scale` | `--allow-control` è impostato e l'orchestrator consente `scale_workload` |
 | `can_cancel` | `--allow-control` è impostato e l'orchestrator consente `cancel_job` |
-| `can_rerun` | `--allow-control` è impostato e l'orchestrator consente `rerun_job` |
+| `can_run` | `--allow-control` è impostato e l'orchestrator consente `run_job` |
 | `read_only` | Perché il client non dovrebbe offrire modifiche: manca `--allow-control`, oppure i [permessi dei comandi](/it/cli/configuration#permessi-dei-comandi) dell'orchestrator non consentono nessuno dei tre comandi, o non consentono `commands`. `null` quando è possibile almeno una modifica |
 
 Un orchestrator che non consente il comando `commands` non dice cos'altro consente, quindi ogni

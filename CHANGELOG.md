@@ -167,13 +167,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   orchestrator with some workloads together with the console. See
   [Web Console](https://pyorchestrate.mintlify.app/cli/web-interface#web-console).
 
-- A Job that has a result can run again under its name: `Orchestrator.rerun()`,
-  `pyorchestrate rerun NAME`, **Run again** on the page of the Job in the web console,
-  `POST /api/workloads/{name}/rerun` and the MCP tool `rerun_job`. The new run has its
-  own `workload_id`, counts its attempts from zero and takes the ConfigMap values
-  published now; the history keeps both. The new command `rerun_job` is allowed by the
-  `development` preset and by `allowed_commands=None`. See
+- A Job is a definition with runs of its own. `Orchestrator.run_job()`,
+  `pyorchestrate run-job NAME`, **Run** and **Run again** on the page of the Job in the
+  web console, `POST /api/workloads/{name}/run` and the MCP tool `run_job` start a run,
+  the first or a later one. Each run has its own `workload_id`, counts its attempts
+  from zero and takes the ConfigMap values published at that moment; the history keeps
+  them all. The new command `run_job` is allowed by the `development` preset and by
+  `allowed_commands=None`. See
   [Run a Job again](https://pyorchestrate.mintlify.app/learn/orchestrator/jobs#run-a-job-again).
+
+- `JobSpec(..., start="manual")` defines a Job that waits for `run_job` instead of
+  starting at once. It does not keep a `STOP_ON_EMPTY` orchestrator open. See
+  [Choose when it starts](https://pyorchestrate.mintlify.app/learn/orchestrator/jobs#choose-when-it-starts).
+
+- `apply()` with the name of a Job that is already there edits it: agent,
+  configuration, plugins, attempt limit and `start`. It never starts it: the next run
+  uses the new definition, and an open run ends as it started. A program that reuses a
+  name for new work calls `run_job()` too. See
+  [Correct a Job](https://pyorchestrate.mintlify.app/learn/orchestrator/jobs#correct-a-job).
+
+- Workload snapshots have `start`, `runs_started` and `edited_since_run`, `null` for a
+  Deployment. `runs_started` is `0` for a Job that never ran, whose `result` is `null`
+  as during a run.
 
 - `ps` and `stats` name the `workload` of each agent and the template `revision`
   it runs, `null` outside a workload. In the history, the `data` of an
@@ -184,7 +199,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `history` also returns `instance`, which changes when the orchestrator is
   restarted, and `now`, its clock, comparable with the events' `t_wall`.
   `pyorchestrate-web` has a new `GET /api/console` endpoint that says which
-  orchestrator it talks to and whether it can scale, cancel and rerun. See
+  orchestrator it talks to and whether it can scale, cancel and run. See
   [What Can Be Changed](https://pyorchestrate.mintlify.app/cli/web-interface#what-can-be-changed).
 
 - `pyorchestrate validate` and `pyorchestrate run` check and run a YAML manifest

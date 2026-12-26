@@ -292,7 +292,7 @@ pyorchestrate status --socket tcp://192.0.2.10:5555
 ```
 
 <Warning title="Nessuna autenticazione del trasporto">
-L'interfaccia di comando non aggiunge autenticazione né cifratura a ZeroMQ. Qualsiasi client che raggiunge la porta può eseguire ogni comando in `allowed_commands`, compresi `shutdown`, `apply_manifest`, `scale_workload`, `cancel_job` e `rerun_job`, leggere le configurazioni degli agent restituite da `ps` e, tramite `invoke`, chiamare ogni capability dei Service, anche quelle con effetti collaterali quando `invoke-control` è consentito. Non esporla a una rete non fidata: preferisci il bind predefinito su loopback, e proteggine uno più ampio con regole di firewall, una rete privata e permessi dei comandi restrittivi. L'orchestrator scrive un avviso nel log all'avvio ogni volta che il suo indirizzo è raggiungibile da altri host.
+L'interfaccia di comando non aggiunge autenticazione né cifratura a ZeroMQ. Qualsiasi client che raggiunge la porta può eseguire ogni comando in `allowed_commands`, compresi `shutdown`, `apply_manifest`, `scale_workload`, `cancel_job` e `run_job`, leggere le configurazioni degli agent restituite da `ps` e, tramite `invoke`, chiamare ogni capability dei Service, anche quelle con effetti collaterali quando `invoke-control` è consentito. Non esporla a una rete non fidata: preferisci il bind predefinito su loopback, e proteggine uno più ampio con regole di firewall, una rete privata e permessi dei comandi restrittivi. L'orchestrator scrive un avviso nel log all'avvio ogni volta che il suo indirizzo è raggiungibile da altri host.
 </Warning>
 
 ## Permessi dei comandi
@@ -345,7 +345,7 @@ scale_workload
 stats
 status
 cancel_job
-rerun_job
+run_job
 ```
 
 <Warning>

@@ -1,9 +1,9 @@
 ---
 title: Job
-description: Esegui attività finite e ispeziona il risultato finale.
+description: Definisci attività finite, eseguile, correggile ed eseguile di nuovo.
 ---
 
-Un Job esegue un tentativo alla volta finché non riesce, esaurisce il numero massimo di tentativi o viene annullato. Questo Job genera un report e permette fino a due tentativi.
+Un Job è un'attività che finisce. Lo definisci una volta, e ogni sua esecuzione fa un tentativo alla volta finché non riesce, esaurisce il numero massimo di tentativi o viene annullata. Questo Job genera un report e permette fino a due tentativi.
 
 ```python
 from PyOrchestrate import JobSpec, Orchestrator
@@ -26,7 +26,7 @@ assert orchestrator.workload("report").result is OutcomeKind.SUCCEEDED
 
 Con la modalità predefinita `STOP_ON_EMPTY`, `join()` attende il Job e arresta l'orchestrator quando tutte le attività sono terminate. Dopo l'arresto, leggi il risultato con `workload(name)`. Se il Job fallisce, lo snapshot include un campo `reason` e la [cronologia degli eventi](/it/advanced/orchestrator-internals/event-bus) registra gli eventi dei tentativi.
 
-Applica nuovamente la stessa specifica effettiva per ottenere il Job esistente, incluso il risultato finale. Per eseguirlo di nuovo, usa [`rerun`](#rieseguire-un-job). Un retry riparte dall'inizio, a meno che l'agent non usi un checkpoint.
+Applicare di nuovo lo stesso Job non cambia nulla e ne restituisce lo snapshot. Per eseguirlo di nuovo, usa [`run_job`](#rieseguire-un-job). Un retry riparte dall'inizio, a meno che l'agent non usi un checkpoint.
 
 Il tentativo successivo parte 1, 2, 4, 8 e 16 secondi dopo quello fallito, poi ogni 30 secondi. L'[esempio sul retry](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_job_retry.py) esegue un Job che riesce al terzo tentativo.
 
@@ -34,22 +34,67 @@ L'agent può leggere in `self.runtime.attempt` a quale tentativo si trova, a par
 
 Usa `orchestrator.cancel("report")` per annullare un Job attivo. L'annullamento restituisce uno snapshot della richiesta accettata mentre il tentativo completa l'arresto. Per un'attività che deve rimanere attiva, usa un [Deployment](/it/learn/orchestrator/deployments).
 
-## Rieseguire un Job
+## Scegliere quando parte
 
-Un Job che ha un risultato, sia esso riuscito, fallito o annullato, può essere eseguito di nuovo con lo stesso nome:
+Un Job parte appena viene definito. Con `start="manual"` aspetta che qualcuno lo esegua:
 
 ```python
-orchestrator.rerun("report")
+orchestrator.apply(JobSpec("report", Report, start="manual"))
+orchestrator.run_job("report")
 ```
 
-oppure dall'esterno del programma, con `pyorchestrate rerun report` o con il pulsante nella pagina del Job della [console web](/it/cli/web-interface#pagina-di-un-workload).
+`start` conta solo quando il Job viene definito: cambiarlo dopo non fa partire nulla. Fino alla prima esecuzione, nello snapshot `runs_started` è `0` e `result` è `None`, come durante un'esecuzione: leggili insieme.
 
-La nuova esecuzione parte dall'ultima specifica applicata, dall'inizio, e i suoi tentativi si contano da zero. I valori collegati a una [ConfigMap](/it/learn/orchestrator/config-maps) sono quelli pubblicati ora: puoi quindi correggerne uno ed eseguire di nuovo il Job. Le altre impostazioni restano quelle che hai applicato.
+## Correggere un Job
 
-La nuova esecuzione ha un proprio `workload_id` e prende il posto di quella conclusa: `workload("report")` restituisce la nuova, con `result` di nuovo a `None` finché non termina. La [cronologia degli eventi](/it/advanced/orchestrator-internals/event-bus) conserva gli eventi di entrambe, ciascuno con il suo `workload_id`. Un programma che attende il risultato di una specifica esecuzione dovrebbe confrontare il `workload_id` con quello restituito da `apply()` o `rerun()`.
+Applica un Job con lo stesso nome per cambiarne l'agent, la configurazione o il numero massimo di tentativi. **Questo non lo fa mai partire**: la prossima esecuzione usa la nuova definizione, e un'esecuzione in corso finisce com'era partita, tentativi rimasti compresi.
 
-`rerun` rifiuta con un `ValueError` un Job non ancora concluso: in esecuzione, in attesa di uno slot worker o di un retry, oppure annullato ma ancora in fase di arresto. Lo stesso accade quando manca una ConfigMap o una chiave di cui ha bisogno. In questi casi l'ultimo risultato viene conservato. Se due client lo chiedono nello stesso momento, uno dei due viene rifiutato. Senza uno slot worker libero, la nuova esecuzione ne attende uno.
+```python
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator, RunMode
+from PyOrchestrate.core.agent import BaseThreadAgent
+
+
+class Download(BaseThreadAgent):
+    class Config(BaseThreadAgent.Config):
+        url: str = ""
+
+    config: Config
+
+    def execute(self) -> None:
+        super().execute()
+        self.logger.info(f"Downloading {self.config.url}")
+
+
+def download(url: str) -> JobSpec:
+    return JobSpec("download", AgentTemplate(Download, Download.Config(url=url)))
+
+
+orchestrator = Orchestrator(Orchestrator.Config(run_mode=RunMode.DAEMON))
+orchestrator.start()
+orchestrator.apply(download("https://example.com/wrong"))
+# Once it has failed:
+orchestrator.apply(download("https://example.com/right"))
+orchestrator.run_job("download")
+```
+
+Nello snapshot, `edited_since_run` è vero finché l'ultima esecuzione ha usato un'altra definizione. Per fermare un'esecuzione in corso che hai appena corretto, prima annullala.
+
+## Rieseguire un Job
+
+`run_job` esegue un Job che non è già in esecuzione, sia esso riuscito, fallito, annullato o mai eseguito. Dall'esterno del programma, usa `pyorchestrate run-job report` o il pulsante nella pagina del Job della [console web](/it/cli/web-interface#pagina-di-un-workload).
+
+L'esecuzione parte dall'inizio e conta i suoi tentativi da zero. I valori collegati a una [ConfigMap](/it/learn/orchestrator/config-maps) sono quelli pubblicati ora.
+
+Ogni esecuzione ha un proprio `workload_id` e prende il posto della precedente in `workload("report")`. La [cronologia degli eventi](/it/advanced/orchestrator-internals/event-bus) conserva gli eventi di tutte. Un programma che attende il risultato di una specifica esecuzione dovrebbe confrontare il `workload_id` con quello restituito da `apply()` o `run_job()`.
+
+`run_job` solleva un `ValueError`, e l'ultimo risultato viene conservato, quando:
+
+- l'ultima esecuzione non è conclusa: è in corso, attende uno slot worker o un retry, oppure è stata annullata e si sta ancora arrestando;
+- manca una ConfigMap o una chiave di cui il Job ha bisogno;
+- qualcun altro ha eseguito o modificato il Job nello stesso momento.
+
+Senza uno slot worker libero, la nuova esecuzione ne attende uno.
 
 <Note>
-In modalità `STOP_ON_EMPTY`, un orchestrator in attesa in `join()` si arresta quando non resta nulla da eseguire, e da quel momento nessun Job può essere rieseguito. Finché altre attività lo mantengono attivo un Job può essere rieseguito, e `join()` attende anche la nuova esecuzione. Usa `RunMode.DAEMON` per mantenere disponibile l'orchestrator.
+In modalità `STOP_ON_EMPTY`, un orchestrator in attesa in `join()` si arresta quando non resta nulla da eseguire. Un Job che aspetta di essere eseguito non lo tiene aperto. Usa `RunMode.DAEMON` per mantenere disponibile l'orchestrator.
 </Note>

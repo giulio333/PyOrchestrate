@@ -213,7 +213,7 @@ pyorchestrate workloads
 pyorchestrate workload-status worker
 pyorchestrate scale worker 0
 pyorchestrate cancel report
-pyorchestrate rerun report
+pyorchestrate run-job report
 ```
 
 Ogni operazione accetta `--socket` e `--format`. Uno `scale` o un `cancel` riuscito
@@ -221,10 +221,10 @@ restituisce lo stesso snapshot dello stato, con il numero di repliche o l'annull
 accettato e i conteggi attuali dei tentativi. I tentativi possono continuare ad arrestarsi
 dopo la risposta.
 
-`rerun` avvia una [nuova esecuzione di un Job](/it/learn/orchestrator/jobs#rieseguire-un-job)
-che ha un risultato, e restituisce lo snapshot della nuova esecuzione, con un altro
-`workload_id`, `result` di nuovo a `null` e il conteggio dei soli suoi tentativi. Risponde
-`409` per un Job non concluso, per un Deployment e quando non esiste più una ConfigMap o una
+`run-job` avvia un'[esecuzione di un Job](/it/learn/orchestrator/jobs#rieseguire-un-job), la
+prima o un'altra, e ne restituisce lo snapshot, con un altro `workload_id`, `result` di
+nuovo a `null` e il conteggio dei soli suoi tentativi. Risponde `409` per un Job la cui
+ultima esecuzione non è conclusa, per un Deployment e quando non esiste più una ConfigMap o una
 chiave di cui il Job ha bisogno, e `404` per un nome sconosciuto.
 
 Applica i workload e pubblica le ConfigMap da Python o con un [manifest](#apply).
@@ -235,8 +235,12 @@ pronte da almeno `min_ready_time`, `spec_version`, `template_revision` e un arra
 `instance_revisions` con le revisioni e il numero di istanze di ciascuna, in ordine di
 revisione. Questi campi contengono solo metadati.
 
+Tre campi riguardano i Job, e sono `null` per un Deployment: `start`, `auto` o `manual`;
+`runs_started`, che è `0` per un Job mai eseguito; e `edited_since_run`, vero quando la
+prossima esecuzione usa una definizione diversa dall'ultima.
+
 I nomi dei comandi usati nel trasporto e nei permessi sono `list_workloads`,
-`workload_status`, `scale_workload`, `cancel_job` e `rerun_job`.
+`workload_status`, `scale_workload`, `cancel_job` e `run_job`.
 
 ## `apply`
 

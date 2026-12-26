@@ -215,7 +215,7 @@ pyorchestrate workloads
 pyorchestrate workload-status worker
 pyorchestrate scale worker 0
 pyorchestrate cancel report
-pyorchestrate rerun report
+pyorchestrate run-job report
 ```
 
 Each operation accepts `--socket` and `--format`. A successful scale or
@@ -223,11 +223,11 @@ cancel returns the same snapshot as status, with the accepted target or
 cancellation and the current attempt counts. Attempts can continue stopping
 after the response.
 
-`rerun` starts a [new run of a Job](/learn/orchestrator/jobs#run-a-job-again) that has
-a result, and returns the snapshot of the new run, with another `workload_id`,
-`result` back to `null` and only its own attempts counted. It answers `409` for a
-Job that has not ended, for a Deployment and when a ConfigMap or key the Job needs
-is gone, and `404` for an unknown name.
+`run-job` starts a [run of a Job](/learn/orchestrator/jobs#run-a-job-again), the first
+or another one, and returns its snapshot, with another `workload_id`, `result` back to
+`null` and only its own attempts counted. It answers `409` for a Job whose last run has
+not ended, for a Deployment and when a ConfigMap or key the Job needs is gone, and
+`404` for an unknown name.
 
 Apply workloads and publish ConfigMaps through Python or a [manifest](#apply).
 ConfigMaps hold non-sensitive values.
@@ -237,8 +237,12 @@ ready for at least `min_ready_time`, `spec_version`, `template_revision`
 and an `instance_revisions` array of revision and instance counts, ordered
 by revision. These fields contain metadata only.
 
+Three fields are for Jobs, and `null` for a Deployment: `start`, `auto` or `manual`;
+`runs_started`, which is `0` for a Job that never ran; and `edited_since_run`, true
+when the next run uses another definition than the last one.
+
 The command names used on the transport and in permissions are
-`list_workloads`, `workload_status`, `scale_workload`, `cancel_job` and `rerun_job`.
+`list_workloads`, `workload_status`, `scale_workload`, `cancel_job` and `run_job`.
 
 ## `apply`
 

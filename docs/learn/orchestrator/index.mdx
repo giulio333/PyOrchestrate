@@ -50,11 +50,11 @@ orchestrator.apply(JobSpec("sales", AgentTemplate(TitledReport, config)))
 
 ## Manage workloads
 
-Read the state of one workload with `workload(name)`, or retrieve all workloads with `workloads()`. While the orchestrator is running, you can also request cancellation of a Job, [run an ended Job again](/learn/orchestrator/jobs#run-a-job-again) or change the number of Deployment replicas:
+Read the state of one workload with `workload(name)`, or retrieve all workloads with `workloads()`. While the orchestrator is running, you can also request cancellation of a Job, [run a Job again](/learn/orchestrator/jobs#run-a-job-again) or change the number of Deployment replicas:
 
 ```python
 orchestrator.cancel("report")       # Request cancellation of the Job
-orchestrator.rerun("report")        # Run it again, once it has ended
+orchestrator.run_job("report")      # Run it again, once it has ended
 orchestrator.scale("workers", 2)   # Request two Deployment replicas
 ```
 

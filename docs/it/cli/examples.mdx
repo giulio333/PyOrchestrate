@@ -73,11 +73,11 @@ pyorchestrate workloads
 pyorchestrate workload-status worker
 pyorchestrate scale worker 0
 pyorchestrate cancel report
-pyorchestrate rerun report
+pyorchestrate run-job report
 ```
 
 `scale` imposta il numero desiderato di repliche di un Deployment. `cancel` registra la
-richiesta di annullare un Job. `rerun` avvia una nuova esecuzione di un Job concluso. Lo
+richiesta di annullare un Job. `run-job` avvia un'esecuzione di un Job che non è in corso. Lo
 stato mostra lo snapshot risultante mentre i tentativi finiscono di arrestarsi.
 
 ## Interrogare lo storico degli eventi

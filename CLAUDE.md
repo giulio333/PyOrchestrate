@@ -102,7 +102,7 @@ Conventions that silently break things when ignored:
   `uv run mypy` must stay clean, and it is a required check in CI.
 
 The CLI (`pyorchestrate`, `PyOrchestrate/cli.py`) exposes `create`, `ps`,
-`status`, `workloads`, `workload-status`, `scale`, `cancel`, `rerun`, `commands`, `shutdown`, `history`,
+`status`, `workloads`, `workload-status`, `scale`, `cancel`, `run-job`, `commands`, `shutdown`, `history`,
 `history-stats`, `stats` and `agents`, all speaking to `CommandInterface` over ZeroMQ.
 `validate` and `run` are local: they compile a YAML manifest into the public
 specs (`PyOrchestrate/manifest/`) and run it in the foreground. `apply` sends a

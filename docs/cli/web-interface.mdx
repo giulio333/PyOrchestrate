@@ -46,7 +46,7 @@ Default settings:
 | `--port` | `8000` | HTTP server port |
 | `--socket` | `tcp://127.0.0.1:5555` | Orchestrator ZeroMQ address |
 | `--enable-auth` | disabled | Require bearer-token authentication |
-| `--allow-control` | disabled | Permit scale, cancel and rerun requests, and manifest previews and changes |
+| `--allow-control` | disabled | Permit scale, cancel and run requests, and manifest previews and changes |
 | `--auth-token` | none | Token required when authentication is enabled |
 
 The option is named `--socket` for compatibility, but it expects a ZeroMQ TCP address.
@@ -101,8 +101,8 @@ Deployment shows its ready replicas as a ring, its revision and its state, each
 Job its result or what it is waiting for, and the worker slots show how many are
 in use. A name opens the page of the workload.
 
-Jobs without a result come first, then the ended ones, the latest first: beyond
-five, the older ones are folded, but never one that failed in the last hour or at
+Jobs that are going on come first, then those that never ran, then the ended ones,
+the latest first: beyond five, the older ones are folded, but never one that failed in the last hour or at
 a time not known. A Job ended when its run in the history did; without that run,
 when the console saw it end, and if it did not, the time is not known.
 
@@ -118,7 +118,7 @@ A retry stays on the row of the run that failed.
 | Mark | Meaning |
 |---|---|
 | Green line | A replica of a Deployment, on the current revision |
-| Grey line | A run on an older revision, an earlier run of a Job that was [run again](/learn/orchestrator/jobs#run-a-job-again), or a run of a workload since replaced by another with the same name |
+| Grey line | A run of a Deployment on an older revision, an earlier run of a Job that was [run again](/learn/orchestrator/jobs#run-a-job-again), or a run of a workload since replaced by another with the same name |
 | Black line (white in the dark theme) | A run of a Job |
 | Dot at the right edge | The agent is running now. It has a green halo only for a replica of a Deployment on the current revision |
 | Cross | The run failed |
@@ -154,7 +154,7 @@ if there is one. `Nothing ran in the last 15 minutes` (or `hour`, `6 hours`,
 The page of a Deployment says how many replicas are ready, shows its runs on the
 same timeline, and lists the replicas with their process id (`Thread` for a thread
 agent), uptime, CPU and memory; a thread has no CPU or memory of its own, so both
-read `Not measured`. The page of a Job says how it ended, or since when it runs.
+read `Not measured`. The page of a Job says how it ended, since when it runs, or `Never run`.
 **Logs**, beside the time range, leads to [what its agents write](#logs), and the
 name of a replica to what that one writes.
 
@@ -166,7 +166,8 @@ On the right:
   still starting or stopping, or that it is waiting for a slot.
 - **Cancel**, for a Job that has not ended. The page asks once more before
   sending it.
-- **Run again**, for a Job that has ended, however it did. It starts a
+- **Run**, for a Job that never ran, and **Run again**, for one that has ended,
+  however it did. It starts a
   [new run](/learn/orchestrator/jobs#run-a-job-again) at once, without asking, with
   the ConfigMap values of now. The button says `Starting` until the page has read
   the new run, which the timeline shows on the row of the one before.
@@ -176,7 +177,7 @@ On the right:
 - **Agent**, for a Job, and for a Deployment without the `manifest` extra: the agent
   class alone.
 
-Scale, Cancel and Run again need `--allow-control` on the web server and the
+Scale, Cancel and Run need `--allow-control` on the web server and the
 [orchestrator's permission](#what-the-orchestrator-must-allow). Without them the
 page says why nothing can be changed.
 
@@ -321,7 +322,7 @@ has loaded: after you edit a file, start it again.
 
 ### How Long a Change Lasts
 
-A scale, a cancel or a rerun from the console, like the CLI's, and a change applied
+A scale, a cancel or a run from the console, like the CLI's, and a change applied
 from the Manifest page change the running orchestrator. They write no file. After a
 restart, the orchestrator declares again what your program or your manifest file
 says.
@@ -473,7 +474,7 @@ console as to any client:
 | Command | Needed for |
 |---|---|
 | `list_workloads`, `ps`, `history` | Everything. Without one of them the console shows the refusal instead of the data |
-| `commands` | Offering Scale, Cancel and Run again at all |
+| `commands` | Offering Scale, Cancel and Run at all |
 | `stats` | Process, CPU and memory of the replicas. Without it those cells stay empty and the page says why |
 | `get_manifest` | The Settings of a Deployment and the Manifest page |
 | `agent_classes` | The Agents pages, and the link from a workload to its class. Without it the pages say what to allow |
@@ -482,7 +483,7 @@ console as to any client:
 | `logs` | The Logs page. Without it nothing is collected, and the page says what to allow |
 | `scale_workload` | Scale |
 | `cancel_job` | Cancel |
-| `rerun_job` | Run again |
+| `run_job` | Run and Run again |
 | `apply_manifest` | Preview and Apply on the Manifest page |
 
 Every preset allows all but the last five. Those are in the `development` preset,
@@ -668,7 +669,7 @@ Programs that send no `Origin`, such as `curl`, need nothing more.
 | `GET` | `/api/workloads/{name}` | Inspect one workload |
 | `POST` | `/api/workloads/{name}/scale` | Set a Deployment target with `{"replicas": 0}` |
 | `POST` | `/api/workloads/{name}/cancel` | Cancel a Job |
-| `POST` | `/api/workloads/{name}/rerun` | Run an ended Job again |
+| `POST` | `/api/workloads/{name}/run` | Run a Job, for the first time or again |
 | `GET` | `/api/orchestrator/stats` | Read agent and orchestrator statistics |
 | `GET` | `/api/history` | Read event history |
 | `GET` | `/api/history/stats` | Read aggregated event statistics |
@@ -702,7 +703,7 @@ curl http://127.0.0.1:8000/api/console
 | `socket` | Orchestrator address, the value of `--socket` |
 | `can_scale` | `--allow-control` is set and the orchestrator allows `scale_workload` |
 | `can_cancel` | `--allow-control` is set and the orchestrator allows `cancel_job` |
-| `can_rerun` | `--allow-control` is set and the orchestrator allows `rerun_job` |
+| `can_run` | `--allow-control` is set and the orchestrator allows `run_job` |
 | `read_only` | Why the client should offer no change: `--allow-control` is missing, or the orchestrator's [command permissions](/cli/configuration#command-permissions) allow none of the three commands, or do not allow `commands`. `null` when at least one change is possible |
 
 An orchestrator that does not allow the `commands` command does not say what else
