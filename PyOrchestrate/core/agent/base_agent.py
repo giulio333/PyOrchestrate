@@ -128,7 +128,7 @@ class AgentRuntime:
     """Which start of the agent's place in its workload this is, from 1.
 
     In a Job it is the attempt number: 1, then 2 at the first retry. It starts
-    again from 1 when the Job is run again with `rerun`.
+    again from 1 at every run of the Job.
 
     In a Deployment it counts how many times this replica was started,
     replacements after a successful exit included: it is not a number of

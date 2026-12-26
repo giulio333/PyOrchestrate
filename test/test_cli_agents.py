@@ -178,11 +178,15 @@ def test_agents_older_revision_and_class_without_description():
         "id": "app.Worker",
         "name": "Worker",
         "module": "app",
-        "workloads": [{"name": "swap", "type": "deployment", "current": False}],
+        "workloads": [
+            {"name": "swap", "type": "deployment", "current": False},
+            {"name": "once", "type": "job", "current": False},
+        ],
         "error": "RuntimeError",
     }
     response = {"status": "success", "data": {"classes": [broken]}}
     table = OutputFormatter.format_response("agent_classes", response)
+    assert "once (current run)" in table
     assert "swap (older revision)" in table and "cannot be described" in table
     card = OutputFormatter.format_response("agent_class", response)
     assert "Cannot be described: RuntimeError" in card

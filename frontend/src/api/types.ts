@@ -18,6 +18,11 @@ export interface Workload {
     spec_version: number;
     template_revision: number;
     instance_revisions: { revision: number; instances: number }[];
+    /** This and the next two are null for a Deployment. */
+    start: 'auto' | 'manual' | null;
+    /** 0 for a Job that never ran. */
+    runs_started: number | null;
+    edited_since_run: boolean | null;
 }
 
 interface AgentState {
@@ -61,7 +66,7 @@ export interface ConsoleInfo {
     socket: string;
     can_scale: boolean;
     can_cancel: boolean;
-    can_rerun: boolean;
+    can_run: boolean;
     read_only: string | null;
 }
 

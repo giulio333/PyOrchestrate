@@ -36,7 +36,7 @@ L'interfaccia di comando dell'orchestrator deve essere abilitata. Vedi [Configur
 | Opzione | Predefinito | Descrizione |
 |---|---|---|
 | `--address` | `tcp://127.0.0.1:5555` | Indirizzo ZeroMQ dell'interfaccia di comando dell'orchestrator |
-| `--allow-control` | disabilitata | Espone anche `scale_workload`, `cancel_job`, `rerun_job` e le capability dichiarate con effetti collaterali |
+| `--allow-control` | disabilitata | Espone anche `scale_workload`, `cancel_job`, `run_job` e le capability dichiarate con effetti collaterali |
 | `--service NAME` | tutti | Mostra solo le capability di questo Service; ripetila per indicarne altri. Vedi [Tool delle capability](#tool-delle-capability) |
 | `--timeout` | `5.0` | Secondi di attesa dell'orchestrator per ogni chiamata a un tool; deve essere positivo. Il tool di una capability può attendere di più, vedi [Tool delle capability](#tool-delle-capability) |
 
@@ -95,11 +95,11 @@ Usa `--allow-control` per esporre la modifica delle repliche dei Deployment, l'a
 | `list_capabilities` | `capabilities` | Capability di ogni Service, o di uno solo, con lo stato e la readiness delle sue repliche |
 | `scale_workload` | `scale_workload` | Imposta il numero di repliche di un Deployment, con `--allow-control` |
 | `cancel_job` | `cancel_job` | Annulla un Job, con `--allow-control` |
-| `rerun_job` | `rerun_job` | [Riesegue un Job concluso](/it/learn/orchestrator/jobs#rieseguire-un-job), con `--allow-control` |
+| `run_job` | `run_job` | [Esegue un Job, per la prima volta o di nuovo](/it/learn/orchestrator/jobs#rieseguire-un-job), con `--allow-control` |
 
 I tool restituiscono l'oggetto `data` della risposta descritta in [Comandi runtime](/it/cli/runtime-commands). L'errore di un comando, come un agent sconosciuto o un comando negato, torna al modello come errore del tool, con il codice e il messaggio dell'orchestrator, per esempio `404: Agent ghost not found`.
 
-`scale_workload`, `cancel_job` e `rerun_job` sono contrassegnati come non di sola lettura, e gli ultimi due anche come distruttivi: un Job annullato non può riprendere, solo ripartire dall'inizio, e ogni riesecuzione svolge di nuovo il lavoro del Job. La richiesta di confermare una chiamata dipende dal client e dalle sue impostazioni. `shutdown` non viene mai esposto.
+`scale_workload`, `cancel_job` e `run_job` sono contrassegnati come non di sola lettura, e gli ultimi due anche come distruttivi: un Job annullato non può riprendere, solo ripartire dall'inizio, e ogni esecuzione svolge di nuovo il lavoro del Job. La richiesta di confermare una chiamata dipende dal client e dalle sue impostazioni. `shutdown` non viene mai esposto.
 
 Oltre a questi, ogni capability di un Service è un tool a sé, descritto più avanti.
 
@@ -129,7 +129,7 @@ Di solito i client MCP leggono l'elenco dei tool una sola volta, quando si conne
 
 ## Permessi
 
-`--allow-control` decide solo quali tool vengono elencati: quelli di controllo e le capability con effetti collaterali. Cosa è consentito lo decide sempre `allowed_commands` dell'orchestrator, la stessa impostazione che vale per la CLI e per l'interfaccia web: con il preset `production`, per esempio, `scale_workload`, `cancel_job` e `rerun_job` sono elencati, ma ogni chiamata restituisce `403: Command 'scale_workload' is not allowed`. Vedi [Permessi dei comandi](/it/cli/configuration#permessi-dei-comandi).
+`--allow-control` decide solo quali tool vengono elencati: quelli di controllo e le capability con effetti collaterali. Cosa è consentito lo decide sempre `allowed_commands` dell'orchestrator, la stessa impostazione che vale per la CLI e per l'interfaccia web: con il preset `production`, per esempio, `scale_workload`, `cancel_job` e `run_job` sono elencati, ma ogni chiamata restituisce `403: Command 'scale_workload' is not allowed`. Vedi [Permessi dei comandi](/it/cli/configuration#permessi-dei-comandi).
 
 Lo stesso vale per le capability con effetti collaterali: `--allow-control` le elenca, ma per chiamarne una serve anche `invoke-control` in `allowed_commands`. I preset `production` e `read_only` consentono `invoke` senza `invoke-control`, quindi lì un tool di questo tipo risponde `403`; il valore predefinito, `allowed_commands=None`, li consente entrambi. Vedi [Permessi delle capability](/it/learn/agents/capabilities#permessi).
 

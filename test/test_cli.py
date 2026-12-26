@@ -629,23 +629,23 @@ def test_scale_cli_updates_workload(cli_response, orchestrator):
     assert orchestrator.workload("worker").desired_replicas == 0
 
 
-def test_rerun_cli_runs_an_ended_job_again(cli_response, orchestrator):
+def test_run_job_cli_runs_an_ended_job_again(cli_response, orchestrator):
     from PyOrchestrate import AgentTemplate, JobSpec
     from test.test_workload_lifecycle import Finite, wait_for
 
     first = orchestrator.apply(JobSpec("report", AgentTemplate(Finite)))
     wait_for(lambda: orchestrator.workload("report").result is not None)
-    args = ArgumentParser.create_parser().parse_args(["rerun", "report"])
+    args = ArgumentParser.create_parser().parse_args(["run-job", "report"])
     ArgumentParser.prepare_command_from_args(args)
     response = cli_response(args.command[0], args.command[1:])
     assert response["data"]["workload_id"] != str(first.workload_id)
 
-    refused = cli_response("rerun_job", ["worker"])
+    refused = cli_response("run_job", ["worker"])
     assert (refused["status"], refused["code"]) == ("error", 409)
 
 
-def test_rerun_takes_the_options_of_cancel():
+def test_run_job_takes_the_options_of_cancel():
     parse = ArgumentParser.create_parser().parse_args
     options = ["report", "--socket", "tcp://127.0.0.1:1", "--format", "json"]
-    rerun, cancel = (vars(parse([name, *options])) for name in ("rerun", "cancel"))
-    assert {**rerun, "command": None} == {**cancel, "command": None}
+    run, cancel = (vars(parse([name, *options])) for name in ("run-job", "cancel"))
+    assert {**run, "command": None} == {**cancel, "command": None}

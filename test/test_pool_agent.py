@@ -218,6 +218,31 @@ class TestPoolAgentTeardown(unittest.TestCase):
         self.assertEqual(pool.orchestrator.worker_pool.occupied_count, 0)
 
 
+def test_a_child_that_nobody_runs_does_not_keep_the_pool_open():
+    class Pool(PoolThreadAgent):
+        class Config(PoolThreadAgent.Config):
+            execution_interval = 0.05
+            workloads = [
+                JobSpec("child", ChildAgent),
+                JobSpec("idle", ChildAgent, start="manual"),
+            ]
+            orchestrator_config = OrchestratorConfig(enable_command_interface=False)
+
+        config: Config
+
+    # Without a limit: it ends when its orchestrator does.
+    pool = Pool(name="pool")
+    pool.start()
+    try:
+        pool.join(timeout=10)
+        assert not pool.is_alive()
+        assert pool.orchestrator.workload("child").result is OutcomeKind.SUCCEEDED
+        idle = pool.orchestrator.workload("idle")
+        assert (idle.runs_started, idle.result) == (0, None)
+    finally:
+        pool.control_events.stop_event.set()
+
+
 def test_pool_preloads_local_maps_before_child_specs(tmp_path):
     from test.test_template_revisions import run_spawn_scenario
 

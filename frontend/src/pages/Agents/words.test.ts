@@ -4,7 +4,7 @@ import { ANSWER, described, failed, sampler } from './fake';
 import {
     agentHref, classesNote, classNote, connections, currentClass, explained, firstParagraph, kindOf, lastPart,
     isRunning, lifeGroups, listed, loopReplaced, namedAmong, notYet, openAt, orderClasses, outcome,
-    place, signMeans,
+    place, revisionWord, signMeans,
 } from './words';
 import { live, workload } from '../../timeline/fake';
 
@@ -216,6 +216,16 @@ test('of two classes with one name, each runs with the agents of its revision', 
     expect(runs(agent(1))).toEqual([true, false]);
     expect(runs(agent(1), agent(2))).toEqual([true, true]);
     expect(runs(agent(2))).toEqual([false, true]);
+});
+
+test('a Job is not rolled out: an edit is for its next run', () => {
+    const { before, after, answer } = versions();
+    expect(revisionWord(answer, after, api(1))).toBe('Not rolled out yet');
+    expect(revisionWord(answer, before, api(1))).toBe('Older revision');
+    expect(revisionWord(answer, after, api(1, 2))).toBeUndefined();
+    const edited = { ...api(1), workload_type: 'job' as const };
+    expect(revisionWord(answer, after, edited)).toBe('For the next run');
+    expect(revisionWord(answer, before, edited)).toBe('In the current run');
 });
 
 test('a class that no replica has yet is waiting for its rollout', () => {

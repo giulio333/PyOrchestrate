@@ -482,7 +482,7 @@
           "response": []
         },
         {
-          "name": "Rerun job",
+          "name": "Run job",
           "request": {
             "method": "POST",
             "header": [
@@ -492,7 +492,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/workloads/{{job}}/rerun",
+              "raw": "{{baseUrl}}/api/workloads/{{job}}/run",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -500,10 +500,10 @@
                 "api",
                 "workloads",
                 "{{job}}",
-                "rerun"
+                "run"
               ]
             },
-            "description": "Starts a finished Job again.",
+            "description": "Runs a Job, for the first time or again.",
             "body": {
               "mode": "raw",
               "raw": "{}",

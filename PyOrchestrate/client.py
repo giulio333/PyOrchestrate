@@ -15,7 +15,7 @@ WORKLOAD_COMMANDS = {
     "workload-status": "workload_status",
     "scale": "scale_workload",
     "cancel": "cancel_job",
-    "rerun": "rerun_job",
+    "run-job": "run_job",
 }
 
 

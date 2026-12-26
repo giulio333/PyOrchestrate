@@ -68,12 +68,8 @@ def job_retry(engine, path, now):
     engine.apply(job)
     wait_for(lambda: engine.workload("job").next_retry_delay is not None)
     engine.apply_config_map(ConfigMapSpec("defaults", {"values": [2]}))
-    try:
-        engine.apply(job)
-    except ValueError as error:
-        assert "Conflicting workload" in str(error)
-    else:
-        raise AssertionError("different resolved template accepted for Job")
+    # The same Job: the open run keeps the values it started with.
+    assert engine.apply(job).spec_version == 1
     now[0] += 2
     engine._controller.wake()
     wait_for(lambda: engine.workload("job").result is OutcomeKind.SUCCEEDED)
@@ -87,7 +83,7 @@ def job_retry(engine, path, now):
         repeated.spec_version,
         repeated.template_revision,
         repeated.attempts_started,
-    ) == (1, 1, 2)
+    ) == (2, 1, 2)
     assert repeated.instance_revisions == ()
 
 

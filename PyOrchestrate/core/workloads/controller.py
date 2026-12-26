@@ -34,7 +34,9 @@ from PyOrchestrate.core.workloads.state import (
     AcceptedDeployment,
     ClassInUse,
     Instance,
+    JobTicket,
     RevisionCount,
+    Run,
     WorkloadRef,
     WorkloadSnapshot,
     WorkloadState,
@@ -189,25 +191,16 @@ class WorkloadController:
             if state is not None:
                 self._refuse_removing(state)
             if state is None:
-                self._states[spec.name] = WorkloadState(prepared)
-                self._remember_class(spec)
-                return
-            previous = state.prepared.spec
-            if isinstance(previous, DeploymentSpec) and isinstance(
-                spec, DeploymentSpec
-            ):
-                state.update_deployment(prepared)
-                self._remember_class(spec)
-                return
-            if (
-                not isinstance(previous, JobSpec)
-                or not isinstance(spec, JobSpec)
-                or state.revision.template_key != prepared.template_key
-                or previous.max_attempts != spec.max_attempts
-            ):
+                state = self._states[spec.name] = WorkloadState(prepared)
+                if isinstance(spec, JobSpec) and spec.start == "auto":
+                    state.start_run()
+            elif type(state.prepared.spec) is not type(spec):
                 raise ValueError(f"Conflicting workload spec for {spec.name!r}")
-            # Equal settings may come from another source, which a rerun reads.
-            state.prepared = prepared
+            elif isinstance(spec, JobSpec):
+                state.update_job(prepared)
+            else:
+                state.update_deployment(prepared)
+            self._remember_class(spec)
 
         result = self._submit_workload(apply, spec.name)
         assert result is not None
@@ -282,49 +275,57 @@ class WorkloadController:
             raise WorkloadTypeError(f"{name!r} is not a Job")
         return state
 
-    def _ended_job(self, name: str) -> WorkloadState:
+    def _job_without_open_run(self, name: str) -> WorkloadState:
         state = self._job(name)
         self._refuse_removing(state)
-        if state.result is None:
+        if state.has_open_run:
             # Also while a cancelled attempt has not stopped yet.
             raise ValueError(f"Job {name!r} has not ended")
         return state
 
-    def ended_job(self, name: str) -> tuple[UUID, JobSpec]:
-        """Return the identifier of an ended Job and the spec it was applied with."""
+    def job_to_run(self, name: str) -> JobTicket:
+        """Return what `run_job` needs to start a run of a Job without an open one."""
 
         def read():
-            state = self._ended_job(name)
+            state = self._job_without_open_run(name)
             assert state.prepared.source is not None
-            return state.id, state.prepared.source
+            return JobTicket(state.id, state.spec_version, state.prepared.source)
 
         return self._submit(read)
 
-    def rerun(self, prepared: PreparedSpec, ended: UUID) -> WorkloadSnapshot:
-        """Replace a Job, the ended run of which is given, with a new run."""
+    def run_job(self, prepared: PreparedSpec, ticket: JobTicket) -> WorkloadSnapshot:
+        """Start a run of a Job, unless it is no longer the one of the ticket."""
         name = prepared.spec.name
 
-        def rerun():
-            if self._ended_job(name).id != ended:
-                raise ValueError(f"Job {name!r} was run again meanwhile")
+        def run():
+            state = self._job_without_open_run(name)
+            if state.id != ticket.run_id:
+                raise ValueError(f"Job {name!r} was run or defined again meanwhile")
+            if state.spec_version != ticket.spec_version:
+                raise ValueError(f"Job {name!r} was changed meanwhile")
             self._refuse_outdated(prepared, "run the Job again")
-            self._states[name] = WorkloadState(prepared)
+            state.start_run(prepared)
 
-        result = self._submit_workload(rerun, name)
+        result = self._submit_workload(run, name)
         assert result is not None
         return result
 
     def cancel(self, name: str) -> WorkloadSnapshot:
         def cancel():
-            state = self._job(name)
-            if state.result is None:
-                state.cancelled = True
-                if all(item.key is None for item in state.instances.values()):
-                    state.result = OutcomeKind.CANCELLED
+            self._cancel_run(self._job(name))
 
         result = self._submit_workload(cancel, name)
         assert result is not None
         return result
+
+    @staticmethod
+    def _cancel_run(state: WorkloadState) -> None:
+        """Cancel the open run of a Job, if it has one."""
+        run = state.run
+        if run is not None and run.result is None:
+            run.cancelled = True
+            if all(item.key is None for item in state.instances.values()):
+                run.result = OutcomeKind.CANCELLED
 
     def arm(self) -> None:
         if not self.closed.is_set():
@@ -348,10 +349,10 @@ class WorkloadController:
     def _close(self) -> None:
         self._closing = True
         for state in self._states.values():
-            state.cancelled = True
-            if isinstance(state.prepared.spec, JobSpec) and state.result is None:
-                if all(item.key is None for item in state.instances.values()):
-                    state.result = OutcomeKind.CANCELLED
+            if isinstance(state.prepared.spec, JobSpec):
+                self._cancel_run(state)
+            elif state.run is not None:
+                state.run.cancelled = True
 
     def observe(
         self, key: AttemptKey, *, active: bool = False, ready: bool | None = None
@@ -514,7 +515,10 @@ class WorkloadController:
             ):
                 name = f"{name}-{instance_id.hex}"
             state.instances[instance_id] = Instance(
-                instance_id, name, state.revision, intent_order=next(self._intents)
+                instance_id,
+                name,
+                state.launch_revision,
+                intent_order=next(self._intents),
             )
         for item in state.instances.values():
             if (
@@ -538,7 +542,8 @@ class WorkloadController:
             instance.admission_order = next(self._admissions)
             instance.generation = key.generation
             instance.key = key
-            state.attempts_started += 1
+            assert state.run is not None  # Without one it has no instances.
+            state.run.attempts_started += 1
             self._attempts[key] = (state, instance)
             try:
                 self._launch(instance.revision, instance.name, key, state.ref)
@@ -548,6 +553,8 @@ class WorkloadController:
     def _snapshot(self, state: WorkloadState, now: float) -> WorkloadSnapshot:
         instances = tuple(state.instances.values())
         spec = state.prepared.spec
+        job = spec if isinstance(spec, JobSpec) else None
+        run = state.run or Run()
         counts = Counter(item.revision.number for item in instances)
         return WorkloadSnapshot(
             spec.name,
@@ -567,8 +574,8 @@ class WorkloadController:
                 and available_at <= now
                 for item in instances
             ),
-            state.result,
-            state.attempts_started,
+            run.result,
+            run.attempts_started,
             min(
                 (
                     item.eligible_at - now
@@ -580,9 +587,12 @@ class WorkloadController:
             (
                 "startup budget expired; waiting for launch to settle"
                 if any(item.startup_expired for item in instances)
-                else state.reason
+                else run.reason
             ),
             state.spec_version,
             state.revision.number,
             tuple(RevisionCount(number, counts[number]) for number in sorted(counts)),
+            job.start if job else None,
+            state.runs_started if job else None,
+            state.edited_since_run if job else None,
         )

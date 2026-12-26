@@ -1,6 +1,7 @@
 // What the page says: of the draft, beside a field, and in the file to keep.
 import type { ManifestState, ManifestView, Workload } from '../../api/types';
 import { type Note, settled } from '../headline';
+import { neverRan } from '../jobs';
 import { differences } from './differences';
 import { type DraftState, isPreviewed, viewOf, yamlOf } from './draft';
 import { lookUp, type Path, routesOf } from './edits';
@@ -88,7 +89,9 @@ export function readyHint(workload: Workload | undefined): string {
     return settled(workload) ? `${ready} ready` : `${ready} of ${desired_replicas} ready`;
 }
 
-export function jobState({ result, stopping, active, starting }: Workload): string {
+export function jobState(job: Workload): string {
+    const { result, stopping, active, starting } = job;
+    if (neverRan(job)) return 'never run';
     if (result) return result;
     if (stopping) return 'stopping';
     return active || starting ? 'running' : 'waiting';

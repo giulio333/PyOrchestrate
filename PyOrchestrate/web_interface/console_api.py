@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 
 _NO_CONTROL = "Start pyorchestrate-web with --allow-control to change anything."
 _NOT_ALLOWED = (
-    "The orchestrator does not allow scale, cancel and rerun: add scale_workload, "
-    "cancel_job and rerun_job to its command permissions, or use the development "
+    "The orchestrator does not allow scale, cancel and run: add scale_workload, "
+    "cancel_job and run_job to its command permissions, or use the development "
     "preset."
 )
 _NOT_TOLD = (
@@ -103,20 +103,20 @@ def add_console_routes(
         allowed = _allowed_commands(client)
         can_scale = allow_control and "scale_workload" in (allowed or ())
         can_cancel = allow_control and "cancel_job" in (allowed or ())
-        can_rerun = allow_control and "rerun_job" in (allowed or ())
+        can_run = allow_control and "run_job" in (allowed or ())
         read_only = None
         if not allow_control:
             read_only = _NO_CONTROL
         elif allowed is None:
             read_only = _NOT_TOLD
-        elif not (can_scale or can_cancel or can_rerun):
+        elif not (can_scale or can_cancel or can_run):
             read_only = _NOT_ALLOWED
         return {
             "version": __version__,
             "socket": socket,
             "can_scale": can_scale,
             "can_cancel": can_cancel,
-            "can_rerun": can_rerun,
+            "can_run": can_run,
             "read_only": read_only,
         }
 

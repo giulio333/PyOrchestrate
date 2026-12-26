@@ -135,7 +135,7 @@ def test_web_scale_updates_the_shared_workload_snapshot(orchestrator):
     assert orchestrator.workload("app").desired_replicas == 1
 
 
-def test_web_rerun_needs_control_and_passes_on_a_refusal(orchestrator):
+def test_web_run_needs_control_and_passes_on_a_refusal(orchestrator):
     from fastapi.testclient import TestClient
 
     from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec
@@ -146,7 +146,7 @@ def test_web_rerun_needs_control_and_passes_on_a_refusal(orchestrator):
     first = orchestrator.apply(JobSpec("job", AgentTemplate(Finite)))
     wait_for(lambda: orchestrator.workload("job").result is not None)
     with TestClient(create_app(WebServerConfig(socket_path=ZMQ_ADDRESS))) as reader:
-        refused = reader.post("/api/workloads/job/rerun")
+        refused = reader.post("/api/workloads/job/run")
     assert refused.status_code == 403
     assert refused.json()["detail"] == "Workload control is disabled"
     assert orchestrator.workload("job").workload_id == first.workload_id
@@ -154,15 +154,15 @@ def test_web_rerun_needs_control_and_passes_on_a_refusal(orchestrator):
     with TestClient(
         create_app(WebServerConfig(socket_path=ZMQ_ADDRESS, allow_control=True))
     ) as writer:
-        accepted = writer.post("/api/workloads/job/rerun")
+        accepted = writer.post("/api/workloads/job/run")
         assert accepted.status_code == 200, accepted.text
         assert accepted.json()["data"]["workload_id"] != str(first.workload_id)
-        assert writer.post("/api/workloads/app/rerun").status_code == 409
-        assert writer.post("/api/workloads/absent/rerun").status_code == 404
+        assert writer.post("/api/workloads/app/run").status_code == 409
+        assert writer.post("/api/workloads/absent/run").status_code == 404
         # As for a cancel: "Try it out" sends the type a browser needs.
         paths = writer.get("/openapi.json").json()["paths"]
-    rerun, cancel = (
+    run, cancel = (
         paths[f"/api/workloads/{{name}}/{action}"]["post"]
-        for action in ("rerun", "cancel")
+        for action in ("run", "cancel")
     )
-    assert rerun["requestBody"] == cancel["requestBody"]
+    assert run["requestBody"] == cancel["requestBody"]

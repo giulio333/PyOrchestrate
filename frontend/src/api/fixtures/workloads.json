@@ -28,7 +28,10 @@
               "revision": 1,
               "instances": 3
             }
-          ]
+          ],
+          "start": null,
+          "runs_started": null,
+          "edited_since_run": null
         },
         {
           "name": "publisher",
@@ -52,7 +55,10 @@
               "revision": 1,
               "instances": 1
             }
-          ]
+          ],
+          "start": null,
+          "runs_started": null,
+          "edited_since_run": null
         },
         {
           "name": "nightly-report",
@@ -71,7 +77,10 @@
           "reason": null,
           "spec_version": 1,
           "template_revision": 1,
-          "instance_revisions": []
+          "instance_revisions": [],
+          "start": "auto",
+          "runs_started": 1,
+          "edited_since_run": false
         },
         {
           "name": "cleanup",
@@ -90,7 +99,10 @@
           "reason": "RuntimeError: disk full",
           "spec_version": 1,
           "template_revision": 1,
-          "instance_revisions": []
+          "instance_revisions": [],
+          "start": "auto",
+          "runs_started": 1,
+          "edited_since_run": false
         }
       ]
     },

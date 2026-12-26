@@ -138,13 +138,14 @@ def test_job_periodic_success_is_terminal_and_apply_is_idempotent(
             agent, agent.Config(path=path, limit=10, execution_interval=0.01)
         ),
     )
-    engine.apply(spec)
+    first = engine.apply(spec)
     wait_for(lambda: engine.workload("job").result is OutcomeKind.SUCCEEDED)
     assert engine.apply(spec).attempts_started == 1
     assert path.read_text().splitlines() == ["iteration"] * 10
-    with pytest.raises(ValueError):
-        engine.apply(JobSpec("job", AgentTemplate(Finite)))
-    assert engine.workload("job").result is OutcomeKind.SUCCEEDED
+    # Another agent is for the next run: the last one keeps its result.
+    edited = engine.apply(JobSpec("job", AgentTemplate(Finite)))
+    assert (edited.workload_id, edited.edited_since_run) == (first.workload_id, True)
+    assert (edited.result, edited.attempts_started) == (OutcomeKind.SUCCEEDED, 1)
 
 
 def test_stop_on_empty_waits_for_backoff_and_shutdown_revokes_retry(engine):
@@ -281,7 +282,7 @@ def test_attempt_counts_the_runs_of_a_job_from_one(engine, agent, tmp_path):
     wait_for(lambda: engine.workload("job").result is OutcomeKind.SUCCEEDED)
     assert path.read_text().splitlines() == ["1", "2"]
 
-    engine.rerun("job")
+    engine.run_job("job")
     wait_for(lambda: engine.workload("job").result is OutcomeKind.SUCCEEDED)
     assert path.read_text().splitlines() == ["1", "2", "1", "2"]
 

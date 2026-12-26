@@ -13,12 +13,16 @@ export function workload(name: string, changes: Partial<Workload> = {}): Workloa
         result: null, attempts_started: 1, next_retry_delay: null, reason: null,
         spec_version: 1, template_revision: 1,
         instance_revisions: [{ revision: 1, instances: 1 }],
+        start: null, runs_started: null, edited_since_run: null,
         ...changes,
     };
 }
 
 export function job(name: string, changes: Partial<Workload> = {}): Workload {
-    return workload(name, { workload_type: 'job', desired_replicas: null, ...changes });
+    return workload(name, {
+        workload_type: 'job', desired_replicas: null,
+        start: 'auto', runs_started: 1, edited_since_run: false, ...changes,
+    });
 }
 
 export function live(name: string, of: string, changes: Partial<Agent> = {}): Agent {

@@ -783,7 +783,12 @@ class Orchestrator(BaseClass):
             return self.capability_broker.apply_service(spec)
 
     def apply(self, spec: WorkloadSpec) -> WorkloadSnapshot:
-        """Accept workload intent and return its published status."""
+        """Accept workload intent and return its published status.
+
+        A Job starts when it is defined, unless its ``start`` is ``"manual"``. A Job
+        that is already there is only edited: its next run, which `run_job` starts,
+        uses the new definition, and an open run ends as it started.
+        """
         self._require_admissions()
         # Outside the lock, because it runs the agent's Config validator.
         maps = prepared_maps(self._controller.config_maps)
@@ -835,19 +840,20 @@ class Orchestrator(BaseClass):
             return self._controller.rollout(name)
 
     def cancel(self, name: str) -> WorkloadSnapshot:
-        """Cancel a Job unless it already has a terminal result."""
+        """Cancel the open run of a Job; without one, change nothing."""
         return self._controller.cancel(name)
 
-    def rerun(self, name: str) -> WorkloadSnapshot:
-        """Run a Job that has a result again, from the spec it was applied with.
+    def run_job(self, name: str) -> WorkloadSnapshot:
+        """Run a Job that has no open run, for the first time or again.
 
-        The new run has another ``workload_id`` and counts its attempts from zero.
-        It takes the place of the ended one in ``workload()`` and ``workloads()``;
-        the event history keeps both. Settings taken from a ConfigMap have the
-        values published now.
+        The run follows the definition applied last, from the beginning. It has a
+        ``workload_id`` of its own and counts its attempts from zero. It takes the
+        place of the one before in ``workload()`` and ``workloads()``; the event
+        history keeps them all. Settings taken from a ConfigMap have the values
+        published now.
 
         In ``RunMode.STOP_ON_EMPTY`` an orchestrator that is being joined ends with
-        its last workload, so a Job can run again only while something else runs;
+        its last workload, so a Job can run only while something else runs;
         ``join()`` then waits for the new run too.
 
         Args:
@@ -859,21 +865,22 @@ class Orchestrator(BaseClass):
         Raises:
             KeyError: If no workload has this name.
             WorkloadTypeError: If the workload is a Deployment.
-            ValueError: If the Job has not ended, which includes a cancelled one
-                still stopping, if it was run again meanwhile, or if its settings
-                are no longer valid, for example because a ConfigMap is gone.
+            ValueError: If the last run has not ended, which includes a cancelled
+                one still stopping, if the Job was run or changed meanwhile, or if
+                its settings are no longer valid, for example because a ConfigMap
+                is gone.
             RuntimeError: If the orchestrator is not running.
         """
         self._require_admissions()
-        ended, spec = self._controller.ended_job(name)
+        ticket = self._controller.job_to_run(name)
         maps = prepared_maps(self._controller.config_maps)
         try:
             # Outside the lock, because it runs the agent's Config validator.
-            prepared = prepare_spec(spec, config_maps=maps)
+            prepared = prepare_spec(ticket.spec, config_maps=maps)
         except Exception as error:
-            raise ValueError(f"Job {name!r} cannot run again: {error}") from error
+            raise ValueError(f"Job {name!r} cannot run: {error}") from error
         with self._changing():
-            return self._controller.rerun(prepared, ended)
+            return self._controller.run_job(prepared, ticket)
 
     def remove(self, name: str) -> None:
         """Stop a workload and forget it.

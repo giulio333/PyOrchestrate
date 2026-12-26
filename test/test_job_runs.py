@@ -1,4 +1,4 @@
-"""A Job that has a result is run again, over real orchestrators."""
+"""A Job is defined, edited and run, over real orchestrators."""
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event, Thread
@@ -13,7 +13,7 @@ from PyOrchestrate import (
     JobSpec,
     Orchestrator,
 )
-from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.attempt import OutcomeKind
 from PyOrchestrate.core.utilities.validation import check
 from PyOrchestrate.core.workloads.controller import WorkloadTypeError
@@ -73,7 +73,7 @@ def test_a_job_with_a_result_runs_again_as_another_run(engine, agent, result):
     first = ended(engine)
     assert first.result is result
 
-    accepted = engine.rerun("job")
+    accepted = engine.run_job("job")
     second = ended(engine)
 
     assert accepted.workload_id == second.workload_id != first.workload_id
@@ -88,7 +88,7 @@ def test_a_cancelled_job_runs_again_and_can_be_cancelled_again(engine):
         assert engine.workload("job").result is None
         engine.cancel("job")
         assert ended(engine).result is OutcomeKind.CANCELLED
-        engine.rerun("job")
+        engine.run_job("job")
 
 
 def test_every_attempt_of_the_limit_is_there_again(engine):
@@ -104,7 +104,7 @@ def test_every_attempt_of_the_limit_is_there_again(engine):
 
     engine.apply(JobSpec("job", AgentTemplate(Failing), max_attempts=2))
     assert fail_twice().attempts_started == 2
-    engine.rerun("job")
+    engine.run_job("job")
     second = fail_twice()
     assert (second.result, second.attempts_started) == (OutcomeKind.FAILED, 2)
 
@@ -112,7 +112,7 @@ def test_every_attempt_of_the_limit_is_there_again(engine):
 def test_the_history_tells_the_runs_apart(engine):
     engine.apply(JobSpec("job", AgentTemplate(Finite)))
     first = ended(engine)
-    engine.rerun("job")
+    engine.run_job("job")
     second = ended(engine)
 
     for name in ("agent_registered", "agent_terminated"):
@@ -132,17 +132,17 @@ def test_a_job_that_still_runs_is_refused(engine):
         assert agent.entered.wait(5)
         before = engine.workload("job")
         with pytest.raises(ValueError, match="'job' has not ended"):
-            engine.rerun("job")
+            engine.run_job("job")
         assert engine.workload("job").workload_id == before.workload_id
 
         # Cancelled, it is still the last attempt until that has stopped.
         assert engine.cancel("job").stopping == 1
         with pytest.raises(ValueError, match="'job' has not ended"):
-            engine.rerun("job")
+            engine.run_job("job")
     finally:
         agent.release.set()
     assert ended(engine).result is OutcomeKind.CANCELLED
-    engine.rerun("job")
+    engine.run_job("job")
     assert ended(engine).result is OutcomeKind.SUCCEEDED
 
 
@@ -150,7 +150,7 @@ def test_a_job_that_waits_is_refused(engine):
     engine.apply(JobSpec("retry", AgentTemplate(Failing), max_attempts=9))
     wait_for(lambda: engine.workload("retry").next_retry_delay is not None)
     with pytest.raises(ValueError, match="'retry' has not ended"):
-        engine.rerun("retry")
+        engine.run_job("retry")
     engine.cancel("retry")
 
     agent = gated()
@@ -159,7 +159,7 @@ def test_a_job_that_waits_is_refused(engine):
         assert agent.entered.wait(5)
         assert engine.apply(JobSpec("queued", AgentTemplate(Finite))).queued == 1
         with pytest.raises(ValueError, match="'queued' has not ended"):
-            engine.rerun("queued")
+            engine.run_job("queued")
     finally:
         agent.release.set()
 
@@ -167,14 +167,14 @@ def test_a_job_that_waits_is_refused(engine):
 def test_only_a_known_job_is_run_again(engine):
     engine.apply(DeploymentSpec("app", AgentTemplate(Finite), 0))
     with pytest.raises(WorkloadTypeError, match="'app' is not a Job"):
-        engine.rerun("app")
+        engine.run_job("app")
     with pytest.raises(KeyError):
-        engine.rerun("missing")
+        engine.run_job("missing")
     engine.apply(JobSpec("job", AgentTemplate(Finite)))
     ended(engine)
     engine.stop()
     with pytest.raises(RuntimeError):
-        engine.rerun("job")
+        engine.run_job("job")
 
 
 def test_without_a_free_slot_the_new_run_waits_for_one(engine):
@@ -184,11 +184,11 @@ def test_without_a_free_slot_the_new_run_waits_for_one(engine):
     try:
         engine.apply(JobSpec("held", AgentTemplate(agent)))
         assert agent.entered.wait(5)
-        accepted = engine.rerun("job")
+        accepted = engine.run_job("job")
         assert (accepted.queued, accepted.attempts_started) == (1, 0)
         assert accepted.result is None
         with pytest.raises(ValueError, match="'job' has not ended"):
-            engine.rerun("job")
+            engine.run_job("job")
     finally:
         agent.release.set()
     second = ended(engine)
@@ -229,7 +229,7 @@ def test_values_of_a_config_map_are_those_of_now(engine):
     ended(engine)
 
     engine.apply_config_map(ConfigMapSpec("site", {"label": "right"}))
-    engine.rerun("job")
+    engine.run_job("job")
     second = ended(engine)
 
     # Also in the fields the Config derives from them.
@@ -249,7 +249,7 @@ def test_the_spec_applied_last_is_the_one_that_runs_again(engine):
     assert same.workload_id == first.workload_id
 
     engine.apply_config_map(ConfigMapSpec("site", {"label": "b"}))
-    engine.rerun("job")
+    engine.run_job("job")
     ended(engine)
     assert [run[0] for run in seen] == ["a", "b"]
 
@@ -263,10 +263,10 @@ def test_a_config_map_that_is_gone_refuses_the_run(engine):
 
     engine.apply_config_map(ConfigMapSpec("site", {"renamed": "first"}))
     with pytest.raises(ValueError, match="'site' key 'label': key does not exist"):
-        engine.rerun("job")
+        engine.run_job("job")
     engine.remove_config_map("site")
     with pytest.raises(ValueError, match="'site' .*ConfigMap does not exist"):
-        engine.rerun("job")
+        engine.run_job("job")
     # The result of the last run is still there to read.
     assert engine.workload("job") == first
     assert len(seen) == 1
@@ -281,7 +281,7 @@ def test_the_settings_are_those_applied_whatever_happens_to_them_later(engine):
     config.other.append("b")
 
     for _ in range(2):
-        engine.rerun("job")
+        engine.run_job("job")
         ended(engine)
     assert seen == [("mine", "<mine>", ["a"])] * 3
 
@@ -304,12 +304,12 @@ def test_a_validator_that_breaks_refuses_the_run_as_any_other_reason(engine):
     first = ended(engine)
     Fragile.broken = True
     # Not a KeyError, which says that there is no such workload.
-    with pytest.raises(ValueError, match="'job' cannot run again.*region"):
-        engine.rerun("job")
+    with pytest.raises(ValueError, match="'job' cannot run.*region"):
+        engine.run_job("job")
     assert engine.workload("job") == first
 
 
-def test_of_two_reruns_at_once_one_is_refused(engine):
+def test_of_two_later_runs_at_once_one_is_refused(engine):
     """Both have seen the same result, and the first may be over before the other."""
     # The agent of the new run validates its Config too, and must not wait.
     together = Barrier(2, action=lambda: setattr(Slow, "meet", False))
@@ -333,7 +333,7 @@ def test_of_two_reruns_at_once_one_is_refused(engine):
     ended(engine)
     Slow.meet = True
     with ThreadPoolExecutor(2) as pool:
-        asked = [pool.submit(engine.rerun, "job") for _ in range(2)]
+        asked = [pool.submit(engine.run_job, "job") for _ in range(2)]
         errors = [future.exception() for future in asked]
 
     assert sorted(type(error) for error in errors if error) == [ValueError]
@@ -341,18 +341,18 @@ def test_of_two_reruns_at_once_one_is_refused(engine):
     assert len(Slow.runs) == 2
 
 
-def test_a_rerun_decided_on_an_older_run_is_refused(engine):
+def test_a_run_decided_on_an_older_one_is_refused(engine):
     """The one of two at once that comes when the other has already ended."""
 
     class Late(BaseThreadAgent):
-        """Its Config lets the other rerun go first, and waits for its result."""
+        """Its Config lets the other run go first, and waits for its result."""
 
         class Config(BaseThreadAgent.Config):
             @check("label", "could not check current run")
             def check_current_run(self) -> bool:
                 if Late.armed:
                     Late.armed = False
-                    engine.rerun("late")
+                    engine.run_job("late")
                     ended(engine, "late")
                 return True
 
@@ -364,8 +364,8 @@ def test_a_rerun_decided_on_an_older_run_is_refused(engine):
     engine.apply(JobSpec("late", AgentTemplate(Late)))
     first = ended(engine, "late")
     Late.armed = True
-    with pytest.raises(ValueError, match="'late' was run again meanwhile"):
-        engine.rerun("late")
+    with pytest.raises(ValueError, match="'late' was run or defined again meanwhile"):
+        engine.run_job("late")
     # The other one did run, and its result is not lost.
     assert not Late.armed
     assert engine.workload("late").result is OutcomeKind.SUCCEEDED
@@ -395,19 +395,290 @@ def test_a_config_map_that_changes_meanwhile_refuses_the_run(engine):
     first = ended(engine)
     Moving.armed = True
     with pytest.raises(ValueError, match="ConfigMap 'site' changed"):
-        engine.rerun("job")
+        engine.run_job("job")
     assert engine.workload("job") == first
-    engine.rerun("job")
+    engine.run_job("job")
     ended(engine)
 
 
-def test_a_rerun_is_no_change_of_the_resources(engine):
+def test_a_run_is_no_change_of_the_resources(engine):
     engine.apply(JobSpec("job", AgentTemplate(Finite)))
     ended(engine)
     before = engine.generation
-    engine.rerun("job")
+    engine.run_job("job")
     ended(engine)
     assert engine.generation == before
+
+
+def test_a_manual_job_waits_to_be_run(engine):
+    job = engine.apply(JobSpec("job", Finite, start="manual"))
+    assert (job.start, job.runs_started, job.result) == ("manual", 0, None)
+    assert (job.queued, job.active, job.attempts_started) == (0, 0, 0)
+    assert job.edited_since_run is False
+    # Cancelling what never ran does nothing, and shutting down neither.
+    assert engine.cancel("job") == job
+    engine.shutdown()
+    assert engine.workload("job").result is None
+
+
+def test_an_automatic_job_says_so(engine):
+    job = engine.apply(JobSpec("job", Finite))
+    assert (job.start, job.runs_started) == ("auto", 1)
+    app = engine.apply(DeploymentSpec("app", Finite, 0))
+    assert (app.start, app.runs_started, app.edited_since_run) == (None, None, None)
+
+
+def test_a_manual_job_does_not_keep_the_orchestrator_open():
+    """In STOP_ON_EMPTY, the default."""
+    engine = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+    engine.start()
+    try:
+        engine.apply(JobSpec("idle", Finite, start="manual"))
+        engine.apply(JobSpec("job", Finite))
+        joined = Thread(target=engine.join)
+        joined.start()
+        joined.join(8)
+        assert not joined.is_alive()
+        assert engine.workload("job").result is OutcomeKind.SUCCEEDED
+        idle = engine.workload("idle")
+        assert (idle.runs_started, idle.result) == (0, None)
+    finally:
+        engine.shutdown()
+
+
+def test_an_edit_starts_nothing(engine):
+    agent, seen = recorder()
+
+    def apply(label):
+        spec = JobSpec("job", AgentTemplate(agent, agent.Config(label=label)))
+        return engine.apply(spec)
+
+    first = apply("a")
+    ended(engine)
+    edited = apply("b")
+    assert (edited.workload_id, edited.runs_started) == (first.workload_id, 1)
+    assert edited.result is OutcomeKind.SUCCEEDED
+    assert (edited.spec_version, edited.template_revision) == (2, 2)
+    assert (edited.edited_since_run, edited.queued, edited.active) == (True, 0, 0)
+    # Back to what ran.
+    assert apply("a").edited_since_run is False
+    assert len(seen) == 1
+
+
+@pytest.mark.parametrize(
+    "changes, edited", [({"max_attempts": 2}, True), ({"start": "manual"}, False)]
+)
+def test_what_the_next_run_does_not_use_is_no_edit_of_it(engine, changes, edited):
+    engine.apply(JobSpec("job", Finite))
+    ended(engine)
+    job = engine.apply(JobSpec("job", Finite, **changes))
+    assert job.edited_since_run is edited
+    assert (job.spec_version, job.template_revision, job.runs_started) == (2, 1, 1)
+
+
+def test_a_setting_that_the_constructor_draws_from_the_day_is_an_edit(engine):
+    today = ["26"]
+    seen = []
+
+    class Daily(BaseThreadAgent):
+        class Config(BaseThreadAgent.Config):
+            def __init__(self, day=None, **kwargs):
+                super().__init__(**kwargs)
+                self.day = day or today[0]
+
+        config: Config
+
+        def execute(self):
+            super().execute()
+            seen.append(self.config.day)
+
+    spec = JobSpec("job", AgentTemplate(Daily, Daily.Config()))
+    engine.apply(spec)
+    ended(engine)
+    today[0] = "27"
+    # The same object is the same choice, whatever the default is by now.
+    same = engine.apply(spec)
+    assert (same.spec_version, same.edited_since_run) == (1, False)
+    edited = engine.apply(JobSpec("job", AgentTemplate(Daily, Daily.Config())))
+    assert (edited.spec_version, edited.edited_since_run) == (2, True)
+    engine.run_job("job")
+    ended(engine)
+    assert seen == ["26", "27"]
+
+
+def test_from_manual_to_automatic_starts_nothing(engine):
+    engine.apply(JobSpec("job", Finite, start="manual"))
+    job = engine.apply(JobSpec("job", Finite))
+    assert (job.start, job.runs_started, job.queued) == ("auto", 0, 0)
+
+
+class FiniteProcess(BaseProcessAgent):
+    def execute(self):
+        super().execute()
+
+
+def test_an_open_run_ends_as_it_started(engine):
+    now = [100.0]
+    engine._controller._clock = lambda: now[0]
+    engine.apply(JobSpec("job", Failing, max_attempts=2))
+    wait_for(lambda: engine.workload("job").next_retry_delay is not None)
+    # Another agent, which would succeed, and more attempts.
+    edited = engine.apply(JobSpec("job", FiniteProcess, max_attempts=5))
+    assert (edited.edited_since_run, edited.runs_started) == (True, 1)
+    now[0] += 60
+    engine._controller.wake()
+    job = ended(engine)
+    assert (job.result, job.attempts_started) == (OutcomeKind.FAILED, 2)
+    assert (job.edited_since_run, job.queued) == (True, 0)
+
+
+def test_the_same_spec_is_no_edit_after_its_config_map_changed(engine):
+    agent, seen = recorder()
+    engine.apply_config_map(ConfigMapSpec("site", {"label": "a"}))
+    refs = {"label": ConfigMapRef("site", "label")}
+    spec = JobSpec("job", AgentTemplate(agent, config_refs=refs))
+    engine.apply(spec)
+    before = ended(engine)
+    engine.apply_config_map(ConfigMapSpec("site", {"label": "b"}))
+    assert engine.apply(spec) == before
+    assert len(seen) == 1
+
+
+def test_a_job_and_a_deployment_cannot_share_a_name(engine):
+    engine.apply(JobSpec("job", Finite, start="manual"))
+    with pytest.raises(ValueError, match="Conflicting workload spec for 'job'"):
+        engine.apply(DeploymentSpec("job", Finite, 1))
+    engine.apply(DeploymentSpec("app", Finite, 0))
+    with pytest.raises(ValueError, match="Conflicting workload spec for 'app'"):
+        engine.apply(JobSpec("app", Finite))
+
+
+def test_a_wrong_setting_is_corrected_and_the_job_run_again(engine):
+    class Download(BaseThreadAgent):
+        class Config(BaseThreadAgent.Config):
+            url: str = ""
+
+        config: Config
+
+        def execute(self):
+            super().execute()
+            if self.config.url != "right":
+                raise RuntimeError(f"404 {self.config.url}")
+
+    def download(url):
+        return JobSpec("job", AgentTemplate(Download, Download.Config(url=url)))
+
+    engine.apply(download("wrong"))
+    first = ended(engine)
+    assert (first.result, first.reason) == (
+        OutcomeKind.FAILED,
+        "RuntimeError: 404 wrong",
+    )
+    engine.apply(download("right"))
+    accepted = engine.run_job("job")
+    assert (accepted.edited_since_run, accepted.reason) == (False, None)
+    last = ended(engine)
+    assert (last.result, last.runs_started) == (OutcomeKind.SUCCEEDED, 2)
+
+
+def test_the_first_run_of_a_manual_job(engine):
+    waiting = engine.apply(JobSpec("job", Finite, start="manual"))
+    accepted = engine.run_job("job")
+    assert accepted.workload_id != waiting.workload_id
+    last = ended(engine)
+    assert (last.workload_id, last.runs_started) == (accepted.workload_id, 1)
+    assert last.result is OutcomeKind.SUCCEEDED
+
+
+def interrupted(meanwhile) -> type:
+    """An agent whose Config, once armed, does something while a run is prepared."""
+
+    class Interrupted(BaseThreadAgent):
+        class Config(BaseThreadAgent.Config):
+            @check("label", "could not check")
+            def check_meanwhile(self) -> bool:
+                if Interrupted.armed:
+                    Interrupted.armed = False
+                    meanwhile(Interrupted)
+                return True
+
+        armed = False
+
+        def execute(self):
+            super().execute()
+
+    return Interrupted
+
+
+def test_of_two_first_runs_at_once_one_is_refused(engine):
+    """Also when the other has already ended."""
+
+    def run_first(_):
+        engine.run_job("job")
+        ended(engine)
+
+    agent = interrupted(run_first)
+    engine.apply(JobSpec("job", agent, start="manual"))
+    agent.armed = True
+    with pytest.raises(ValueError, match="'job' was run or defined again meanwhile"):
+        engine.run_job("job")
+    job = engine.workload("job")
+    assert (job.runs_started, job.result) == (1, OutcomeKind.SUCCEEDED)
+
+
+def test_an_edit_while_a_run_is_prepared_refuses_the_run(engine):
+    agent = interrupted(
+        lambda cls: engine.apply(JobSpec("job", cls, max_attempts=3, start="manual"))
+    )
+    engine.apply(JobSpec("job", agent, start="manual"))
+    agent.armed = True
+    with pytest.raises(ValueError, match="'job' was changed meanwhile"):
+        engine.run_job("job")
+    # The edit is not lost, and the Job runs when it is asked again.
+    assert engine.workload("job").spec_version == 2
+    assert engine.run_job("job").runs_started == 1
+    assert ended(engine).edited_since_run is False
+
+
+def test_a_job_defined_again_while_a_run_is_prepared_refuses_the_run(engine):
+    def define_again(cls):
+        engine.remove("job")
+        wait_for(lambda: not engine.workloads())
+        engine.apply(JobSpec("job", cls, start="manual"))
+
+    agent = interrupted(define_again)
+    engine.apply(JobSpec("job", agent, start="manual"))
+    agent.armed = True
+    with pytest.raises(ValueError, match="'job' was run or defined again meanwhile"):
+        engine.run_job("job")
+    assert engine.workload("job").runs_started == 0
+
+
+def test_a_first_run_without_its_config_map_is_refused(engine):
+    agent, seen = recorder()
+    engine.apply_config_map(ConfigMapSpec("site", {"label": "a"}))
+    refs = {"label": ConfigMapRef("site", "label")}
+    template = AgentTemplate(agent, config_refs=refs)
+    waiting = engine.apply(JobSpec("job", template, start="manual"))
+    engine.remove_config_map("site")
+    with pytest.raises(ValueError, match="'job' cannot run: .*does not exist"):
+        engine.run_job("job")
+    assert engine.workload("job") == waiting
+    assert not seen
+
+
+def test_new_values_of_a_config_map_are_a_new_revision(engine):
+    agent, seen = recorder()
+    engine.apply_config_map(ConfigMapSpec("site", {"label": "a"}))
+    refs = {"label": ConfigMapRef("site", "label")}
+    engine.apply(JobSpec("job", AgentTemplate(agent, config_refs=refs)))
+    ended(engine)
+    engine.apply_config_map(ConfigMapSpec("site", {"label": "b"}))
+    engine.run_job("job")
+    job = ended(engine)
+    assert (job.template_revision, job.spec_version) == (2, 1)
+    assert job.edited_since_run is False
+    assert [run[0] for run in seen] == ["a", "b"]
 
 
 def test_join_waits_for_a_job_run_again():
@@ -428,7 +699,7 @@ def test_join_waits_for_a_job_run_again():
 
         agent.entered.clear()
         agent.release.clear()
-        second = engine.rerun("job")
+        second = engine.run_job("job")
         assert agent.entered.wait(5)
         engine.scale("app", 0)
         wait_for(lambda: engine.worker_pool.occupied_count == 1)
@@ -443,7 +714,7 @@ def test_join_waits_for_a_job_run_again():
         assert last.workload_id == second.workload_id != first.workload_id
         assert last.result is OutcomeKind.SUCCEEDED
         with pytest.raises(RuntimeError):
-            engine.rerun("job")
+            engine.run_job("job")
     finally:
         agent.release.set()
         engine.shutdown()

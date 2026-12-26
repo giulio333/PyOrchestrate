@@ -159,6 +159,16 @@ test('a workload created again shares the group, its old runs are past', () => {
     expect(runs.map(run => runKind(run, again))).toEqual(['past', 'current']);
 });
 
+test('an edit does not make the last run of a Job a past one', () => {
+    const edited = job('report', { template_revision: 2, edited_since_run: true });
+    const past = log();
+    past.start(T, 'report', edited, 1);
+    past.end(T + 5, 'report', edited, 'failed', 1);
+    const [run] = buildRuns(past.events, []);
+    expect(runKind(run!, edited)).toBe('job');
+    expect(runKind(run!, { ...edited, workload_id: 'b'.repeat(36) })).toBe('past');
+});
+
 test('groups follow the workloads, then the ones that are gone', () => {
     const past = log();
     past.start(T, 'old', job('old'));

@@ -44,7 +44,7 @@ class CommandPermissions:
         "ps",
         "scale_workload",
         "cancel_job",
-        "rerun_job",
+        "run_job",
         "apply_manifest",
         "get_manifest",
         "status",
@@ -274,7 +274,7 @@ class CommandHandler:
             "workload_status",
             "scale_workload",
             "cancel_job",
-            "rerun_job",
+            "run_job",
         }:
             return self._cmd_workload(command, args)
         elif command == "get_manifest":
@@ -438,8 +438,8 @@ class CommandHandler:
                 status = engine.scale(args[0], args[1])
             elif command == "cancel_job":
                 status = engine.cancel(args[0])
-            elif command == "rerun_job":
-                status = engine.rerun(args[0])
+            elif command == "run_job":
+                status = engine.run_job(args[0])
             else:
                 status = engine.workload(args[0])
         except KeyError as error:
@@ -447,8 +447,8 @@ class CommandHandler:
         except (WorkloadTypeError, RuntimeError) as error:
             raise CommandException(str(error), 409) from error
         except ValueError as error:
-            # A rerun is given only a name: what refuses it is the state it finds.
-            code = 409 if command == "rerun_job" else 400
+            # A run is asked only by name: what refuses it is the state it finds.
+            code = 409 if command == "run_job" else 400
             raise CommandException(str(error), code) from error
         return self._workload_data(status)
 

@@ -9,8 +9,8 @@ L'orchestrator apre un socket ROUTER e i client esterni si collegano con socket 
 
 ## Interfacce
 
-- **CLI:** ispezione e controllo interattivi a runtime tramite comandi come `ps`, `status`, `scale`, `cancel`, `rerun`, `history` e `shutdown`.
-- **Interfaccia web:** monitoraggio dal browser tramite la stessa interfaccia di comando, con possibilità di abilitare la modifica del numero di repliche dei Deployment, la cancellazione e la riesecuzione dei Job. Consulta [Interfaccia web](/it/cli/web-interface).
+- **CLI:** ispezione e controllo interattivi a runtime tramite comandi come `ps`, `status`, `scale`, `cancel`, `run-job`, `history` e `shutdown`.
+- **Interfaccia web:** monitoraggio dal browser tramite la stessa interfaccia di comando, con possibilità di abilitare la modifica del numero di repliche dei Deployment e il controllo dei Job. Consulta [Interfaccia web](/it/cli/web-interface).
 - **Server MCP:** `pyorchestrate-mcp` espone alle applicazioni AI gli stessi comandi e le [capability](/it/learn/agents/capabilities) dei Service, sotto forma di tool. Consulta [Server MCP](/it/cli/mcp-server).
 
 Il [gateway HTTP](/it/learn/agents/gateway) viene eseguito all'interno dell'orchestrator
@@ -41,7 +41,7 @@ pyorchestrate status
 Tramite la CLI puoi:
 
 - esaminare lo stato dell'orchestrator ed elencare gli agent;
-- elencare i workload, modificare il numero di repliche dei Deployment, cancellare i Job e rieseguire quelli conclusi;
+- elencare i workload, modificare il numero di repliche dei Deployment, annullare ed eseguire i Job;
 - esaminare i permessi dei comandi;
 - elencare e chiamare le [capability](/it/learn/agents/capabilities) dei Service;
 - raccogliere statistiche di runtime;

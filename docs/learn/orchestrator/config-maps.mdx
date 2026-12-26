@@ -25,10 +25,10 @@ uv run python examples/example_config_map.py
 ```
 
 Publishing a map makes its new values available on the next explicit workload
-apply, and when a Job is [run again](/learn/orchestrator/jobs#run-a-job-again). See [template revisions](/learn/orchestrator/deployments#template-revisions)
+apply, and each time a Job is [run](/learn/orchestrator/jobs#run-a-job-again). See [template revisions](/learn/orchestrator/deployments#template-revisions)
 for how a Deployment adopts those values, and
 [rollouts](/learn/orchestrator/deployments#roll-out-a-revision) to move its running
 replicas to them.
 
 `orchestrator.remove_config_map("defaults")` forgets a map. Workloads keep the values
-they already resolved, but a Job bound to it cannot run again.
+they already resolved, but a Job bound to it cannot run.

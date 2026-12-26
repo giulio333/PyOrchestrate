@@ -231,7 +231,7 @@ with an empty agent list. Runtime commands use ZeroMQ.
 | `workloads` | list Deployments and Jobs |
 | `workload-status NAME` | inspect one workload |
 | `scale NAME REPLICAS` / `cancel NAME` | set a Deployment target or cancel a Job |
-| `rerun NAME` | run a Job that has ended again |
+| `run-job NAME` | run a Job, for the first time or again |
 | `history` / `history-stats` | event history and aggregated statistics |
 | `stats` | live resource usage, like `docker stats` |
 | `commands` | list the commands this orchestrator allows |
@@ -241,7 +241,7 @@ with an empty agent list. Runtime commands use ZeroMQ.
 
 `pyorchestrate-web` serves a web console (a timeline of the runs, the
 workloads with their replicas, how each agent class is made and what to correct in it,
-the event history, what the agents write and, with `--allow-control`, scale, cancel and run again) and the same information as a JSON API (requires the `web`
+the event history, what the agents write and, with `--allow-control`, scale, cancel and run) and the same information as a JSON API (requires the `web`
 extra). To try it: `uv run --extra web --extra manifest python examples/web_interface_example.py`.
 
 Beside an orchestrator that is already running, start only the console and open

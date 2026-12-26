@@ -7,6 +7,7 @@ const SIGNS = {
     running: 'M11 17h.01M17 17h.01M23 17h.01',
     waiting: 'M11 17h.01M17 17h.01M23 17h.01',
     stopped: 'M12 17h10',
+    idle: 'M14.5 12.5v9l7-4.5z',
 };
 
 export function JobMark({ state }: { state: keyof typeof SIGNS }) {

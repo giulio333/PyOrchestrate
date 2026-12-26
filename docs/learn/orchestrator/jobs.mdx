@@ -1,10 +1,11 @@
 ---
 title: "Jobs"
-description: "Run finite work and inspect its terminal result."
+description: "Define finite work, run it, correct it and run it again."
 ---
 
-A Job runs one attempt at a time until it succeeds, exhausts its attempt limit
-or is cancelled. This Job generates a report and allows up to two attempts.
+A Job is work that ends. You define it once, and each of its runs makes one
+attempt at a time until it succeeds, exhausts its attempt limit or is cancelled.
+This Job generates a report and allows up to two attempts.
 
 ```python
 from PyOrchestrate import JobSpec, Orchestrator
@@ -31,10 +32,9 @@ shutdown with `workload(name)`. If the Job fails, its snapshot includes a
 `reason`, and [event history](/advanced/orchestrator-internals/event-bus)
 records the attempt events.
 
-Apply the same effective Job spec again to retrieve the existing Job,
-including its terminal result. To run it again, use
-[`rerun`](#run-a-job-again). A retry executes from the beginning unless the agent
-uses a checkpoint.
+Applying the same Job again changes nothing and returns its snapshot. To run it
+again, use [`run_job`](#run-a-job-again). A retry executes from the beginning
+unless the agent uses a checkpoint.
 
 The next attempt starts 1, 2, 4, 8 and 16 seconds after a failed one, then every
 30 seconds. The [retry example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_job_retry.py)
@@ -48,39 +48,82 @@ Use `orchestrator.cancel("report")` to cancel an active Job. Cancellation
 returns a snapshot of accepted intent while the attempt finishes stopping.
 For work that should stay active, use a [Deployment](/learn/orchestrator/deployments).
 
-## Run a Job again
+## Choose when it starts
 
-A Job that has a result, whether it succeeded, failed or was cancelled, can run
-again under the same name:
+A Job starts as soon as it is defined. With `start="manual"` it waits until someone
+runs it:
 
 ```python
-orchestrator.rerun("report")
+orchestrator.apply(JobSpec("report", Report, start="manual"))
+orchestrator.run_job("report")
 ```
 
-or from outside the program, with `pyorchestrate rerun report` or the button on
-the Job's page of the [web console](/cli/web-interface#workload-page).
+`start` counts only when the Job is defined: changing it later starts nothing. Until
+the first run `runs_started` is `0` in the snapshot, and `result` is `None` as it is
+during a run: read them together.
 
-The new run starts from the spec applied last, from the beginning, and its
-attempts are counted from zero. Values bound to a
-[ConfigMap](/learn/orchestrator/config-maps) are the ones published now, so you can
-correct one and run the Job again. The other settings are as you applied them.
+## Correct a Job
 
-The new run has a `workload_id` of its own and takes the place of the ended one:
-`workload("report")` returns the new run, with `result` back to `None` until it
-ends. The [event history](/advanced/orchestrator-internals/event-bus) keeps the
-events of both, each with its `workload_id`. A program that polls for the result
-of one run should compare the `workload_id` with the one `apply()` or `rerun()`
-returned.
+Apply a Job with the same name to change its agent, configuration or attempt limit.
+**This never starts it**: the next run uses the new definition, and a run that is
+open ends as it started, its remaining attempts included.
 
-`rerun` refuses with a `ValueError` a Job that has not ended: one that runs, waits
-for a worker slot or a retry, or was cancelled and is still stopping. The same
-happens when a ConfigMap or a key it needs is gone. The last result is kept then. If
-two clients ask at the same time, one of them is refused. With no free worker slot
-the new run waits for one.
+```python
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator, RunMode
+from PyOrchestrate.core.agent import BaseThreadAgent
+
+
+class Download(BaseThreadAgent):
+    class Config(BaseThreadAgent.Config):
+        url: str = ""
+
+    config: Config
+
+    def execute(self) -> None:
+        super().execute()
+        self.logger.info(f"Downloading {self.config.url}")
+
+
+def download(url: str) -> JobSpec:
+    return JobSpec("download", AgentTemplate(Download, Download.Config(url=url)))
+
+
+orchestrator = Orchestrator(Orchestrator.Config(run_mode=RunMode.DAEMON))
+orchestrator.start()
+orchestrator.apply(download("https://example.com/wrong"))
+# Once it has failed:
+orchestrator.apply(download("https://example.com/right"))
+orchestrator.run_job("download")
+```
+
+`edited_since_run` in the snapshot is true while the last run used another
+definition. To stop an open run that you have just corrected, cancel it first.
+
+## Run a Job again
+
+`run_job` runs a Job that is not running already, whether it succeeded, failed, was
+cancelled or never ran. From outside the program, use `pyorchestrate run-job report`
+or the button on the Job's page of the [web console](/cli/web-interface#workload-page).
+
+The run starts from the beginning and counts its attempts from zero. Values bound to
+a [ConfigMap](/learn/orchestrator/config-maps) are the ones published now.
+
+Each run has a `workload_id` of its own and takes the place of the one before in
+`workload("report")`. The [event history](/advanced/orchestrator-internals/event-bus)
+keeps the events of all. A program that polls for the result of one run should
+compare the `workload_id` with the one `apply()` or `run_job()` returned.
+
+`run_job` raises a `ValueError`, and the last result is kept, when:
+
+- the last run has not ended: it runs, waits for a worker slot or a retry, or was
+  cancelled and is still stopping;
+- a ConfigMap or a key the Job needs is gone;
+- someone else ran or changed the Job at the same moment.
+
+With no free worker slot the new run waits for one.
 
 <Note>
 In `STOP_ON_EMPTY` mode, an orchestrator waiting in `join()` shuts down when
-nothing is left to run, and nothing can run again after that. While other work
-keeps it alive a Job can be run again, and `join()` waits for the new run too. Use
+nothing is left to run. A Job that waits to be run does not keep it open. Use
 `RunMode.DAEMON` to keep the orchestrator available.
 </Note>

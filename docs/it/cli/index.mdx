@@ -21,7 +21,7 @@ I comandi avanzati per controllare in tempo reale gli orchestrator in esecuzione
 
 - **Monitoraggio degli agent**: `ps` mostra lo stato e le statistiche degli agent in esecuzione
 - **Ispezione del sistema**: `status` dà un resoconto dell'orchestrator, o di un singolo agent con `status AGENT_NAME`
-- **Workload**: `workloads` e `workload-status` mostrano lo stato desiderato e quello osservato, `scale` e `cancel` cambiano ciò che vuoi ottenere e `rerun` riesegue un Job concluso
+- **Workload**: `workloads` e `workload-status` mostrano lo stato desiderato e quello osservato, `scale` e `cancel` cambiano ciò che vuoi ottenere e `run-job` esegue un Job, per la prima volta o di nuovo
 - **Modifiche al manifest**: `apply` [applica un manifest YAML modificato](/it/cli/configuration#applicare-le-modifiche) senza riavvio
 - **Permessi dei comandi**: `commands` mostra quali comandi runtime sono consentiti
 - **Capability degli agent**: `capabilities` e `invoke` elencano le [capability](/it/learn/agents/capabilities) dei Service e le chiamano
@@ -38,7 +38,7 @@ PyOrchestrate offre anche una console web per osservare l'orchestrator e cambiar
 
 - **Console web**: `pyorchestrate-web` mostra la timeline delle esecuzioni, i workload, le repliche e lo storico degli eventi
 - **Classi di agent**: [com'è fatta ciascuna](/it/cli/web-interface#agents) e cosa correggere
-- **Controllo dei workload**: con `--allow-control` puoi cambiare le repliche dei Deployment, annullare i Job e rieseguirli
+- **Controllo dei workload**: con `--allow-control` puoi cambiare le repliche dei Deployment, annullare i Job ed eseguirli
 - **Configurazione**: [modifica ciò che è in esecuzione](/it/cli/web-interface#modificare-la-configurazione-in-esecuzione) da un modulo o in YAML, con un'anteprima
 - **Autenticazione**: un token facoltativo per proteggere l'accesso
 - **Accesso remoto**: leggi i dati dell'orchestrator da un browser o da un client REST
