@@ -20,8 +20,8 @@ You can create a custom `PeriodicAgent` by inheriting from the `PeriodicProcessA
 |--------|-------------| ---------|
 | [runner](#runner) | Implement the repeated logic of the agent. | Required :green_circle: |
 | [setup](#setup) | Perform any setup operations required by the agent. | Optional :orange_circle: |
-| [on_stop](#on-stop) | Implement custom logic during external shutdown request. | Optional :orange_circle: |
-| [on_close](#on-close) | Implement custom logic during the agent's shutdown. | Optional :orange_circle: |
+| [on_stop](#on_stop) | Implement custom logic during external shutdown request. | Optional :orange_circle: |
+| [on_close](#on_close) | Implement custom logic during the agent's shutdown. | Optional :orange_circle: |
 
 <Tip title="Important">
 Make sure to call the parent method **for each overridden** method.
@@ -229,7 +229,7 @@ This method is called when the agent is stopped. It can be overridden to impleme
 <Warning title="It does not run inside the agent">
 `on_stop()` is called by whoever calls `stop()`, which on the orchestrator path is the orchestrator itself — a different **thread** for a thread agent, and a different **process** for a process agent. In the process case it runs against a copy: closing a handle or setting an attribute on `self` there has no effect on the agent that is actually running.
 
-Put cleanup that must happen inside the agent in [on_close](#on-close), which runs in the agent's own context at the end of its lifecycle, or have the agent react to `control_events.stop_event` itself.
+Put cleanup that must happen inside the agent in [on_close](#on_close), which runs in the agent's own context at the end of its lifecycle, or have the agent react to `control_events.stop_event` itself.
 </Warning>
 
 ### on_close

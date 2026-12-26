@@ -21,8 +21,8 @@ You can create a custom `LoopingAgent` by inheriting from the `LoopingProcessAge
 |--------|-------------| ---------|
 | [cycle](#cycle) | Implement the repeated logic of the agent. | Required :green_circle: |
 | [setup](#setup) | Perform any setup operations required by the agent. | Optional :orange_circle: |
-| [on_stop](#on-stop) | Implement custom logic during external shutdown request. | Optional :orange_circle: |
-| [on_close](#on-close) | Implement custom logic during the agent’s shutdown. | Optional :orange_circle: |
+| [on_stop](#on_stop) | Implement custom logic during external shutdown request. | Optional :orange_circle: |
+| [on_close](#on_close) | Implement custom logic during the agent’s shutdown. | Optional :orange_circle: |
 
 <Tip title="Important">
 Make sure to call the parent method **for each overridden** method.
@@ -178,7 +178,7 @@ When you need to create an agent that performs a specific task repeatedly, the `
 
 This is the entry point for all agents, encapsulating their entire lifecycle and handling the low-level execution logic. In essence, the `run()` method in LoopingAgent overrides the run method from `threading.Thread` or `multiprocessing.Process`.
 
-It provides [execute](#execute) method to be overridden by the derived class to define the core logic of the agent.
+It provides the [cycle](#cycle) method to be overridden by the derived class to define the core logic of the agent.
 
 <Warning title="Do not override">
 Marked as `@final` to prevent overriding in derived class ensuring that the core logic remains consistent across all agents.
@@ -240,7 +240,7 @@ This method is called when the agent is stopped. It can be overridden to impleme
 <Warning title="It does not run inside the agent">
 `on_stop()` is called by whoever calls `stop()`, which on the orchestrator path is the orchestrator itself — a different **thread** for a thread agent, and a different **process** for a process agent. In the process case it runs against a copy: closing a handle or setting an attribute on `self` there has no effect on the agent that is actually running.
 
-Put cleanup that must happen inside the agent in [on_close](#on-close), which runs in the agent's own context at the end of its lifecycle, or have the agent react to `control_events.stop_event` itself.
+Put cleanup that must happen inside the agent in [on_close](#on_close), which runs in the agent's own context at the end of its lifecycle, or have the agent react to `control_events.stop_event` itself.
 </Warning>
 
 ### on_close

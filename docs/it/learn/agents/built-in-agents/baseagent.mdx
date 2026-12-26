@@ -18,8 +18,8 @@ Puoi creare un agent personalizzato ereditando da `BaseProcessAgent` o `BaseThre
 |--------|-------------| ---------|
 | [execute](#execute) | Definisce la logica principale dell’agent. | Obbligatoria :green_circle: |
 | [setup](#setup) | Esegue le operazioni di setup richieste dall’agent. | Facoltativa :orange_circle: |
-| [on_stop](#on-stop) | Implementa logica personalizzata alla richiesta esterna di arresto. | Facoltativa :orange_circle: |
-| [on_close](#on-close) | Implementa logica personalizzata durante la chiusura dell’agent. | Facoltativa :orange_circle: |
+| [on_stop](#on_stop) | Implementa logica personalizzata alla richiesta esterna di arresto. | Facoltativa :orange_circle: |
+| [on_close](#on_close) | Implementa logica personalizzata durante la chiusura dell’agent. | Facoltativa :orange_circle: |
 
 <Tip title="Importante">
 Assicurati di chiamare il metodo della classe genitore **per ogni metodo ridefinito**.
@@ -199,7 +199,7 @@ Gli agent non si arrestano immediatamente: completano l’iterazione corrente de
 </Warning>
 
 <Tip>
-Per aggiungere logica personalizzata alla richiesta di arresto, ridefinisci [on_stop](#on-stop) nella classe derivata.
+Per aggiungere logica personalizzata alla richiesta di arresto, ridefinisci [on_stop](#on_stop) nella classe derivata.
 </Tip>
 
 ### on_stop
@@ -213,7 +213,7 @@ Questo metodo viene chiamato quando viene richiesto l’arresto dell’agent. Pu
 <Warning title="Non viene eseguito all’interno dell’agent">
 `on_stop()` viene chiamato da chi invoca `stop()`; nel percorso gestito è l’orchestrator, quindi un **thread** diverso per un agent basato su thread e un **processo** diverso per un agent basato su processo. Nel secondo caso opera su una copia: chiudere una risorsa o impostare un attributo su `self` non ha effetto sull’agent effettivamente in esecuzione.
 
-Inserisci la pulizia che deve avvenire nell’agent in [on_close](#on-close), eseguito nel contesto dell’agent alla fine del suo ciclo di vita, oppure fai reagire l’agent a `control_events.stop_event`.
+Inserisci la pulizia che deve avvenire nell’agent in [on_close](#on_close), eseguito nel contesto dell’agent alla fine del suo ciclo di vita, oppure fai reagire l’agent a `control_events.stop_event`.
 </Warning>
 
 ### on_close
