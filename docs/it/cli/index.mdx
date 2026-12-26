@@ -58,9 +58,19 @@ I comandi runtime si prestano ai flussi DevOps, all'integrazione con i sistemi d
 
 La CLI viene installata insieme a PyOrchestrate:
 
-```bash
-pip install .
+<CodeGroup>
+
+```bash uv
+uv add "PyOrchestrate @ git+https://github.com/giulio333/PyOrchestrate.git"
 ```
+
+```bash pip
+pip install "PyOrchestrate @ git+https://github.com/giulio333/PyOrchestrate.git"
+```
+
+</CodeGroup>
+
+Con `uv`, anteponi `uv run` ai comandi di questa pagina, oppure attiva `.venv`.
 
 Verifica l'installazione:
 
@@ -95,13 +105,22 @@ Per controllare dalla CLI un progetto esistente, vedi [Configurazione della CLI]
 
 ### Monitoraggio web
 
-Dal checkout dei sorgenti di PyOrchestrate, installa l'extra `web`. Con l'orchestrator
+Installa l'extra `web`. Con l'orchestrator
 in esecuzione, avvia il monitoraggio in un altro terminale:
 
-```bash
-pip install ".[web]"
+<CodeGroup>
+
+```bash uv
+uv add "PyOrchestrate[web] @ git+https://github.com/giulio333/PyOrchestrate.git"
+uv run pyorchestrate-web
+```
+
+```bash pip
+pip install "PyOrchestrate[web] @ git+https://github.com/giulio333/PyOrchestrate.git"
 pyorchestrate-web
 ```
+
+</CodeGroup>
 
 Apri `http://127.0.0.1:8000`. Per la configurazione e l'autenticazione, vedi
 [Interfaccia web](/it/cli/web-interface).

@@ -12,14 +12,22 @@ description: Rendi un orchestrator in esecuzione accessibile alle applicazioni A
 
 ## Installazione
 
-```bash
-pip install "PyOrchestrate[mcp]"
+<CodeGroup>
+
+```bash uv
+uv add "PyOrchestrate[mcp] @ git+https://github.com/giulio333/PyOrchestrate.git"
 ```
+
+```bash pip
+pip install "PyOrchestrate[mcp] @ git+https://github.com/giulio333/PyOrchestrate.git"
+```
+
+</CodeGroup>
 
 L'extra `mcp` installa l'SDK MCP e il comando `pyorchestrate-mcp`. Per eseguirlo senza un'installazione globale, usa `uvx`:
 
 ```bash
-uvx --from "PyOrchestrate[mcp]" pyorchestrate-mcp
+uvx --from "PyOrchestrate[mcp] @ git+https://github.com/giulio333/PyOrchestrate.git" pyorchestrate-mcp
 ```
 
 ## Come viene eseguito

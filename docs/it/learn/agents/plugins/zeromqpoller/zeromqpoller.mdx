@@ -15,14 +15,6 @@ Con `ZeroMQPoller` registri i socket interessati e chiedi quali sono pronti. La 
 Il poller non è un plugin di comunicazione: non invia né riceve. Osserva i socket posseduti dagli altri plugin ed è quindi usato insieme a essi.
 </Info>
 
-## Installazione
-
-Il plugin usa `pyzmq`, una dipendenza fondamentale di PyOrchestrate:
-
-```bash
-pip install pyzmq
-```
-
 ## Utilizzo
 
 Il poller lavora con oggetti `zmq.Socket`, esposti dagli altri plugin tramite la proprietà `.socket`.

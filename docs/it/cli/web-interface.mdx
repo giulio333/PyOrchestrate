@@ -29,10 +29,19 @@ per vedere cosa dichiara.
 La console e l'API richiedono l'extra `web`. Node.js non serve: le pagine sono già compilate
 nel pacchetto.
 
-```bash
-pip install "PyOrchestrate[web]"
+<CodeGroup>
+
+```bash uv
+uv add "PyOrchestrate[web] @ git+https://github.com/giulio333/PyOrchestrate.git"
+uv run pyorchestrate-web
+```
+
+```bash pip
+pip install "PyOrchestrate[web] @ git+https://github.com/giulio333/PyOrchestrate.git"
 pyorchestrate-web
 ```
+
+</CodeGroup>
 
 Poi apri `http://127.0.0.1:8000`.
 
@@ -506,10 +515,19 @@ modifica senza riavvio. Funziona allo stesso modo sia che l'abbia avviato
 programma Python. Installa anche l'extra `manifest` e consenti le modifiche. Deve consentirle anche
 l'orchestrator: in un manifest, `orchestrator.commands` richiede `allow: development`.
 
-```bash
-pip install "PyOrchestrate[web,manifest]"
+<CodeGroup>
+
+```bash uv
+uv add "PyOrchestrate[web,manifest] @ git+https://github.com/giulio333/PyOrchestrate.git"
+uv run pyorchestrate-web --allow-control
+```
+
+```bash pip
+pip install "PyOrchestrate[web,manifest] @ git+https://github.com/giulio333/PyOrchestrate.git"
 pyorchestrate-web --allow-control
 ```
+
+</CodeGroup>
 
 1. Modifica il modulo, o passa a **YAML**. Entrambi mostrano la stessa bozza. Una modifica nel modulo
    elimina i commenti scritti nello YAML.

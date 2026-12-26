@@ -42,17 +42,23 @@ Open [localhost:3000](http://localhost:3000). See [Contributing](CONTRIBUTING.md
 
 Python 3.11+ is required.
 
+PyOrchestrate is not on PyPI yet: install it from this repository, in your project.
+
 ``` bash
-git clone https://github.com/giulio333/PyOrchestrate.git
-cd PyOrchestrate
-pip install .
+uv add "PyOrchestrate @ git+https://github.com/giulio333/PyOrchestrate.git"
+```
+
+With pip:
+
+``` bash
+pip install "PyOrchestrate @ git+https://github.com/giulio333/PyOrchestrate.git"
 ```
 
 This also installs the `pyorchestrate` CLI. Install the `web` extra for the
 monitoring interface and the embedded HTTP gateway:
 
 ``` bash
-pip install ".[web]"
+uv add "PyOrchestrate[web] @ git+https://github.com/giulio333/PyOrchestrate.git"
 ```
 
 For development, [`uv`](https://docs.astral.sh/uv/) reproduces the exact locked

@@ -15,14 +15,6 @@ Every other ZeroMQ plugin gives you one socket. As soon as an agent needs two â€
 The poller is not a communication plugin: it neither sends nor receives. It watches the sockets owned by the other plugins, which is why it is used alongside them rather than instead of them.
 </Info>
 
-## Installation Instructions
-
-The plugin relies on `pyzmq`, a core dependency of PyOrchestrate:
-
-```bash
-pip install pyzmq
-```
-
 ## Usage
 
 The poller works with raw `zmq.Socket` objects, which the other plugins expose through their `.socket` property.

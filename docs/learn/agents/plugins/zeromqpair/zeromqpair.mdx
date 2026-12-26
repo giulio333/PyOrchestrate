@@ -15,14 +15,6 @@ That simplicity is the point. When two components need to talk to each other and
 A `PAIR` socket accepts a single connection. A second peer connecting to the same address does not get an error — it simply never exchanges anything useful. If you need more than two participants, use [PushPull](/learn/agents/plugins/zeromqpushpull/zeromqpushpull) or [RouterDealer](/learn/agents/plugins/zeromqrouterdealer/zeromqrouterdealer) instead.
 </Warning>
 
-## Installation Instructions
-
-The plugin relies on `pyzmq`, a core dependency of PyOrchestrate:
-
-```bash
-pip install pyzmq
-```
-
 ## Usage
 
 Unlike the other ZeroMQ plugins, `ZeroMQPair` lets you decide which side binds through the `bind` argument. One peer must pass `bind=True` (the default), the other `bind=False`.

@@ -31,10 +31,19 @@ for what it declares.
 The console and the API need the `web` extra. No Node.js is needed: the pages
 are built into the package.
 
-```bash
-pip install "PyOrchestrate[web]"
+<CodeGroup>
+
+```bash uv
+uv add "PyOrchestrate[web] @ git+https://github.com/giulio333/PyOrchestrate.git"
+uv run pyorchestrate-web
+```
+
+```bash pip
+pip install "PyOrchestrate[web] @ git+https://github.com/giulio333/PyOrchestrate.git"
 pyorchestrate-web
 ```
+
+</CodeGroup>
 
 Then open `http://127.0.0.1:8000`.
 
@@ -527,10 +536,19 @@ Python program started it. Install the `manifest` extra as well, and allow the
 changes. The orchestrator must allow them too: in a manifest,
 `orchestrator.commands` needs `allow: development`.
 
-```bash
-pip install "PyOrchestrate[web,manifest]"
+<CodeGroup>
+
+```bash uv
+uv add "PyOrchestrate[web,manifest] @ git+https://github.com/giulio333/PyOrchestrate.git"
+uv run pyorchestrate-web --allow-control
+```
+
+```bash pip
+pip install "PyOrchestrate[web,manifest] @ git+https://github.com/giulio333/PyOrchestrate.git"
 pyorchestrate-web --allow-control
 ```
+
+</CodeGroup>
 
 1. Edit the form, or switch to **YAML**. Both show the same draft. An edit in the
    form drops the comments written in the YAML.

@@ -9,14 +9,6 @@ description: Usa ZeroMQPubSub per la comunicazione tra agent con il pattern Publ
 
 Nel pattern **Publish-Subscribe (PubSub)** i mittenti (publisher) inviano messaggi a topic senza conoscere i destinatari. I destinatari (subscriber) dichiarano interesse per determinati topic e ricevono i messaggi corrispondenti. Il mittente e il destinatario sono così disaccoppiati, una soluzione adatta ai sistemi distribuiti con comunicazione asincrona.
 
-## Installazione
-
-Per usare ZeroMQPubSub serve la libreria `pyzmq`, installabile con pip:
-
-```bash
-pip install pyzmq
-```
-
 ## Utilizzo
 
 Puoi creare un **publisher** o un **subscriber** con `ZeroMQPubSub` e usarlo per inviare o ricevere messaggi.

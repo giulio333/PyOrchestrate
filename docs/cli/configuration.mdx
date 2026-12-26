@@ -101,9 +101,17 @@ gateway:
 
 Install the `manifest` extra, plus `web` when the file has a `gateway`:
 
-```bash
-pip install "PyOrchestrate[manifest,web]"
+<CodeGroup>
+
+```bash uv
+uv add "PyOrchestrate[manifest,web] @ git+https://github.com/giulio333/PyOrchestrate.git"
 ```
+
+```bash pip
+pip install "PyOrchestrate[manifest,web] @ git+https://github.com/giulio333/PyOrchestrate.git"
+```
+
+</CodeGroup>
 
 Check the file, then run it. These commands use the
 [YAML manifest example](https://github.com/giulio333/PyOrchestrate/tree/main/examples/yaml_manifest),

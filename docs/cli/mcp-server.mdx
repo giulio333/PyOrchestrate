@@ -13,14 +13,22 @@ It is a thin adapter, like the [web interface](/cli/web-interface): every tool c
 
 ## Install
 
-```bash
-pip install "PyOrchestrate[mcp]"
+<CodeGroup>
+
+```bash uv
+uv add "PyOrchestrate[mcp] @ git+https://github.com/giulio333/PyOrchestrate.git"
 ```
+
+```bash pip
+pip install "PyOrchestrate[mcp] @ git+https://github.com/giulio333/PyOrchestrate.git"
+```
+
+</CodeGroup>
 
 The `mcp` extra installs the MCP SDK and the `pyorchestrate-mcp` command. To run it without installing it globally, use `uvx`:
 
 ```bash
-uvx --from "PyOrchestrate[mcp]" pyorchestrate-mcp
+uvx --from "PyOrchestrate[mcp] @ git+https://github.com/giulio333/PyOrchestrate.git" pyorchestrate-mcp
 ```
 
 ## How It Runs
