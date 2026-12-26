@@ -24,7 +24,7 @@ const drafted = (view = TWO): DraftAction[] =>
 const change = (kind: string, name: string, action: string, detail = ''): ManifestChange =>
     ({ kind, name, action, detail });
 const previewed = (...changes: ManifestChange[]): DraftAction =>
-    ({ type: 'previewed', yaml: 'two', instance: 'one', generation: 4, changes });
+    ({ type: 'previewed', yaml: 'two', instance: 'one', generation: 4, changes, jobs: {} });
 const rowsOf = (view: typeof TWO, ...changes: ManifestChange[]) =>
     changeRows(after(...drafted(view), previewed(...changes)));
 
@@ -190,6 +190,51 @@ describe('a row of the changes', () => {
     });
 });
 
+describe('a row of a Job', () => {
+    const DOWNLOAD = {
+        agent: 'Collector', config: { source: { string: 'wrong' } }, maxAttempts: 1, start: 'auto',
+    };
+    const withJob = (item: object | null) =>
+        viewWith(all => { all.jobs = item ? { download: { ...DOWNLOAD, ...item } } : {}; });
+    const rows = (live: typeof TWO, view: typeof TWO, ...changes: ManifestChange[]) =>
+        changeRows([{ type: 'received', live: manifest({ view: live }), asked: 1 },
+            ...drafted(view).slice(1), previewed(...changes)]
+            .reduce((all, action) => reduce(all, action as DraftAction), START));
+
+    test('names each field, from and to, and when it counts', () => {
+        const view = withJob({
+            config: { source: { string: 'right' } }, maxAttempts: 3, start: undefined });
+        expect(rows(withJob({}), view, change('job', 'download', 'update',
+            'config changed, maxAttempts 1 -> 3, used by the next run'))).toEqual([{
+            name: 'download', removed: false, at: undefined,
+            effect: 'config changed, used by the next run',
+            // What is left out is the default, and no change.
+            fields: [{ field: 'maxAttempts', before: '1', after: '3' },
+                { field: 'source', before: 'wrong', after: 'right' }],
+        }]);
+    });
+
+    test('says whether a new one starts, and that one goes', () => {
+        const effects = (...changes: ManifestChange[]) =>
+            rows(withJob({}), withJob(null), ...changes)
+                .map(({ name, word, effect }) => [name, word, effect]);
+        expect(effects(change('job', 'now', 'create', 'starts now'),
+            change('job', 'download', 'delete', 'stops the current run'))).toEqual([
+            ['now', 'Added', 'starts now'], ['download', 'Removed', 'stops the current run'],
+        ]);
+    });
+
+    test('leaves to the server what changes in one that the manifest did not have', () => {
+        const words = 'managed by the manifest from now on, maxAttempts 1 -> 2, used by the next run';
+        expect(rows(withJob(null), withJob({ maxAttempts: 2 }),
+            change('job', 'download', 'update', words))[0])
+            .toMatchObject({
+                fields: [{ field: 'maxAttempts', before: '1', after: '2' }],
+                effect: 'managed by the manifest from now on, used by the next run',
+            });
+    });
+});
+
 test('the replicas of a Deployment beside their number', () => {
     expect(readyHint(undefined)).toBe('Not running yet');
     const three = { desired_replicas: 3, ready: 3, available: 3, active: 3 };
@@ -264,6 +309,18 @@ describe('the file to keep', () => {
             '# Not in this file, set in code:\n'
             + '#   "deployments.two\\nlines.config.x"\n#   "jobs.nightly"\nlive');
         expect(fileOf(after(received()), [workload('app')])).toBe('live');
+    });
+
+    test('names only the Jobs, and what is set in code of them, that it does not hold', () => {
+        const place = ['jobs', 'nightly', 'config'];
+        const live = received({ code_only: inCode([...place, 'folder'], [...place, 'limit']) });
+        const view = viewWith(all => {
+            all.jobs = { nightly: { agent: 'Collector', config: { limit: { text: '7' } } } };
+        });
+        const jobs = [job('nightly'), job('launched')];
+        expect(file(after(live), ...jobs)).toHaveLength(4);
+        expect(file(after(live, ...drafted(view).slice(1)), ...jobs))
+            .toEqual(['#   "jobs.nightly.config.folder"', '#   "jobs.launched"']);
     });
 
     test('does not name what the draft has put in it', () => {

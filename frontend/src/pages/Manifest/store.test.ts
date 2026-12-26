@@ -30,8 +30,10 @@ const running = (changes: Partial<ManifestState> = {}) => ok(manifest(changes));
 const withReplicas = (count: number) =>
     viewWith(view => { view.deployments.collector!.replicas = count; });
 const drafted = (yaml: string, view: ManifestView = withReplicas(2)) => ok({ yaml, view });
-const previewed = (...changes: object[]) => ok({ generation: 4, dry_run: true, changes });
+const previewed = (...changes: object[]) => ok({ generation: 4, dry_run: true, changes, jobs: VERSIONS });
 
+// One that is there, and one that the draft adds.
+const VERSIONS = { nightly: 'a.1', extra: null };
 const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 const sent = (path: string) => fake.calls.filter(call => call.path === `/api/manifest${path}`)
     .map(call => JSON.parse(String(call.init.body)) as Record<string, unknown>);
@@ -301,7 +303,8 @@ describe('preview and apply', () => {
         void store.apply();
         await tick();
         expect(sent('/apply')).toEqual([{
-            yaml: 'two', expected_generation: 4, expected_instance: 'one', prune: false }]);
+            yaml: 'two', expected_generation: 4, expected_instance: 'one',
+            expected_jobs: VERSIONS, prune: false }]);
         expect(store.state).toMatchObject(
             { busy: null, draft: null, applied: true, previous: 'live' });
         expect(yamlOf(store.state)).toBe('read');
@@ -377,6 +380,8 @@ describe('preview and apply', () => {
             'Something else changed the orchestrator (the generation is 5, not 4). Preview again.'],
         [said(409, 'the orchestrator was started again: the instance is two, not one'),
             'The orchestrator was started again. Preview again.'],
+        [said(409, 'these Jobs were created, changed or removed meanwhile: a, b; try again'),
+            'Something else created, changed or removed Jobs of your draft (a, b). Preview again.'],
         [said(504, 'No answer within 30 s: the changes may have been applied'),
             'No answer within 30 s: the changes may have been applied. '
             + 'The page shows the actual state as soon as it answers.'],

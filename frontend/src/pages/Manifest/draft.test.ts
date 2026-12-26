@@ -23,7 +23,7 @@ const edited = (yaml = 'two', view = TWO, key?: string): DraftAction =>
     ({ type: 'edited', yaml, view, key });
 const DRAFT = after(LIVE, sent, edited());
 const previewed = (changes = [UPDATE], state = DRAFT): DraftAction => ({
-    type: 'previewed', yaml: yamlOf(state), instance: 'one', generation: 4, changes });
+    type: 'previewed', yaml: yamlOf(state), instance: 'one', generation: 4, changes, jobs: {} });
 const PREVIEWED = after(DRAFT, { type: 'submitted', what: 'preview' }, previewed());
 const elsewhere = manifest({ generation: 5, yaml: 'three', view: viewWith(
     view => { view.deployments.collector!.replicas = 3; }) });
@@ -344,7 +344,7 @@ describe('preview and apply', () => {
     test('a preview clears what was said of changes elsewhere', () => {
         const told = after(DRAFT, received(elsewhere));
         const state = after(told, { type: 'previewed', yaml: 'two', instance: 'one', generation: 5,
-            changes: [UPDATE] });
+            changes: [UPDATE], jobs: {} });
         expect(state.elsewhere).toEqual([]);
         expect(canApply(state)).toBe(true);
     });

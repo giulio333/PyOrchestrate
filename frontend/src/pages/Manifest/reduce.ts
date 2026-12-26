@@ -143,8 +143,8 @@ const submitting = {
     },
     unread: state => (state.busy === 'reading' ? { ...state, busy: null } : state),
     submitted: (state, { what }) => ({ ...state, busy: what, applied: false, stopped: null }),
-    previewed: (state, { yaml, instance, generation, changes }) => ({
-        ...state, busy: null, previewed: { yaml, instance, generation, changes },
+    previewed: (state, { yaml, instance, generation, changes, jobs }) => ({
+        ...state, busy: null, previewed: { yaml, instance, generation, changes, jobs },
         elsewhere: [], confirmed: false, failure: null,
     }),
     confirmed: (state, { on }) => ({ ...state, confirmed: on }),

@@ -15,6 +15,8 @@ export interface Draft {
 
 export interface Preview {
     yaml: string; instance: string; generation: number; changes: ManifestChange[];
+    /** The version of each Job of the draft, null for one that was not there. */
+    jobs: Record<string, string | null>;
 }
 
 export interface DraftState {

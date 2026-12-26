@@ -4,15 +4,15 @@ import type { ManifestChange, ManifestState, ManifestView } from '../../api/type
 import type { ChangedField } from '../../ui/ChangeRow';
 import { type Difference, differences, quoted } from './differences';
 import { type DraftState, isPreviewed, viewOf } from './draft';
-import { lookUp } from './edits';
+import { lookUp, type Workloads } from './edits';
 import { placeOf } from './entries';
 import { type SettingRow, settingsOf } from './fields';
 
 const SECTIONS: Record<string, string[]> = {
     deployment: ['deployments'], configMap: ['configMaps'], service: ['services'],
-    route: ['gateway', 'routes'],
+    route: ['gateway', 'routes'], job: ['jobs'],
 };
-// For a Deployment the name is enough: the pages know it by that.
+// For a Deployment or a Job the name is enough: the pages know it by that.
 const KINDS: Record<string, string> = {
     configMap: 'ConfigMap ', service: 'Service ', route: 'Route ',
 };
@@ -38,12 +38,23 @@ export function described(row: SettingRow | undefined, plain = false): string {
     return plain ? row.value.string : quoted(row.value.string);
 }
 
-function deploymentFields(live: ManifestState, view: ManifestView, name: string): ChangedField[] {
+// Each with what it is when it is left out.
+const PLAIN: Record<Workloads, Record<string, unknown>> = {
+    deployments: { agent: undefined, replicas: undefined },
+    jobs: { agent: undefined, maxAttempts: 1, start: 'auto' },
+};
+
+function workloadFields(
+    live: ManifestState, view: ManifestView, section: Workloads, name: string,
+): ChangedField[] {
     const [old, now] = [live.view, view].map(each => ({
-        item: lookUp(each.deployments, name), settings: settingsOf(live, each, name, []),
+        item: lookUp<Record<string, unknown>>(
+            each[section] as Record<string, Record<string, unknown>> | undefined, name),
+        settings: settingsOf(live, each, name, [], section),
     })) as [Side, Side];
-    const plain = (['agent', 'replicas'] as const).map(field => ({
-        field, before: String(old.item?.[field]), after: String(now.item?.[field]),
+    const plain = Object.entries(PLAIN[section]).map(([field, unsaid]) => ({
+        field, before: String(old.item?.[field] ?? unsaid),
+        after: String(now.item?.[field] ?? unsaid),
     }));
     const names = new Set([...now.settings, ...old.settings].map(row => row.field));
     const settings = [...names].map(field => ({
@@ -53,10 +64,23 @@ function deploymentFields(live: ManifestState, view: ManifestView, name: string)
     }));
     return [...plain, ...settings].filter(({ before, after }) => before !== after);
 }
-interface Side { item: { agent?: unknown; replicas?: unknown } | undefined; settings: SettingRow[] }
+interface Side { item: Record<string, unknown> | undefined; settings: SettingRow[] }
 
-function fieldsOf(live: ManifestState, view: ManifestView, place: string[], found: Difference[]) {
-    if (place[0] === 'deployments') return deploymentFields(live, view, place[1]!);
+/** Of a Job that only a program applied, just the server knows what it was. */
+const told = ({ detail }: ManifestChange): ChangedField[] => detail.split(', ').flatMap(part => {
+    const [, field, before, after] = /^(\S+) (.*) -> (.*)$/.exec(part) ?? [];
+    return field ? [{ field, before: before!, after: after! }] : [];
+});
+
+function fieldsOf(
+    live: ManifestState, view: ManifestView, place: string[], found: Difference[],
+    change: ManifestChange,
+) {
+    const [section] = place;
+    if (section === 'jobs' && !lookUp(live.view.jobs, place[1]!)) return told(change);
+    if (section === 'deployments' || section === 'jobs') {
+        return workloadFields(live, view, section, place[1]!);
+    }
     return found.filter(({ path }) => within(path, place)).map(({ path, before, after }) => ({
         // The worker slots are a value and no field of anything.
         field: path.slice(place.length).join('.') || undefined,
@@ -76,13 +100,14 @@ function effectOf(change: ManifestChange, fields: ChangedField[], live: Manifest
     return [`Replaces ${replicas}`, detail].filter(Boolean).join(', ');
 }
 
-/** Of what is removed, or made in code, there is nothing in the form. */
+/** Of a Job, and of what is removed or made in code, there is nothing in the form. */
 function placeIn(state: DraftState, { kind, name }: ManifestChange): string | undefined {
     if (kind === 'orchestrator') return placeOf(kind);
     if (kind === 'route') {
         const route = state.routes.known.find(({ path }) => path === name);
         return route && placeOf('gateway', 'routes', route.id);
     }
+    if (kind === 'job') return undefined;
     const section = SECTIONS[kind]?.[0] as 'deployments' | 'configMaps' | 'services' | undefined;
     const isThere = section && lookUp<unknown>(viewOf(state)[section], name) !== undefined;
     return isThere ? placeOf(section, name) : undefined;
@@ -100,7 +125,7 @@ export function changeRows(state: DraftState): Row[] {
         const removed = action === 'delete';
         const word = removed ? 'Removed' : 'Added';
         const whole = removed || action === 'create';
-        const fields = whole ? [] : fieldsOf(live, view, place, found);
+        const fields = whole ? [] : fieldsOf(live, view, place, found, change);
         const effect = effectOf(change, fields, live);
         return {
             name: kind === 'orchestrator' ? 'Worker slots' : `${KINDS[kind] ?? ''}${name}`,

@@ -31,6 +31,15 @@ describe('compare', () => {
         ]);
     });
 
+    test('an empty configuration of a Job says nothing', () => {
+        const as = (item: object) =>
+            viewWith(view => { view.jobs = { nightly: { agent: 'Collector', ...item } }; });
+        expect(compare(as({}), as({ config: {}, configRefs: {} }))).toEqual([]);
+        expect(compare(as({ config: { limit: { text: '10' } } }),
+            as({ config: { limit: { text: '10.0' } } })))
+            .toEqual(['jobs.nightly.config.limit, from 10 to 10.0']);
+    });
+
     test('a text that would pass for a value is quoted, so that they differ', () => {
         const as = (setting: { text: string } | { string: string }) =>
             viewWith(view => { view.configMaps.site!.limit = setting; });

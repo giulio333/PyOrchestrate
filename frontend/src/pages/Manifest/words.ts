@@ -105,7 +105,8 @@ function holds(view: ManifestView, path: string[]): boolean {
     if (section === 'gateway') return routesOf(view).some(route => String(route?.path) === part);
     // Of a whole configuration set in code, some values are not all of it.
     if (field === undefined) return false;
-    const { config, configRefs } = lookUp(view.deployments, name) ?? {};
+    const { config, configRefs } = lookUp(section === 'jobs' ? view.jobs : view.deployments, name)
+        ?? {};
     return (lookUp(config, field) ?? lookUp(configRefs, field)) !== undefined;
 }
 
@@ -114,7 +115,9 @@ export function fileOf(state: DraftState, workloads: Workload[]): string {
     const [yaml, view] = [yamlOf(state), viewOf(state)];
     const missing = [
         ...state.live!.code_only.map(item => item.path).filter(path => !holds(view, path)),
-        ...workloads.filter(item => item.workload_type === 'job').map(item => ['jobs', item.name]),
+        ...workloads.filter(({ workload_type, name }) =>
+            workload_type === 'job' && lookUp(view.jobs, name) === undefined)
+            .map(item => ['jobs', item.name]),
     ];
     if (!missing.length) return yaml;
     // Quoted, because a name may contain a line break.

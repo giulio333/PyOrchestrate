@@ -86,9 +86,14 @@ function deploymentOf(view: ManifestView, name: string) {
     return item;
 }
 
+/** What runs an agent with settings of its own. */
+export type Workloads = 'deployments' | 'jobs';
+
 /** The value a reference of `view` stands for, and where it is taken from. */
-export function referred(view: ManifestView, name: string, field: string) {
-    const reference = lookUp(lookUp(view.deployments, name)?.configRefs, field);
+export function referred(
+    view: ManifestView, name: string, field: string, section: Workloads = 'deployments',
+) {
+    const reference = lookUp(lookUp(view[section], name)?.configRefs, field);
     if (!reference) return undefined;
     const [map, key] = [String(reference.configMap), String(reference.key ?? field)];
     return { source: `${map}.${key}`, value: lookUp(lookUp(view.configMaps, map), key) };

@@ -4,10 +4,10 @@ import type { QueryClient } from '@tanstack/react-query';
 import { ApiError, request } from '../../api/client';
 import { askForManifest, ENGINE_KEY, holdReadings, isRefusedToken, lock } from '../../api/queries';
 import type { EngineState, ManifestReading } from '../../api/state';
-import type { ManifestChange, ManifestView } from '../../api/types';
+import type { ManifestView } from '../../api/types';
 import { isWrong, reasonOf, whyStopped } from './answers';
 import {
-    canApply, canPreview, type DraftState, formOf, isEditing, START, viewOf, yamlOf,
+    canApply, canPreview, type DraftState, formOf, isEditing, type Preview, START, viewOf, yamlOf,
 } from './draft';
 import { type Build, Refused } from './edits';
 import { exists } from './fields';
@@ -221,10 +221,11 @@ export class DraftStore {
         if (!canPreview(this.state)) return;
         const { instance, generation } = this.state.live!;
         const yaml = yamlOf(this.state);
-        const answer = await this.submit<{ changes: ManifestChange[] }>(
+        const answer = await this.submit<Pick<Preview, 'changes' | 'jobs'>>(
             'preview', { yaml, expected_generation: generation, expected_instance: instance });
         if (!answer) return;
-        this.dispatch({ type: 'previewed', yaml, instance, generation, changes: answer.changes });
+        const { changes, jobs } = answer;
+        this.dispatch({ type: 'previewed', yaml, instance, generation, changes, jobs });
     };
 
     readonly apply = async () => {
@@ -235,7 +236,8 @@ export class DraftStore {
         const stop = askForManifest(this.client);
         const applied = this.submit('apply', {
             yaml: previewed!.yaml, expected_generation: previewed!.generation,
-            expected_instance: previewed!.instance, prune: confirmed,
+            expected_instance: previewed!.instance, expected_jobs: previewed!.jobs,
+            prune: confirmed,
         });
         this.stopAsking = stop;
         await applied;

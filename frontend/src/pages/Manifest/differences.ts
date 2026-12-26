@@ -29,9 +29,9 @@ function leafOf(value: unknown): string | null {
     return typeof string === 'string' ? quoted(string) : null;
 }
 
-/** A section, or the settings of a Deployment: left empty, it is as if it was not there. */
+/** A section, or the settings of a workload: left empty, it is as if it was not there. */
 const saysNothing = ([section, name, part, ...more]: string[]) => name === undefined
-    || (section === 'deployments' && (part === 'config' || part === 'configRefs') && !more.length);
+    || ((section === 'deployments' || section === 'jobs') && (part === 'config' || part === 'configRefs') && !more.length);
 
 function flatten(value: unknown, path: string[] = [], found: Values = new Map()): Values {
     const leaf = leafOf(value);
