@@ -32,7 +32,7 @@ function Deployment({ live, view, name, workload }: {
                 <ChoiceField path={path('agent')} label="Agent" name={`${name} agent`} value={agent}
                     hint={wasHint(old && String(old.agent), agent)}
                     options={options(Object.keys(live.agents))}
-                    build={chosen => changeAgent(name, chosen, live.agents)} />
+                    build={chosen => changeAgent('deployments', name, chosen, live.agents)} />
             </Row>
             <Row>
                 <TextField path={path('replicas')} label="Replicas" name={`${name} replicas`}
@@ -40,7 +40,8 @@ function Deployment({ live, view, name, workload }: {
                     hint={wasHint(old && String(old.replicas), replicas) || readyHint(workload)} />
             </Row>
             {hintedSettings(live, view, name, state.overriding).map(({ row, hint }) => (
-                <SettingField key={row.field} deployment={name} row={row} hint={hint} />
+                <SettingField key={row.field} section="deployments" name={name} row={row}
+                    hint={hint} />
             ))}
             {allInCode(live, name) && (
                 <Fact label="Other fields" hint="Set in code">Or the defaults of the class</Fact>

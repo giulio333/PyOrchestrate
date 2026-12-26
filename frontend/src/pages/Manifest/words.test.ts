@@ -277,6 +277,24 @@ test('where a setting comes from, or what it was', () => {
     expect(hint(other, 'interval', [], 'extra')).toBe('Class default');
 });
 
+test('the settings of a Job say where they come from too', () => {
+    const live = manifest({
+        view: viewWith(view => {
+            view.jobs = { nightly: {
+                agent: 'Collector', config: { interval: { text: '1.0' } },
+                configRefs: { source: { configMap: 'site' }, limit: { configMap: 'gone' } },
+            } };
+        }),
+        code_only: [{ path: ['jobs', 'nightly', 'config', 'folder'], text: '"/y"' }],
+    });
+    const now = structuredClone(live.view);
+    now.jobs!.nightly!.config!.interval = { text: '2.0' };
+    const hints = hintedSettings(live, now, 'nightly', [], 'jobs')
+        .map(({ row, hint }) => [row.field, hint]);
+    expect(hints).toEqual([['source', 'From a ConfigMap'], ['limit', 'No longer there'],
+        ['interval', 'Was 1.0'], ['folder', 'Set in code']]);
+});
+
 test('what a refused field is called', () => {
     const { routes } = after(received());
     const name = (...path: (string | number)[]) => fieldName(keyOf(path), routes);

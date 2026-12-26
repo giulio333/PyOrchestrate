@@ -4,7 +4,7 @@ import { type Note, settled } from '../headline';
 import { neverRan } from '../jobs';
 import { differences } from './differences';
 import { type DraftState, isPreviewed, viewOf, yamlOf } from './draft';
-import { lookUp, type Path, routesOf } from './edits';
+import { lookUp, type Path, routesOf, type Workloads } from './edits';
 import { type SettingRow, settingsOf } from './fields';
 import type { RouteIds } from './routeIds';
 import { described } from './rows';
@@ -59,7 +59,10 @@ export function wasHint(was: string | undefined, is: string): string {
 /** `given`: without what is taken over from the code. `old`: null for what is new. */
 function hintOf(
     row: SettingRow, given: SettingRow | undefined, old: SettingRow | undefined | null,
+    section: Workloads,
 ): string {
+    // The replicas of a Deployment go on with the value they have; a Job would fail.
+    if (section === 'jobs' && row.is === 'reference' && !row.value) return 'No longer there';
     if (row.is === 'value' && row.inCode) return described(given, true);
     // Told apart with quotes: the text 5 and the number 5 are not the same.
     if (old !== null && described(old) !== described(row)) {
@@ -70,16 +73,19 @@ function hintOf(
     return row.value ? '' : 'Class default';
 }
 
-/** The settings of a Deployment, and where each comes from or what it was. */
+/** The settings of a Deployment or a Job, and where each comes from or what it was. */
 export function hintedSettings(
     live: ManifestState, view: ManifestView, name: string, overriding: string[],
+    section: Workloads = 'deployments',
 ): { row: SettingRow; hint: string }[] {
-    const rows = settingsOf(live, view, name, overriding);
+    const rows = settingsOf(live, view, name, overriding, section);
     const find = (from: SettingRow[], field: string) => from.find(item => item.field === field);
-    const given = overriding.length ? settingsOf(live, view, name, []) : rows;
-    const old = lookUp(live.view.deployments, name) && settingsOf(live, live.view, name, []);
+    const given = overriding.length ? settingsOf(live, view, name, [], section) : rows;
+    const old = lookUp<unknown>(live.view[section], name) !== undefined
+        && settingsOf(live, live.view, name, [], section);
     return rows.map(row => ({
-        row, hint: hintOf(row, find(given, row.field), old ? find(old, row.field) : null),
+        row,
+        hint: hintOf(row, find(given, row.field), old ? find(old, row.field) : null, section),
     }));
 }
 

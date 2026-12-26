@@ -1,11 +1,11 @@
-// One field of the configuration of a Deployment, wherever its value comes from.
+// One field of the configuration of a Deployment or a Job, wherever its value comes from.
 import type { Kind } from '../../api/types';
 import { Button } from '../../ui/Button';
 import { Fact } from '../../ui/Fact';
 import { Field } from '../../ui/Field';
 import { Select } from '../../ui/Select';
 import { viewOf } from './draft';
-import { replaceReference, takeFrom, valueEdits } from './edits';
+import { replaceReference, takeFrom, valueEdits, type Workloads } from './edits';
 import { canTake, keyOf, type SettingRow, sourcesOf, textOf } from './fields';
 import { Action, ChoiceField, Row, TextField, useFocusOn } from './Parts';
 import { useDraft } from './useDraft';
@@ -15,18 +15,21 @@ const BOOLEANS = [
     { value: 'false', label: 'false' },
 ];
 
-const pathOf = (deployment: string, field: string, part = 'config') =>
-    ['deployments', deployment, part, field];
+/** The Deployment or the Job a setting is of. */
+interface Owner { section: Workloads; name: string }
+
+const pathOf = ({ section, name }: Owner, field: string, part = 'config') =>
+    [section, name, part, field];
 
 /** What can be typed, or chosen when it is true or false. */
-function ValueField({ deployment, row, hint }: {
-    deployment: string; row: Extract<SettingRow, { is: 'value' }>; hint: string;
+function ValueField({ owner, row, hint }: {
+    owner: Owner; row: Extract<SettingRow, { is: 'value' }>; hint: string;
 }) {
     const { field, kind, value } = row;
-    const path = pathOf(deployment, field);
+    const path = pathOf(owner, field);
     const build = (text: string) => valueEdits(path, kind, text);
     const common = {
-        path, label: field, name: `${deployment} ${field}`, value: textOf(value), hint, build,
+        path, label: field, name: `${owner.name} ${field}`, value: textOf(value), hint, build,
     };
     if (kind === 'boolean' && (!value || ['true', 'false'].includes(textOf(value)))) {
         // What the select says already is not said again beside it.
@@ -37,10 +40,11 @@ function ValueField({ deployment, row, hint }: {
 }
 
 /** What is done to where the value comes from; the control it brings gets the focus. */
-function useOrigin(deployment: string, row: SettingRow) {
+function useOrigin(owner: Owner, row: SettingRow) {
     const { store, state } = useDraft();
-    const own = pathOf(deployment, row.field);
-    const key = keyOf(pathOf(deployment, row.field, 'configRefs'));
+    const { section, name } = owner;
+    const own = pathOf(owner, row.field);
+    const key = keyOf(pathOf(owner, row.field, 'configRefs'));
     // Kept as what is written to add something, which it is until the button is pressed.
     // That it was sent is beside it: the answer may come after a visit to another page.
     const [chosen, sent] = state.adding[key] ?? [];
@@ -65,14 +69,14 @@ function useOrigin(deployment: string, row: SettingRow) {
         open: () => { want(drawn('value', true)); fill(''); },
         choose: (next: string) => { fill(next); forget(); },
         take: async (value: string) => {
-            const [map, name] = JSON.parse(value) as [string, string];
+            const [map, from] = JSON.parse(value) as [string, string];
             fill(value, 'sent');
-            const taken = store.edit(takeFrom(deployment, row.field, map, name),
+            const taken = store.edit(takeFrom(section, name, row.field, map, from),
                 { key, value, again: 'Press Take this value to send it again' });
             if (!await bring('reference', taken)) fill(value);
         },
         close: () => { want(drawn('value')); fill(); forget(); },
-        useValue: () => bring('value', store.edit(replaceReference(deployment, row.field))),
+        useValue: () => bring('value', store.edit(replaceReference(section, name, row.field))),
         keep: async (kind: Kind | null) => {
             // Leaving the field to press the button may have sent what is in it.
             if (await bring('code', store.edit(valueEdits(own, kind, '')))) overridden(false);
@@ -107,10 +111,10 @@ function Picker({ field, label, origin }: { field: string; label: string; origin
 }
 
 /** The value typed here, or the ConfigMap to take it from instead. */
-function Editable({ deployment, row, hint, origin }: {
-    deployment: string; row: Extract<SettingRow, { is: 'value' }>; hint: string; origin: Origin;
+function Editable({ owner, row, hint, origin }: {
+    owner: Owner; row: Extract<SettingRow, { is: 'value' }>; hint: string; origin: Origin;
 }) {
-    const label = `${deployment} ${row.field}`;
+    const label = `${owner.name} ${row.field}`;
     const takes = canTake(viewOf(useDraft().state), row);
     if (origin.picking) return <Picker field={row.field} label={label} origin={origin} />;
     return (
@@ -127,24 +131,27 @@ function Editable({ deployment, row, hint, origin }: {
                 </Action>
             )}
         </>}>
-            <ValueField deployment={deployment} row={row} hint={hint} />
+            <ValueField owner={owner} row={row} hint={hint} />
         </Row>
     );
 }
 
-export function SettingField({ deployment, row, hint }: {
-    deployment: string; row: SettingRow; hint: string;
+export function SettingField({ section, name, row, hint }: Owner & {
+    row: SettingRow; hint: string;
 }) {
     const { field } = row;
-    const origin = useOrigin(deployment, row);
-    const label = `${deployment} ${field}`;
+    const owner = { section, name };
+    const origin = useOrigin(owner, row);
+    const label = `${name} ${field}`;
+    // The next run of a Job needs a value; a Deployment goes on with the one it has.
+    const canLeave = row.is === 'reference' && (row.value !== undefined || section === 'jobs');
     const instead = (onPress: () => void) => (
         <Action name={`Use a value for ${label}`} onPress={onPress}>Use a value instead</Action>
     );
     return (
         <div ref={origin.box}>
             {row.is === 'reference' && (
-                <Row actions={row.value && instead(() => void origin.useValue())}>
+                <Row actions={canLeave && instead(() => void origin.useValue())}>
                     <Field label={field} name={label} value={row.source} hint={hint} />
                 </Row>
             )}
@@ -154,7 +161,7 @@ export function SettingField({ deployment, row, hint }: {
                 </Row>
             )}
             {row.is === 'value' && (
-                <Editable deployment={deployment} row={row} hint={hint} origin={origin} />
+                <Editable owner={owner} row={row} hint={hint} origin={origin} />
             )}
         </div>
     );

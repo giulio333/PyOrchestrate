@@ -103,3 +103,20 @@ test('what is taken over from the code has a control', () => {
     const form = { live: LIVE, view: VIEW, known: [], overriding: [keyOf(LIMIT)] };
     expect(exists(form, keyOf(LIMIT))).toBe(true);
 });
+
+test.each<[string[], boolean]>([
+    [['nightly', 'agent'], true],
+    [['nightly', 'maxAttempts'], true],
+    [['nightly', 'start'], true],
+    [['nightly', 'config', 'interval'], true],
+    [['nightly', 'config', 'source'], false],
+    [['nightly', 'configRefs', 'interval'], true],
+    [['nightly', 'configRefs', 'gone'], false],
+    [['collector', 'agent'], false],
+])('whether the form has %j of a Job', (path, expected) => {
+    const view = viewWith(each => {
+        each.jobs = { nightly: { agent: 'Collector', configRefs: { source: { configMap: 'site' } } } };
+    });
+    const form = { live: LIVE, view, known: [], overriding: [] };
+    expect(exists(form, keyOf(['jobs', ...path]))).toBe(expected);
+});

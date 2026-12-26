@@ -74,7 +74,7 @@ export interface ConsoleInfo {
 export type Setting = { string: string } | { text: string };
 
 /** What a manifest writes of any workload: what a person wrote may have any shape. */
-interface SettingsView {
+export interface SettingsView {
     agent?: unknown;
     config?: Record<string, Setting>;
     configRefs?: Record<string, { configMap?: unknown; key?: unknown }>;

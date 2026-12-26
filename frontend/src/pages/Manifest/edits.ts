@@ -2,7 +2,7 @@
 // number would turn 10.0 into 10. Each is made on the view that the edit before it
 // left, and says so when what it changes is gone.
 import type {
-    AgentClass, CodeOnly, Kind, ManifestState, ManifestView, RouteView, Setting,
+    AgentClass, CodeOnly, Kind, ManifestState, ManifestView, RouteView, Setting, SettingsView,
 } from '../../api/types';
 import type { Known } from './routeIds';
 
@@ -76,18 +76,17 @@ export const addValue = (map: string, key: string, value: string, as: ReadAs): B
     return [newValue(['configMaps', map, key], value, as)];
 };
 
-// ---------------------------------------------------------------- Deployments
-
-const inDeployment = (name: string, ...rest: Path): Path => ['deployments', name, ...rest];
-
-function deploymentOf(view: ManifestView, name: string) {
-    const item = lookUp(view.deployments, name);
-    if (!item) throw new Error(`the Deployment ${name} is no longer there`);
-    return item;
-}
+// ---------------------------------------------------------------- Deployments and Jobs
 
 /** What runs an agent with settings of its own. */
 export type Workloads = 'deployments' | 'jobs';
+
+function workloadOf(view: ManifestView, section: Workloads, name: string): SettingsView {
+    const item = lookUp<SettingsView>(view[section], name);
+    const kind = section === 'jobs' ? 'Job' : 'Deployment';
+    if (!item) throw new Error(`the ${kind} ${name} is no longer there`);
+    return item;
+}
 
 /** The value a reference of `view` stands for, and where it is taken from. */
 export function referred(
@@ -99,19 +98,26 @@ export function referred(
     return { source: `${map}.${key}`, value: lookUp(lookUp(view.configMaps, map), key) };
 }
 
-/** In place of a reference, the value it has by then. */
-export const replaceReference = (name: string, field: string): Build => view => {
-    const value = referred(view, name, field)?.value;
-    if (!value) throw new Error(`${name} no longer takes ${field} from a ConfigMap`);
-    return [remove(inDeployment(name, 'configRefs', field)),
-        { op: 'set', path: inDeployment(name, 'config', field), ...value }];
+/** In place of a reference, the value it has by then. That of a Job may have lost it. */
+export const replaceReference = (
+    section: Workloads, name: string, field: string,
+): Build => view => {
+    const reference = referred(view, name, field, section);
+    if (!reference || (!reference.value && section !== 'jobs')) {
+        throw new Error(`${name} no longer takes ${field} from a ConfigMap`);
+    }
+    const { value } = reference;
+    return [remove([section, name, 'configRefs', field]),
+        ...(value ? [{ op: 'set' as const, path: [section, name, 'config', field], ...value }] : [])];
 };
 
-export const takeFrom = (name: string, field: string, map: string, key: string): Build => view => {
-    const target = inDeployment(name, 'configRefs', field);
-    const { config } = deploymentOf(view, name);
+export const takeFrom = (
+    section: Workloads, name: string, field: string, map: string, key: string,
+): Build => view => {
+    const target = [section, name, 'configRefs', field];
+    const { config } = workloadOf(view, section, name);
     return [
-        ...(lookUp(config, field) ? [remove(inDeployment(name, 'config', field))] : []),
+        ...(lookUp(config, field) ? [remove([section, name, 'config', field])] : []),
         setString([...target, 'configMap'], map),
         ...(key === field ? [] : [setString([...target, 'key'], key)]),
     ];
@@ -119,14 +125,14 @@ export const takeFrom = (name: string, field: string, map: string, key: string):
 
 /** The settings the other class does not have would make the draft invalid. */
 export const changeAgent = (
-    name: string, agent: string, agents: Record<string, AgentClass>,
+    section: Workloads, name: string, agent: string, agents: Record<string, AgentClass>,
 ): Build => view => {
-    const item = deploymentOf(view, name);
+    const item = workloadOf(view, section, name);
     const kept = lookUp(agents, agent)?.config;
     const dropped = (['config', 'configRefs'] as const).flatMap(part =>
         Object.keys(item[part] ?? {}).filter(field => lookUp(kept, field) === undefined)
-            .map(field => remove(inDeployment(name, part, field))));
-    return [setString(inDeployment(name, 'agent'), agent), ...dropped];
+            .map(field => remove([section, name, part, field])));
+    return [setString([section, name, 'agent'], agent), ...dropped];
 };
 
 // ---------------------------------------------------------------- Services and Routes
@@ -183,7 +189,7 @@ export const removeServices = (
 export const removeDeployment = (name: string, live: ManifestState): Build => view => {
     const users = Object.entries(view.services ?? {})
         .filter(([, service]) => service.workload === name).map(([service]) => service);
-    return [...removeServices(view, live, users), remove(inDeployment(name))];
+    return [...removeServices(view, live, users), remove(['deployments', name])];
 };
 
 /** `port` is the one of the gateway: a section without it would ask for the default. */
