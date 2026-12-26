@@ -364,7 +364,7 @@ def test_a_run_decided_on_an_older_one_is_refused(engine):
     engine.apply(JobSpec("late", AgentTemplate(Late)))
     first = ended(engine, "late")
     Late.armed = True
-    with pytest.raises(ValueError, match="'late' was run meanwhile"):
+    with pytest.raises(ValueError, match="'late' was run or defined again meanwhile"):
         engine.run_job("late")
     # The other one did run, and its result is not lost.
     assert not Late.armed
@@ -474,6 +474,36 @@ def test_what_the_next_run_does_not_use_is_no_edit_of_it(engine, changes, edited
     job = engine.apply(JobSpec("job", Finite, **changes))
     assert job.edited_since_run is edited
     assert (job.spec_version, job.template_revision, job.runs_started) == (2, 1, 1)
+
+
+def test_a_setting_that_the_constructor_draws_from_the_day_is_an_edit(engine):
+    today = ["26"]
+    seen = []
+
+    class Daily(BaseThreadAgent):
+        class Config(BaseThreadAgent.Config):
+            def __init__(self, day=None, **kwargs):
+                super().__init__(**kwargs)
+                self.day = day or today[0]
+
+        config: Config
+
+        def execute(self):
+            super().execute()
+            seen.append(self.config.day)
+
+    spec = JobSpec("job", AgentTemplate(Daily, Daily.Config()))
+    engine.apply(spec)
+    ended(engine)
+    today[0] = "27"
+    # The same object is the same choice, whatever the default is by now.
+    same = engine.apply(spec)
+    assert (same.spec_version, same.edited_since_run) == (1, False)
+    edited = engine.apply(JobSpec("job", AgentTemplate(Daily, Daily.Config())))
+    assert (edited.spec_version, edited.edited_since_run) == (2, True)
+    engine.run_job("job")
+    ended(engine)
+    assert seen == ["26", "27"]
 
 
 def test_from_manual_to_automatic_starts_nothing(engine):
@@ -590,7 +620,7 @@ def test_of_two_first_runs_at_once_one_is_refused(engine):
     agent = interrupted(run_first)
     engine.apply(JobSpec("job", agent, start="manual"))
     agent.armed = True
-    with pytest.raises(ValueError, match="'job' was run meanwhile"):
+    with pytest.raises(ValueError, match="'job' was run or defined again meanwhile"):
         engine.run_job("job")
     job = engine.workload("job")
     assert (job.runs_started, job.result) == (1, OutcomeKind.SUCCEEDED)
@@ -619,7 +649,7 @@ def test_a_job_defined_again_while_a_run_is_prepared_refuses_the_run(engine):
     agent = interrupted(define_again)
     engine.apply(JobSpec("job", agent, start="manual"))
     agent.armed = True
-    with pytest.raises(ValueError, match="'job' was run meanwhile"):
+    with pytest.raises(ValueError, match="'job' was run or defined again meanwhile"):
         engine.run_job("job")
     assert engine.workload("job").runs_started == 0
 

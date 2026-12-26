@@ -75,7 +75,7 @@ function Connections({ answer }: { answer: ClassesAnswer }) {
                                         cells[at] && cells[at - 1] ? styles.reached : undefined}>
                                         <span className={missing && !cells[at + 1]
                                             ? styles.soft : undefined}>{cells[at]}</span>
-                                        {older && at === 3 && <> <Chip>Older revision</Chip></>}
+                                        {older && at === 3 && <> <Chip>{older}</Chip></>}
                                     </td>
                                 ))}
                             </tr>

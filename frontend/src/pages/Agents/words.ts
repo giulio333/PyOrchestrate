@@ -96,12 +96,16 @@ export interface Connection {
     workload: string;
     /** It leads nowhere, and the last name says so. */
     missing: boolean;
-    /** The class that a rollout is replacing. */
-    older: boolean;
+    /** What to say of a class that another is taking the place of. */
+    older: string | false;
     entry?: ClassEntry;
 }
 
 interface Use extends UsedBy { entry: ClassEntry }
+
+/** A Job has no rollout: what it was edited from is what its open run goes on with. */
+const olderWord = (type: UsedBy['type']) =>
+    (type === 'job' ? 'In the current run' : 'Older revision');
 
 /** Every workload with its classes, the one it has now first. */
 const uses = (classes: ClassEntry[]): Use[] => classes
@@ -112,8 +116,10 @@ const uses = (classes: ClassEntry[]): Use[] => classes
 export function connections({ classes, services, routes }: ClassesAnswer): Connection[] {
     const all = uses(classes);
     const ends = (route: string, service: string, found: Use[]) => found.map(
-        ({ name, current, entry }): Connection =>
-            ({ route, service, workload: name, missing: false, older: !current, entry }));
+        ({ name, type, current, entry }): Connection => ({
+            route, service, workload: name, missing: false,
+            older: !current && olderWord(type), entry,
+        }));
     const nowhere = (route: string, service: string, workload: string): Connection =>
         ({ route, service, workload, missing: true, older: false });
     const through = (route: string, { name, workload }: { name: string; workload: string }) => {
@@ -179,6 +185,16 @@ export function notYet({ classes }: ClassesAnswer, entry: ClassEntry, workload: 
         item.workloads.some(used => used.name === name && used.current === current);
     return is(entry, true) && classes.some(other => is(other, false))
         && !instance_revisions.some(({ revision }) => revision === template_revision);
+}
+
+/** What to say of the class in a workload that is moving from one to another. */
+export function revisionWord(
+    answer: ClassesAnswer, entry: ClassEntry, workload: Workload,
+): string | undefined {
+    const used = entry.workloads.find(item => item.name === workload.name);
+    if (used && !used.current) return olderWord(workload.workload_type);
+    if (!notYet(answer, entry, workload)) return undefined;
+    return workload.workload_type === 'job' ? 'For the next run' : 'Not rolled out yet';
 }
 
 /** Whether a mistake took the place of what repeats the work: nobody knows if it does. */

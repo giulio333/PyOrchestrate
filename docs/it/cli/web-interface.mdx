@@ -298,7 +298,8 @@ La pagina di una classe permette di capire un agent senza aprirne il codice:
   casi sono quelli di [`pyorchestrate agents`](/it/cli/runtime-commands#cosa-viene-controllato).
 - **Used by**: i workload della classe. Durante un rollout verso un'altra classe, quella ancora
   eseguita dalle repliche più vecchie riporta `Older revision`, e quella nuova
-  `Not rolled out yet` finché una replica non la usa.
+  `Not rolled out yet` finché una replica non la usa. Un Job modificato mentre è in
+  esecuzione riporta `In the current run` e `For the next run`.
 
 Una docstring ha una linea alla sua sinistra, tranne quella sotto il titolo. Tra i metodi chiamati
 da PyOrchestrate, il testo senza la linea è di PyOrchestrate. Di una docstring si vede il primo

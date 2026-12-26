@@ -226,8 +226,8 @@ after the response.
 `run-job` starts a [run of a Job](/learn/orchestrator/jobs#run-a-job-again), the first
 or another one, and returns its snapshot, with another `workload_id`, `result` back to
 `null` and only its own attempts counted. It answers `409` for a Job whose last run has
-not ended, for a Deployment and when a ConfigMap or key the Job needs is gone, and
-`404` for an unknown name.
+not ended, for a Deployment, when a ConfigMap or key the Job needs is gone and when
+someone else ran or changed the Job at the same moment, and `404` for an unknown name.
 
 Apply workloads and publish ConfigMaps through Python or a [manifest](#apply).
 ConfigMaps hold non-sensitive values.
@@ -459,7 +459,8 @@ DiskMonitor  Periodic  thread   system-disk, temp-disk  1 tip
 
 A class is in use while a Deployment or a Job in `workloads` runs it, ended Jobs
 included. During a [rollout](/learn/orchestrator/deployments) to another class both
-are listed, the one still run by older replicas as `system-disk (older revision)`.
+are listed, the one still run by older replicas as `system-disk (older revision)`,
+and of a Job edited while it runs, the one its open run goes on with as `report (current run)`.
 The agents inside a [PoolAgent](/learn/agents/built-in-agents/poolagent) are not
 listed.
 

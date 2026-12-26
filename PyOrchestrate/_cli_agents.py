@@ -41,8 +41,10 @@ def _count(entry: dict[str, Any]) -> str:
 
 
 def _workloads(entry: dict[str, Any]) -> list[str]:
+    # A Job has no rollout: it was edited while a run goes on with this class.
+    older = {"job": "current run", "deployment": "older revision"}
     return [
-        item["name"] if item["current"] else f"{item['name']} (older revision)"
+        item["name"] if item["current"] else f"{item['name']} ({older[item['type']]})"
         for item in entry["workloads"]
     ]
 

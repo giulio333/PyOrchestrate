@@ -142,6 +142,7 @@ class PreparedSpec:
     config_maps: tuple[PreparedConfigMap, ...] = ()
     """The ConfigMaps the settings were read from."""
     declaration: Declaration | None = None
+    """Set for a Deployment."""
     source: JobSpec | None = field(default=None, compare=False)
     """What was applied, references included, to run a Job; None for a Deployment."""
     definition_key: tuple[object, ...] | None = field(default=None, compare=False)
@@ -567,19 +568,20 @@ def describe_template(template: AgentTemplate) -> Declaration:
         return _whole_config(owned, owned.config, refs)
 
 
-def _definition_key(
-    template: AgentTemplate, declaration: Declaration
-) -> tuple[object, ...]:
-    """Identify what a template chooses, whatever the ConfigMaps hold."""
-    base = declaration.base
-    # The values are told on their own: here they may be defaults drawn at random.
-    told = frozenset((*declaration.refs, *declaration.values))
-    config = base.config if base is not None else None
+def _definition_key(template: AgentTemplate) -> tuple[object, ...]:
+    """Identify what a template chooses, whatever the ConfigMaps hold.
+
+    A Config counts with the settings it has, never compared with the defaults: a
+    constructor may take one from the date, and tomorrow's is another.
+    """
+    refs = template.config_refs or {}
+    own = _own_settings(template.config) if template.config is not None else {}
+    chosen = {name: value for name, value in own.items() if name not in refs}
     return (
         template.agent_class,
-        _key(dict(declaration.values), "config"),
-        frozenset((name, ref) for name, ref in declaration.refs.items()),
-        None if config is None else _key(_settings(config, told), "config"),
+        # A Config that sets nothing chooses what no Config does.
+        (type(template.config), _key(chosen, "config")) if chosen else None,
+        frozenset(refs.items()),
         None if template.plugin is None else _key(template.plugin, "plugin"),
     )
 
@@ -711,11 +713,6 @@ def prepare_spec(
     if isinstance(applied, JobSpec):
         # As applied: the defaults of a Config built here are nobody's choice.
         source = replace(applied, template=_owned(applied.template))
-        declaration = describe_template(source.template)
-        return replace(
-            prepared,
-            source=source,
-            declaration=declaration,
-            definition_key=_definition_key(source.template, declaration),
-        )
+        key = _definition_key(source.template)
+        return replace(prepared, source=source, definition_key=key)
     return replace(prepared, declaration=describe_template(spec.template))

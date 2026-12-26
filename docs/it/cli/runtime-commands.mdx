@@ -224,8 +224,9 @@ dopo la risposta.
 `run-job` avvia un'[esecuzione di un Job](/it/learn/orchestrator/jobs#rieseguire-un-job), la
 prima o un'altra, e ne restituisce lo snapshot, con un altro `workload_id`, `result` di
 nuovo a `null` e il conteggio dei soli suoi tentativi. Risponde `409` per un Job la cui
-ultima esecuzione non è conclusa, per un Deployment e quando non esiste più una ConfigMap o una
-chiave di cui il Job ha bisogno, e `404` per un nome sconosciuto.
+ultima esecuzione non è conclusa, per un Deployment, quando non esiste più una ConfigMap
+o una chiave di cui il Job ha bisogno e quando qualcun altro ha eseguito o modificato il
+Job nello stesso momento, e `404` per un nome sconosciuto.
 
 Applica i workload e pubblica le ConfigMap da Python o con un [manifest](#apply).
 Le ConfigMap contengono valori non sensibili.
@@ -454,7 +455,8 @@ DiskMonitor  Periodic  thread   system-disk, temp-disk  1 tip
 Una classe è in uso finché la esegue un Deployment o un Job presente in `workloads`,
 compresi i Job conclusi. Durante un [rollout](/it/learn/orchestrator/deployments) verso
 un'altra classe sono elencate entrambe, e quella ancora eseguita dalle repliche più vecchie
-compare come `system-disk (older revision)`.
+compare come `system-disk (older revision)`. Di un Job modificato mentre è in esecuzione,
+quella dell'esecuzione in corso compare come `report (current run)`.
 Gli agent dentro un [PoolAgent](/it/learn/agents/built-in-agents/poolagent) non sono
 elencati.
 

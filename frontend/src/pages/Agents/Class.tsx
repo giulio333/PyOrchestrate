@@ -18,7 +18,7 @@ import { Doc } from './Doc';
 import { LifeCycle } from './LifeCycle';
 import { Attributes, Capabilities, Methods, Settings } from './Parts';
 import {
-    agentHref, classNote, isRunning, kindOf, lastPart, namedAmong, notYet, place,
+    agentHref, classNote, isRunning, kindOf, lastPart, namedAmong, place, revisionWord,
 } from './words';
 
 function UsedBy({ answer, entry, data }: {
@@ -30,13 +30,12 @@ function UsedBy({ answer, entry, data }: {
         () => openFailure(workloads, arrange(runs, workloads), clock.engine)?.name,
         [runs, workloads, clock]);
     const alone = aloneAmong(workloads);
-    const rows = entry.workloads.map(({ name, type, current }) => {
+    const rows = entry.workloads.map(({ name, type }) => {
         const item = workloads.find(other => other.name === name);
         // Removed since the classes were read, which they are about to be again.
         if (!item) return null;
-        const waits = notYet(answer, entry, item) ? 'Not rolled out yet' : undefined;
         const shared = {
-            workload: item, alone: alone(name), chip: current ? waits : 'Older revision',
+            workload: item, alone: alone(name), chip: revisionWord(answer, entry, item),
             // The title of this page is what turns into the one of the next.
             pressed: true,
         };

@@ -300,7 +300,7 @@ class WorkloadController:
         def run():
             state = self._job_without_open_run(name)
             if state.id != ticket.run_id:
-                raise ValueError(f"Job {name!r} was run meanwhile")
+                raise ValueError(f"Job {name!r} was run or defined again meanwhile")
             if state.spec_version != ticket.spec_version:
                 raise ValueError(f"Job {name!r} was changed meanwhile")
             self._refuse_outdated(prepared, "run the Job again")
