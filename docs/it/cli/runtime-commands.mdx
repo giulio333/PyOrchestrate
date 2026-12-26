@@ -258,8 +258,8 @@ per l'effetto di ogni campo. A differenza degli altri comandi runtime stampa gli
 stderr e termina con `1` quando fallisce.
 
 Nel protocollo il comando è `apply_manifest`, e i suoi argomenti sono il manifest come dati
-JSON e un oggetto con le chiavi facoltative `dry_run`, `prune`, `expected_generation` ed
-`expected_instance`. Risponde con le modifiche:
+JSON e un oggetto con le chiavi facoltative `dry_run`, `prune`, `expected_generation`,
+`expected_instance` ed `expected_jobs`. Risponde con le modifiche:
 
 ```json
 {
@@ -272,16 +272,24 @@ JSON e un oggetto con le chiavi facoltative `dry_run`, `prune`, `expected_genera
       "detail": "replicas 1 -> 2"
     }
   ],
-  "dry_run": false
+  "dry_run": false,
+  "jobs": {}
 }
 ```
 
-`action` è `create`, `update`, `rollout` o `delete`.
+`kind` è `orchestrator`, `configMap`, `deployment`, `service`, `route` o `job`, e `action` è
+`create`, `update`, `rollout` o `delete`.
 
 Per applicare solo sopra lo stato che hai letto, passa la `generation` e la `instance`
 restituite da `get_manifest`. Servono entrambe: un orchestrator riavviato conta le
 generazioni da capo, quindi lo stesso numero può indicare un'altra configurazione. Se una
 delle due è diversa, la risposta è `409` e non cambia nulla.
+
+La generazione non conta i Job che solo un programma ha applicato, e il manifest può
+nominarne uno. `jobs` ha una versione per ogni Job nominato dal manifest, `null` per uno che
+non c'è ancora. Per applicare solo ciò che ha mostrato un dry run, passa il suo `jobs` come
+`expected_jobs`: se nel frattempo uno di loro è stato creato, modificato o rimosso, la risposta
+è `409`.
 
 `get_manifest`, che non ha un comando nella CLI, non accetta argomenti e legge ciò che è in
 esecuzione. Come `ps` restituisce valori di configurazione, e ogni preset lo consente:
@@ -289,8 +297,8 @@ esecuzione. Come `ps` restituisce valori di configurazione, e ogni preset lo con
 | Campo | Significato |
 |---|---|
 | `instance` | Cambia quando l'orchestrator viene riavviato. Passalo come `expected_instance` |
-| `generation` | Cresce a ogni modifica delle risorse, `scale` compreso. Passalo come `expected_generation` |
-| `document` | Il manifest di ciò che è in esecuzione ora, comunque sia stato avviato |
+| `generation` | Cresce a ogni modifica delle risorse, `scale` compreso. Le esecuzioni di un Job non contano. Passalo come `expected_generation` |
+| `document` | Il manifest di ciò che è in esecuzione ora, comunque sia stato avviato. I suoi `jobs` sono quelli [gestiti da un manifest](/it/cli/configuration#orchestrator-avviati-da-python) |
 | `code_only` | Il `path` e il `text` di [ciò che un manifest non può esprimere](/it/cli/configuration#orchestrator-avviati-da-python) |
 | `gateway` | La `port` del gateway HTTP mentre è in esecuzione, `null` quando è spento. `document` ha una sezione `gateway` solo quando ci sono Route da elencare: per aggiungere la prima, scrivi lì questa porta |
 | `workloads` | Lo stesso elenco di `list_workloads`, Job compresi |

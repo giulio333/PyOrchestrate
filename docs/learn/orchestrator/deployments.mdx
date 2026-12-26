@@ -103,12 +103,13 @@ starts until enough of them have ended.
 `resources()` returns the Deployments, ConfigMaps, Services, gateway Routes and
 worker capacity in force, read together. It holds configuration values, unlike the
 snapshots. For each Deployment, `declaration` separates the settings you chose
-from the defaults of the class.
+from the defaults of the class. The Jobs are there too, those of a manifest in `jobs`
+and the others in `jobs_in_code`.
 
 `generation` counts the changes to these resources, from Python, the CLI or a
 manifest. Compare two readings to know whether something changed in between. An
-operation without effect does not count, and neither do Jobs or the state of the
-replicas.
+operation without effect does not count, and neither do the state of the replicas, the
+runs of a Job and the Jobs that no manifest manages.
 
 A [YAML manifest](/cli/configuration#apply-changes) applied to a running
 orchestrator uses these operations. See the

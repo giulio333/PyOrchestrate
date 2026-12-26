@@ -44,7 +44,7 @@ pyorchestrate status --socket tcp://127.0.0.1:5555
 ## Eseguire un manifest YAML
 
 Un manifest descrive le risorse eseguite da un orchestrator, così puoi cambiare
-repliche, impostazioni o Route senza modificare il codice Python. Gli agent restano
+repliche, impostazioni, Job o Route senza modificare il codice Python. Gli agent restano
 classi Python: il manifest ne indica i nomi e `--agents` dice quale modulo le definisce.
 
 ```yaml
@@ -97,6 +97,8 @@ gateway:
       service: temp-disk
       capabilities: [status]
 ```
+
+Un manifest può dichiarare anche [Job](#dichiarare-i-job), insieme ai Deployment o da soli.
 
 Installa l'extra `manifest`, e anche `web` quando il file ha un `gateway`:
 
@@ -151,6 +153,36 @@ pyorchestrate workload-status system-disk
 Le modifiche fatte con comandi come `scale` non vengono scritte nel file: durano fino al
 successivo `apply` o al riavvio.
 
+### Dichiarare i Job
+
+`jobs` elenca il lavoro che ha una fine, con le impostazioni di un Deployment e, al posto
+delle repliche, i tentativi e quando parte:
+
+```yaml
+version: 1
+orchestrator:
+  commands: {allow: development}
+jobs:
+  download:
+    agent: Download
+    config: {url: "https://example.com/data.csv"}
+    maxAttempts: 3
+    start: manual
+```
+
+- Con `start: auto`, il valore predefinito, un Job parte quando si avvia l'orchestrator, o
+  quando un `apply` lo aggiunge. Con `start: manual` aspetta `pyorchestrate run-job download`
+  o **Run** nella [console web](/it/cli/web-interface#pagina-di-un-workload).
+- Per correggere un Job, cambia il file e [applicalo](#applicare-le-modifiche). **Questo non
+  fa mai partire un Job che c'è già**: la sua prossima esecuzione usa le nuove impostazioni.
+- `run` resta attivo quando i Job sono finiti, anche con un file di soli Job.
+- Per eseguire un Job serve il comando `run_job`, consentito da `allow: development`. Se
+  nessuno potrebbe eseguire i Job `manual` del file, `run` li elenca su stderr e prosegue.
+- Le repliche devono lasciare libero uno slot worker. `validate` e `run` rifiutano un file i
+  cui Deployment li occupano tutti, perché i suoi Job aspetterebbero per sempre.
+- Un nome è di un Deployment o di un Job. Per spostarlo nell'altra sezione, rimuovilo con un
+  `apply` e aggiungilo con il successivo.
+
 ### Applicare le modifiche
 
 Modifica il file, poi applicalo all'orchestrator in esecuzione da un altro terminale.
@@ -169,6 +201,10 @@ Manifest applied (generation 2)
 Every Deployment is ready
 ```
 
+Per un Job l'ultima colonna dice che cosa gli succede: `starts now` (parte ora),
+`waits to be run` (aspetta di essere eseguito), `used by the next run` (vale dalla prossima
+esecuzione) o `stops the current run` (ferma quella in corso).
+
 `apply` richiede `orchestrator.commands` con `allow: development`; il preset predefinito
 `production` lo rifiuta. Non accetta `--agents`: il processo in esecuzione controlla il
 file con le classi di agent che ha già. Le modifiche al **codice** degli agent richiedono
@@ -181,8 +217,8 @@ fa le stesse modifiche da un modulo.
 | `--socket` | Indirizzo dell'interfaccia di comando, `tcp://127.0.0.1:5555` per impostazione predefinita |
 | `--dry-run` | Mostra le modifiche senza applicarle |
 | `--prune` | Rimuove le risorse che non sono più nel file. Senza questa opzione, un file che rimuove qualcosa viene rifiutato e le risorse vengono elencate |
-| `--wait SECONDS` | Attende che ogni Deployment abbia tutte le repliche sulle impostazioni attuali, pronte da almeno 3 secondi. Allo scadere del tempo termina con `1` e non annulla nulla |
-| `--if-generation N` | Rifiuta il file se l'orchestrator non è alla generazione `N`, perché qualcos'altro lo ha modificato. La generazione è `1` dopo `run`. Cresce di uno a ogni `apply` che cambia qualcosa e a ogni modifica fatta con `scale` o dal codice Python. I Job non contano |
+| `--wait SECONDS` | Attende che ogni Deployment abbia tutte le repliche sulle impostazioni attuali, pronte da almeno 3 secondi. Allo scadere del tempo termina con `1` e non annulla nulla. Non attende i Job |
+| `--if-generation N` | Rifiuta il file se l'orchestrator non è alla generazione `N`, perché qualcos'altro lo ha modificato. La generazione è `1` dopo `run`. Cresce di uno a ogni `apply` che cambia qualcosa e a ogni modifica fatta con `scale` o dal codice Python. Definire, modificare o rimuovere un Job del manifest conta, eseguirlo no |
 | `--format` | `table` o `json` |
 
 Termina con `0` quando il file è stato applicato, `1` per un errore e `2` per un uso
@@ -190,14 +226,19 @@ errato della riga di comando.
 
 | Campo modificato | Effetto |
 |---|---|
-| `configMaps` | Nuovi valori. Il rollout riguarda solo i Deployment le cui impostazioni cambiano |
+| `configMaps` | Nuovi valori. Il rollout riguarda solo i Deployment le cui impostazioni cambiano; un Job li legge alla prossima esecuzione |
 | `deployments.NAME.replicas` | Avvia o arresta repliche, e prevale su uno `scale` precedente |
 | `deployments.NAME.agent`, `config`, `configRefs` | [Rollout](/it/learn/orchestrator/deployments#distribuire-una-revisione): le repliche vengono sostituite una alla volta. Con una sola replica c'è una breve interruzione |
+| `jobs.NAME` aggiunto | Parte subito, o aspetta di essere eseguito con `start: manual` |
+| `jobs.NAME`, qualsiasi campo | Vale dalla prossima esecuzione. Non parte nulla, e un'esecuzione in corso finisce com'era partita. `start` conta solo quando il Job viene aggiunto |
+| `jobs.NAME` rimosso | La sua esecuzione in corso viene fermata |
 | `services`, `gateway.routes` | In uso dalla richiesta successiva |
 | `orchestrator.maxWorkers` | Gli slot in più sono disponibili subito. Ridurli non ferma mai un agent in esecuzione |
 | `gateway.port`, `gateway` aggiunto o rimosso, `orchestrator.commands` | Richiedono un riavvio: l'intero file viene rifiutato e i campi vengono elencati |
 
-Il file viene controllato per intero prima di cambiare qualcosa. Se le nuove impostazioni
+Il file viene controllato per intero prima di cambiare qualcosa. Viene rifiutato anche un
+Job che non potrebbe più essere eseguito, per esempio quando il file toglie la ConfigMap che
+legge. Uno che era già guasto non blocca le altre modifiche. Se le nuove impostazioni
 sono valide ma l'agent fallisce entro 3 secondi da quando è pronto, il rollout si ferma lì
 e le altre repliche continuano con quelle vecchie. Per tornare indietro, applica il file
 precedente. Un errore che arriva più tardi non viene rilevato dal rollout.
@@ -217,7 +258,7 @@ completare.
 `apply` funziona anche su un orchestrator avviato da un programma Python, quando i suoi
 [permessi dei comandi](#permessi-dei-comandi) consentono `apply_manifest`: il valore
 predefinito `allowed_commands=None` lo consente. Il file può indicare le classi dei
-Deployment applicati dal programma. Quando due di loro hanno lo stesso nome, usa
+Deployment e dei Job applicati dal programma. Quando due di loro hanno lo stesso nome, usa
 `module.Class`.
 
 <Warning>
@@ -225,12 +266,20 @@ Anche qui il file è lo stato desiderato completo. Con `--prune`, i Deployment c
 contiene vengono rimossi, compresi quelli creati dal programma.
 </Warning>
 
+**Per i Job è diverso**, perché un programma può lanciarne quanti ne vuole. Un manifest
+gestisce solo i Job che nomina: gli altri non sono in ciò che si legge dall'orchestrator,
+`apply` e `--prune` non li toccano, e non contano nella generazione. Per prendere in carico un
+Job del programma, nominalo nel file. Non parte: la modifica dice
+`managed by the manifest from now on` (da ora lo gestisce il manifest), più ciò che cambia. Da
+quel momento è come gli altri, anche per `--prune`, e lo resta se il programma lo applica di
+nuovo.
+
 Alcune impostazioni non si possono esprimere in un manifest. Vengono mantenute, `--prune`
 non le rimuove mai e la [pagina Manifest](/it/cli/web-interface#modificare-la-configurazione-in-esecuzione)
-le mostra come ciò che non può scrivere: i Job come `Read only`, le impostazioni
+le mostra come ciò che non può scrivere: le impostazioni
 dell'orchestrator e del gateway con il solo nome, le altre come `Set in code`. Sono:
 
-- i Job, i plugin e i campi di `Config` senza un'annotazione di tipo supportata o con un
+- i plugin e i campi di `Config` senza un'annotazione di tipo supportata o con un
   valore di un altro tipo, come `5` in un campo `float`;
 - tutti i campi di una `Config` che non si può ricostruire dai suoi valori predefiniti: il
   costruttore richiede argomenti o calcola un campo da un altro che imposti, oppure è
@@ -241,7 +290,7 @@ dell'orchestrator e del gateway con il solo nome, le altre come `Set in code`. S
 Un file che nomina uno di questi Service, Route o campi con un tipo lo sostituisce. Quando
 il file aggiunge il Deployment che mancava a uno di questi Service, anche il Service va
 elencato, oppure rimosso con `--prune`.
-Un altro `agent` viene rifiutato per un Deployment che in questo modo perderebbe delle
+Un altro `agent` viene rifiutato per un Deployment o un Job che in questo modo perderebbe delle
 impostazioni. Il programma non cambia: quando riparte, applica i propri valori.
 
 Un manifest imposta i campi di una `Config` dopo averla costruita. Se il costruttore calcola
@@ -253,15 +302,19 @@ altrimenti conserva il valore dell'host predefinito.
 | Campo | Descrizione |
 |---|---|
 | `version` | Obbligatorio, l'intero `1` |
-| `orchestrator.maxWorkers` | Slot worker, `5` per impostazione predefinita. Devono bastare per le repliche di tutti i Deployment |
+| `orchestrator.maxWorkers` | Slot worker, `5` per impostazione predefinita. Devono bastare per le repliche di tutti i Deployment, con uno slot libero quando ci sono Job |
 | `orchestrator.commands` | Apre l'[interfaccia di comando](#permessi-dei-comandi) su `127.0.0.1` per la CLI, l'interfaccia web e il server MCP. Senza questa sezione resta chiusa |
 | `orchestrator.commands.port` | `5555` per impostazione predefinita, la porta a cui si connette la CLI |
-| `orchestrator.commands.allow` | Preset dei permessi, `production` per impostazione predefinita. `development` consente anche [`apply`](#applicare-le-modifiche), `scale`, `cancel`, `shutdown` e le capability con effetti collaterali |
-| `configMaps.NAME` | Impostazioni compatibili con JSON, per chiave, da condividere tra Deployment. Non metterci segreti |
-| `deployments.NAME` | Obbligatorio, almeno uno. `agent` e `replicas` sono obbligatori |
+| `orchestrator.commands.allow` | Preset dei permessi, `production` per impostazione predefinita. `development` consente anche [`apply`](#applicare-le-modifiche), `scale`, `cancel`, `run-job`, `shutdown` e le capability con effetti collaterali |
+| `configMaps.NAME` | Impostazioni compatibili con JSON, per chiave, da condividere tra Deployment e Job. Non metterci segreti |
+| `deployments.NAME` | `agent` e `replicas` sono obbligatori. Un manifest ha almeno un Deployment o un Job |
 | `deployments.NAME.config` | Valori per i campi della `Config` dell'agent, per nome di campo. Gli altri campi mantengono il valore predefinito della classe |
 | `deployments.NAME.configRefs` | Campi che prendono il valore da una ConfigMap: `FIELD: {configMap: NAME}`. La chiave è il nome del campo; aggiungi `key: KEY` quando è diversa. Un campo non può essere anche in `config` |
-| `services.NAME.workload` | Il Deployment dietro il Service |
+| `jobs.NAME` | `agent` è obbligatorio |
+| `jobs.NAME.config`, `configRefs` | Come per un Deployment. Un riferimento a una ConfigMap che non c'è più resta, e il Job non si può eseguire finché non torna |
+| `jobs.NAME.maxAttempts` | Quanti tentativi fa un'esecuzione, `1` per impostazione predefinita |
+| `jobs.NAME.start` | `auto`, il valore predefinito, o `manual` |
+| `services.NAME.workload` | Il Deployment dietro il Service. Non può essere un Job |
 | `gateway.port` | Porta HTTP su `127.0.0.1`, `8001` per impostazione predefinita; `0` ne sceglie una libera |
 | `gateway.routes` | Ogni Route richiede `path`, `service` e `capabilities`. Da un manifest non si possono esporre capability con effetti collaterali |
 
@@ -366,6 +419,11 @@ nei file di log: in quel caso non viene raccolto nulla.
 L'insieme accetta anche `invoke-control`, che è un permesso e non un comando: insieme a `invoke` permette di chiamare le capability dichiarate con effetti collaterali. `None` lo comprende. Vedi [Permessi delle capability](/it/learn/agents/capabilities#permessi).
 
 I nomi sconosciuti in un insieme personalizzato vengono ignorati. Passare una lista non è valido: usa un `set`.
+
+Due permessi arrivano più lontano del loro nome. `get_manifest`, che ogni preset consente,
+restituisce i valori della `Config` dei Deployment e dei Job del manifest. `apply_manifest` può
+avviare lavoro senza `scale_workload` né `run_job`: altre repliche, o un nuovo Job con
+`start: auto`.
 
 Ispeziona i permessi in vigore durante l'esecuzione:
 

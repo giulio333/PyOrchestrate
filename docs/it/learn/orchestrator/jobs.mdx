@@ -79,6 +79,17 @@ orchestrator.run_job("download")
 
 Nello snapshot, `edited_since_run` è vero finché l'ultima esecuzione ha usato un'altra definizione. Per fermare un'esecuzione in corso che hai appena corretto, prima annullala.
 
+In un [manifest YAML](/it/cli/configuration#dichiarare-i-job) un Job va sotto `jobs`, con le stesse regole: cambia il file, applicalo con `pyorchestrate apply` e riesegui il Job.
+
+```yaml
+jobs:
+  download:
+    agent: Download
+    config: {url: "https://example.com/right"}
+    maxAttempts: 3
+    start: manual
+```
+
 ## Rieseguire un Job
 
 `run_job` esegue un Job che non è già in esecuzione, sia esso riuscito, fallito, annullato o mai eseguito. Dall'esterno del programma, usa `pyorchestrate run-job report` o il pulsante nella pagina del Job della [console web](/it/cli/web-interface#pagina-di-un-workload).

@@ -260,7 +260,8 @@ exits with `1` when it fails.
 
 On the wire the command is `apply_manifest`, and its arguments are the manifest as
 JSON data and an object with the optional keys `dry_run`, `prune`,
-`expected_generation` and `expected_instance`. It answers with the changes:
+`expected_generation`, `expected_instance` and `expected_jobs`. It answers with the
+changes:
 
 ```json
 {
@@ -273,10 +274,12 @@ JSON data and an object with the optional keys `dry_run`, `prune`,
       "detail": "replicas 1 -> 2"
     }
   ],
-  "dry_run": false
+  "dry_run": false,
+  "jobs": {}
 }
 ```
 
+`kind` is `orchestrator`, `configMap`, `deployment`, `service`, `route` or `job`, and
 `action` is `create`, `update`, `rollout` or `delete`.
 
 To apply only over the state you read, pass the `generation` and the `instance`
@@ -284,14 +287,19 @@ that `get_manifest` returned. Both are needed: an orchestrator that is started
 again counts its generations from the start, so the same number can stand for
 another configuration. When either differs the answer is `409` and nothing changes.
 
+The generation does not count the Jobs that only a program applied, and the manifest may
+name one. `jobs` has a version for each Job the manifest names, `null` for one that is
+not there yet. To apply only what a dry run showed, pass its `jobs` as `expected_jobs`:
+if one of them was created, changed or removed since, the answer is `409`.
+
 `get_manifest`, which has no CLI command, takes no arguments and reads what is
 running. Like `ps` it returns configuration values, and every preset allows it:
 
 | Field | Meaning |
 |---|---|
 | `instance` | Changes when the orchestrator is started again. Pass it as `expected_instance` |
-| `generation` | Grows with every change to the resources, `scale` included. Pass it as `expected_generation` |
-| `document` | The manifest of what is running now, however it was started |
+| `generation` | Grows with every change to the resources, `scale` included. Runs of a Job do not count. Pass it as `expected_generation` |
+| `document` | The manifest of what is running now, however it was started. Its `jobs` are those that [a manifest manages](/cli/configuration#orchestrators-started-from-python) |
 | `code_only` | The `path` and the `text` of [what a manifest cannot express](/cli/configuration#orchestrators-started-from-python) |
 | `gateway` | The `port` of the HTTP gateway while it runs, `null` when it is off. `document` has a `gateway` section only when there are Routes to list: to add the first one, write this port in it |
 | `workloads` | The same list as `list_workloads`, Jobs included |
