@@ -1,7 +1,7 @@
 """Apply manifests to a running orchestrator, and read one back from it."""
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from threading import Lock
 
@@ -62,7 +62,7 @@ class ApplyResult:
     """The differences, in the order they are applied."""
     dry_run: bool
     """Whether the changes were only computed."""
-    jobs: Mapping[str, str | None]
+    jobs: Mapping[str, str | None] = field(default_factory=dict)
     """The version of each Job the manifest names, as found; None for a new one."""
 
 
