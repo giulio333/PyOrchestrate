@@ -164,6 +164,7 @@ def test_view_marks_configuration_values():
             },
             "plain": {"agent": "Worker", "replicas": 0},
         },
+        "jobs": {"once": {"agent": "Worker", "config": {"ratio": 10.0}}},
     }
     before = deepcopy(document)
     view = view_document(document)
@@ -182,6 +183,7 @@ def test_view_marks_configuration_values():
         },
     }
     assert view["deployments"]["plain"] == document["deployments"]["plain"]
+    assert view["jobs"]["once"]["config"] == {"ratio": {"text": "10.0"}}
 
 
 @pytest.mark.parametrize(
@@ -190,6 +192,10 @@ def test_view_marks_configuration_values():
         ({"deployments": []}, "deployments"),
         ({"configMaps": {"a": 1}}, "configMaps.a"),
         ({"deployments": {"a": {"config": 1}}}, "deployments.a.config"),
+        ({"jobs": []}, "jobs"),
+        ({"jobs": {"a": SENTINEL}}, "jobs.a"),
+        ({"jobs": {"a": {"config": 1}}}, "jobs.a.config"),
+        ({"jobs": {"a": {"configRefs": {"b": 1}}}}, "jobs.a.configRefs.b"),
         ({"services": {"a": SENTINEL}}, "services.a"),
         ({"gateway": {"routes": {}}}, "gateway.routes"),
         ({"gateway": {"routes": [1]}}, "gateway.routes[0]"),

@@ -26,8 +26,10 @@ from PyOrchestrate.core.workloads.spec import (
     PreparedSpec,
     WorkloadSpec,
     config_from_values,
+    describe_template,
     has_defaults,
     prepare_spec,
+    same_declaration,
 )
 from PyOrchestrate.manifest.yaml_loader import ManifestError
 from PyOrchestrate.web_interface.gateway_routes import (
@@ -67,7 +69,8 @@ class CompiledManifest:
 @dataclass(frozen=True)
 class _CompiledJob:
     spec: JobSpec
-    prepared: PreparedSpec
+    prepared: PreparedSpec | None
+    """None for a Job that is already there and declared the same."""
 
 
 @dataclass(frozen=True)
@@ -275,18 +278,38 @@ def _job(
     value: object,
     agents: Mapping[str, type[AgentProtocol]],
     maps: Mapping[str, PreparedConfigMap],
-    base: AgentTemplate | None,
-    opaque: bool,
+    running: "LiveManifest | None",
 ) -> _CompiledJob:
     path = f"jobs.{name}"
     entry = _fields(
         value, path, ("agent",), ("config", "configRefs", "maxAttempts", "start")
     )
+    old = running.jobs.get(name) if running is not None else None
+    base, opaque = (
+        (old.declaration.base, old.declaration.opaque)
+        if old is not None
+        else (None, False)
+    )
     template = _template(entry, path, agents, base, opaque)
     attempts = _integer(entry.get("maxAttempts", 1), f"{path}.maxAttempts", 1)
     start = _start(entry.get("start", "auto"), f"{path}.start")
-    spec = JobSpec(name, template, attempts, start)
-    return _CompiledJob(spec, _prepare(spec, path, maps))
+    if (
+        old is None
+        or running is None
+        or old.agent_class is not template.agent_class
+        or not same_declaration(old.declaration, describe_template(template))
+    ):
+        spec = JobSpec(name, template, attempts, start)
+        return _CompiledJob(spec, _prepare(spec, path, maps))
+    # As applied: built again it may count as edited without being so.
+    spec = replace(old.source, max_attempts=attempts, start=start)
+    if (attempts, start) != (old.max_attempts, old.start):
+        return _CompiledJob(spec, _prepare(spec, path, maps))
+    # What is wrong with a Job already must not block the other changes.
+    used = {ref.name for ref in old.declaration.refs.values()}
+    if any(maps.get(item) != running.config_maps.get(item) for item in used):
+        _prepare(spec, path, maps)
+    return _CompiledJob(spec, None)
 
 
 def _services(
@@ -455,9 +478,7 @@ def _compile(
     for name, value in _resources(root.get("jobs", {}), "jobs").items():
         if name in deployments:
             raise ManifestError(f"jobs.{name}: a Deployment has this name")
-        jobs[name] = _job(
-            name, value, agents, prepared, bases.get(name), name in opaque
-        )
+        jobs[name] = _job(name, value, agents, prepared, running)
     _check_capacity(deployments, jobs, max_workers, running)
     services = _services(root.get("services", {}), deployments)
     gateway = (

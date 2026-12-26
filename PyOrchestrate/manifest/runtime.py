@@ -15,13 +15,15 @@ from PyOrchestrate.core.workloads.config_map import (
 )
 from PyOrchestrate.core.workloads.spec import (
     Declaration,
+    JobSpec,
     PreparedSpec,
 )
-from PyOrchestrate.core.workloads.state import AcceptedDeployment
+from PyOrchestrate.core.workloads.state import AcceptedDeployment, AcceptedJob
 from PyOrchestrate.manifest.catalog import describe_agents
 from PyOrchestrate.manifest.compiler import (
     CompiledManifest,
     _Compiled,
+    _CompiledJob,
     _compile,
     _describe,
 )
@@ -40,7 +42,8 @@ class Change:
     """One difference between the manifest and the running orchestrator."""
 
     kind: str
-    """``orchestrator``, ``configMap``, ``deployment``, ``service`` or ``route``."""
+    """``orchestrator``, ``configMap``, ``deployment``, ``service``, ``route`` or
+    ``job``."""
     name: str
     """The resource name; the path of a Route."""
     action: str
@@ -89,6 +92,7 @@ class _Wanted:
     deployments: dict[str, PreparedSpec]
     services: dict[str, ServiceSpec]
     routes: dict[str, RouteSpec]
+    jobs: Mapping[str, _CompiledJob]
 
 
 @dataclass(frozen=True)
@@ -106,6 +110,7 @@ def _wanted(compiled: _Compiled) -> _Wanted:
         dict(compiled.deployments),
         {spec.name: spec for spec in manifest.services},
         {str(route.path): route for route in routes},
+        compiled.jobs,
     )
 
 
@@ -250,9 +255,11 @@ class ManifestRuntime:
                 )
             compiled = _compile(document, live.agents, live)
             created = [
-                spec.name
-                for spec in compiled.manifest.deployments
-                if spec.name not in now.deployments
+                *(
+                    ("deployment", n)
+                    for n in compiled.deployments.keys() - now.deployments
+                ),
+                *(("job", n) for n in compiled.jobs.keys() - live.jobs),
             ]
             steps = self._plan(compiled, document, now, live, prune)
             changes = tuple(step.change for step in steps)
@@ -266,8 +273,8 @@ class ManifestRuntime:
                             "the resources changed while the manifest was being "
                             "checked; try again"
                         )
-                    for name in created:
-                        self._refuse_taken_name(name)
+                    for kind, name in created:
+                        self._refuse_taken_name(kind, name)
                     self._run(steps)
                 return ApplyResult(self.generation, changes, dry_run)
         finally:
@@ -298,6 +305,7 @@ class ManifestRuntime:
             *self._deployments(wanted, document, now, live),
             *self._services(wanted, now),
             *self._routes(wanted, now),
+            *self._jobs(wanted, live),
             *removals,
             *(() if grows else resize),
         ]
@@ -353,15 +361,65 @@ class ManifestRuntime:
             steps.append(_Step(Change("configMap", name, action), run))
         return steps
 
-    def _refuse_taken_name(self, name: str) -> None:
-        for item in self.orchestrator.workloads():
-            if item.name == name:
+    def _refuse_taken_name(self, kind: str, name: str) -> None:
+        """Raise unless a workload of this name can be created now."""
+        controller = self.orchestrator._controller
+        for owner, taken in (
+            ("Deployment", controller.deployments),
+            ("Job", controller.jobs),
+        ):
+            if name in taken:
                 raise ManifestConflict(
-                    f"deployment {name}: a Job has this name"
-                    if item.workload_type == "job"
-                    else f"deployment {name} was removed and is still stopping; "
-                    "try again"
+                    f"{kind} {name}: a {owner} has this name; remove it first, then "
+                    "add it"
                 )
+        if any(item.name == name for item in self.orchestrator.workloads()):
+            raise ManifestConflict(
+                f"{kind} {name} was removed and is still stopping; try again"
+            )
+
+    def _has_open_run(self, name: str) -> bool:
+        status = self.orchestrator.workload(name)
+        return bool(status.runs_started) and status.result is None
+
+    def _jobs(self, wanted: _Wanted, live: LiveManifest) -> list[_Step]:
+        steps = []
+        for name, item in wanted.jobs.items():
+            old = live.jobs.get(name)
+            if old is None:
+                self._refuse_taken_name("job", name)
+                starts = item.spec.start == "auto"
+                detail = "starts now" if starts else "waits to be run"
+                change = Change("job", name, "create", detail)
+            elif item.prepared is not None:
+                details = self._job_details(old, item.spec, name in live.bases)
+                details.append("used by the next run")
+                change = Change("job", name, "update", ", ".join(details))
+            else:
+                continue
+            assert item.prepared is not None
+            run = partial(self.orchestrator._accept, item.prepared, managed=True)
+            steps.append(_Step(change, run))
+        return steps
+
+    @staticmethod
+    def _job_details(old: AcceptedJob, new: JobSpec, keeps_settings: bool) -> list[str]:
+        """Tell what an edit changes, without configuration values."""
+        details = []
+        if new.template.agent_class is not old.agent_class:
+            if keeps_settings:
+                raise ManifestConflict(
+                    f"job {old.name}: another agent would lose the settings made in "
+                    "code"
+                )
+            details.append("agent changed")
+        elif new.template is not old.source.template:
+            details.append("config changed")
+        if new.max_attempts != old.max_attempts:
+            details.append(f"maxAttempts {old.max_attempts} -> {new.max_attempts}")
+        if new.start != old.start:
+            details.append(f"start {old.start} -> {new.start}")
+        return details
 
     def _deployments(
         self,
@@ -376,7 +434,7 @@ class ManifestRuntime:
             replicas = getattr(item.spec, "replicas")
             rollout = False
             if old is None:
-                self._refuse_taken_name(name)
+                self._refuse_taken_name("deployment", name)
                 action, details = "create", [f"replicas {replicas}"]
             else:
                 lost = live.lost_refs[name] - _written_fields(document, name)
@@ -508,7 +566,13 @@ class ManifestRuntime:
         engine = self.orchestrator
         document: dict = dict(live.document)
         services, routes = self._expressible(wanted, now, live)
-        groups: tuple[tuple[str, list[str], dict, Callable[[str], object]], ...] = (
+        groups: tuple[tuple[str, list[str], Mapping, Callable[[str], object]], ...] = (
+            (
+                "job",
+                list(document.get("jobs", ())),
+                wanted.jobs,
+                engine.remove,
+            ),
             (
                 "route",
                 routes,
@@ -535,11 +599,16 @@ class ManifestRuntime:
             ),
         )
         return [
-            _Step(Change(kind, name, "delete"), partial(run, name))
+            _Step(Change(kind, name, "delete", detail), partial(run, name))
             for kind, present, kept, run in groups
             for name in present
             if name not in kept
+            for detail in (self._removal_detail(kind, name),)
         ]
+
+    def _removal_detail(self, kind: str, name: str) -> str:
+        stops = kind == "job" and self._has_open_run(name)
+        return "stops the current run" if stops else ""
 
 
 def runtime_of(orchestrator: Orchestrator) -> ManifestRuntime:

@@ -1,0 +1,445 @@
+"""The Jobs of a manifest, applied to a running orchestrator and read back."""
+
+from collections.abc import Callable, Iterator
+from copy import deepcopy
+from pathlib import Path
+from threading import Event
+from typing import Any
+
+import pytest
+
+from PyOrchestrate import (
+    AgentTemplate,
+    ConfigMapRef,
+    ConfigMapSpec,
+    DeploymentSpec,
+    JobSpec,
+    Orchestrator,
+    RunMode,
+)
+from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.core.workloads.spec import prepare_spec
+from PyOrchestrate.manifest.runtime import ManifestConflict, runtime_of
+from PyOrchestrate.manifest.yaml_loader import ManifestError
+from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
+from test.test_workload_lifecycle import wait_for
+
+
+class Download(BaseThreadAgent):
+    """It fails unless its URL is the right one."""
+
+    class Config(BaseThreadAgent.Config):
+        url: str = ""
+        ratio: int | float = 1
+        path: Path = Path("/x")
+
+    config: Config
+
+    def execute(self):
+        super().execute()
+        if not self.config.url.endswith("right"):
+            raise RuntimeError("404")
+
+
+class Waiting(BaseThreadAgent):
+    def execute(self):
+        super().execute()
+        self.control_events.stop_event.wait(30)
+
+    @capability(description="Read")
+    def read(self) -> str:
+        return ""
+
+
+@pytest.fixture
+def start() -> Iterator[Callable[..., Orchestrator]]:
+    engines = []
+
+    def start(**config) -> Orchestrator:
+        settings = {
+            "run_mode": RunMode.DAEMON,
+            "enable_command_interface": False,
+            "max_workers": 4,
+            **config,
+        }
+        engine = Orchestrator(Orchestrator.Config(**settings))
+        engines.append(engine)
+        engine.start()
+        return engine
+
+    yield start
+    for engine in engines:
+        assert engine.shutdown() == []
+
+
+def job(agent=Download, name="job", refs=None, plugin=None, **options) -> JobSpec:
+    config = options.pop("config", None)
+    settings = agent.Config(**config) if config else None
+    return JobSpec(name, AgentTemplate(agent, settings, plugin, refs), **options)
+
+
+def manage(engine: Orchestrator, spec: JobSpec) -> None:
+    """Define a Job as a manifest does."""
+    maps = {n: item.prepared for n, item in engine.resources().config_maps.items()}
+    engine._accept(prepare_spec(spec, config_maps=maps), managed=True)
+
+
+def document_of(engine: Orchestrator) -> dict[str, Any]:
+    return deepcopy(runtime_of(engine).describe()["document"])
+
+
+def apply(engine: Orchestrator, document: dict[str, Any], **options):
+    return runtime_of(engine).apply(document, **options)
+
+
+def rows(result) -> list[tuple[str, str, str, str]]:
+    return [(c.kind, c.name, c.action, c.detail) for c in result.changes]
+
+
+def ended(engine: Orchestrator, name="job"):
+    wait_for(lambda: engine.workload(name).result is not None)
+    return engine.workload(name)
+
+
+def shared_url(engine: Orchestrator, url: Any) -> None:
+    engine.apply_config_map(ConfigMapSpec("site", {"url": url}))
+
+
+URL = {"url": ConfigMapRef("site", "url")}
+
+
+def test_a_wrong_url_is_corrected_with_apply_and_the_job_run_again(start):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 1))
+    manage(engine, job(config={"url": "wrong"}, max_attempts=1))
+    assert ended(engine).result.value == "failed"
+    document = document_of(engine)
+    assert document["jobs"] == {
+        "job": {
+            "agent": "Download",
+            "config": {"url": "wrong"},
+            "maxAttempts": 1,
+            "start": "auto",
+        }
+    }
+    document["jobs"]["job"]["config"]["url"] = "right"
+
+    changes = [("job", "job", "update", "config changed, used by the next run")]
+    assert rows(apply(engine, document, dry_run=True)) == changes
+    assert rows(apply(engine, document)) == changes
+
+    corrected = engine.workload("job")
+    assert (corrected.runs_started, corrected.result.value) == (1, "failed")
+    assert corrected.edited_since_run is True
+    engine.run_job("job")
+    assert ended(engine).result.value == "succeeded"
+    assert document_of(engine) == document
+    assert rows(apply(engine, document)) == []
+
+
+@pytest.mark.parametrize(
+    "change, detail",
+    [
+        ({"config": {"ratio": 2, "url": "x"}}, "config changed"),
+        # Equal in Python, but not the same setting.
+        ({"config": {"ratio": 2.0}}, "config changed"),
+        ({"config": {}}, "config changed"),
+        ({"maxAttempts": 3}, "maxAttempts 1 -> 3"),
+        ({"start": "auto"}, "start manual -> auto"),
+        ({"agent": "Waiting", "config": {}}, "agent changed"),
+        (
+            {"config": {}, "maxAttempts": 2, "start": "auto"},
+            "config changed, maxAttempts 1 -> 2, start manual -> auto",
+        ),
+    ],
+)
+def test_a_changed_job_says_what_changes_and_starts_nothing(start, change, detail):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    manage(engine, job(config={"ratio": 2}, start="manual"))
+    document = document_of(engine)
+    document["jobs"]["job"].update(change)
+    before = engine.generation
+
+    result = apply(engine, document)
+
+    assert rows(result) == [("job", "job", "update", f"{detail}, used by the next run")]
+    assert engine.generation == result.generation == before + 1
+    assert engine.workload("job").runs_started == 0
+    assert rows(apply(engine, document)) == []
+
+
+def test_an_edit_of_the_limits_alone_is_no_edit_of_the_settings(start):
+    # Built again from the document, the Config would lack what its constructor set.
+    class Daily(BaseThreadAgent):
+        class Config(BaseThreadAgent.Config):
+            day: str = ""
+
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self.day = kwargs.get("day", "26")
+
+        def execute(self):
+            super().execute()
+
+    engine = start()
+    manage(engine, job(Daily, config={"day": "26"}))
+    ended(engine)
+    document = document_of(engine)
+    assert "config" not in document["jobs"]["job"]
+    document["jobs"]["job"]["start"] = "manual"
+    apply(engine, document)
+    assert engine.workload("job").edited_since_run is False
+
+
+def test_a_new_job_says_whether_it_starts(start):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    engine.apply(job(name="program"))  # A manifest may name the class of a code Job.
+    document = document_of(engine)
+    document["jobs"] = {
+        "now": {"agent": "Download", "config": {"url": "right"}},
+        "later": {"agent": "Download", "start": "manual"},
+    }
+    expected = [
+        ("job", "now", "create", "starts now"),
+        ("job", "later", "create", "waits to be run"),
+    ]
+    assert rows(apply(engine, document, dry_run=True)) == expected
+    assert {item.name for item in engine.workloads()} == {"app", "program"}
+    assert rows(apply(engine, document)) == expected
+    assert ended(engine, "now").result.value == "succeeded"
+    assert engine.workload("later").runs_started == 0
+
+
+def test_jobs_come_after_what_they_call_and_leave_before_what_they_read(start):
+    route = RouteSpec(service="app", capabilities=("read",), path="/app")
+    engine = start(gateway=GatewayConfig(port=0, routes=(route,)))
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    engine.apply(job(name="program"))
+    before = document_of(engine)
+    document = {
+        **before,
+        "configMaps": {"site": {"url": "right"}},
+        "jobs": {
+            "job": {"agent": "Download", "configRefs": {"url": {"configMap": "site"}}}
+        },
+        "services": {"app": {"workload": "app"}},
+        "gateway": {
+            "port": 0,
+            "routes": [{"path": "/app", "service": "app", "capabilities": ["read"]}],
+        },
+    }
+    document["deployments"]["more"] = {"agent": "Waiting", "replicas": 0}
+    result = apply(engine, document, prune=True)
+    # The Route of the program was there, without the Service to express it.
+    assert [change.kind for change in result.changes] == [
+        "configMap",
+        "deployment",
+        "service",
+        "job",
+    ]
+    assert ended(engine).result.value == "succeeded"
+    del document["configMaps"], document["jobs"]
+    result = apply(engine, document, prune=True)
+    assert rows(result) == [
+        ("job", "job", "delete", ""),
+        ("configMap", "site", "delete", ""),
+    ]
+
+
+def test_removing_a_job_stops_its_open_run(start):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    manage(engine, job(Waiting))
+    manage(engine, job(name="ended"))
+    manage(engine, job(name="idle", start="manual"))
+    ended(engine, "ended")
+    wait_for(lambda: engine.workload("job").active == 1)
+    document = document_of(engine)
+    del document["jobs"]
+    with pytest.raises(ManifestConflict, match="requires prune: job job, job ended"):
+        apply(engine, document)
+    assert rows(apply(engine, document, prune=True)) == [
+        ("job", "job", "delete", "stops the current run"),
+        ("job", "ended", "delete", ""),
+        ("job", "idle", "delete", ""),
+    ]
+    wait_for(lambda: {item.name for item in engine.workloads()} == {"app"})
+
+
+def test_a_config_map_change_is_not_a_change_of_its_jobs(start):
+    engine = start()
+    shared_url(engine, "wrong")
+    manage(engine, job(refs=URL))
+    assert ended(engine).result.value == "failed"
+    document = document_of(engine)
+    document["configMaps"]["site"]["url"] = "right"
+    assert rows(apply(engine, document)) == [("configMap", "site", "update", "")]
+    assert engine.workload("job").edited_since_run is False
+    engine.run_job("job")
+    assert ended(engine).result.value == "succeeded"
+
+
+def test_a_broken_job_blocks_only_what_touches_it(start):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    shared_url(engine, "right")
+    manage(engine, job(refs=URL, start="manual"))
+    engine.remove_config_map("site")
+    document = document_of(engine)
+    refs = {"url": {"configMap": "site"}}
+    assert document["jobs"]["job"]["configRefs"] == refs
+    assert rows(apply(engine, document)) == []
+
+    document["deployments"]["app"]["replicas"] = 1
+    assert [row[1] for row in rows(apply(engine, document))] == ["app"]
+    document["jobs"]["job"]["maxAttempts"] = 2
+    with pytest.raises(ManifestError, match=r"^jobs\.job: .*'site'"):
+        apply(engine, document)
+    document["configMaps"] = {"site": {"url": "right"}}
+    assert [row[1] for row in rows(apply(engine, document))] == ["site", "job"]
+
+
+@pytest.mark.parametrize("maps", [{}, {"site": {"other": 1}}, {"site": {"url": 5}}])
+def test_a_config_map_change_that_would_break_a_job_is_refused(start, maps):
+    engine = start()
+    shared_url(engine, "right")
+    manage(engine, job(refs=URL, start="manual"))
+    document = document_of(engine)
+    document["configMaps"] = maps
+    before = engine.resources()
+    with pytest.raises(ManifestError, match=r"^jobs\.job: "):
+        apply(engine, document, dry_run=True, prune=True)
+    assert engine.resources() == before
+
+
+def test_a_name_moves_between_the_sections_in_two_steps(start):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    manage(engine, job(start="manual"))
+    before = engine.resources()
+
+    document = document_of(engine)
+    del document["deployments"]["app"]
+    document["jobs"]["app"] = {"agent": "Waiting", "start": "manual"}
+    message = "^job app: a Deployment has this name; remove it first, then add it$"
+    with pytest.raises(ManifestConflict, match=message):
+        apply(engine, document, prune=True)
+
+    document = document_of(engine)
+    del document["jobs"]["job"]
+    document["deployments"]["job"] = {"agent": "Waiting", "replicas": 0}
+    message = "^deployment job: a Job has this name; remove it first, then add it$"
+    with pytest.raises(ManifestConflict, match=message):
+        apply(engine, document, prune=True)
+    assert engine.resources() == before
+
+
+def test_the_name_of_a_job_still_stopping_is_refused(start):
+    release = Event()
+
+    class Slow(BaseThreadAgent):
+        def execute(self):
+            super().execute()
+            release.wait(20)
+
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    manage(engine, job(Slow))
+    wait_for(lambda: engine.workload("job").active == 1)
+    document = document_of(engine)
+    engine.remove("job")
+    try:
+        with pytest.raises(ManifestConflict, match="job job was removed and is still"):
+            apply(engine, document)
+    finally:
+        release.set()
+    wait_for(lambda: len(engine.workloads()) == 1)
+    assert rows(apply(engine, document)) == [("job", "job", "create", "starts now")]
+
+
+def test_the_settings_of_a_job_made_in_code_are_kept(start):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    settings = {"path": Path("/y"), "url": "right"}
+    manage(engine, job(config=settings, plugin=Download.Plugin()))
+    ended(engine)
+    described = runtime_of(engine).describe()
+    assert described["code_only"] == [
+        {"path": ["jobs", "job", "config", "path"], "text": '"/y"'},
+        {"path": ["jobs", "job", "plugin"], "text": None},
+    ]
+    document = document_of(engine)
+    assert document["jobs"]["job"]["config"] == {"url": "right"}
+    document["jobs"]["job"]["config"]["ratio"] = 5
+    apply(engine, document)
+    source = engine.resources().jobs["job"].source
+    assert (source.template.config.path, source.template.config.ratio) == (
+        Path("/y"),
+        5,
+    )
+    assert source.template.plugin is not None
+
+    document["jobs"]["job"] = {"agent": "Waiting"}
+    message = "^job job: another agent would lose the settings made in code$"
+    with pytest.raises(ManifestConflict, match=message):
+        apply(engine, document)
+
+
+@pytest.mark.parametrize("prune", [False, True])
+def test_the_jobs_a_program_launches_are_left_alone(start, prune):
+    engine = start(max_workers=20)
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    document = document_of(engine)
+    generation = engine.generation
+    for number in range(10):
+        engine.apply(job(Waiting, name=f"work-{number}", config={}))
+    assert engine.generation == generation
+    described = runtime_of(engine).describe()
+    assert described["document"] == document
+    assert described["code_only"] == []
+
+    document["deployments"]["app"]["replicas"] = 1
+    result = apply(engine, document, prune=prune, expected_generation=generation)
+    assert [row[1] for row in rows(result)] == ["app"]
+    wait_for(lambda: all(item.active == 1 for item in engine.workloads()))
+    assert len(engine.workloads()) == 11
+
+
+def test_a_job_of_a_program_renames_no_class_of_the_document(start):
+    def namesake(module: str) -> type[Waiting]:
+        body = {"__module__": module, "__qualname__": "Same"}
+        return type("Same", (Waiting,), body)
+
+    engine = start()
+    first, second = namesake("first"), namesake("second")
+    engine.apply(DeploymentSpec("app", first, 0))
+    document = document_of(engine)
+    assert document["deployments"]["app"]["agent"] == "Same"
+    engine.apply(job(second, start="manual"))
+    assert document_of(engine) == document
+    assert set(runtime_of(engine).describe()["agents"]) == {"Same", "second.Same"}
+    assert rows(apply(engine, document)) == []
+
+
+def test_the_replicas_may_take_every_slot_of_a_running_orchestrator(start):
+    engine = start(max_workers=1)
+    engine.apply(DeploymentSpec("app", Waiting, 1))
+    document = document_of(engine)
+    document["jobs"] = {"job": {"agent": "Waiting"}}
+    assert rows(apply(engine, document)) == [("job", "job", "create", "starts now")]
+    assert engine.workload("job").queued == 1
+
+
+def test_the_last_job_can_go_only_when_a_deployment_stays(start):
+    engine = start()
+    manage(engine, job(start="manual"))
+    document = document_of(engine)
+    assert document["deployments"] == {}
+    del document["deployments"]
+    assert rows(apply(engine, document)) == []
+    document["jobs"] = {}
+    with pytest.raises(ManifestError, match="at least one Deployment or Job"):
+        apply(engine, document, prune=True)

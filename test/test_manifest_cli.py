@@ -488,7 +488,9 @@ def test_run_of_jobs_only_runs_them_and_stays_up(tmp_path):
         assert first_line(process) == "Manifest started"
         wait_status(port, "now", result="succeeded", runs_started=1)
         wait_status(port, "later", start="manual", runs_started=0, result=None)
-        assert ask(port, "get_manifest")["generation"] == 1
+        described = ask(port, "get_manifest")
+        assert described["generation"] == 1
+        assert list(described["document"]["jobs"]) == ["now", "later", "other"]
         run_cli("run-job", "later", "--socket", f"tcp://127.0.0.1:{port}")
         wait_status(port, "later", result="succeeded", runs_started=1)
         time.sleep(0.5)

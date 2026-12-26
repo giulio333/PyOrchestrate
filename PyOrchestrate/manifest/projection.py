@@ -16,14 +16,19 @@ from PyOrchestrate.core.orchestrator.orchestrator import (
 )
 from PyOrchestrate.core.orchestrator.resources import Resources
 from PyOrchestrate.core.utilities.command_handler import CommandPermissions
-from PyOrchestrate.core.workloads.config_map import PreparedConfigMap, prepared_maps
+from PyOrchestrate.core.workloads.config_map import (
+    ConfigMapRef,
+    PreparedConfigMap,
+    prepared_maps,
+)
 from PyOrchestrate.core.workloads.spec import (
     AgentTemplate,
+    Declaration,
     render_setting,
     resolve_refs,
     with_settings,
 )
-from PyOrchestrate.core.workloads.state import AcceptedDeployment
+from PyOrchestrate.core.workloads.state import AcceptedDeployment, AcceptedJob
 from PyOrchestrate.manifest.compiler import CommandsConfig
 from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
 
@@ -53,12 +58,18 @@ class LiveManifest:
     agents: Mapping[str, type[AgentProtocol]]
     """Every agent class a manifest applied to it may name."""
     bases: Mapping[str, AgentTemplate]
-    """The settings a Deployment keeps although the document omits them."""
+    """The settings a workload keeps although the document omits them, by its name.
+
+    Also those of the Jobs the document leaves out, for a manifest that names them.
+    """
     opaque: frozenset[str]
-    """The Deployments whose Config takes no value from the document."""
+    """The workloads whose Config takes no value from the document."""
     lost_refs: Mapping[str, frozenset[str]]
     """The Config fields whose ConfigMap no longer provides a usable value."""
     code_only: tuple[CodeOnly, ...]
+    jobs: Mapping[str, AcceptedJob]
+    """Every Job, those the document leaves out too."""
+    config_maps: Mapping[str, PreparedConfigMap]
 
 
 def commands_of(config: OrchestratorConfig) -> CommandsConfig | None:
@@ -96,6 +107,28 @@ def _name_agents(
     return agents
 
 
+def _written_refs(refs: Mapping[str, ConfigMapRef]) -> _Document:
+    return {
+        field: {
+            "configMap": ref.name,
+            **({"key": ref.key} if ref.key != field else {}),
+        }
+        for field, ref in refs.items()
+    }
+
+
+def _set_in_code(path: tuple[str, ...], declaration: Declaration) -> list[CodeOnly]:
+    """Name what the workload at ``path`` chose and a document cannot hold."""
+    found = [CodeOnly((*path, "config"))] if declaration.opaque else []
+    found += [
+        CodeOnly((*path, "config", field), text)
+        for field, text in declaration.code_only.items()
+    ]
+    if declaration.base is not None and declaration.base.plugin is not None:
+        found.append(CodeOnly((*path, "plugin")))
+    return found
+
+
 def _deployment(
     item: AcceptedDeployment,
     agent: str,
@@ -109,14 +142,7 @@ def _deployment(
         if field not in usable
     }
     path = ("deployments", item.name)
-    extra = [
-        CodeOnly((*path, "config", field), text)
-        for field, text in declaration.code_only.items()
-    ]
-    if declaration.opaque:
-        extra.insert(0, CodeOnly((*path, "config")))
-    if base is not None and base.plugin is not None:
-        extra.append(CodeOnly((*path, "plugin")))
+    extra = _set_in_code(path, declaration)
     if lost:
         extra += [
             CodeOnly((*path, "config", field), render_setting(value))
@@ -128,19 +154,25 @@ def _deployment(
     if declaration.values:
         entry["config"] = deepcopy(dict(declaration.values))
     if usable:
-        entry["configRefs"] = {
-            field: {
-                "configMap": declaration.refs[field].name,
-                **(
-                    {"key": declaration.refs[field].key}
-                    if declaration.refs[field].key != field
-                    else {}
-                ),
-            }
-            for field in declaration.refs
-            if field in usable
-        }
+        entry["configRefs"] = _written_refs(
+            {field: ref for field, ref in declaration.refs.items() if field in usable}
+        )
     return entry, base, frozenset(lost), extra
+
+
+def _job(item: AcceptedJob, agent: str) -> _Document:
+    """Describe a Job. A reference stays as written, also without its ConfigMap.
+
+    A Deployment has replicas that go on with the last value read. The next run of a
+    Job must not use an old value in silence.
+    """
+    declaration = item.declaration
+    entry: _Document = {"agent": agent}
+    if declaration.values:
+        entry["config"] = deepcopy(dict(declaration.values))
+    if declaration.refs:
+        entry["configRefs"] = _written_refs(declaration.refs)
+    return {**entry, "maxAttempts": item.max_attempts, "start": item.start}
 
 
 def can_express(
@@ -206,9 +238,12 @@ def project(
 
     Returns:
         A manifest that changes nothing when it is applied, unless a Deployment
-        was left behind by a ConfigMap or by a template applied without rollout.
+        was left behind by a ConfigMap or by a template applied without rollout. The
+        Jobs that only code applied are not in it.
     """
-    names = _name_agents(agents, resources.agent_classes)
+    # Apart, so that a Job launched by code renames no class of the document.
+    named = _name_agents(agents, resources.agent_classes)
+    names = _name_agents(named, resources.classes_in_code)
     name_of: dict[type[AgentProtocol], str] = {}
     for name, cls in names.items():
         name_of.setdefault(cls, name)
@@ -232,6 +267,17 @@ def project(
             bases[name] = base
         code_only += extra
     document["deployments"] = deployments
+    if resources.jobs:
+        document["jobs"] = {
+            name: _job(job, name_of[job.agent_class])
+            for name, job in resources.jobs.items()
+        }
+    for name, job in resources.jobs.items():
+        code_only += _set_in_code(("jobs", name), job.declaration)
+    jobs = {**resources.jobs, **resources.jobs_in_code}
+    for name, job in jobs.items():
+        if job.declaration.base is not None:
+            bases[name] = job.declaration.base
 
     classes = {name: item.agent_class for name, item in resources.deployments.items()}
     services: dict[str, str] = {}
@@ -259,7 +305,9 @@ def project(
             code_only.append(CodeOnly(("gateway", "routes", address), route.service))
     if routes and config.gateway is not None:
         document["gateway"] = {"port": config.gateway.port, "routes": routes}
-    opaque = frozenset(
-        name for name, item in resources.deployments.items() if item.declaration.opaque
+    declarations = {n: item.declaration for n, item in resources.deployments.items()}
+    declarations.update({name: job.declaration for name, job in jobs.items()})
+    opaque = frozenset(name for name, item in declarations.items() if item.opaque)
+    return LiveManifest(
+        document, names, bases, opaque, lost_refs, tuple(code_only), jobs, maps
     )
-    return LiveManifest(document, names, bases, opaque, lost_refs, tuple(code_only))
