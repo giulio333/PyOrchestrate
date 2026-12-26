@@ -1,6 +1,7 @@
 // The state of the page that edits the running configuration, and what can be asked of
 // it. The draft is YAML text: nothing here turns a number into one of JavaScript.
-import type { ManifestChange, ManifestState, ManifestView } from '../../api/types';
+import type { ManifestChange, ManifestState, ManifestView, NamedJob } from '../../api/types';
+import { lookUp } from './edits';
 import type { FormOf } from './fields';
 import { NO_ROUTES, type RouteIds } from './routeIds';
 
@@ -53,21 +54,53 @@ export interface DraftState {
     stopped: string | null;
     /** What is written in the forms that add something. */
     adding: Record<string, string[]>;
+    /** The Jobs that only the program applied and the draft names, as they are. */
+    opened: Record<string, NamedJob>;
+    /** Those being read for the draft, and why one could not be. */
+    opening: Record<string, { failed?: string }>;
 }
 
 export const START: DraftState = {
     live: null, draft: null, routes: NO_ROUTES, previewed: null, previous: null, refused: {},
     elsewhere: [], busy: null, pending: 0, answered: 0, epoch: 0, typing: null, overriding: [],
     confirmed: false, applied: false, failure: null, stopped: null, adding: {},
+    opened: {}, opening: {},
 };
 
 export const yamlOf = ({ draft, live }: DraftState) => draft?.yaml ?? live?.yaml ?? '';
 export const viewOf = ({ draft, live }: DraftState): ManifestView =>
     draft?.view ?? live?.view ?? {};
 
+/** Whether the draft names a Job that the running manifest does not have. */
+export const isOnlyDrafted = (state: DraftState, name: string) =>
+    lookUp(viewOf(state).jobs, name) !== undefined
+    && lookUp(state.live?.view.jobs, name) === undefined;
+
+/**
+ * What the form starts from: what is running, and the Jobs of the program that the
+ * draft takes over. Those are no part of the manifest yet, so whether there is a draft
+ * at all is told from `live` alone.
+ */
+export function baseOf(state: DraftState): ManifestState {
+    const live = state.live!;
+    const jobs = Object.values(state.opened).filter(({ name }) => isOnlyDrafted(state, name));
+    if (!jobs.length) return live;
+    return {
+        ...live,
+        agents: Object.assign({}, live.agents, ...jobs.map(({ agents }) => agents)),
+        view: {
+            ...live.view,
+            jobs: {
+                ...live.view.jobs, ...Object.fromEntries(jobs.map(({ name, view }) => [name, view])),
+            },
+        },
+        code_only: [...live.code_only, ...jobs.flatMap(({ code_only }) => code_only)],
+    };
+}
+
 /** Only with a state: there is no form before. */
 export const formOf = (state: DraftState): FormOf => ({
-    live: state.live!, view: viewOf(state), known: state.routes.known, overriding: state.overriding,
+    live: baseOf(state), view: viewOf(state), known: state.routes.known, overriding: state.overriding,
 });
 
 export const refusals = ({ refused }: DraftState) => Object.keys(refused).length;

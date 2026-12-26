@@ -94,6 +94,8 @@ export interface Fake {
     every: Answer | null;
     post: Answer;
     manifest: Answer;
+    /** The manifest with the definition of one Job, by its name. */
+    jobs: Record<string, Answer>;
     connections: Answer;
 }
 
@@ -121,6 +123,7 @@ export function fakeFetch(): Fake {
         every: null,
         post: { status: 200, body: { status: 'success', data: {} } },
         manifest: { status: 200, body: { instance: INSTANCE, generation: 1, yaml: 'version: 1' } },
+        jobs: {},
         // Recorded from another orchestrator than the history.
         connections: { ...connections, body: { ...connections.body, instance: INSTANCE } },
     };
@@ -134,6 +137,11 @@ export function fakeFetch(): Fake {
             return fake.logs.length > 1 ? fake.logs.shift()! : fake.logs[0]!;
         }
         if (path === '/api/manifest') return fake.manifest;
+        const [, job] = /^\/api\/manifest\?job=(.*)$/.exec(path) ?? [];
+        if (job !== undefined) {
+            return fake.jobs[decodeURIComponent(job)]
+                ?? { status: 404, body: { detail: 'Unknown Job' } };
+        }
         if (path === '/api/connections') return fake.connections;
         return USUAL[path] ?? { status: 404, body: { detail: 'Not Found' } };
     };

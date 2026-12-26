@@ -4,12 +4,13 @@ import type { QueryClient } from '@tanstack/react-query';
 import { ApiError, request } from '../../api/client';
 import { askForManifest, ENGINE_KEY, holdReadings, isRefusedToken, lock } from '../../api/queries';
 import type { EngineState, ManifestReading } from '../../api/state';
-import type { ManifestView } from '../../api/types';
+import type { JobDefinition, ManifestState, ManifestView, NamedJob } from '../../api/types';
 import { isWrong, reasonOf, whyStopped } from './answers';
 import {
-    canApply, canPreview, type DraftState, formOf, isEditing, type Preview, START, viewOf, yamlOf,
+    canApply, canPreview, type DraftState, formOf, isEditing, isOnlyDrafted,
+    isWrong as isUnread, type Preview, START, viewOf, yamlOf,
 } from './draft';
-import { type Build, Refused } from './edits';
+import { type Build, jobEdits, lookUp, Refused } from './edits';
 import { exists } from './fields';
 import { type DraftAction, reduce } from './reduce';
 
@@ -65,6 +66,7 @@ export class DraftStore {
             this.stopAsking = null;
         }
         if (this.shown() !== before) this.tell();
+        this.readNamed();
     };
 
     /** What is drawn is what there is, and nothing on its way will change it. */
@@ -103,7 +105,8 @@ export class DraftStore {
         if (draft?.unchecked) void this.check(draft.yaml);
     }
 
-    private async post<T>(path: string, body: unknown, patience?: number): Promise<T> {
+    /** Without a `body` it is only read. */
+    private async ask<T>(path: string, body?: unknown, patience?: number): Promise<T> {
         // Known already: it is asked for, and must not be sent again meanwhile.
         if (isRefusedToken(this.client)) throw new Error('The token was not accepted');
         try {
@@ -150,7 +153,7 @@ export class DraftStore {
             return true;
         }
         try {
-            const { yaml, view } = await this.post<{ yaml: string; view: ManifestView }>(
+            const { yaml, view } = await this.ask<{ yaml: string; view: ManifestView }>(
                 '/draft', { yaml: yamlOf(this.state), edits });
             const made = { edits, on: known };
             this.dispatch({ type: 'edited', yaml, view, key: field?.key, made });
@@ -160,6 +163,72 @@ export class DraftStore {
             const again = field && !isWrong(error) ? `. ${field.again ?? LEAVE}` : '';
             this.dispatch({ type: 'failed', detail: reasonOf(error) + again, ...field });
             return false;
+        }
+    }
+
+    /**
+     * Reads one Job of the program. It is not among the edits: reading may take long.
+     * Resolves to its definition, unless there is none or nobody wants it any more.
+     */
+    private async read(name: string): Promise<NamedJob | null> {
+        this.dispatch({ type: 'opening', name });
+        try {
+            const { job, agents, instance } = await this.ask<ManifestState & { job: JobDefinition }>(
+                `?job=${encodeURIComponent(name)}`);
+            if (!lookUp(this.state.opening, name)) return null;  // Discarded meanwhile.
+            if (instance !== this.state.live?.instance) {
+                throw new Error('The orchestrator was started again. Press Edit again.');
+            }
+            const found = { ...job, agents };
+            this.dispatch({ type: 'opened', job: found, instance });
+            return found;
+        } catch (error) {
+            if (lookUp(this.state.opening, name)) {
+                this.dispatch({ type: 'unopened', name, detail: reasonOf(error) });
+            }
+            return null;
+        }
+    }
+
+    private isOpening(name: string) {
+        const opening = lookUp(this.state.opening, name);
+        return opening !== undefined && opening.failed === undefined;
+    }
+
+    /** Takes over a Job of the program, as it is. Resolves to whether the draft has it. */
+    readonly openJob = async (name: string): Promise<boolean> => {
+        if (this.isOpening(name)) return false;
+        const job = await this.read(name);
+        if (!job) return false;
+        const done = await this.edit(jobEdits(job));
+        this.dispatch({ type: 'unopened', name });
+        return done;
+    };
+
+    /** Reads the Jobs of the program that the YAML names, once each. */
+    private readNamed() {
+        const { state } = this;
+        if (!state.draft || isUnread(state) || state.busy) return;
+        const { data } = this.client.getQueryState<EngineState>(ENGINE_KEY) ?? {};
+        for (const { name, workload_type } of data?.workloads ?? []) {
+            const isUnknown = !lookUp(this.state.opened, name) && !lookUp(this.state.opening, name);
+            // One that the draft adds is nowhere to be read.
+            if (workload_type === 'job' && isUnknown && isOnlyDrafted(this.state, name)) {
+                void this.readForDraft(name);
+            }
+        }
+    }
+
+    private async readForDraft(name: string) {
+        if (await this.read(name)) this.dispatch({ type: 'unopened', name });
+    }
+
+    /** Those that the preview found otherwise than they were read. */
+    private readChanged(versions: Preview['jobs']) {
+        for (const [name, version] of Object.entries(versions)) {
+            const isOld = lookUp(this.state.opened, name)?.version !== version;
+            if (version !== null && isOld && isOnlyDrafted(this.state, name)
+                && !this.isOpening(name)) void this.readForDraft(name);
         }
     }
 
@@ -176,7 +245,7 @@ export class DraftStore {
         this.dispatch({ type: 'checking' });
         const checked = { type: 'checked', yaml, view: null, error: null, unchecked: false } as const;
         try {
-            const { view } = await this.post<{ view: ManifestView }>('/draft', { yaml });
+            const { view } = await this.ask<{ view: ManifestView }>('/draft', { yaml });
             this.dispatch({ ...checked, view });
         } catch (error) {
             this.dispatch({ ...checked, error: reasonOf(error), unchecked: !isWrong(error) });
@@ -203,7 +272,7 @@ export class DraftStore {
         this.dispatch({ type: 'submitted', what });
         const release = holdReadings(this.client);
         try {
-            const answer = await this.post<T>(`/${what}`, body, PATIENCE_MS);
+            const answer = await this.ask<T>(`/${what}`, body, PATIENCE_MS);
             // The state read back must have been asked after this moment.
             if (what === 'apply') this.dispatch({ type: 'applied', at: performance.now() });
             return answer;
@@ -226,6 +295,7 @@ export class DraftStore {
         if (!answer) return;
         const { changes, jobs } = answer;
         this.dispatch({ type: 'previewed', yaml, instance, generation, changes, jobs });
+        this.readChanged(jobs);
     };
 
     readonly apply = async () => {

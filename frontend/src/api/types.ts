@@ -133,6 +133,19 @@ export interface ManifestState {
     read_only: string | null;
 }
 
+/** A Job, also one that no manifest manages. */
+export interface JobDefinition {
+    name: string;
+    /** What the preview says of the Job it found. */
+    version: string;
+    managed: boolean;
+    view: JobView;
+    code_only: CodeOnly[];
+}
+
+/** With the classes it was read with: nothing else may run its own. */
+export interface NamedJob extends JobDefinition { agents: Record<string, AgentClass> }
+
 /** One difference between a manifest and what is running, as the server tells it. */
 export interface ManifestChange {
     /** `orchestrator`, `configMap`, `deployment`, `service`, `route` or `job`. */

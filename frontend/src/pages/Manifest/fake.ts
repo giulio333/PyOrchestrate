@@ -1,5 +1,5 @@
 // A running configuration, for the unit tests.
-import type { ManifestState, ManifestView } from '../../api/types';
+import type { ManifestState, ManifestView, NamedJob } from '../../api/types';
 
 export const VIEW: ManifestView = {
     orchestrator: { maxWorkers: 3 },
@@ -38,5 +38,24 @@ export function manifest(changes: Partial<ManifestState> = {}): ManifestState {
             Publisher: { config: { topic: 'string' }, capabilities: { read: false } },
         },
         code_only: [], gateway: { port: 8001 }, can_apply: true, read_only: null, ...changes,
+    };
+}
+
+/** A Job that only the program applied, as it is read by name. */
+export function named(name: string, changes: Partial<NamedJob> = {}): NamedJob {
+    return {
+        name, version: 'n.1', managed: false,
+        view: {
+            agent: 'Export', config: { ratio: { text: '10.0' }, url: { string: '5' } },
+            configRefs: { source: { configMap: 'site', key: 'limit' } },
+            maxAttempts: 2, start: 'manual',
+        },
+        code_only: [{ path: ['jobs', name, 'config', 'folder'], text: '"/y"' }],
+        // Of a class that nothing else runs.
+        agents: {
+            ...manifest().agents,
+            Export: { config: { ratio: 'float', url: 'string', source: 'yaml' }, capabilities: {} },
+        },
+        ...changes,
     };
 }

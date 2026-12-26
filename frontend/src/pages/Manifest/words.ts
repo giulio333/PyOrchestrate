@@ -3,7 +3,7 @@ import type { ManifestState, ManifestView, Workload } from '../../api/types';
 import { type Note, settled } from '../headline';
 import { neverRan } from '../jobs';
 import { differences } from './differences';
-import { type DraftState, isPreviewed, viewOf, yamlOf } from './draft';
+import { baseOf, type DraftState, isPreviewed, viewOf, yamlOf } from './draft';
 import { lookUp, type Path, routesOf, type Workloads } from './edits';
 import { type SettingRow, settingsOf } from './fields';
 import type { RouteIds } from './routeIds';
@@ -120,7 +120,11 @@ function holds(view: ManifestView, path: string[]): boolean {
 export function fileOf(state: DraftState, workloads: Workload[]): string {
     const [yaml, view] = [yamlOf(state), viewOf(state)];
     const missing = [
-        ...state.live!.code_only.map(item => item.path).filter(path => !holds(view, path)),
+        ...baseOf(state).code_only.map(item => item.path)
+            // Of a Job that is not in the file there is nothing to miss.
+            .filter(([section, name = '']) =>
+                section !== 'jobs' || lookUp(view.jobs, name) !== undefined)
+            .filter(path => !holds(view, path)),
         ...workloads.filter(({ workload_type, name }) =>
             workload_type === 'job' && lookUp(view.jobs, name) === undefined)
             .map(item => ['jobs', item.name]),

@@ -3,7 +3,7 @@
 import type { ManifestChange, ManifestState, ManifestView } from '../../api/types';
 import type { ChangedField } from '../../ui/ChangeRow';
 import { type Difference, differences, quoted } from './differences';
-import { type DraftState, isPreviewed, viewOf } from './draft';
+import { baseOf, type DraftState, isPreviewed, viewOf } from './draft';
 import { lookUp, type Workloads } from './edits';
 import { placeOf } from './entries';
 import { type SettingRow, settingsOf } from './fields';
@@ -66,7 +66,7 @@ function workloadFields(
 }
 interface Side { item: Record<string, unknown> | undefined; settings: SettingRow[] }
 
-/** Of a Job that only a program applied, just the server knows what it was. */
+/** Of a Job that the page has not read, or not as it is now, the server says it. */
 const told = ({ detail }: ManifestChange): ChangedField[] => detail.split(', ').flatMap(part => {
     const [, field, before, after] = /^(\S+) (.*) -> (.*)$/.exec(part) ?? [];
     return field ? [{ field, before: before!, after: after! }] : [];
@@ -74,10 +74,10 @@ const told = ({ detail }: ManifestChange): ChangedField[] => detail.split(', ').
 
 function fieldsOf(
     live: ManifestState, view: ManifestView, place: string[], found: Difference[],
-    change: ManifestChange,
+    change: ManifestChange, isKnown: boolean,
 ) {
     const [section] = place;
-    if (section === 'jobs' && !lookUp(live.view.jobs, place[1]!)) return told(change);
+    if (section === 'jobs' && !isKnown) return told(change);
     if (section === 'deployments' || section === 'jobs') {
         return workloadFields(live, view, section, place[1]!);
     }
@@ -115,8 +115,11 @@ function placeIn(state: DraftState, { kind, name }: ManifestChange): string | un
 
 /** One row for each change, also when nothing differs that the page can name. */
 export function changeRows(state: DraftState): Row[] {
-    const { live, previewed } = state;
-    if (!live || !previewed || !isPreviewed(state)) return [];
+    const { previewed } = state;
+    if (!previewed || !isPreviewed(state)) return [];
+    const live = baseOf(state);
+    const isKnown = (name: string) => lookUp(live.view.jobs, name) !== undefined
+        && [undefined, lookUp(previewed.jobs, name)].includes(lookUp(state.opened, name)?.version);
     const view = viewOf(state);
     const found = differences(live.view, view);
     return previewed.changes.map((change): Row => {
@@ -125,7 +128,7 @@ export function changeRows(state: DraftState): Row[] {
         const removed = action === 'delete';
         const word = removed ? 'Removed' : 'Added';
         const whole = removed || action === 'create';
-        const fields = whole ? [] : fieldsOf(live, view, place, found, change);
+        const fields = whole ? [] : fieldsOf(live, view, place, found, change, isKnown(name));
         const effect = effectOf(change, fields, live);
         return {
             name: kind === 'orchestrator' ? 'Worker slots' : `${KINDS[kind] ?? ''}${name}`,

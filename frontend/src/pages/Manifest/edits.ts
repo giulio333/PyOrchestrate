@@ -2,7 +2,7 @@
 // number would turn 10.0 into 10. Each is made on the view that the edit before it
 // left, and says so when what it changes is gone.
 import type {
-    AgentClass, CodeOnly, Kind, ManifestState, ManifestView, RouteView, Setting, SettingsView,
+    AgentClass, CodeOnly, JobDefinition, Kind, ManifestState, ManifestView, RouteView, Setting, SettingsView,
 } from '../../api/types';
 import type { Known } from './routeIds';
 
@@ -133,6 +133,23 @@ export const changeAgent = (
         Object.keys(item[part] ?? {}).filter(field => lookUp(kept, field) === undefined)
             .map(field => remove([section, name, part, field])));
     return [setString([section, name, 'agent'], agent), ...dropped];
+};
+
+/** Puts a Job of the program in the draft as it is, each value with its type. */
+export const jobEdits = ({ name, view: job }: JobDefinition): Build => view => {
+    if (lookUp(view.jobs, name)) return [];  // The YAML names it by now.
+    const at = (...rest: Path): Path => ['jobs', name, ...rest];
+    return [
+        setString(at('agent'), String(job.agent)),
+        ...Object.entries(job.config ?? {}).map(([field, value]): Edit =>
+            ({ op: 'set', path: at('config', field), ...value })),
+        ...Object.entries(job.configRefs ?? {}).flatMap(([field, { configMap, key }]) => [
+            setString(at('configRefs', field, 'configMap'), String(configMap)),
+            ...(key === undefined ? [] : [setString(at('configRefs', field, 'key'), String(key))]),
+        ]),
+        setText(at('maxAttempts'), String(job.maxAttempts)),
+        setString(at('start'), String(job.start)),
+    ];
 };
 
 // ---------------------------------------------------------------- Services and Routes

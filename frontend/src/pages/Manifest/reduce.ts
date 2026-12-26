@@ -1,11 +1,12 @@
 // What changes the state of the page, one action at a time.
-import type { ManifestState, ManifestView } from '../../api/types';
+import type { ManifestState, ManifestView, NamedJob } from '../../api/types';
 import { compare, differences } from './differences';
 import {
-    type Draft, type DraftState, formOf, isEditing, isPreviewed, isWrong, type Preview, refusals,
+    type Draft, type DraftState, formOf, isEditing, isOnlyDrafted, isPreviewed, isWrong,
+    type Preview, refusals,
     viewOf,
 } from './draft';
-import type { Edit } from './edits';
+import { type Edit, lookUp } from './edits';
 import { exists } from './fields';
 import { type Known, matched, replayed } from './routeIds';
 
@@ -37,11 +38,16 @@ interface Payloads {
     confirmed: { on: boolean };
     applied: { at: number };
     stopped: { what: 'preview' | 'apply'; detail: string; at: number };
+    /** The definition of a Job is asked for. */
+    opening: { name: string };
+    opened: { job: NamedJob; instance: string };
+    /** Nothing more is awaited of it: the draft names it, or `detail` says why not. */
+    unopened: { name: string; detail?: string };
 }
 export type DraftAction = { [K in keyof Payloads]: { type: K } & Payloads[K] }[keyof Payloads];
 
-const without = (refused: DraftState['refused'], key: string | undefined) =>
-    Object.fromEntries(Object.entries(refused).filter(([other]) => other !== key));
+const without = <T>(record: Record<string, T>, key: string | undefined): Record<string, T> =>
+    Object.fromEntries(Object.entries(record).filter(([other]) => other !== key));
 
 const answer = ({ pending, answered }: DraftState) =>
     ({ pending: pending - 1, answered: answered + 1 });
@@ -109,8 +115,20 @@ const editing = {
         ({ ...state, adding: { ...state.adding, [key]: values } }),
     discarded: state => ({
         ...state, draft: null, previewed: null, elsewhere: [], overriding: [], refused: {},
-        failure: null, stopped: null,
+        failure: null, stopped: null, opened: {}, opening: {},
     }),
+} satisfies Partial<Handlers>;
+
+const jobs = {
+    opening: (state, { name }) =>
+        ({ ...state, opening: { ...state.opening, [name]: {} } }),
+    opened: (state, { job, instance }) => (instance === state.live?.instance
+        ? { ...state, opened: { ...state.opened, [job.name]: job } } : state),
+    unopened: (state, { name, detail }) => {
+        const opening = without(state.opening, name);
+        if (detail !== undefined) opening[name] = { failed: detail };
+        return { ...state, opening };
+    },
 } satisfies Partial<Handlers>;
 
 const text = {
@@ -132,6 +150,9 @@ const submitting = {
     received: (state, { live, asked }) => {
         const { busy, epoch } = state;
         if (asked < epoch || busy === 'preview' || busy === 'apply') return state;
+        if (state.live && state.live.instance !== live.instance) {
+            state = { ...state, opened: {}, opening: {} };  // Of the one before.
+        }
         const old = state.live;
         const same = (...names: (keyof ManifestState)[]) => names.every(k => old?.[k] === live[k]);
         // Started again since, from its file: what was applied is a draft once more.
@@ -146,6 +167,9 @@ const submitting = {
     previewed: (state, { yaml, instance, generation, changes, jobs }) => ({
         ...state, busy: null, previewed: { yaml, instance, generation, changes, jobs },
         elsewhere: [], confirmed: false, failure: null,
+        // One that the program has removed is new again.
+        opened: Object.fromEntries(
+            Object.entries(state.opened).filter(([name]) => lookUp(jobs, name) !== null)),
     }),
     confirmed: (state, { on }) => ({ ...state, confirmed: on }),
     // The draft stays until the new state is read: the old one is no longer true, and an
@@ -160,7 +184,17 @@ const submitting = {
     }),
 } satisfies Partial<Handlers>;
 
-const HANDLERS: Handlers = { ...editing, ...text, ...submitting };
+const HANDLERS: Handlers = { ...editing, ...jobs, ...text, ...submitting };
+
+/** Those that the draft names, or that Edit is about to put in it. */
+function stillOpened(state: DraftState): DraftState {
+    const { opened, opening } = state;
+    const names = Object.keys(opened);
+    const kept = names.filter(name => isOnlyDrafted(state, name)
+        || (lookUp(opening, name) && lookUp(opening, name)!.failed === undefined));
+    if (kept.length === names.length) return state;
+    return { ...state, opened: Object.fromEntries(kept.map(name => [name, opened[name]!])) };
+}
 
 /** Follows the Routes; drops what belongs to a field or to a preview no longer there. */
 function tidy(state: DraftState): DraftState {
@@ -169,6 +203,7 @@ function tidy(state: DraftState): DraftState {
     if (!live || isWrong(state)) return next;
     const routes = matched(state.routes, viewOf(state));
     if (routes !== state.routes) next = { ...next, routes };
+    next = stillOpened(next);
     const form = formOf(next);
     const gone = [...Object.keys(refused), ...overriding].filter(key => !exists(form, key));
     if (!gone.length) return next;

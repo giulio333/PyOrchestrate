@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import type { ManifestChange } from '../../api/types';
 import {
-    canApply, canDiscard, canPreview, type DraftState, isEditing, isPreviewed, START, viewOf,
+    baseOf, canApply, canDiscard, canPreview, type DraftState, isEditing, isPreviewed, START, viewOf,
     yamlOf,
 } from './draft';
-import { manifest, VIEW, viewWith } from './fake';
+import { manifest, named, VIEW, viewWith } from './fake';
 import { keyOf } from './fields';
 import { type DraftAction, reduce } from './reduce';
 
@@ -409,4 +409,58 @@ test('a value taken over from the code can be given back', () => {
     expect(canDiscard(taken)).toBe(true);
     const back = after(taken, { type: 'overridden', key: INTERVAL, on: false });
     expect(back).toMatchObject({ overriding: [], refused: {} });
+});
+
+describe('a Job of the program', () => {
+    const JOB = named('nightly');
+    const TAKEN = viewWith(view => { view.jobs = { nightly: JOB.view }; });
+    const opened = (job = JOB, instance = 'one'): DraftAction => ({ type: 'opened', job, instance });
+    const OPENED = after(LIVE, { type: 'opening', name: 'nightly' }, opened(), sent,
+        edited('two', TAKEN), { type: 'unopened', name: 'nightly' });
+
+    test('taken over as it is keeps the draft: applying it changes who manages it', () => {
+        expect(OPENED).toMatchObject({ draft: { yaml: 'two' }, opening: {} });
+        expect(isEditing(OPENED)).toBe(true);
+        expect(after(OPENED, received(elsewhere)).draft).not.toBeNull();
+    });
+
+    test('is in what the draft starts from, with its class and what is set in code', () => {
+        const base = baseOf(OPENED);
+        expect(base.view.jobs).toEqual({ nightly: JOB.view });
+        expect(base.agents.Export).toEqual(JOB.agents.Export);
+        expect(base.code_only).toEqual(JOB.code_only);
+        expect(base.view.deployments).toBe(VIEW.deployments);
+        // Nothing to add: it is the same one.
+        expect(baseOf(LIVE)).toBe(LIVE.live);
+    });
+
+    test('its fields have a control', () => {
+        const key = keyOf(['jobs', 'nightly', 'config', 'folder']);
+        const own = named('nightly');
+        own.agents.Export!.config.folder = 'string';
+        const state = after(LIVE, { type: 'opening', name: 'nightly' }, opened(own), sent,
+            edited('two', TAKEN), { type: 'overridden', key, on: true });
+        expect(state.overriding).toEqual([key]);
+    });
+
+    test('is forgotten with the draft, and when the draft no longer names it', () => {
+        expect(after(OPENED, { type: 'discarded' }).opened).toEqual({});
+        expect(after(OPENED, sent, edited('three', TWO)).opened).toEqual({});
+        const managed = manifest({ generation: 5, view: TAKEN });
+        expect(after(OPENED, received(managed)).opened).toEqual({});
+    });
+
+    test('stays while the text cannot be read', () => {
+        const typed = after(OPENED, { type: 'typed', yaml: 'three' });
+        expect(typed.opened).toEqual(OPENED.opened);
+        const gone = after(typed,
+            { type: 'checked', yaml: 'three', view: TWO, error: null, unchecked: false });
+        expect(gone.opened).toEqual({});
+    });
+
+    test('of an orchestrator that was started again is another one', () => {
+        const again = after(OPENED, received(manifest({ instance: 'other' })));
+        expect(again).toMatchObject({ opened: {}, draft: { yaml: 'two' } });
+        expect(after(again, opened()).opened).toEqual({});
+    });
 });

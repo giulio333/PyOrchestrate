@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import type { ManifestChange } from '../../api/types';
 import { job, workload } from '../../timeline/fake';
-import { type DraftState, START } from './draft';
+import { type DraftState, formOf, START } from './draft';
 import { placeOf } from './entries';
-import { manifest, VIEW, viewWith } from './fake';
+import { manifest, named, VIEW, viewWith } from './fake';
 import { keyOf } from './fields';
 import { type DraftAction, reduce } from './reduce';
 import { changeRows } from './rows';
@@ -235,6 +235,49 @@ describe('a row of a Job', () => {
     });
 });
 
+describe('a Job of the program that the draft takes over', () => {
+    const JOB = named('nightly');
+    const taken = (changes: object) =>
+        viewWith(all => { all.jobs = { nightly: { ...JOB.view, ...changes } }; });
+    const drafting = (view: typeof TWO): DraftAction[] => [received(),
+        { type: 'opening', name: 'nightly' }, { type: 'opened', job: JOB, instance: 'one' },
+        ...drafted(view).slice(1), { type: 'unopened', name: 'nightly' }];
+    const words = 'managed by the manifest from now on, config changed, maxAttempts 2 -> 3, '
+        + 'used by the next run';
+    const row = (version: string) => changeRows(after(
+        ...drafting(taken({ maxAttempts: 3, config: { url: { string: 'right' } } })),
+        { ...previewed(change('job', 'nightly', 'update', words)), jobs: { nightly: version } } as
+            DraftAction))[0]!;
+
+    test('tells each field, from and to', () => {
+        expect(row('n.1')).toMatchObject({
+            fields: [{ field: 'maxAttempts', before: '2', after: '3' },
+                { field: 'url', before: '"5"', after: 'right' },
+                { field: 'ratio', before: '10.0', after: 'class default' }],
+            effect: 'managed by the manifest from now on, config changed, used by the next run',
+        });
+    });
+
+    test('of another version than the one read is told by the server', () => {
+        expect(row('n.2').fields).toEqual([{ field: 'maxAttempts', before: '2', after: '3' }]);
+    });
+
+    test('says beside each field what it was', () => {
+        const state = after(...drafting(taken({ config: { url: { string: 'right' } } })));
+        const { live, view } = formOf(state);
+        const hints = hintedSettings(live, view, 'nightly', [], 'jobs')
+            .map(({ row: { field }, hint }) => [field, hint]);
+        expect(hints).toEqual([['source', 'From a ConfigMap'], ['url', 'Was 5'],
+            ['ratio', 'Was 10.0'], ['folder', 'Set in code']]);
+    });
+
+    test('is in the file, but for what is set in code of it', () => {
+        const text = fileOf(after(...drafting(taken({}))), [job('nightly'), job('launched')]);
+        expect(text.split('\n').filter(line => line.startsWith('#   ')))
+            .toEqual(['#   "jobs.nightly.config.folder"', '#   "jobs.launched"']);
+    });
+});
+
 test('the replicas of a Deployment beside their number', () => {
     expect(readyHint(undefined)).toBe('Not running yet');
     const three = { desired_replicas: 3, ready: 3, available: 3, active: 3 };
@@ -331,14 +374,26 @@ describe('the file to keep', () => {
 
     test('names only the Jobs, and what is set in code of them, that it does not hold', () => {
         const place = ['jobs', 'nightly', 'config'];
-        const live = received({ code_only: inCode([...place, 'folder'], [...place, 'limit']) });
+        const live = received({
+            code_only: inCode([...place, 'folder'], [...place, 'limit']),
+            view: viewWith(all => { all.jobs = { nightly: { agent: 'Collector' } }; }),
+        });
         const view = viewWith(all => {
             all.jobs = { nightly: { agent: 'Collector', config: { limit: { text: '7' } } } };
         });
         const jobs = [job('nightly'), job('launched')];
-        expect(file(after(live), ...jobs)).toHaveLength(4);
+        expect(file(after(live), ...jobs)).toHaveLength(3);
         expect(file(after(live, ...drafted(view).slice(1)), ...jobs))
             .toEqual(['#   "jobs.nightly.config.folder"', '#   "jobs.launched"']);
+    });
+
+    test('does not name what is set in code of a Job that the draft removes', () => {
+        const live = received({
+            code_only: inCode(['jobs', 'nightly', 'config', 'folder'], ['jobs', 'nightly', 'plugin']),
+            view: viewWith(all => { all.jobs = { nightly: { agent: 'Collector' } }; }),
+        });
+        expect(file(after(live))).toHaveLength(2);
+        expect(file(after(live, ...drafted(VIEW).slice(1)))).toEqual([]);
     });
 
     test('does not name what the draft has put in it', () => {
