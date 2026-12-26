@@ -27,6 +27,9 @@ class PluginProtocol(ABC):
     owner need to override it.
     """
 
+    # An agent can opt in to failing startup when this plugin cannot initialize.
+    required: bool = False
+
     def set_owner(self, owner):
         """
         Set the owner (agent/orchestrator) reference for the plugin.

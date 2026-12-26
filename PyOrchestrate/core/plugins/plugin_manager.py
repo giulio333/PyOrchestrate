@@ -25,6 +25,7 @@ class PluginManager:
         # Plugin instances will be extracted lazily to avoid serialization issues
         # with multiprocessing (ZMQ contexts are not picklable)
         self._plugin_instances: list[tuple[str, PluginProtocol]] | None = None
+        self._started_plugins: list[tuple[str, PluginProtocol]] | None = None
 
     def _extract_plugin_instances(self):
         plugins = self.plugins
@@ -109,11 +110,12 @@ class PluginManager:
         else:
             print(f"PluginManager ERROR: {message}")
 
-    def initialize_plugins(self):
+    def initialize_plugins(self, *, enforce_required: bool = False) -> None:
         """
         Initialize all plugins using the cached plugin instances.
 
-        Calls the initialize method on each plugin that has it.
+        Agents enable enforce_required to stop on required plugin failures and
+        clean up optional plugins that fail to initialize.
         """
         # Extract plugins lazily to avoid serialization issues with multiprocessing
         if self._plugin_instances is None:
@@ -124,19 +126,36 @@ class PluginManager:
                 f"PluginManager: Initializing {len(self._plugin_instances)} plugins"
             )
 
+        self._started_plugins = [] if enforce_required else None
         for name, plugin_instance in self._plugin_instances:
+            if self._owner:
+                self._owner.logger.debug(
+                    f"PluginManager: Initializing plugin '{name}' ({type(plugin_instance).__name__})"
+                )
+            if self._started_plugins is not None:
+                self._started_plugins.append((name, plugin_instance))
             try:
-                if self._owner:
-                    self._owner.logger.debug(
-                        f"PluginManager: Initializing plugin '{name}' ({type(plugin_instance).__name__})"
-                    )
                 plugin_instance.initialize()
+            except Exception as error:
+                message = f"Failed to initialize plugin '{name}': {error}"
+                if self._started_plugins is not None and getattr(
+                    plugin_instance, "required", False
+                ):
+                    raise RuntimeError(message) from error
+                self._log_error(message)
+                if self._started_plugins is not None:
+                    self._started_plugins.pop()
+                    try:
+                        plugin_instance.finalize()
+                    except Exception as cleanup_error:
+                        self._log_error(
+                            f"Failed to finalize plugin '{name}': {cleanup_error}"
+                        )
+            else:
                 if self._owner:
                     self._owner.logger.debug(
                         f"PluginManager: Plugin '{name}' initialized successfully"
                     )
-            except Exception as e:
-                self._log_error(f"Failed to initialize plugin '{name}': {e}")
 
     def finalize_plugins(self, *, raise_errors: bool = False) -> None:
         """
@@ -149,8 +168,13 @@ class PluginManager:
         if self._plugin_instances is None:
             return
 
+        plugins = (
+            self._started_plugins
+            if self._started_plugins is not None
+            else self._plugin_instances
+        )
         first_error: Exception | None = None
-        for name, plugin_instance in self._plugin_instances:
+        for name, plugin_instance in plugins:
             try:
                 plugin_instance.finalize()
             except Exception as e:

@@ -71,6 +71,11 @@ manifest = [
     "pyyaml>=6.0.2",
 ]
 
+# Used by PostgreSQLPlugin. Install with `pip install PyOrchestrate[postgresql]`.
+postgresql = [
+    "psycopg[binary]>=3.2,<4",
+]
+
 [project.urls]
 Homepage = "https://github.com/giulio333/PyOrchestrate"
 Repository = "https://github.com/giulio333/PyOrchestrate"
