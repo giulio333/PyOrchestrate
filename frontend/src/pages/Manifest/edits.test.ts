@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { CodeOnly } from '../../api/types';
 import {
-    addRoute, addValue, changeAgent, editFor, isData, newValue, Refused, removeDeployment,
+    addRoute, addValue, changeAgent, editFor, isData, jobAttempts, newValue, Refused, removeDeployment,
     removeRoute, removeServices, renameRoute, replaceReference, routeEdit, takeFrom, valueEdits,
 } from './edits';
 import { manifest, VIEW, viewWith } from './fake';
@@ -100,7 +100,7 @@ describe('the edits of a field', () => {
     });
 
     test('a reference is replaced by the value it has by then, as it is', () => {
-        const replace = replaceReference('collector', 'source');
+        const replace = replaceReference('deployments', 'collector', 'source');
         const [ref, config] = ['configRefs', 'config'].map(part =>
             ['deployments', 'collector', part, 'source']);
         expect(replace(VIEW, known)).toEqual([
@@ -113,30 +113,81 @@ describe('the edits of a field', () => {
 
     test('a value gives way to a ConfigMap, under its own name or another', () => {
         const ref = ['deployments', 'collector', 'configRefs', 'interval'];
-        expect(takeFrom('collector', 'interval', 'site', 'interval')(VIEW, known)).toEqual([
+        expect(takeFrom('deployments', 'collector', 'interval', 'site', 'interval')(VIEW, known)).toEqual([
             { op: 'remove', path: ['deployments', 'collector', 'config', 'interval'] },
             { op: 'set', path: [...ref, 'configMap'], string: 'site' },
         ]);
-        expect(takeFrom('publisher', 'topic', 'site', 'source')(VIEW, known)).toEqual([
+        expect(takeFrom('deployments', 'publisher', 'topic', 'site', 'source')(VIEW, known)).toEqual([
             { op: 'set', path: ['deployments', 'publisher', 'configRefs', 'topic', 'configMap'],
                 string: 'site' },
             { op: 'set', path: ['deployments', 'publisher', 'configRefs', 'topic', 'key'],
                 string: 'source' },
         ]);
-        expect(() => takeFrom('gone', 'topic', 'site', 'source')(VIEW, known)).toThrow('gone');
+        expect(() => takeFrom('deployments', 'gone', 'topic', 'site', 'source')(VIEW, known)).toThrow('gone');
     });
 
     test('another agent drops the settings it does not have', () => {
         const { agents } = manifest();
-        expect(changeAgent('collector', 'Publisher', agents)(VIEW, known)).toEqual([
+        expect(changeAgent('deployments', 'collector', 'Publisher', agents)(VIEW, known)).toEqual([
             { op: 'set', path: ['deployments', 'collector', 'agent'], string: 'Publisher' },
             { op: 'remove', path: ['deployments', 'collector', 'config', 'interval'] },
             { op: 'remove', path: ['deployments', 'collector', 'configRefs', 'source'] },
         ]);
         // Not a class of that name, whatever JavaScript has under it.
-        expect(changeAgent('publisher', 'constructor', agents)(VIEW, known)).toEqual([
+        expect(changeAgent('deployments', 'publisher', 'constructor', agents)(VIEW, known)).toEqual([
             { op: 'set', path: ['deployments', 'publisher', 'agent'], string: 'constructor' },
         ]);
+    });
+});
+
+describe('the settings of a Job', () => {
+    const view = viewWith(each => {
+        each.jobs = { nightly: {
+            agent: 'Collector', config: { interval: { text: '1.0' } },
+            configRefs: { source: { configMap: 'site' }, limit: { configMap: 'gone' } },
+        } };
+    });
+    const at = (...path: string[]) => ['jobs', 'nightly', ...path];
+
+    test('are edited as those of a Deployment', () => {
+        expect(takeFrom('jobs', 'nightly', 'interval', 'site', 'limit')(view, known)).toEqual([
+            { op: 'remove', path: at('config', 'interval') },
+            { op: 'set', path: at('configRefs', 'interval', 'configMap'), string: 'site' },
+            { op: 'set', path: at('configRefs', 'interval', 'key'), string: 'limit' },
+        ]);
+        expect(replaceReference('jobs', 'nightly', 'source')(view, known)).toEqual([
+            { op: 'remove', path: at('configRefs', 'source') },
+            { op: 'set', path: at('config', 'source'), string: 'floor-2' },
+        ]);
+        expect(changeAgent('jobs', 'nightly', 'Publisher', manifest().agents)(view, known)).toEqual([
+            { op: 'set', path: at('agent'), string: 'Publisher' },
+            { op: 'remove', path: at('config', 'interval') },
+            { op: 'remove', path: at('configRefs', 'source') },
+            { op: 'remove', path: at('configRefs', 'limit') },
+        ]);
+        expect(() => takeFrom('jobs', 'collector', 'interval', 'site', 'limit')(view, known))
+            .toThrow('the Job collector is no longer there');
+    });
+
+    test('emptied, the attempts go back to the one there is without them', () => {
+        expect(jobAttempts('nightly', '')(view, known))
+            .toEqual([{ op: 'set', path: at('maxAttempts'), text: '1' }]);
+        expect(jobAttempts('nightly', '4')(view, known))
+            .toEqual([{ op: 'set', path: at('maxAttempts'), text: '4' }]);
+        // For the server to say what is wrong.
+        expect(jobAttempts('nightly', 'many')(view, known))
+            .toEqual([{ op: 'set', path: at('maxAttempts'), string: 'many' }]);
+    });
+
+    test('a reference that lost its ConfigMap gives way to a value to write', () => {
+        const replace = replaceReference('jobs', 'nightly', 'limit');
+        expect(replace(view, known)).toEqual([{ op: 'remove', path: at('configRefs', 'limit') }]);
+        expect(() => replaceReference('jobs', 'nightly', 'interval')(view, known))
+            .toThrow('nightly no longer takes interval from a ConfigMap');
+        // The replicas of a Deployment go on with the value they have: it is not dropped.
+        const lost = viewWith(each => { delete each.configMaps.site; });
+        expect(() => replaceReference('deployments', 'collector', 'source')(lost, known))
+            .toThrow('no longer takes source');
     });
 });
 

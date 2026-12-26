@@ -1,0 +1,131 @@
+// The Jobs: which agent, when they start, how many attempts, and with what configuration.
+// Those that only the program manages come last, each with the button that takes it over.
+import { useEffect, useId, useRef } from 'react';
+import type { ManifestState, ManifestView, Workload } from '../../api/types';
+import { Fact } from '../../ui/Fact';
+import { Problem } from '../../ui/Labelled';
+import { focusLost } from '../focus';
+import pages from '../Overview.module.css';
+import { Adder } from './Adder';
+import { jobAttempts, lookUp, removeJob, setString, setText } from './edits';
+import { placeOf } from './entries';
+import styles from './Manifest.module.css';
+import { Action, Resource, Row, Section, SwitchField, TextField } from './Parts';
+import { AgentField, options, Settings } from './Settings';
+import { useDraft } from './useDraft';
+import type { Whereabouts } from './whereabouts';
+import { codeJobs, jobState, namesInUse, wasHint } from './words';
+
+const STARTS = [{ value: 'auto', label: 'Automatic' }, { value: 'manual', label: 'Manual' }];
+
+const startOf = (item: { start?: unknown }) => String(item.start ?? 'auto');
+const attemptsOf = (item: { maxAttempts?: unknown }) => String(item.maxAttempts ?? 1);
+/** As the form calls it, or what a person wrote. */
+const startWord = (start: string) => STARTS.find(({ value }) => value === start)?.label ?? start;
+
+function Job({ live, view, name, workload }: {
+    live: ManifestState; view: ManifestView; name: string; workload?: Workload;
+}) {
+    const { store } = useDraft();
+    const item = lookUp(view.jobs, name) ?? {};
+    const old = lookUp(live.view.jobs, name);
+    const [start, attempts] = [startOf(item), attemptsOf(item)];
+    const path = (field: string) => ['jobs', name, field];
+    const of = { live, view, section: 'jobs', name } as const;
+    return (
+        <Resource name={name} place={placeOf('jobs', name)}
+            state={workload && jobState(workload)} action={(
+                <Action name={`Remove Job ${name}`}
+                    onPress={() => void store.edit(removeJob(name))}>
+                    Remove
+                </Action>
+            )}>
+            <AgentField {...of} />
+            <Row>
+                <SwitchField path={path('start')} label="Start" name={`${name} start`} value={start}
+                    options={STARTS} build={chosen => () => [setString(path('start'), chosen)]}
+                    hint={wasHint(old && startWord(startOf(old)), startWord(start))} />
+            </Row>
+            <Row>
+                <TextField path={path('maxAttempts')} label="Attempts" name={`${name} attempts`}
+                    value={attempts} numeric build={text => jobAttempts(name, text)}
+                    hint={wasHint(old && attemptsOf(old), attempts)} />
+            </Row>
+            <Settings {...of} />
+        </Resource>
+    );
+}
+
+/** One of the program: how it is doing, and its button. */
+function CodeJob({ job, onEdit }: { job: Workload; onEdit: (name: string) => void }) {
+    const id = useId();
+    const { name } = job;
+    const opening = lookUp(useDraft().state.opening, name);
+    const failed = opening?.failed;
+    return (
+        <Fact label={name} error={failed && <Problem id={id}>{failed}</Problem>}
+            hint={(
+                <Action name={`Edit Job ${name}`} blocked={opening && failed === undefined}
+                    onPress={() => onEdit(name)}>
+                    Edit
+                </Action>
+            )}>
+            {jobState(job)}
+        </Fact>
+    );
+}
+
+/** Once the Job that Edit brings is drawn, the page goes to it, unless its reader has left. */
+function useEdit(view: ManifestView, whereabouts: Whereabouts) {
+    const { store } = useDraft();
+    const wanted = useRef<string | null>(null);
+    useEffect(() => {
+        const name = wanted.current;
+        if (name === null || !lookUp(view.jobs, name)) return;
+        wanted.current = null;
+        // Its button had the focus, and is gone.
+        if (focusLost()) whereabouts.go(placeOf('jobs', name));
+    });
+    return async (name: string) => {
+        wanted.current = name;
+        const done = await store.openJob(name);
+        if (!done && wanted.current === name) wanted.current = null;
+    };
+}
+
+export function Jobs({ live, view, workloads, whereabouts }: {
+    live: ManifestState; view: ManifestView; workloads: Workload[]; whereabouts: Whereabouts;
+}) {
+    const { store, state } = useDraft();
+    const agents = Object.keys(live.agents);
+    const jobs = new Map(workloads.filter(item => item.workload_type === 'job')
+        .map(item => [item.name, item]));
+    const others = codeJobs(state, workloads);
+    const edit = useEdit(view, whereabouts);
+    return (
+        <Section title="Jobs" place={placeOf('jobs')}>
+            {Object.keys(view.jobs ?? {}).map(name => (
+                <Job key={name} live={live} view={view} name={name} workload={jobs.get(name)} />
+            ))}
+            {agents.length ? (
+                <Adder title="New Job" label="Add Job"
+                    parts={[{ label: 'Name', name: 'New Job name' },
+                        { label: 'Agent', name: 'New Job agent', options: options(agents) }]}
+                    taken={now => namesInUse(store.state, now, workloads)}
+                    add={(name, agent) => () => [
+                        setString(['jobs', name!, 'agent'], agent!),
+                        setText(['jobs', name!, 'maxAttempts'], '1'),
+                        setString(['jobs', name!, 'start'], 'auto'),
+                    ]} />
+            ) : <p className={pages.hint}>No agent class is available to add a Job.</p>}
+            {others.length > 0 && (
+                <div className={styles.others}>
+                    <h3>Set in code</h3>
+                    {others.map(job => (
+                        <CodeJob key={job.name} job={job} onEdit={name => void edit(name)} />
+                    ))}
+                </div>
+            )}
+        </Section>
+    );
+}

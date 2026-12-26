@@ -278,9 +278,7 @@ class CommandHandler:
         }:
             return self._cmd_workload(command, args)
         elif command == "get_manifest":
-            if args:
-                raise CommandException("get_manifest takes no arguments", 400)
-            return self._cmd_get_manifest()
+            return self._cmd_get_manifest(args)
         elif command == "apply_manifest":
             return self._cmd_apply_manifest(args)
         elif command == "status" and args:
@@ -452,12 +450,18 @@ class CommandHandler:
             raise CommandException(str(error), code) from error
         return self._workload_data(status)
 
-    def _cmd_get_manifest(self) -> dict:
-        """Describe the running resources as a manifest, with their values."""
+    def _cmd_get_manifest(self, args: list) -> dict:
+        """Describe the running resources as a manifest, and the Job named, if any."""
         from PyOrchestrate.manifest.runtime import runtime_of
 
+        if len(args) > 1 or not all(isinstance(name, str) for name in args):
+            raise CommandException("get_manifest takes at most the name of a Job", 400)
+        try:
+            described = runtime_of(self.orchestrator).describe(*args)
+        except KeyError as error:
+            raise CommandException(f"Unknown Job {args[0]!r}", 404) from error
         return {
-            **runtime_of(self.orchestrator).describe(),
+            **described,
             **self._cmd_workload("list_workloads", []),
             "writable": "apply_manifest" in self.allowed_commands,
         }

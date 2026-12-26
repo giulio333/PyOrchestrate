@@ -172,6 +172,35 @@ def _job(item: AcceptedJob, agent: str) -> _Document:
     return {**entry, "maxAttempts": item.max_attempts, "start": item.start}
 
 
+def describe_job(live: LiveManifest, name: str) -> dict[str, object]:
+    """Describe one Job, also when the document leaves it out.
+
+    Args:
+        live: The manifest of the orchestrator.
+        name: The Job.
+
+    Returns:
+        The ``name``, the ``version`` an apply compares, whether it is ``managed`` by
+        the manifest, the ``entry`` a document holds or would hold for it, and in
+        ``code_only`` the ``path`` and the ``text`` of what the entry leaves out.
+
+    Raises:
+        KeyError: If there is no Job with this name.
+    """
+    job = live.jobs[name]
+    agent = next(key for key, cls in live.agents.items() if cls is job.agent_class)
+    return {
+        "name": name,
+        "version": job.version,
+        "managed": job.managed,
+        "entry": _job(job, agent),
+        "code_only": [
+            {"path": list(item.path), "text": item.text}
+            for item in _set_in_code(("jobs", name), job.declaration)
+        ],
+    }
+
+
 def can_express(
     route: RouteSpec,
     services: Mapping[str, str],

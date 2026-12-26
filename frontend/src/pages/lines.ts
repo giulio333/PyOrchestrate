@@ -65,7 +65,8 @@ function unfinished(workload: Workload, run: Run | undefined, now: number): JobL
     return { ...line, chip: time(run.from, now), detail: duration(now - run.from) };
 }
 
-const ENDS = {
+/** How an ended Job is told, by its result. */
+export const ENDS = {
     succeeded: { mark: 'done', state: 'Done', tone: 'plain' },
     failed: { mark: 'failed', state: 'Failed', tone: 'bad' },
     cancelled: { mark: 'stopped', state: 'Stopped', tone: 'plain' },

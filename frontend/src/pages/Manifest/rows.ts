@@ -3,9 +3,9 @@
 import type { ManifestChange, ManifestState, ManifestView } from '../../api/types';
 import type { ChangedField } from '../../ui/ChangeRow';
 import { type Difference, differences, quoted } from './differences';
-import { type DraftState, isPreviewed, viewOf } from './draft';
+import { baseOf, type DraftState, isPreviewed, viewOf } from './draft';
 import { lookUp, type Workloads } from './edits';
-import { placeOf } from './entries';
+import { type Named, placeOf } from './entries';
 import { type SettingRow, settingsOf } from './fields';
 
 const SECTIONS: Record<string, string[]> = {
@@ -66,7 +66,7 @@ function workloadFields(
 }
 interface Side { item: Record<string, unknown> | undefined; settings: SettingRow[] }
 
-/** Of a Job that only a program applied, just the server knows what it was. */
+/** Of a Job that the page has not read, or not as it is now, the server says it. */
 const told = ({ detail }: ManifestChange): ChangedField[] => detail.split(', ').flatMap(part => {
     const [, field, before, after] = /^(\S+) (.*) -> (.*)$/.exec(part) ?? [];
     return field ? [{ field, before: before!, after: after! }] : [];
@@ -74,10 +74,10 @@ const told = ({ detail }: ManifestChange): ChangedField[] => detail.split(', ').
 
 function fieldsOf(
     live: ManifestState, view: ManifestView, place: string[], found: Difference[],
-    change: ManifestChange,
+    change: ManifestChange, isKnown: boolean,
 ) {
     const [section] = place;
-    if (section === 'jobs' && !lookUp(live.view.jobs, place[1]!)) return told(change);
+    if (section === 'jobs' && !isKnown) return told(change);
     if (section === 'deployments' || section === 'jobs') {
         return workloadFields(live, view, section, place[1]!);
     }
@@ -100,23 +100,25 @@ function effectOf(change: ManifestChange, fields: ChangedField[], live: Manifest
     return [`Replaces ${replicas}`, detail].filter(Boolean).join(', ');
 }
 
-/** Of a Job, and of what is removed or made in code, there is nothing in the form. */
+/** Of what is removed or made in code there is nothing in the form. */
 function placeIn(state: DraftState, { kind, name }: ManifestChange): string | undefined {
     if (kind === 'orchestrator') return placeOf(kind);
     if (kind === 'route') {
         const route = state.routes.known.find(({ path }) => path === name);
         return route && placeOf('gateway', 'routes', route.id);
     }
-    if (kind === 'job') return undefined;
-    const section = SECTIONS[kind]?.[0] as 'deployments' | 'configMaps' | 'services' | undefined;
+    const section = SECTIONS[kind]?.[0] as Named | undefined;
     const isThere = section && lookUp<unknown>(viewOf(state)[section], name) !== undefined;
     return isThere ? placeOf(section, name) : undefined;
 }
 
 /** One row for each change, also when nothing differs that the page can name. */
 export function changeRows(state: DraftState): Row[] {
-    const { live, previewed } = state;
-    if (!live || !previewed || !isPreviewed(state)) return [];
+    const { previewed } = state;
+    if (!previewed || !isPreviewed(state)) return [];
+    const live = baseOf(state);
+    const isKnown = (name: string) => lookUp(live.view.jobs, name) !== undefined
+        && [undefined, lookUp(previewed.jobs, name)].includes(lookUp(state.opened, name)?.version);
     const view = viewOf(state);
     const found = differences(live.view, view);
     return previewed.changes.map((change): Row => {
@@ -125,7 +127,7 @@ export function changeRows(state: DraftState): Row[] {
         const removed = action === 'delete';
         const word = removed ? 'Removed' : 'Added';
         const whole = removed || action === 'create';
-        const fields = whole ? [] : fieldsOf(live, view, place, found, change);
+        const fields = whole ? [] : fieldsOf(live, view, place, found, change, isKnown(name));
         const effect = effectOf(change, fields, live);
         return {
             name: kind === 'orchestrator' ? 'Worker slots' : `${KINDS[kind] ?? ''}${name}`,

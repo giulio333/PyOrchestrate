@@ -45,6 +45,10 @@
     color: var(--ink);
 }
 
-.choice button:active {
+.choice button:disabled {
+    cursor: default;
+}
+
+.choice button:active:not(:disabled) {
     transform: scale(0.96);
 }

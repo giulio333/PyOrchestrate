@@ -4,7 +4,7 @@ import type { Workload } from '../api/types';
 import { type Group, type Row, type Run, sameId, slotWaiters } from '../timeline/runs';
 import { time } from '../ui/format';
 import { headline, type Note, openFailure, settled } from './headline';
-import { isOpen } from './jobs';
+import { isOpen, neverRan } from './jobs';
 import { jobRow, revisions } from './lines';
 
 const plural = (count: number) => `${count} ${count === 1 ? 'replica' : 'replicas'}`;
@@ -73,6 +73,13 @@ export function jobWords(
     const end = [why, chip && `at ${chip}`].filter(Boolean).join(', ');
     return words(end && end[0]!.toUpperCase() + end.slice(1),
         state === 'Failed' ? 'bad' : undefined);
+}
+
+/** What the next run of a Job would use is not what the last one, or this one, uses. */
+export function editedNote(workload: Workload): string | null {
+    if (!workload.edited_since_run) return null;
+    return isOpen(workload) ? 'Settings changed: the next run uses them'
+        : neverRan(workload) ? null : 'Settings changed since this run';
 }
 
 export interface Sent {

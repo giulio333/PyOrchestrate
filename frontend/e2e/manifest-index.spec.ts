@@ -12,7 +12,7 @@ test.use({
     viewport: { width: 1280, height: 900 },
 });
 
-const SECTIONS = ['Deployments', 'ConfigMaps', 'Services', 'Routes', 'Orchestrator'];
+const SECTIONS = ['Deployments', 'ConfigMaps', 'Services', 'Routes', 'Orchestrator', 'Jobs'];
 
 const index = (page: Page) => page.getByRole('navigation', { name: 'On this page' });
 /** By its name, whatever is said beside it. */
@@ -44,15 +44,15 @@ test('an entry leads to its resource, and is the current one', async ({ page, co
 
 test('the last section is current too, though it cannot get on top', async ({ page, console }) => {
     await open(page, console);
-    await entry(page, 'Orchestrator').click();
-    await expect(field(page, 'Worker slots')).toBeInViewport();
-    await expect(entry(page, 'Orchestrator')).toHaveAttribute('aria-current', 'location');
+    await entry(page, 'Jobs').click();
+    await expect(field(page, 'New Job name')).toBeInViewport();
+    await expect(entry(page, 'Jobs')).toHaveAttribute('aria-current', 'location');
     await entry(page, 'Deployments').click();
     await expect(entry(page, 'Deployments')).toHaveAttribute('aria-current', 'location');
     // Without a click: down to the end.
     await page.mouse.move(400, 400);
     await page.mouse.wheel(0, 100_000);
-    await expect(entry(page, 'Orchestrator')).toHaveAttribute('aria-current', 'location');
+    await expect(entry(page, 'Jobs')).toHaveAttribute('aria-current', 'location');
 });
 
 test('it follows what is read, with every section in sight', async ({ page, console }) => {
@@ -143,10 +143,10 @@ test('a key that scrolls takes over from a jump', async ({ page, console }) => {
     await expectOnTop(title(page, 'disk-01'));
     await entry(page, 'disk-02').click();
     await page.keyboard.press('End');
-    await expect(entry(page, 'Orchestrator')).toHaveAttribute('aria-current', 'location',
+    await expect(entry(page, 'Jobs')).toHaveAttribute('aria-current', 'location',
         { timeout: 1500 });
     // There already: nothing scrolls.
-    await entry(page, 'Orchestrator').click();
+    await entry(page, 'Jobs').click();
     await page.keyboard.press('Home');
     await expect(entry(page, 'Deployments')).toHaveAttribute('aria-current', 'location',
         { timeout: 1500 });
@@ -154,7 +154,7 @@ test('a key that scrolls takes over from a jump', async ({ page, console }) => {
 
 test('a wheel that scrolls nothing changes nothing', async ({ page, console }) => {
     // So high that the page ends before the Routes are on top.
-    await page.setViewportSize({ width: 1280, height: 1100 });
+    await page.setViewportSize({ width: 1280, height: 1400 });
     await open(page, console);
     await entry(page, 'Orchestrator').click();
     await entry(page, 'Routes').click();

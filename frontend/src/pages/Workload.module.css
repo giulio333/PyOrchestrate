@@ -7,6 +7,14 @@
     gap: var(--space-2) var(--space-6);
 }
 
+/* One more line of the headline, in its type. */
+.edited {
+    margin: var(--space-2) 0 0;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 700;
+}
+
 .replicas {
     margin-top: 64px;
 }

@@ -97,8 +97,10 @@ export function exists({ live, view, known, overriding }: FormOf, key: string): 
         const [name] = (JSON.parse(key) as Path).slice(4);
         return capabilitiesOf(live, view, route).names.includes(String(name));
     }
-    if (section !== 'deployments' || !lookUp(view.deployments, of)) return false;
+    if (section !== 'deployments' && section !== 'jobs') return false;
+    if (!lookUp<unknown>(view[section], of)) return false;
     if (part !== 'config' && part !== 'configRefs') return true;
-    const row = settingsOf(live, view, of, overriding).find(each => each.field === item);
+    const row = settingsOf(live, view, of, overriding, section)
+        .find(each => each.field === item);
     return row !== undefined && (part === 'config' ? row.is === 'value' : canTake(view, row));
 }

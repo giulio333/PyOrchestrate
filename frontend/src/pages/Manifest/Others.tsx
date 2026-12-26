@@ -1,11 +1,10 @@
-// The orchestrator itself, and the Jobs, which are edited only in the YAML.
-import type { ManifestState, ManifestView, Workload } from '../../api/types';
-import { Fact } from '../../ui/Fact';
+// The orchestrator itself.
+import type { ManifestState, ManifestView } from '../../api/types';
 import pages from '../Overview.module.css';
 import { number, remove } from './edits';
 import { placeOf } from './entries';
 import { Row, Section, TextField } from './Parts';
-import { jobState, wasHint } from './words';
+import { wasHint } from './words';
 
 export function Capacity({ live, view }: { live: ManifestState; view: ManifestView }) {
     const path = ['orchestrator', 'maxWorkers'];
@@ -25,18 +24,6 @@ export function Capacity({ live, view }: { live: ManifestState; view: ManifestVi
                     Also set in code: {inCode.map(item => item.path.join('.')).join(', ')}
                 </p>
             )}
-        </Section>
-    );
-}
-
-export function Jobs({ workloads }: { workloads: Workload[] }) {
-    const jobs = workloads.filter(item => item.workload_type === 'job');
-    if (!jobs.length) return null;
-    return (
-        <Section title="Jobs" place={placeOf('jobs')}>
-            {jobs.map(item => (
-                <Fact key={item.name} label={item.name} hint="Read only">{jobState(item)}</Fact>
-            ))}
         </Section>
     );
 }

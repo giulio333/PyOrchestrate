@@ -2,7 +2,7 @@
 // and what the draft does to each.
 import type { ManifestView } from '../../api/types';
 import { differences } from './differences';
-import { type DraftState, viewOf } from './draft';
+import { baseOf, type DraftState, viewOf } from './draft';
 import { lookUp, type Path, routesOf } from './edits';
 import { keyOf } from './fields';
 import { matched } from './routeIds';
@@ -39,16 +39,22 @@ function ownerOf(path: Path): string {
     return placeOf(...path.slice(0, section === 'gateway' ? 3 : 2));
 }
 
+/** The sections whose resources go by their name. */
+export type Named = 'deployments' | 'configMaps' | 'services' | 'jobs';
+
 interface Listed { key: string; name: string; isNew: boolean; differs: boolean }
 
 /** The resources of `view` in the order of the form, section by section. */
-function resourcesOf(state: DraftState, view: ManifestView, live: ManifestView) {
+function resourcesOf(state: DraftState, view: ManifestView) {
+    const live = state.live?.view ?? {};
+    // A Job that the draft takes over is there already, though not in the manifest.
+    const base = state.live ? baseOf(state).view : {};
     // The view of a draft that cannot be read is the one that is running.
     const changed = new Set(differences(live, view).map(({ path }) => ownerOf(path)));
-    const named = (section: 'deployments' | 'configMaps' | 'services'): Listed[] =>
+    const named = (section: Named): Listed[] =>
         Object.keys(view[section] ?? {}).map(name => ({
             key: placeOf(section, name), name,
-            isNew: lookUp<unknown>(live[section], name) === undefined,
+            isNew: lookUp<unknown>(base[section], name) === undefined,
             differs: changed.has(placeOf(section, name)),
         }));
     const old = routesOf(live).map(route => String(route?.path));
@@ -60,9 +66,10 @@ function resourcesOf(state: DraftState, view: ManifestView, live: ManifestView) 
     return { named, routes, slots: changed.has(placeOf('orchestrator')) };
 }
 
-export function partsOf(state: DraftState, jobs: number): Part[] {
+/** `jobsInCode`: how many Jobs only the program manages. They may be hundreds: no names. */
+export function partsOf(state: DraftState, jobsInCode: number): Part[] {
     const view = viewOf(state);
-    const { named, routes, slots } = resourcesOf(state, view, state.live?.view ?? {});
+    const { named, routes, slots } = resourcesOf(state, view);
     const refused = new Set(Object.keys(state.refused).map(key => ownerOf(JSON.parse(key) as Path)));
     const signOf = ({ key, isNew, differs }: Listed): Sign | undefined => {
         if (refused.has(key)) return 'Refused';
@@ -76,16 +83,16 @@ export function partsOf(state: DraftState, jobs: number): Part[] {
         edited: resources.filter(({ isNew, differs }) => isNew || differs).length,
     });
     const orchestrator = placeOf('orchestrator');
-    const bare = { entries: [], refused: false, edited: 0 };
+    const jobs = listed('jobs', 'Jobs', named('jobs'));
     return [
         listed('deployments', 'Deployments', named('deployments')),
         listed('configMaps', 'ConfigMaps', named('configMaps')),
         listed('services', 'Services', named('services')),
         listed('gateway', 'Routes', routes),
         {
-            ...bare, key: orchestrator, title: 'Orchestrator', count: 0,
+            key: orchestrator, title: 'Orchestrator', count: 0, entries: [],
             refused: refused.has(orchestrator), edited: Number(slots),
         },
-        ...(jobs ? [{ ...bare, key: placeOf('jobs'), title: 'Jobs', count: jobs }] : []),
+        { ...jobs, count: jobs.count + jobsInCode },
     ];
 }

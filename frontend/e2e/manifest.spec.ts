@@ -341,7 +341,7 @@ test.describe('an orchestrator configured by code', () => {
         await open(page, console, 'reporter replicas');
         await together(page, /output_dir/, /\/data/, /set in code/i);
         await expect(field(page, 'reporter output_dir')).toHaveCount(0);
-        await together(page, /nightly/, /running/, /read only/i);
+        await together(page, /nightly/, /running/i, /edit/i);
         await expect(field(page, 'shared title')).toHaveValue('<img src=x onerror=alert(1)>');
         await expect(page.locator('img[src="x"]')).toHaveCount(0);
         expect(await page.content()).not.toContain('default-secret');

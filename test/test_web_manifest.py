@@ -14,7 +14,8 @@ import zipfile
 from fastapi.testclient import TestClient
 import pytest
 
-from PyOrchestrate import JobSpec, Orchestrator, RunMode
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator, RunMode
+from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.manifest.compiler import compile_manifest
 from PyOrchestrate.manifest.runtime import ManifestRuntime
 from PyOrchestrate.manifest.strict_yaml import format_mapping, parse_mapping
@@ -201,6 +202,37 @@ def test_a_job_the_program_changes_in_between_is_a_conflict(engine, client):
     response = post(client, "apply", text, 1, expected_jobs=versions, prune=False)
     assert (response.status_code, response.json()["generation"]) == (200, 2)
     assert read(client)["view"]["jobs"]["job"]["maxAttempts"] == 1
+
+
+def test_a_job_is_read_by_name(engine, client):
+    class Export(BaseThreadAgent):
+        class Config(BaseThreadAgent.Config):
+            ratio: float = 1.0
+
+        def execute(self):
+            super().execute()
+
+    name = "a/b c?d"
+    template = AgentTemplate(Export, Export.Config(ratio=10.0))
+    engine.apply(JobSpec(name, template, start="manual"))
+    plain = read(client)
+    assert "job" not in plain and "jobs" not in plain["view"]
+    response = client.get("/api/manifest", params={"job": name})
+    assert response.status_code == 200, response.text
+    state = response.json()
+    read_job = state.pop("job")
+    assert state == plain
+    assert (read_job["name"], read_job["managed"]) == (name, False)
+    assert read_job["view"] == {
+        "agent": "Export",
+        "config": {"ratio": {"text": "10.0"}},
+        "maxAttempts": 1,
+        "start": "manual",
+    }
+    assert "entry" not in read_job
+    for missing in ("none", "workers", ""):
+        response = client.get("/api/manifest", params={"job": missing})
+        assert response.status_code == 404, response.text
 
 
 def test_a_preview_of_another_instance_is_not_applied():

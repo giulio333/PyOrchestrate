@@ -564,6 +564,31 @@
           ]
         },
         {
+          "name": "Get the definition of a Job",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/manifest?job={{job}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "manifest"
+              ],
+              "query": [
+                {
+                  "key": "job",
+                  "value": "{{job}}"
+                }
+              ]
+            },
+            "description": "The manifest, and in `job` the definition of one Job. It also reads a Job started from Python, which the manifest leaves out."
+          },
+          "response": []
+        },
+        {
           "name": "Preview manifest",
           "request": {
             "method": "POST",

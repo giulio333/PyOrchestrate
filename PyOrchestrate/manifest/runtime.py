@@ -31,6 +31,7 @@ from PyOrchestrate.manifest.projection import (
     LiveManifest,
     can_express,
     commands_of,
+    describe_job,
     project,
 )
 from PyOrchestrate.manifest.yaml_loader import ManifestError
@@ -185,8 +186,12 @@ class ManifestRuntime:
             self._agents = dict(live.agents)
         return resources, live
 
-    def describe(self) -> dict[str, object]:
+    def describe(self, job: str | None = None) -> dict[str, object]:
         """Return the running configuration as plain data, with its values.
+
+        Args:
+            job: The name of a Job to describe too. The document holds only the Jobs
+                a manifest manages; this reads the others, one at a time.
 
         Returns:
             ``instance`` and ``generation``, which together tell whether anything
@@ -195,7 +200,13 @@ class ManifestRuntime:
             ``code_only``, the ``path`` and the ``text`` of what the document
             cannot express; ``gateway``, the ``port`` a ``gateway`` section has to
             repeat, None when no gateway is running. The document has that
-            section only when there are Routes to list.
+            section only when there are Routes to list. With a ``job``, also
+            ``job``: its ``name``, its ``version`` as in ``ApplyResult.jobs``,
+            whether it is ``managed`` by the manifest, its ``entry`` for the
+            ``jobs`` section, and the ``code_only`` parts of it.
+
+        Raises:
+            KeyError: If there is no Job with that name.
         """
         resources, live = self._read()
         gateway = self.orchestrator.config.gateway
@@ -209,6 +220,7 @@ class ManifestRuntime:
                 {"path": list(item.path), "text": item.text} for item in live.code_only
             ],
             "gateway": {"port": gateway.port} if gateway and listening else None,
+            **({} if job is None else {"job": describe_job(live, job)}),
         }
 
     def apply(

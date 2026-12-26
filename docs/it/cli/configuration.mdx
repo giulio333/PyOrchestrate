@@ -268,11 +268,12 @@ contiene vengono rimossi, compresi quelli creati dal programma.
 
 **Per i Job è diverso**, perché un programma può lanciarne quanti ne vuole. Un manifest
 gestisce solo i Job che nomina: gli altri non sono in ciò che si legge dall'orchestrator,
-`apply` e `--prune` non li toccano, e non contano nella generazione. Per prendere in carico un
-Job del programma, nominalo nel file. Non parte: la modifica dice
-`managed by the manifest from now on` (da ora lo gestisce il manifest), più ciò che cambia. Da
-quel momento è come gli altri, anche per `--prune`, e lo resta se il programma lo applica di
-nuovo.
+`apply` e `--prune` non li toccano, e non contano nella generazione. Per prendere in carico
+un Job del programma, nominalo nel file o premi **Edit** nella
+[pagina Manifest](/it/cli/web-interface#correggere-un-job). Non parte: la modifica dice
+`managed by the manifest from now on` (da ora lo gestisce il manifest), più ciò che cambia.
+Da quel momento è come gli altri, anche per `--prune`, e lo resta se il programma lo applica
+di nuovo.
 
 Alcune impostazioni non si possono esprimere in un manifest. Vengono mantenute, `--prune`
 non le rimuove mai e la [pagina Manifest](/it/cli/web-interface#modificare-la-configurazione-in-esecuzione)
@@ -421,9 +422,9 @@ L'insieme accetta anche `invoke-control`, che è un permesso e non un comando: i
 I nomi sconosciuti in un insieme personalizzato vengono ignorati. Passare una lista non è valido: usa un `set`.
 
 Due permessi arrivano più lontano del loro nome. `get_manifest`, che ogni preset consente,
-restituisce i valori della `Config` dei Deployment e dei Job del manifest. `apply_manifest` può
-avviare lavoro senza `scale_workload` né `run_job`: altre repliche, o un nuovo Job con
-`start: auto`.
+restituisce i valori della `Config` dei Deployment e dei Job del manifest, e quelli di
+qualsiasi altro Job quando lo chiedi per nome. `apply_manifest` può avviare lavoro senza
+`scale_workload` né `run_job`: altre repliche, o un nuovo Job con `start: auto`.
 
 Ispeziona i permessi in vigore durante l'esecuzione:
 

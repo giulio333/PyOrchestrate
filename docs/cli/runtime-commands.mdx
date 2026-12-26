@@ -292,8 +292,8 @@ name one. `jobs` has a version for each Job the manifest names, `null` for one t
 not there yet. To apply only what a dry run showed, pass its `jobs` as `expected_jobs`:
 if one of them was created, changed or removed since, the answer is `409`.
 
-`get_manifest`, which has no CLI command, takes no arguments and reads what is
-running. Like `ps` it returns configuration values, and every preset allows it:
+`get_manifest`, which has no CLI command, reads what is running. Like `ps` it returns
+configuration values, and every preset allows it:
 
 | Field | Meaning |
 |---|---|
@@ -304,6 +304,18 @@ running. Like `ps` it returns configuration values, and every preset allows it:
 | `gateway` | The `port` of the HTTP gateway while it runs, `null` when it is off. `document` has a `gateway` section only when there are Routes to list: to add the first one, write this port in it |
 | `workloads` | The same list as `list_workloads`, Jobs included |
 | `agents` | For each agent class, the type of its `config` fields, and its `capabilities` with whether they have side effects. Class defaults are not included |
+
+With the name of a Job as its argument, the answer also has `job`. It reads the Jobs that
+only a program applied too, which are not in `document`:
+
+| Field of `job` | Meaning |
+|---|---|
+| `name`, `version` | The Job, and its version as `apply_manifest` gives it in `jobs` |
+| `managed` | Whether a manifest manages it |
+| `entry` | What to write under `jobs` in the manifest to have it as it is |
+| `code_only` | What the entry cannot express, as above |
+
+A name that is not of a Job gives `404`.
 
 The MCP server offers neither command.
 
