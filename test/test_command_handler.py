@@ -345,7 +345,29 @@ def test_get_manifest_is_allowed_by_every_preset(manifest_handler, preset):
     )
 
 
-def test_get_manifest_takes_no_arguments(manifest_handler):
+@pytest.mark.parametrize("preset", ["production", "development"])
+def test_get_manifest_reads_one_job_by_name(manifest_handler, preset):
+    engine = manifest_handler.orchestrator
+    engine.apply(JobSpec("a job", AgentTemplate(Worker), start="manual"))
+    handler = CommandHandler(engine, preset)
+    answer = handler.execute_command("get_manifest", ["a job"])
+    assert json.loads(json.dumps(answer)) == answer
+    entry = {"agent": "Worker", "maxAttempts": 1, "start": "manual"}
+    assert answer["job"]["entry"] == entry
+    assert "jobs" not in answer["document"]
+    assert "job" not in handler.execute_command("get_manifest", [])
+
+
+@pytest.mark.parametrize(
+    "args, code",
+    [
+        (["none"], 404),
+        (["workers"], 404),  # A Deployment.
+        (["workers", "workers"], 400),
+        ([1], 400),
+    ],
+)
+def test_get_manifest_refuses_what_is_no_job(manifest_handler, args, code):
     with pytest.raises(CommandException) as error:
-        manifest_handler.execute_command("get_manifest", [1])
-    assert error.value.code == 400
+        manifest_handler.execute_command("get_manifest", args)
+    assert error.value.code == code

@@ -87,6 +87,9 @@ def _state(data: dict[str, Any], allow_control: bool) -> dict[str, Any]:
     from PyOrchestrate.manifest.strict_yaml import format_mapping
 
     document = data.pop("document")
+    if job := data.get("job"):
+        entries = {"jobs": {job["name"]: job.pop("entry")}}
+        job["view"] = view_document(entries)["jobs"][job["name"]]  # type: ignore[index]
     writable = data.pop("writable", True)
     read_only = None
     if not allow_control:
@@ -164,13 +167,19 @@ def add_manifest_routes(
             ) from error
 
     @app.get("/api/manifest", dependencies=protected)
-    def get_manifest() -> _Answer:
-        """Return what is running as a manifest, with what surrounds it."""
+    def get_manifest(job: str | None = None) -> _Answer:
+        """Return what is running as a manifest, with what surrounds it.
+
+        Args:
+            job: The name of a Job to describe too, one the manifest leaves out as well.
+        """
         with _reported():
             # Imported before asking: without YAML the answer would be useless.
             import PyOrchestrate.manifest.strict_yaml  # noqa: F401
 
-            answer = client.send_command("get_manifest", [], timeout=CHECK_TIMEOUT)
+            answer = client.send_command(
+                "get_manifest", [] if job is None else [job], timeout=CHECK_TIMEOUT
+            )
             data = data_of(answer)
             return _Answer(_state(data, allow_control))
 

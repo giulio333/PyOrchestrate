@@ -794,3 +794,100 @@ def test_a_deployment_with_the_name_of_an_opaque_job_says_so(start):
     document["deployments"]["job"] = entry
     with pytest.raises(ManifestConflict, match="a Job has this name"):
         apply(engine, document)
+
+
+class Secret(BaseThreadAgent):
+    class Config(BaseThreadAgent.Config):
+        token: str = "default-secret"
+        url: str = ""
+
+    config: Config
+
+    def execute(self):
+        super().execute()
+
+
+def test_a_job_of_a_program_is_read_by_name(start):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    shared_url(engine, "right")
+    engine.apply(
+        job(
+            config={"ratio": 2.0, "path": Path("/y")},
+            refs=URL,
+            plugin=Download.Plugin(),
+            max_attempts=3,
+            start="manual",
+        )
+    )
+    engine.remove_config_map("site")
+    before = runtime_of(engine).describe()
+
+    described = runtime_of(engine).describe("job")
+
+    read = described.pop("job")
+    assert described == before
+    assert "jobs" not in described["document"]
+    document = {**document_of(engine), "jobs": {"job": read["entry"]}}
+    version = apply(engine, document, dry_run=True).jobs["job"]
+    assert read == {
+        "name": "job",
+        "version": version,
+        "managed": False,
+        "entry": {
+            "agent": "Download",
+            "config": {"ratio": 2.0},
+            # The next run has no value for it: a person has to see it.
+            "configRefs": {"url": {"configMap": "site"}},
+            "maxAttempts": 3,
+            "start": "manual",
+        },
+        "code_only": [
+            {"path": ["jobs", "job", "config", "path"], "text": '"/y"'},
+            {"path": ["jobs", "job", "plugin"], "text": None},
+        ],
+    }
+
+
+def test_a_job_of_the_manifest_is_read_by_name_too(start):
+    engine = start()
+    manage(engine, job(config={"url": "x"}, start="manual"))
+    described = runtime_of(engine).describe("job")
+    assert described["job"]["managed"] is True
+    assert described["job"]["entry"] == described["document"]["jobs"]["job"]
+
+
+def test_reading_a_job_tells_no_default(start):
+    engine = start()
+    engine.apply(job(Secret, config={"url": "x"}, start="manual"))
+    read = runtime_of(engine).describe("job")["job"]
+    assert read["entry"]["config"] == {"url": "x"}
+    assert "default-secret" not in repr(read)
+
+
+@pytest.mark.parametrize("name", ["none", "app"])
+def test_only_a_job_is_read_by_name(start, name):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    with pytest.raises(KeyError):
+        runtime_of(engine).describe(name)
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        {"config": {"url": "x", "ratio": 2.0, "path": Path("/y")}},
+        {"plugin": Download.Plugin(), "max_attempts": 4},
+        {"agent": Computed, "config": {"host": "b"}},
+        {"refs": URL},
+    ],
+)
+def test_the_entry_of_a_job_can_be_applied_as_it_is(start, spec):
+    engine = start()
+    engine.apply(DeploymentSpec("app", Waiting, 0))
+    shared_url(engine, "right")
+    engine.apply(job(**spec, start="manual"))
+    document = document_of(engine)
+    document["jobs"] = {"job": runtime_of(engine).describe("job")["job"]["entry"]}
+    assert rows(apply(engine, document)) == [("job", "job", "update", TAKEN)]
+    assert rows(apply(engine, document)) == []
