@@ -1,5 +1,5 @@
 // The Jobs of the manifest page: those of a manifest, and those that only a program has.
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
     applyButton, change, changes, discardButton, download, expect, expectYaml, field, JOBS,
     JOBS_FILE, open, press, preview, previewButton, running, set, shown, test, together, yaml,
@@ -25,7 +25,8 @@ async function write(page: Page, edit: (text: string) => string) {
 async function apply(page: Page) {
     await applyButton(page).click();
     await expect(shown(page, /^Applied\b/).first()).toBeVisible();
-    // Until the new state is read nothing can be edited.
+    // Until the new state is read the button says so, and the text is still the draft.
+    await expect(previewButton(page)).toBeVisible();
     await expect(discardButton(page)).toBeHidden();
 }
 
@@ -365,5 +366,9 @@ test.describe('on a phone', () => {
         await openForm(page, console);
         await edit(page, 'export');
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+        // What sticks out on the left makes nothing wider.
+        const left = async (of: Locator) => (await of.boundingBox())!.x;
+        expect(await left(start(page, 'export', 'Automatic')))
+            .toBeCloseTo(await left(field(page, 'export attempts')), 0);
     });
 });
