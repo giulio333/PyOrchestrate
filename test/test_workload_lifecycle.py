@@ -282,7 +282,7 @@ def test_attempt_counts_the_runs_of_a_job_from_one(engine, agent, tmp_path):
     wait_for(lambda: engine.workload("job").result is OutcomeKind.SUCCEEDED)
     assert path.read_text().splitlines() == ["1", "2"]
 
-    engine.rerun("job")
+    engine.run_job("job")
     wait_for(lambda: engine.workload("job").result is OutcomeKind.SUCCEEDED)
     assert path.read_text().splitlines() == ["1", "2", "1", "2"]
 
