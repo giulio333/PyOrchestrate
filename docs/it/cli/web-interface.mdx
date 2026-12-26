@@ -692,7 +692,7 @@ server ricevono un sì. I programmi che non inviano `Origin`, come `curl`, non h
 | `GET` | `/api/history/stats` | Legge le statistiche aggregate sugli eventi |
 | `GET` | `/api/connections` | Legge come sono collegate le parti dell'orchestrator, e chi ha chiamato chi |
 | `GET` | `/api/logs` | Legge [ciò che scrivono gli agent](#filtri-dei-log) |
-| `GET` | `/api/manifest` | Legge la configurazione in esecuzione come manifest. Con `?job=NAME`, anche la [definizione di un Job](/it/cli/runtime-commands#apply) in `job` |
+| `GET` | `/api/manifest` | Legge la configurazione in esecuzione come manifest. Con `?job=NAME`, anche la [definizione di un Job](/it/cli/runtime-commands#apply) in `job`, con `view` al posto di `entry`: ogni valore è `{"text": ...}` o `{"string": ...}` |
 | `POST` | `/api/manifest/draft` | Controlla un testo YAML e vi applica delle modifiche, senza toccare l'orchestrator |
 | `POST` | `/api/manifest/preview` | Mostra cosa cambierebbe un testo YAML |
 | `POST` | `/api/manifest/apply` | Applica un testo YAML |

@@ -717,7 +717,7 @@ Programs that send no `Origin`, such as `curl`, need nothing more.
 | `GET` | `/api/history/stats` | Read aggregated event statistics |
 | `GET` | `/api/connections` | Read how the parts of the orchestrator are connected, and who called whom |
 | `GET` | `/api/logs` | Read [what the agents write](#log-filters) |
-| `GET` | `/api/manifest` | Read the running configuration as a manifest. With `?job=NAME`, also the [definition of one Job](/cli/runtime-commands#apply) in `job` |
+| `GET` | `/api/manifest` | Read the running configuration as a manifest. With `?job=NAME`, also the [definition of one Job](/cli/runtime-commands#apply) in `job`, with `view` in place of `entry`: each value is `{"text": ...}` or `{"string": ...}` |
 | `POST` | `/api/manifest/draft` | Check a YAML text and carry out edits on it, without touching the orchestrator |
 | `POST` | `/api/manifest/preview` | Show what a YAML text would change |
 | `POST` | `/api/manifest/apply` | Apply a YAML text |
