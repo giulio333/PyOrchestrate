@@ -26,6 +26,11 @@ export function whyStopped(error: unknown, what: 'preview' | 'apply'): string {
         if (reason.startsWith('the orchestrator was started again')) {
             return 'The orchestrator was started again. Preview again.';
         }
+        const [, names] = /^these Jobs were .*meanwhile: (.*); try again$/s.exec(reason) ?? [];
+        if (names) {
+            return 'Something else created, changed or removed Jobs of your draft '
+                + `(${names}). Preview again.`;
+        }
     }
     if (what === 'preview') return reason;
     if (isNetwork(error)) return `${reason}: the changes may have been applied. ${LATER}`;

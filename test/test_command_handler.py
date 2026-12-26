@@ -13,7 +13,7 @@ import time
 
 import pytest
 
-from PyOrchestrate import AgentTemplate, DeploymentSpec
+from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.utilities.command_handler import (
@@ -240,6 +240,7 @@ def test_apply_manifest_reports_the_changes(manifest_handler):
             "generation": generation,
             "changes": [change],
             "dry_run": dry_run,
+            "jobs": {},
         }
         json.dumps(answer)
     assert manifest_handler.orchestrator.workload("workers").desired_replicas == 2
@@ -268,6 +269,27 @@ def test_apply_manifest_tells_a_conflict_from_an_invalid_document(manifest_handl
     assert refusal(manifest_handler, {"version": 2, "deployments": {}}, {})[0] == 400
 
 
+def test_apply_manifest_takes_the_versions_of_the_jobs_it_gave(manifest_handler):
+    document = {**MANIFEST, "jobs": {"job": {"agent": "Worker", "start": "manual"}}}
+    preview = manifest_handler.execute_command(
+        "apply_manifest", [document, {"dry_run": True}]
+    )
+    assert preview["jobs"] == {"job": None}
+    job = JobSpec("job", AgentTemplate(Worker), start="manual")
+    manifest_handler.orchestrator.apply(job)
+    code, reason = refusal(manifest_handler, document, {"expected_jobs": {"job": None}})
+    assert (code, "these Jobs were" in reason) == (409, True)
+    # Without the option, or with the version of now, it is taken over.
+    preview = manifest_handler.execute_command(
+        "apply_manifest", [document, {"dry_run": True}]
+    )
+    answer = manifest_handler.execute_command(
+        "apply_manifest", [document, {"expected_jobs": preview["jobs"]}]
+    )
+    assert json.loads(json.dumps(answer))["jobs"] == preview["jobs"]
+    assert [item["name"] for item in answer["changes"]] == ["job"]
+
+
 def test_apply_manifest_after_the_shutdown_is_a_server_error(manifest_handler):
     manifest_handler.orchestrator.shutdown()
     document = deepcopy(MANIFEST)
@@ -291,6 +313,8 @@ def test_apply_manifest_after_the_shutdown_is_a_server_error(manifest_handler):
         [MANIFEST, {"expected_generation": True}],
         [MANIFEST, {"expected_generation": "1"}],
         [MANIFEST, {"expected_instance": 1}],
+        [MANIFEST, {"expected_jobs": ["job"]}],
+        [MANIFEST, {"expected_jobs": {"job": 1}}],
     ],
 )
 def test_apply_manifest_rejects_malformed_arguments(manifest_handler, args):

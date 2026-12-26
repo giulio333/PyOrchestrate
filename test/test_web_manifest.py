@@ -14,13 +14,13 @@ import zipfile
 from fastapi.testclient import TestClient
 import pytest
 
-from PyOrchestrate import Orchestrator, RunMode
+from PyOrchestrate import JobSpec, Orchestrator, RunMode
 from PyOrchestrate.manifest.compiler import compile_manifest
 from PyOrchestrate.manifest.runtime import ManifestRuntime
 from PyOrchestrate.manifest.strict_yaml import format_mapping, parse_mapping
 from PyOrchestrate.web_interface import manifest_api
 from PyOrchestrate.web_interface.server import WebServerConfig, create_app
-from test.test_manifest_runtime import AGENTS, DOCUMENT, admit, release
+from test.test_manifest_runtime import AGENTS, DOCUMENT, Server, admit, release
 from test.test_workload_lifecycle import wait_for
 
 ROOT = Path(__file__).parent.parent
@@ -137,6 +137,7 @@ def test_form_edit_previews_only_that_change(client):
                 "detail": "replicas 1 -> 2",
             }
         ],
+        "jobs": {},
     }
     assert read(client)["generation"] == 1
 
@@ -178,6 +179,28 @@ def test_a_change_in_between_is_a_conflict(engine, client):
     assert response.status_code == 409
     assert "the generation is 2, not 1" in response.json()["detail"]
     assert engine.workload("workers").desired_replicas == 3
+
+
+def test_a_job_the_program_changes_in_between_is_a_conflict(engine, client):
+    engine.apply(JobSpec("job", Server, start="manual"))
+
+    def name_the_job(document):
+        document["jobs"] = {"job": {"agent": "Server", "start": "manual"}}
+
+    seen = read(client)
+    assert "jobs" not in seen["view"]
+    text = changed(seen["yaml"], name_the_job)
+    versions = post(client, "preview", text, 1).json()["jobs"]
+    engine.apply(JobSpec("job", Server, max_attempts=2, start="manual"))
+    assert read(client)["generation"] == 1
+    for action, options in (("preview", {}), ("apply", {"prune": False})):
+        response = post(client, action, text, 1, expected_jobs=versions, **options)
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"].startswith("these Jobs were created, changed")
+    versions = post(client, "preview", text, 1).json()["jobs"]
+    response = post(client, "apply", text, 1, expected_jobs=versions, prune=False)
+    assert (response.status_code, response.json()["generation"]) == (200, 2)
+    assert read(client)["view"]["jobs"]["job"]["maxAttempts"] == 1
 
 
 def test_a_preview_of_another_instance_is_not_applied():

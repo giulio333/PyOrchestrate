@@ -45,7 +45,7 @@ pyorchestrate status --socket tcp://127.0.0.1:5555
 ## Run From a YAML Manifest
 
 A manifest describes the resources an orchestrator runs, so changing replicas,
-settings or routes does not require editing Python. The agents stay Python
+settings, Jobs or routes does not require editing Python. The agents stay Python
 classes: the manifest names them, and `--agents` says which module defines them.
 
 ```yaml
@@ -98,6 +98,8 @@ gateway:
       service: temp-disk
       capabilities: [status]
 ```
+
+A manifest can declare [Jobs](#declare-jobs) too, beside the Deployments or alone.
 
 Install the `manifest` extra, plus `web` when the file has a `gateway`:
 
@@ -152,6 +154,36 @@ pyorchestrate workload-status system-disk
 Changes made with commands such as `scale` are not written to the file: they last
 until the next `apply` or restart.
 
+### Declare Jobs
+
+`jobs` lists work that ends, with the settings of a Deployment and, in place of the
+replicas, the attempts and when it starts:
+
+```yaml
+version: 1
+orchestrator:
+  commands: {allow: development}
+jobs:
+  download:
+    agent: Download
+    config: {url: "https://example.com/data.csv"}
+    maxAttempts: 3
+    start: manual
+```
+
+- With `start: auto`, the default, a Job runs when the orchestrator starts, or when an
+  `apply` adds it. With `start: manual` it waits for `pyorchestrate run-job download`
+  or for **Run** in the [web console](/cli/web-interface#workload-page).
+- To correct a Job, change the file and [apply it](#apply-changes). **That never starts
+  a Job that is already there**: its next run uses the new settings.
+- `run` stays up when the Jobs have ended, also with a file of Jobs only.
+- Running a Job needs the `run_job` command, which `allow: development` permits. When
+  nobody could run the `manual` Jobs of the file, `run` names them on stderr and goes on.
+- The replicas must leave a worker slot free. `validate` and `run` refuse a file whose
+  Deployments take them all, because its Jobs would wait forever.
+- A name is of a Deployment or of a Job. To move it to the other section, remove it
+  with one `apply` and add it with the next.
+
 ### Apply Changes
 
 Edit the file, then apply it to the running orchestrator from another terminal.
@@ -170,6 +202,9 @@ Manifest applied (generation 2)
 Every Deployment is ready
 ```
 
+For a Job the last column says what happens to it: `starts now`, `waits to be run`,
+`used by the next run` or `stops the current run`.
+
 `apply` needs `orchestrator.commands` with `allow: development`; the default
 `production` preset refuses it. It does not take `--agents`: the running process
 checks the file with the agent classes it already has. Changes to the
@@ -183,8 +218,8 @@ changes from a form.
 | `--socket` | Address of the command interface, `tcp://127.0.0.1:5555` by default |
 | `--dry-run` | Show the changes without applying them |
 | `--prune` | Remove the resources that are no longer in the file. Without it, a file that removes something is refused and the resources are listed |
-| `--wait SECONDS` | Wait until every Deployment has all its replicas on the current settings, ready for at least 3 seconds. When the time is over it exits with `1` and undoes nothing |
-| `--if-generation N` | Refuse the file if the orchestrator is not at generation `N`, because something else changed it. The generation is `1` after `run`. It grows by one with every apply that changes something, and with every change made by `scale` or by Python code. Jobs do not count |
+| `--wait SECONDS` | Wait until every Deployment has all its replicas on the current settings, ready for at least 3 seconds. When the time is over it exits with `1` and undoes nothing. It does not wait for Jobs |
+| `--if-generation N` | Refuse the file if the orchestrator is not at generation `N`, because something else changed it. The generation is `1` after `run`. It grows by one with every apply that changes something, and with every change made by `scale` or by Python code. Defining, changing or removing a Job of the manifest counts, running it does not |
 | `--format` | `table` or `json` |
 
 It exits with `0` when the file was applied, `1` for an error and `2` for wrong
@@ -192,14 +227,19 @@ command-line usage.
 
 | Changed field | Effect |
 |---|---|
-| `configMaps` | New values. Only the Deployments whose settings change are rolled out |
+| `configMaps` | New values. Only the Deployments whose settings change are rolled out; a Job reads them at its next run |
 | `deployments.NAME.replicas` | Starts or stops replicas, and overrides an earlier `scale` |
 | `deployments.NAME.agent`, `config`, `configRefs` | [Rollout](/learn/orchestrator/deployments#roll-out-a-revision): the replicas are replaced one at a time. With a single replica there is a short interruption |
+| `jobs.NAME` added | Runs at once, or waits to be run with `start: manual` |
+| `jobs.NAME`, any field | Used by the next run. Nothing starts, and an open run ends as it started. `start` counts only when the Job is added |
+| `jobs.NAME` removed | Its open run is stopped |
 | `services`, `gateway.routes` | Used from the next request |
 | `orchestrator.maxWorkers` | More slots are available at once. Fewer never stop a running agent |
 | `gateway.port`, `gateway` added or removed, `orchestrator.commands` | Need a restart: the whole file is refused and the fields are listed |
 
-The file is checked completely before anything changes. If new settings are valid
+The file is checked completely before anything changes. A Job that could not run any
+more is among what is refused, for example when the file drops the ConfigMap it reads. One that
+was already broken does not stop the other changes. If new settings are valid
 but the agent fails within 3 seconds of becoming ready, the rollout stops there and
 the other replicas keep running with the old ones. Apply the previous file to go
 back. A failure that comes later is not noticed by the rollout.
@@ -217,21 +257,29 @@ file again to finish.
 
 `apply` also works on an orchestrator started by a Python program, when its
 [command permissions](#command-permissions) allow `apply_manifest`: the default
-`allowed_commands=None` does. The file can name the classes of the Deployments the
-program has applied. When two of them share a name, use `module.Class`.
+`allowed_commands=None` does. The file can name the classes of the Deployments and Jobs
+the program has applied, as `Class` or `module.Class`. When two of them share a name, use
+`module.Class`.
 
 <Warning>
 The file is the complete desired state here too. With `--prune`, the Deployments
 missing from it are removed, including those the program created.
 </Warning>
 
+**Jobs are different**, because a program may launch any number of them. A manifest
+manages only the Jobs it names: the others are not in what is read from the
+orchestrator, `apply` and `--prune` leave them alone, and they do not count in the
+generation. To take over a Job of the program, name it in the file. It does not start:
+the change reads `managed by the manifest from now on`, plus what differs. From then
+on it is like the others, `--prune` included, also when the program applies it again.
+
 Some settings have no form in a manifest. They are kept, `--prune` never removes
 them, and the [Manifest page](/cli/web-interface#edit-the-running-configuration)
-shows them as what it cannot write: Jobs as `Read only`, the settings of the
+shows them as what it cannot write: the settings of the
 orchestrator and of the gateway by name alone, the others as `Set in code`. They
 are:
 
-- Jobs, plugins, and the `Config` fields without a supported type annotation or
+- plugins, and the `Config` fields without a supported type annotation or
   with a value of another type, such as `5` in a `float` field;
 - every field of a `Config` that cannot be rebuilt from its defaults: its
   constructor requires arguments or computes a field from one you set, or it is an
@@ -242,7 +290,7 @@ are:
 A file that names one of these Services, Routes or typed fields replaces it. When
 the file adds the Deployment one of these Services was missing, the Service has to
 be listed too, or removed with `--prune`.
-Another `agent` is refused for a Deployment that would lose settings this way.
+Another `agent` is refused for a Deployment or a Job that would lose settings this way.
 The program itself does not change: when it restarts, it applies its own values.
 
 A manifest sets the fields of a `Config` after building it. If the constructor
@@ -254,15 +302,19 @@ computes a field from another, such as a URL from a host, compute it in the agen
 | Field | Description |
 |---|---|
 | `version` | Required, the integer `1` |
-| `orchestrator.maxWorkers` | Worker slots, `5` by default. The replicas of all Deployments must fit |
+| `orchestrator.maxWorkers` | Worker slots, `5` by default. The replicas of all Deployments must fit, with one slot left when there are Jobs |
 | `orchestrator.commands` | Opens the [command interface](#command-permissions) on `127.0.0.1` for the CLI, the web interface and the MCP server. Without this section it is closed |
 | `orchestrator.commands.port` | `5555` by default, the port the CLI connects to |
-| `orchestrator.commands.allow` | Permission preset, `production` by default. `development` also allows [`apply`](#apply-changes), `scale`, `cancel`, `shutdown` and capabilities with side effects |
-| `configMaps.NAME` | JSON-compatible settings by key, to share between Deployments. Keep secrets out of it |
-| `deployments.NAME` | Required, at least one. `agent` and `replicas` are required |
+| `orchestrator.commands.allow` | Permission preset, `production` by default. `development` also allows [`apply`](#apply-changes), `scale`, `cancel`, `run-job`, `shutdown` and capabilities with side effects |
+| `configMaps.NAME` | JSON-compatible settings by key, to share between Deployments and Jobs. Keep secrets out of it |
+| `deployments.NAME` | `agent` and `replicas` are required. A manifest has at least one Deployment or Job |
 | `deployments.NAME.config` | Values for the fields of the agent's `Config`, by field name. Other fields keep the class default |
 | `deployments.NAME.configRefs` | Fields that take their value from a ConfigMap: `FIELD: {configMap: NAME}`. The key is the field name; add `key: KEY` when it differs. A field cannot be in `config` too |
-| `services.NAME.workload` | The Deployment behind the Service |
+| `jobs.NAME` | `agent` is required |
+| `jobs.NAME.config`, `configRefs` | As for a Deployment. A reference to a ConfigMap that is gone stays, and the Job cannot run until it is back |
+| `jobs.NAME.maxAttempts` | How many attempts a run makes, `1` by default |
+| `jobs.NAME.start` | `auto`, the default, or `manual` |
+| `services.NAME.workload` | The Deployment behind the Service. It cannot be a Job |
 | `gateway.port` | HTTP port on `127.0.0.1`, `8001` by default; `0` picks a free one |
 | `gateway.routes` | Each Route requires `path`, `service` and `capabilities`. Capabilities with side effects cannot be exposed from a manifest |
 
@@ -367,6 +419,11 @@ collected.
 The set also accepts `invoke-control`, which is a permission rather than a command: together with `invoke` it allows calling the capabilities declared with side effects. `None` includes it. See [Capabilities — Permissions](/learn/agents/capabilities#permissions).
 
 Unknown names in a custom set are ignored. Passing a list is invalid; use a `set`.
+
+Two permissions reach further than their name. `get_manifest`, which every preset allows,
+gives the `Config` values of the Deployments and Jobs of the manifest. `apply_manifest`
+can start work without `scale_workload` or `run_job`: more replicas, or a new Job with
+`start: auto`.
 
 Inspect the effective permissions at runtime:
 

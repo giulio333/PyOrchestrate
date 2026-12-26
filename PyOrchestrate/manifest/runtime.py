@@ -1,7 +1,7 @@
 """Apply manifests to a running orchestrator, and read one back from it."""
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from functools import partial
 from threading import Lock
 
@@ -15,13 +15,15 @@ from PyOrchestrate.core.workloads.config_map import (
 )
 from PyOrchestrate.core.workloads.spec import (
     Declaration,
+    JobSpec,
     PreparedSpec,
 )
-from PyOrchestrate.core.workloads.state import AcceptedDeployment
+from PyOrchestrate.core.workloads.state import AcceptedDeployment, AcceptedJob
 from PyOrchestrate.manifest.catalog import describe_agents
 from PyOrchestrate.manifest.compiler import (
     CompiledManifest,
     _Compiled,
+    _CompiledJob,
     _compile,
     _describe,
 )
@@ -40,7 +42,8 @@ class Change:
     """One difference between the manifest and the running orchestrator."""
 
     kind: str
-    """``orchestrator``, ``configMap``, ``deployment``, ``service`` or ``route``."""
+    """``orchestrator``, ``configMap``, ``deployment``, ``service``, ``route`` or
+    ``job``."""
     name: str
     """The resource name; the path of a Route."""
     action: str
@@ -59,6 +62,8 @@ class ApplyResult:
     """The differences, in the order they are applied."""
     dry_run: bool
     """Whether the changes were only computed."""
+    jobs: Mapping[str, str | None] = field(default_factory=dict)
+    """The version of each Job the manifest names, as found; None for a new one."""
 
 
 class ManifestConflict(ManifestError):
@@ -89,6 +94,7 @@ class _Wanted:
     deployments: dict[str, PreparedSpec]
     services: dict[str, ServiceSpec]
     routes: dict[str, RouteSpec]
+    jobs: Mapping[str, _CompiledJob]
 
 
 @dataclass(frozen=True)
@@ -106,6 +112,7 @@ def _wanted(compiled: _Compiled) -> _Wanted:
         dict(compiled.deployments),
         {spec.name: spec for spec in manifest.services},
         {str(route.path): route for route in routes},
+        compiled.jobs,
     )
 
 
@@ -122,6 +129,13 @@ def _written_fields(document: Mapping[str, object], name: str) -> set[str]:
     assert isinstance(deployments, Mapping)  # The document was compiled.
     entry = deployments[name]
     return {*entry.get("config", {}), *entry.get("configRefs", {})}
+
+
+def _touched(jobs: list[str]) -> ManifestConflict:
+    return ManifestConflict(
+        "these Jobs were created, changed or removed meanwhile: "
+        f"{', '.join(jobs)}; try again"
+    )
 
 
 class ManifestRuntime:
@@ -144,7 +158,7 @@ class ManifestRuntime:
             orchestrator: The orchestrator.
             manifest: The manifest it is started from; None if from code.
             agents: The agent classes a manifest may name, besides those of the
-                Deployments the orchestrator was given.
+                workloads the orchestrator was given.
         """
         self.orchestrator = orchestrator
         self._from_code = manifest is None
@@ -152,6 +166,8 @@ class ManifestRuntime:
             commands_of(orchestrator.config) if manifest is None else manifest.commands
         )
         self._agents = dict(agents or {})
+        """The classes by the name they were given, which they keep."""
+        self._naming = Lock()
         self._lock = Lock()
 
     @property
@@ -162,9 +178,12 @@ class ManifestRuntime:
     def _read(self) -> tuple[Resources, LiveManifest]:
         engine = self.orchestrator
         resources = engine.resources()
-        return resources, project(
-            resources, engine.config, self._agents, self._commands
-        )
+        # A name that changed with the other classes would make a file that was just
+        # applied invalid.
+        with self._naming:
+            live = project(resources, engine.config, self._agents, self._commands)
+            self._agents = dict(live.agents)
+        return resources, live
 
     def describe(self) -> dict[str, object]:
         """Return the running configuration as plain data, with its values.
@@ -200,22 +219,31 @@ class ManifestRuntime:
         prune: bool = False,
         expected_generation: int | None = None,
         expected_instance: str | None = None,
+        expected_jobs: Mapping[str, str | None] | None = None,
     ) -> ApplyResult:
         """Bring the orchestrator to the state a manifest describes.
 
         Everything is checked before the first change. The call returns when the
         changes are accepted: replicas are replaced in the background.
 
+        A Job that is already there is never started: a new definition is for its
+        next run. One that only code applied is managed by the manifest from when a
+        document names it.
+
         Args:
             document: The complete manifest as plain data.
             dry_run: Compute the changes without applying them. A manifest that
                 could not be applied is still refused.
             prune: Allow removing the resources missing from the document. What
-                a manifest cannot express, such as a Job, is never removed.
+                a manifest cannot express is never removed, and neither is a Job
+                that only code applied.
             expected_generation: Refuse to apply over any other generation.
             expected_instance: Refuse to apply to any other orchestrator, by the
                 ``instance`` of ``describe``. One that is started again counts
                 its generations from the start, so the same number may come back.
+            expected_jobs: Refuse if a Job the document names has another version
+                than here, by the ``jobs`` of a dry run. The generation does not
+                count the Jobs a manifest does not manage yet.
 
         Returns:
             The changes and the resulting generation, which grows by one when
@@ -223,11 +251,11 @@ class ManifestRuntime:
 
         Raises:
             ManifestConflict: If resources would be removed without ``prune``, a
-                changed field needs a restart, a name is taken by a Job or by a
-                Deployment still stopping, a new agent would lose settings made in
-                code, the instance or the generation is another one, the
-                resources change meanwhile, or another call is in progress.
-                Nothing has changed.
+                changed field needs a restart, a name is taken by a workload of the
+                other type or by one still stopping, a new agent would lose settings
+                made in code, the instance, the generation or the version of a Job
+                is another one, the resources change meanwhile, or another call is
+                in progress. Nothing has changed.
             ManifestError: If the document is invalid. Nothing has changed.
             ManifestApplyError: If the orchestrator refused a change, for example
                 because it is shutting down. Apply the manifest again to finish.
@@ -249,15 +277,20 @@ class ManifestRuntime:
                     f"the generation is {now.generation}, not {expected_generation}"
                 )
             compiled = _compile(document, live.agents, live)
+            seen = self._versions(compiled.jobs, live.jobs)
+            if expected_jobs is not None:
+                self._refuse_other_versions(seen, expected_jobs)
             created = [
-                spec.name
-                for spec in compiled.manifest.deployments
-                if spec.name not in now.deployments
+                *(
+                    ("deployment", n)
+                    for n in compiled.deployments.keys() - now.deployments
+                ),
+                *(("job", n) for n in compiled.jobs.keys() - live.jobs),
             ]
             steps = self._plan(compiled, document, now, live, prune)
             changes = tuple(step.change for step in steps)
             if dry_run or not steps:
-                return ApplyResult(now.generation, changes, dry_run)
+                return ApplyResult(now.generation, changes, dry_run, seen)
             # The outer lock keeps other changes out of the number returned.
             with engine._resources_lock:
                 with engine._changing():
@@ -266,12 +299,28 @@ class ManifestRuntime:
                             "the resources changed while the manifest was being "
                             "checked; try again"
                         )
-                    for name in created:
-                        self._refuse_taken_name(name)
+                    jobs = engine._controller.jobs
+                    self._refuse_other_versions(self._versions(seen, jobs), seen)
+                    for kind, name in created:
+                        self._refuse_taken_name(kind, name)
                     self._run(steps)
-                return ApplyResult(self.generation, changes, dry_run)
+                return ApplyResult(self.generation, changes, dry_run, seen)
         finally:
             self._lock.release()
+
+    @staticmethod
+    def _versions(
+        names: Iterable[str], jobs: Mapping[str, AcceptedJob]
+    ) -> dict[str, str | None]:
+        return {name: jobs[name].version if name in jobs else None for name in names}
+
+    @staticmethod
+    def _refuse_other_versions(
+        found: Mapping[str, str | None], expected: Mapping[str, str | None]
+    ) -> None:
+        names = [name for name, item in found.items() if expected.get(name) != item]
+        if names:
+            raise _touched(names)
 
     def _plan(
         self,
@@ -298,6 +347,7 @@ class ManifestRuntime:
             *self._deployments(wanted, document, now, live),
             *self._services(wanted, now),
             *self._routes(wanted, now),
+            *self._jobs(wanted, live),
             *removals,
             *(() if grows else resize),
         ]
@@ -353,15 +403,76 @@ class ManifestRuntime:
             steps.append(_Step(Change("configMap", name, action), run))
         return steps
 
-    def _refuse_taken_name(self, name: str) -> None:
-        for item in self.orchestrator.workloads():
-            if item.name == name:
+    def _refuse_taken_name(self, kind: str, name: str) -> None:
+        """Raise unless a workload of this name can be created now."""
+        controller = self.orchestrator._controller
+        if kind == "job" and name in controller.jobs:
+            raise _touched([name])  # It was not there when the check began.
+        for owner, taken in (
+            ("Deployment", controller.deployments),
+            ("Job", controller.jobs),
+        ):
+            if name in taken:
                 raise ManifestConflict(
-                    f"deployment {name}: a Job has this name"
-                    if item.workload_type == "job"
-                    else f"deployment {name} was removed and is still stopping; "
-                    "try again"
+                    f"{kind} {name}: a {owner} has this name; remove it first, then "
+                    "add it"
                 )
+        if any(item.name == name for item in self.orchestrator.workloads()):
+            raise ManifestConflict(
+                f"{kind} {name} was removed and is still stopping; try again"
+            )
+
+    def _has_open_run(self, name: str) -> bool:
+        try:
+            status = self.orchestrator.workload(name)
+        except KeyError:  # Removed since it was read, which refuses the changes.
+            return False
+        return bool(status.runs_started) and status.result is None
+
+    def _jobs(self, wanted: _Wanted, live: LiveManifest) -> list[_Step]:
+        steps = []
+        for name, item in wanted.jobs.items():
+            old = live.jobs.get(name)
+            if old is None:
+                self._refuse_taken_name("job", name)
+                starts = item.spec.start == "auto"
+                action, details = "create", [
+                    "starts now" if starts else "waits to be run"
+                ]
+            else:
+                action = "update"
+                details = [] if old.managed else ["managed by the manifest from now on"]
+                if item.prepared is not None:
+                    details += self._job_details(old, item.spec)
+                    details.append("used by the next run")
+            if not details:
+                continue
+            run = (
+                partial(self.orchestrator._manage_job, name)
+                if item.prepared is None
+                else partial(self.orchestrator._accept, item.prepared, managed=True)
+            )
+            steps.append(_Step(Change("job", name, action, ", ".join(details)), run))
+        return steps
+
+    @staticmethod
+    def _job_details(old: AcceptedJob, new: JobSpec) -> list[str]:
+        """Tell what an edit changes, without configuration values."""
+        details = []
+        if new.template.agent_class is not old.agent_class:
+            if old.declaration.base is not None:
+                raise ManifestConflict(
+                    f"job {old.name}: another agent would lose the settings made in "
+                    "code"
+                )
+            details.append("agent changed")
+        elif new.template is not old.source.template:
+            details.append("config changed")
+        if new.max_attempts != old.max_attempts:
+            details.append(f"maxAttempts {old.max_attempts} -> {new.max_attempts}")
+        if new.start != old.start:
+            details.append(f"start {old.start} -> {new.start}")
+        return details
 
     def _deployments(
         self,
@@ -376,7 +487,7 @@ class ManifestRuntime:
             replicas = getattr(item.spec, "replicas")
             rollout = False
             if old is None:
-                self._refuse_taken_name(name)
+                self._refuse_taken_name("deployment", name)
                 action, details = "create", [f"replicas {replicas}"]
             else:
                 lost = live.lost_refs[name] - _written_fields(document, name)
@@ -508,7 +619,13 @@ class ManifestRuntime:
         engine = self.orchestrator
         document: dict = dict(live.document)
         services, routes = self._expressible(wanted, now, live)
-        groups: tuple[tuple[str, list[str], dict, Callable[[str], object]], ...] = (
+        groups: tuple[tuple[str, list[str], Mapping, Callable[[str], object]], ...] = (
+            (
+                "job",
+                list(document.get("jobs", ())),
+                wanted.jobs,
+                engine.remove,
+            ),
             (
                 "route",
                 routes,
@@ -535,11 +652,16 @@ class ManifestRuntime:
             ),
         )
         return [
-            _Step(Change(kind, name, "delete"), partial(run, name))
+            _Step(Change(kind, name, "delete", detail), partial(run, name))
             for kind, present, kept, run in groups
             for name in present
             if name not in kept
+            for detail in (self._removal_detail(kind, name),)
         ]
+
+    def _removal_detail(self, kind: str, name: str) -> str:
+        stops = kind == "job" and self._has_open_run(name)
+        return "stops the current run" if stops else ""
 
 
 def runtime_of(orchestrator: Orchestrator) -> ManifestRuntime:

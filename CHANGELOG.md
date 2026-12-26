@@ -195,6 +195,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name for new work calls `run_job()` too. See
   [Correct a Job](https://pyorchestrate.mintlify.app/learn/orchestrator/jobs#correct-a-job).
 
+- A YAML manifest can declare Jobs under `jobs`, beside the Deployments or alone:
+  `agent`, `config`, `configRefs`, `maxAttempts` and `start`. `pyorchestrate run` runs
+  them and stays up, and `pyorchestrate apply` or the YAML view of the Manifest page
+  edits them without starting one that is already there. See
+  [Declare Jobs](https://pyorchestrate.mintlify.app/cli/configuration#declare-jobs).
+
+- A manifest leaves alone the Jobs it does not name, with `--prune` too, and can take
+  over one that a Python program applied by naming it. `apply_manifest` answers with
+  the versions of the Jobs the manifest names, to pass as `expected_jobs`: a Job that
+  changed after a dry run is refused. `Orchestrator.resources()` has the Jobs, and
+  `Orchestrator.generation` counts the definitions of those a manifest manages. See
+  [Orchestrators Started from Python](https://pyorchestrate.mintlify.app/cli/configuration#orchestrators-started-from-python).
+
 - Workload snapshots have `start`, `runs_started` and `edited_since_run`, `null` for a
   Deployment. `runs_started` is `0` for a Job that never ran, whose `result` is `null`
   as during a run.
@@ -244,7 +257,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `pyorchestrate apply` compares the file with what is running instead of the
   previous file, so it also works on orchestrators started from Python. What a
-  manifest cannot express, such as Jobs and plugins, is kept. The new
+  manifest cannot express, such as plugins, is kept. The new
   `get_manifest` command, in every permission preset, returns the running resources
   as a manifest. An orchestrator started from Python with `allowed_commands=None`,
   the default, now accepts `apply_manifest`: with `--prune` a file can remove its

@@ -168,7 +168,8 @@ OTHER = {"agent": "ReportWorker", "replicas": 0}
         (changed("version", True), "version"),
         (changed("version", 2), "version"),
         (changed("version", MISSING), "version"),
-        (changed("jobs", {}), "jobs"),
+        (changed("jobs", None), "jobs"),
+        (changed("jobs", {" job": {"agent": "ReportWorker"}}), "jobs. job"),
         (changed("deployments", {}), "deployments"),
         (changed("deployments", None), "deployments"),
         (changed("configMaps", None), "configMaps"),
@@ -332,3 +333,111 @@ def test_command_interface_is_off_unless_the_manifest_asks_for_it():
 )
 def test_rejects_invalid_commands(value, where):
     assert where in error_of(changed("orchestrator", "commands", value))
+
+
+JOBS_ONLY: dict[str, Any] = {
+    "version": 1,
+    "jobs": {"report": {"agent": "ReportWorker"}},
+}
+
+
+def only_job(**fields: Any) -> dict[str, Any]:
+    """A document with one Job and nothing else."""
+    return {"version": 1, "jobs": {"report": {"agent": "ReportWorker", **fields}}}
+
+
+def test_a_job_has_defaults():
+    manifest = compile_manifest(JOBS_ONLY, AGENTS)
+
+    (job,) = manifest.jobs
+    assert (job.name, job.max_attempts, job.start) == ("report", 1, "auto")
+    assert job.template.agent_class is ReportWorker
+    assert job.template.config is None
+    assert manifest.deployments == ()
+    assert compile_manifest(DOCUMENT, AGENTS).jobs == ()
+
+
+def test_a_job_takes_settings_and_references():
+    document = only_job(
+        config={"timeout": 5.0},
+        configRefs={"suffix": {"configMap": "report-settings"}},
+        maxAttempts=3,
+        start="manual",
+    )
+    document["configMaps"] = {"report-settings": {"suffix": "shared"}}
+
+    (job,) = compile_manifest(document, AGENTS).jobs
+
+    assert (job.max_attempts, job.start) == (3, "manual")
+    assert isinstance(job.template.config, ReportWorker.Config)
+    assert job.template.config.timeout == 5.0
+    refs = {"suffix": ConfigMapRef("report-settings", "suffix")}
+    assert job.template.config_refs == refs
+
+
+@pytest.mark.parametrize(
+    ("job", "message"),
+    [
+        ({}, "jobs.report.agent: required field is missing"),
+        ({"agent": "ReportWorker", "replicas": 1}, "jobs.report.replicas: unknown"),
+        ({"agent": "Absent"}, "jobs.report.agent: unknown agent 'Absent'"),
+        *(
+            (
+                {"agent": "ReportWorker", "maxAttempts": value},
+                "jobs.report.maxAttempts: must be an integer >= 1",
+            )
+            for value in (0, True, "2", None)
+        ),
+        *(
+            (
+                {"agent": "ReportWorker", "start": value},
+                "jobs.report.start: must be auto or manual",
+            )
+            for value in ("later", None, True, ["auto"])
+        ),
+        (
+            {"agent": "ReportWorker", "configRefs": {"suffix": {"configMap": "gone"}}},
+            "jobs.report: ",
+        ),
+        (
+            {"agent": "ReportWorker", "config": {"raising": SENTINEL}},
+            "jobs.report: ",
+        ),
+    ],
+)
+def test_rejects_invalid_jobs(job, message):
+    error = error_of({"version": 1, "jobs": {"report": job}})
+
+    assert error.startswith(message)
+    assert SENTINEL not in error
+
+
+def test_a_name_is_of_a_deployment_or_of_a_job():
+    document = {**JOBS_ONLY, "deployments": {"report": OTHER}}
+
+    assert error_of(document) == "jobs.report: a Deployment has this name"
+
+
+@pytest.mark.parametrize(
+    "sections", [{}, {"jobs": {}}, {"deployments": {}}, {"deployments": {}, "jobs": {}}]
+)
+def test_something_to_run_is_required(sections):
+    assert error_of({"version": 1, **sections}) == (
+        "deployments: at least one Deployment or Job is required"
+    )
+
+
+def test_jobs_need_a_slot_that_the_replicas_leave_free():
+    document = {**DOCUMENT, **JOBS_ONLY}
+
+    assert error_of(document) == (
+        "jobs: the replicas take all the worker slots (2), so no Job could start"
+    )
+    document["orchestrator"] = {"maxWorkers": 3}
+    assert len(compile_manifest(document, AGENTS).jobs) == 1
+
+
+def test_a_service_cannot_point_at_a_job():
+    document = {**JOBS_ONLY, "services": {"reports": {"workload": "report"}}}
+
+    assert "no Deployment named 'report'" in error_of(document)

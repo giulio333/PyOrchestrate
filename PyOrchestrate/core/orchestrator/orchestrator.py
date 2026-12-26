@@ -707,23 +707,28 @@ class Orchestrator(BaseClass):
     def generation(self) -> int:
         """Count the changes to the resources, from any source.
 
-        It grows when a Deployment, ConfigMap, Service, Route or ``max_workers``
-        really changes. Jobs and replica states do not count.
+        It grows when a Deployment, ConfigMap, Service, Route, ``max_workers`` or the
+        definition of a Job that a manifest manages really changes. The other Jobs,
+        the runs of any Job and the states of the replicas do not count.
         """
         return self._generation
 
     def resources(self) -> Resources:
         """Return the resources in force, with their configuration values."""
         with self._resources_lock:
-            gateway = self.config.gateway
+            gateway, controller = self.config.gateway, self._controller
+            jobs, classes = controller.jobs, controller.agent_classes
             return Resources(
                 self._generation,
                 self.config.max_workers,
-                self._controller.config_maps,
-                self._controller.deployments,
-                self._controller.agent_classes,
+                controller.config_maps,
+                controller.deployments,
+                classes,
                 self.capability_broker.services(),
                 gateway.routes if gateway is not None else (),
+                {name: job for name, job in jobs.items() if job.managed},
+                {name: job for name, job in jobs.items() if not job.managed},
+                tuple(cls for cls in controller.accepted_classes if cls not in classes),
             )
 
     @contextmanager
@@ -794,9 +799,15 @@ class Orchestrator(BaseClass):
         maps = prepared_maps(self._controller.config_maps)
         return self._accept(prepare_spec(spec, config_maps=maps))
 
-    def _accept(self, prepared: PreparedSpec) -> WorkloadSnapshot:
+    def _accept(
+        self, prepared: PreparedSpec, *, managed: bool = False
+    ) -> WorkloadSnapshot:
         with self._changing():
-            return self._controller.apply(prepared)
+            return self._controller.apply(prepared, managed=managed)
+
+    def _manage_job(self, name: str) -> WorkloadSnapshot:
+        with self._changing():
+            return self._controller.manage_job(name)
 
     def scale(self, name: str, replicas: int) -> WorkloadSnapshot:
         """Set a Deployment target and record any required stop requests."""

@@ -160,14 +160,14 @@ def view_document(document: Mapping[str, object]) -> dict[str, object]:
     maps = _mapping(view.get("configMaps", {}), "configMaps")
     for name, values in maps.items():
         maps[name] = _mark(_mapping(values, f"configMaps.{name}"))
-    deployments = _mapping(view.get("deployments", {}), "deployments")
-    for name, item in deployments.items():
-        path = f"deployments.{name}"
-        if "config" in _mapping(item, path):
-            item["config"] = _mark(_mapping(item["config"], f"{path}.config"))
-        refs = _mapping(item.get("configRefs", {}), f"{path}.configRefs")
-        for field, ref in refs.items():
-            _mapping(ref, f"{path}.configRefs.{field}")
+    for section in ("deployments", "jobs"):
+        for name, item in _mapping(view.get(section, {}), section).items():
+            path = f"{section}.{name}"
+            if "config" in _mapping(item, path):
+                item["config"] = _mark(_mapping(item["config"], f"{path}.config"))
+            refs = _mapping(item.get("configRefs", {}), f"{path}.configRefs")
+            for field, ref in refs.items():
+                _mapping(ref, f"{path}.configRefs.{field}")
     for name, item in _mapping(view.get("services", {}), "services").items():
         _mapping(item, f"services.{name}")
     gateway = _mapping(view.get("gateway", {}), "gateway")

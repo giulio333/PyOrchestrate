@@ -1,6 +1,6 @@
 // What the form shows of a configuration: which fields there are, and of what kind.
 import type { Kind, ManifestState, ManifestView, RouteView, Setting } from '../../api/types';
-import { lookUp, type Path, referred, routesOf, setInCode } from './edits';
+import { lookUp, type Path, referred, routesOf, setInCode, type Workloads } from './edits';
 import type { Known } from './routeIds';
 
 export type SettingRow =
@@ -22,26 +22,28 @@ export const textOf = (value: Setting | undefined) => {
 };
 
 /** The whole configuration is set in code: no field of it can take a value. */
-export const allInCode = (live: ManifestState, name: string) =>
-    setInCode(live.code_only, 'deployments', name, 'config').some(item => item.path.length === 3);
+export const allInCode = (
+    live: ManifestState, name: string, section: Workloads = 'deployments',
+) => setInCode(live.code_only, section, name, 'config').some(item => item.path.length === 3);
 
-/** The configuration of a Deployment of `view`, one row for each field. */
+/** The configuration of a workload of `view`, one row for each field. */
 export function settingsOf(
     live: ManifestState, view: ManifestView, name: string, overriding: string[],
+    section: Workloads = 'deployments',
 ): SettingRow[] {
-    const { agent, config = {}, configRefs = {} } = lookUp(view.deployments, name) ?? {};
-    const inCode = setInCode(live.code_only, 'deployments', name, 'config')
+    const { agent, config = {}, configRefs = {} } = lookUp(view[section], name) ?? {};
+    const inCode = setInCode(live.code_only, section, name, 'config')
         .filter(item => item.path.length > 3);
-    const kinds = allInCode(live, name) ? {} : lookUp(live.agents, String(agent))?.config ?? {};
+    const kinds = allInCode(live, name, section) ? {} : lookUp(live.agents, String(agent))?.config ?? {};
     const fields = new Set([...Object.keys(configRefs), ...Object.keys(config),
         ...Object.keys(kinds), ...inCode.map(item => item.path[3]!)]);
     return [...fields].map((field): SettingRow => {
-        const reference = referred(view, name, field);
+        const reference = referred(view, name, field, section);
         if (reference) return { is: 'reference', field, ...reference };
         const value = lookUp(config, field);
         const kind = lookUp(kinds, field) ?? null;
         const code = value ? undefined : inCode.find(item => item.path[3] === field);
-        if (code && !overriding.includes(keyOf(['deployments', name, 'config', field]))) {
+        if (code && !overriding.includes(keyOf([section, name, 'config', field]))) {
             return { is: 'code', field, text: code.text, replaceable: kind !== null };
         }
         return { is: 'value', field, kind, value, inCode: code !== undefined };

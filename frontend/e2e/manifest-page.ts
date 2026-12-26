@@ -77,6 +77,12 @@ export const CODE: Program = {
     workloads: { reporter: 1, nightly: 1 },
 };
 
+/** A program whose Job `download` has failed: its URL is wrong. */
+export const JOBS: Program = {
+    prepare: async (_, port) => [`${ROOT}frontend/e2e/jobs_engine.py`, String(port)],
+    workloads: { app: 1, download: 0 },
+};
+
 /** The same program, with Routes of which only one can be written in a manifest. */
 export const CODE_WITH_ROUTES: Program = {
     prepare: async (_, port) => [`${ROOT}frontend/e2e/manifest_engine.py`, String(port),

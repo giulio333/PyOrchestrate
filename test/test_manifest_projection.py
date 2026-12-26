@@ -26,6 +26,7 @@ from PyOrchestrate.core.utilities.command_handler import (
     CommandPermissions,
 )
 from PyOrchestrate.core.utilities.validation import check
+from PyOrchestrate.core.workloads.spec import prepare_spec
 from PyOrchestrate.manifest.compiler import CommandsConfig, compile_manifest
 from PyOrchestrate.manifest.projection import commands_of
 from PyOrchestrate.manifest.runtime import (
@@ -201,7 +202,52 @@ def services_of_every_kind(engine):
         engine.apply_service(ServiceSpec(name, workload))
 
 
+def manage(engine, refs=None, plugin=None, start="manual", **config):
+    """Define a Job as a manifest does."""
+    settings = Worker.Config(**config) if config else None
+    spec = JobSpec("own", AgentTemplate(Worker, settings, plugin, refs), start=start)
+    maps = {n: item.prepared for n, item in engine.resources().config_maps.items()}
+    engine._accept(prepare_spec(spec, config_maps=maps), managed=True)
+
+
+def job_with_reference(engine):
+    engine.apply_config_map(ConfigMapSpec("shared", {"text": "one"}))
+    manage(engine, {"label": ConfigMapRef("shared", "text")}, ratio=2.0)
+
+
+def job_with_new_values(engine):
+    job_with_reference(engine)
+    engine.apply_config_map(ConfigMapSpec("shared", {"text": "two"}))
+
+
+def job_without_its_config_map(engine):
+    job_with_reference(engine)
+    engine.remove_config_map("shared")
+
+
+def job_with_a_value_of_another_type(engine):
+    job_with_reference(engine)
+    engine.apply_config_map(ConfigMapSpec("shared", {"text": 3}))
+
+
+def job_set_in_code(engine):
+    deploy(engine)
+    manage(engine, None, Worker.Plugin(), path=Path("/y"), ratio=5, label="own")
+
+
+def job_that_was_cancelled(engine):
+    manage(engine, start="auto")
+    engine.cancel("own")
+    wait_for(lambda: engine.workload("own").result is not None)
+
+
 SCENARIOS = [
+    (job_with_reference, ()),
+    (job_with_new_values, ()),
+    (job_without_its_config_map, ()),
+    (job_with_a_value_of_another_type, ()),
+    (job_set_in_code, ()),
+    (job_that_was_cancelled, ()),
     (nothing, ()),
     (only_a_job, ()),
     (scaled_over_the_capacity, ()),

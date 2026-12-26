@@ -329,9 +329,9 @@ Dopo un riavvio, l'orchestrator dichiara di nuovo ciò che dice il tuo programma
 - **Un orchestrator avviato da un manifest:** per conservare la modifica, usa **Download YAML** nella
   [pagina Manifest](#modificare-la-configurazione-in-esecuzione) e sostituisci il tuo file.
 - **Un orchestrator avviato da Python:** riporta la modifica nel codice.
-- **Un Job annullato** resta annullato finché non viene rieseguito. Dopo un riavvio, un programma
-  che applica il Job lo esegue di nuovo: per evitarlo, toglilo dal codice. I manifest non
-  dichiarano Job.
+- **Un Job annullato** resta annullato finché non viene rieseguito. Dopo un riavvio, un programma o
+  un manifest che dichiara il Job lo esegue di nuovo: per evitarlo, toglilo da lì, oppure dagli
+  `start: manual`.
 
 Ridurre a zero tutti i Deployment termina un orchestrator eseguito con `RunMode.STOP_ON_EMPTY`,
 quando non resta altro da eseguire. Prima di uno scale a 0 senza altro da eseguire, la console
@@ -578,7 +578,8 @@ codice Python compaiono da soli. Se hai una bozza, questa non viene toccata: la 
 cambiato altrove e chiede una nuova anteprima. Una bozza è l'intera configurazione, quindi applicarla
 annulla anche quelle modifiche: l'anteprima lo mostra. Un'anteprima vale inoltre per una sola esecuzione
 dell'orchestrator: se nel frattempo viene riavviato, non viene applicato nulla e la pagina chiede una
-nuova anteprima.
+nuova anteprima. Lo stesso succede quando il programma crea, modifica o rimuove un Job che la bozza
+nomina.
 
 <Warning title="Il file e il programma non cambiano">
 Una modifica applicata dura quanto l'esecuzione dell'orchestrator: vedi
@@ -591,10 +592,16 @@ Ciò che un manifest non può esprimere viene mantenuto così com'è: vedi
 [Orchestrator avviati da Python](/it/cli/configuration#orchestrator-avviati-da-python).
 Le impostazioni di un Deployment, i Service e le Route di questo tipo sono contrassegnati con
 `Set in code`; dove la pagina offre **Use a value instead**, un valore prende il posto
-dell'impostazione. I Job sono elencati come `Read only`. Le impostazioni dell'orchestrator e del gateway
+dell'impostazione. Le impostazioni dell'orchestrator e del gateway
 sono solo nominate, in una riga: `Also set in code: gateway.host`.
 
-Un manifest richiede almeno un Deployment e, con una sezione `gateway`, una Route, quindi non puoi
+I [Job](/it/cli/configuration#dichiarare-i-job) si modificano nella vista **YAML**: correggi le
+impostazioni di uno sotto `jobs`, chiedi l'anteprima e applica, poi premi **Run again** nella sua
+pagina. Applicare non fa mai partire un Job che c'è già. Il modulo elenca ogni Job con il suo stato,
+come `Read only`. Uno applicato da un programma Python non è nello YAML finché non
+[lo nomini lì](/it/cli/configuration#orchestrator-avviati-da-python).
+
+Un manifest richiede almeno un Deployment o un Job e, con una sezione `gateway`, una Route, quindi non puoi
 rimuovere gli ultimi rimasti. Un gateway avviato senza Route riceve qui la prima, senza riavvio. Quando
 il gateway è spento la pagina lo dice: per accenderlo serve un riavvio.
 

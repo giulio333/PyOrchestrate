@@ -69,8 +69,8 @@ Un processo sostituito che ignora l'arresto per `agent_stop_timeout` viene termi
 
 ## Leggere cosa è in esecuzione
 
-`resources()` restituisce Deployment, ConfigMap, Service, Route del gateway e capacità dei worker in vigore, letti insieme. A differenza degli snapshot contiene i valori di configurazione. Per ogni Deployment, `declaration` separa le impostazioni che hai scelto dai valori predefiniti della classe.
+`resources()` restituisce Deployment, ConfigMap, Service, Route del gateway e capacità dei worker in vigore, letti insieme. A differenza degli snapshot contiene i valori di configurazione. Per ogni Deployment, `declaration` separa le impostazioni che hai scelto dai valori predefiniti della classe. Ci sono anche i Job, quelli di un manifest in `jobs` e gli altri in `jobs_in_code`.
 
-`generation` conta le modifiche a queste risorse, fatte da Python, dalla CLI o con un manifest. Confronta due letture per sapere se nel frattempo è cambiato qualcosa. Un'operazione senza effetto non conta, e nemmeno i Job o lo stato delle repliche.
+`generation` conta le modifiche a queste risorse, fatte da Python, dalla CLI o con un manifest. Confronta due letture per sapere se nel frattempo è cambiato qualcosa. Un'operazione senza effetto non conta, e nemmeno lo stato delle repliche, le esecuzioni di un Job e i Job che nessun manifest gestisce.
 
 Un [manifest YAML](/it/cli/configuration#applicare-le-modifiche) applicato a un orchestrator in esecuzione usa queste operazioni. Gli errori che sollevano sono descritti nel [riferimento di Orchestrator](/api/orchestrator).

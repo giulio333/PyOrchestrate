@@ -73,13 +73,17 @@ export interface ConsoleInfo {
 /** A value of the configuration, as the string it is or as the YAML of another. */
 export type Setting = { string: string } | { text: string };
 
-/** A Deployment as a manifest writes it: what a person wrote may have any shape. */
-export interface DeploymentView {
+/** What a manifest writes of any workload: what a person wrote may have any shape. */
+interface SettingsView {
     agent?: unknown;
-    replicas?: unknown;
     config?: Record<string, Setting>;
     configRefs?: Record<string, { configMap?: unknown; key?: unknown }>;
 }
+
+export interface DeploymentView extends SettingsView { replicas?: unknown }
+
+/** Without `maxAttempts` it is 1, without `start` it is `auto`. */
+export interface JobView extends SettingsView { maxAttempts?: unknown; start?: unknown }
 
 export interface RouteView {
     path?: unknown;
@@ -92,6 +96,8 @@ export interface ManifestView {
     orchestrator?: Record<string, unknown>;
     configMaps?: Record<string, Record<string, Setting>>;
     deployments?: Record<string, DeploymentView>;
+    /** Those that a manifest manages: the ones only a program applied are not here. */
+    jobs?: Record<string, JobView>;
     services?: Record<string, { workload?: unknown }>;
     gateway?: { routes?: RouteView[] };
 }
@@ -129,7 +135,7 @@ export interface ManifestState {
 
 /** One difference between a manifest and what is running, as the server tells it. */
 export interface ManifestChange {
-    /** `orchestrator`, `configMap`, `deployment`, `service` or `route`. */
+    /** `orchestrator`, `configMap`, `deployment`, `service`, `route` or `job`. */
     kind: string;
     name: string;
     /** `create`, `update`, `delete`, or `rollout` when replicas are replaced. */

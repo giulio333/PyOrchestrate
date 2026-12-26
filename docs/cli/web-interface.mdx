@@ -342,8 +342,8 @@ says.
   replace your file.
 - **An orchestrator started from Python:** carry the change over to the code.
 - **A cancelled Job** stays cancelled until it is run again. After a
-  restart, a program that applies the Job runs it again: take it out of the code
-  to stop that. Manifests do not declare Jobs.
+  restart, a program or a manifest that declares the Job runs it again: take it
+  out of there to stop that, or give it `start: manual`.
 
 Scaling every Deployment to zero ends an orchestrator that runs with
 `RunMode.STOP_ON_EMPTY`, once nothing else is left to run. Before a scale to 0
@@ -601,7 +601,8 @@ change made by Python code appears by itself. If you have a draft, it is left
 alone: the page lists what changed elsewhere and asks for a new preview. A draft
 is the whole configuration, so applying it also undoes those changes: the preview
 shows it. A preview is also of one run of the orchestrator: if it is started again
-in the meantime, nothing is applied and the page asks for a new preview.
+in the meantime, nothing is applied and the page asks for a new preview. The same
+happens when the program creates, changes or removes a Job that the draft names.
 
 <Warning title="The file and the program do not change">
 An applied change lasts as long as the orchestrator runs: see
@@ -614,12 +615,18 @@ What a manifest cannot express is kept as it is: see
 [Orchestrators Started from Python](/cli/configuration#orchestrators-started-from-python).
 Settings of a Deployment, Services and Routes of this kind are marked
 `Set in code`; where the page offers **Use a value instead**, a value takes the
-place of the setting. Jobs are listed as `Read only`. The settings of the
+place of the setting. The settings of the
 orchestrator and of the gateway are only named, in one line:
 `Also set in code: gateway.host`.
 
-A manifest needs at least one Deployment and, with a `gateway` section, one Route, so
-the last ones cannot be removed. A gateway started without Routes takes its first one
+[Jobs](/cli/configuration#declare-jobs) are edited in the **YAML** view: correct the
+settings of one under `jobs`, preview and apply, then press **Run again** on its page.
+Applying never starts a Job that is already there. The form lists every Job with its
+state, as `Read only`. One that a Python program applied is not in the YAML until you
+[name it there](/cli/configuration#orchestrators-started-from-python).
+
+A manifest needs at least one Deployment or Job and, with a `gateway` section, one Route,
+so the last ones cannot be removed. A gateway started without Routes takes its first one
 here, without a restart. When the gateway is off the page says so: turning it on needs
 a restart.
 

@@ -1,8 +1,8 @@
 """Translate manifest data into the specs the orchestrator already accepts."""
 
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any, get_args
 
 from PyOrchestrate.core.agent.base_agent import AgentProtocol
 from PyOrchestrate.core.capabilities import collect_capabilities
@@ -20,11 +20,16 @@ from PyOrchestrate.core.workloads.config_map import (
 )
 from PyOrchestrate.core.workloads.spec import (
     AgentTemplate,
+    Declaration,
     DeploymentSpec,
+    JobSpec,
+    JobStart,
     PreparedSpec,
+    WorkloadSpec,
     config_from_values,
     has_defaults,
     prepare_spec,
+    same_values,
 )
 from PyOrchestrate.manifest.yaml_loader import ManifestError
 from PyOrchestrate.web_interface.gateway_routes import (
@@ -34,6 +39,7 @@ from PyOrchestrate.web_interface.gateway_routes import (
 )
 
 if TYPE_CHECKING:
+    from PyOrchestrate.core.workloads.state import AcceptedJob
     from PyOrchestrate.manifest.projection import LiveManifest
 
 _ENGINE = "PyOrchestrate.core.workloads."
@@ -58,6 +64,16 @@ class CompiledManifest:
     max_workers: int
     gateway: GatewayConfig | None
     commands: CommandsConfig | None = None
+    jobs: tuple[JobSpec, ...] = ()
+    declared_jobs: Mapping[str, Declaration] = field(default_factory=dict)
+    """What the manifest writes of each Job, for an orchestrator to read it back."""
+
+
+@dataclass(frozen=True)
+class _CompiledJob:
+    spec: JobSpec
+    prepared: PreparedSpec | None
+    """None for a Job that is already there and declared the same."""
 
 
 @dataclass(frozen=True)
@@ -67,6 +83,7 @@ class _Compiled:
     manifest: CompiledManifest
     config_maps: Mapping[str, PreparedConfigMap]
     deployments: Mapping[str, PreparedSpec]
+    jobs: Mapping[str, _CompiledJob]
 
 
 def _fields(
@@ -165,7 +182,7 @@ def _config_maps(value: object) -> dict[str, tuple[ConfigMapSpec, PreparedConfig
 
 
 def _config_values(value: object, path: str) -> dict[str, ConfigValue]:
-    """Check that the settings written in a Deployment are finite JSON data."""
+    """Check that the settings written for a workload are finite JSON data."""
     values: dict[str, Any] = dict(_resources(value, path))
     try:
         prepare_config_map(ConfigMapSpec("config", values))
@@ -185,18 +202,36 @@ def _config_refs(value: object, path: str) -> dict[str, ConfigMapRef]:
     return refs
 
 
-def _deployment(
-    name: str,
-    value: object,
+def _full_names(
     agents: Mapping[str, type[AgentProtocol]],
-    maps: Mapping[str, PreparedConfigMap],
+) -> dict[str, type[AgentProtocol]]:
+    """Return the classes by ``module.Class``, without the names that two share."""
+    found: dict[str, set[type[AgentProtocol]]] = {}
+    for cls in agents.values():
+        found.setdefault(f"{cls.__module__}.{cls.__qualname__}", set()).add(cls)
+    return {name: next(iter(cls)) for name, cls in found.items() if len(cls) == 1}
+
+
+def _template(
+    entry: Mapping[str, object],
+    path: str,
+    agents: Mapping[str, type[AgentProtocol]],
     base: AgentTemplate | None,
     opaque: bool,
-) -> tuple[DeploymentSpec, PreparedSpec]:
-    path = f"deployments.{name}"
-    entry = _fields(value, path, ("agent", "replicas"), ("config", "configRefs"))
+) -> AgentTemplate:
+    """Build what a Deployment or a Job runs from ``agent`` and its settings.
+
+    Args:
+        entry: The workload in the document.
+        path: Where it is.
+        agents: The agent classes the manifest may name.
+        base: The settings made in code to keep, for the same agent class.
+        opaque: Whether that Config takes no value from a document.
+    """
     agent = _string(entry["agent"], f"{path}.agent")
-    if agent not in agents:
+    # The full name of a class is the same whatever other classes there are.
+    agent_class = agents.get(agent) or _full_names(agents).get(agent)
+    if agent_class is None:
         known = ", ".join(sorted(agents))
         raise ManifestError(f"{path}.agent: unknown agent {agent!r} (known: {known})")
     values = _config_values(entry.get("config", {}), f"{path}.config")
@@ -204,8 +239,6 @@ def _deployment(
     for field in refs:
         if field in values:
             raise ManifestError(f"{path}.configRefs.{field}: already set in config")
-    replicas = _integer(entry["replicas"], f"{path}.replicas", 0)
-    agent_class = agents[agent]
     if base is None or base.agent_class is not agent_class:
         base, opaque = AgentTemplate(agent_class), False
     if values and (opaque or not has_defaults(getattr(agent_class, "Config"))):
@@ -217,11 +250,112 @@ def _deployment(
         config = base.config
         if values:
             config = config_from_values(agent_class, values, config)
-        template = replace(base, config=config, config_refs=refs or None)
-        spec = DeploymentSpec(name, template, replicas)
-        return spec, prepare_spec(spec, config_maps=maps)
+        return replace(base, config=config, config_refs=refs or None)
     except Exception as error:
         raise ManifestError(f"{path}: {_describe(error)}") from error
+
+
+def _prepare(
+    spec: WorkloadSpec, path: str, maps: Mapping[str, PreparedConfigMap]
+) -> PreparedSpec:
+    try:
+        return prepare_spec(spec, config_maps=maps)
+    except Exception as error:
+        raise ManifestError(f"{path}: {_describe(error)}") from error
+
+
+def _deployment(
+    name: str,
+    value: object,
+    agents: Mapping[str, type[AgentProtocol]],
+    maps: Mapping[str, PreparedConfigMap],
+    base: AgentTemplate | None,
+    opaque: bool,
+) -> tuple[DeploymentSpec, PreparedSpec]:
+    path = f"deployments.{name}"
+    entry = _fields(value, path, ("agent", "replicas"), ("config", "configRefs"))
+    template = _template(entry, path, agents, base, opaque)
+    replicas = _integer(entry["replicas"], f"{path}.replicas", 0)
+    spec = DeploymentSpec(name, template, replicas)
+    return spec, _prepare(spec, path, maps)
+
+
+def _declared(
+    found: Declaration, values: Mapping[str, ConfigValue], old: "AcceptedJob | None"
+) -> Declaration:
+    """Return the declaration of a Job whose entry has these values.
+
+    Args:
+        found: What its Config tells when it is taken apart.
+        values: The settings of the entry.
+        old: The Job it takes the place of, which may have settings made in code.
+    """
+    if not found.opaque or not values:
+        return replace(found, values=values)
+    # It computes a field from others, and cannot be told apart from them. It was
+    # built from these values, and can be again.
+    code = {
+        name: text
+        for name, text in (old.declaration.code_only if old else {}).items()
+        if name not in values and name not in found.refs
+    }
+    base = old.declaration.base if old else None
+    return Declaration(values, found.refs, code, base)
+
+
+def _start(value: object, path: str) -> JobStart:
+    for start in get_args(JobStart):
+        if value == start:
+            return start
+    raise ManifestError(f"{path}: must be auto or manual")
+
+
+def _job(
+    name: str,
+    value: object,
+    agents: Mapping[str, type[AgentProtocol]],
+    maps: Mapping[str, PreparedConfigMap],
+    running: "LiveManifest | None",
+) -> _CompiledJob:
+    path = f"jobs.{name}"
+    entry = _fields(
+        value, path, ("agent",), ("config", "configRefs", "maxAttempts", "start")
+    )
+    old = running.jobs.get(name) if running is not None else None
+    base, opaque = (
+        (old.declaration.base, old.declaration.opaque)
+        if old is not None
+        else (None, False)
+    )
+    template = _template(entry, path, agents, base, opaque)
+    attempts = _integer(entry.get("maxAttempts", 1), f"{path}.maxAttempts", 1)
+    start = _start(entry.get("start", "auto"), f"{path}.start")
+    # What the entry says, never worked out from the Config: a default may be the date.
+    values = _config_values(entry.get("config", {}), f"{path}.config")
+    refs = dict(template.config_refs or {})
+    if (
+        old is None
+        or running is None
+        or old.agent_class is not template.agent_class
+        or old.declaration.refs != refs
+        or not same_values(old.declaration.values, values)
+    ):
+        spec = JobSpec(name, template, attempts, start)
+        ready = _prepare(spec, path, maps)
+        assert ready.declaration is not None
+        return _CompiledJob(
+            spec, replace(ready, declaration=_declared(ready.declaration, values, old))
+        )
+    # As applied: built again it may count as edited without being so.
+    spec = replace(old.source, max_attempts=attempts, start=start)
+    if (attempts, start) != (old.max_attempts, old.start):
+        ready = _prepare(spec, path, maps)
+        return _CompiledJob(spec, replace(ready, declaration=old.declaration))
+    # What is wrong with a Job already must not block the other changes.
+    used = {ref.name for ref in old.declaration.refs.values()}
+    if any(maps.get(item) != running.config_maps.get(item) for item in used):
+        _prepare(spec, path, maps)
+    return _CompiledJob(spec, None)
 
 
 def _services(
@@ -291,14 +425,15 @@ def _gateway(
 
 def _check_capacity(
     deployments: Mapping[str, DeploymentSpec],
+    jobs: Collection[str],
     max_workers: int,
     running: "LiveManifest | None",
 ) -> None:
     """Refuse a manifest that could not start, unless it already runs like that."""
     replicas = sum(spec.replicas for spec in deployments.values())
     now: dict[str, Any] = dict(running.document) if running is not None else {}
-    if not deployments and (not now or now["deployments"]):
-        raise ManifestError("deployments: at least one Deployment is required")
+    if not (deployments or jobs) and (not now or now["deployments"] or now.get("jobs")):
+        raise ManifestError("deployments: at least one Deployment or Job is required")
     if replicas > max_workers:
         # The extra replicas would wait for a worker slot that never frees up.
         if now and (replicas, max_workers) == (
@@ -309,6 +444,11 @@ def _check_capacity(
         raise ManifestError(
             f"deployments: {replicas} replicas in total exceed "
             f"orchestrator.maxWorkers ({max_workers})"
+        )
+    if jobs and replicas == max_workers and running is None:
+        raise ManifestError(
+            f"jobs: the replicas take all the worker slots ({max_workers}), "
+            "so no Job could start"
         )
 
 
@@ -328,8 +468,8 @@ def compile_manifest(
         document: The manifest as plain data, such as the result of
             ``load_manifest``.
         agents: The agent classes the manifest may name.
-        running: What the orchestrator to change is running. Its Deployments
-            keep the settings made in code, and it may keep limits it already
+        running: What the orchestrator to change is running. Its Deployments and
+            Jobs keep the settings made in code, and it may keep limits it already
             exceeds.
 
     Returns:
@@ -351,8 +491,8 @@ def _compile(
     root = _fields(
         document,
         "",
-        ("version", "deployments"),
-        ("orchestrator", "configMaps", "services", "gateway"),
+        ("version",),
+        ("orchestrator", "configMaps", "deployments", "jobs", "services", "gateway"),
     )
     if type(root["version"]) is not int or root["version"] != 1:
         raise ManifestError("version: must be the integer 1")
@@ -375,10 +515,17 @@ def _compile(
         name: _deployment(
             name, value, agents, prepared, bases.get(name), name in opaque
         )
-        for name, value in _resources(root["deployments"], "deployments").items()
+        for name, value in _resources(
+            root.get("deployments", {}), "deployments"
+        ).items()
     }
     deployments = {name: spec for name, (spec, _) in compiled.items()}
-    _check_capacity(deployments, max_workers, running)
+    jobs = {}
+    for name, value in _resources(root.get("jobs", {}), "jobs").items():
+        if name in deployments:
+            raise ManifestError(f"jobs.{name}: a Deployment has this name")
+        jobs[name] = _job(name, value, agents, prepared, running)
+    _check_capacity(deployments, jobs, max_workers, running)
     services = _services(root.get("services", {}), deployments)
     gateway = (
         _gateway(root["gateway"], services, deployments) if "gateway" in root else None
@@ -390,7 +537,13 @@ def _compile(
         max_workers,
         gateway,
         commands,
+        tuple(item.spec for item in jobs.values()),
+        {
+            name: item.prepared.declaration
+            for name, item in jobs.items()
+            if item.prepared is not None and item.prepared.declaration is not None
+        },
     )
     return _Compiled(
-        manifest, prepared, {name: item for name, (_, item) in compiled.items()}
+        manifest, prepared, {name: item for name, (_, item) in compiled.items()}, jobs
     )

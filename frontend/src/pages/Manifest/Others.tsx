@@ -1,4 +1,4 @@
-// The orchestrator itself, and the Jobs, which a manifest does not hold.
+// The orchestrator itself, and the Jobs, which are edited only in the YAML.
 import type { ManifestState, ManifestView, Workload } from '../../api/types';
 import { Fact } from '../../ui/Fact';
 import pages from '../Overview.module.css';

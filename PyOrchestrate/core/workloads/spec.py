@@ -142,7 +142,7 @@ class PreparedSpec:
     config_maps: tuple[PreparedConfigMap, ...] = ()
     """The ConfigMaps the settings were read from."""
     declaration: Declaration | None = None
-    """Set for a Deployment."""
+    """What the author chose, with the references in place of their values."""
     source: JobSpec | None = field(default=None, compare=False)
     """What was applied, references included, to run a Job; None for a Deployment."""
     definition_key: tuple[object, ...] | None = field(default=None, compare=False)
@@ -568,6 +568,16 @@ def describe_template(template: AgentTemplate) -> Declaration:
         return _whole_config(owned, owned.config, refs)
 
 
+def same_values(
+    one: Mapping[str, ConfigValue], other: Mapping[str, ConfigValue]
+) -> bool:
+    """Tell whether two groups of settings are the same, types included.
+
+    In Python ``1`` equals ``1.0`` and ``True``, but they are not the same setting.
+    """
+    return _same_setting(dict(one), dict(other))
+
+
 def _definition_key(template: AgentTemplate) -> tuple[object, ...]:
     """Identify what a template chooses, whatever the ConfigMaps hold.
 
@@ -713,6 +723,10 @@ def prepare_spec(
     if isinstance(applied, JobSpec):
         # As applied: the defaults of a Config built here are nobody's choice.
         source = replace(applied, template=_owned(applied.template))
-        key = _definition_key(source.template)
-        return replace(prepared, source=source, definition_key=key)
+        return replace(
+            prepared,
+            declaration=describe_template(source.template),
+            source=source,
+            definition_key=_definition_key(source.template),
+        )
     return replace(prepared, declaration=describe_template(spec.template))

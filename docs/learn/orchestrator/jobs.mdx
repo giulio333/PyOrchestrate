@@ -99,6 +99,18 @@ orchestrator.run_job("download")
 `edited_since_run` in the snapshot is true while the last run used another
 definition. To stop an open run that you have just corrected, cancel it first.
 
+In a [YAML manifest](/cli/configuration#declare-jobs) a Job goes under `jobs`, with the
+same rules: change the file, `pyorchestrate apply` it and run the Job again.
+
+```yaml
+jobs:
+  download:
+    agent: Download
+    config: {url: "https://example.com/right"}
+    maxAttempts: 3
+    start: manual
+```
+
 ## Run a Job again
 
 `run_job` runs a Job that is not running already, whether it succeeded, failed, was
