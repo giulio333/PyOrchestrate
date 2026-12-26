@@ -11,7 +11,7 @@ Usa il [gateway HTTP](/it/learn/agents/gateway) per esporre su HTTP le capabilit
 
 Da un checkout del repository, un solo comando avvia un orchestrator con alcuni workload e la
 console collegata, con ogni modifica consentita. L'extra `manifest` serve per le impostazioni
-di un Deployment e per la pagina Manifest:
+di un workload e per la pagina Manifest:
 
 ```bash
 uv run --extra web --extra manifest python examples/web_interface_example.py
@@ -174,9 +174,12 @@ A destra:
   [nuova esecuzione](/it/learn/orchestrator/jobs#rieseguire-un-job), con i valori attuali delle
   ConfigMap. Il pulsante dice `Starting` finché la pagina non ha letto la nuova esecuzione, che la
   timeline mostra sulla riga della precedente.
-- **Settings**, per un Deployment: la classe di agent, che porta alla [sua pagina](#agents), e la
-  configurazione, con la ConfigMap da cui proviene un valore. Richiede l'extra `manifest`.
-- **Agent**, per un Job, e per un Deployment senza l'extra `manifest`: solo la classe di agent.
+- **Settings**: la classe di agent, che porta alla [sua pagina](#agents), e la configurazione, con la
+  ConfigMap da cui proviene un valore. Un valore che un Job non vi trova più diventa `Not found`. Senza
+  l'extra `manifest` c'è solo **Agent**, con la sola classe.
+
+Sotto lo stato di un Job, `Settings changed since this run` dice che la prossima esecuzione non sarà
+come l'ultima. Mentre un'esecuzione è in corso, il testo è `Settings changed: the next run uses them`.
 
 Scale, Cancel e Run richiedono `--allow-control` sul server web e il
 [permesso dell'orchestrator](#permessi-richiesti). Senza, la pagina spiega perché non si può
@@ -468,7 +471,7 @@ qualsiasi client:
 | `list_workloads`, `ps`, `history` | Tutto. Se ne manca uno, la console mostra il rifiuto al posto dei dati |
 | `commands` | Offrire Scale, Cancel e Run |
 | `stats` | Processo, CPU e memoria delle repliche. Senza, quelle celle restano vuote e la pagina spiega perché |
-| `get_manifest` | Le impostazioni di un Deployment e la pagina Manifest |
+| `get_manifest` | Le impostazioni di un workload e la pagina Manifest |
 | `agent_classes` | Le pagine Agents e il link da un workload alla sua classe. Senza, le pagine dicono cosa consentire |
 | `connections` | La pagina Map. Senza, la pagina dice cosa consentire |
 | `status` | Le impostazioni dell'orchestrator nella pagina Agents. Senza, ci sono solo gli slot worker |
@@ -590,16 +593,10 @@ file.
 
 Ciò che un manifest non può esprimere viene mantenuto così com'è: vedi
 [Orchestrator avviati da Python](/it/cli/configuration#orchestrator-avviati-da-python).
-Le impostazioni di un Deployment, i Service e le Route di questo tipo sono contrassegnati con
+Le impostazioni di un Deployment o di un Job, i Service e le Route di questo tipo sono contrassegnati con
 `Set in code`; dove la pagina offre **Use a value instead**, un valore prende il posto
 dell'impostazione. Le impostazioni dell'orchestrator e del gateway
 sono solo nominate, in una riga: `Also set in code: gateway.host`.
-
-I [Job](/it/cli/configuration#dichiarare-i-job) si modificano nella vista **YAML**: correggi le
-impostazioni di uno sotto `jobs`, chiedi l'anteprima e applica, poi premi **Run again** nella sua
-pagina. Applicare non fa mai partire un Job che c'è già. Il modulo elenca ogni Job con il suo stato,
-come `Read only`. Uno applicato da un programma Python non è nello YAML finché non
-[lo nomini lì](/it/cli/configuration#orchestrator-avviati-da-python).
 
 Un manifest richiede almeno un Deployment o un Job e, con una sezione `gateway`, una Route, quindi non puoi
 rimuovere gli ultimi rimasti. Un gateway avviato senza Route riceve qui la prima, senza riavvio. Quando
@@ -609,6 +606,26 @@ La pagina mostra i valori di configurazione, ConfigMap comprese, a chiunque poss
 metterci segreti, e fai in modo che l'agent li legga dal suo ambiente.
 Senza `--allow-control` la pagina può modificare e scaricare una bozza, ma non mostrarne l'anteprima né
 applicarla.
+
+### Correggere un Job
+
+Un [Job](/it/cli/configuration#dichiarare-i-job) è fallito perché un'impostazione è sbagliata:
+
+1. In **Jobs**, correggi l'impostazione. Puoi cambiare anche **Attempts** (i tentativi) e **Start**
+   (l'avvio).
+2. Chiedi l'anteprima e applica. Applicare non fa mai partire un Job che c'è già.
+3. Premi **Run again** nella pagina del Job.
+
+**Add Job** ne crea uno nuovo. Con `Automatic` parte quando applichi, con `Manual` attende **Run**:
+l'anteprima dice quale dei due.
+
+I Job applicati da un programma Python sono in fondo, sotto `Set in code`. **Edit** ne mette uno nella
+bozza con le impostazioni che ha. Una volta applicata,
+[lo gestisce il manifest](/it/cli/configuration#orchestrator-avviati-da-python). Per lasciarlo al
+programma, premi **Remove** prima di applicare: dopo, **Remove** rimuove il Job.
+
+Un Job la cui ConfigMap non c'è più non può essere eseguito, e il riferimento indica `No longer there`:
+**Use a value instead** gli dà un valore proprio.
 
 ## Autenticazione
 
@@ -675,7 +692,7 @@ server ricevono un sì. I programmi che non inviano `Origin`, come `curl`, non h
 | `GET` | `/api/history/stats` | Legge le statistiche aggregate sugli eventi |
 | `GET` | `/api/connections` | Legge come sono collegate le parti dell'orchestrator, e chi ha chiamato chi |
 | `GET` | `/api/logs` | Legge [ciò che scrivono gli agent](#filtri-dei-log) |
-| `GET` | `/api/manifest` | Legge la configurazione in esecuzione come manifest |
+| `GET` | `/api/manifest` | Legge la configurazione in esecuzione come manifest. Con `?job=NAME`, anche la [definizione di un Job](/it/cli/runtime-commands#apply) in `job` |
 | `POST` | `/api/manifest/draft` | Controlla un testo YAML e vi applica delle modifiche, senza toccare l'orchestrator |
 | `POST` | `/api/manifest/preview` | Mostra cosa cambierebbe un testo YAML |
 | `POST` | `/api/manifest/apply` | Applica un testo YAML |

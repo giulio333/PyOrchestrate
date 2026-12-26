@@ -269,8 +269,8 @@ missing from it are removed, including those the program created.
 **Jobs are different**, because a program may launch any number of them. A manifest
 manages only the Jobs it names: the others are not in what is read from the
 orchestrator, `apply` and `--prune` leave them alone, and they do not count in the
-generation. To take over a Job of the program, name it in the file. It does not start:
-the change reads `managed by the manifest from now on`, plus what differs. From then
+generation. To take over a Job of the program, name it in the file, or press **Edit** on
+the [Manifest page](/cli/web-interface#correct-a-job). It does not start: the change reads `managed by the manifest from now on`, plus what differs. From then
 on it is like the others, `--prune` included, also when the program applies it again.
 
 Some settings have no form in a manifest. They are kept, `--prune` never removes
@@ -421,8 +421,8 @@ The set also accepts `invoke-control`, which is a permission rather than a comma
 Unknown names in a custom set are ignored. Passing a list is invalid; use a `set`.
 
 Two permissions reach further than their name. `get_manifest`, which every preset allows,
-gives the `Config` values of the Deployments and Jobs of the manifest. `apply_manifest`
-can start work without `scale_workload` or `run_job`: more replicas, or a new Job with
+gives the `Config` values of the Deployments and Jobs of the manifest, and those of any
+other Job when it is asked for by name. `apply_manifest` can start work without `scale_workload` or `run_job`: more replicas, or a new Job with
 `start: auto`.
 
 Inspect the effective permissions at runtime:

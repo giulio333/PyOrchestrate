@@ -197,7 +197,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A YAML manifest can declare Jobs under `jobs`, beside the Deployments or alone:
   `agent`, `config`, `configRefs`, `maxAttempts` and `start`. `pyorchestrate run` runs
-  them and stays up, and `pyorchestrate apply` or the YAML view of the Manifest page
+  them and stays up, and `pyorchestrate apply` or the Manifest page
   edits them without starting one that is already there. See
   [Declare Jobs](https://pyorchestrate.mintlify.app/cli/configuration#declare-jobs).
 
@@ -207,6 +207,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changed after a dry run is refused. `Orchestrator.resources()` has the Jobs, and
   `Orchestrator.generation` counts the definitions of those a manifest manages. See
   [Orchestrators Started from Python](https://pyorchestrate.mintlify.app/cli/configuration#orchestrators-started-from-python).
+
+- The Manifest page of the web console has a form for the Jobs: agent, start, attempts
+  and settings, with **Add Job**. **Edit** takes over a Job that a Python program
+  applied, so a wrong setting is corrected in the browser and the Job run again. The
+  page of a Job shows its settings, and says when they changed since its last run.
+  `get_manifest NAME` and `GET /api/manifest?job=NAME` read the definition of one Job,
+  whoever applied it. See
+  [Correct a Job](https://pyorchestrate.mintlify.app/cli/web-interface#correct-a-job).
 
 - Workload snapshots have `start`, `runs_started` and `edited_since_run`, `null` for a
   Deployment. `runs_started` is `0` for a Job that never ran, whose `result` is `null`

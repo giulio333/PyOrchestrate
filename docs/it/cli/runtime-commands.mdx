@@ -291,8 +291,7 @@ non c'è ancora. Per applicare solo ciò che ha mostrato un dry run, passa il su
 `expected_jobs`: se nel frattempo uno di loro è stato creato, modificato o rimosso, la risposta
 è `409`.
 
-`get_manifest`, che non ha un comando nella CLI, non accetta argomenti e legge ciò che è in
-esecuzione. Come `ps` restituisce valori di configurazione, e ogni preset lo consente:
+`get_manifest`, che non ha un comando nella CLI, legge ciò che è in esecuzione. Come `ps` restituisce valori di configurazione, e ogni preset lo consente:
 
 | Campo | Significato |
 |---|---|
@@ -303,6 +302,18 @@ esecuzione. Come `ps` restituisce valori di configurazione, e ogni preset lo con
 | `gateway` | La `port` del gateway HTTP mentre è in esecuzione, `null` quando è spento. `document` ha una sezione `gateway` solo quando ci sono Route da elencare: per aggiungere la prima, scrivi lì questa porta |
 | `workloads` | Lo stesso elenco di `list_workloads`, Job compresi |
 | `agents` | Per ogni classe di agent, il tipo dei campi della sua `config` e le sue `capabilities`, con l'indicazione degli effetti collaterali. I valori predefiniti della classe non sono compresi |
+
+Con il nome di un Job come argomento, la risposta ha anche `job`. Legge anche i Job che solo un
+programma ha applicato, che non sono in `document`:
+
+| Campo di `job` | Significato |
+|---|---|
+| `name`, `version` | Il Job, e la sua versione come la dà `apply_manifest` in `jobs` |
+| `managed` | Se lo gestisce un manifest |
+| `entry` | Cosa scrivere sotto `jobs` nel manifest per averlo com'è |
+| `code_only` | Ciò che la voce non può esprimere, come sopra |
+
+Un nome che non è di un Job dà `404`.
 
 Il server MCP non offre nessuno dei due comandi.
 
