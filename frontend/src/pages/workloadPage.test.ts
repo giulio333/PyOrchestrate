@@ -3,7 +3,7 @@ import { ApiError } from '../api/client';
 import { job, workload } from '../timeline/fake';
 import type { Group, Run } from '../timeline/runs';
 import { settingsOf } from './settingLines';
-import { deploymentNote, jobWords, refusal, scaleView, zeroQuestion } from './workloadPage';
+import { deploymentNote, editedNote, jobWords, refusal, scaleView, zeroQuestion } from './workloadPage';
 
 const NOW = new Date(2026, 11, 23, 14, 12).getTime() / 1000;
 const deployment = (more: Parameters<typeof workload>[1] = {}) => workload('collector', {
@@ -253,7 +253,7 @@ describe('settingsOf', () => {
     };
 
     it('lists the agent, the values, the references and what only the code knows', () => {
-        expect(settingsOf(state, 'collector')).toEqual([
+        expect(settingsOf(state, 'collector', 'deployments')).toEqual([
             { label: 'Agent', value: 'Collector' },
             { label: 'interval', value: '10.0' },
             { label: 'source', value: 'floor-2', map: 'site' },
@@ -264,7 +264,7 @@ describe('settingsOf', () => {
     });
 
     it('is null for a name the manifest has no Deployment of', () => {
-        expect(settingsOf(state, 'constructor')).toBeNull();
+        expect(settingsOf(state, 'constructor', 'deployments')).toBeNull();
     });
 });
 
@@ -272,4 +272,20 @@ it('does not say a change failed when no answer came', () => {
     expect(refusal(new ApiError('offline', 0, 'No answer from the server')))
         .toBe('No answer. The orchestrator may have done it: the figures here will tell.');
     expect(refusal(new ApiError('refused', 409, 'no'))).toBe('no');
+});
+
+describe('the settings of a Job that changed', () => {
+    const edited = (changes: Parameters<typeof job>[1] = {}) =>
+        editedNote(job('a', { edited_since_run: true, ...changes }));
+
+    it('are for the next run, after one that ended or while one goes on', () => {
+        expect(edited({ result: 'failed' })).toBe('Settings changed since this run');
+        expect(edited({ result: null })).toBe('Settings changed: the next run uses them');
+    });
+
+    it('are said of nothing else', () => {
+        expect(edited({ edited_since_run: false, result: 'failed' })).toBeNull();
+        expect(edited({ runs_started: 0, result: null })).toBeNull();
+        expect(editedNote(workload('a'))).toBeNull();
+    });
 });

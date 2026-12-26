@@ -8,7 +8,8 @@ import { ApiError, isOffline, request, setToken } from './client';
 import { type LogFilters, type LogsState, readLogs } from './logs';
 import { type EngineState, readState } from './state';
 import type {
-    ClassesAnswer, ConsoleInfo, EngineStatus, ManifestState, Workload,
+    ClassesAnswer, ConsoleInfo, EngineStatus, JobDefinition, ManifestState, SettingSource,
+    Workload,
 } from './types';
 
 const INTERVAL_MS = 2000;
@@ -237,15 +238,27 @@ const ON_OPENING = {
 } as const;
 
 /**
- * The configuration, read once for each version of a workload and again when its
+ * The settings of a workload, read once for each version of a workload and again when its
  * page is opened: ConfigMaps have versions of their own.
  */
-export function manifestQuery(instance: string, name: string, version: number) {
+export function settingsQuery(
+    instance: string,
+    { name, workload_type, spec_version }: Pick<Workload, 'name' | 'workload_type' | 'spec_version'>,
+) {
     return queryOptions({
-        queryKey: ['manifest', instance, name, version],
-        queryFn: ({ signal }) => request<ManifestState>('/api/manifest', undefined, signal),
+        queryKey: ['settings', instance, workload_type, name, spec_version],
+        queryFn: ({ signal }): Promise<SettingSource> => (workload_type === 'job'
+            ? readJob(name, signal)
+            : request<ManifestState>('/api/manifest', undefined, signal)),
         ...ON_OPENING,
     });
+}
+
+/** The manifest leaves out the Jobs that only a program applied: each is asked for by name. */
+async function readJob(name: string, signal: AbortSignal) {
+    const { view, job } = await request<ManifestState & { job: JobDefinition }>(
+        `/api/manifest?job=${encodeURIComponent(name)}`, undefined, signal);
+    return { view: { ...view, jobs: { [name]: job.view } }, code_only: job.code_only };
 }
 
 /** What the classes in use depend on, of what the engine is asked every 2 s. */

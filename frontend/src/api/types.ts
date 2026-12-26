@@ -143,6 +143,9 @@ export interface JobDefinition {
     code_only: CodeOnly[];
 }
 
+/** What tells the settings of a workload, of a Job also when no manifest manages it. */
+export type SettingSource = Pick<ManifestState, 'view' | 'code_only'>;
+
 /** With the classes it was read with: nothing else may run its own. */
 export interface NamedJob extends JobDefinition { agents: Record<string, AgentClass> }
 

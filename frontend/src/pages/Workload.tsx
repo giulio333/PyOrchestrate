@@ -20,7 +20,7 @@ import { Replicas } from './Replicas';
 import { RANGES, useKeptRange, useRange, useRuns } from './runsOfEngine';
 import { nameIn, workloadHref } from './search';
 import styles from './Workload.module.css';
-import { deploymentNote, jobWords, noReplicas } from './workloadPage';
+import { deploymentNote, editedNote, jobWords, noReplicas } from './workloadPage';
 
 function fact(workload: Snapshot) {
     if (noReplicas(workload)) return 'No replicas';
@@ -36,11 +36,16 @@ function Title({ workload, runs, group, read, now }: {
     const morph = useViewTransitionState(workloadHref(workload.name));
     const job = workload.workload_type === 'job' ? jobWords(workload, runs, now) : null;
     const { note, tone } = job ?? deploymentNote(group, workload, now);
+    // Of its own: the note of a failure is the reason of it.
+    const edited = editedNote(workload);
     return (
-        <Headline title={workload.name} note={note} tone={tone} morph={morph}
-            reading={read && { fact: read.agent, note: read.note, tone: read.tone }}>
-            {job ? job.fact : fact(workload)}
-        </Headline>
+        <>
+            <Headline title={workload.name} note={note} tone={tone} morph={morph}
+                reading={read && { fact: read.agent, note: read.note, tone: read.tone }}>
+                {job ? job.fact : fact(workload)}
+            </Headline>
+            {edited && <p className={styles.edited}>{edited}</p>}
+        </>
     );
 }
 

@@ -1,9 +1,9 @@
-// What a Deployment is configured with.
+// What a workload is configured with.
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router';
 import { isOffline } from '../api/client';
-import { manifestQuery } from '../api/queries';
+import { settingsQuery } from '../api/queries';
 import type { ClassEntry, Workload } from '../api/types';
 import { Chip } from '../ui/Chip';
 import { useReducedMotion } from '../ui/motion';
@@ -21,15 +21,15 @@ export function Settings({ instance, workload, agent, otherwise }: {
     otherwise: ReactNode;
 }) {
     const reduced = useReducedMotion();
-    const { data, error } = useQuery(
-        manifestQuery(instance, workload.name, workload.spec_version));
+    const { data, error } = useQuery(settingsQuery(instance, workload));
     // The last read stay while the next version is read, or gets no answer.
     const [last, setLast] = useState(data);
     if (data && data !== last) setLast(data);
     // A refusal is, for instance, that of a server without the manifest extra.
     const refused = error && !isOffline(error);
     const shown = refused ? undefined : data ?? last;
-    const lines = shown ? settingsOf(shown, workload.name) : null;
+    const section = workload.workload_type === 'job' ? 'jobs' : 'deployments';
+    const lines = shown ? settingsOf(shown, workload.name, section) : null;
     if (!lines) return refused || shown ? otherwise : null;
     return (
         <section aria-label="Settings">

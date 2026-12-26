@@ -56,11 +56,18 @@ async function edit(page: Page, name: string) {
     await expect(field(page, `${name} attempts`)).toBeVisible();
 }
 
+const settings = (page: Page) => page.getByRole('region', { name: 'Settings' });
+const CHANGED = 'Settings changed since this run';
+
 async function runAgain(page: Page, console: Console, name = 'download') {
     await page.goto(`${console.url}/workloads/${name}`);
+    await expect(settings(page)).toContainText(RIGHT_URL);
+    // One that never ran has no run to compare with.
+    await expect(shown(page, CHANGED)).toHaveCount(name === 'export' ? 0 : 1);
     await press(page, /^Run( again)?$/);
     await expect.poll(async () => (await job(console, name)).result).toBe('succeeded');
     await expect(shown(page, 'Done').first()).toBeVisible();
+    await expect(shown(page, CHANGED)).toHaveCount(0);
 }
 
 async function openYaml(page: Page, console: Console) {
@@ -304,6 +311,27 @@ test('the values of before are those of now, when the program changes the Job', 
     await preview(page);
     await expect(change(page, 'download')).toContainText(/maxAttempts\s*from 2 to 1/);
     await expect(jobs(page)).toContainText('Was 2');
+});
+
+test('the page of a Job of a program has its settings', async ({ page, console }) => {
+    await page.goto(`${console.url}/workloads/export`);
+    await expect(settings(page).locator('dt')).toHaveText(['Agent', 'url', 'folder']);
+    await expect(settings(page).locator('dd')).toHaveText(['Download', 'Not found site', '"/data"']);
+    await settings(page).getByRole('link', { name: 'Edit in the manifest' }).click();
+    await expect(page).toHaveURL(`${console.url}/manifest`);
+});
+
+test('that the settings changed is said beside why the run failed', async ({ page, console }) => {
+    await page.route('**/api/manifest?job=*', route =>
+        route.fulfill({ status: 501, json: { detail: 'no manifest extra' } }));
+    await page.goto(`${console.url}/workloads/download`);
+    await expect(page.getByTestId('note')).toContainText('404 Not Found');
+    await expect(shown(page, CHANGED)).toHaveCount(0);
+    console.tell('edit');
+    // Also where the settings themselves cannot be read.
+    await expect(shown(page, CHANGED)).toBeVisible();
+    await expect(settings(page)).toHaveCount(0);
+    await expect(page.getByTestId('note')).toContainText('404 Not Found');
 });
 
 test.describe('on a phone', () => {

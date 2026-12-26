@@ -438,7 +438,7 @@ test.describe('with control', () => {
     });
 
     test('leaves the settings out when they cannot be read', async ({ page, console }) => {
-        await page.route('**/api/manifest', route => route.fulfill(
+        await page.route('**/api/manifest*', route => route.fulfill(
             { status: 501, json: { detail: 'no manifest extra' } }));
         await open(page, console, 'collector');
         await expect(main(page)).toBeVisible();
@@ -538,7 +538,7 @@ test.describe('with a Job that goes on', () => {
         await expect(page.getByRole('heading', { name: 'Running now' })).toBeVisible();
         await expect(rows(page)).toHaveCount(1);
         await expect(scaleBox(page)).toHaveCount(0);
-        await expect(settings(page)).toHaveCount(0);
+        await expect(settings(page)).toContainText('Export');
         await button(page, 'Cancel').click();
         await expect(page.getByText('Cancel export? Its run stops and is not retried.')).toBeVisible();
         await expect(keep(page)).toBeFocused();
@@ -639,7 +639,7 @@ test.describe('of Jobs that ended', () => {
         await expect(note(page)).toHaveText(timed('disk full.*at <time>$'));
         // A Job that has ended offers one thing only.
         await expect(page.locator('aside section')).toHaveCount(2);
-        await expect(agent(page)).toBeVisible();
+        await expect(settings(page)).toBeVisible();
         await expect(page.locator('aside button')).toHaveText(['Run again']);
         await open(page, console, 'nightly-report');
         await fact(page, 'Done');
@@ -703,9 +703,9 @@ test.describe('with a Job that never ran', () => {
         await expect(heading(page)).toBeFocused();
     });
 
-    test('is named as read only on the Manifest page', async ({ page, console }) => {
+    test('is on the Manifest page with its state', async ({ page, console }) => {
         await page.goto(`${console.url}/manifest`);
-        await expect(page.getByRole('region', { name: 'Jobs' })).toContainText('never run');
+        await expect(page.getByRole('region', { name: 'Jobs' })).toContainText('Never run');
     });
 });
 
@@ -1039,13 +1039,10 @@ test('a Deployment leads to its agent class from its settings', async ({ page, c
     await expect(heading(page)).toBeFocused();
 });
 
-test('a Job, which has no settings, leads to its agent class too', async ({ page, console }) => {
+test('a Job leads to its agent class from its settings too', async ({ page, console }) => {
     await open(page, console, 'nightly-report');
-    const row = agent(page).getByRole('link');
-    await expect(row).toContainText('Report');
-    await expect(row).toContainText('Base, thread');
-    await expect(row).toContainText('1 tip');
-    await row.click();
+    await expect(agent(page)).toHaveCount(0);
+    await settings(page).getByRole('link', { name: 'Report', exact: true }).click();
     await expect(page).toHaveURL(`${console.url}/agents/__main__.Report`);
     await expect(heading(page)).toHaveText('Report');
 });
@@ -1053,9 +1050,15 @@ test('a Job, which has no settings, leads to its agent class too', async ({ page
 test.describe('without the manifest extra', () => {
     test.use({ options: { withoutYaml: true } });
 
-    test('a Deployment has the box of a Job', async ({ page, console }) => {
+    test('a box has the agent alone', async ({ page, console }) => {
         await open(page, console, 'collector');
         await expect(agent(page).getByRole('link')).toContainText('Collector');
+        await expect(settings(page)).toHaveCount(0);
+        await open(page, console, 'nightly-report');
+        const row = agent(page).getByRole('link');
+        await expect(row).toContainText('Report');
+        await expect(row).toContainText('Base, thread');
+        await expect(row).toContainText('1 tip');
         await expect(settings(page)).toHaveCount(0);
     });
 });
@@ -1072,6 +1075,7 @@ test.describe('where the classes cannot be read', () => {
         await expect(settings(page).locator('dd').first()).toHaveText('Collector');
         await expect(settings(page).getByRole('link', { name: 'Collector' })).toHaveCount(0);
         await open(page, console, 'nightly-report');
+        await expect(settings(page).locator('dd').first()).toHaveText('Report');
         await expect(agent(page)).toHaveCount(0);
     });
 });
