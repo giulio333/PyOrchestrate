@@ -3,13 +3,8 @@
 Simple example of custom validation and usage of Orchestrator.
 """
 
-from typing import List
 from PyOrchestrate import AgentTemplate, JobSpec
-from PyOrchestrate.core.utilities.validation import (
-    ValidationResult,
-    ValidationSeverity,
-    ValidationPolicy,
-)
+from PyOrchestrate.core.utilities.validation import ValidationPolicy, check
 from PyOrchestrate.core.agent.base_agent import BaseProcessAgent
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator
 
@@ -18,31 +13,19 @@ class SimpleAgent(BaseProcessAgent):
     """Minimal agent that only logs the threshold value."""
 
     class Config(BaseProcessAgent.Config):
-        """Configuration with a single custom field and simple validation."""
+        """Configuration with a threshold and a debug setting."""
 
         threshold: int = 10
         debug: bool = True
         validation_policy = ValidationPolicy(ignore_warnings=True, ignore_errors=False)
 
-        def validate(self) -> List[ValidationResult]:
-            results = super().validate()
-            if self.threshold < 0 or self.threshold > 30:
-                results.append(
-                    ValidationResult(
-                        field="threshold",
-                        message="Threshold must be between 0 and 30.",
-                        severity=ValidationSeverity.ERROR,
-                    )
-                )
-            if self.debug:
-                results.append(
-                    ValidationResult(
-                        field="debug",
-                        message="Debug mode is enabled.",
-                        severity=ValidationSeverity.WARNING,
-                    )
-                )
-            return results
+        @check("threshold", "Threshold must be between 0 and 30.")
+        def threshold_in_range(self) -> bool:
+            return 0 <= self.threshold <= 30
+
+        @check("debug", "Debug mode is enabled.", severity="warning")
+        def debug_is_off(self) -> bool:
+            return not self.debug
 
     config: Config
 

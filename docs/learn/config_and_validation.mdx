@@ -65,7 +65,7 @@ All **built-in attribute** are well documented. For example, see [LoopingAgent C
 
 A workload template can bind a named ConfigMap key to a public annotated
 instance field on the agent's `Config`. Bindings override inline values for
-their fields before the engine runs `Config.validate()`. Supported annotations
+their fields before the engine runs the configuration checks. Supported annotations
 include JSON scalar types, `Any`, unions, `Literal`, `list[T]` and `dict[str, T]`.
 Scalar types match exactly. For example, binding `true` to an `int` field
 fails validation. See [ConfigMaps](/learn/orchestrator/config-maps).
@@ -164,29 +164,29 @@ reports a failure through [event history](/advanced/orchestrator-internals/event
 
 ### Custom Validation
 
-Every `Config` has a `validate` method you can override.  
-This lets you add **custom rules** for your own attributes.
+Use [`@check`](/api/utilities) on a `Config` method to check a setting.
+Return `True` when the setting passes. A failure includes its field label and
+message in the report.
 
 ```python
-class Config(BaseClassConfig):
-    """Configuration with a single custom field and simple validation."""
+from PyOrchestrate.core.base import BaseClassConfig
+from PyOrchestrate.core.utilities.validation import check
 
+
+class Config(BaseClassConfig):
     threshold: int = 10
 
-    def validate(self):
-        results = super().validate()
-
-        # Raise ERROR if threshold is not between 0 and 30
-        if self.threshold < 0 or self.threshold > 30:
-            results.append(
-                ValidationResult(
-                    field="threshold",
-                    message="Threshold must be between 0 and 30.",
-                    severity=ValidationSeverity.ERROR,
-                )
-            )
-        return results
+    @check("threshold", "Threshold must be between 0 and 30.")
+    def threshold_in_range(self) -> bool:
+        return 0 <= self.threshold <= 30
 ```
+
+Configs inherit their parent rules automatically. Give a decorated method the
+same name as an inherited rule to replace that rule. A rule can read several
+settings and report the failure under one field label.
+
+When migrating a `validate()` override, move each rule to its own decorated
+method and return a boolean.
 
 ### Validation Policy
 
@@ -213,14 +213,13 @@ This allows you to:
 
 ### Validation Severity
 
-Not all validation results are the same.  
-Each issue is tagged with a **severity level**:
+The `severity` argument sets how a failed rule is handled.
 
-| Severity       | Description |
-| -------------- | :---------- |
-| `WARNING`      | The component will still start, but a log message is produced. |
-| `ERROR`        | Normal execution is aborted unless the policy ignores errors. |
-| `CRITICAL`     | Checks that must **never** be ignored. Reserved for essential rules in built-in Agents. |
+| Severity | Description |
+| --- | --- |
+| `"warning"` | By default the component can start and logs a warning. A strict policy blocks startup. |
+| `"error"` | The default severity. A failure blocks execution unless the policy ignores errors. |
+| `"critical"` | A failure always blocks execution. |
 
 ---
 

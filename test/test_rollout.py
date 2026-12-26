@@ -18,6 +18,7 @@ from PyOrchestrate import (
 )
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.capabilities import CapabilityError
+from PyOrchestrate.core.utilities.validation import ConfigValidationError
 from PyOrchestrate.core.workloads.config_map import prepared_maps
 from PyOrchestrate.core.workloads.controller import WorkloadTypeError
 from PyOrchestrate.core.workloads.spec import prepare_spec
@@ -202,8 +203,10 @@ def test_remove_terminates_a_process_that_does_not_stop(engine, scale_first):
 
 @pytest.mark.parametrize("value", [-1, float("nan"), float("inf")])
 def test_min_ready_time_must_be_a_finite_duration(value):
-    results = Orchestrator.Config(min_ready_time=value).validate()
-    assert [item.field for item in results] == ["min_ready_time"]
+    with pytest.raises(ConfigValidationError) as raised:
+        Orchestrator.Config(min_ready_time=value)._validate()
+
+    assert [item.field for item in raised.value.results] == ["min_ready_time"]
 
 
 def test_rollout_continues_when_no_thread_can_be_started_to_stop(engine, monkeypatch):

@@ -14,7 +14,7 @@ from PyOrchestrate.core.agent.pool_agent import PoolThreadAgent
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec
 from PyOrchestrate.core.attempt import OutcomeKind
 from PyOrchestrate.core.orchestrator.orchestrator import OrchestratorConfig
-from PyOrchestrate.core.utilities.validation import ValidationSeverity
+from PyOrchestrate.core.utilities.validation import ConfigValidationError
 
 
 class ChildAgent(LoopingThreadAgent):
@@ -60,14 +60,13 @@ class TestPoolAgentConfig(unittest.TestCase):
             orchestrator_config="tcp://*:5556",  # type: ignore[arg-type]
         )
 
-        results = config.validate()
-        errors = [
-            result
-            for result in results
-            if result.field == "orchestrator_config"
-            and result.severity == ValidationSeverity.ERROR
-        ]
-        self.assertEqual(len(errors), 1)
+        with self.assertRaises(ConfigValidationError) as raised:
+            config._validate()
+
+        self.assertEqual(
+            [result.field for result in raised.exception.errors],
+            ["orchestrator_config"],
+        )
 
     def test_valid_orchestrator_config_is_not_reported(self):
         config = PoolThreadAgent.Config(
@@ -75,10 +74,7 @@ class TestPoolAgentConfig(unittest.TestCase):
             orchestrator_config=OrchestratorConfig(enable_command_interface=False),
         )
 
-        results = config.validate()
-        self.assertEqual(
-            [result for result in results if result.field == "orchestrator_config"], []
-        )
+        self.assertEqual(config._validate(), [])
 
 
 class TestPoolAgentSetup(unittest.TestCase):

@@ -244,7 +244,7 @@ def test_a_final_method_overridden():
 @pytest.mark.parametrize(
     ("template", "method", "hint"),
     [
-        (PeriodicThreadAgent, "validate_config", "Config.validate()"),
+        (PeriodicThreadAgent, "validate_config", "a @check method on Config"),
         (PeriodicThreadAgent, "stop", "on_stop()"),
         (LoopingThreadAgent, "execute", "cycle()"),
         (PoolThreadAgent, "runner", "pre_runner()"),
@@ -571,9 +571,6 @@ class ComputedSettings(PeriodicThreadAgent):
         @property
         def execution_interval(self) -> float:
             return 0.01
-
-        def validate(self) -> list:
-            return super().validate()
 
     config: Config  # type: ignore[assignment]
 

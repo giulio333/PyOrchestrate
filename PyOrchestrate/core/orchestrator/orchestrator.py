@@ -52,10 +52,7 @@ from PyOrchestrate.core.orchestrator.event_bus import OrchestratorEventBus
 from PyOrchestrate.core.orchestrator.command_interface import CommandInterface
 from PyOrchestrate.core.orchestrator.event_store import EventStore, BucketRingStore
 from PyOrchestrate.core.utilities.event import OrchestratorEvent
-from PyOrchestrate.core.utilities.validation import (
-    ValidationResult,
-    ValidationSeverity,
-)
+from PyOrchestrate.core.utilities.validation import check
 
 from PyOrchestrate.core.base.base import BaseClass
 from PyOrchestrate.core.utilities.agent_inbox import AgentInbox
@@ -267,120 +264,61 @@ class OrchestratorConfig(BaseClass.Config):
         if min_ready_time is not None:
             self.min_ready_time = min_ready_time
 
-    def validate(self) -> List[ValidationResult]:
-        results = super().validate()
+    @check("check_interval", "check_interval must be greater than 0.")
+    def _check_interval_is_positive(self) -> bool:
+        return not self.check_interval <= 0
 
-        if self.check_interval <= 0:
-            results.append(
-                ValidationResult(
-                    field="check_interval",
-                    message="check_interval must be greater than 0.",
-                    severity=ValidationSeverity.ERROR,
-                )
-            )
+    @check("max_workers", "max_workers must be greater than 0.")
+    def _max_workers_is_positive(self) -> bool:
+        return not self.max_workers <= 0
 
-        if self.max_workers <= 0:
-            results.append(
-                ValidationResult(
-                    field="max_workers",
-                    message="max_workers must be greater than 0.",
-                    severity=ValidationSeverity.ERROR,
-                )
-            )
+    @check("agent_start_timeout", "agent_start_timeout must be greater than 0.")
+    def _agent_start_timeout_is_positive(self) -> bool:
+        return not self.agent_start_timeout <= 0
 
-        if self.agent_start_timeout <= 0:
-            results.append(
-                ValidationResult(
-                    field="agent_start_timeout",
-                    message="agent_start_timeout must be greater than 0.",
-                    severity=ValidationSeverity.ERROR,
-                )
-            )
+    @check("agent_stop_timeout", "agent_stop_timeout must be greater than 0.")
+    def _agent_stop_timeout_is_positive(self) -> bool:
+        return not self.agent_stop_timeout <= 0
 
-        if self.agent_stop_timeout <= 0:
-            results.append(
-                ValidationResult(
-                    field="agent_stop_timeout",
-                    message="agent_stop_timeout must be greater than 0.",
-                    severity=ValidationSeverity.ERROR,
-                )
-            )
+    @check("min_ready_time", "min_ready_time must be a finite number of at least 0.")
+    def _min_ready_time_is_finite_and_nonnegative(self) -> bool:
+        return 0 <= self.min_ready_time < math.inf
 
-        if not 0 <= self.min_ready_time < math.inf:
-            results.append(
-                ValidationResult(
-                    field="min_ready_time",
-                    message="min_ready_time must be a finite number of at least 0.",
-                    severity=ValidationSeverity.ERROR,
-                )
-            )
+    @check(
+        "command_zmq_address",
+        "command_zmq_address must be specified when enable_command_interface is True.",
+    )
+    def _command_interface_has_address(self) -> bool:
+        return not self.enable_command_interface or bool(self.command_zmq_address)
 
-        if self.enable_command_interface and not self.command_zmq_address:
-            results.append(
-                ValidationResult(
-                    field="command_zmq_address",
-                    message="command_zmq_address must be specified when enable_command_interface is True.",
-                    severity=ValidationSeverity.ERROR,
-                )
-            )
+    @check(
+        "run_mode",
+        "run_mode is required and must be one of RunMode.STOP_ON_EMPTY or RunMode.DAEMON.",
+    )
+    def _run_mode_is_set(self) -> bool:
+        return isinstance(getattr(self, "run_mode", None), RunMode)
 
-        if getattr(self, "run_mode", None) is None or not isinstance(
-            self.run_mode, RunMode
-        ):
-            results.append(
-                ValidationResult(
-                    field="run_mode",
-                    message="run_mode is required and must be one of RunMode.STOP_ON_EMPTY or RunMode.DAEMON.",
-                    severity=ValidationSeverity.ERROR,
-                )
-            )
+    @check("history_max_events", "history_max_events must be greater than 0.")
+    def _history_max_events_is_positive(self) -> bool:
+        return not self.history_max_events <= 0
 
-        if self.history_max_events <= 0:
-            results.append(
-                ValidationResult(
-                    field="history_max_events",
-                    message="history_max_events must be greater than 0.",
-                    severity=ValidationSeverity.ERROR,
-                )
-            )
+    @check("history_payload_bytes", "history_payload_bytes must be greater than 0.")
+    def _history_payload_bytes_is_positive(self) -> bool:
+        return not self.history_payload_bytes <= 0
 
-        if self.history_payload_bytes <= 0:
-            results.append(
-                ValidationResult(
-                    field="history_payload_bytes",
-                    message="history_payload_bytes must be greater than 0.",
-                    severity=ValidationSeverity.ERROR,
-                )
-            )
+    @check("service_max_pending", "service_max_pending must be greater than 0.")
+    def _service_max_pending_is_positive(self) -> bool:
+        return not self.service_max_pending <= 0
 
-        if self.service_max_pending <= 0:
-            results.append(
-                ValidationResult(
-                    field="service_max_pending",
-                    message="service_max_pending must be greater than 0.",
-                    severity=ValidationSeverity.ERROR,
-                )
-            )
+    @check("logs_level", "logs_level must be the name of a loguru level, such as INFO.")
+    def _logs_level_exists(self) -> bool:
+        return _is_level(self.logs_level)
 
-        if not _is_level(self.logs_level):
-            results.append(
-                ValidationResult(
-                    field="logs_level",
-                    message="logs_level must be the name of a loguru level, such as INFO.",
-                    severity=ValidationSeverity.ERROR,
-                )
-            )
-
-        if type(self.logs_lines_per_agent) is not int or self.logs_lines_per_agent < 1:
-            results.append(
-                ValidationResult(
-                    field="logs_lines_per_agent",
-                    message="logs_lines_per_agent must be an integer of at least 1.",
-                    severity=ValidationSeverity.ERROR,
-                )
-            )
-
-        return results
+    @check(
+        "logs_lines_per_agent", "logs_lines_per_agent must be an integer of at least 1."
+    )
+    def _logs_lines_per_agent_is_positive_integer(self) -> bool:
+        return type(self.logs_lines_per_agent) is int and self.logs_lines_per_agent >= 1
 
 
 def _is_level(name: object) -> bool:

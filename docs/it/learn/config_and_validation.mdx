@@ -66,7 +66,7 @@ Gli **attributi integrati** sono documentati. Per esempio, consulta la [configur
 Un template di workload può associare una chiave di una ConfigMap nominata a un
 campo pubblico di istanza annotato nella `Config` dell'agent. Le associazioni
 prevalgono sui valori specificati direttamente per quei campi prima che il motore
-esegua `Config.validate()`. Le annotazioni supportate includono i tipi scalari JSON,
+esegua le regole di validazione della configurazione. Le annotazioni supportate includono i tipi scalari JSON,
 `Any`, union, `Literal`, `list[T]` e `dict[str, T]`. I tipi scalari devono
 corrispondere esattamente: per esempio, associare `true` a un campo `int` non supera
 la validazione. Consulta [ConfigMap](/it/learn/orchestrator/config-maps).
@@ -164,29 +164,30 @@ tentativo segnala un errore nello [storico degli eventi](/it/advanced/orchestrat
 
 ### Validazione personalizzata
 
-Ogni `Config` ha un metodo `validate` che puoi ridefinire per aggiungere
-**regole personalizzate** ai tuoi attributi.
+Usa [`@check`](/api/utilities) su un metodo di `Config` per controllare
+un'impostazione. Restituisci `True` quando il valore supera il controllo. Se
+la regola fallisce, il report include l'etichetta del campo e il messaggio.
 
 ```python
-class Config(BaseClassConfig):
-    """Configuration with a single custom field and simple validation."""
+from PyOrchestrate.core.base import BaseClassConfig
+from PyOrchestrate.core.utilities.validation import check
 
+
+class Config(BaseClassConfig):
     threshold: int = 10
 
-    def validate(self):
-        results = super().validate()
-
-        # Raise ERROR if threshold is not between 0 and 30
-        if self.threshold < 0 or self.threshold > 30:
-            results.append(
-                ValidationResult(
-                    field="threshold",
-                    message="Threshold must be between 0 and 30.",
-                    severity=ValidationSeverity.ERROR,
-                )
-            )
-        return results
+    @check("threshold", "Threshold must be between 0 and 30.")
+    def threshold_in_range(self) -> bool:
+        return 0 <= self.threshold <= 30
 ```
+
+Le configurazioni ereditano automaticamente le regole della classe base.
+Per sostituire una regola ereditata, usa lo stesso nome per il metodo decorato.
+Una regola può leggere più impostazioni e riportare l'errore sotto un solo
+campo.
+
+Per migrare un override di `validate()`, sposta ogni regola in un metodo
+decorato e restituisci un booleano.
 
 ### Policy di validazione
 
@@ -213,13 +214,13 @@ Questo ti permette di:
 
 ### Gravità della validazione
 
-Ogni problema è associato a un **livello di gravità**:
+L'argomento `severity` stabilisce come gestire una regola che fallisce.
 
 | Gravità | Descrizione |
-| -------------- | :---------- |
-| `WARNING` | Il componente si avvia comunque, ma viene prodotto un messaggio di log. |
-| `ERROR` | L'esecuzione normale viene interrotta, a meno che la policy non ignori gli errori. |
-| `CRITICAL` | Controlli che non devono **mai** essere ignorati, riservati alle regole essenziali degli agent integrati. |
+| --- | --- |
+| `"warning"` | Per impostazione predefinita il componente si avvia e scrive un avviso nel log. Una policy rigorosa blocca l'avvio. |
+| `"error"` | Gravità predefinita. Il controllo blocca l'esecuzione, a meno che la policy ignori gli errori. |
+| `"critical"` | Il controllo blocca sempre l'esecuzione. |
 
 ---
 

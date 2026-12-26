@@ -28,6 +28,7 @@ from PyOrchestrate.core.base.utilities import LoggerConfig
 from PyOrchestrate.core.logs.line import LogLine
 from PyOrchestrate.core.logs.store import LogQuery
 from PyOrchestrate.core.orchestrator import orchestrator as orchestrator_module
+from PyOrchestrate.core.utilities.validation import ConfigValidationError
 from PyOrchestrate.utilities.logguru import LoggerFactory
 from test.test_agent_classes_command import refusal, running, send
 from test.test_workload_lifecycle import wait_for
@@ -495,9 +496,10 @@ def test_closing_every_logger_does_not_change_the_outcome(engine, agent):
     ],
 )
 def test_the_settings_are_validated(field, value):
-    results = Orchestrator.Config(**{field: value}).validate()
+    with pytest.raises(ConfigValidationError) as raised:
+        Orchestrator.Config(**{field: value})._validate()
 
-    assert [item.field for item in results] == [field]
+    assert [item.field for item in raised.value.results] == [field]
 
 
 def test_an_agent_used_alone_sends_nothing():

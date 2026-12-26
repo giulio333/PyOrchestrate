@@ -1,5 +1,5 @@
 from abc import abstractmethod, ABC
-from typing import final, List, TypeAlias
+from typing import final, TypeAlias
 import multiprocessing
 import threading
 import time
@@ -8,7 +8,7 @@ from PyOrchestrate.core.base.exceptions import (
     RecoverableException,
 )
 from PyOrchestrate.core.agent.base_agent import BaseAgent
-from PyOrchestrate.core.utilities.validation import ValidationResult, ValidationSeverity
+from PyOrchestrate.core.utilities.validation import check
 
 
 class LoopingAgentConfig(BaseAgent.Config):
@@ -74,34 +74,17 @@ class LoopingAgentConfig(BaseAgent.Config):
         if min_interval is not None:
             self.min_interval = min_interval
 
-    def validate(self) -> List[ValidationResult]:
-        """
-        Perform LoopingAgent-specific validation.
+    @check("limit", "Limit must be greater than or equal to -1.", severity="critical")
+    def _limit_in_range(self) -> bool:
+        return not self.limit < -1
 
-        Returns:
-            List[ValidationResult]: List of validation results.
-        """
-        results = super().validate()
-
-        if self.limit < -1:
-            results.append(
-                ValidationResult(
-                    field="limit",
-                    message="Limit must be greater than or equal to -1.",
-                    severity=ValidationSeverity.CRITICAL,
-                )
-            )
-
-        if self.min_interval < 0:
-            results.append(
-                ValidationResult(
-                    field="min_interval",
-                    message="Minimum interval must be greater than or equal to 0.",
-                    severity=ValidationSeverity.CRITICAL,
-                )
-            )
-
-        return results
+    @check(
+        "min_interval",
+        "Minimum interval must be greater than or equal to 0.",
+        severity="critical",
+    )
+    def _min_interval_in_range(self) -> bool:
+        return not self.min_interval < 0
 
 
 class LoopingAgent(BaseAgent):

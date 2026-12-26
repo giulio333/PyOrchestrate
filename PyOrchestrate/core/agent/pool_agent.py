@@ -1,5 +1,5 @@
 from abc import ABC
-from typing import final, List, TypeAlias
+from typing import final, TypeAlias
 import threading
 import multiprocessing
 
@@ -10,7 +10,7 @@ from PyOrchestrate.core.orchestrator.orchestrator import (
 )
 from PyOrchestrate.core.workloads.config_map import ConfigMapSpec
 from PyOrchestrate.core.workloads.spec import WorkloadSpec
-from PyOrchestrate.core.utilities.validation import ValidationResult, ValidationSeverity
+from PyOrchestrate.core.utilities.validation import check
 
 
 class PoolAgentConfig(PeriodicAgent.Config):
@@ -35,37 +35,18 @@ class PoolAgentConfig(PeriodicAgent.Config):
         if config_maps is not None:
             self.config_maps = config_maps
 
-    def validate(self) -> List[ValidationResult]:
-        """
-        Implementation of specific validation for PoolAgent.
+    @check("workloads", "No child workloads to apply.", severity="warning")
+    def _has_child_workloads(self) -> bool:
+        return bool(getattr(self, "workloads", ()))
 
-        Returns:
-            List[ValidationResult]: List of validation results.
-        """
-        results = super().validate()
-
-        # Check if there are agents to register
-        if not hasattr(self, "workloads") or not self.workloads:
-            results.append(
-                ValidationResult(
-                    field="workloads",
-                    message="No child workloads to apply.",
-                    severity=ValidationSeverity.WARNING,
-                )
-            )
-
-        if self.orchestrator_config is not None and not isinstance(
+    @check(
+        "orchestrator_config",
+        "orchestrator_config must be an OrchestratorConfig instance.",
+    )
+    def _orchestrator_config_has_expected_type(self) -> bool:
+        return self.orchestrator_config is None or isinstance(
             self.orchestrator_config, OrchestratorConfig
-        ):
-            results.append(
-                ValidationResult(
-                    field="orchestrator_config",
-                    message="orchestrator_config must be an OrchestratorConfig instance.",
-                    severity=ValidationSeverity.ERROR,
-                )
-            )
-
-        return results
+        )
 
 
 class PoolAgent(PeriodicAgent):

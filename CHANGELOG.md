@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Breaking:** declare configuration rules with `@check` on `Config` methods
+  that return a boolean. Move each rule from a `Config.validate()` override to
+  its own decorated method. Rules are inherited automatically. Remove imports
+  of `ValidationResult` and `ValidationSeverity` when migrating. See
+  [Configuration and Validation](https://pyorchestrate.mintlify.app/learn/config_and_validation#custom-validation).
+
 - **Breaking:** without a `log_path`, the log files go to `logs` in the working
   directory. They used to go next to the package, in `site-packages/logs` once it was
   installed, and where that is not writable `Orchestrator()` failed with a

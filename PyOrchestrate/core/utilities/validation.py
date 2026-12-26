@@ -1,54 +1,65 @@
+from collections.abc import Callable
+from dataclasses import dataclass
 from enum import Enum
-from typing import List, Literal, Optional
+from typing import Any, Literal, TypeVar
 
 
-class ValidationSeverity(Enum):
-    """Severity levels for validation errors."""
-
-    WARNING = "warning"  # Error does not block execution
-    ERROR = "error"  # Error blocks execution but may be ignored
-    CRITICAL = "critical"  # Error always blocks execution
+class _ValidationSeverity(Enum):
+    WARNING = "warning"
+    ERROR = "error"
+    CRITICAL = "critical"
 
 
-class ValidationResult:
-    """Represents the result of a single validation check."""
+@dataclass(frozen=True)
+class _ValidationResult:
+    field: str
+    message: str
+    severity: _ValidationSeverity
 
-    def __init__(
-        self,
-        field: str,
-        message: str = "",
-        severity: ValidationSeverity = ValidationSeverity.ERROR,
-    ):
-        """
-        Initialize a ValidationResult.
+    def __str__(self) -> str:
+        return f"{self.severity.value.upper()}: [{self.field}] {self.message}"
 
-        Args:
-            field (str): The configuration field being validated.
-            message (str): Detailed message about the validation outcome.
-            severity (ValidationSeverity): Severity level of this validation result.
-        """
-        self.field = field
-        self.is_valid = False
-        self.message = message
-        self.severity = severity
 
-    def __str__(self):
-        """Return a human-readable representation of the validation result."""
-        return f"{self.severity.value.upper()}: [{self.field}] - {self.message}"
+_CheckMethod = TypeVar("_CheckMethod", bound=Callable[[Any], bool])
+
+
+def check(
+    field: str,
+    message: str,
+    *,
+    severity: Literal["warning", "error", "critical"] = "error",
+) -> Callable[[_CheckMethod], _CheckMethod]:
+    """Declare a configuration rule on an instance method that returns a boolean.
+
+    The rule passes when the method returns True. Config subclasses inherit rules
+    and can replace a rule by declaring a method of the same name.
+
+    Args:
+        field: Field label to include in a failure report.
+        message: Explanation to report when the rule fails.
+        severity: Failure level evaluated by the configuration's validation policy.
+    """
+    result = _ValidationResult(field, message, _ValidationSeverity(severity))
+
+    def decorate(method: _CheckMethod) -> _CheckMethod:
+        setattr(method, "_config_check", result)
+        return method
+
+    return decorate
 
 
 class ConfigValidationError(Exception):
     """Base exception for configuration validation errors."""
 
     def __init__(
-        self, message: str, results: List[ValidationResult], config_class: str = ""
+        self, message: str, results: list[_ValidationResult], config_class: str = ""
     ):
         """
         Initialize a ConfigValidationError.
 
         Args:
             message (str): Summary message for the validation failure.
-            results (List[ValidationResult]): Detailed list of validation results.
+            results: Detailed list of validation results.
             config_class (str): Name of the configuration class being validated.
         """
         self.message = message
@@ -56,10 +67,12 @@ class ConfigValidationError(Exception):
         self.config_class = config_class
 
         # Group results by severity
-        self.errors = [r for r in results if r.severity == ValidationSeverity.ERROR]
-        self.warnings = [r for r in results if r.severity == ValidationSeverity.WARNING]
+        self.errors = [r for r in results if r.severity == _ValidationSeverity.ERROR]
+        self.warnings = [
+            r for r in results if r.severity == _ValidationSeverity.WARNING
+        ]
         self.criticals = [
-            r for r in results if r.severity == ValidationSeverity.CRITICAL
+            r for r in results if r.severity == _ValidationSeverity.CRITICAL
         ]
 
         # Build detailed message
@@ -74,14 +87,14 @@ class ConfigValidationWarning(Warning):
     """Warning for configuration validation issues that don't block execution."""
 
     def __init__(
-        self, message: str, results: List[ValidationResult], config_class: str = ""
+        self, message: str, results: list[_ValidationResult], config_class: str = ""
     ):
         """
         Initialize a ConfigValidationWarning.
 
         Args:
             message (str): Summary message for the validation issues.
-            results (List[ValidationResult]): Detailed list of validation results.
+            results: Detailed list of validation results.
             config_class (str): Name of the configuration class being validated.
         """
         self.message = message
@@ -89,8 +102,10 @@ class ConfigValidationWarning(Warning):
         self.config_class = config_class
 
         # Group results by severity
-        self.errors: List[ValidationResult] = []
-        self.warnings = [r for r in results if r.severity == ValidationSeverity.WARNING]
+        self.errors: list[_ValidationResult] = []
+        self.warnings = [
+            r for r in results if r.severity == _ValidationSeverity.WARNING
+        ]
 
         # Build detailed message
         detailed_message = f"{message} in {config_class}:\n"
@@ -131,23 +146,23 @@ class ValidationPolicy:
         self.ignore_errors = ignore_errors
 
     def should_raise(
-        self, results: List[ValidationResult]
-    ) -> Optional[Literal["error", "warning"]]:
+        self, results: list[_ValidationResult]
+    ) -> Literal["error", "warning"] | None:
         """
         Determine what kind of exception should be raised based on validation results and policy.
 
         Args:
-            results (List[ValidationResult]): List of validation results.
+            results: List of validation results.
 
         Returns:
-            Optional[Literal["error", "warning"]]:
+            Literal["error", "warning"] | None:
                 - "error" if a ConfigValidationError should be raised
                 - "warning" if a ConfigValidationWarning should be raised
                 - None if no exception should be raised
         """
-        has_criticals = any(r.severity == ValidationSeverity.CRITICAL for r in results)
-        has_errors = any(r.severity == ValidationSeverity.ERROR for r in results)
-        has_warnings = any(r.severity == ValidationSeverity.WARNING for r in results)
+        has_criticals = any(r.severity == _ValidationSeverity.CRITICAL for r in results)
+        has_errors = any(r.severity == _ValidationSeverity.ERROR for r in results)
+        has_warnings = any(r.severity == _ValidationSeverity.WARNING for r in results)
 
         # Always raise error on critical failures
         if has_criticals:

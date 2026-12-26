@@ -13,7 +13,7 @@ import pytest
 from PyOrchestrate import AgentTemplate, JobSpec
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
-from PyOrchestrate.core.utilities.validation import ValidationResult, ValidationSeverity
+from PyOrchestrate.core.utilities.validation import check
 
 
 class MisconfiguredWorker(BaseThreadAgent):
@@ -22,16 +22,9 @@ class MisconfiguredWorker(BaseThreadAgent):
     class Config(BaseThreadAgent.Config):
         threshold: int = -1
 
-        def validate(self):
-            results = super().validate()
-            results.append(
-                ValidationResult(
-                    field="threshold",
-                    message="threshold must be positive",
-                    severity=ValidationSeverity.ERROR,
-                )
-            )
-            return results
+        @check("threshold", "threshold must be positive")
+        def threshold_is_positive(self) -> bool:
+            return self.threshold > 0
 
     config: Config
 
