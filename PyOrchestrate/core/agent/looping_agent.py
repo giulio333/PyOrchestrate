@@ -76,7 +76,7 @@ class LoopingAgentConfig(BaseAgent.Config):
 
     @check("limit", "Limit must be greater than or equal to -1.", severity="critical")
     def _limit_in_range(self) -> bool:
-        return not self.limit < -1
+        return self.limit >= -1
 
     @check(
         "min_interval",
@@ -84,7 +84,7 @@ class LoopingAgentConfig(BaseAgent.Config):
         severity="critical",
     )
     def _min_interval_in_range(self) -> bool:
-        return not self.min_interval < 0
+        return self.min_interval >= 0
 
 
 class LoopingAgent(BaseAgent):

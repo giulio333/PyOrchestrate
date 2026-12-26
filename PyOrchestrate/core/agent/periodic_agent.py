@@ -74,7 +74,7 @@ class PeriodicAgentConfig(LoopingAgentConfig):
         severity="critical",
     )
     def _execution_interval_is_positive(self) -> bool:
-        return not self.execution_interval <= 0
+        return self.execution_interval > 0
 
     @check(
         "delay_compensation",

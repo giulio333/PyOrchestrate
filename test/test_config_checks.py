@@ -2,6 +2,7 @@
 
 import pytest
 
+from PyOrchestrate.core.agent import PeriodicThreadAgent
 from PyOrchestrate.core.base.base import BaseClassConfig
 from PyOrchestrate.core.utilities.validation import (
     ConfigValidationError,
@@ -105,3 +106,11 @@ def test_check_cannot_replace_the_validation_runner_or_registry(name):
         type(
             "Config", (BaseClassConfig,), {name: check("setting", "rule failed")(rule)}
         )
+
+
+@pytest.mark.parametrize("field", ["execution_interval", "min_interval"])
+def test_periodic_config_rejects_nan_intervals(field):
+    config = PeriodicThreadAgent.Config(**{field: float("nan")})
+
+    with pytest.raises(ConfigValidationError, match=rf"\[{field}\]"):
+        config._validate()

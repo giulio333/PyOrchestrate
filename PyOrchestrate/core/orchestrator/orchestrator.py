@@ -266,19 +266,19 @@ class OrchestratorConfig(BaseClass.Config):
 
     @check("check_interval", "check_interval must be greater than 0.")
     def _check_interval_is_positive(self) -> bool:
-        return not self.check_interval <= 0
+        return self.check_interval > 0
 
     @check("max_workers", "max_workers must be greater than 0.")
     def _max_workers_is_positive(self) -> bool:
-        return not self.max_workers <= 0
+        return self.max_workers > 0
 
     @check("agent_start_timeout", "agent_start_timeout must be greater than 0.")
     def _agent_start_timeout_is_positive(self) -> bool:
-        return not self.agent_start_timeout <= 0
+        return self.agent_start_timeout > 0
 
     @check("agent_stop_timeout", "agent_stop_timeout must be greater than 0.")
     def _agent_stop_timeout_is_positive(self) -> bool:
-        return not self.agent_stop_timeout <= 0
+        return self.agent_stop_timeout > 0
 
     @check("min_ready_time", "min_ready_time must be a finite number of at least 0.")
     def _min_ready_time_is_finite_and_nonnegative(self) -> bool:
@@ -300,15 +300,15 @@ class OrchestratorConfig(BaseClass.Config):
 
     @check("history_max_events", "history_max_events must be greater than 0.")
     def _history_max_events_is_positive(self) -> bool:
-        return not self.history_max_events <= 0
+        return self.history_max_events > 0
 
     @check("history_payload_bytes", "history_payload_bytes must be greater than 0.")
     def _history_payload_bytes_is_positive(self) -> bool:
-        return not self.history_payload_bytes <= 0
+        return self.history_payload_bytes > 0
 
     @check("service_max_pending", "service_max_pending must be greater than 0.")
     def _service_max_pending_is_positive(self) -> bool:
-        return not self.service_max_pending <= 0
+        return self.service_max_pending > 0
 
     @check("logs_level", "logs_level must be the name of a loguru level, such as INFO.")
     def _logs_level_exists(self) -> bool:

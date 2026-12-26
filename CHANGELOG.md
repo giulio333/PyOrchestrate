@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** declare configuration rules with `@check` on `Config` methods
   that return a boolean. Move each rule from a `Config.validate()` override to
   its own decorated method. Rules are inherited automatically. Remove imports
-  of `ValidationResult` and `ValidationSeverity` when migrating. See
+  of `ValidationResult` and `ValidationSeverity` when migrating. Built-in numeric
+  range checks reject `NaN`. See
   [Configuration and Validation](https://pyorchestrate.mintlify.app/learn/config_and_validation#custom-validation).
 
 - **Breaking:** without a `log_path`, the log files go to `logs` in the working
