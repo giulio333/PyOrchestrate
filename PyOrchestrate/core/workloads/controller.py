@@ -34,6 +34,7 @@ from PyOrchestrate.core.workloads.state import (
     AcceptedDeployment,
     ClassInUse,
     Instance,
+    JobTicket,
     RevisionCount,
     Run,
     WorkloadRef,
@@ -274,7 +275,7 @@ class WorkloadController:
             raise WorkloadTypeError(f"{name!r} is not a Job")
         return state
 
-    def _ended_job(self, name: str) -> WorkloadState:
+    def _job_without_open_run(self, name: str) -> WorkloadState:
         state = self._job(name)
         self._refuse_removing(state)
         if state.has_open_run:
@@ -282,27 +283,30 @@ class WorkloadController:
             raise ValueError(f"Job {name!r} has not ended")
         return state
 
-    def ended_job(self, name: str) -> tuple[UUID, JobSpec]:
-        """Return the identifier of an ended Job and the spec it was applied with."""
+    def job_to_run(self, name: str) -> JobTicket:
+        """Return what `run_job` needs to start a run of a Job without an open one."""
 
         def read():
-            state = self._ended_job(name)
+            state = self._job_without_open_run(name)
             assert state.prepared.source is not None
-            return state.id, state.prepared.source
+            return JobTicket(state.id, state.spec_version, state.prepared.source)
 
         return self._submit(read)
 
-    def rerun(self, prepared: PreparedSpec, ended: UUID) -> WorkloadSnapshot:
-        """Replace a Job, the ended run of which is given, with a new run."""
+    def run_job(self, prepared: PreparedSpec, ticket: JobTicket) -> WorkloadSnapshot:
+        """Start a run of a Job, unless it is no longer the one of the ticket."""
         name = prepared.spec.name
 
-        def rerun():
-            if self._ended_job(name).id != ended:
-                raise ValueError(f"Job {name!r} was run again meanwhile")
+        def run():
+            state = self._job_without_open_run(name)
+            if state.id != ticket.run_id:
+                raise ValueError(f"Job {name!r} was run meanwhile")
+            if state.spec_version != ticket.spec_version:
+                raise ValueError(f"Job {name!r} was changed meanwhile")
             self._refuse_outdated(prepared, "run the Job again")
-            self._states[name].start_run(prepared)
+            state.start_run(prepared)
 
-        result = self._submit_workload(rerun, name)
+        result = self._submit_workload(run, name)
         assert result is not None
         return result
 

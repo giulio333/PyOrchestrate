@@ -439,7 +439,7 @@ class CommandHandler:
             elif command == "cancel_job":
                 status = engine.cancel(args[0])
             elif command == "rerun_job":
-                status = engine.rerun(args[0])
+                status = engine.run_job(args[0])
             else:
                 status = engine.workload(args[0])
         except KeyError as error:

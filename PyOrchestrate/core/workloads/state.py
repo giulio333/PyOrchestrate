@@ -128,6 +128,15 @@ class Instance:
         return self.ready_since + min_ready_time
 
 
+class JobTicket(NamedTuple):
+    """What the start of a run was decided on, to notice what changes meanwhile."""
+
+    run_id: UUID
+    spec_version: int
+    spec: JobSpec
+    """As applied, with the ConfigMap references to resolve."""
+
+
 @dataclass
 class Run:
     """One execution of a Job, or the whole life of a Deployment."""
