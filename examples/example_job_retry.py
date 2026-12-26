@@ -26,6 +26,9 @@ class Download(BaseThreadAgent):
         path: str = "./"
 
     def execute(self) -> None:
+        """
+        Try to download the file from the server, if possible.
+        """
         super().execute()
         self.logger.info(f"Attempt {self.runtime.attempt}")
 
