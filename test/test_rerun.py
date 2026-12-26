@@ -15,6 +15,7 @@ from PyOrchestrate import (
 )
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.attempt import OutcomeKind
+from PyOrchestrate.core.utilities.validation import check
 from PyOrchestrate.core.workloads.controller import WorkloadTypeError
 from test.test_workload_lifecycle import Failing, Finite, wait_for
 
@@ -204,10 +205,11 @@ def recorder() -> tuple[type, list]:
             title: str = ""
             other: list = []
 
-            def validate(self):
+            @check("title", "could not derive title")
+            def derive_title(self) -> bool:
                 # Derived, as a Config of a user may do.
                 self.title = f"<{self.label}>"
-                return super().validate()
+                return True
 
         config: Config
 
@@ -289,10 +291,11 @@ def test_a_validator_that_breaks_refuses_the_run_as_any_other_reason(engine):
         broken = False
 
         class Config(BaseThreadAgent.Config):
-            def validate(self):
+            @check("region", "could not check region")
+            def check_region(self) -> bool:
                 if Fragile.broken:
                     raise KeyError("region")
-                return super().validate()
+                return True
 
         def execute(self):
             super().execute()
@@ -313,10 +316,11 @@ def test_of_two_reruns_at_once_one_is_refused(engine):
 
     class Slow(BaseThreadAgent):
         class Config(BaseThreadAgent.Config):
-            def validate(self):
+            @check("label", "could not check concurrent run")
+            def check_concurrent_run(self) -> bool:
                 if Slow.meet:
                     together.wait(5)
-                return super().validate()
+                return True
 
         meet = False
         runs: list = []
@@ -344,12 +348,13 @@ def test_a_rerun_decided_on_an_older_run_is_refused(engine):
         """Its Config lets the other rerun go first, and waits for its result."""
 
         class Config(BaseThreadAgent.Config):
-            def validate(self):
+            @check("label", "could not check current run")
+            def check_current_run(self) -> bool:
                 if Late.armed:
                     Late.armed = False
                     engine.rerun("late")
                     ended(engine, "late")
-                return super().validate()
+                return True
 
         armed = False
 
@@ -372,11 +377,12 @@ def test_a_config_map_that_changes_meanwhile_refuses_the_run(engine):
         class Config(BaseThreadAgent.Config):
             label: str = ""
 
-            def validate(self):
+            @check("label", "could not check ConfigMap")
+            def check_config_map(self) -> bool:
                 if Moving.armed:
                     Moving.armed = False
                     engine.apply_config_map(ConfigMapSpec("site", {"label": "b"}))
-                return super().validate()
+                return True
 
         armed = False
 

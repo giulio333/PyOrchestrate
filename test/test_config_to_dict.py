@@ -11,7 +11,7 @@ import unittest
 from PyOrchestrate.core.agent import PeriodicThreadAgent
 from PyOrchestrate.core.base import BaseClassConfig
 from PyOrchestrate.core.base.utilities import LoggerConfig
-from PyOrchestrate.core.utilities.validation import ValidationPolicy
+from PyOrchestrate.core.utilities.validation import ValidationPolicy, check
 
 
 class DeepConfig(PeriodicThreadAgent.Config):
@@ -19,6 +19,10 @@ class DeepConfig(PeriodicThreadAgent.Config):
 
     execution_interval = 2.0
     retries = 3
+
+    @check("retries", "must be nonnegative")
+    def retries_in_range(self) -> bool:
+        return self.retries >= 0
 
 
 class TestConfigToDict(unittest.TestCase):
@@ -61,10 +65,10 @@ class TestConfigToDict(unittest.TestCase):
         self.assertEqual(config.endpoint, result["endpoint"])
 
     def test_methods_are_not_reported_as_settings(self):
-        """validate() lives in the same class dict as the settings."""
+        """Configuration rules live in the same class dict as the settings."""
         result = DeepConfig().to_dict()
 
-        self.assertNotIn("validate", result)
+        self.assertNotIn("retries_in_range", result)
         self.assertNotIn("to_dict", result)
 
     def test_result_is_json_serializable(self):

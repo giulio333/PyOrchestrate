@@ -1,15 +1,16 @@
 import inspect
 import logging
+from collections.abc import Callable
 from dataclasses import asdict, is_dataclass
 from enum import Enum
-from typing import Any, List, TypeAlias, final
+from typing import Any, ClassVar, TypeAlias, final
 
 from loguru import logger
 
 from PyOrchestrate.utilities.logguru import LoggerFactory
 from PyOrchestrate.core.base.utilities import LoggerConfig
 from PyOrchestrate.core.utilities.validation import (
-    ValidationResult,
+    _ValidationResult,
     ValidationPolicy,
     ConfigValidationError,
     ConfigValidationWarning,
@@ -137,6 +138,40 @@ class BaseClassConfig:
     logger_config: LoggerConfig = LoggerConfig()
     validation_policy: ValidationPolicy = ValidationPolicy()
 
+    _config_checks: ClassVar[
+        tuple[tuple[Callable[..., bool], _ValidationResult], ...]
+    ] = ()
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        if inspect.isroutine(inspect.getattr_static(cls, "validate", None)):
+            raise TypeError(
+                f"{cls.__qualname__}.validate() has been removed. "
+                "Declare configuration rules with @check."
+            )
+
+        rules: dict[str, tuple[Callable[..., bool], _ValidationResult]] = {}
+        # Read the least specific classes first so the effective Python MRO wins.
+        for base in reversed(cls.__mro__):
+            for name, method in vars(base).items():
+                result = (
+                    getattr(method, "_config_check", None)
+                    if inspect.isfunction(method)
+                    else None
+                )
+                if isinstance(result, _ValidationResult):
+                    rules[name] = (method, result)
+                else:
+                    rules.pop(name, None)
+
+        for name in ("_validate", "_config_checks"):
+            if name in rules:
+                raise TypeError(
+                    f"{cls.__qualname__}.{name} is reserved for configuration "
+                    "validation. Choose another @check method name."
+                )
+        cls._config_checks = tuple(rules.values())
+
     def __init__(
         self,
         logger_config: LoggerConfig | None = None,
@@ -152,50 +187,24 @@ class BaseClassConfig:
         # store user-defined attributes
         self._custom_attr: dict[str, Any] = kwargs
 
-    def _validate(self):
-        """
-        Validates the configuration settings.
-
-        This method performs configuration validation and raises ConfigValidationError if
-        validation fails based on the configured ValidationPolicy.
-
-        Returns:
-            List[ValidationResult]: List of validation results.
-
-        Raises:
-            ConfigValidationError: If the configuration is invalid and policy requires it.
-            ConfigValidationWarning: If the configuration has warnings and policy requires it.
-        """
-        results = self.validate()
-
-        # Filter out invalid results
-        invalid_results = [r for r in results if not r.is_valid]
-
-        if invalid_results:
-            raise_type = self.validation_policy.should_raise(invalid_results)
+    def _validate(self) -> list[_ValidationResult]:
+        """Run the declared rules and apply the configured validation policy."""
+        results = [
+            result
+            for method, result in type(self)._config_checks
+            if method(self) is not True
+        ]
+        if results:
+            raise_type = self.validation_policy.should_raise(results)
             if raise_type == "error":
                 raise ConfigValidationError(
-                    "Validation failed",
-                    invalid_results,
-                    config_class=self.__class__.__name__,
+                    "Validation failed", results, type(self).__name__
                 )
-            elif raise_type == "warning":
+            if raise_type == "warning":
                 raise ConfigValidationWarning(
-                    "Validation warnings",
-                    invalid_results,
-                    config_class=self.__class__.__name__,
+                    "Validation warnings", results, type(self).__name__
                 )
-
         return results
-
-    def validate(self) -> List[ValidationResult]:
-        """
-        Override this method to implement custom validation logic in derived classes.
-
-        Returns:
-            List[ValidationResult]: List of validation results.
-        """
-        return []
 
     def to_dict(self) -> dict:
         """
@@ -361,8 +370,7 @@ class BaseClass:
             If the configuration has warnings, a `ConfigValidationWarning` is raised.
 
         Warning:
-            Do not override this method. If you need to implement custom validation logic,
-            override the `validate` method in the `Config` class.
+            Declare custom rules with `@check` on methods of the `Config` class.
 
         Raises:
             ConfigValidationError: If the configuration is invalid.

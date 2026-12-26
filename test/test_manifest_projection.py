@@ -25,6 +25,7 @@ from PyOrchestrate.core.utilities.command_handler import (
     CommandHandler,
     CommandPermissions,
 )
+from PyOrchestrate.core.utilities.validation import check
 from PyOrchestrate.manifest.compiler import CommandsConfig, compile_manifest
 from PyOrchestrate.manifest.projection import commands_of
 from PyOrchestrate.manifest.runtime import (
@@ -601,9 +602,10 @@ def test_a_lost_value_of_any_type_is_described(start):
         class Config(Worker.Config):
             target: Any = None
 
-            def validate(self):
+            @check("target", "could not resolve target")
+            def resolve_target(self) -> bool:
                 self.target = Path(self.target or "/")
-                return []
+                return True
 
     engine = start()
     engine.apply_config_map(ConfigMapSpec("shared", {"target": "/data"}))

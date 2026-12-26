@@ -20,6 +20,7 @@ from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.base.utilities import LoggerConfig
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.capabilities.service import ServiceSpec
+from PyOrchestrate.core.utilities.validation import check
 from PyOrchestrate.core.workloads.spec import (
     config_from_values,
     describe_template,
@@ -49,11 +50,12 @@ class Sample(Waiting):
         path: Path = Path("/x")
         loose = 3
 
-        def validate(self):
+        @check("limit", "could not check limit")
+        def check_limit(self) -> bool:
             if self.limit == 99:
                 validating.set()
                 assert release.wait(10)
-            return []
+            return True
 
     config: Config
 

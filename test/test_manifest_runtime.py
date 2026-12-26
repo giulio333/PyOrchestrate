@@ -11,6 +11,7 @@ import pytest
 from PyOrchestrate import Orchestrator, RunMode
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.core.utilities.validation import check
 from PyOrchestrate.core.workloads.state import RevisionCount
 from PyOrchestrate.manifest import commands
 from PyOrchestrate.manifest.compiler import compile_manifest
@@ -33,13 +34,14 @@ class Server(BaseThreadAgent):
         label: str = "default"
         broken: bool = False
 
-        def validate(self):
+        @check("label", "could not check label")
+        def check_label(self) -> bool:
             if self.label == SENTINEL:
                 raise ValueError(f"cannot use {self.label}")
             if self.label == "blocking":
                 validating.set()
                 assert release.wait(10)
-            return []
+            return True
 
     config: Config
 
@@ -398,13 +400,13 @@ def test_apply_overrides_a_manual_scale(runtime, document):
 
 def test_a_deployment_is_validated_only_while_compiling(runtime, document, monkeypatch):
     validated: list[str] = []
-    validate = Server.Config.validate
+    validate = Server.Config._validate
 
     def counted(config):
         validated.append(config.label)
         return validate(config)
 
-    monkeypatch.setattr(Server.Config, "validate", counted)
+    monkeypatch.setattr(Server.Config, "_validate", counted)
     document["deployments"]["standalone"]["config"]["label"] = "two"
     _, live = runtime._read()
     validated.clear()

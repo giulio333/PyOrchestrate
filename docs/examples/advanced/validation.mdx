@@ -1,8 +1,7 @@
 ---
 title: Validation and Orchestrator
+description: Add configuration rules to an agent and handle failures with an orchestrator.
 ---
-
-# Custom Validation and Orchestrator Example
 
 This advanced example demonstrates how to implement custom validation for agent configurations and how to use the Orchestrator to manage multiple agents with different validation states.
 
@@ -24,12 +23,7 @@ For a detailed explanation of how validation works in PyOrchestrate, please refe
 Let's create a `SimpleAgent` that includes custom configuration validation:
 
 ```python
-from typing import List
-from PyOrchestrate.core.utilities.validation import (
-    ValidationResult,
-    ValidationSeverity,
-    ValidationPolicy,
-)
+from PyOrchestrate.core.utilities.validation import ValidationPolicy, check
 from PyOrchestrate.core.agent.base_agent import BaseProcessAgent
 
 
@@ -37,36 +31,19 @@ class SimpleAgent(BaseProcessAgent):
     """Minimal agent that only logs the threshold value."""
 
     class Config(BaseProcessAgent.Config):
-        """Configuration with a single custom field and simple validation."""
+        """Configuration with a threshold and a debug setting."""
 
         threshold: int = 10
         debug: bool = True
         validation_policy = ValidationPolicy(ignore_warnings=True, ignore_errors=False)
 
-        def validate(self) -> List[ValidationResult]:
-            results = super().validate()
-            
-            # Add custom validation for threshold
-            if self.threshold < 0 or self.threshold > 30:
-                results.append(
-                    ValidationResult(
-                        field="threshold",
-                        message="Threshold must be between 0 and 30.",
-                        severity=ValidationSeverity.ERROR,
-                    )
-                )
-                
-            # Add warning for debug mode
-            if self.debug:
-                results.append(
-                    ValidationResult(
-                        field="debug",
-                        message="Debug mode is enabled.",
-                        severity=ValidationSeverity.WARNING,
-                    )
-                )
-                
-            return results
+        @check("threshold", "Threshold must be between 0 and 30.")
+        def threshold_in_range(self) -> bool:
+            return 0 <= self.threshold <= 30
+
+        @check("debug", "Debug mode is enabled.", severity="warning")
+        def debug_is_off(self) -> bool:
+            return not self.debug
 
     config: Config
 
@@ -135,15 +112,8 @@ Here's the complete code example with imports and main execution:
 """
 Simple example of custom validation and usage of Orchestrator.
 """
-from typing import List
-from datetime import datetime
-import time
-from PyOrchestrate.core.utilities.validation import (
-    ValidationResult,
-    ValidationSeverity,
-    ValidationPolicy,
-)
-from PyOrchestrate.core.agent.base_agent import BaseProcessAgent, ServiceMessage
+from PyOrchestrate.core.utilities.validation import ValidationPolicy, check
+from PyOrchestrate.core.agent.base_agent import BaseProcessAgent
 from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
 
 
@@ -151,31 +121,19 @@ class SimpleAgent(BaseProcessAgent):
     """Minimal agent that only logs the threshold value."""
 
     class Config(BaseProcessAgent.Config):
-        """Configuration with a single custom field and simple validation."""
+        """Configuration with a threshold and a debug setting."""
 
         threshold: int = 10
         debug: bool = True
         validation_policy = ValidationPolicy(ignore_warnings=True, ignore_errors=False)
 
-        def validate(self) -> List[ValidationResult]:
-            results = super().validate()
-            if self.threshold < 0 or self.threshold > 30:
-                results.append(
-                    ValidationResult(
-                        field="threshold",
-                        message="Threshold must be between 0 and 30.",
-                        severity=ValidationSeverity.ERROR,
-                    )
-                )
-            if self.debug:
-                results.append(
-                    ValidationResult(
-                        field="debug",
-                        message="Debug mode is enabled.",
-                        severity=ValidationSeverity.WARNING,
-                    )
-                )
-            return results
+        @check("threshold", "Threshold must be between 0 and 30.")
+        def threshold_in_range(self) -> bool:
+            return 0 <= self.threshold <= 30
+
+        @check("debug", "Debug mode is enabled.", severity="warning")
+        def debug_is_off(self) -> bool:
+            return not self.debug
 
     config: Config
 

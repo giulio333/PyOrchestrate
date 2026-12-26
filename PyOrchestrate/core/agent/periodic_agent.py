@@ -1,12 +1,12 @@
 import threading
 from abc import abstractmethod, ABC
-from typing import final, List, TypeAlias
+from typing import final, TypeAlias
 import multiprocessing
 
 from PyOrchestrate.core.agent.looping_agent import LoopingAgent, LoopingAgentConfig
 from PyOrchestrate.core.base.exceptions import RecoverableException
 from PyOrchestrate.utilities.periodic_timer import PeriodicTimer
-from PyOrchestrate.core.utilities.validation import ValidationResult, ValidationSeverity
+from PyOrchestrate.core.utilities.validation import check
 
 
 class PeriodicAgentConfig(LoopingAgentConfig):
@@ -68,34 +68,21 @@ class PeriodicAgentConfig(LoopingAgentConfig):
         if delay_compensation is not None:
             self.delay_compensation = delay_compensation
 
-    def validate(self) -> List[ValidationResult]:
-        """
-        Perform PeriodicAgent-specific validation.
+    @check(
+        "execution_interval",
+        "Execution interval must be greater than 0.",
+        severity="critical",
+    )
+    def _execution_interval_is_positive(self) -> bool:
+        return self.execution_interval > 0
 
-        Returns:
-            List[ValidationResult]: List of validation results.
-        """
-        results = super().validate()
-
-        if self.execution_interval <= 0:
-            results.append(
-                ValidationResult(
-                    field="execution_interval",
-                    message="Execution interval must be greater than 0.",
-                    severity=ValidationSeverity.CRITICAL,
-                )
-            )
-
-        if not isinstance(self.delay_compensation, bool):
-            results.append(
-                ValidationResult(
-                    field="delay_compensation",
-                    message="Delay compensation must be a boolean.",
-                    severity=ValidationSeverity.CRITICAL,
-                )
-            )
-
-        return results
+    @check(
+        "delay_compensation",
+        "Delay compensation must be a boolean.",
+        severity="critical",
+    )
+    def _delay_compensation_is_boolean(self) -> bool:
+        return isinstance(self.delay_compensation, bool)
 
 
 class PeriodicAgent(LoopingAgent):

@@ -458,19 +458,11 @@ survivors = orchestrator.shutdown()
 
 ## Validazione
 
-La configurazione viene validata quando l'orchestrator viene creato. Puoi anche esaminare direttamente i risultati della validazione:
-
-```python
-config = Orchestrator.Config(
-    enable_command_interface=True,
-    command_zmq_address="tcp://127.0.0.1:5555",
-)
-
-for result in config.validate():
-    print(result.severity, result.field, result.message)
-```
-
-Quando l'interfaccia di comando è abilitata, `command_zmq_address` deve avere un valore non vuoto.
+L'orchestrator valida la configurazione durante la costruzione. Una regola
+bloccante solleva `ConfigValidationError` con i campi e i relativi messaggi.
+Quando l'interfaccia di comando è abilitata, `command_zmq_address` deve avere
+un valore non vuoto. La [guida alla validazione](/it/learn/config_and_validation#validazione)
+descrive la policy.
 
 ## Container
 

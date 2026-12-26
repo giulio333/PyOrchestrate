@@ -8,7 +8,7 @@ import pytest
 from PyOrchestrate import ConfigMapRef, ConfigMapSpec, RouteSpec, ServiceSpec
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.capabilities import capability
-from PyOrchestrate.core.utilities.validation import ValidationResult
+from PyOrchestrate.core.utilities.validation import check
 from PyOrchestrate.core.workloads.config_map import (
     PreparedConfigMap,
     prepare_config_map,
@@ -27,12 +27,15 @@ class ReportWorker(BaseThreadAgent):
         checked: str = "ok"
         raising: str = "ok"
 
-        def validate(self):
+        @check("raising", "could not check value")
+        def check_raising(self) -> bool:
             if self.raising != "ok":
                 raise ValueError(f"cannot use {self.raising}")
-            if self.checked != "ok":
-                return [ValidationResult("checked", f"cannot use {self.checked}")]
-            return []
+            return True
+
+        @check("checked", f"cannot use {SENTINEL}")
+        def check_value(self) -> bool:
+            return self.checked == "ok"
 
     config: Config
 

@@ -7,7 +7,7 @@ import pytest
 
 from PyOrchestrate import AgentTemplate, ConfigMapRef, ConfigMapSpec, DeploymentSpec
 from PyOrchestrate.core.agent import BaseThreadAgent
-from PyOrchestrate.core.utilities.validation import ValidationResult
+from PyOrchestrate.core.utilities.validation import check
 from PyOrchestrate.core.workloads.config_map import prepare_config_map
 from PyOrchestrate.core.workloads.spec import prepare_spec
 from test import test_workload_lifecycle
@@ -26,12 +26,11 @@ class Worker(BaseThreadAgent):
         read_only: int = property(lambda self: 1)
         _private: int = 1
 
-        def validate(self):
-            if self.limit < 0:
-                return [ValidationResult("limit", "must be nonnegative")]
+        @check("limit", "must be nonnegative")
+        def check_limit(self) -> bool:
             if self.limit == 42:
                 self.limit = True
-            return []
+            return self.limit >= 0
 
     def execute(self):
         super().execute()
@@ -134,11 +133,12 @@ def test_apply_rejects_referenced_map_changed_during_validation(engine, changed)
 
     class Validated(Worker):
         class Config(Worker.Config):
-            def validate(self):
+            @check("limit", "could not check bound values")
+            def check_bound_values(self) -> bool:
                 seen.append((self.limit, self.delay))
                 entered.set()
                 assert release.wait(5)
-                return super().validate()
+                return True
 
     engine.apply_config_map(ConfigMapSpec("defaults", {"batch": 1, "delay": 1.0}))
     spec = deployment(

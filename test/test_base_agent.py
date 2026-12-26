@@ -10,8 +10,7 @@ from PyOrchestrate.core.agent.base_agent import (
 from PyOrchestrate.core.utilities.validation import (
     ConfigValidationError,
     ValidationPolicy,
-    ValidationResult,
-    ValidationSeverity,
+    check,
 )
 
 from PyOrchestrate.core.base.utilities import LoggerConfig
@@ -44,16 +43,9 @@ class TestBaseAgent(unittest.TestCase):
             custom_value = "custom_value"
             validation_policy = ValidationPolicy()
 
-            def validate(self):
-                results = super().validate()
-                if not isinstance(self.custom_value, str):
-                    results.append(
-                        ValidationResult(
-                            field="custom_value",
-                            message="custom_value must be a string.",
-                            severity=ValidationSeverity.ERROR,
-                        )
-                    )
+            @check("custom_value", "custom_value must be a string.")
+            def custom_value_is_text(self) -> bool:
+                return isinstance(self.custom_value, str)
 
         def execute(self):
             super().execute()
@@ -162,7 +154,7 @@ class TestBaseAgent(unittest.TestCase):
         self.config._validate.assert_called_once()
 
     def test_validate_config_propagates_config_validation_error(self):
-        """Test that ConfigValidationError from config.validate is propagated"""
+        """Test that ConfigValidationError from config._validate is propagated"""
 
         self.agent.logger = MagicMock()
         fake_error = ConfigValidationError("validation failed", [])

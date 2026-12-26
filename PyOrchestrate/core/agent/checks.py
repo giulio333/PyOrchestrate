@@ -112,7 +112,7 @@ def _final_overridden(
     cls: type, template: Template, owners: dict[str, type]
 ) -> Iterator[Check]:
     work = next((hook.name for hook in template.hooks if hook.required), "pre_runner")
-    hints = {"stop": "on_stop()", "validate_config": "Config.validate()"}
+    hints = {"stop": "on_stop()", "validate_config": "a @check method on Config"}
     for name in (*template.managed, "validate_config"):
         value = vars(owners[name])[name] if name in owners else None
         if not isinstance(value, FunctionType):
