@@ -80,7 +80,7 @@ def _worth_logging(record: logging.LogRecord) -> bool:
     return not (reading and isinstance(status, int) and status < 400)
 
 
-# A cancel or a rerun reads no body. Declaring one makes "Try it out" on /docs send the JSON
+# A cancel or a run reads no body. Declaring one makes "Try it out" on /docs send the JSON
 # type a browser needs, and leaves a POST without a body as it was.
 _EMPTY_BODY = {
     "requestBody": {
@@ -302,14 +302,14 @@ class PyOrchestrateWebServer:
         ):
             return workload_response("cancel_job", [name], write=True)
 
-        @self.app.post("/api/workloads/{name:path}/rerun", openapi_extra=_EMPTY_BODY)
-        def rerun_job(
+        @self.app.post("/api/workloads/{name:path}/run", openapi_extra=_EMPTY_BODY)
+        def run_job(
             name: str,
             token: Optional[str] = (
                 Depends(auth_dependency) if auth_dependency else None
             ),
         ):
-            return workload_response("rerun_job", [name], write=True)
+            return workload_response("run_job", [name], write=True)
 
         @self.app.get("/api/orchestrator/stats")
         def get_stats(

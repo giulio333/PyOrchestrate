@@ -27,8 +27,8 @@ from test.test_workload_lifecycle import Finite, wait_for
 
 NO_CONTROL = "Start pyorchestrate-web with --allow-control to change anything."
 NOT_ALLOWED = (
-    "The orchestrator does not allow scale, cancel and rerun: add scale_workload, "
-    "cancel_job and rerun_job to its command permissions, or use the development "
+    "The orchestrator does not allow scale, cancel and run: add scale_workload, "
+    "cancel_job and run_job to its command permissions, or use the development "
     "preset."
 )
 NOT_TOLD = (
@@ -70,12 +70,12 @@ def web(address: str, **config) -> TestClient:
     "allow_control, allowed, can, reason",
     [
         (False, None, set(), NO_CONTROL),
-        (True, None, {"scale", "cancel", "rerun"}, None),
-        (True, "development", {"scale", "cancel", "rerun"}, None),
+        (True, None, {"scale", "cancel", "run"}, None),
+        (True, "development", {"scale", "cancel", "run"}, None),
         (True, "production", set(), NOT_ALLOWED),
         (True, {"commands", "scale_workload"}, {"scale"}, None),
         (True, {"commands", "cancel_job"}, {"cancel"}, None),
-        (True, {"commands", "rerun_job"}, {"rerun"}, None),
+        (True, {"commands", "run_job"}, {"run"}, None),
         (True, {"commands", "status"}, set(), NOT_ALLOWED),
         # Without `commands` there is no telling what else is allowed.
         (True, {"status", "scale_workload"}, set(), NOT_TOLD),
@@ -96,7 +96,7 @@ def test_console_says_what_can_be_done(allow_control, allowed, can, reason):
         "socket": address,
         "can_scale": "scale" in can,
         "can_cancel": "cancel" in can,
-        "can_rerun": "rerun" in can,
+        "can_run": "run" in can,
         "read_only": reason,
     }
 

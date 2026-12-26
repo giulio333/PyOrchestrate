@@ -130,7 +130,7 @@ def test_history_filters_by_agent(orchestrator):
 
 
 PROD_ADDRESS = "tcp://127.0.0.1:5672"
-CONTROL_TOOLS = {"scale_workload", "cancel_job", "rerun_job"}
+CONTROL_TOOLS = {"scale_workload", "cancel_job", "run_job"}
 
 
 @pytest.fixture
@@ -165,8 +165,8 @@ def test_control_tools_listed_with_allow_control_and_not_read_only(orchestrator)
     assert control["scale_workload"].annotations.destructive_hint is False
     assert control["cancel_job"].annotations.destructive_hint is True
     # It carries out the work of the Job, once more for each call.
-    assert control["rerun_job"].annotations.destructive_hint is True
-    assert control["rerun_job"].annotations.idempotent_hint is not True
+    assert control["run_job"].annotations.destructive_hint is True
+    assert control["run_job"].annotations.idempotent_hint is not True
 
 
 def test_control_denied_by_orchestrator_is_tool_error(production_orchestrator):
@@ -176,17 +176,17 @@ def test_control_denied_by_orchestrator_is_tool_error(production_orchestrator):
         call(server, "cancel_job", {"name": "worker"})
 
 
-def test_rerun_runs_an_ended_job_again(orchestrator):
+def test_run_job_runs_an_ended_job_again(orchestrator):
     orchestrator.apply(JobSpec("report", AgentTemplate(Finite)))
     wait_until(lambda: orchestrator.workload("report").result is not None, timeout=5)
     server = create_server(ADDRESS, allow_control=True)
     first = call(server, "workload_status", {"name": "report"})
 
-    second = call(server, "rerun_job", {"name": "report"})
+    second = call(server, "run_job", {"name": "report"})
 
     assert second["workload_id"] != first["workload_id"]
     with pytest.raises(ToolError, match="409: 'worker' is not a Job"):
-        call(server, "rerun_job", {"name": "worker"})
+        call(server, "run_job", {"name": "worker"})
 
 
 def test_unreachable_orchestrator_is_tool_error():

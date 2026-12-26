@@ -242,11 +242,11 @@ def test_workload_commands_publish_same_state():
         engine.shutdown()
 
 
-def test_rerun_job_runs_an_ended_job_again(engine):
+def test_run_job_runs_an_ended_job_again(engine):
     first = send(engine, "workload_status", ["once"])
     assert first["result"] == "succeeded"
 
-    second = send(engine, "rerun_job", ["once"])
+    second = send(engine, "run_job", ["once"])
 
     assert second.keys() == first.keys()
     assert second["name"] == "once"
@@ -255,7 +255,17 @@ def test_rerun_job_runs_an_ended_job_again(engine):
     assert str(engine.workload("once").workload_id) == second["workload_id"]
 
 
-def test_rerun_job_says_why_it_is_refused(engine):
+def test_a_job_that_never_ran_is_told_apart_and_run(engine):
+    engine.apply(JobSpec("idle", Finite, start="manual"))
+    idle = send(engine, "workload_status", ["idle"])
+    assert (idle["start"], idle["runs_started"], idle["result"]) == ("manual", 0, None)
+    assert idle["edited_since_run"] is False
+    run = send(engine, "run_job", ["idle"])
+    assert run["runs_started"] == 1
+    assert run["workload_id"] != idle["workload_id"]
+
+
+def test_run_job_says_why_it_is_refused(engine):
     from PyOrchestrate import ConfigMapRef, ConfigMapSpec
 
     # The one free slot of three is taken, so the last Job waits.
@@ -279,17 +289,17 @@ def test_rerun_job_says_why_it_is_refused(engine):
         ([1], 400, "Invalid arguments"),
     ]:
         with pytest.raises(CommandException, match=reason) as error:
-            send(engine, "rerun_job", args)
+            send(engine, "run_job", args)
         assert error.value.code == code, args
     engine.stop()
     with pytest.raises(CommandException) as error:
-        send(engine, "rerun_job", ["once"])
+        send(engine, "run_job", ["once"])
     assert error.value.code == 409
 
 
-def test_rerun_job_has_a_permission_of_its_own(engine):
+def test_run_job_has_a_permission_of_its_own(engine):
     allowed = {
-        name: "rerun_job" in CommandPermissions.get_preset(name)
+        name: "run_job" in CommandPermissions.get_preset(name)
         for name in ("development", "production", "read_only", "monitoring")
     }
     assert allowed == {
@@ -298,13 +308,13 @@ def test_rerun_job_has_a_permission_of_its_own(engine):
         "read_only": False,
         "monitoring": False,
     }
-    assert "rerun_job" in CommandHandler(engine).allowed_commands
+    assert "run_job" in CommandHandler(engine).allowed_commands
     for commands in ("production", {"cancel_job"}):
         with pytest.raises(CommandException, match="not allowed") as error:
-            CommandHandler(engine, commands).execute_command("rerun_job", ["once"])
+            CommandHandler(engine, commands).execute_command("run_job", ["once"])
         assert error.value.code == 403
-    handler = CommandHandler(engine, {"rerun_job"})
-    assert handler.execute_command("rerun_job", ["once"])["name"] == "once"
+    handler = CommandHandler(engine, {"run_job"})
+    assert handler.execute_command("run_job", ["once"])["name"] == "once"
 
 
 def test_workload_readers_publish_the_same_revision_metadata(tmp_path):

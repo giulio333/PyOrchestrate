@@ -41,13 +41,13 @@ def test_a_job_with_a_slash_is_cancelled():
     assert response.json()["data"]["name"] == SLASHED
 
 
-@pytest.mark.parametrize("name", [SLASHED, "a/rerun"])
+@pytest.mark.parametrize("name", [SLASHED, "a/run", "run"])
 def test_a_job_with_a_slash_runs_again(name):
     with running() as engine:
         first = engine.apply(JobSpec(name, AgentTemplate(Finite)))
         wait_for(lambda: engine.workload(name).result is not None)
         with web(engine.config.command_zmq_address, allow_control=True) as client:
-            response = client.post(f"{path(name)}/rerun")
+            response = client.post(f"{path(name)}/run")
 
     assert response.status_code == 200, response.text
     data = response.json()["data"]

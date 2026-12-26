@@ -249,7 +249,7 @@ def create_server(
     """Build an MCP server exposing the orchestrator at ``address``.
 
     The read-only tools, ``list_capabilities`` included, are always
-    registered; ``scale_workload``, ``cancel_job`` and ``rerun_job`` only with
+    registered; ``scale_workload``, ``cancel_job`` and ``run_job`` only with
     ``allow_control``, and ``shutdown`` never. The orchestrator's
     ``allowed_commands`` still decide what is permitted: a command it denies
     comes back as a tool error. The orchestrator is not contacted here: it may
@@ -362,9 +362,9 @@ def create_server(
             """Cancel a Job."""
             return send("cancel_job", [name])
 
-        @server.tool(name="rerun_job", annotations=_SIDE_EFFECTS)
-        def rerun_job(name: str) -> Dict[str, Any]:
-            """Run a Job that has ended again, from the beginning."""
-            return send("rerun_job", [name])
+        @server.tool(name="run_job", annotations=_SIDE_EFFECTS)
+        def run_job(name: str) -> Dict[str, Any]:
+            """Run a Job from the beginning, for the first time or again."""
+            return send("run_job", [name])
 
     return server
