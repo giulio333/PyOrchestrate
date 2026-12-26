@@ -51,6 +51,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Breaking:** an agent reads which run it is on in `self.runtime.attempt`: in a Job,
+  1 at the first attempt and 2 at the first retry. `runtime` is read-only, so an agent
+  that assigns its own `self.runtime` now raises `AttributeError`: rename that
+  attribute. See [Jobs](https://pyorchestrate.mintlify.app/learn/orchestrator/jobs).
+- `examples/example_job_retry.py` shows `max_attempts`: a Job that succeeds at the
+  third attempt. The [Jobs](https://pyorchestrate.mintlify.app/learn/orchestrator/jobs)
+  page now states the delays between attempts.
 - A `GET` on the address of a gateway Route lists the capabilities you can call there,
   with their descriptions and arguments, so opening it in a browser tells how to use it
   instead of answering `405`. It never runs a capability. A gateway without a token

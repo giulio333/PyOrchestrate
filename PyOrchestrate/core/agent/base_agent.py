@@ -10,6 +10,7 @@ from abc import ABC, abstractmethod
 from typing import final, Protocol, Literal, Optional, TypeAlias, Any
 from enum import Enum
 from functools import partial
+from dataclasses import dataclass
 
 from PyOrchestrate.core.attempt import (
     AttemptKey,
@@ -117,6 +118,24 @@ def _discard_blocked_sigint() -> None:
     if signal.SIGINT in signal.pthread_sigmask(signal.SIG_BLOCK, ()):
         signal.signal(signal.SIGINT, lambda signum, frame: None)
         signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
+
+
+@dataclass(frozen=True)
+class AgentRuntime:
+    """What the orchestrator knows about one run of an agent, in `self.runtime`."""
+
+    attempt: int
+    """Which start of the agent's place in its workload this is, from 1.
+
+    In a Job it is the attempt number: 1, then 2 at the first retry. It starts
+    again from 1 when the Job is run again with `rerun`.
+
+    In a Deployment it counts how many times this replica was started,
+    replacements after a successful exit included: it is not a number of
+    failures.
+
+    It is 0 for an agent started without an orchestrator.
+    """
 
 
 class BaseAgent(BaseClass, ABC):
@@ -308,6 +327,12 @@ class BaseAgent(BaseClass, ABC):
         """Queue of capability requests for this generation, if any."""
         # Pickled with the agent when it starts in a spawned process.
         self._logger_defaults = _LoggerDefaults()
+
+    @property
+    @final
+    def runtime(self) -> AgentRuntime:
+        """What the orchestrator knows about this run of the agent. Read-only."""
+        return AgentRuntime(attempt=self.generation_id)
 
     def call_service(
         self,

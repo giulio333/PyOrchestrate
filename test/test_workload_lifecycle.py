@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator
-from PyOrchestrate.core.agent.base_agent import BaseThreadAgent
+from PyOrchestrate.core.agent.base_agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.agent.periodic_agent import (
     PeriodicProcessAgent,
     PeriodicThreadAgent,
@@ -37,6 +37,24 @@ class CountThread(CountRuns, PeriodicThreadAgent):
 
 
 class CountProcess(CountRuns, PeriodicProcessAgent):
+    pass
+
+
+class RecordAttempt:
+    def execute(self):
+        super().execute()
+        self.attempt = "a name of the user's own"
+        with Path(self.config.path).open("a") as stream:
+            stream.write(f"{self.runtime.attempt}\n")
+        if self.runtime.attempt < 2:
+            raise RuntimeError("not yet")
+
+
+class RecordThread(RecordAttempt, BaseThreadAgent):
+    pass
+
+
+class RecordProcess(RecordAttempt, BaseProcessAgent):
     pass
 
 
@@ -253,3 +271,25 @@ def test_uninspectable_event_callback_does_not_strand_the_controller(engine):
     engine.apply(JobSpec("finite", AgentTemplate(Finite)))
     wait_for(lambda: engine.workload("finite").result is OutcomeKind.SUCCEEDED)
     assert engine.worker_pool.occupied_count == 0
+
+
+@pytest.mark.parametrize("agent", [RecordThread, RecordProcess])
+def test_attempt_counts_the_runs_of_a_job_from_one(engine, agent, tmp_path):
+    path = tmp_path / "attempts"
+    config = agent.Config(path=path)
+    engine.apply(JobSpec("job", AgentTemplate(agent, config), max_attempts=2))
+    wait_for(lambda: engine.workload("job").result is OutcomeKind.SUCCEEDED)
+    assert path.read_text().splitlines() == ["1", "2"]
+
+    engine.rerun("job")
+    wait_for(lambda: engine.workload("job").result is OutcomeKind.SUCCEEDED)
+    assert path.read_text().splitlines() == ["1", "2", "1", "2"]
+
+
+def test_runtime_is_read_only_and_has_no_attempt_without_an_orchestrator():
+    agent = Finite()
+    assert agent.runtime.attempt == 0
+    with pytest.raises(AttributeError):
+        agent.runtime.attempt = 5
+    with pytest.raises(AttributeError):
+        agent.runtime = None

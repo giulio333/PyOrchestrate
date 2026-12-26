@@ -28,6 +28,10 @@ Con la modalità predefinita `STOP_ON_EMPTY`, `join()` attende il Job e arresta 
 
 Applica nuovamente la stessa specifica effettiva per ottenere il Job esistente, incluso il risultato finale. Per eseguirlo di nuovo, usa [`rerun`](#rieseguire-un-job). Un retry riparte dall'inizio, a meno che l'agent non usi un checkpoint.
 
+Il tentativo successivo parte 1, 2, 4, 8 e 16 secondi dopo quello fallito, poi ogni 30 secondi. L'[esempio sul retry](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_job_retry.py) esegue un Job che riesce al terzo tentativo.
+
+L'agent può leggere in `self.runtime.attempt` a quale tentativo si trova, a partire da 1: vedi [`AgentRuntime`](/api/agent). Ciò che deve sopravvivere a un retry resta comunque fuori dall'agent.
+
 Usa `orchestrator.cancel("report")` per annullare un Job attivo. L'annullamento restituisce uno snapshot della richiesta accettata mentre il tentativo completa l'arresto. Per un'attività che deve rimanere attiva, usa un [Deployment](/it/learn/orchestrator/deployments).
 
 ## Rieseguire un Job

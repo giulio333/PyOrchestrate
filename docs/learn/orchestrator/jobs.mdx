@@ -36,6 +36,14 @@ including its terminal result. To run it again, use
 [`rerun`](#run-a-job-again). A retry executes from the beginning unless the agent
 uses a checkpoint.
 
+The next attempt starts 1, 2, 4, 8 and 16 seconds after a failed one, then every
+30 seconds. The [retry example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_job_retry.py)
+runs a Job that succeeds at its third attempt.
+
+The agent can read which attempt it is on in `self.runtime.attempt`, starting at 1,
+see [`AgentRuntime`](/api/agent). What has to survive a retry still belongs outside
+the agent.
+
 Use `orchestrator.cancel("report")` to cancel an active Job. Cancellation
 returns a snapshot of accepted intent while the attempt finishes stopping.
 For work that should stay active, use a [Deployment](/learn/orchestrator/deployments).
