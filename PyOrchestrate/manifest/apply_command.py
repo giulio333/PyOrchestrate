@@ -101,10 +101,10 @@ def execute_apply(args: argparse.Namespace) -> int:
         table = args.format == "table"
         print(_format(result) if table else json.dumps(result, indent=2), flush=True)
         if args.wait is not None and not args.dry_run:
-            deployments = document["deployments"]
+            deployments = document.get("deployments", {})
             assert isinstance(deployments, dict)  # accepted by the orchestrator
             _wait(args.socket, list(deployments), args.wait)
-            if table:
+            if table and deployments:
                 print("Every Deployment is ready")
     except Exception as error:
         print(f"Error: {error}", file=sys.stderr)

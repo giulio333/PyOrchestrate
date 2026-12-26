@@ -17,8 +17,9 @@ from typing import NoReturn
 
 from PyOrchestrate.core.agent.base_agent import AgentProtocol, BaseAgent
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
+from PyOrchestrate.core.utilities.command_handler import CommandPermissions
 from PyOrchestrate.core.workloads.config_map import prepare_config_map
-from PyOrchestrate.core.workloads.spec import prepare_spec
+from PyOrchestrate.core.workloads.spec import WorkloadSpec, prepare_spec
 from PyOrchestrate.manifest.compiler import (
     CommandsConfig,
     CompiledManifest,
@@ -122,12 +123,14 @@ def _admit(
     """Start the engine and hand it every resource, unless a stop arrives."""
     orchestrator.manifest_runtime = ManifestRuntime(orchestrator, manifest, agents)
     maps = {spec.name: prepare_config_map(spec) for spec in manifest.config_maps}
-    deployments = []
-    # Before taking the lock, because clients would wait for the validators.
-    for deployment in manifest.deployments:
+    workloads = []
+    # Before taking the lock, because clients would wait for the validators. The Jobs
+    # come last: they may call the Deployments.
+    specs: tuple[WorkloadSpec, ...] = (*manifest.deployments, *manifest.jobs)
+    for spec in specs:
         if stopping():
             return
-        deployments.append(prepare_spec(deployment, config_maps=maps))
+        workloads.append(prepare_spec(spec, config_maps=maps))
     # As one change: a client sees all the resources, at generation 1.
     with orchestrator._changing():
         for service in manifest.services:
@@ -135,13 +138,32 @@ def _admit(
         orchestrator.start()
         for config_map in manifest.config_maps:
             orchestrator.apply_config_map(config_map)
-        for prepared in deployments:
+        for prepared in workloads:
             if stopping():
                 return
-            orchestrator._accept(prepared)
+            orchestrator._accept(prepared, managed=True)
     address = orchestrator.gateway_address
     suffix = f" (gateway: http://{address[0]}:{address[1]})" if address else ""
     print(f"Manifest started{suffix}", flush=True)
+
+
+def _warn_of_stranded_jobs(
+    manifest: CompiledManifest, commands: CommandsConfig | None
+) -> None:
+    """Name the ``manual`` Jobs that will wait forever, because no client can run them."""
+    jobs = [job.name for job in manifest.jobs if job.start == "manual"]
+    if commands is None:
+        why = "the command interface is off"
+    elif "run_job" not in CommandPermissions.get_preset(commands.allow):
+        why = f"the commands allowed ({commands.allow}) do not include run_job"
+    else:
+        return
+    if jobs:
+        print(
+            f"Warning: {why}, so nobody can run these Jobs: {', '.join(jobs)}",
+            file=sys.stderr,
+            flush=True,
+        )
 
 
 def run_manifest(
@@ -154,7 +176,9 @@ def run_manifest(
 
     Call it from the main thread, the only one that can handle signals.
     ``Manifest started`` on stdout means the resources were admitted, not that
-    the replicas are ready.
+    the replicas are ready. Jobs run as they would in any orchestrator, and it stays
+    up when they have ended. The ``manual`` ones that no client is allowed to run are
+    named on stderr.
 
     Args:
         manifest: The validated specs.
@@ -169,6 +193,7 @@ def run_manifest(
     commands = manifest.commands
     if command_port is not None:
         commands = replace(commands or CommandsConfig(), port=command_port)
+    _warn_of_stranded_jobs(manifest, commands)
     with _stop_signals() as stopping:
         orchestrator = Orchestrator(
             Orchestrator.Config(

@@ -98,6 +98,23 @@ class Worker(BaseThreadAgent):
 """
 
 
+JOBS_MODULE = """
+from PyOrchestrate.core.agent import BaseThreadAgent
+
+
+class Report(BaseThreadAgent):
+    def execute(self):
+        super().execute()
+"""
+
+JOBS = """
+version: 1
+jobs:
+  now: {agent: Report}
+  later: {agent: Report, start: manual, maxAttempts: 2}
+  other: {agent: Report, start: manual}
+"""
+
 WORKER = """
 version: 1
 deployments:
@@ -128,17 +145,20 @@ def run_cli(*args: str, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
 
 
 @contextmanager
-def running(*args: str, cwd: Path = ROOT) -> Iterator[subprocess.Popen[str]]:
-    """Start the CLI and always leave no process behind."""
-    process = subprocess.Popen(
-        cli("run", *args),
-        cwd=cwd,
-        env=environment(),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-        start_new_session=True,
-    )
+def running(
+    *args: str, cwd: Path = ROOT, errors: Path = Path(os.devnull)
+) -> Iterator[subprocess.Popen[str]]:
+    """Start the CLI, with stderr in ``errors``, and leave no process behind."""
+    with errors.open("w") as stderr:
+        process = subprocess.Popen(
+            cli("run", *args),
+            cwd=cwd,
+            env=environment(),
+            stdout=subprocess.PIPE,
+            stderr=stderr,
+            text=True,
+            start_new_session=True,
+        )
     try:
         yield process
     finally:
@@ -181,21 +201,25 @@ def assert_bindable(port: int) -> None:
         sock.listen()
 
 
-def wait_ready(port: int, workload: str, count: int) -> dict:
+def ask(port: int, command: str, *args: str) -> dict:
+    answer = request(
+        f"tcp://127.0.0.1:{port}", command, list(args), sender="test", timeout=5
+    )
+    return answer.get("data") or {}
+
+
+def wait_status(port: int, workload: str, **expected: object) -> dict:
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
-        answer = request(
-            f"tcp://127.0.0.1:{port}",
-            "workload_status",
-            [workload],
-            sender="test",
-            timeout=5,
-        )
-        data = answer.get("data") or {}
-        if data.get("ready") == count:
+        data = ask(port, "workload_status", workload)
+        if expected.items() <= data.items():
             return data
         time.sleep(0.1)
-    raise AssertionError(f"{workload} did not reach {count} ready replicas")
+    raise AssertionError(f"{workload} did not reach {expected}")
+
+
+def wait_ready(port: int, workload: str, count: int) -> dict:
+    return wait_status(port, workload, ready=count)
 
 
 def example_copy(tmp_path: Path, gateway_port: int) -> Path:
@@ -214,6 +238,8 @@ def agents_dir(tmp_path: Path) -> Path:
     (folder / "forked_agents.py").write_text(FORKED_MODULE)
     (folder / "cooperative_agents.py").write_text(COOPERATIVE_MODULE)
     (folder / "stuck_agents.py").write_text(STUCK_MODULE)
+    (folder / "jobs_agents.py").write_text(JOBS_MODULE)
+    (folder / "jobs.yaml").write_text(JOBS)
     (folder / "exiting_agents.py").write_text("import sys; sys.exit(0)")
     (folder / "empty_agents.py").write_text("from manifest_agents import Worker\n")
     (folder / "app.yaml").write_text(WORKER)
@@ -442,3 +468,71 @@ def test_manifest_decides_which_commands_are_allowed(tmp_path):
             "scale", "workers", "2", "--socket", f"tcp://127.0.0.1:{other}"
         )
         assert "not allowed" in denied.stdout
+
+
+JOBS_ARGS = ("-f", "jobs.yaml", "--agents", "jobs_agents")
+
+
+def test_validate_accepts_a_file_of_jobs_only(tmp_path):
+    result = run_cli("validate", *JOBS_ARGS, cwd=agents_dir(tmp_path))
+    assert (result.returncode, result.stdout) == (0, "Manifest valid\n")
+    assert result.stderr == ""
+
+
+def test_run_of_jobs_only_runs_them_and_stays_up(tmp_path):
+    folder, port = agents_dir(tmp_path), free_port()
+    (folder / "jobs.yaml").write_text(
+        JOBS + f"orchestrator: {{commands: {{port: {port}, allow: development}}}}\n"
+    )
+    with running(*JOBS_ARGS, cwd=folder, errors=tmp_path / "errors") as process:
+        assert first_line(process) == "Manifest started"
+        wait_status(port, "now", result="succeeded", runs_started=1)
+        wait_status(port, "later", start="manual", runs_started=0, result=None)
+        assert ask(port, "get_manifest")["generation"] == 1
+        run_cli("run-job", "later", "--socket", f"tcp://127.0.0.1:{port}")
+        wait_status(port, "later", result="succeeded", runs_started=1)
+        time.sleep(0.5)
+        assert process.poll() is None
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(20) == 0
+    assert "Warning: " not in (tmp_path / "errors").read_text()
+
+
+@pytest.mark.parametrize(
+    ("commands", "with_port", "why"),
+    [
+        (False, False, "the command interface is off"),
+        # The option opens the interface with the default preset.
+        (False, True, "the commands allowed (production) do not include run_job"),
+        (True, False, "the commands allowed (production) do not include run_job"),
+    ],
+)
+def test_run_warns_of_the_jobs_nobody_can_run(tmp_path, commands, with_port, why):
+    folder, port, errors = agents_dir(tmp_path), free_port(), tmp_path / "errors"
+    if commands:
+        (folder / "jobs.yaml").write_text(
+            JOBS + f"orchestrator: {{commands: {{port: {port}}}}}\n"
+        )
+    options = ("--command-port", str(port)) if with_port else ()
+    with running(*JOBS_ARGS, *options, cwd=folder, errors=errors) as process:
+        assert first_line(process) == "Manifest started"
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(20) == 0
+    lines = [ln for ln in errors.read_text().splitlines() if "Warning: " in ln]
+    assert lines == [f"Warning: {why}, so nobody can run these Jobs: later, other"]
+
+
+def test_wait_works_on_a_file_without_deployments(tmp_path):
+    folder, port = agents_dir(tmp_path), free_port()
+    (folder / "jobs.yaml").write_text(
+        JOBS + f"orchestrator: {{commands: {{port: {port}, allow: development}}}}\n"
+    )
+    with running(*JOBS_ARGS, cwd=folder) as process:
+        assert first_line(process) == "Manifest started"
+        address = f"tcp://127.0.0.1:{port}"
+        result = run_cli(
+            *("apply", "-f", "jobs.yaml", "--wait", "5", "--socket", address),
+            cwd=folder,
+        )
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout == "No changes (generation 1)\n"
