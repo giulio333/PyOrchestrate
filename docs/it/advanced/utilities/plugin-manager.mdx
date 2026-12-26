@@ -34,11 +34,13 @@ I plugin vengono inizializzati e finalizzati nell'ordine in cui i loro nomi veng
 |---|---|
 | `set_owner(owner)` | Memorizza il proprietario, individua i plugin se necessario, poi chiama `plugin.set_owner(owner)` |
 | `plugin_info()` | Scrive nel log i nomi e i tipi dei plugin individuati quando esiste un proprietario |
-| `initialize_plugins()` | Chiama `initialize()` su ogni plugin individuato |
+| `initialize_plugins()` | Chiama `initialize()` su ogni plugin individuato. Con `enforce_required=True` applica anche `required`, come descritto sotto |
 | `finalize_plugins()` | Esegue la finalizzazione dei plugin individuati. Con `raise_errors=True`, propaga il primo errore dopo aver dato agli altri la possibilità di fare pulizia. |
 | `get_plugin(name)` | Restituisce il plugin con quel nome o `None` |
 
-Le eccezioni di un singolo plugin vengono scritte nel log e il manager prosegue con gli altri. Questo isolamento significa anche che un errore di inizializzazione non viene risollevato automaticamente all'agent o all'orchestrator proprietario.
+Le eccezioni di un singolo plugin vengono scritte nel log e il manager prosegue con gli altri.
+
+Gli agent chiamano `initialize_plugins(enforce_required=True)`. L'errore di un plugin con `required` a `True` solleva allora `RuntimeError`, che fa fallire il tentativo prima di `setup()`, e vengono finalizzati solo i plugin raggiunti fino a quel momento. Un plugin facoltativo che fallisce viene finalizzato subito ed escluso da `finalize_plugins()`. L'orchestrator inizializza i propri plugin senza `enforce_required`, quindi su di loro `required` non ha effetto.
 
 ## Ciclo di vita gestito dal framework
 

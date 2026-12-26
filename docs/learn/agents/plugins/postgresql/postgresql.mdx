@@ -1,0 +1,106 @@
+---
+title: PostgreSQL
+description: Give an agent a PostgreSQL connection of its own.
+---
+
+`PostgreSQLPlugin` opens one [psycopg](https://www.psycopg.org/psycopg3/docs/)
+connection for an agent before `setup()` and closes it when the agent stops. Use it
+when the agent reads or writes a PostgreSQL database.
+
+It needs the `postgresql` extra:
+
+<CodeGroup>
+
+```bash uv
+uv add "PyOrchestrate[postgresql] @ git+https://github.com/giulio333/PyOrchestrate.git"
+```
+
+```bash pip
+pip install "PyOrchestrate[postgresql] @ git+https://github.com/giulio333/PyOrchestrate.git"
+```
+
+</CodeGroup>
+
+## Query the database
+
+The plugin reads the connection string from the environment variable you name:
+
+```bash
+export DATABASE_URL="host=localhost dbname=app user=app password=your-password"
+```
+
+```python
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.core.plugins.postgresql import PostgreSQLPlugin
+
+
+class Report(BaseThreadAgent):
+    class Plugin(BaseThreadAgent.Plugin):
+        db: PostgreSQLPlugin
+
+    plugin: Plugin
+
+    def execute(self) -> None:
+        super().execute()
+        row = self.plugin.db.connection.execute("SELECT %s::int", (42,)).fetchone()
+        self.logger.info(f"PostgreSQL returned {row}")
+
+
+plugin = Report.Plugin(db=PostgreSQLPlugin(dsn_env="DATABASE_URL", required=True))
+orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+orchestrator.start()
+orchestrator.apply(
+    JobSpec("report", AgentTemplate(Report, plugin=plugin), max_attempts=3)
+)
+orchestrator.join()
+```
+
+The agent logs `PostgreSQL returned (42,)` and the Job succeeds.
+
+## Other ways to set the connection
+
+You can also give PostgreSQL's connection parameters to the plugin, such as `host`,
+`port` or `sslmode`. With `dsn_env` too, they override the string:
+
+```python
+PostgreSQLPlugin(
+    host="localhost", dbname="app", user="app", password_env="APP_DB_PASSWORD"
+)
+```
+
+- `password_env` names the variable that holds the password. A `password` parameter
+  is refused, to keep it out of your code.
+- What you do not give comes from `PGHOST`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`
+  and the `~/.pgpass` file, so `PostgreSQLPlugin()` alone can be enough.
+
+## Required or optional
+
+With `required=True`, an agent that cannot connect does not start: the attempt
+fails. A [Job](/learn/orchestrator/jobs) tries again up to `max_attempts`, a
+[Deployment](/learn/orchestrator/deployments) replaces it.
+
+With the default, `required=False`, the failure is logged and the agent starts.
+Check `available` before you use the connection:
+
+```python
+def execute(self) -> None:
+    super().execute()
+    if not self.plugin.db.available:
+        self.logger.info("Continuing without PostgreSQL")
+        return
+```
+
+## The connection
+
+- **One per agent.** A retry or a replacement is a new agent and opens its own.
+- **Autocommit.** Group statements with `with self.plugin.db.connection.transaction():`.
+- **No reconnection.** If the connection closes, `available` is `False` and
+  `connection` raises `RuntimeError`.
+- **Timeout.** `connect_timeout` is 3 seconds by default, for each host. PostgreSQL's
+  client library waits at least 2.
+- **Errors in the log** name the kind of failure and the parameters you gave, never
+  their values: the driver's message can contain them.
+
+See [/api/plugins](/api/plugins) for the signatures and the
+[PostgreSQL example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/postgresql_agent.py) for an optional connection.

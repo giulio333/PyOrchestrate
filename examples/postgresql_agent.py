@@ -1,8 +1,11 @@
 """Query PostgreSQL with an agent-owned connection.
 
 Run with `uv run --extra postgresql python -m examples.postgresql_agent`
-after setting PYORCHESTRATE_POSTGRES_DSN. Use --optional to allow the agent
-to start and log a fallback message if PostgreSQL is unavailable.
+after setting PYORCHESTRATE_POSTGRES_DSN. The plugin is not required: without
+a database the Job still runs, and says so in its log.
+
+The orchestrator stays up (`RunMode.DAEMON`): stop it with Ctrl+C or
+`uv run pyorchestrate shutdown`.
 
 For a local test server, initialize a temporary PostgreSQL cluster with
 `initdb` and SCRAM authentication, then start it with `pg_ctl` bound to
@@ -13,8 +16,7 @@ connection string and run:
 `uv run --extra postgresql pytest -q test/test_postgresql_integration.py`.
 """
 
-import argparse
-
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator, RunMode
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.plugins.postgresql import PostgreSQLPlugin
 
@@ -23,7 +25,10 @@ class ReadDatabaseAgent(BaseThreadAgent):
     class Plugin(BaseThreadAgent.Plugin):
         db: PostgreSQLPlugin
 
+    plugin: Plugin
+
     def execute(self) -> None:
+        super().execute()
         db = self.plugin.db
         if not db.available:
             self.logger.info("Continuing without PostgreSQL")
@@ -34,18 +39,17 @@ class ReadDatabaseAgent(BaseThreadAgent):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--optional", action="store_true")
-    args = parser.parse_args()
-    agent = ReadDatabaseAgent(
-        plugin=ReadDatabaseAgent.Plugin(
-            db=PostgreSQLPlugin(
-                dsn_env="PYORCHESTRATE_POSTGRES_DSN", required=not args.optional
-            )
+    plugin = ReadDatabaseAgent.Plugin(
+        db=PostgreSQLPlugin(
+            dsn_env="PYORCHESTRATE_POSTGRES_DSN", required=False, connect_timeout=10
         )
     )
-    agent.start()
-    agent.join()
+    orchestrator = Orchestrator(Orchestrator.Config(run_mode=RunMode.DAEMON))
+    orchestrator.start()
+    orchestrator.apply(
+        JobSpec("read-database", AgentTemplate(ReadDatabaseAgent, plugin=plugin))
+    )
+    orchestrator.join()
 
 
 if __name__ == "__main__":

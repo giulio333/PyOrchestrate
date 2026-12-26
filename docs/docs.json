@@ -97,7 +97,8 @@
                   "learn/agents/plugins/zeromqpushpull/zeromqpushpull",
                   "learn/agents/plugins/zeromqrouterdealer/zeromqrouterdealer",
                   "learn/agents/plugins/zeromqpair/zeromqpair",
-                  "learn/agents/plugins/zeromqpoller/zeromqpoller"
+                  "learn/agents/plugins/zeromqpoller/zeromqpoller",
+                  "learn/agents/plugins/postgresql/postgresql"
                 ]
               }
             ]
@@ -261,7 +262,8 @@
                   "it/learn/agents/plugins/zeromqpushpull/zeromqpushpull",
                   "it/learn/agents/plugins/zeromqrouterdealer/zeromqrouterdealer",
                   "it/learn/agents/plugins/zeromqpair/zeromqpair",
-                  "it/learn/agents/plugins/zeromqpoller/zeromqpoller"
+                  "it/learn/agents/plugins/zeromqpoller/zeromqpoller",
+                  "it/learn/agents/plugins/postgresql/postgresql"
                 ]
               }
             ]

@@ -35,11 +35,13 @@ Plugins are initialized and finalized in the order their names are first found: 
 |---|---|
 | `set_owner(owner)` | Caches the owner, discovers plugins if needed, then calls `plugin.set_owner(owner)` |
 | `plugin_info()` | Logs discovered plugin names and types when an owner exists |
-| `initialize_plugins()` | Calls `initialize()` on every discovered plugin |
+| `initialize_plugins()` | Calls `initialize()` on every discovered plugin. With `enforce_required=True` it also enforces `required`, as below |
 | `finalize_plugins()` | Runs the discovered finalizers. With `raise_errors=True`, propagates the first failure after giving the rest a chance to clean up. |
 | `get_plugin(name)` | Returns the named plugin or `None` |
 
-Exceptions from an individual plugin are logged and the manager continues with the remaining plugins. This error isolation also means initialization failure is not automatically re-raised to the owning agent or orchestrator.
+Exceptions from an individual plugin are logged and the manager continues with the remaining plugins.
+
+Agents call `initialize_plugins(enforce_required=True)`. A failure of a plugin whose `required` is `True` then raises `RuntimeError`, which fails the attempt before `setup()`, and only the plugins reached by then are finalized. An optional plugin that fails is finalized at once and left out of `finalize_plugins()`. The orchestrator initializes its own plugins without `enforce_required`, so `required` has no effect on them.
 
 ## Framework-managed lifecycle
 

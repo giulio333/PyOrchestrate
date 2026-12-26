@@ -6,7 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
 from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.core.attempt import OutcomeKind
 from PyOrchestrate.core.plugins.postgresql import PostgreSQLPlugin
 
 
@@ -24,9 +26,10 @@ class Connection:
 def driver(monkeypatch):
     calls = []
 
-    def connect(dsn, *, connect_timeout, autocommit):
+    def connect(dsn, *, connect_timeout, autocommit, **parameters):
         connection = Connection()
         calls.append((dsn, connect_timeout, autocommit, connection))
+        connection.parameters = parameters
         return connection
 
     stub = SimpleNamespace(connect=connect, Error=RuntimeError)
@@ -94,9 +97,93 @@ def test_connection_error_does_not_expose_dsn(driver, monkeypatch):
     assert "secret-password" not in "".join(traceback.format_exception(error.value))
 
 
+def test_without_settings_the_client_library_finds_them(driver):
+    _, calls = driver
+    plugin = PostgreSQLPlugin()
+    plugin.initialize()
+    assert calls == [("", 3, True, plugin.connection)]
+    assert plugin.connection.parameters == {}
+
+
+def test_connection_parameters_reach_the_driver(driver):
+    _, calls = driver
+    plugin = PostgreSQLPlugin(
+        host="db", port=6432, sslmode="require", options="-c statement_timeout=5000"
+    )
+    plugin.initialize()
+    assert calls[0][0] == ""
+    assert plugin.connection.parameters == {
+        "host": "db",
+        "port": 6432,
+        "sslmode": "require",
+        "options": "-c statement_timeout=5000",
+    }
+
+
+def test_parameters_are_added_to_the_string_of_the_variable(driver):
+    _, calls = driver
+    plugin = PostgreSQLPlugin(dsn_env="TEST_DATABASE_DSN", application_name="worker")
+    plugin.initialize()
+    assert calls[0][0] == "dbname=example"
+    assert plugin.connection.parameters == {"application_name": "worker"}
+
+
+def test_password_is_read_from_its_variable_at_start(driver, monkeypatch):
+    plugin = PostgreSQLPlugin(host="db", password_env="TEST_DATABASE_PASSWORD")
+    monkeypatch.setenv("TEST_DATABASE_PASSWORD", "secret-password")
+    plugin.initialize()
+    assert plugin.connection.parameters == {
+        "host": "db",
+        "password": "secret-password",
+    }
+    assert "secret-password" not in repr(vars(plugin).get("parameters"))
+
+
+def test_missing_password_names_its_variable(driver, monkeypatch):
+    _, calls = driver
+    monkeypatch.delenv("TEST_DATABASE_PASSWORD", raising=False)
+    plugin = PostgreSQLPlugin(password_env="TEST_DATABASE_PASSWORD")
+    with pytest.raises(RuntimeError, match="TEST_DATABASE_PASSWORD"):
+        plugin.initialize()
+    assert not calls
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [{"password": "secret"}, {"autocommit": False}, {"conninfo": "x"}],
+)
+def test_parameters_the_plugin_sets_itself_are_refused(parameters):
+    with pytest.raises(ValueError, match=next(iter(parameters))):
+        PostgreSQLPlugin(**parameters)
+
+
+def test_parameters_are_plain_values():
+    with pytest.raises(ValueError, match="row_factory"):
+        PostgreSQLPlugin(row_factory=print)  # type: ignore[arg-type]
+
+
+def test_connection_error_names_the_parameters_and_no_value(driver):
+    stub, _ = driver
+
+    def rejected(*args, **kwargs):
+        raise stub.Error(f"Rejected {kwargs}")
+
+    stub.connect = rejected
+    plugin = PostgreSQLPlugin(hots="private-host")
+    with pytest.raises(RuntimeError, match="hots") as error:
+        plugin.initialize()
+    assert "private-host" not in "".join(traceback.format_exception(error.value))
+
+
 class WaitingDatabaseAgent(BaseThreadAgent):
     def execute(self):
         self.control_events.stop_event.wait(5)
+
+
+class FinishingDatabaseAgent(BaseThreadAgent):
+    def execute(self):
+        super().execute()
+        assert self.plugin.db.connection.parameters["host"] == "db"
 
 
 def test_thread_agents_own_independent_connections(driver):
@@ -126,3 +213,19 @@ def test_thread_agents_own_independent_connections(driver):
             agent.control_events.stop_event.set()
             agent.join(5)
     assert second_connection.close_calls == 1
+
+
+def test_a_job_gets_a_plugin_with_parameters(driver):
+    plugin = FinishingDatabaseAgent.Plugin(
+        db=PostgreSQLPlugin(host="db", dbname="app", required=True)
+    )
+    engine = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+    engine.start()
+    try:
+        engine.apply(
+            JobSpec("query", AgentTemplate(FinishingDatabaseAgent, plugin=plugin))
+        )
+        engine.join()
+    finally:
+        engine.shutdown()
+    assert engine.workload("query").result is OutcomeKind.SUCCEEDED

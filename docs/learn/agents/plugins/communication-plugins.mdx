@@ -99,6 +99,32 @@ What each one adds is the part that is genuinely its own:
 
 See [/api/plugins](/api/plugins) for the full signatures.
 
+## When a plugin cannot start
+
+An agent logs a plugin that fails to initialize, and starts without it. To make the
+start fail instead, set `required` on the plugin:
+
+```python
+import zmq
+from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.core.plugins import ZeroMQPushPull
+
+
+class RequiredPush(ZeroMQPushPull):
+    required = True
+
+
+class Sender(BaseThreadAgent):
+    class Plugin(BaseThreadAgent.Plugin):
+        results = RequiredPush("tcp://*:5557", zmq.PUSH)
+
+    plugin: Plugin
+```
+
+The attempt then fails before `setup()`: a Job tries again, a Deployment replaces the
+agent. [PostgreSQLPlugin](/learn/agents/plugins/postgresql/postgresql) takes
+`required` as an argument.
+
 ## Sharing one context
 
 ZeroMQ expects a single `zmq.Context` per process, and every socket plugin takes one as its optional `context` argument. Pass the same context to all of them and they share it; leave the argument out and each plugin builds one of its own.

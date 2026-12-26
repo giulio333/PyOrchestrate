@@ -94,6 +94,32 @@ Ogni plugin aggiunge il proprio comportamento specifico:
 
 Consulta [/api/plugins](/api/plugins) per le firme complete.
 
+## Quando un plugin non riesce a partire
+
+L'agent scrive nel log l'errore di un plugin che non si inizializza e parte senza.
+Per far fallire l'avvio, imposta `required` sul plugin:
+
+```python
+import zmq
+from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.core.plugins import ZeroMQPushPull
+
+
+class RequiredPush(ZeroMQPushPull):
+    required = True
+
+
+class Sender(BaseThreadAgent):
+    class Plugin(BaseThreadAgent.Plugin):
+        results = RequiredPush("tcp://*:5557", zmq.PUSH)
+
+    plugin: Plugin
+```
+
+Il tentativo fallisce allora prima di `setup()`: un Job riprova, un Deployment
+rimpiazza l'agent. [PostgreSQLPlugin](/it/learn/agents/plugins/postgresql/postgresql)
+accetta `required` come argomento.
+
 ## Condividere un contesto
 
 ZeroMQ prevede un solo `zmq.Context` per processo e ogni plugin socket ne accetta uno tramite l'argomento facoltativo `context`. Passa lo stesso contesto a tutti per condividerlo; se ometti l'argomento, ogni plugin ne crea uno proprio.

@@ -22,6 +22,11 @@ PyOrchestrate.core.plugins.com
 .. automodule:: PyOrchestrate.core.plugins.com
    :inherited-members:
 
+PyOrchestrate.core.plugins.postgresql
+-------------------------------------
+
+.. automodule:: PyOrchestrate.core.plugins.postgresql
+
 PyOrchestrate.core.plugins.heartbeat
 ------------------------------------
 

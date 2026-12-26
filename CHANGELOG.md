@@ -51,6 +51,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `PostgreSQLPlugin` gives an agent a PostgreSQL connection of its own. It takes a
+  connection string from an environment variable, PostgreSQL's connection parameters,
+  or nothing, and reads a password from the variable named in `password_env`. It needs
+  the new `postgresql` extra.
+  See [PostgreSQL](https://pyorchestrate.mintlify.app/learn/agents/plugins/postgresql/postgresql).
+- A plugin can be `required`: an agent that cannot initialize it fails the attempt
+  before `setup()`. An optional plugin that fails to initialize is still only logged,
+  and is now finalized at once rather than when the agent stops. See
+  [Communication Plugins](https://pyorchestrate.mintlify.app/learn/agents/plugins/communication-plugins).
 - **Breaking:** an agent reads which run it is on in `self.runtime.attempt`: in a Job,
   1 at the first attempt and 2 at the first retry. `runtime` is read-only, so an agent
   that assigns its own `self.runtime` now raises `AttributeError`: rename that
