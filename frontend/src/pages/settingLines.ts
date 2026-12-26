@@ -1,5 +1,6 @@
 // The settings of a workload, as the manifest of what is running has them.
 import type { Setting, SettingSource, SettingsView } from '../api/types';
+import { lookUp } from './Manifest/edits';
 
 export interface SettingLine {
     label: string;
@@ -18,12 +19,12 @@ const textOf = (setting: Setting | undefined) => {
 export function settingsOf(
     { view, code_only }: SettingSource, name: string, section: 'deployments' | 'jobs',
 ): SettingLine[] | null {
-    const items: Record<string, SettingsView> = view[section] ?? {};
-    if (!Object.hasOwn(items, name)) return null;
-    const { agent, config = {}, configRefs = {} } = items[name]!;
+    const item = lookUp<SettingsView>(view[section], name);
+    if (!item) return null;
+    const { agent, config = {}, configRefs = {} } = item;
     const set = Object.entries(config).map(([label, value]) => ({ label, value: textOf(value) }));
     const taken = Object.entries(configRefs).map(([label, { configMap, key = label }]) => (
-        { label, value: textOf(view.configMaps?.[String(configMap)]?.[String(key)]),
+        { label, value: textOf(lookUp(lookUp(view.configMaps, String(configMap)), String(key))),
             map: String(configMap) }));
     const inCode = code_only
         .filter(({ path }) => path[0] === section && path[1] === name && path.length > 2)

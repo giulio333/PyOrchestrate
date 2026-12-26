@@ -382,6 +382,18 @@ describe('the Jobs that are set in code', () => {
         expect(fileOf(removed, WORKLOADS)).not.toContain('managed');
     });
 
+    test('are not joined by one just removed whose run is still stopping', () => {
+        const [, , managed, launched] = WORKLOADS.map((item, i) =>
+            ({ ...item, workload_id: `run-${i}` }));
+        const left = [managed!, launched!];
+        const state = after(live, { type: 'received', live: manifest({ generation: 5 }), asked: 2,
+            workloads: left });
+        expect(codeJobs(state, left).map(({ name }) => name)).toEqual(['launched']);
+        expect(fileOf(state, left)).not.toContain('managed');
+        // The program may give the name to another one.
+        expect(codeJobs(state, [{ ...managed!, workload_id: 'other' }])).toHaveLength(1);
+    });
+
     test('keep their names for themselves, and so do those of the draft', () => {
         const removed = after(live, ...drafted(VIEW).slice(1));
         // Not `managed`, which can be written again.

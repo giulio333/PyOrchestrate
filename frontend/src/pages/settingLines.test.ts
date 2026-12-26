@@ -39,6 +39,13 @@ describe('the settings on the page of a workload', () => {
         ]);
     });
 
+    test('are not mistaken for what JavaScript has under a name', () => {
+        const view = { configMaps: {}, jobs: { a: { agent: 'A', configRefs: {
+            x: { configMap: 'constructor', key: 'name' } } } } };
+        expect(settingsOf({ view, code_only: [] }, 'a', 'jobs')![1])
+            .toEqual({ label: 'x', value: 'Not found', map: 'constructor' });
+    });
+
     test('are looked for in one section only', () => {
         expect(settingsOf(SOURCE, 'app', 'deployments'))
             .toEqual([{ label: 'Agent', value: 'Server' }, { label: 'size', value: '10.0' }]);

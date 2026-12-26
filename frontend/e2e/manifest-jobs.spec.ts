@@ -186,6 +186,30 @@ test.describe('a Job of the manifest', () => {
     });
 });
 
+test.describe('a Job slow to stop', () => {
+    test.use({ options: { server: ['--allow-control'], program: JOBS_FILE } });
+
+    test('removed, is not told as one of the program meanwhile', async ({ page, console }) => {
+        await openForm(page, console, 'download url');
+        await field(page, 'New Job name').fill('slow');
+        await page.getByLabel('New Job agent').selectOption('Slow');
+        await press(page, 'Add Job');
+        await preview(page);
+        await apply(page);
+        await expect(jobs(page)).toContainText('Running');
+        await press(page, 'Remove Job slow');
+        await preview(page);
+        await expect(change(page, 'slow')).toContainText('stops the current run');
+        await page.getByRole('checkbox', { name: 'Remove 1 resource' }).check();
+        await apply(page);
+        // It is still there, for the orchestrator.
+        expect((await fetch(`${console.url}/api/workloads/slow`)).status).toBe(200);
+        await expect(page.getByRole('button', { name: 'Edit Job slow' })).toHaveCount(0);
+        expect(await download(page)).not.toContain('slow');
+        expect((await fetch(`${console.url}/api/workloads/slow`)).status).toBe(200);
+    });
+});
+
 test('a Job of a program is corrected in the form and runs again', async ({ page, console }) => {
     await openForm(page, console);
     await together(page, /^download/, /Failed/, /Edit/);

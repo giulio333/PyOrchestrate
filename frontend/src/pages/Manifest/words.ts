@@ -106,10 +106,11 @@ export function jobState(job: Workload): string {
 
 /**
  * The Jobs that only the program manages. One of the manifest that the draft removes is
- * not among them: applying the draft, it goes.
+ * not among them: applying the draft, it goes, once its run has stopped.
  */
 export const codeJobs = (state: DraftState, workloads: Workload[], view = viewOf(state)) =>
-    workloads.filter(({ workload_type, name }) => workload_type === 'job'
+    workloads.filter(({ workload_type, name, workload_id }) => workload_type === 'job'
+        && !state.removed.includes(workload_id)
         && [view, state.live?.view].every(each => lookUp(each?.jobs, name) === undefined));
 
 /** What nothing else can be called. One that the draft has removed can be written again. */

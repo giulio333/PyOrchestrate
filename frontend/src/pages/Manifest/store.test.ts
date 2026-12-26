@@ -6,12 +6,14 @@ import { setToken } from '../../api/client';
 import { type Answer, type Fake, fakeFetch } from '../../api/fake';
 import wrongToken from '../../api/fixtures/error-wrong-token.json';
 import { askForManifest, ENGINE_KEY, engineError, engineQuery } from '../../api/queries';
+import type { EngineState } from '../../api/state';
 import type { ManifestState, ManifestView } from '../../api/types';
 import { baseOf, isPreviewed, viewOf, yamlOf } from './draft';
 import { renameRoute, setString, setText } from './edits';
 import { manifest, named, VIEW, viewWith } from './fake';
 import { keyOf } from './fields';
 import { DraftStore } from './store';
+import { codeJobs } from './words';
 
 const LIMIT = ['configMaps', 'site', 'limit'];
 const REPLICAS = ['deployments', 'collector', 'replicas'];
@@ -681,5 +683,65 @@ describe('a Job of the program', () => {
         await tick();
         expect(store.state.busy).toBe('reading');
         expect(baseOf(store.state).code_only).toEqual(named(JOB).code_only);
+    });
+
+    test('removed with a run still open is known by the page as gone', async () => {
+        const report = (name: string) => codeJobs(store.state,
+            client.getQueryData<EngineState>(ENGINE_KEY)!.workloads).map(item => item.name)
+            .includes(name);
+        expect(report(JOB)).toBe(true);
+        fake.manifest = running({ generation: 5, view: taken() });
+        await tick(2000);
+        fake.manifest = running({ generation: 6 });
+        await tick(2000);
+        expect(report(JOB)).toBe(false);
+    });
+
+    test('does not come over a text that is being written', async () => {
+        fake.jobs[JOB] = read();
+        const done = store.openJob(JOB);
+        store.type('mine');
+        await tick();
+        expect(await done).toBe(false);
+        expect(sent('/draft')).toEqual([]);
+        expect(store.state).toMatchObject({ draft: { yaml: 'mine' }, failure: null, opening: {
+            [JOB]: { failed: 'The YAML was being written. Press Edit again.' } } });
+    });
+
+    test('says that an apply came before it', async () => {
+        answers(drafted('two'), previewed(CHANGE), ok({ generation: 5 }));
+        void store.edit(setReplicas(2));
+        void store.preview();
+        await tick();
+        fake.jobs[JOB] = read();
+        fake.manifest = 'hang';
+        void store.apply();
+        const done = store.openJob(JOB);
+        await tick();
+        expect(await done).toBe(false);
+        expect(store.state.opening).toEqual(
+            { [JOB]: { failed: 'An apply was under way. Press Edit again.' } });
+    });
+
+    test('is read one at a time, however many the YAML names', async () => {
+        const [first, second] = [JOB, 'cleanup'];
+        fake.jobs[first!] = 'hang';
+        fake.jobs[second!] = read(named(second!));
+        answers(ok({ yaml: 'mine', view: viewWith(view => {
+            view.jobs = { [first!]: {}, [second!]: {} };
+        }) }));
+        store.type('mine');
+        await tick(1000);
+        expect(asked()).toHaveLength(1);
+        await tick(12_000);
+        expect(asked()).toHaveLength(2);
+        expect(Object.keys(store.state.opened)).toEqual([second]);
+    });
+
+    test('called __proto__ is not asked for without end', () => {
+        const name = '__proto__';
+        store.dispatch({ type: 'opening', name });
+        store.dispatch({ type: 'unopened', name, detail: 'no' });
+        expect(Object.entries(store.state.opening)).toEqual([[name, { failed: 'no' }]]);
     });
 });

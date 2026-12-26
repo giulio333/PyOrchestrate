@@ -58,13 +58,15 @@ export interface DraftState {
     opened: Record<string, NamedJob>;
     /** Those being read for the draft, and why one could not be. */
     opening: Record<string, { failed?: string }>;
+    /** The workload_id of the Jobs that left the manifest: their last run may still be stopping. */
+    removed: string[];
 }
 
 export const START: DraftState = {
     live: null, draft: null, routes: NO_ROUTES, previewed: null, previous: null, refused: {},
     elsewhere: [], busy: null, pending: 0, answered: 0, epoch: 0, typing: null, overriding: [],
     confirmed: false, applied: false, failure: null, stopped: null, adding: {},
-    opened: {}, opening: {},
+    opened: {}, opening: {}, removed: [],
 };
 
 export const yamlOf = ({ draft, live }: DraftState) => draft?.yaml ?? live?.yaml ?? '';

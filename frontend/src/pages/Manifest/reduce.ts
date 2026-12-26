@@ -1,5 +1,5 @@
 // What changes the state of the page, one action at a time.
-import type { ManifestState, ManifestView, NamedJob } from '../../api/types';
+import type { ManifestState, ManifestView, NamedJob, Workload } from '../../api/types';
 import { compare, differences } from './differences';
 import {
     type Draft, type DraftState, formOf, isEditing, isOnlyDrafted, isPreviewed, isWrong,
@@ -13,7 +13,8 @@ import { type Known, matched, replayed } from './routeIds';
 const LINES_KEPT = 20;
 
 interface Payloads {
-    received: { live: ManifestState; asked: number };
+    /** `workloads`: those read with it. */
+    received: { live: ManifestState; asked: number; workloads?: Workload[] };
     /** The new state cannot be read back: the server refuses to give it. */
     unread: object;
     typing: { key: string; on: boolean };
@@ -71,6 +72,15 @@ function moved(state: DraftState, live: ManifestState): DraftState {
     return { ...next, elsewhere: [...state.elsewhere, ...found].slice(-LINES_KEPT) };
 }
 
+/** The Jobs that the manifest had and `live` has not, with those that were gone before. */
+function removedBy(state: DraftState, live: ManifestState, workloads: Workload[]): string[] {
+    const left = workloads.filter(({ workload_type, name }) => workload_type === 'job'
+        && lookUp(state.live?.view.jobs, name) && !lookUp(live.view.jobs, name));
+    if (!left.length) return state.removed;
+    const listed = state.removed.filter(id => workloads.some(item => item.workload_id === id));
+    return [...new Set([...listed, ...left.map(item => item.workload_id)])];
+}
+
 type Handlers = {
     [K in keyof Payloads]: (state: DraftState, action: Payloads[K]) => DraftState;
 };
@@ -125,9 +135,10 @@ const jobs = {
     opened: (state, { job, instance }) => (instance === state.live?.instance
         ? { ...state, opened: { ...state.opened, [job.name]: job } } : state),
     unopened: (state, { name, detail }) => {
-        const opening = without(state.opening, name);
-        if (detail !== undefined) opening[name] = { failed: detail };
-        return { ...state, opening };
+        const others = without(state.opening, name);
+        // Not by assignment, for a Job called `__proto__`.
+        return { ...state, opening:
+            detail === undefined ? others : { ...others, [name]: { failed: detail } } };
     },
 } satisfies Partial<Handlers>;
 
@@ -147,11 +158,14 @@ const text = {
 } satisfies Partial<Handlers>;
 
 const submitting = {
-    received: (state, { live, asked }) => {
+    received: (state, { live, asked, workloads = [] }) => {
         const { busy, epoch } = state;
         if (asked < epoch || busy === 'preview' || busy === 'apply') return state;
         if (state.live && state.live.instance !== live.instance) {
-            state = { ...state, opened: {}, opening: {} };  // Of the one before.
+            state = { ...state, opened: {}, opening: {}, removed: [] };  // Of the one before.
+        } else {
+            const removed = removedBy(state, live, workloads);
+            if (removed !== state.removed) state = { ...state, removed };
         }
         const old = state.live;
         const same = (...names: (keyof ManifestState)[]) => names.every(k => old?.[k] === live[k]);

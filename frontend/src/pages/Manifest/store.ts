@@ -42,6 +42,8 @@ export class DraftStore {
     private timer: ReturnType<typeof setTimeout> | undefined;
     private lastRead: ManifestReading | null = null;
     private stopAsking: (() => void) | null = null;
+    /** The Jobs that the YAML names are being read. */
+    private isReading = false;
     private readonly client: QueryClient;
 
     constructor(client: QueryClient) {
@@ -66,7 +68,7 @@ export class DraftStore {
             this.stopAsking = null;
         }
         if (this.shown() !== before) this.tell();
-        this.readNamed();
+        void this.readNamed();
     };
 
     /** What is drawn is what there is, and nothing on its way will change it. */
@@ -94,13 +96,14 @@ export class DraftStore {
         const { data } = this.client.getQueryState<EngineState>(ENGINE_KEY) ?? {};
         const reading = data?.manifest;
         if (!reading || reading === this.lastRead) return;
+        const { workloads } = data;
         this.lastRead = reading;
         const { asked } = reading;
         if (!('state' in reading)) {
             if (asked >= this.state.epoch) this.dispatch({ type: 'unread' });
             return;
         }
-        this.dispatch({ type: 'received', live: reading.state, asked });
+        this.dispatch({ type: 'received', live: reading.state, asked, workloads });
         const { draft } = this.state;
         if (draft?.unchecked) void this.check(draft.yaml);
     }
@@ -200,23 +203,41 @@ export class DraftStore {
         if (this.isOpening(name)) return false;
         const job = await this.read(name);
         if (!job) return false;
-        const done = await this.edit(jobEdits(job));
-        this.dispatch({ type: 'unopened', name });
+        await this.queue;
+        if (!lookUp(this.state.opening, name)) return false;
+        const detail = this.whyNotNow();
+        const done = detail === undefined && await this.edit(jobEdits(job));
+        this.dispatch({ type: 'unopened', name, detail });
         return done;
     };
 
-    /** Reads the Jobs of the program that the YAML names, once each. */
-    private readNamed() {
+    /** What the person did while the Job was read, when it cannot be put in the draft. */
+    private whyNotNow(): string | undefined {
+        const { busy } = this.state;
+        if (busy === 'apply' || busy === 'reading') return 'An apply was under way. Press Edit again.';
+        // Its text would be written over, and nobody knows what it says.
+        return isUnread(this.state) ? 'The YAML was being written. Press Edit again.' : undefined;
+    }
+
+    /** A Job of the program that the YAML names, and nobody has asked for. */
+    private nextNamed(): string | undefined {
         const { state } = this;
-        if (!state.draft || isUnread(state) || state.busy) return;
+        if (!state.draft || isUnread(state) || state.busy) return undefined;
         const { data } = this.client.getQueryState<EngineState>(ENGINE_KEY) ?? {};
-        for (const { name, workload_type } of data?.workloads ?? []) {
-            const isUnknown = !lookUp(this.state.opened, name) && !lookUp(this.state.opening, name);
-            // One that the draft adds is nowhere to be read.
-            if (workload_type === 'job' && isUnknown && isOnlyDrafted(this.state, name)) {
-                void this.readForDraft(name);
-            }
+        // One that the draft adds is not among the workloads, and nowhere to be read.
+        return data?.workloads.find(({ name, workload_type }) => workload_type === 'job'
+            && !lookUp(state.opened, name) && !lookUp(state.opening, name)
+            && isOnlyDrafted(state, name))?.name;
+    }
+
+    /** Reads those that the YAML names, once each and one at a time: they may be hundreds. */
+    private async readNamed() {
+        if (this.isReading) return;
+        this.isReading = true;
+        for (let name = this.nextNamed(); name !== undefined; name = this.nextNamed()) {
+            await this.readForDraft(name);
         }
+        this.isReading = false;
     }
 
     private async readForDraft(name: string) {
@@ -224,11 +245,11 @@ export class DraftStore {
     }
 
     /** Those that the preview found otherwise than they were read. */
-    private readChanged(versions: Preview['jobs']) {
+    private async readChanged(versions: Preview['jobs']) {
         for (const [name, version] of Object.entries(versions)) {
             const isOld = lookUp(this.state.opened, name)?.version !== version;
             if (version !== null && isOld && isOnlyDrafted(this.state, name)
-                && !this.isOpening(name)) void this.readForDraft(name);
+                && !this.isOpening(name)) await this.readForDraft(name);
         }
     }
 
@@ -295,7 +316,7 @@ export class DraftStore {
         if (!answer) return;
         const { changes, jobs } = answer;
         this.dispatch({ type: 'previewed', yaml, instance, generation, changes, jobs });
-        this.readChanged(jobs);
+        void this.readChanged(jobs);
     };
 
     readonly apply = async () => {

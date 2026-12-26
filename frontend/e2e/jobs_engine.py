@@ -11,6 +11,7 @@ import multiprocessing
 import os
 from pathlib import Path
 import sys
+import time
 
 from PyOrchestrate import (
     AgentTemplate,
@@ -41,6 +42,15 @@ class Download(BaseThreadAgent):
         super().execute()
         if not self.config.url.endswith("/right"):
             raise RuntimeError("404 Not Found")
+
+
+class Slow(BaseThreadAgent):
+    """It takes its time to stop."""
+
+    def execute(self):
+        super().execute()
+        self.control_events.stop_event.wait()
+        time.sleep(4)
 
 
 def download(attempts: int) -> JobSpec:

@@ -512,7 +512,7 @@ La console non usa `history-stats`.
   className="hidden dark:block"
 />
 
-`/manifest` mostra Deployment, ConfigMap, Service, Route e slot worker dell'orchestrator, e li
+`/manifest` mostra Deployment, Job, ConfigMap, Service, Route e slot worker dell'orchestrator, e li
 modifica senza riavvio. Funziona allo stesso modo sia che l'abbia avviato
 [`pyorchestrate run`](/it/cli/configuration#eseguire-un-manifest-yaml) sia che l'abbia avviato un
 programma Python. Installa anche l'extra `manifest` e consenti le modifiche. Deve consentirle anche
@@ -592,11 +592,11 @@ file.
 </Warning>
 
 Ciò che un manifest non può esprimere viene mantenuto così com'è: vedi
-[Orchestrator avviati da Python](/it/cli/configuration#orchestrator-avviati-da-python).
-Le impostazioni di un Deployment o di un Job, i Service e le Route di questo tipo sono contrassegnati con
-`Set in code`; dove la pagina offre **Use a value instead**, un valore prende il posto
-dell'impostazione. Le impostazioni dell'orchestrator e del gateway
-sono solo nominate, in una riga: `Also set in code: gateway.host`.
+[Orchestrator avviati da Python](/it/cli/configuration#orchestrator-avviati-da-python). Le impostazioni
+di un Deployment o di un Job, i Service e le Route di questo tipo sono contrassegnati con `Set in code`;
+dove la pagina offre **Use a value instead**, un valore prende il posto dell'impostazione. Le
+impostazioni dell'orchestrator e del gateway sono solo nominate, in una riga:
+`Also set in code: gateway.host`.
 
 Un manifest richiede almeno un Deployment o un Job e, con una sezione `gateway`, una Route, quindi non puoi
 rimuovere gli ultimi rimasti. Un gateway avviato senza Route riceve qui la prima, senza riavvio. Quando
