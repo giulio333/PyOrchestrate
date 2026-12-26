@@ -10,6 +10,7 @@ from PyOrchestrate.core.base.base import BaseClass
 from PyOrchestrate.core.workloads.spec import (
     Declaration,
     DeploymentSpec,
+    JobSpec,
     PreparedSpec,
     TemplateRevision,
 )
@@ -38,6 +39,10 @@ class WorkloadSnapshot:
 
     name: str
     workload_id: UUID
+    """Of a Job, the identifier of its last run: each run has another one.
+
+    Before the first run it is provisional, and the event history never has it.
+    """
     workload_type: str
     desired_replicas: int | None
     queued: int
@@ -48,12 +53,22 @@ class WorkloadSnapshot:
     available: int
     """Replicas that have been ready for at least ``Config.min_ready_time``."""
     result: OutcomeKind | None
+    """How the last run of a Job ended; None while it is open or before the first."""
     attempts_started: int
     next_retry_delay: float | None
     reason: str | None
     spec_version: int
     template_revision: int
     instance_revisions: tuple[RevisionCount, ...]
+    start: str | None = None
+    """``"auto"`` or ``"manual"``; None for a Deployment."""
+    runs_started: int | None = None
+    """The runs since the Job was defined, 0 if it never ran; None for a Deployment."""
+    edited_since_run: bool | None = None
+    """Whether the next run of a Job uses another definition than the last one.
+
+    ``start`` and the values of the ConfigMaps do not count. None for a Deployment.
+    """
 
 
 @dataclass(frozen=True)
@@ -114,22 +129,99 @@ class Instance:
 
 
 @dataclass
+class Run:
+    """One execution of a Job, or the whole life of a Deployment."""
+
+    id: UUID = field(default_factory=uuid4)
+    attempts_started: int = 0
+    cancelled: bool = False
+    result: OutcomeKind | None = None
+    reason: str | None = None
+    # What a Job is edited into while it runs is for its next run.
+    revision: TemplateRevision | None = None
+    max_attempts: int | None = None
+    definition: tuple[object, ...] | None = None
+
+
+@dataclass
 class WorkloadState:
     prepared: PreparedSpec
     revision: TemplateRevision = field(init=False)
     spec_version: int = field(default=1, init=False)
     minimum_revision: int = field(default=1, init=False)
     """Instances of an older revision are superseded: a rollout replaces them."""
-    id: UUID = field(default_factory=uuid4)
     instances: dict[UUID, Instance] = field(default_factory=dict)
-    attempts_started: int = 0
-    cancelled: bool = False
     removing: bool = False
-    result: OutcomeKind | None = None
-    reason: str | None = None
+    run: Run | None = field(default=None, init=False)
+    """The last run of a Job, None before the first. A Deployment always has one."""
+    runs_started: int = field(default=0, init=False)
+    _provisional_id: UUID = field(default_factory=uuid4, init=False)
 
     def __post_init__(self) -> None:
         self.revision = self.prepared.revision(1)
+        if isinstance(self.prepared.spec, DeploymentSpec):
+            self.run = Run()
+
+    @property
+    def id(self) -> UUID:
+        return self._provisional_id if self.run is None else self.run.id
+
+    @property
+    def has_open_run(self) -> bool:
+        return self.run is not None and self.run.result is None
+
+    @property
+    def _definition(self) -> tuple[object, ...]:
+        """What the next run of a Job uses, whatever the ConfigMaps hold."""
+        spec = self.prepared.spec
+        assert isinstance(spec, JobSpec)
+        return self.prepared.definition_key, spec.max_attempts
+
+    @property
+    def edited_since_run(self) -> bool:
+        return self.run is not None and self.run.definition != self._definition
+
+    @property
+    def launch_revision(self) -> TemplateRevision:
+        """Return the revision a new instance runs."""
+        if self.run is None or self.run.revision is None:
+            return self.revision
+        return self.run.revision
+
+    def start_run(self, prepared: PreparedSpec | None = None) -> None:
+        """Begin another run of a Job, with its definition of now.
+
+        Args:
+            prepared: The same definition, with the values the ConfigMaps have now.
+        """
+        if prepared is not None:
+            self._accept_template(prepared)
+        spec = self.prepared.spec
+        assert isinstance(spec, JobSpec)
+        self.run = Run(
+            revision=self.revision,
+            max_attempts=spec.max_attempts,
+            definition=self._definition,
+        )
+        self.runs_started += 1
+
+    def update_job(self, prepared: PreparedSpec) -> None:
+        """Change what the next run uses; it starts nothing."""
+        previous, current = self.prepared.spec, prepared.spec
+        assert isinstance(previous, JobSpec) and isinstance(current, JobSpec)
+        if (
+            self.prepared.definition_key == prepared.definition_key
+            and previous.max_attempts == current.max_attempts
+            and previous.start == current.start
+        ):
+            return  # New values in a ConfigMap are read by the next run.
+        self.spec_version += 1
+        self._accept_template(prepared)
+
+    def _accept_template(self, prepared: PreparedSpec) -> None:
+        if prepared.template_key != self.revision.template_key:
+            self.revision = prepared.revision(self.revision.number + 1)
+        self.prepared = prepared
 
     @property
     def ref(self) -> WorkloadRef:
@@ -143,12 +235,10 @@ class WorkloadState:
             current, DeploymentSpec
         )
         changed = prepared.template_key != self.revision.template_key
-        if changed:
-            self.revision = prepared.revision(self.revision.number + 1)
         if changed or previous.replicas != current.replicas:
             self.spec_version += 1
-        # Equal settings may come from another source.
-        self.prepared = prepared
+        # Also when nothing changed: equal settings may come from another source.
+        self._accept_template(prepared)
 
     def accepted(self) -> AcceptedDeployment:
         spec, declaration = self.prepared.spec, self.prepared.declaration
@@ -184,6 +274,7 @@ class WorkloadState:
     @property
     def target(self) -> int:
         spec = self.prepared.spec
-        if self.cancelled or self.removing or self.result is not None:
+        run = self.run
+        if run is None or run.cancelled or run.result is not None or self.removing:
             return 0
         return spec.replicas if isinstance(spec, DeploymentSpec) else 1

@@ -63,11 +63,12 @@ def test_failure_backoff_has_cap_and_clean_exit_resets_streak():
 @pytest.mark.parametrize("budget", [1, 2])
 def test_job_outcomes_and_retry_budget(kind, budget):
     state = WorkloadState(prepare_spec(JobSpec("job", AgentTemplate(Worker), budget)))
-    state.attempts_started = 1
+    state.start_run()
+    state.run.attempts_started = 1
     instance = Instance(uuid4(), "worker", state.revision)
     settle(state, instance, kind, None, 0)
     if kind in (OutcomeKind.FAILED, OutcomeKind.UNCONFIRMED) and budget == 2:
-        assert state.result is None
+        assert state.run.result is None
         assert instance.eligible_at == 1
     else:
         expected = (
@@ -75,7 +76,7 @@ def test_job_outcomes_and_retry_budget(kind, budget):
             if kind is OutcomeKind.SUCCEEDED
             else OutcomeKind.FAILED
         )
-        assert state.result is expected
+        assert state.run.result is expected
 
 
 def test_scale_down_revokes_most_recent_pending_intent_after_retry():
@@ -174,7 +175,7 @@ def test_rollout_and_scale_down_never_stop_an_instance_twice():
 
 def test_shutdown_stops_everything_during_a_rollout():
     state, items = rolling(3, (1, "ready"), (1, "ready"), (2, "unready"))
-    state.cancelled = True
+    state.run.cancelled = True
     decision = reconcile(state, 0)
     assert set(decision.stop) == {item.key for item in items}
     assert decision.create == 0

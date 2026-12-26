@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from PyOrchestrate.core.attempt import AttemptKey, OutcomeKind
-from PyOrchestrate.core.workloads.spec import JobSpec
 from PyOrchestrate.core.workloads.state import Instance, WorkloadState
 
 
@@ -93,18 +92,18 @@ def settle(
     reason: str | None,
     now: float,
 ) -> None:
-    workload.reason = reason
-    spec = workload.prepared.spec
-    if isinstance(spec, JobSpec):
-        if workload.cancelled:
-            workload.result = OutcomeKind.CANCELLED
+    run = workload.run
+    assert run is not None  # Without one there are no instances.
+    run.reason = reason
+    if run.max_attempts is not None:  # A Job.
+        if run.cancelled:
+            run.result = OutcomeKind.CANCELLED
         elif outcome is OutcomeKind.SUCCEEDED:
-            workload.result = outcome
+            run.result = outcome
         elif (
-            outcome is OutcomeKind.CANCELLED
-            or workload.attempts_started >= spec.max_attempts
+            outcome is OutcomeKind.CANCELLED or run.attempts_started >= run.max_attempts
         ):
-            workload.result = OutcomeKind.FAILED
+            run.result = OutcomeKind.FAILED
     instance.key = None
     instance.active = instance.ready = instance.startup_expired = False
     instance.ready_since = None

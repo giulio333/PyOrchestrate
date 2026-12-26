@@ -1,4 +1,4 @@
-"""A Job that has a result is run again, over real orchestrators."""
+"""A Job is defined, edited and run, over real orchestrators."""
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event, Thread
@@ -13,7 +13,7 @@ from PyOrchestrate import (
     JobSpec,
     Orchestrator,
 )
-from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.attempt import OutcomeKind
 from PyOrchestrate.core.utilities.validation import check
 from PyOrchestrate.core.workloads.controller import WorkloadTypeError
@@ -408,6 +408,119 @@ def test_a_rerun_is_no_change_of_the_resources(engine):
     engine.rerun("job")
     ended(engine)
     assert engine.generation == before
+
+
+def test_a_manual_job_waits_to_be_run(engine):
+    job = engine.apply(JobSpec("job", Finite, start="manual"))
+    assert (job.start, job.runs_started, job.result) == ("manual", 0, None)
+    assert (job.queued, job.active, job.attempts_started) == (0, 0, 0)
+    assert job.edited_since_run is False
+    # Cancelling what never ran does nothing, and shutting down neither.
+    assert engine.cancel("job") == job
+    engine.shutdown()
+    assert engine.workload("job").result is None
+
+
+def test_an_automatic_job_says_so(engine):
+    job = engine.apply(JobSpec("job", Finite))
+    assert (job.start, job.runs_started) == ("auto", 1)
+    app = engine.apply(DeploymentSpec("app", Finite, 0))
+    assert (app.start, app.runs_started, app.edited_since_run) == (None, None, None)
+
+
+def test_a_manual_job_does_not_keep_the_orchestrator_open():
+    """In STOP_ON_EMPTY, the default."""
+    engine = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+    engine.start()
+    try:
+        engine.apply(JobSpec("idle", Finite, start="manual"))
+        engine.apply(JobSpec("job", Finite))
+        joined = Thread(target=engine.join)
+        joined.start()
+        joined.join(8)
+        assert not joined.is_alive()
+        assert engine.workload("job").result is OutcomeKind.SUCCEEDED
+        idle = engine.workload("idle")
+        assert (idle.runs_started, idle.result) == (0, None)
+    finally:
+        engine.shutdown()
+
+
+def test_an_edit_starts_nothing(engine):
+    agent, seen = recorder()
+
+    def apply(label):
+        spec = JobSpec("job", AgentTemplate(agent, agent.Config(label=label)))
+        return engine.apply(spec)
+
+    first = apply("a")
+    ended(engine)
+    edited = apply("b")
+    assert (edited.workload_id, edited.runs_started) == (first.workload_id, 1)
+    assert edited.result is OutcomeKind.SUCCEEDED
+    assert (edited.spec_version, edited.template_revision) == (2, 2)
+    assert (edited.edited_since_run, edited.queued, edited.active) == (True, 0, 0)
+    # Back to what ran.
+    assert apply("a").edited_since_run is False
+    assert len(seen) == 1
+
+
+@pytest.mark.parametrize(
+    "changes, edited", [({"max_attempts": 2}, True), ({"start": "manual"}, False)]
+)
+def test_what_the_next_run_does_not_use_is_no_edit_of_it(engine, changes, edited):
+    engine.apply(JobSpec("job", Finite))
+    ended(engine)
+    job = engine.apply(JobSpec("job", Finite, **changes))
+    assert job.edited_since_run is edited
+    assert (job.spec_version, job.template_revision, job.runs_started) == (2, 1, 1)
+
+
+def test_from_manual_to_automatic_starts_nothing(engine):
+    engine.apply(JobSpec("job", Finite, start="manual"))
+    job = engine.apply(JobSpec("job", Finite))
+    assert (job.start, job.runs_started, job.queued) == ("auto", 0, 0)
+
+
+class FiniteProcess(BaseProcessAgent):
+    def execute(self):
+        super().execute()
+
+
+def test_an_open_run_ends_as_it_started(engine):
+    now = [100.0]
+    engine._controller._clock = lambda: now[0]
+    engine.apply(JobSpec("job", Failing, max_attempts=2))
+    wait_for(lambda: engine.workload("job").next_retry_delay is not None)
+    # Another agent, which would succeed, and more attempts.
+    edited = engine.apply(JobSpec("job", FiniteProcess, max_attempts=5))
+    assert (edited.edited_since_run, edited.runs_started) == (True, 1)
+    now[0] += 60
+    engine._controller.wake()
+    job = ended(engine)
+    assert (job.result, job.attempts_started) == (OutcomeKind.FAILED, 2)
+    assert (job.edited_since_run, job.queued) == (True, 0)
+
+
+def test_the_same_spec_is_no_edit_after_its_config_map_changed(engine):
+    agent, seen = recorder()
+    engine.apply_config_map(ConfigMapSpec("site", {"label": "a"}))
+    refs = {"label": ConfigMapRef("site", "label")}
+    spec = JobSpec("job", AgentTemplate(agent, config_refs=refs))
+    engine.apply(spec)
+    before = ended(engine)
+    engine.apply_config_map(ConfigMapSpec("site", {"label": "b"}))
+    assert engine.apply(spec) == before
+    assert len(seen) == 1
+
+
+def test_a_job_and_a_deployment_cannot_share_a_name(engine):
+    engine.apply(JobSpec("job", Finite, start="manual"))
+    with pytest.raises(ValueError, match="Conflicting workload spec for 'job'"):
+        engine.apply(DeploymentSpec("job", Finite, 1))
+    engine.apply(DeploymentSpec("app", Finite, 0))
+    with pytest.raises(ValueError, match="Conflicting workload spec for 'app'"):
+        engine.apply(JobSpec("app", Finite))
 
 
 def test_join_waits_for_a_job_run_again():
