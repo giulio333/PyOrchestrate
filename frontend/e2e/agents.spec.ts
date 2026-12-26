@@ -291,6 +291,8 @@ test.describe('the page of a class', () => {
         expect(setup.ring).not.toBe('none');
         await expect(step(page, 'setup').locator('svg')).toHaveCount(0);
         await expect(step(page, 'setup')).toContainText('Override it to initialize what the agent needs');
+        await expect(step(page, 'setup')).toContainText('Optional');
+        await expect(step(page, 'cycle')).not.toContainText(/Optional|Required/);
         await expect(step(page, 'cycle')).toContainText('Must not be overridden');
         await expect(step(page, 'cycle').locator('svg')).toBeVisible();
         await expect(step(page, 'runner')).toContainText('Required');
@@ -307,7 +309,6 @@ test.describe('the page of a class', () => {
         await open(page, console, SAMPLER);
         await expect(box(page, 'Used by').getByRole('link')).toContainText('Ready');
         await expect(step(page, 'runner')).not.toContainText('An agent is running');
-        await expect(step(page, 'runner')).not.toContainText('Every execution_interval');
         expect((await signOf(page, 'runner')).full).not.toBe(GREEN);
     });
 
@@ -470,7 +471,6 @@ test.describe('the page of a class made of another', () => {
     test('the method that repeats is green only while an agent runs', async ({ page, console }) => {
         await page.emulateMedia({ colorScheme: 'light' });
         await open(page, console, '/agents/__main__.Ticker');
-        await expect(step(page, 'runner')).toContainText('Every execution_interval');
         await expect(step(page, 'runner')).toContainText('An agent is running');
         expect((await signOf(page, 'runner')).full).toBe(GREEN);
         expect((await signOf(page, 'setup')).full).not.toBe(GREEN);

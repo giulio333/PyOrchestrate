@@ -28,7 +28,6 @@ function Sign({ step, running }: { step: LifeCycleStep; running: boolean }) {
 
 function Step({ step, entry, on }: { step: LifeCycleStep; entry: DescribedClass; on: boolean }) {
     const { name, status, required, method } = step;
-    const { template } = entry;
     const repeats = step.repeats && !loopReplaced(entry);
     const running = repeats && on;
     const alone = entry.checks.some(
@@ -38,9 +37,9 @@ function Step({ step, entry, on }: { step: LifeCycleStep; entry: DescribedClass;
             <Sign step={step} running={running} />
             <div className={styles.line}>
                 <b>{name}()</b>
-                {status === 'forbidden' && <Chip>Must not be overridden</Chip>}
-                {required && <Chip>Required</Chip>}
-                {repeats && template === 'Periodic' && <Chip>Every execution_interval</Chip>}
+                {status === 'forbidden'
+                    ? <Chip>Must not be overridden</Chip>
+                    : <Chip>{required ? 'Required' : 'Optional'}</Chip>}
                 {alone && <span className={styles.wrong}><Cross /> super() not called</span>}
                 {method?.defined_in && <Chip>In {method.defined_in}</Chip>}
                 {/* Not that it is at this instant: nobody tells. */}
