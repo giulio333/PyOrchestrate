@@ -380,7 +380,7 @@ class BaseAgent(BaseClass, ABC):
             self._info()
             self.validate_config()
             self.plugin_manager.set_owner(self)
-            self.plugin_manager.initialize_plugins()
+            self.plugin_manager.initialize_plugins(enforce_required=True)
             self.setup()
 
             capability_server = self._start_capability_server()

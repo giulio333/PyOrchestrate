@@ -3,6 +3,7 @@
 from pathlib import Path
 import threading
 
+from loguru import logger
 import pytest
 
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
@@ -217,3 +218,99 @@ def test_plugin_cleanup_error_fails_attempt_and_all_finalizers_run(tmp_path):
     agent.start()
     assert_outcome(agent, path, "failed", "plugin cleanup failed")
     assert failing.finalized and other.finalized
+
+
+class StartupPlugin:
+    def __init__(self, trace, name, *, fail_init=False, fail_cleanup=False):
+        self.trace = trace
+        self.name = name
+        self.fail_init = fail_init
+        self.fail_cleanup = fail_cleanup
+
+    def set_owner(self, owner):
+        pass
+
+    def initialize(self):
+        self.trace.append(f"initialize {self.name}")
+        if self.fail_init:
+            raise RuntimeError("startup failure")
+
+    def finalize(self):
+        self.trace.append(f"finalize {self.name}")
+        if self.fail_cleanup:
+            raise RuntimeError("cleanup failure")
+
+
+class StartupAgent(CleanThread):
+    def setup(self):
+        self.trace.append("setup")
+
+    def execute(self):
+        self.trace.append("execute")
+
+
+def test_required_plugin_failure_prevents_readiness(tmp_path):
+    trace = []
+    bad = StartupPlugin(trace, "database", fail_init=True)
+    bad.required = True
+    path = tmp_path / "outcome"
+    agent = StartupAgent(
+        trace=trace,
+        plugin=StartupAgent.Plugin(database=bad),
+        outcome_writer=RecordingWriter(path),
+    )
+    agent.start()
+    assert_outcome(agent, path, "failed", "database")
+    assert not agent.state_events.ready_event.is_set()
+    assert trace == ["initialize database", "finalize database"]
+
+
+def test_optional_plugin_failure_does_not_prevent_readiness(tmp_path):
+    trace = []
+    bad = StartupPlugin(trace, "optional", fail_init=True, fail_cleanup=True)
+    good = StartupPlugin(trace, "good")
+    path = tmp_path / "outcome"
+    agent = StartupAgent(
+        trace=trace,
+        plugin=StartupAgent.Plugin(optional=bad, good=good),
+        outcome_writer=RecordingWriter(path),
+    )
+    messages = []
+    sink = logger.add(messages.append, level="ERROR")
+    try:
+        agent.start()
+        assert_outcome(agent, path, "succeeded")
+    finally:
+        logger.remove(sink)
+    assert agent.state_events.ready_event.is_set()
+    assert trace == [
+        "initialize optional",
+        "finalize optional",
+        "initialize good",
+        "setup",
+        "execute",
+        "finalize good",
+    ]
+    assert any("cleanup failure" in message for message in messages)
+
+
+def test_required_plugin_failure_cleans_up_partial_startup(tmp_path):
+    trace = []
+    first = StartupPlugin(trace, "first", fail_cleanup=True)
+    bad = StartupPlugin(trace, "database", fail_init=True)
+    bad.required = True
+    later = StartupPlugin(trace, "later")
+    path = tmp_path / "outcome"
+    agent = StartupAgent(
+        trace=trace,
+        plugin=StartupAgent.Plugin(first=first, database=bad, later=later),
+        outcome_writer=RecordingWriter(path),
+    )
+    agent.start()
+    assert_outcome(agent, path, "failed", "startup failure")
+    assert trace == [
+        "initialize first",
+        "initialize database",
+        "finalize first",
+        "finalize database",
+    ]
