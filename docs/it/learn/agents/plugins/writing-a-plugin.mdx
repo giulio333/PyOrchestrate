@@ -69,7 +69,7 @@ Il Job riesce e `report.txt` contiene la riga `done`.
 - `initialize()` apre la risorsa, con un tempo limite, e solleva un errore se fallisce.
 - `finalize()` chiude tutto in pochi secondi, anche quando `initialize()` è fallito a
   metà o non è mai partito, e quando è chiamato due volte. Fermare un agent concede 10
-  secondi, di default.
+  secondi, di default, e un suo errore fa fallire il tentativo.
 
 ## Cosa deve fare in più il plugin di un agent
 
@@ -100,8 +100,8 @@ default ne ha uno, e un Deployment rimpiazza l'agent. Riconnettersi è una tua s
 
 Un plugin non tiene né usa un altro plugin. Quando due devono lavorare insieme, li
 collega l'agent, per esempio in `setup()`. I plugin partono e si chiudono nell'ordine in
-cui sono dichiarati, quindi usali insieme in `on_close()`, quando sono ancora tutti
-aperti.
+cui sono assegnati nella classe `Plugin`, poi in quello in cui le passi gli altri. Quindi
+usane due insieme in `on_close()`, prima che vengano chiusi, e lì controlla `available`.
 
 ## Buone abitudini
 
