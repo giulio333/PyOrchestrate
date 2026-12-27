@@ -100,6 +100,19 @@ test('a call that finds no Service is red, and says why', async ({ page, console
     await expect(signs(page)).not.toContainText('Refused');
 });
 
+test('pointing at a workload tells what it offers', async ({ page, console }) => {
+    await open(page, console.url);
+    await expect(part(page, 'Deployment publisher')).toContainText('save()');
+    await part(page, 'Deployment publisher').hover();
+    await expect(map(page).getByText('What others can call on store')).toBeVisible();
+    await expect(map(page).getByText('Keep a reading')).toBeVisible();
+    await part(page, 'Deployment publisher').click();
+    const offered = page.getByRole('region', { name: 'Capabilities' });
+    await expect(offered).toContainText('Service store');
+    await expect(offered.getByRole('listitem').first()).toContainText('save(value?: integer) → integer');
+    await expect(offered).toContainText('Never called');
+});
+
 test('pointing lights only what is connected', async ({ page, console }) => {
     await open(page, console.url);
     await expect(sentence(page)).toContainText('Point at anything to follow its connections.');
@@ -351,5 +364,27 @@ test.describe('where the connections are not allowed', () => {
         await page.getByRole('navigation', { name: 'Pages' })
             .getByRole('link', { name: 'Overview' }).click();
         await expect(page.getByTestId('fact')).toContainText('agents running');
+    });
+});
+
+test.describe('calling from the console', () => {
+    test.use({ options: { program: engine(), server: ['--allow-control'] } });
+
+    test('a capability is called from a dialog of its workload', async ({ page, console }) => {
+        await page.goto(`${console.url}/workloads/publisher`);
+        const offered = page.getByRole('region', { name: 'Capabilities' });
+        await offered.getByRole('button', { name: 'Try it' }).click();
+        const dialog = page.getByRole('dialog', { name: 'save()' });
+        await dialog.getByRole('textbox').fill('7');
+        await dialog.getByRole('button', { name: 'Run', exact: true }).click();
+        const answer = dialog.getByRole('region', { name: 'Answer' });
+        await expect(answer.locator('pre')).toHaveText('7');
+        await expect(answer).toContainText('From publisher');
+        // Another reading of the engine leaves it open, and it starts empty again.
+        await dialog.getByRole('button', { name: 'Close' }).click();
+        await expect(dialog).toBeHidden();
+        await offered.getByRole('button', { name: 'Try it' }).click();
+        await expect(dialog.getByRole('textbox')).toHaveValue('');
+        await expect(answer).toContainText('Nothing called yet');
     });
 });

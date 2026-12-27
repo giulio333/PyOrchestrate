@@ -3,7 +3,7 @@ import type { LifeCycleStep } from '../../api/types';
 import { ANSWER, described, failed, sampler } from './fake';
 import {
     agentHref, classesNote, classNote, connections, currentClass, explained, firstParagraph, kindOf, lastPart,
-    isRunning, lifeGroups, listed, loopReplaced, namedAmong, notYet, openAt, orderClasses, outcome,
+    isRunning, lifeGroups, listed, loopReplaced, namedAmong, notYet, orderClasses, outcome,
     place, revisionWord, signMeans,
 } from './words';
 import { live, workload } from '../../timeline/fake';
@@ -150,22 +150,6 @@ test('the class of a workload is the one it has now', () => {
     expect(currentClass(answer, 'api')?.name).toBe('After');
     expect(currentClass(answer, 'ghost')).toBeUndefined();
     expect(currentClass(undefined, 'api')).toBeUndefined();
-});
-
-test('the Routes that open a capability', () => {
-    const entry = { ...made('Api'), workloads: [...used('api'), old('other')] };
-    const answer = {
-        ...ANSWER, classes: [entry],
-        services: [{ name: 'front', workload: 'api' }, { name: 'back', workload: 'ghost' }],
-        routes: [
-            { address: '/status', service: 'front', capabilities: ['status', 'state'] },
-            { address: 'api.localhost', service: 'front', capabilities: ['status'] },
-            { address: '/ghost', service: 'back', capabilities: ['status'] },
-        ],
-    };
-    expect(openAt(answer, entry, 'status')).toEqual(['/status', 'api.localhost']);
-    expect(openAt(answer, entry, 'state')).toEqual(['/status']);
-    expect(openAt(answer, entry, 'other')).toEqual([]);
 });
 
 test('a class is called by its name, or by its identifier when another has it too', () => {

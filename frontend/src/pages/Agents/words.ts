@@ -147,18 +147,6 @@ export function currentClass(
         entry.workloads.some(used => used.current && used.name === workload));
 }
 
-/** The addresses at which a capability of a class can be called over HTTP. */
-export function openAt(
-    { services, routes }: ClassesAnswer, entry: ClassEntry, capability: string,
-): string[] {
-    const workloads = new Set(entry.workloads.map(used => used.name));
-    const reaching = new Set(services
-        .filter(service => workloads.has(service.workload)).map(service => service.name));
-    return routes
-        .filter(route => reaching.has(route.service) && route.capabilities.includes(capability))
-        .map(route => route.address);
-}
-
 /** The other classes of a workload with the name of this one: a rollout between versions. */
 const sharesName = ({ classes }: ClassesAnswer, entry: ClassEntry, workload: string) =>
     classes.some(other => other !== entry && other.name === entry.name

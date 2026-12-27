@@ -97,6 +97,8 @@ def test_console_says_what_can_be_done(allow_control, allowed, can, reason):
         "can_scale": "scale" in can,
         "can_cancel": "cancel" in can,
         "can_run": "run" in can,
+        "can_invoke": allow_control and allowed in (None, "development", "production"),
+        "can_invoke_side_effects": allow_control and allowed in (None, "development"),
         "read_only": reason,
     }
 

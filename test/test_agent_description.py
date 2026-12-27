@@ -168,6 +168,8 @@ def test_capabilities_are_told_apart():
         False,
         30.0,
     )
+    assert latest.input_schema["properties"] == {}
+    assert latest.output_schema == {"type": "number"}
 
 
 def test_final_override_is_forbidden():

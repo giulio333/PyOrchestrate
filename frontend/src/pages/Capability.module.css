@@ -1,0 +1,84 @@
+.list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    margin: var(--space-6) 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.code {
+    margin: 0;
+    padding: var(--space-4);
+    border-radius: var(--radius-field);
+    background: var(--surface);
+    font: 13px/22px var(--font-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* The colours of the code, all from the palette. */
+.name {
+    color: var(--ink);
+    font-weight: 700;
+}
+
+.word {
+    color: var(--ink);
+}
+
+.mark {
+    color: var(--ink-soft);
+}
+
+.type {
+    color: var(--good);
+}
+
+.value,
+.none {
+    color: var(--warn);
+}
+
+.below {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-4);
+    margin-top: var(--space-2);
+}
+
+.below p {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.traits {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    color: var(--ink-soft);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.effects {
+    color: var(--warn);
+}
+
+.foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+}
+
+.foot > .traits {
+    margin-left: auto;
+}
+
+.extra {
+    margin-top: var(--space-3);
+}

@@ -69,6 +69,8 @@ export interface ConsoleInfo {
     can_scale: boolean;
     can_cancel: boolean;
     can_run: boolean;
+    can_invoke: boolean;
+    can_invoke_side_effects: boolean;
     read_only: string | null;
 }
 
@@ -194,11 +196,25 @@ export interface LifeCycleStep {
     method: WrittenMethod | null;
 }
 
+/** The JSON Schema of an argument or a result: what PyOrchestrate writes of it. */
+export interface Schema {
+    type?: string;
+    anyOf?: Schema[];
+    enum?: (string | number | boolean)[];
+    items?: Schema;
+    properties?: Record<string, Schema>;
+    required?: string[];
+    additionalProperties?: Schema | false;
+}
+
 export interface DescribedCapability {
     method: WrittenMethod;
     description: string;
     side_effects: boolean;
     timeout: number;
+    /** These two are missing from an orchestrator older than this console. */
+    input_schema?: Schema;
+    output_schema?: Schema;
 }
 
 /** A setting of the Config of an agent class. */

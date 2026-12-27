@@ -1,7 +1,7 @@
 // The Map: what the orchestrator is made of, how it is connected and who calls whom.
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { useEngine } from '../../api/queries';
+import { useClasses, useEngine } from '../../api/queries';
 import type { EngineState } from '../../api/state';
 import type { Connections } from '../../api/types';
 import { Headline } from '../../ui/Headline';
@@ -21,6 +21,7 @@ const NARROW = '(max-width: 1199.98px)';
 
 function Loaded({ data, connections }: { data: EngineState; connections: Connections }) {
     const runs = useRuns(data);
+    const { data: classes } = useClasses(data);
     const narrow = useMedia(NARROW);
     const home = useKeptRange()('/');
     const { workloads, endedSeen, slots } = data;
@@ -48,7 +49,7 @@ function Loaded({ data, connections }: { data: EngineState; connections: Connect
             ) : (
                 <>
                     <Legend model={model} />
-                    <Drawing {...told} slots={slots} older={older} />
+                    <Drawing {...told} classes={classes} slots={slots} older={older} />
                 </>
             )}
         </main>

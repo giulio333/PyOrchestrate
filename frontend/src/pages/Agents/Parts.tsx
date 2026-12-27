@@ -1,13 +1,15 @@
 // What a class has besides its life cycle. What it has none of is not shown.
 import type { ReactNode } from 'react';
 import type {
-    ClassesAnswer, ClassSetting, DescribedCapability, DescribedClass, NamedType, WrittenMethod,
+    ClassSetting, DescribedClass, NamedType, WrittenMethod,
 } from '../../api/types';
 import { Chip } from '../../ui/Chip';
+import { Capability } from '../Capability';
+import cards from '../Capability.module.css';
 import pages from '../Overview.module.css';
 import styles from './Agents.module.css';
 import { Doc } from './Doc';
-import { listed, openAt, place } from './words';
+import { place } from './words';
 
 const KINDS = { method: null, static: 'Static', class: 'Class method', property: 'Property' };
 
@@ -27,29 +29,20 @@ function Signature({ method, children }: { method: WrittenMethod; children?: Rea
     );
 }
 
-export function Capabilities({ answer, entry }: { answer: ClassesAnswer; entry: DescribedClass }) {
+export function Capabilities({ entry }: { entry: DescribedClass }) {
     const { capabilities } = entry;
     if (!capabilities.length) return null;
-    const row = ({ method, description, side_effects, timeout }: DescribedCapability) => {
-        const open = openAt(answer, entry, method.name);
-        return (
-            <li key={method.name}>
-                <Signature method={method}>
-                    <Chip>{side_effects ? 'Side effects' : 'No side effects'}</Chip>
-                </Signature>
-                <p className={`${styles.does} ${styles.code}`}>{description}</p>
-                <Doc doc={method.doc} of={`${method.name}()`} />
-                <p className={styles.does}>
-                    Answers within {timeout} s.
-                    {open.length > 0 && ` Open over HTTP at ${listed(open)}.`}
-                </p>
-            </li>
-        );
-    };
     return (
         <section className={styles.section} aria-labelledby="capabilities">
             <h2 id="capabilities" className={pages.heading}>Capabilities</h2>
-            <ul className={styles.stack}>{capabilities.map(row)}</ul>
+            <ul className={cards.list}>
+                {capabilities.map(capability => (
+                    <Capability key={capability.method.name} capability={capability}
+                        place={place(capability.method)}>
+                        <Doc doc={capability.method.doc} of={`${capability.method.name}()`} />
+                    </Capability>
+                ))}
+            </ul>
         </section>
     );
 }

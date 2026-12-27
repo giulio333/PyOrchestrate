@@ -53,7 +53,7 @@ Impostazioni predefinite:
 | `--port` | `8000` | Porta del server HTTP |
 | `--socket` | `tcp://127.0.0.1:5555` | Indirizzo ZeroMQ dell'orchestrator |
 | `--enable-auth` | disabilitata | Richiede l'autenticazione con bearer token |
-| `--allow-control` | disabilitata | Consente le richieste di scale, annullamento e riesecuzione, le anteprime e le modifiche del manifest |
+| `--allow-control` | disabilitata | Consente le richieste di scale, annullamento e riesecuzione, le chiamate alle capability, le anteprime e le modifiche del manifest |
 | `--auth-token` | nessuno | Token richiesto quando l'autenticazione è abilitata |
 
 L'opzione si chiama `--socket` per compatibilità, ma si aspetta un indirizzo TCP di ZeroMQ.
@@ -167,6 +167,17 @@ in esecuzione si legge `Running, 63%` con una barra sotto, e la riga di un Job f
 dove è arrivato. **Logs**, accanto all'intervallo di tempo, porta a
 [ciò che scrivono i suoi agent](#logs), e il nome di una replica a ciò che scrive quella.
 
+**Capabilities**, sotto le repliche, è ciò che gli altri possono chiamare sul workload, tramite il
+suo Service: ciascuna con gli argomenti, la forma del risultato, l'indicazione dei side effect, il
+timeout, le Route HTTP che la espongono e quando è stata chiamata l'ultima volta. Un argomento con
+`?` si può omettere.
+
+**Try it** apre una finestra con un campo per ogni argomento e chiama la capability sul Service,
+come `pyorchestrate invoke`; accanto al modulo ci sono la risposta e la replica che l'ha data.
+Richiede `--allow-control` sul server web e `invoke` tra i
+[permessi dei comandi](/it/cli/configuration#permessi-dei-comandi), più `invoke-control` per quelle
+con side effect, che chiedono anche un'altra conferma prima di partire.
+
 A destra:
 
 - **Scale**, per un Deployment. Scegli un numero, fino a quanto consentono gli slot worker liberi,
@@ -236,7 +247,8 @@ nessuno ha registrato. Un Service di questo tipo ha il contorno tratteggiato.
 
 Punta un elemento, o raggiungilo con Tab, e resta in evidenza solo ciò che gli è collegato. La
 frase in basso dice cosa chiama, il file e la riga in cui è scritto e perché una chiamata è stata
-rifiutata. Un clic apre la pagina di un workload, la pagina
+rifiutata. Sotto il nome di un workload ci sono i nomi delle sue capability, e puntandolo se ne vede
+l'elenco con le descrizioni, con un segno su quelle che hanno side effect. Un clic apre la pagina di un workload, la pagina
 [Manifest](#modificare-la-configurazione-in-esecuzione) per una Route, un Service, una ConfigMap o
 il gateway, e [Agents](#agents) per l'interfaccia di comando. Un client non ha una pagina: un clic
 tiene in evidenza le sue linee, fino a un altro clic o a Esc.
@@ -308,7 +320,7 @@ La pagina di una classe permette di capire un agent senza aprirne il codice:
   Tutti i metodi, tranne quelli da non ridefinire, sono contrassegnati come `Required` o `Optional`.
   Il simbolo del metodo che si ripete è verde mentre un agent della classe è in esecuzione, a meno
   che un errore prenda il posto di ciò che lo ripete. Punta un simbolo per leggerne il significato.
-- **Capabilities**, con gli indirizzi a cui il gateway apre ciascuna, **Methods of its own**,
+- **Capabilities**, ciascuna con gli argomenti, la forma del risultato e il timeout, **Methods of its own**,
   **Settings** e **Attributes**. Ciò che una classe non ha viene omesso.
 - **Checks**: cosa correggere, con il file e la riga; omesso quando non c'è nulla. I livelli e i
   casi sono quelli di [`pyorchestrate agents`](/it/cli/runtime-commands#cosa-viene-controllato).
@@ -700,6 +712,7 @@ server ricevono un sì. I programmi che non inviano `Origin`, come `curl`, non h
 | `POST` | `/api/workloads/{name}/scale` | Imposta il numero di repliche di un Deployment con `{"replicas": 0}` |
 | `POST` | `/api/workloads/{name}/cancel` | Annulla un Job |
 | `POST` | `/api/workloads/{name}/run` | Esegue un Job, per la prima volta o di nuovo |
+| `POST` | `/api/invoke` | Chiama una capability con `{"service": ..., "capability": ..., "arguments": {}}` |
 | `GET` | `/api/orchestrator/stats` | Legge le statistiche degli agent e dell'orchestrator |
 | `GET` | `/api/history` | Legge lo storico degli eventi |
 | `GET` | `/api/history/stats` | Legge le statistiche aggregate sugli eventi |
@@ -734,6 +747,8 @@ curl http://127.0.0.1:8000/api/console
 | `can_scale` | `--allow-control` è impostato e l'orchestrator consente `scale_workload` |
 | `can_cancel` | `--allow-control` è impostato e l'orchestrator consente `cancel_job` |
 | `can_run` | `--allow-control` è impostato e l'orchestrator consente `run_job` |
+| `can_invoke` | `--allow-control` è impostato e l'orchestrator consente `invoke` |
+| `can_invoke_side_effects` | Come sopra, e l'orchestrator consente `invoke-control` |
 | `read_only` | Perché il client non dovrebbe offrire modifiche: manca `--allow-control`, oppure i [permessi dei comandi](/it/cli/configuration#permessi-dei-comandi) dell'orchestrator non consentono nessuno dei tre comandi, o non consentono `commands`. `null` quando è possibile almeno una modifica |
 
 Un orchestrator che non consente il comando `commands` non dice cos'altro consente, quindi ogni

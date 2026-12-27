@@ -55,7 +55,7 @@ Default settings:
 | `--port` | `8000` | HTTP server port |
 | `--socket` | `tcp://127.0.0.1:5555` | Orchestrator ZeroMQ address |
 | `--enable-auth` | disabled | Require bearer-token authentication |
-| `--allow-control` | disabled | Permit scale, cancel and run requests, and manifest previews and changes |
+| `--allow-control` | disabled | Permit scale, cancel, run and capability calls, and manifest previews and changes |
 | `--auth-token` | none | Token required when authentication is enabled |
 
 The option is named `--socket` for compatibility, but it expects a ZeroMQ TCP address.
@@ -171,6 +171,16 @@ it, and the line of a failed one says how far it got.
 **Logs**, beside the time range, leads to [what its agents write](#logs), and the
 name of a replica to what that one writes.
 
+**Capabilities**, under the replicas, are what others can call on the workload, on its Service:
+each with its arguments, the shape of its result, whether it has side effects, its timeout, the
+HTTP Routes that open it and when it was last called. An argument with `?` can be left out.
+
+**Try it** opens a dialog with a field for each argument and calls the capability on the Service,
+as `pyorchestrate invoke` does; the answer and the replica that gave it are beside the form. It
+needs `--allow-control` on the web server and `invoke` among the
+[command permissions](/cli/configuration#command-permissions), and `invoke-control` for one with
+side effects, which also asks once more before running.
+
 On the right:
 
 - **Scale**, for a Deployment. Choose a number, up to what the free worker slots
@@ -244,7 +254,8 @@ nobody has registered. Such a Service has a dashed outline.
 
 Point at a part, or move to it with Tab, and only what is connected to it stays lit. The
 sentence at the bottom tells what it calls, the file and the line where that is written,
-and why a call was refused. A click opens the page of a workload, the
+and why a call was refused. Under the name of a workload are the names of its capabilities,
+and pointing at it lists them with their descriptions and marks those with side effects. A click opens the page of a workload, the
 [Manifest](#edit-the-running-configuration) for a Route, a Service, a ConfigMap or the
 gateway, and [Agents](#agents) for the command interface. A client has no page: a click
 keeps its lines lit, until another click or Esc.
@@ -317,7 +328,7 @@ The page of a class lets you understand an agent without opening its code:
   `Optional`. The sign of the method that repeats is green while an agent of the class
   runs, unless a mistake takes the place of what repeats it. Point at a sign to read what
   it means.
-- **Capabilities**, with the addresses at which the gateway opens each one, **Methods of
+- **Capabilities**, each with its arguments, the shape of its result and its timeout, **Methods of
   its own**, **Settings** and **Attributes**. What a class has none of is left out.
 - **Checks**: what to correct, with the file and the line; left out when there is nothing.
   The levels and the cases are those of
@@ -725,6 +736,7 @@ Programs that send no `Origin`, such as `curl`, need nothing more.
 | `POST` | `/api/workloads/{name}/scale` | Set a Deployment target with `{"replicas": 0}` |
 | `POST` | `/api/workloads/{name}/cancel` | Cancel a Job |
 | `POST` | `/api/workloads/{name}/run` | Run a Job, for the first time or again |
+| `POST` | `/api/invoke` | Call a capability with `{"service": ..., "capability": ..., "arguments": {}}` |
 | `GET` | `/api/orchestrator/stats` | Read agent and orchestrator statistics |
 | `GET` | `/api/history` | Read event history |
 | `GET` | `/api/history/stats` | Read aggregated event statistics |
@@ -759,6 +771,8 @@ curl http://127.0.0.1:8000/api/console
 | `can_scale` | `--allow-control` is set and the orchestrator allows `scale_workload` |
 | `can_cancel` | `--allow-control` is set and the orchestrator allows `cancel_job` |
 | `can_run` | `--allow-control` is set and the orchestrator allows `run_job` |
+| `can_invoke` | `--allow-control` is set and the orchestrator allows `invoke` |
+| `can_invoke_side_effects` | The same, and the orchestrator allows `invoke-control` |
 | `read_only` | Why the client should offer no change: `--allow-control` is missing, or the orchestrator's [command permissions](/cli/configuration#command-permissions) allow none of the three commands, or do not allow `commands`. `null` when at least one change is possible |
 
 An orchestrator that does not allow the `commands` command does not say what else

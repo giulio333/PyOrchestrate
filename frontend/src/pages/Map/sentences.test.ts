@@ -276,7 +276,7 @@ test('the clients', () => {
     });
     expect(said(mockup(), 'client:web_interface')).toEqual({
         title: 'This console is a client too.',
-        more: 'It reads the orchestrator through the command interface.',
+        more: 'It reads the orchestrator, and can call the Services, through the command interface.',
     });
     expect(said(mockup(), 'client:http')).toEqual({
         title: 'HTTP clients come in through the gateway.',

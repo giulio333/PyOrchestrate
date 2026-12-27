@@ -3,7 +3,9 @@ import {
     type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore,
 } from 'react';
 import type { EngineState } from '../../api/state';
+import type { ClassesAnswer } from '../../api/types';
 import { useKeptRange } from '../runsOfEngine';
+import { Card } from './Card';
 import { layout, type Layout } from './layout';
 import { lit as litBy } from './lighting';
 import { Lines } from './Lines';
@@ -87,8 +89,9 @@ function Labels({ model, placed, lines, open }: {
         });
 }
 
-export function Drawing({ model, slots, older, ...told }: Told & {
+export function Drawing({ model, slots, older, classes, ...told }: Told & {
     model: MapModel;
+    classes: ClassesAnswer | undefined;
     slots: EngineState['slots'];
     /** The link to the Jobs that are not drawn. */
     older: ReactNode;
@@ -103,6 +106,7 @@ export function Drawing({ model, slots, older, ...told }: Told & {
         () => partsOf(model, placed, { connections, workloads, runs, now: at }),
         [model, placed, connections, workloads, runs, at]);
     const leaving = useLeaving(parts);
+    const carded = parts.find(part => part.id === active && part.offers?.length);
     const address = useKeptRange();
     const says = useMemo(() => new Map(parts.map(({ id }) =>
         [id, sentence(id, model, connections, connections.now)])), [parts, model, connections]);
@@ -130,6 +134,11 @@ export function Drawing({ model, slots, older, ...told }: Told & {
                 {lit && (
                     <Labels model={model} placed={placed} lines={lit.lines}
                         open={!active!.startsWith('workload:') && !active!.startsWith('service:')} />
+                )}
+                {carded && (
+                    <Card key={carded.id} part={carded} connections={connections} classes={classes}
+                        width={width}
+                        height={placed.height} onPoint={point} />
                 )}
                 {placed.older && (
                     <div className={styles.older} style={{ left: placed.older.x, top: placed.older.y }}>

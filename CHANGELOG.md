@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The web console shows what each workload offers. On the Map the names of its
+  capabilities are under it, and pointing at it lists them. The page of a workload
+  and the page of an agent class have a **Capabilities** section with the arguments,
+  the shape of the result, the side effects and the timeout of each one; on a workload
+  also the HTTP Routes, when it was last called and **Try it**, which calls it from a
+  dialog with `--allow-control` and the `invoke` permission. `DescribedCapability`, and so the
+  `agent_classes` command, have `input_schema` and `output_schema`.
+
 - A manifest takes `orchestrator.logger`, with `level` and `filename`: the
   settings of the orchestrator's own log, as `logger_config` in
   `Orchestrator.Config`. The agents keep their own. It also takes

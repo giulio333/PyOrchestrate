@@ -8,6 +8,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, FastAPI, HTTPException
+from pydantic import BaseModel, Field
 
 from PyOrchestrate import __version__
 
@@ -61,6 +62,33 @@ def _allowed_commands(client: "OrchestratorClient") -> list[str] | None:
     return data_of(answer)["allowed_commands"]
 
 
+#: Timeout of a capability that does not tell its own: the one of ``@capability``.
+_DEFAULT_TIMEOUT = 30.0
+#: Seconds waited beyond the time of the call, for the answer to come back.
+_INVOKE_MARGIN = 5.0
+
+
+class InvokeRequest(BaseModel):
+    service: str = Field(description="Name of the Service.")
+    capability: str = Field(description="Name of the capability.")
+    arguments: dict[str, Any] = Field(
+        default_factory=dict, description="Arguments by name."
+    )
+
+
+def _capability_timeout(client: "OrchestratorClient", name: str, capability: str):
+    """Return the timeout of a capability, the default one where it is not told.
+
+    A lookup that fails is left to ``invoke``, which says why.
+    """
+    answer = client.send_command("capabilities", [name])
+    for service in (answer.get("data") or {}).get("services", []):
+        for spec in service.get("capabilities", []):
+            if spec.get("name") == capability:
+                return float(spec["timeout"])
+    return _DEFAULT_TIMEOUT
+
+
 def _refusal_of(
     client: "OrchestratorClient", command: str, not_allowed: str
 ) -> HTTPException:
@@ -111,14 +139,33 @@ def add_console_routes(
             read_only = _NOT_TOLD
         elif not (can_scale or can_cancel or can_run):
             read_only = _NOT_ALLOWED
+        can_invoke = allow_control and "invoke" in (allowed or ())
         return {
             "version": __version__,
             "socket": socket,
             "can_scale": can_scale,
             "can_cancel": can_cancel,
             "can_run": can_run,
+            "can_invoke": can_invoke,
+            "can_invoke_side_effects": can_invoke
+            and "invoke-control" in (allowed or ()),
             "read_only": read_only,
         }
+
+    @app.post("/api/invoke", dependencies=protected)
+    def invoke(body: InvokeRequest) -> dict[str, Any]:
+        """Call a capability of a Service and return its result."""
+        if not allow_control:
+            raise HTTPException(403, _NO_CONTROL)
+        # That long to wait for a free replica, and that long to run.
+        limit = 2 * _capability_timeout(client, body.service, body.capability)
+        answer = client.send_command(
+            "invoke",
+            [body.service, body.capability, body.arguments],
+            timeout=limit + _INVOKE_MARGIN,
+        )
+        data = data_of(answer)
+        return {"replica": data["replica"], "result": data["result"]}
 
     @app.get("/api/agent-classes", dependencies=protected)
     def get_agent_classes() -> dict[str, Any]:

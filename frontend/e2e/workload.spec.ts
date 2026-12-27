@@ -91,6 +91,18 @@ async function open(page: Page, console: Console, name: string, search = '') {
     await expect(heading(page)).toHaveText(name, { timeout: 20_000 });
 }
 
+test.describe('capabilities that no Service leads to', () => {
+    test.use({ options: { extras: ['classes'] } });
+
+    test('are told, and that nobody can call them', async ({ page, console }) => {
+        await open(page, console, 'sampler');
+        const offered = page.getByRole('region', { name: 'Capabilities' });
+        await expect(offered).toContainText('No Service, so nobody can call them');
+        await expect(offered.getByRole('listitem')).toContainText(['reading(digits?: integer) → number']);
+        await expect(offered).not.toContainText('HTTP');
+    });
+});
+
 test('shows the runs and the replicas of a Deployment', async ({ page, console }) => {
     await open(page, console, 'collector');
     await expect(page).toHaveTitle('collector | PyOrchestrate');

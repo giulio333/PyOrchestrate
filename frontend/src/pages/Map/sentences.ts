@@ -71,7 +71,9 @@ class Known {
 
 const has = (...states: Line['state'][]) => (line: Line) => states.includes(line.state);
 
-const CLIENTS: Record<string, string> = { mcp_server: 'an AI assistant', cli: 'the CLI' };
+const CLIENTS: Record<string, string> = {
+    mcp_server: 'an AI assistant', cli: 'the CLI', web_interface: 'this console',
+};
 
 /** Who calls, inside a sentence. */
 const callerOf = ({ from }: Line) => (from.startsWith('client:')
@@ -197,7 +199,7 @@ function aService(name: string, known: Known): Sentence {
         return few([...found].sort((a, b) => place(a) - place(b)).map(callerOf));
     };
     /** At the start of a sentence: only the words for a client change. */
-    const Callers = (found: Line[]) => callers(found).replace(/^(an AI|the CLI|another client)\b/,
+    const Callers = (found: Line[]) => callers(found).replace(/^(an AI|the CLI|this console|another client)\b/,
         words => words[0]!.toUpperCase() + words.slice(1));
     if (!known.isRegistered(name)) {
         const more = lines.length ? `${callers(lines)} call${lines.length === 1 ? 's' : ''} it.` : '';
@@ -285,7 +287,7 @@ function aClient(id: NodeId, { model, now }: Known): Sentence {
         case 'client:web_interface':
             return {
                 title: 'This console is a client too.',
-                more: 'It reads the orchestrator through the command interface.',
+                more: 'It reads the orchestrator, and can call the Services, through the command interface.',
             };
         default:
             return {

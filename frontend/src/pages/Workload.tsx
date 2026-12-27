@@ -19,6 +19,7 @@ import pages from './Overview.module.css';
 import { readRun } from './reading';
 import { Replicas } from './Replicas';
 import { RANGES, useKeptRange, useRange, useRuns } from './runsOfEngine';
+import { Offered } from './OfferedSection';
 import { nameIn, workloadHref } from './search';
 import styles from './Workload.module.css';
 import { deploymentNote, editedNote, jobWords, noReplicas } from './workloadPage';
@@ -85,6 +86,7 @@ function Loaded({ data, live, workload }: {
                     since={since}
                     range={range.seconds} live={live} onRead={item => setRead(item?.id ?? null)} />
                 <Replicas workload={workload} data={data} runs={runs} />
+                <Offered data={data} workload={workload} />
             </main>
             <aside className={pages.aside}>
                 <Controls workload={workload} data={data} live={live} />
@@ -114,7 +116,7 @@ export function Workload() {
     // The route also matches `/workloads`, without a name.
     const { name, readable } =
         nameIn(useLocation().pathname, 'workloads') ?? { name: '', readable: false };
-    const { data, error } = useEngine({ stats: true });
+    const { data, error } = useEngine({ stats: true, connections: true });
     // The Shell shows the page only with data.
     if (!data) return null;
     const workload = readable ? data.workloads.find(item => item.name === name) : undefined;

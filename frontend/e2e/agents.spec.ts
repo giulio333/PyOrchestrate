@@ -315,12 +315,11 @@ test.describe('the page of a class', () => {
     test('what it offers, what it is set with and what it holds', async ({ page, console }) => {
         await open(page, console, SAMPLER);
         const capability = box(page, 'Capabilities').getByRole('listitem');
-        await expect(capability).toContainText('reading(digits: int = ...)');
-        await expect(capability).toContainText('float');
+        await expect(capability).toContainText('reading(digits?: integer) → number');
         await expect(capability).toContainText('The last reading');
         await expect(capability).toContainText('No side effects');
-        await expect(capability).toContainText('Answers within 2 s');
-        await expect(capability).not.toContainText('Open over HTTP');
+        await expect(capability).toContainText('2 s');
+        await expect(capability).not.toContainText('HTTP');
         const method = box(page, 'Methods of its own').getByRole('listitem');
         await expect(method).toHaveCount(1);
         await expect(method).toContainText('average(values: list[float])');
@@ -373,9 +372,8 @@ test.describe('the page of a class', () => {
         const own = box(page, 'Methods of its own').locator('p');
         expect(await looks(own)).toEqual([INK, 'a line']);
         // The description of a capability is in the code too, and is no docstring.
-        const [description, answers] = await box(page, 'Capabilities').locator('p').all();
-        expect(await looks(description!)).toEqual([INK, 'no line']);
-        expect(await looks(answers!)).toEqual([SOFT, 'no line']);
+        const description = box(page, 'Capabilities').locator('p');
+        expect(await looks(description)).toEqual([INK, 'no line']);
     });
 
     test('a docstring opens, and is only text', async ({ page, console }) => {
@@ -623,10 +621,11 @@ test.describe('the page of a pool', () => {
 test.describe('the page of a class behind a gateway', () => {
     test.use({ options: { program: CODE_WITH_ROUTES } });
 
-    test('tells where a capability is open', async ({ page, console }) => {
+    test('tells no Route of a capability, which is of a workload', async ({ page, console }) => {
         await open(page, console, '/agents/__main__.Reporter');
-        await expect(box(page, 'Capabilities').getByRole('listitem')).toContainText(
-            'Answers within 30 s. Open over HTTP at /status and reporter.localhost.');
+        const capability = box(page, 'Capabilities').getByRole('listitem');
+        await expect(capability).toContainText('status() → string');
+        await expect(capability).not.toContainText('HTTP');
         // A Deployment and a Job.
         await expect(box(page, 'Used by').getByRole('link')).toHaveCount(2);
         await expect(page.locator('body')).not.toContainText('default-secret');

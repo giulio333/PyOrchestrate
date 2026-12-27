@@ -94,7 +94,7 @@ function Body({ answer, entry, data }: {
                 <Doc doc={entry.doc} of={entry.name} told={told} />
             </div>
             <LifeCycle entry={entry} on={isRunning(answer, entry, data)} />
-            <Capabilities answer={answer} entry={entry} />
+            <Capabilities entry={entry} />
             <Methods methods={entry.methods} />
             <Settings settings={entry.settings} />
             <Attributes attributes={entry.attributes} />

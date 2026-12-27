@@ -93,6 +93,10 @@ class DescribedCapability:
     description: str
     side_effects: bool
     timeout: float
+    input_schema: dict[str, Any]
+    """JSON Schema of the arguments, without their defaults."""
+    output_schema: dict[str, Any]
+    """JSON Schema of the result."""
 
 
 @dataclass(frozen=True)
@@ -410,7 +414,12 @@ def describe_agent_class(cls: type) -> ClassDescription:
         if method is not None:
             capabilities.append(
                 DescribedCapability(
-                    method, spec.description, spec.side_effects, spec.timeout
+                    method,
+                    spec.description,
+                    spec.side_effects,
+                    spec.timeout,
+                    spec.input_schema,
+                    spec.output_schema,
                 )
             )
     told = {hook.name for hook in template.hooks} | set(template.managed)

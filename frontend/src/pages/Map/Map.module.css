@@ -364,6 +364,117 @@
     position: absolute;
 }
 
+.offers {
+    display: flex;
+    gap: 6px;
+    color: var(--ink-soft);
+    font: 12px/16px var(--font-mono);
+    white-space: nowrap;
+}
+
+.names {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.card {
+    position: absolute;
+    z-index: 2;
+    box-sizing: border-box;
+    max-height: min(440px, 50vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 var(--space-3) var(--space-3);
+    border: 1px solid var(--run-past);
+    border-radius: 20px;
+    background: var(--page);
+}
+
+.card p {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+/* Over the sentence under the map, which comes after it. */
+.map:has(.card) {
+    z-index: 1;
+}
+
+/* It stays while the list scrolls. */
+.cardHead {
+    position: sticky;
+    top: 0;
+    padding: var(--space-4) var(--space-1) var(--space-3);
+    background: var(--page);
+}
+
+.card .cardTitle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+.count {
+    min-width: 24px;
+    padding: 0 6px;
+    border-radius: 12px;
+    background: var(--action);
+    color: var(--on-action);
+    font-size: 13px;
+    line-height: 24px;
+    text-align: center;
+}
+
+.soft {
+    color: var(--ink-soft);
+    font-size: 13px;
+    line-height: 20px;
+}
+
+.soft b {
+    color: var(--ink);
+}
+
+.offered {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 14px;
+    line-height: 20px;
+}
+
+.offered li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-3);
+    border-radius: var(--radius-field);
+    background: var(--surface);
+}
+
+.offered code {
+    font: 700 14px/20px var(--font-mono);
+    overflow-wrap: anywhere;
+}
+
+.offered li p {
+    flex-basis: 100%;
+}
+
+.effects {
+    color: var(--warn);
+    font-size: 12px;
+}
+
 .older a,
 .olderListed a {
     color: var(--ink-soft);

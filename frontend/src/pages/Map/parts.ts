@@ -17,6 +17,8 @@ export interface Part {
     called: string;
     /** null for what has no page of its own. */
     href: string | null;
+    /** Of a workload: the names of its capabilities. */
+    offers?: string[];
     /** It is not there: turned off, never seen, not registered. */
     off: boolean;
     box: Box;
@@ -70,14 +72,18 @@ const servicesOf = ({ rows }: MapModel): Placed[] => rows.flatMap(({ workload, s
 export function workloadPart(name: string, { connections, workloads, runs, now }: Told): Placed {
     const workload = workloads.find(item => item.name === name)!;
     const id = `workload:${name}`;
-    const common = { id, kind: 'workload' as const, name, href: workloadHref(name), off: false };
+    const connected = connections.workloads.find(item => item.name === name);
+    const offers = connected?.capabilities ?? [];
+    const common = {
+        id, kind: 'workload' as const, name, href: workloadHref(name), off: false, offers,
+    };
     if (workload.workload_type === 'job') {
         const { mark, state, progress } = jobRow(workload, runs, now);
         const told = progress === undefined ? state.toLowerCase() : `${progress}%`;
         return { ...common, mark, called: `Job ${name}`, more: `Job, ${told}` };
     }
     const { desired, ready, chip } = deploymentRow(workload, false);
-    const [agent] = connections.workloads.find(item => item.name === name)?.classes ?? [];
+    const [agent] = connected?.classes ?? [];
     return {
         ...common, mark: { desired, ready }, called: `Deployment ${name}`,
         more: agent ? `${chip} ${agent}` : chip,

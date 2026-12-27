@@ -14,7 +14,7 @@ export function List({ model, ...told }: Told & { model: MapModel }) {
         <ul className={styles.list}>
             {model.rows.flatMap(({ workload }) => {
                 if (workload === null) return [];
-                const { id, name, more, href, mark } = workloadPart(workload, told);
+                const { id, name, more, href, mark, offers = [] } = workloadPart(workload, told);
                 const says = sentence(id, model, connections, connections.now);
                 return [(
                     <li key={id}>
@@ -24,6 +24,11 @@ export function List({ model, ...told }: Told & { model: MapModel }) {
                             <span className={styles.more}>{more}</span>
                             <p>{says.title}</p>
                             {says.more && <p className={styles.soft}>{says.more}</p>}
+                            {offers.length > 0 && (
+                                <p className={styles.soft}>
+                                    Capabilities: {offers.map(item => `${item}()`).join(', ')}
+                                </p>
+                            )}
                         </div>
                     </li>
                 )];

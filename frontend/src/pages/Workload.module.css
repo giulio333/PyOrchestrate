@@ -174,3 +174,14 @@
     color: var(--ink);
     font-weight: 700;
 }
+
+.offered {
+    margin-top: 64px;
+}
+
+.via {
+    margin: var(--space-1) 0 0;
+    color: var(--ink-soft);
+    font-size: 14px;
+    line-height: 20px;
+}
