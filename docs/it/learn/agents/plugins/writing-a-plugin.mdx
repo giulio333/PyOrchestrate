@@ -93,8 +93,8 @@ l'orchestrator viene costruito e ignora `required`.
 
 ## Controllarlo in un test
 
-`check_plugin()` prova le regole qui sopra su un plugin di un agent e nomina la prima che
-non rispetta. Passagli una funzione che crea un plugin nuovo, e con `broken` una che ne
+`check_plugin()` mette alla prova un plugin di un agent su queste regole, per quanto un test
+possa farlo, e nomina la prima che non rispetta. Passagli una funzione che crea un plugin nuovo, e con `broken` una che ne
 crea uno che non può partire:
 
 ```python
@@ -110,8 +110,9 @@ def test_report_file() -> None:
 
 La classe del plugin va in un modulo, non dentro il test: un process agent deve poterla
 passare da `pickle`. Per un plugin usato solo nei thread agent passa `process=False`. Apre
-la risorsa davvero, e non controlla log, tempi limite di `initialize()` o connessioni che
-cadono.
+la risorsa davvero, e `set_owner()` riceve un sostituto con `name`, `logger` e
+`send_message()`. Non controlla i log, cosa apre `__init__()`, i tempi limite di
+`initialize()`, le connessioni che cadono, né che `required` e `available` ci siano.
 
 ## Quando la risorsa cade più tardi
 

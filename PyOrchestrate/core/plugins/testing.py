@@ -1,8 +1,13 @@
 """Check a plugin of an agent against the rules every one of them follows."""
 
+import inspect
 import threading
 import time
 from collections.abc import Callable
+from contextlib import suppress
+from typing import Any
+
+from loguru import logger
 
 from PyOrchestrate.core.base.base import BaseClass
 from PyOrchestrate.core.plugins.plugin_protocols import PluginProtocol
@@ -18,6 +23,17 @@ _HANG_SECONDS = 60.0
 PluginFactory = Callable[[], PluginProtocol]
 
 
+class _Owner:
+    """What a plugin may ask of its agent, standing in for one."""
+
+    name = "check_plugin"
+    generation_id = 0
+    logger = logger
+
+    def send_message(self, message: object) -> None:
+        pass
+
+
 def check_plugin(
     factory: PluginFactory,
     *,
@@ -27,8 +43,11 @@ def check_plugin(
     """Check the required rules of a plugin of an agent, from a test.
 
     It opens the resources for real, and stops at the first rule that is broken.
-    It does not check what the plugin logs, how long `initialize()` waits, or
-    what happens when the resource drops later.
+    `set_owner()` gets a stand-in for the agent, with `name`, `generation_id`,
+    `logger` and `send_message()`. It does not check what the plugin logs, what
+    `__init__()` opens, how long `initialize()` waits, what happens when the
+    resource drops later, or that a plugin with a resource of its own has
+    `required` and `available`.
 
     ```python
     from PyOrchestrate.core.plugins import SocketType, ZeroMQPushPull
@@ -58,10 +77,11 @@ def check_plugin(
             "keep a timestamp or a random value"
         )
     unused, _ = _as_apply_takes_it(_make(factory), process)
-    _call("finalize() without initialize()", unused.finalize)
-    _run_within_limit(plugin, _start_and_stop)
+    _run_within_limit(unused, _stop_unstarted, "finalize() without initialize()")
+    _run_within_limit(plugin, _start_and_stop, "initialize()")
     if broken is not None:
-        _run_within_limit(_as_apply_takes_it(_make(broken), process)[0], _fail_to_start)
+        failing = _as_apply_takes_it(_make(broken), process)[0]
+        _run_within_limit(failing, _fail_to_start, "initialize()")
 
 
 def _make(factory: PluginFactory) -> PluginProtocol:
@@ -104,16 +124,22 @@ def _call(what: str, action: Callable[[], None]) -> None:
 Lifecycle = Callable[[PluginProtocol, list[str]], None]
 
 
-def _run_within_limit(plugin: PluginProtocol, lifecycle: Lifecycle) -> None:
+def _run_within_limit(
+    plugin: PluginProtocol, lifecycle: Lifecycle, first_step: str
+) -> None:
     """Run a lifecycle on one thread, as an agent does, and do not wait forever."""
-    step = ["initialize()"]
+    step = [first_step]
     errors: list[BaseException] = []
 
     def run() -> None:
         try:
+            _call("set_owner()", lambda: plugin.set_owner(_Owner()))
             lifecycle(plugin, step)
         except BaseException as error:
             errors.append(error)
+            # A socket left open would keep the test process from ending.
+            with suppress(Exception):
+                plugin.finalize()
 
     thread = threading.Thread(target=run, name="check_plugin", daemon=True)
     thread.start()
@@ -124,20 +150,58 @@ def _run_within_limit(plugin: PluginProtocol, lifecycle: Lifecycle) -> None:
         raise errors[0]
 
 
+def _available(plugin: PluginProtocol, without: bool) -> Any:
+    """Read `available`, or return `without` for a plugin that does not have it."""
+    missing = object()
+    if inspect.getattr_static(plugin, "available", missing) is missing:
+        return without
+    try:
+        return getattr(plugin, "available")
+    except Exception as error:
+        raise AssertionError(f"available raised {error!r}") from error
+
+
+def _stop_unstarted(plugin: PluginProtocol, step: list[str]) -> None:
+    _call("finalize() without initialize()", plugin.finalize)
+
+
 def _start_and_stop(plugin: PluginProtocol, step: list[str]) -> None:
+    if _available(plugin, False):
+        raise AssertionError("the plugin is available before initialize()")
     before = set(threading.enumerate())
     _call("initialize()", plugin.initialize)
-    if not getattr(plugin, "available", True):
+    if not _available(plugin, True):
         raise AssertionError("the plugin is not available after initialize()")
+    _stop(plugin, step, before, "")
+
+
+def _fail_to_start(plugin: PluginProtocol, step: list[str]) -> None:
+    before = set(threading.enumerate())
+    try:
+        plugin.initialize()
+    except Exception:
+        pass
+    else:
+        raise AssertionError("initialize() of the broken plugin did not raise")
+    _stop(plugin, step, before, " after a failed initialize()")
+
+
+def _stop(
+    plugin: PluginProtocol,
+    step: list[str],
+    before: set[threading.Thread],
+    after: str,
+) -> None:
+    """Check what finalize() owes, whether initialize() succeeded or not."""
     step[0] = "finalize()"
     started = time.monotonic()
-    _call("finalize()", plugin.finalize)
-    _call("finalize() called twice", plugin.finalize)
+    _call(f"finalize(){after}", plugin.finalize)
+    _call(f"finalize() called twice{after}", plugin.finalize)
     seconds = time.monotonic() - started
     if seconds > _FINALIZE_SECONDS:
         raise AssertionError(f"finalize() took {seconds:.1f} seconds")
-    if getattr(plugin, "available", False):
-        raise AssertionError("the plugin is still available after finalize()")
+    if _available(plugin, False):
+        raise AssertionError(f"the plugin is still available after finalize(){after}")
     _expect_no_new_thread(before)
 
 
@@ -146,16 +210,3 @@ def _expect_no_new_thread(before: set[threading.Thread]) -> None:
         thread.join(1.0)
         if thread.is_alive():
             raise AssertionError(f"finalize() left a thread running: {thread.name}")
-
-
-def _fail_to_start(plugin: PluginProtocol, step: list[str]) -> None:
-    try:
-        plugin.initialize()
-    except Exception:
-        pass
-    else:
-        raise AssertionError("initialize() of the broken plugin did not raise")
-    step[0] = "finalize()"
-    _call("finalize() after a failed initialize()", plugin.finalize)
-    if getattr(plugin, "available", False):
-        raise AssertionError("the plugin is available after a failed initialize()")

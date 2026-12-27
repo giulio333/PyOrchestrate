@@ -92,8 +92,8 @@ orchestrator is built and ignores `required`.
 
 ## Check it in a test
 
-`check_plugin()` runs the rules above on a plugin of an agent and names the first one it
-breaks. Give it a function that makes a new plugin, and with `broken` one that cannot
+`check_plugin()` tries a plugin of an agent against these rules, as far as a test can, and
+names the first one it breaks. Give it a function that makes a new plugin, and with `broken` one that cannot
 start:
 
 ```python
@@ -109,7 +109,9 @@ def test_report_file() -> None:
 
 The plugin class belongs in a module, not inside the test: a process agent has to pickle
 it. For a plugin used in thread agents only, pass `process=False`. It opens the resource
-for real, and does not check logs, time limits in `initialize()` or dropped connections.
+for real, and `set_owner()` gets a stand-in with a `name`, a `logger` and
+`send_message()`. It does not check logs, what `__init__()` opens, time limits in
+`initialize()`, dropped connections, or that `required` and `available` are there.
 
 ## When the resource fails later
 

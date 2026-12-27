@@ -275,3 +275,105 @@ def test_the_postgresql_plugin_passes():
         lambda: PostgreSQLPlugin(dsn_env="PYORCHESTRATE_TEST_POSTGRES_DSN"),
         broken=lambda: PostgreSQLPlugin(dsn_env="PYORCHESTRATE_TEST_UNSET_DSN"),
     )
+
+
+class UsesOwner(Good):
+    def set_owner(self, owner):
+        self._owner = owner
+
+    def initialize(self):
+        self._owner.logger.info(f"{self._owner.name} is starting")
+        self._owner.send_message(None)
+        super().initialize()
+
+
+class AvailableRaises(Good):
+    @property
+    def available(self) -> bool:
+        return self._missing.is_set()  # type: ignore[attr-defined]
+
+
+class AvailableTooEarly(Good):
+    @property
+    def available(self) -> bool:
+        return True
+
+
+class LeakingThenFailing(Good):
+    release = threading.Event()
+
+    def initialize(self):
+        if self.path == "missing":
+            threading.Thread(target=self.release.wait, daemon=True).start()
+            raise FileNotFoundError(self.path)
+        self._open = True
+
+
+class Counting(Good):
+    """Never available, and counts how often it is finalized once started."""
+
+    closed: list[str] = []
+
+    def finalize(self):
+        if self._open:
+            self.closed.append(self.path)
+        self._open = False
+
+    @property
+    def available(self) -> bool:
+        return False
+
+
+class HangingUnstarted(Good):
+    release = threading.Event()
+
+    def finalize(self):
+        if not self._open:
+            self.release.wait()
+        self._open = False
+
+
+def test_a_plugin_that_uses_its_owner_passes():
+    check_plugin(UsesOwner)
+
+
+@pytest.mark.parametrize(
+    "plugin_class, message",
+    [
+        (AvailableRaises, "available raised AttributeError"),
+        (AvailableTooEarly, "available before initialize"),
+    ],
+)
+def test_a_wrong_available_is_named(plugin_class, message):
+    with pytest.raises(AssertionError, match=message):
+        check_plugin(plugin_class)
+
+
+def test_a_thread_left_by_a_failed_start_is_named():
+    try:
+        with pytest.raises(AssertionError, match="left a thread running"):
+            check_plugin(
+                LeakingThenFailing, broken=lambda: LeakingThenFailing("missing")
+            )
+    finally:
+        LeakingThenFailing.release.set()
+
+
+def test_a_plugin_is_closed_when_the_check_fails():
+    Counting.closed.clear()
+
+    with pytest.raises(AssertionError, match="not available after initialize"):
+        check_plugin(Counting)
+
+    assert Counting.closed == ["x"]
+
+
+def test_a_finalize_that_hangs_without_a_start_is_named(monkeypatch):
+    monkeypatch.setattr(testing, "_HANG_SECONDS", 0.5)
+
+    threading.Timer(3, HangingUnstarted.release.set).start()  # Frees a red run.
+    try:
+        with pytest.raises(AssertionError, match="did not return"):
+            check_plugin(HangingUnstarted)
+    finally:
+        HangingUnstarted.release.set()
