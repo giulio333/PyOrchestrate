@@ -50,7 +50,7 @@ export interface MapData {
     asked?: string[];
 }
 
-/** The console reads every 2 s and many agents call every 5: with less it would flicker. */
+/** The console reads every second and many agents call every 5: with less it would flicker. */
 const LIVE_S = 10;
 /** The caller was stopped while its call waited: nothing to look at. */
 const STOPPED = 503;

@@ -59,7 +59,7 @@ Impostazioni predefinite:
 L'opzione si chiama `--socket` per compatibilità, ma si aspetta un indirizzo TCP di ZeroMQ.
 
 Il log degli accessi omette le richieste `GET` sotto `/api` riuscite, che una console aperta
-invia ogni uno o due secondi. Errori, modifiche e pagine vengono registrati.
+invia ogni secondo. Errori, modifiche e pagine vengono registrati.
 
 Su un indirizzo raggiungibile da altre macchine, per esempio con `--host 0.0.0.0`, il server
 stampa un avviso quando non richiede un token: vedi [Autenticazione](#autenticazione).
@@ -465,7 +465,7 @@ lungo le righe vengono conservate, e cosa non viene raccolto, come `print()`, ve
 
 ### Connessione
 
-La console legge l'orchestrator ogni due secondi, i log ogni secondo e solo nella loro pagina, e nulla
+La console legge l'orchestrator ogni secondo, anche i log ogni secondo ma solo nella loro pagina, e nulla
 mentre la sua scheda è nascosta. Quando non c'è risposta, l'ultima lettura resta sulla pagina,
 sbiadita, sotto un avviso con l'ora; i controlli attendono, e la pausa tra due tentativi raddoppia,
 fino a 15 secondi. Dopo un riavvio dell'orchestrator la console si accorge che è un altro e rilegge
@@ -586,7 +586,7 @@ di ciò che era in esecuzione prima, da vedere in anteprima e applicare come le 
 nella memoria della pagina: sopravvive a una visita alle altre pagine e a una nuova richiesta del
 token, ma non a un ricaricamento.
 
-La pagina legge l'orchestrator ogni due secondi, quindi uno `scale`, un `apply` o una modifica fatta dal
+La pagina legge l'orchestrator ogni secondo, quindi uno `scale`, un `apply` o una modifica fatta dal
 codice Python compaiono da soli. Se hai una bozza, questa non viene toccata: la pagina elenca ciò che è
 cambiato altrove e chiede una nuova anteprima. Una bozza è l'intera configurazione, quindi applicarla
 annulla anche quelle modifiche: l'anteprima lo mostra. Un'anteprima vale inoltre per una sola esecuzione

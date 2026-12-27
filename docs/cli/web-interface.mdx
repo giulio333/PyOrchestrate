@@ -61,7 +61,7 @@ Default settings:
 The option is named `--socket` for compatibility, but it expects a ZeroMQ TCP address.
 
 The access log leaves out the `GET` requests under `/api` that succeed, which an
-open console makes every second or two. Errors, changes and pages are logged.
+open console makes every second. Errors, changes and pages are logged.
 
 On an address that other machines can reach, `--host 0.0.0.0` for instance, the server
 prints a warning when it asks for no token: see [Authentication](#authentication).
@@ -483,7 +483,7 @@ kept, and for what is not collected, such as `print()`, see
 
 ### Connection
 
-The console reads the orchestrator every two seconds, the logs every second and only on
+The console reads the orchestrator every second, the logs every second too but only on
 their page, and nothing at all while its tab is hidden. When there is no answer, the
 last reading stays on the page, faded, under a notice with its time; the controls wait,
 and the pause between two attempts doubles, up to 15 seconds. After the orchestrator is
@@ -609,7 +609,7 @@ a draft of what was running before it, to preview and apply like any other. The
 draft stays in the memory of the page: it survives a visit to the other pages and
 being asked for the token again, but not a reload.
 
-The page reads the orchestrator every two seconds, so a `scale`, an `apply` or a
+The page reads the orchestrator every second, so a `scale`, an `apply` or a
 change made by Python code appears by itself. If you have a draft, it is left
 alone: the page lists what changed elsewhere and asks for a new preview. A draft
 is the whole configuration, so applying it also undoes those changes: the preview

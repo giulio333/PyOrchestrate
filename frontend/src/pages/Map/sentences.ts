@@ -17,7 +17,7 @@ const few = (items: string[]) =>
 
 const joined = (parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' ');
 
-/** In one unit, as the console reads it again every 2 s. */
+/** In one unit, as the console reads it again every second. */
 export function ago(seen: number | null, now: number): string {
     if (seen === null) return 'Not seen yet';
     if (now - seen < 10) return 'Now';

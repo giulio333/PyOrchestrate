@@ -51,25 +51,26 @@ const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 const readings = () => fake.paths().filter(path => path === '/api/workloads').length;
 
 test('delay doubles up to 15 s', () => {
-    expect([0, 1, 2, 3, 9].map(retryDelay)).toEqual([2000, 4000, 8000, 15000, 15000]);
+    expect([0, 1, 2, 3, 4, 9].map(retryDelay))
+        .toEqual([1000, 2000, 4000, 8000, 15000, 15000]);
 });
 
-test('reads 2 s after the previous reading has ended', async () => {
+test('reads 1 s after the previous reading has ended', async () => {
     watch();
     await tick();
     expect(readings()).toBe(1);
-    await tick(1999);
+    await tick(999);
     expect(readings()).toBe(1);
     await tick(1);
     expect(readings()).toBe(2);
 });
 
-test('the delay grows without an answer and returns to 2 s', async () => {
+test('the delay grows without an answer and returns to 1 s', async () => {
     const observer = watch();
     await tick();
     fake.every = 'down';
-    await tick(2000);
-    for (const delay of [4000, 8000, 15000, 15000]) {
+    await tick(1000);
+    for (const delay of [2000, 4000, 8000, 15000, 15000]) {
         const before = readings();
         await tick(delay - 1);
         expect(readings()).toBe(before);
@@ -83,7 +84,7 @@ test('the delay grows without an answer and returns to 2 s', async () => {
     await tick(15000);
     expect(observer.getCurrentResult().error).toBeNull();
     const before = readings();
-    await tick(2000);
+    await tick(1000);
     expect(readings()).toBe(before + 1);
 });
 
@@ -122,7 +123,7 @@ test('locked stops the polling until the token changes', async () => {
     await client.invalidateQueries({ queryKey: ENGINE_KEY });
     expect(observer.getCurrentResult().data?.instance).toBe(INSTANCE);
     const before = readings();
-    await tick(2000);
+    await tick(1000);
     expect(readings()).toBe(before + 1);
 });
 
@@ -130,7 +131,7 @@ test('locked after some data: a caller that mounts reads nothing', async () => {
     watch();
     await tick();
     fake.every = wrongToken;
-    await tick(2000);
+    await tick(1000);
     const before = fake.calls.length;
     watch();
     await tick(60_000);
@@ -142,7 +143,7 @@ test('one polling for two observers', async () => {
     watch();
     await tick();
     expect(fake.calls).toHaveLength(3);
-    await tick(2000);
+    await tick(1000);
     expect(fake.calls).toHaveLength(6);
 });
 
@@ -165,15 +166,15 @@ test.each([[true, false], [false, true]])(
             if (stats) releases.push(askForStats(client));
             return watch();
         });
-        await tick(2000);
+        await tick(1000);
         for (let i = 0; i < 3; i += 1) {
-            await tick(2000);
+            await tick(1000);
             for (const observer of observers) {
                 expect(observer.getCurrentResult().data?.stats).toHaveLength(4);
             }
         }
         releases.forEach(release => release());
-        await tick(2000);
+        await tick(1000);
         expect(observers[0]?.getCurrentResult().data?.stats).toBeNull();
     },
 );
@@ -187,7 +188,7 @@ test('a hidden tab reads nothing, a visible one reads at once', async () => {
     focusManager.setFocused(true);
     await tick();
     expect(readings()).toBe(2);
-    await tick(2000);
+    await tick(1000);
     expect(readings()).toBe(3);
 });
 
@@ -234,7 +235,7 @@ test.each([
     const observer = watch();
     await tick();
     fake.every = 'hang';
-    await tick(2000);
+    await tick(1000);
     const stale = fake.calls.at(-1)!;
     fake.every = null;
     fake.post = answer;
@@ -250,9 +251,9 @@ test.each([
     const after = fake.calls.slice(fake.calls.indexOf(stale) + 1);
     expect(after.some(call => call.path === '/api/workloads')).toBe(true);
     // Giving a reading up is not a failure: the next one is 2 s away.
-    await tick(2000);
+    await tick(1000);
     const before = readings();
-    await tick(2000);
+    await tick(1000);
     expect(readings()).toBe(before + 1);
     expect(observer.getCurrentResult().data).toBeDefined();
 });
@@ -285,7 +286,7 @@ test('a change refused as locked stops the reading in flight', async () => {
     const observer = watch();
     await tick();
     fake.every = 'hang';
-    await tick(2000);
+    await tick(1000);
     const stale = fake.calls.at(-1)!;
     fake.every = null;
     fake.post = wrongToken;
@@ -301,7 +302,7 @@ test('a reading given up is not counted as a failure', async () => {
     watch();
     await tick();
     fake.every = 'hang';
-    await tick(2000);
+    await tick(1000);
     fake.every = null;
     fake.history = ['down'];
     await new MutationObserver(client, cancelMutation(client)).mutate('cleanup');
@@ -332,7 +333,7 @@ test('the console is asked again after a failure, more and more rarely', async (
     const observer = new QueryObserver(client, consoleQuery(client, 'one'));
     stops.push(observer.subscribe(() => {}));
     await tick();
-    for (const delay of [2000, 4000, 8000]) {
+    for (const delay of [1000, 2000, 4000]) {
         const before = fake.calls.length;
         await tick(delay - 1);
         expect(fake.calls).toHaveLength(before);
@@ -356,14 +357,14 @@ test('a locked console is not asked again', async () => {
 });
 
 test.each([
-    ['after a reading', null, 2000],
-    ['during the backoff, with data', 'down', 4000],
+    ['after a reading', null, 1000],
+    ['during the backoff, with data', 'down', 2000],
 ] as const)('a caller that mounts %s reads nothing by itself', async (_, then, due) => {
     watch();
     await tick();
     if (then) {
         fake.every = then;
-        await tick(2000);
+        await tick(1000);
     }
     const before = fake.calls.length;
     await tick(due - 500);
@@ -379,7 +380,7 @@ test('a caller that mounts during the backoff of a first reading waits too', asy
     fake.every = 'down';
     watch();
     await tick();
-    await tick(3500);
+    await tick(1500);
     watch();
     await tick(499);
     expect(fake.calls).toHaveLength(1);
@@ -387,14 +388,14 @@ test('a caller that mounts during the backoff of a first reading waits too', asy
     expect(fake.calls).toHaveLength(2);
 });
 
-test('a caller after a while without any is served within 2 s', async () => {
+test('a caller after a while without any is served within 1 s', async () => {
     watch();
     await tick();
     stops.pop()!();
     await tick(60_000);
     expect(readings()).toBe(1);
     watch();
-    await tick(2000);
+    await tick(1000);
     expect(readings()).toBe(2);
 });
 
@@ -478,7 +479,7 @@ test('the console is read again at the return to the tab', async () => {
 test('the console is read again when the engine answers after failures', async () => {
     await watchBoth();
     fake.every = 'down';
-    await tick(2000);
+    await tick(1000);
     expect(asked()).toBe(1);
     fake.every = null;
     await tick(4000);
@@ -510,7 +511,7 @@ test('a refused change does not ask a locked console again', async () => {
 test('a token the engine refuses is not sent again for the console', async () => {
     await watchBoth();
     fake.every = wrongToken;
-    await tick(2000);
+    await tick(1000);
     focusManager.setFocused(false);
     focusManager.setFocused(true);
     await tick();
@@ -531,7 +532,7 @@ test('the manifest is read at once when asked for, and until nobody asks', async
     askForManifest(client)();
     await tick();
     expect(manifests()).toBe(1);
-    await tick(2000);
+    await tick(1000);
     expect(manifests()).toBe(2);
     stop();
     await tick(4000);
@@ -543,7 +544,7 @@ test('a manifest asked for with a refused token is not read', async () => {
     watch();
     await tick();
     fake.every = wrongToken;
-    await tick(2000);
+    await tick(1000);
     const before = fake.calls.length;
     askForManifest(client);
     await tick(10_000);
@@ -560,7 +561,7 @@ test('the connections are read at once when asked for, and until nobody asks', a
     await tick();
     expect([readings(), maps(), manifests()]).toEqual([2, 1, 0]);
     expect(observer.getCurrentResult().data?.connections).toMatchObject({ state: { refused: [] } });
-    await tick(2000);
+    await tick(1000);
     expect(maps()).toBe(2);
     stop();
     await tick(4000);
@@ -584,7 +585,7 @@ test('readings wait while the orchestrator is busy with one command', async () =
     const observer = watch();
     await tick();
     fake.every = 'hang';
-    await tick(2000);
+    await tick(1000);
     expect(readings()).toBe(2);
     fake.every = null;
     // The one under way is given up, without being a failure.
@@ -595,13 +596,13 @@ test('readings wait while the orchestrator is busy with one command', async () =
     await tick(30_000);
     focusManager.setFocused(false);
     focusManager.setFocused(true);
-    await tick(2000);
+    await tick(1000);
     expect(fake.calls).toHaveLength(before);
     expect(engineError(client, observer.getCurrentResult())).toBeNull();
     release();
     await tick();
     expect(readings()).toBe(3);
-    await tick(2000);
+    await tick(1000);
     expect(readings()).toBe(4);
 });
 
@@ -732,7 +733,7 @@ test('the logs are asked less often while there is an error', async () => {
     fake.logs = [refusal];
     watchLogs();
     await tick();
-    for (const delay of [4000, 8000, 15_000, 15_000]) {
+    for (const delay of [2000, 4000, 8000, 15_000, 15_000]) {
         const before = logReadings().length;
         await tick(delay - 1);
         expect(logReadings()).toHaveLength(before);
@@ -759,15 +760,17 @@ test('why there are no logs is still known while they are asked again', async ()
 });
 
 test('the logs are read at once when the orchestrator answers again', async () => {
-    watch();
+    // Half a second apart, or the two would be asked again at the same moments.
     watchLogs();
+    await tick(500);
+    watch();
     await tick();
     fake.every = 'down';
     // The logs have just failed again, and would wait 15 s; the engine is asked in half a one.
-    await tick(28_500);
+    await tick(29_600);
     fake.every = null;
     const before = logReadings().length;
-    await tick(400);
+    await tick(300);
     expect(logReadings()).toHaveLength(before);
     await tick(200);
     expect(logReadings()).toHaveLength(before + 1);

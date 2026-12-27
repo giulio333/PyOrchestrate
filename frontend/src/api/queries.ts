@@ -12,7 +12,7 @@ import type {
     Workload,
 } from './types';
 
-const INTERVAL_MS = 2000;
+const INTERVAL_MS = 1000;
 const LONGEST_MS = 15_000;
 const LOGS_INTERVAL_MS = 1000;
 export const ENGINE_KEY = ['engine'] as const;
@@ -155,7 +155,7 @@ export function engineQuery(client: QueryClient) {
         retry: false,
         // The server is on localhost: no network is no reason to pause.
         networkMode: 'always',
-        // Comparing thousands of events every 2 s would be waste.
+        // Comparing thousands of events every second would be waste.
         structuralSharing: false,
         staleTime: 0,
         refetchInterval: query =>
@@ -261,7 +261,7 @@ async function readJob(name: string, signal: AbortSignal) {
     return { view: { ...view, jobs: { [name]: job.view } }, code_only: job.code_only };
 }
 
-/** What the classes in use depend on, of what the engine is asked every 2 s. */
+/** What the classes in use depend on, of what the engine is asked every second. */
 const classesOf = (workloads: Workload[]) => JSON.stringify(workloads.map(item => [
     item.name, item.workload_id, item.spec_version,
     // The end of a rollout changes nothing else.

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The web console reads the orchestrator every second, instead of every two.
+
 - A Job can say how far it got with `self.report_progress(percent)`. The web console
   shows the percentage in the list of Jobs and on the page of the Job, and
   `WorkloadSnapshot.progress` holds it, also in `workload-status` and in the answers of
