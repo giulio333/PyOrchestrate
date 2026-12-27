@@ -7,6 +7,7 @@ import pytest
 
 from PyOrchestrate import ConfigMapRef, ConfigMapSpec, RouteSpec, ServiceSpec
 from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.core.base.utilities import LoggerConfig
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.utilities.validation import check
 from PyOrchestrate.core.workloads.config_map import (
@@ -333,6 +334,50 @@ def test_command_interface_is_off_unless_the_manifest_asks_for_it():
 )
 def test_rejects_invalid_commands(value, where):
     assert where in error_of(changed("orchestrator", "commands", value))
+
+
+@pytest.mark.parametrize(
+    ("value", "where"),
+    [
+        (None, "orchestrator.logger"),
+        ({"level": "LOUD"}, "orchestrator.logger.level"),
+        ({"level": 10}, "orchestrator.logger.level"),
+        ({"filename": ""}, "orchestrator.logger.filename"),
+        ({"path": "/tmp"}, "orchestrator.logger.path"),
+    ],
+)
+def test_rejects_invalid_logger(value, where):
+    assert where in error_of(changed("orchestrator", "logger", value))
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ({"level": "WARNING"}, LoggerConfig(level="WARNING")),
+        ({"filename": "main"}, LoggerConfig(filename="main")),
+    ],
+)
+def test_logger_of_the_orchestrator(value, expected):
+    document = changed("orchestrator", "logger", value)
+    assert compile_manifest(document, AGENTS).logger == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "where"),
+    [
+        (None, "orchestrator.logs"),
+        ({"collectLevel": "LOUD"}, "orchestrator.logs.collectLevel"),
+        ({"collectLevel": 10}, "orchestrator.logs.collectLevel"),
+        ({"level": "INFO"}, "orchestrator.logs.level"),
+    ],
+)
+def test_rejects_invalid_logs(value, where):
+    assert where in error_of(changed("orchestrator", "logs", value))
+
+
+def test_level_of_the_logs_collected():
+    document = changed("orchestrator", "logs", {"collectLevel": "INFO"})
+    assert compile_manifest(document, AGENTS).logs_collect_level == "INFO"
 
 
 JOBS_ONLY: dict[str, Any] = {

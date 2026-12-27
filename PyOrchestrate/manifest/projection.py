@@ -28,15 +28,16 @@ from PyOrchestrate.core.workloads.spec import (
     resolve_refs,
     with_settings,
 )
+from PyOrchestrate.core.base.utilities import LoggerConfig
 from PyOrchestrate.core.workloads.state import AcceptedDeployment, AcceptedJob
-from PyOrchestrate.manifest.compiler import CommandsConfig
+from PyOrchestrate.manifest.compiler import LOG_LEVELS, CommandsConfig
 from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
 
 _LOCAL_ADDRESS = re.compile(r"tcp://127\.0\.0\.1:([1-9][0-9]{0,4})")
 _PRESETS = ("production", "monitoring", "development")
 _IN_DOCUMENT = {
     *("max_workers", "gateway", "allowed_commands"),
-    *("enable_command_interface", "command_zmq_address"),
+    *("enable_command_interface", "command_zmq_address", "logs_collect_level"),
 }
 _Document = dict[str, object]
 
@@ -226,8 +227,29 @@ def can_express(
     )
 
 
+def logger_of(config: OrchestratorConfig) -> LoggerConfig | None:
+    """Return the ``logger`` section for a Config, or None if it needs none or
+    has no form."""
+    logger = config.logger_config
+    if logger == LoggerConfig() or logger.level not in LOG_LEVELS:
+        return None
+    return logger
+
+
+def collect_level_of(config: OrchestratorConfig) -> str | None:
+    """Return ``logs.collectLevel`` for a Config, or None if it needs none or
+    has no form."""
+    level = config.logs_collect_level
+    if level == Orchestrator.Config.logs_collect_level or level not in LOG_LEVELS:
+        return None
+    return level
+
+
 def _settings_in_code(
-    config: OrchestratorConfig, commands: CommandsConfig | None
+    config: OrchestratorConfig,
+    commands: CommandsConfig | None,
+    logger: LoggerConfig | None,
+    collect_level: str | None,
 ) -> list[CodeOnly]:
     """Name the settings a manifest leaves at their defaults."""
     defaults = Orchestrator.Config(run_mode=RunMode.DAEMON)
@@ -238,6 +260,11 @@ def _settings_in_code(
     ]
     if commands is None and config.enable_command_interface:
         found.append(CodeOnly(("orchestrator", "commands")))
+    if logger is None and config.logger_config != LoggerConfig():
+        found.append(CodeOnly(("orchestrator", "logger")))
+    default = Orchestrator.Config.logs_collect_level
+    if collect_level is None and config.logs_collect_level != default:
+        found.append(CodeOnly(("orchestrator", "logs")))
     if config.gateway is not None:
         found += [
             CodeOnly(("gateway", item.name))
@@ -253,6 +280,8 @@ def project(
     config: OrchestratorConfig,
     agents: Mapping[str, type[AgentProtocol]],
     commands: CommandsConfig | None,
+    logger: LoggerConfig | None = None,
+    collect_level: str | None = None,
 ) -> LiveManifest:
     """Build the manifest of the resources in force.
 
@@ -261,6 +290,8 @@ def project(
         config: The orchestrator's Config.
         agents: The classes registered by name, such as those of ``--agents``.
         commands: The ``commands`` section the orchestrator was started with.
+        logger: The ``logger`` section it was started with.
+        collect_level: The ``logs.collectLevel`` it was started with.
 
     Returns:
         A manifest that changes nothing when it is applied, unless a Deployment
@@ -273,10 +304,17 @@ def project(
     name_of: dict[type[AgentProtocol], str] = {}
     for name, cls in names.items():
         name_of.setdefault(cls, name)
-    code_only = _settings_in_code(config, commands)
+    code_only = _settings_in_code(config, commands, logger, collect_level)
     orchestrator: _Document = {"maxWorkers": resources.max_workers}
     if commands is not None:
         orchestrator["commands"] = {"port": commands.port, "allow": commands.allow}
+    if logger is not None:
+        section: dict[str, str] = {"level": logger.level}
+        if logger.filename:
+            section["filename"] = logger.filename
+        orchestrator["logger"] = section
+    if collect_level is not None:
+        orchestrator["logs"] = {"collectLevel": collect_level}
     document: _Document = {"version": 1, "orchestrator": orchestrator}
     if resources.config_maps:
         document["configMaps"] = {

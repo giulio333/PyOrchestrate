@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, get_args
 
 from PyOrchestrate.core.agent.base_agent import AgentProtocol
+from PyOrchestrate.core.base.utilities import LoggerConfig
 from PyOrchestrate.core.capabilities import collect_capabilities
 from PyOrchestrate.core.capabilities.service import ServiceSpec
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
     from PyOrchestrate.manifest.projection import LiveManifest
 
 _ENGINE = "PyOrchestrate.core.workloads."
+LOG_LEVELS: tuple[str, ...] = get_args(LoggerConfig.__annotations__["level"])
 
 
 @dataclass(frozen=True)
@@ -67,6 +69,10 @@ class CompiledManifest:
     jobs: tuple[JobSpec, ...] = ()
     declared_jobs: Mapping[str, Declaration] = field(default_factory=dict)
     """What the manifest writes of each Job, for an orchestrator to read it back."""
+    logger: LoggerConfig | None = None
+    """The orchestrator's own logger; None if the manifest does not set it."""
+    logs_collect_level: str | None = None
+    """Lowest level collected of what the agents write; None if not set."""
 
 
 @dataclass(frozen=True)
@@ -133,6 +139,32 @@ def _items(value: object, path: str) -> list[object]:
     if not isinstance(value, list) or not value:
         raise ManifestError(f"{path}: must be a nonempty list")
     return value
+
+
+def _level(value: object, path: str) -> str:
+    level = _string(value, path)
+    if level not in LOG_LEVELS:
+        raise ManifestError(f"{path}: must be one of {', '.join(LOG_LEVELS)}")
+    return level
+
+
+def _logs(value: object) -> str:
+    path = "orchestrator.logs"
+    entry = _fields(value, path, optional=("collectLevel",))
+    default = Orchestrator.Config.logs_collect_level
+    return _level(entry.get("collectLevel", default), f"{path}.collectLevel")
+
+
+def _logger(value: object) -> LoggerConfig:
+    path = "orchestrator.logger"
+    entry = _fields(value, path, optional=("level", "filename"))
+    level = _level(entry.get("level", LoggerConfig.level), f"{path}.level")
+    filename = LoggerConfig.filename
+    if "filename" in entry:
+        filename = _string(entry["filename"], f"{path}.filename")
+        if not filename:
+            raise ManifestError(f"{path}.filename: must not be empty")
+    return LoggerConfig(level, filename)  # type: ignore[arg-type]
 
 
 def _commands(value: object) -> CommandsConfig:
@@ -499,7 +531,7 @@ def _compile(
     settings = _fields(
         root.get("orchestrator", {}),
         "orchestrator",
-        optional=("maxWorkers", "commands"),
+        optional=("maxWorkers", "commands", "logger", "logs"),
     )
     max_workers = _integer(
         settings.get("maxWorkers", Orchestrator.Config.max_workers),
@@ -507,6 +539,8 @@ def _compile(
         1,
     )
     commands = _commands(settings["commands"]) if "commands" in settings else None
+    logger = _logger(settings["logger"]) if "logger" in settings else None
+    collect = _logs(settings["logs"]) if "logs" in settings else None
     maps = _config_maps(root.get("configMaps", {}))
     prepared = {name: item for name, (_, item) in maps.items()}
     bases = running.bases if running is not None else {}
@@ -543,6 +577,8 @@ def _compile(
             for name, item in jobs.items()
             if item.prepared is not None and item.prepared.declaration is not None
         },
+        logger,
+        collect,
     )
     return _Compiled(
         manifest, prepared, {name: item for name, (_, item) in compiled.items()}, jobs

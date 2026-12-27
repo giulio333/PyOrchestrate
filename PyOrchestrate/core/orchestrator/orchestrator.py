@@ -120,7 +120,7 @@ class OrchestratorConfig(BaseClass.Config):
             waiting for a replica at once; beyond it a call is refused with 429. For
             ``invoke`` it counts the calls of one kind of client to one Service.
             Defaults to 16.
-        logs_level (str): Lowest level collected of what the agents write with their
+        logs_collect_level (str): Lowest level collected of what the agents write with their
             logger. Defaults to "DEBUG".
         logs_lines_per_agent (int): Lines kept in memory of each agent. Defaults to 1000.
     """
@@ -160,7 +160,7 @@ class OrchestratorConfig(BaseClass.Config):
     """Maximum size for event payload data."""
     service_max_pending: int = 16
     """Service calls one agent may have in progress or waiting at once; beyond it, 429."""
-    logs_level: str = "DEBUG"
+    logs_collect_level: str = "DEBUG"
     """Lowest level collected of what the agents write with their logger.
 
     A loguru level name. An agent whose own level is higher sends less. Nothing is
@@ -187,7 +187,7 @@ class OrchestratorConfig(BaseClass.Config):
         gateway: GatewayConfig | None = None,
         min_ready_time: float | None = None,
         service_max_pending: int | None = None,
-        logs_level: str | None = None,
+        logs_collect_level: str | None = None,
         logs_lines_per_agent: int | None = None,
         **kwargs,
     ):
@@ -212,7 +212,7 @@ class OrchestratorConfig(BaseClass.Config):
                 rollout replaces the next one. Defaults to None, which keeps 3.0.
             service_max_pending (int | None, optional): Service calls one agent may have in
                 progress or waiting for a replica at once. Defaults to None, which keeps 16.
-            logs_level (str | None, optional): Lowest level collected of what the agents write.
+            logs_collect_level (str | None, optional): Lowest level collected of what the agents write.
                 Defaults to None, which keeps "DEBUG".
             logs_lines_per_agent (int | None, optional): Lines kept in memory of each agent.
                 Defaults to None, which keeps 1000.
@@ -252,8 +252,8 @@ class OrchestratorConfig(BaseClass.Config):
         if service_max_pending is not None:
             self.service_max_pending = service_max_pending
 
-        if logs_level is not None:
-            self.logs_level = logs_level
+        if logs_collect_level is not None:
+            self.logs_collect_level = logs_collect_level
 
         if logs_lines_per_agent is not None:
             self.logs_lines_per_agent = logs_lines_per_agent
@@ -310,9 +310,12 @@ class OrchestratorConfig(BaseClass.Config):
     def _service_max_pending_is_positive(self) -> bool:
         return self.service_max_pending > 0
 
-    @check("logs_level", "logs_level must be the name of a loguru level, such as INFO.")
-    def _logs_level_exists(self) -> bool:
-        return _is_level(self.logs_level)
+    @check(
+        "logs_collect_level",
+        "logs_collect_level must be the name of a loguru level, such as INFO.",
+    )
+    def _logs_collect_level_exists(self) -> bool:
+        return _is_level(self.logs_collect_level)
 
     @check(
         "logs_lines_per_agent", "logs_lines_per_agent must be an integer of at least 1."
@@ -669,7 +672,7 @@ class Orchestrator(BaseClass):
             is_alive,
         )
         try:
-            collector = LogCollector(store, self.config.logs_level)
+            collector = LogCollector(store, self.config.logs_collect_level)
         except zmq.ZMQError as error:
             # To read the logs is a help: the agents can work without.
             self._logs_refusal = (503, f"The logs are not collected: {error}")

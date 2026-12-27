@@ -6,6 +6,12 @@ orchestrator:
   commands:
     port: 5555
     allow: development
+  # The orchestrator's own log, in logs/Orchestrator.log and on the console.
+  logger:
+    level: INFO
+  # What the agents send for `pyorchestrate logs` and the web console.
+  logs:
+    collectLevel: INFO
 
 # Values shared by several Deployments.
 configMaps:

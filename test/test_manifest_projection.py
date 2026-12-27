@@ -19,6 +19,7 @@ from PyOrchestrate import (
     RunMode,
 )
 from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.core.base.utilities import LoggerConfig
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.capabilities.service import ServiceSpec
 from PyOrchestrate.core.utilities.command_handler import (
@@ -560,6 +561,31 @@ def test_inexpressible_commands_are_listed(start, port):
     )
     assert code_only(engine) == {("orchestrator", "commands"): None}
     assert document_of(engine)["orchestrator"] == {"maxWorkers": 4}
+
+
+def test_logger_of_an_orchestrator_started_from_code(start):
+    engine = start(logger_config=LoggerConfig(level="WARNING"))
+    deploy(engine)
+    document = document_of(engine)
+    assert document["orchestrator"]["logger"] == {"level": "WARNING"}
+    del document["orchestrator"]["logger"]
+    assert runtime_of(engine).apply(document).changes == ()
+    document["orchestrator"]["logger"] = {"level": "INFO"}
+    with pytest.raises(ManifestConflict, match="restart: orchestrator.logger"):
+        runtime_of(engine).apply(document)
+
+
+def test_logs_of_an_orchestrator_started_from_code(start):
+    engine = start(logs_collect_level="INFO")
+    deploy(engine)
+    document = document_of(engine)
+    assert document["orchestrator"]["logs"] == {"collectLevel": "INFO"}
+    assert code_only(engine) == {}
+    del document["orchestrator"]["logs"]
+    assert runtime_of(engine).apply(document).changes == ()
+    document["orchestrator"]["logs"] = {"collectLevel": "ERROR"}
+    with pytest.raises(ManifestConflict, match="restart: orchestrator.logs"):
+        runtime_of(engine).apply(document)
 
 
 def test_registered_agents_keep_their_names(start):

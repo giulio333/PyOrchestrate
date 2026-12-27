@@ -376,7 +376,7 @@ def test_debug_is_collected(engine, agent):
 
 @both(SpeakingProcess, SpeakingThread)
 def test_a_higher_level_can_be_asked_for(agent):
-    with running(logs_level="WARNING") as engine:
+    with running(logs_collect_level="WARNING") as engine:
         run_job(engine, "speaking", agent)
         wait_for(lambda: messages(engine) != [])
 
@@ -393,7 +393,7 @@ def test_the_level_of_the_agent_still_counts(engine, agent):
 
 
 def test_the_lines_kept_can_be_fewer():
-    with running(logs_lines_per_agent=2, logs_level="INFO") as engine:
+    with running(logs_lines_per_agent=2, logs_collect_level="INFO") as engine:
         run_job(engine, "speaking", SpeakingThread)
 
         assert messages(engine) == ["working", "a problem"]
@@ -488,8 +488,8 @@ def test_closing_every_logger_does_not_change_the_outcome(engine, agent):
 @pytest.mark.parametrize(
     "field, value",
     [
-        ("logs_level", "LOUD"),
-        ("logs_level", 10),
+        ("logs_collect_level", "LOUD"),
+        ("logs_collect_level", 10),
         ("logs_lines_per_agent", 0),
         ("logs_lines_per_agent", 1.5),
         ("logs_lines_per_agent", True),

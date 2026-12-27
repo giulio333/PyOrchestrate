@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- A manifest takes `orchestrator.logger`, with `level` and `filename`: the
+  settings of the orchestrator's own log, as `logger_config` in
+  `Orchestrator.Config`. The agents keep their own. It also takes
+  `orchestrator.logs.collectLevel`, as `logs_collect_level`.
+
 - `check_plugin()`, in `PyOrchestrate.core.plugins.testing`, checks from a test
   that a plugin of an agent follows the rules every one follows. See
   [Writing a plugin](https://pyorchestrate.mintlify.app/learn/agents/plugins/writing-a-plugin),
@@ -178,7 +183,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lines and functions the exception came from, and one that failed without writing, such as a
   killed process, shows why. The lines are kept in memory, the last 1000 of each agent and its
   last 100 errors, from `DEBUG` up, also of the last 20 agents that ended with errors and of the
-  last 20 without: see `logs_level` and `logs_lines_per_agent` in
+  last 20 without: see `logs_collect_level` and `logs_lines_per_agent` in
   `Orchestrator.Config`. Agents, console and log files do not change. The command is allowed by
   the `development` preset and when `allowed_commands` is not set: **then every client that
   reaches the command interface can read the logs**. Without the permission nothing is

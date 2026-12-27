@@ -129,7 +129,7 @@ the [Logs page](/cli/web-interface#logs) of the web console, or with the
 [`logs` command](/advanced/orchestrator-internals/command-interface#read-the-logs-of-the-agents).
 There is nothing to change in the agents.
 
-- It collects from `DEBUG` up. Set `logs_level` in `Orchestrator.Config` for fewer lines; an
+- It collects from `DEBUG` up. Set `logs_collect_level` in `Orchestrator.Config` for fewer lines; an
   agent whose own `level` is higher sends less.
 - It keeps the last 1000 lines of each agent, or `logs_lines_per_agent`, and its last 100
   errors. They are lost when the orchestrator stops: the files are the complete record.
@@ -139,7 +139,7 @@ There is nothing to change in the agents.
 ```python
 from PyOrchestrate import Orchestrator
 
-config = Orchestrator.Config(logs_level="INFO", logs_lines_per_agent=5000)
+config = Orchestrator.Config(logs_collect_level="INFO", logs_lines_per_agent=5000)
 ```
 
 Nothing is collected if no client may ask for it: see

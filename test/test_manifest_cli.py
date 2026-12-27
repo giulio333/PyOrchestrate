@@ -554,3 +554,23 @@ def test_the_file_of_run_changes_nothing_when_applied(tmp_path):
         )
     assert (result.returncode, result.stderr) == (0, "")
     assert result.stdout == "No changes (generation 1)\n"
+
+
+def test_run_gives_the_orchestrator_the_logger_of_the_manifest(tmp_path):
+    folder, port = agents_dir(tmp_path), free_port()
+    (folder / "app.yaml").write_text(
+        WORKER
+        + "orchestrator:\n"
+        + f"  commands: {{port: {port}, allow: development}}\n"
+        + "  logger: {level: WARNING, filename: main}\n"
+        + "  logs: {collectLevel: ERROR}\n"
+    )
+    args = ("-f", "app.yaml", "--agents", "manifest_agents")
+    with running(*args, cwd=folder) as process:
+        assert first_line(process) == "Manifest started"
+        wait_ready(port, "workers", 1)
+        assert ask(port, "logs")["level"] == "ERROR"
+        run_cli("shutdown", "--socket", f"tcp://127.0.0.1:{port}")
+        assert process.wait(20) == 0
+    written = (folder / "logs" / "main.log").read_text()
+    assert "INFO" not in written and "DEBUG" not in written

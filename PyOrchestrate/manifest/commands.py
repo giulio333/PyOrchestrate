@@ -202,6 +202,8 @@ def run_manifest(
                 run_mode=RunMode.DAEMON,
                 max_workers=manifest.max_workers,
                 gateway=manifest.gateway,
+                logger_config=manifest.logger,
+                logs_collect_level=manifest.logs_collect_level,
                 enable_command_interface=commands is not None,
                 command_zmq_address=f"tcp://127.0.0.1:{commands.port if commands else 0}",
                 allowed_commands=commands.allow if commands else None,

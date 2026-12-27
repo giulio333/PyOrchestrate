@@ -30,7 +30,9 @@ from PyOrchestrate.manifest.compiler import (
 from PyOrchestrate.manifest.projection import (
     LiveManifest,
     can_express,
+    collect_level_of,
     commands_of,
+    logger_of,
     describe_job,
     project,
 )
@@ -166,6 +168,14 @@ class ManifestRuntime:
         self._commands = (
             commands_of(orchestrator.config) if manifest is None else manifest.commands
         )
+        self._logger = (
+            logger_of(orchestrator.config) if manifest is None else manifest.logger
+        )
+        self._collect_level = (
+            collect_level_of(orchestrator.config)
+            if manifest is None
+            else manifest.logs_collect_level
+        )
         self._agents = dict(agents or {})
         """The classes by the name they were given, which they keep."""
         self._naming = Lock()
@@ -182,7 +192,14 @@ class ManifestRuntime:
         # A name that changed with the other classes would make a file that was just
         # applied invalid.
         with self._naming:
-            live = project(resources, engine.config, self._agents, self._commands)
+            live = project(
+                resources,
+                engine.config,
+                self._agents,
+                self._commands,
+                self._logger,
+                self._collect_level,
+            )
             self._agents = dict(live.agents)
         return resources, live
 
@@ -383,6 +400,12 @@ class ManifestRuntime:
         unstated = self._from_code and new.commands is None
         if new.commands != self._commands and not unstated:
             fields.append("orchestrator.commands")
+        unstated = self._from_code and new.logger is None
+        if new.logger != self._logger and not unstated:
+            fields.append("orchestrator.logger")
+        unstated = self._from_code and new.logs_collect_level is None
+        if new.logs_collect_level != self._collect_level and not unstated:
+            fields.append("orchestrator.logs")
         return fields
 
     def _run(self, steps: list[_Step]) -> None:

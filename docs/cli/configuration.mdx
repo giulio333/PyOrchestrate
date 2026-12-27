@@ -33,7 +33,7 @@ orchestrator = Orchestrator(config=config)
 | `history_max_events` | `int` | `5000` | Event history capacity |
 | `history_payload_bytes` | `int` | `256` | Maximum stored payload size for each event |
 | `service_max_pending` | `int` | `16` | [Service calls](/learn/agents/capabilities#calling-a-service-from-an-agent) one agent may have in progress or waiting for a replica at once; one more is refused with `429`. For `invoke` it counts the calls of one kind of client to one Service |
-| `logs_level` | `str` | `"DEBUG"` | Lowest level collected of [what the agents write](/learn/config_and_validation#read-the-logs-from-a-client) with their logger |
+| `logs_collect_level` | `str` | `"DEBUG"` | Lowest level collected of [what the agents write](/learn/config_and_validation#read-the-logs-from-a-client) with their logger |
 | `logs_lines_per_agent` | `int` | `1000` | Log lines kept in memory of each agent |
 
 The CLI client connects to `tcp://127.0.0.1:5555` by default. Its `--socket` option accepts a ZeroMQ address:
@@ -235,7 +235,7 @@ command-line usage.
 | `jobs.NAME` removed | Its open run is stopped |
 | `services`, `gateway.routes` | Used from the next request |
 | `orchestrator.maxWorkers` | More slots are available at once. Fewer never stop a running agent |
-| `gateway.port`, `gateway` added or removed, `orchestrator.commands` | Need a restart: the whole file is refused and the fields are listed |
+| `gateway.port`, `gateway` added or removed, `orchestrator.commands`, `orchestrator.logger`, `orchestrator.logs` | Need a restart: the whole file is refused and the fields are listed |
 
 The file is checked completely before anything changes. A Job that could not run any
 more is among what is refused, for example when the file drops the ConfigMap it reads. One that
@@ -307,6 +307,8 @@ computes a field from another, such as a URL from a host, compute it in the agen
 | `orchestrator.commands` | Opens the [command interface](#command-permissions) on `127.0.0.1` for the CLI, the web interface and the MCP server. Without this section it is closed |
 | `orchestrator.commands.port` | `5555` by default, the port the CLI connects to |
 | `orchestrator.commands.allow` | Permission preset, `production` by default. `development` also allows [`apply`](#apply-changes), `scale`, `cancel`, `run-job`, `shutdown` and capabilities with side effects |
+| `orchestrator.logger` | The orchestrator's own [log](/learn/config_and_validation#logging): `level`, `DEBUG` by default, and `filename`. It does not set the level of the agents |
+| `orchestrator.logs.collectLevel` | Lowest level collected of what the agents write, `DEBUG` by default, for [reading the logs from a client](/learn/config_and_validation#read-the-logs-from-a-client). It does not change their files |
 | `configMaps.NAME` | JSON-compatible settings by key, to share between Deployments and Jobs. Keep secrets out of it |
 | `deployments.NAME` | `agent` and `replicas` are required. A manifest has at least one Deployment or Job |
 | `deployments.NAME.config` | Values for the fields of the agent's `Config`, by field name. Other fields keep the class default |
