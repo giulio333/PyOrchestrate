@@ -557,6 +557,9 @@ dicono da dove viene un valore, e `3 ready` o `1 of 3 ready` come stanno le repl
 instead** scrive un valore al posto di quello di una ConfigMap. **Take from a ConfigMap** fa il
 contrario: scegline una e premi **Take this value**, o torna indietro con **Write it here**.
 
+Sotto Deployments, ConfigMaps, Services, Routes e Jobs, e in ogni ConfigMap, un pulsante come **Add Deployment** o **Add value** apre il
+modulo per crearne uno nuovo. **Cancel** lo chiude e scarta ciò che avevi scritto.
+
 **On this page**, accanto al modulo, elenca le sue sezioni e i nomi in quella che stai leggendo. Premi
 una voce per raggiungerla. Accanto, `Edited` o `Added` segnala ciò che la bozza cambia, e una croce
 rossa un valore rifiutato; una sezione dice quante delle sue risorse sono diverse, `2 edited`. Quando
@@ -629,7 +632,7 @@ Un [Job](/it/cli/configuration#dichiarare-i-job) è fallito perché un'impostazi
 **Add Job** ne crea uno nuovo. Con `Automatic` parte quando applichi, con `Manual` attende **Run**:
 l'anteprima dice quale dei due.
 
-I Job applicati da un programma Python sono in fondo, sotto `Set in code`. **Edit** ne mette uno nella
+I Job applicati da un programma Python sono in fondo, sotto `Set in code`. **Manage here** ne mette uno nella
 bozza con le impostazioni che ha. Una volta applicata,
 [lo gestisce il manifest](/it/cli/configuration#orchestrator-avviati-da-python). Per lasciarlo al
 programma, premi **Remove** prima di applicare: dopo, **Remove** rimuove il Job.

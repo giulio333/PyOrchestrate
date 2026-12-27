@@ -579,6 +579,9 @@ ConfigMap`, `Class default` and `Set in code` say where a value comes from, and
 value in place of the one of a ConfigMap. **Take from a ConfigMap** does the
 opposite: pick one and press **Take this value**, or go back with **Write it here**.
 
+Under Deployments, ConfigMaps, Services, Routes and Jobs, and in each ConfigMap, a button such as **Add Deployment** or
+**Add value** opens the form for a new one. **Cancel** closes it and drops what you wrote.
+
 **On this page**, beside the form, lists its sections and the names in the one you are
 reading. Press an entry to go there. Beside it, `Edited` or `Added` marks what the
 draft changes, and a red cross a value that is refused; a section says how many of its
@@ -653,7 +656,7 @@ A [Job](/cli/configuration#declare-jobs) failed because a setting is wrong:
 **Add Job** makes a new one. With `Automatic` it starts when you apply, with `Manual` it
 waits for **Run**: the preview says which.
 
-The Jobs that a Python program applied are at the end, under `Set in code`. **Edit** puts
+The Jobs that a Python program applied are at the end, under `Set in code`. **Manage here** puts
 one in the draft with the settings it has. Once applied, the
 [manifest manages it](/cli/configuration#orchestrators-started-from-python). To leave it to
 the program, press **Remove** before you apply: after that, **Remove** removes the Job.

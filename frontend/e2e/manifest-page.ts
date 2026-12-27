@@ -206,6 +206,13 @@ export async function typeOver(page: Page, name: string, text: string) {
     await page.keyboard.insertText(text);
 }
 
+/** Brings up a form that adds something, when it is still only its button. */
+export async function openAdder(page: Page, name: string) {
+    const cancel = page.getByRole('button', { name: `Cancel ${name}`, exact: true });
+    if (!await cancel.isVisible()) await page.getByRole('button', { name, exact: true }).click();
+    await expect(cancel).toBeVisible();
+}
+
 /** Looks at the YAML view, then goes back to the form. */
 export async function expectYaml(page: Page, pattern: RegExp, found = true) {
     await press(page, 'YAML');

@@ -180,7 +180,7 @@ export class DraftStore {
                 `?job=${encodeURIComponent(name)}`);
             if (!lookUp(this.state.opening, name)) return null;  // Discarded meanwhile.
             if (instance !== this.state.live?.instance) {
-                throw new Error('The orchestrator was started again. Press Edit again.');
+                throw new Error('The orchestrator was started again. Press Manage here again.');
             }
             const found = { ...job, agents };
             this.dispatch({ type: 'opened', job: found, instance });
@@ -214,9 +214,9 @@ export class DraftStore {
     /** What the person did while the Job was read, when it cannot be put in the draft. */
     private whyNotNow(): string | undefined {
         const { busy } = this.state;
-        if (busy === 'apply' || busy === 'reading') return 'An apply was under way. Press Edit again.';
+        if (busy === 'apply' || busy === 'reading') return 'An apply was under way. Press Manage here again.';
         // Its text would be written over, and nobody knows what it says.
-        return isUnread(this.state) ? 'The YAML was being written. Press Edit again.' : undefined;
+        return isUnread(this.state) ? 'The YAML was being written. Press Manage here again.' : undefined;
     }
 
     /** A Job of the program that the YAML names, and nobody has asked for. */

@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 import {
     CODE, EXAMPLE, WORDS, applyElsewhere, cannotPreview, change, changed, discard, discardButton,
     elsewhere, expect, expectYaml, field, holdDrafts, open, press, preview, previewButton, replicas,
-    scale, set, shown, stays, test, typeOver, yaml,
+    scale, set, shown, stays, test, typeOver, yaml, openAdder,
 } from './manifest-page';
 import type { Console } from './server';
 
@@ -105,6 +105,7 @@ test.describe('an answer that comes late', () => {
 
     test('does not have a new value bring back its ConfigMap', async ({ page, console }) => {
         await open(page, console);
+        await openAdder(page, 'Add value to disk-defaults');
         await field(page, 'New key of disk-defaults').fill('note');
         await field(page, 'New value of disk-defaults').fill('a');
         const release = await holdDrafts(page);

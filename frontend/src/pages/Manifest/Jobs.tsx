@@ -65,9 +65,9 @@ function CodeJob({ job, onEdit }: { job: Workload; onEdit: (name: string) => voi
     return (
         <Fact label={name} error={failed && <Problem id={id}>{failed}</Problem>}
             hint={(
-                <Action name={`Edit Job ${name}`} blocked={opening && failed === undefined}
+                <Action name={`Manage Job ${name} here`} blocked={opening && failed === undefined}
                     onPress={() => onEdit(name)}>
-                    Edit
+                    Manage here
                 </Action>
             )}>
             {jobState(job)}
@@ -121,6 +121,10 @@ export function Jobs({ live, view, workloads, whereabouts }: {
             {others.length > 0 && (
                 <div className={styles.others}>
                     <h3>Set in code</h3>
+                    <p className={pages.hint}>
+                        Your program applied these Jobs. The manifest leaves them alone until
+                        you choose to manage one here.
+                    </p>
                     {others.map(job => (
                         <CodeJob key={job.name} job={job} onEdit={name => void edit(name)} />
                     ))}

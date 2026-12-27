@@ -2,7 +2,7 @@
 import type { Locator, Page } from '@playwright/test';
 import {
     applyButton, change, changes, discardButton, download, expect, expectYaml, field, JOBS,
-    JOBS_FILE, open, press, preview, previewButton, running, set, shown, test, together, yaml,
+    JOBS_FILE, open, press, preview, previewButton, running, set, shown, test, together, yaml, openAdder,
 } from './manifest-page';
 import type { Console } from './server';
 
@@ -53,7 +53,7 @@ async function openForm(page: Page, console: Console, first = 'Worker slots') {
 
 /** Takes over a Job of the program. */
 async function edit(page: Page, name: string) {
-    await press(page, `Edit Job ${name}`);
+    await press(page, `Manage Job ${name} here`);
     await expect(field(page, `${name} attempts`)).toBeVisible();
 }
 
@@ -172,15 +172,17 @@ test.describe('a Job of the manifest', () => {
 
     test('removed is not one of the program', async ({ page, console }) => {
         await openForm(page, console, 'download url');
+        await openAdder(page, 'Add Job');
         await field(page, 'New Job name').fill('more');
         await press(page, 'Add Job');
         await press(page, 'Remove Job download');
         await expect(title(page, 'download')).toHaveCount(0);
-        await expect(page.getByRole('button', { name: 'Edit Job download' })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Manage Job download here' })).toHaveCount(0);
         await expect(title(page, 'Jobs')).toBeFocused();
         await preview(page);
         await expect(change(page, 'download')).toContainText('Removed');
         // Its name can be used again.
+        await openAdder(page, 'Add Job');
         await field(page, 'New Job name').fill('download');
         await press(page, 'Add Job');
         await expect(title(page, 'download')).toBeVisible();
@@ -192,6 +194,7 @@ test.describe('a Job slow to stop', () => {
 
     test('removed, is not told as one of the program meanwhile', async ({ page, console }) => {
         await openForm(page, console, 'download url');
+        await openAdder(page, 'Add Job');
         await field(page, 'New Job name').fill('slow');
         await page.getByLabel('New Job agent').selectOption('Slow');
         await press(page, 'Add Job');
@@ -205,7 +208,7 @@ test.describe('a Job slow to stop', () => {
         await apply(page);
         // It is still there, for the orchestrator.
         expect((await fetch(`${console.url}/api/workloads/slow`)).status).toBe(200);
-        await expect(page.getByRole('button', { name: 'Edit Job slow' })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Manage Job slow here' })).toHaveCount(0);
         expect(await download(page)).not.toContain('slow');
         expect((await fetch(`${console.url}/api/workloads/slow`)).status).toBe(200);
     });
@@ -213,8 +216,8 @@ test.describe('a Job slow to stop', () => {
 
 test('a Job of a program is corrected in the form and runs again', async ({ page, console }) => {
     await openForm(page, console);
-    await together(page, /^download/, /Failed/, /Edit/);
-    await together(page, /^export/, /Never run/, /Edit/);
+    await together(page, /^download/, /Failed/, /Manage here/);
+    await together(page, /^export/, /Never run/, /Manage here/);
     await edit(page, 'download');
     await expect(title(page, 'download')).toBeFocused();
     await expect(field(page, 'download url')).toHaveValue('https://example.com/wrong');
@@ -234,7 +237,7 @@ test('taken over with the keyboard, the program keeps what only it can set', asy
     page, console,
 }) => {
     await openForm(page, console);
-    await page.getByRole('button', { name: 'Edit Job export' }).focus();
+    await page.getByRole('button', { name: 'Manage Job export here' }).focus();
     await page.keyboard.press('Enter');
     await expect(title(page, 'export')).toBeFocused();
     await together(page, /folder/, /\/data/, /set in code/i);
@@ -264,12 +267,14 @@ test('a Job without its ConfigMap gets a value instead', async ({ page, console 
 test('a Job is added, and starts or waits', async ({ page, console }) => {
     await openForm(page, console);
     for (const [name, kind] of [['app', 'Job'], ['download', 'Job'], ['export', 'Deployment']]) {
+        await openAdder(page, `Add ${kind}`);
         await field(page, `New ${kind} name`).fill(name!);
         await press(page, `Add ${kind}`);
         await expect(shown(page, `${name} already exists`)).toBeVisible();
         await field(page, `New ${kind} name`).fill('');
     }
     for (const name of ['now', 'later']) {
+        await openAdder(page, 'Add Job');
         await field(page, 'New Job name').fill(name);
         await page.getByLabel('New Job agent').selectOption('Download');
         await press(page, 'Add Job');
@@ -310,7 +315,7 @@ test('a Job is left to the program again before anything is applied', async ({
     await expect(changes(page)).toHaveCount(1);
     await expect(change(page, 'download')).toContainText('managed by the manifest from now on');
     await press(page, 'Remove Job download');
-    await expect(page.getByRole('button', { name: 'Edit Job download' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Manage Job download here' })).toBeVisible();
     await expect(discardButton(page)).toBeHidden();
 });
 
@@ -318,8 +323,8 @@ test('an Edit without an answer says why beside its button', async ({ page, cons
     await openForm(page, console);
     await page.route('**/api/manifest?job=*', route =>
         route.fulfill({ status: 503, json: { detail: 'No answer within 5 s' } }));
-    await press(page, 'Edit Job download');
-    await together(page, /^download/, /No answer within 5 s/, /Edit/);
+    await press(page, 'Manage Job download here');
+    await together(page, /^download/, /No answer within 5 s/, /Manage here/);
     await expect(discardButton(page)).toBeHidden();
     await page.unroute('**/api/manifest?job=*');
     await edit(page, 'download');

@@ -238,12 +238,26 @@
 }
 
 .add {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin-left: calc(150px + var(--space-3));
+}
+
+/* Closed, the form is its button alone, where what it adds would be. */
+.opener {
+    align-self: flex-start;
+}
+
+/* One that adds to a resource is under its values, not beside what adds a resource. */
+.resource .opener {
     margin-left: calc(150px + var(--space-3));
 }
 
 @media (max-width: 600px) {
     .actions,
     .add,
+    .resource .opener,
     .actions > button:not(.action) {
         margin-left: 0;
     }

@@ -3,7 +3,7 @@
 import type { Locator, Page } from '@playwright/test';
 import {
     applyButton, applyElsewhere, changes, discard, discardButton, expect, expectYaml, field,
-    LONG, open, press, preview, previewButton, set, test, typeOver, yaml,
+    LONG, open, press, preview, previewButton, set, test, typeOver, yaml, openAdder,
 } from './manifest-page';
 
 test.describe.configure({ timeout: 60_000 });
@@ -45,7 +45,7 @@ test('an entry leads to its resource, and is the current one', async ({ page, co
 test('the last section is current too, though it cannot get on top', async ({ page, console }) => {
     await open(page, console);
     await entry(page, 'Jobs').click();
-    await expect(field(page, 'New Job name')).toBeInViewport();
+    await expect(page.getByRole('button', { name: 'Add Job' })).toBeInViewport();
     await expect(entry(page, 'Jobs')).toHaveAttribute('aria-current', 'location');
     await entry(page, 'Deployments').click();
     await expect(entry(page, 'Deployments')).toHaveAttribute('aria-current', 'location');
@@ -82,6 +82,7 @@ test('it says what is edited, added and refused', async ({ page, console }) => {
     await set(page, 'disk-05 replicas', '1');
     await expect(entry(page, 'disk-05')).toHaveText(/Edited$/);
     await expect(entry(page, 'Deployments')).toHaveText(/1 edited$/);
+    await openAdder(page, 'Add Deployment');
     await field(page, 'New Deployment name').fill('more');
     await press(page, 'Add Deployment');
     await expect(entry(page, 'more')).toHaveText(/Added$/);

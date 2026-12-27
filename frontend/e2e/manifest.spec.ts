@@ -4,7 +4,7 @@ import {
     discard, discardButton, download, elsewhere, expect, expectYaml, field, holdDrafts, open,
     press, pressThroughAnEdit, preview, previewButton, replicas, scale, set, shown, test, typeOver,
     yaml, heard, together,
-    running,
+    running, openAdder,
 } from './manifest-page';
 
 test.describe.configure({ timeout: 60_000 });
@@ -113,6 +113,7 @@ test('a resource can be added and a reference replaced by a value', async ({ pag
     await open(page, console);
     await press(page, 'Use a value for system-disk min_free_percent');
     await expect(field(page, 'system-disk min_free_percent')).toBeVisible();
+    await openAdder(page, 'Add Deployment');
     await field(page, 'New Deployment name').fill('extra');
     await press(page, 'Add Deployment');
     await expect(field(page, 'extra replicas')).toBeVisible();
@@ -145,6 +146,7 @@ test('a button pressed right after an edit does its work', async ({ page, consol
 test('text in a form to add something is never lost', async ({ page, console }) => {
     await open(page, console);
     const name = field(page, 'New ConfigMap name');
+    await openAdder(page, 'Add ConfigMap');
     await typeOver(page, 'New ConfigMap name', 'colors');
     await scale(console, 2);
     await expect(replicas(page)).toHaveValue('2');
@@ -157,6 +159,7 @@ test('text in a form to add something is never lost', async ({ page, console }) 
 test('a new value is stored as it was typed', async ({ page, console }) => {
     await open(page, console);
     const fill = async (name: string, value: string) => {
+        await openAdder(page, 'Add ConfigMap');
         await field(page, 'New ConfigMap name').fill(name);
         await field(page, 'New ConfigMap first key').fill('key');
         await field(page, 'New ConfigMap value').fill(value);
@@ -173,8 +176,9 @@ test('a new value is stored as it was typed', async ({ page, console }) => {
         await expect(field(page, `${name} key`)).toBeVisible();
         await expectYaml(page, written);
     }
+    // Sent, each form is its button again.
     const name = field(page, 'New ConfigMap name');
-    await expect(name).toHaveValue('');
+    await expect(name).toHaveCount(0);
     // The same name again would replace what is there.
     await fill('color', 'red');
     await expect.poll(async () => {
@@ -183,6 +187,25 @@ test('a new value is stored as it was typed', async ({ page, console }) => {
     }).toMatch(/already/);
     await expectYaml(page, /#ff0000/);
     await discard(page);
+});
+
+test('a form to add something is a button until it is asked for', async ({ page, console }) => {
+    await open(page, console);
+    const name = field(page, 'New ConfigMap name');
+    const opener = page.getByRole('button', { name: 'Add ConfigMap', exact: true });
+    await expect(name).toHaveCount(0);
+    await opener.click();
+    await expect(name).toBeFocused();
+    // Erased, it stays where it is.
+    await name.fill('colors');
+    await name.fill('');
+    await expect(name).toBeFocused();
+    await name.fill('colors');
+    await press(page, 'Cancel Add ConfigMap');
+    await expect(name).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    await opener.click();
+    await expect(name).toHaveValue('');
 });
 
 test('quick edits build on each other', async ({ page, console }) => {
@@ -341,7 +364,7 @@ test.describe('an orchestrator configured by code', () => {
         await open(page, console, 'reporter replicas');
         await together(page, /output_dir/, /\/data/, /set in code/i);
         await expect(field(page, 'reporter output_dir')).toHaveCount(0);
-        await together(page, /nightly/, /running/i, /edit/i);
+        await together(page, /nightly/, /running/i, /manage here/i);
         await expect(field(page, 'shared title')).toHaveValue('<img src=x onerror=alert(1)>');
         await expect(page.locator('img[src="x"]')).toHaveCount(0);
         expect(await page.content()).not.toContain('default-secret');

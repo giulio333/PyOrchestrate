@@ -4,7 +4,7 @@ import {
     CODE, CODE_WITH_ROUTES, CODE_WITHOUT_ROUTES, EXAMPLE, WORDS, applyButton, applyElsewhere,
     cannotApply, cannotPreview, change, changed, changes, discardButton, download, elsewhere, expect,
     expectYaml, field, holdReadings, open, press, preview, previewButton, replicas, running,
-    scale, set, shown, stays, test, together, yaml,
+    scale, set, shown, stays, test, together, yaml, openAdder,
 } from './manifest-page';
 import type { Console } from './server';
 
@@ -21,6 +21,7 @@ async function apply(page: Page) {
 
 /** On a gateway that runs, and that the configuration does not name. */
 async function addFirstRoute(page: Page, console: Console) {
+    await openAdder(page, 'Add Route');
     await field(page, 'New Route path').fill('/first');
     await press(page, 'Add Route');
     await page.getByRole('checkbox', { name: 'status', exact: true }).check();
@@ -238,6 +239,7 @@ test.describe('what the page takes care of', () => {
 
         test('taken back before an apply, it leaves nothing', async ({ page, console }) => {
             await open(page, console, 'reporter replicas');
+            await openAdder(page, 'Add Route');
             await field(page, 'New Route path').fill('/first');
             await press(page, 'Add Route');
             await expect(discardButton(page)).toBeVisible();

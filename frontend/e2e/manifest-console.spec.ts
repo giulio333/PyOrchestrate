@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import {
     CODE, EXAMPLE, WORDS, applyButton, cannotApply, change, changes, discardButton, expect,
     expectYaml, field, holdDrafts, holdReadings, open, press, pressThroughAnEdit, preview,
-    previewButton, replicas, running, scale, set, shown, test, typeOver, yaml,
+    previewButton, replicas, running, scale, set, shown, test, typeOver, yaml, openAdder,
 } from './manifest-page';
 
 const CONTROL = ['--allow-control'];
@@ -94,6 +94,7 @@ test('a draft outlives a visit to another page', async ({ page, console }) => {
     const overview = page.getByRole('heading', { level: 1, name: 'Overview' });
     await open(page, console);
     await set(page, 'system-disk replicas', '2');
+    await openAdder(page, 'Add ConfigMap');
     await field(page, 'New ConfigMap name').fill('colors');
     await preview(page);
     await pageLink(page, 'Overview').click();

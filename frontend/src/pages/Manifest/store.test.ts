@@ -597,7 +597,7 @@ describe('a Job of the program', () => {
         await tick();
         expect(sent('/draft')).toEqual([]);
         expect(store.state).toMatchObject({ opened: {}, opening: { [JOB]: {
-            failed: 'The orchestrator was started again. Press Edit again.' } } });
+            failed: 'The orchestrator was started again. Press Manage here again.' } } });
     });
 
     test('discarded while it was read does not come', async () => {
@@ -705,7 +705,7 @@ describe('a Job of the program', () => {
         expect(await done).toBe(false);
         expect(sent('/draft')).toEqual([]);
         expect(store.state).toMatchObject({ draft: { yaml: 'mine' }, failure: null, opening: {
-            [JOB]: { failed: 'The YAML was being written. Press Edit again.' } } });
+            [JOB]: { failed: 'The YAML was being written. Press Manage here again.' } } });
     });
 
     test('says that an apply came before it', async () => {
@@ -720,7 +720,7 @@ describe('a Job of the program', () => {
         await tick();
         expect(await done).toBe(false);
         expect(store.state.opening).toEqual(
-            { [JOB]: { failed: 'An apply was under way. Press Edit again.' } });
+            { [JOB]: { failed: 'An apply was under way. Press Manage here again.' } });
     });
 
     test('is read one at a time, however many the YAML names', async () => {

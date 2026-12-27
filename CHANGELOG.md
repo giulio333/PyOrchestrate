@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only defines `initialize()` and `finalize()`. It was refused with `contains an
   unsupported value`.
 
+- On the Manifest page of the web console, the form that adds a resource or a value
+  is closed until you press its button, such as **Add Job**, and **Cancel** closes it
+  again. An empty "New Job" form is no longer mistaken for a Job that exists.
+
 - A failure names the class of its exception in the terminal, such as
   `KeyError: 'host'` instead of `'host'`, and so does the `reason` of an error
   raised in `__init__()`.
@@ -261,7 +265,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Orchestrators Started from Python](https://pyorchestrate.mintlify.app/cli/configuration#orchestrators-started-from-python).
 
 - The Manifest page of the web console has a form for the Jobs: agent, start, attempts
-  and settings, with **Add Job**. **Edit** takes over a Job that a Python program
+  and settings, with **Add Job**. **Manage here** takes over a Job that a Python program
   applied, so a wrong setting is corrected in the browser and the Job run again. The
   page of a Job shows its settings, and says when they changed since its last run.
   `get_manifest NAME` and `GET /api/manifest?job=NAME` read the definition of one Job,
