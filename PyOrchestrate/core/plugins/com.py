@@ -79,6 +79,8 @@ class ZeroMQSocketPlugin(PluginProtocol):
         hwm (int | None): The high water mark applied by `initialize()`, when
             the subclass supports one.
         socket (zmq.Socket): The ZeroMQ socket. Raises until `initialize()` runs.
+        required (bool): Whether an agent fails to start when `initialize()` does.
+        available (bool): Whether the socket is open.
     """
 
     def __init__(
@@ -86,6 +88,8 @@ class ZeroMQSocketPlugin(PluginProtocol):
         address: str,
         context: zmq.Context | None = None,
         hwm: int | None = None,
+        *,
+        required: bool | None = None,
     ):
         """
         Stores the connection parameters without touching the network.
@@ -104,10 +108,15 @@ class ZeroMQSocketPlugin(PluginProtocol):
             context (zmq.Context, optional): A context of yours, for a plugin you
                 initialize yourself. Defaults to None: the plugin creates its own.
             hwm (int, optional): The high water mark for the socket. Defaults to None.
+            required (bool, optional): Whether the agent fails to start when
+                `initialize()` does. Defaults to None, which leaves the class
+                attribute in charge: False unless a subclass says otherwise.
         """
         self.address = address
         self._context = context
         self.hwm = hwm
+        if required is not None:
+            self.required = required
 
         self._owns_context = context is None
         self._socket: zmq.Socket | None = None
@@ -150,6 +159,22 @@ class ZeroMQSocketPlugin(PluginProtocol):
                 "Socket not initialized. Did you forget to call initialize?"
             )
         return self._socket
+
+    @property
+    def available(self) -> bool:
+        """Whether the socket is open: `initialize()` succeeded and nothing closed it.
+
+        It does not say whether a peer is there to answer.
+        """
+        if "_available" in vars(self):
+            return self._available
+        socket = self._socket
+        return self._initialized and socket is not None and not socket.closed
+
+    @available.setter
+    def available(self, value: bool) -> None:
+        # A subclass written before the property may keep a flag of its own here.
+        self._available = value
 
     def setsockopt(self, option, value) -> None:
         """
@@ -299,6 +324,8 @@ class ZeroMQPubSub(ZeroMQSocketPlugin):
         socket_type: int,
         subscribe_topic: bytes = b"",
         context: zmq.Context | None = None,
+        *,
+        required: bool | None = None,
     ):
         """
         Initializes the ZeroMQPlugin.
@@ -311,8 +338,11 @@ class ZeroMQPubSub(ZeroMQSocketPlugin):
                 (only for SocketType.SUB). Defaults to b"" (all topics).
             context (zmq.Context, optional): The ZeroMQ context.
                 Defaults to None.
+            required (bool, optional): Whether the agent fails to start when
+                `initialize()` does. Defaults to None, which leaves the class
+                attribute in charge: False unless a subclass says otherwise.
         """
-        super().__init__(address, context)
+        super().__init__(address, context, required=required)
         self.socket_type = socket_type
         self.subscribe_topic = subscribe_topic
 
@@ -426,7 +456,12 @@ class ZeroMQReqRep(ZeroMQSocketPlugin):
     """
 
     def __init__(
-        self, address: str, socket_type: int, context: zmq.Context | None = None
+        self,
+        address: str,
+        socket_type: int,
+        context: zmq.Context | None = None,
+        *,
+        required: bool | None = None,
     ):
         """
         Initializes the ZeroMQ REQ/REP plugin.
@@ -435,8 +470,11 @@ class ZeroMQReqRep(ZeroMQSocketPlugin):
             address (str): The address to bind/connect the socket.
             socket_type (int): The type of ZeroMQ socket (e.g., SocketType.REQ, SocketType.REP).
             context (zmq.Context, optional): The ZeroMQ context. Defaults to None.
+            required (bool, optional): Whether the agent fails to start when
+                `initialize()` does. Defaults to None, which leaves the class
+                attribute in charge: False unless a subclass says otherwise.
         """
-        super().__init__(address, context)
+        super().__init__(address, context, required=required)
         self.socket_type = socket_type
 
     def initialize(self):
@@ -495,6 +533,8 @@ class ZeroMQPushPull(ZeroMQSocketPlugin):
         socket_type: int,
         context: zmq.Context | None = None,
         hwm: int | None = None,
+        *,
+        required: bool | None = None,
     ):
         """
         Initializes the ZeroMQ PUSH/PULL plugin.
@@ -504,8 +544,11 @@ class ZeroMQPushPull(ZeroMQSocketPlugin):
             socket_type (int): The type of ZeroMQ socket (SocketType.PUSH or SocketType.PULL).
             context (zmq.Context, optional): The ZeroMQ context. Defaults to None.
             hwm (int, optional): The high water mark for the socket. Defaults to None.
+            required (bool, optional): Whether the agent fails to start when
+                `initialize()` does. Defaults to None, which leaves the class
+                attribute in charge: False unless a subclass says otherwise.
         """
-        super().__init__(address, context, hwm)
+        super().__init__(address, context, hwm, required=required)
         self.socket_type = socket_type
 
     def initialize(self):
@@ -616,6 +659,8 @@ class ZeroMQRouterDealer(ZeroMQSocketPlugin):
         context: zmq.Context | None = None,
         identity: bytes | None = None,
         hwm: int | None = None,
+        *,
+        required: bool | None = None,
     ):
         """
         Initializes the ZeroMQ ROUTER/DEALER plugin.
@@ -628,8 +673,11 @@ class ZeroMQRouterDealer(ZeroMQSocketPlugin):
             context (zmq.Context, optional): The ZeroMQ context. Defaults to None.
             identity (bytes, optional): The identity for DEALER socket. Defaults to None.
             hwm (int, optional): The high water mark for the socket. Defaults to None.
+            required (bool, optional): Whether the agent fails to start when
+                `initialize()` does. Defaults to None, which leaves the class
+                attribute in charge: False unless a subclass says otherwise.
         """
-        super().__init__(address, context, hwm)
+        super().__init__(address, context, hwm, required=required)
         self.socket_type = socket_type
         self.identity = identity
 
@@ -744,6 +792,8 @@ class ZeroMQPair(ZeroMQSocketPlugin):
         bind: bool = True,
         context: zmq.Context | None = None,
         hwm: int | None = None,
+        *,
+        required: bool | None = None,
     ):
         """
         Initializes the ZeroMQ PAIR plugin.
@@ -755,8 +805,11 @@ class ZeroMQPair(ZeroMQSocketPlugin):
                 If False, connects to the address. Defaults to True.
             context (zmq.Context, optional): The ZeroMQ context. Defaults to None.
             hwm (int, optional): The high water mark for the socket. Defaults to None.
+            required (bool, optional): Whether the agent fails to start when
+                `initialize()` does. Defaults to None, which leaves the class
+                attribute in charge: False unless a subclass says otherwise.
         """
-        super().__init__(address, context, hwm)
+        super().__init__(address, context, hwm, required=required)
         self.bind = bind
 
     def initialize(self):

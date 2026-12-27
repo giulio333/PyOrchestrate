@@ -10,6 +10,7 @@ __all__ = [
     "ZeroMQPoller",
     "AgentHeartbeatTimerPlugin",
     "OrchestratorHeartbeatPlugin",
+    "PostgreSQLPlugin",
 ]
 
 from PyOrchestrate.core.plugins.plugin_protocols import PluginProtocol
@@ -24,6 +25,8 @@ from PyOrchestrate.core.plugins.com import (
     ZeroMQPoller,
     SocketType,
 )
+
+from PyOrchestrate.core.plugins.postgresql import PostgreSQLPlugin
 
 from PyOrchestrate.core.plugins.heartbeat import (
     AgentHeartbeatTimerPlugin,

@@ -30,7 +30,9 @@ class PostgreSQLPlugin(PluginProtocol):
             startup. The parameters below override what it says.
         password_env: Environment variable that holds the password, read at
             startup.
-        required: Whether the agent fails to start without a connection.
+        required: Whether the agent fails to start without a connection. None,
+            the default, leaves the class attribute in charge: False unless a
+            subclass says otherwise.
         connect_timeout: Seconds to wait for each host.
         **parameters: Connection parameters of PostgreSQL, such as `host`,
             `port`, `dbname`, `user` or `sslmode`. A password is refused: it
@@ -42,7 +44,7 @@ class PostgreSQLPlugin(PluginProtocol):
         *,
         dsn_env: str | None = None,
         password_env: str | None = None,
-        required: bool = False,
+        required: bool | None = None,
         connect_timeout: int = 3,
         **parameters: str | int,
     ) -> None:
@@ -55,7 +57,8 @@ class PostgreSQLPlugin(PluginProtocol):
                 raise ValueError(f"{name} must be a string or an integer")
         self.dsn_env = dsn_env
         self.password_env = password_env
-        self.required = required
+        if required is not None:
+            self.required = required
         self.connect_timeout = connect_timeout
         self.parameters = parameters
         self._connection: Connection | None = None
