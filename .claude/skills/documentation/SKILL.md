@@ -210,7 +210,9 @@ takes them from a real orchestrator.
 ## Look and components
 
 The site is minimal: text, code, a few pictures, much space. The colours and fonts
-are the ones in `docs/docs.json`, never new ones.
+are the ones in `docs/docs.json`, never new ones. The one exception is the
+blue and violet glow of the home hero (`.home-hero` in `docs/style.css`), taken from
+the videos: a background only, nowhere else.
 
 - **At most two callouts on a page** (`<Note>`, `<Tip>`, `<Warning>`, `<Info>`), for
   what costs the reader time or data if missed. The rest is normal text. On a page

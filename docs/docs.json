@@ -3,9 +3,9 @@
   "theme": "mint",
   "name": "PyOrchestrate",
   "colors": {
-    "primary": "#12873C",
-    "light": "#3ECF6A",
-    "dark": "#12873C"
+    "primary": "#2563c9",
+    "light": "#7ab4ff",
+    "dark": "#2563c9"
   },
   "background": {
     "color": {

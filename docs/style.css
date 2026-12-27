@@ -134,7 +134,7 @@
 
 /*
  * The look of the web console: the tokens of frontend/src/styles/tokens.json.
- * White or black page, no borders, colour from the console: green for links
+ * White or black page, no borders, colour: blue, the console's `info`, for links
  * and tips, amber for warnings, grey for notes.
  */
 
@@ -143,10 +143,10 @@
   --ink-soft: #666a70;
   --surface: #f2f3f5;
   --surface-hover: #eaecef;
-  --accent: #12873c;
-  --accent-soft: #e2f3e7;
-  --good: #12873c;
-  --good-soft: #e2f3e7;
+  --accent: #2563c9;
+  --accent-soft: #e3ecfb;
+  --good: #2563c9;
+  --good-soft: #e3ecfb;
   --warn: #a15c00;
   --warn-soft: #fbf0dc;
   --radius-chip: 6px;
@@ -159,10 +159,10 @@
   --ink-soft: #a3a8b0;
   --surface: #1a1b1e;
   --surface-hover: #26282c;
-  --accent: #3ecf6a;
-  --accent-soft: #0f3b1f;
-  --good: #3ecf6a;
-  --good-soft: #0f3b1f;
+  --accent: #7ab4ff;
+  --accent-soft: #10294d;
+  --good: #7ab4ff;
+  --good-soft: #10294d;
   --warn: #f5b83d;
   --warn-soft: #3a2a0a;
 }
@@ -187,7 +187,7 @@
   font-weight: 500;
 }
 
-/* Header: the current page is in green, with no line under it */
+/* Header: the current page is in the accent, with no line under it */
 .nav-tabs-item {
   color: var(--ink-soft) !important;
   font-weight: 700;
@@ -310,4 +310,23 @@
   color: var(--ink-soft);
   font-size: 13px;
   font-weight: 600;
+}
+
+/*
+ * The home hero: the glow of the videos, blue from the console's `info` token and
+ * violet, which is for this background only. Nowhere else, and never on text.
+ */
+.home-hero {
+  border-radius: 20px;
+  padding: 4px 32px 16px;
+  margin-bottom: 24px;
+  background:
+    radial-gradient(70% 120% at 10% 0%, rgb(37 99 201 / 0.127), transparent 70%),
+    radial-gradient(60% 120% at 95% 100%, rgb(93 79 184 / 0.115), transparent 70%);
+}
+.dark .home-hero {
+  background:
+    radial-gradient(70% 120% at 10% 0%, rgb(122 180 255 / 0.22), transparent 70%),
+    radial-gradient(60% 120% at 95% 100%, rgb(93 79 184 / 0.38), transparent 70%),
+    #050811;
 }
