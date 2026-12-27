@@ -26,6 +26,16 @@ class Failing(BaseThreadAgent):
         raise RuntimeError("failed")
 
 
+class FailsOnDemand(BaseThreadAgent):
+    crash = Event()
+
+    def execute(self):
+        super().execute()
+        if self.crash.wait(8):
+            self.crash.clear()
+            raise RuntimeError("failed on demand")
+
+
 class CountRuns:
     def runner(self):
         with Path(self.config.path).open("a") as stream:
@@ -294,3 +304,23 @@ def test_runtime_is_read_only_and_has_no_attempt_without_an_orchestrator():
         agent.runtime.attempt = 5
     with pytest.raises(AttributeError):
         agent.runtime = None
+
+
+def test_ten_minutes_of_healthy_running_start_the_backoff_over(engine):
+    now = [100.0]
+    engine._controller._clock = lambda: now[0]
+    engine.apply(DeploymentSpec("app", FailsOnDemand, replicas=1))
+
+    def fail_after(healthy):
+        wait_for(lambda: engine.workload("app").ready == 1)
+        now[0] += healthy
+        FailsOnDemand.crash.set()
+        delay = wait_for(lambda: engine.workload("app").next_retry_delay)
+        now[0] += delay
+        engine._controller.wake()
+        return delay
+
+    assert fail_after(0) == 1
+    assert fail_after(599) == 2
+    assert fail_after(600) == 1
+    assert fail_after(0) == 2

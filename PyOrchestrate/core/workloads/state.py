@@ -134,6 +134,10 @@ class ClassInUse:
     """False when only replicas of an older revision still run it."""
 
 
+_HEALTHY_AFTER = 600.0
+"""Seconds of being ready after which the earlier failures are forgotten."""
+
+
 @dataclass
 class Instance:
     id: UUID
@@ -158,6 +162,12 @@ class Instance:
         if self.ready_since is None or self.stopping:
             return None
         return self.ready_since + min_ready_time
+
+    def end_ready(self, now: float) -> None:
+        """Record that the instance is not ready anymore."""
+        if self.ready_since is not None and now - self.ready_since >= _HEALTHY_AFTER:
+            self.failure_streak = 0
+        self.ready_since = None
 
 
 class JobTicket(NamedTuple):

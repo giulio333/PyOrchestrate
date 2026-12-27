@@ -75,7 +75,8 @@ physical exit. A stopping attempt still occupies its slot. Readiness is an
 attribute of an active attempt and controls [capability calls](/learn/agents/capabilities).
 Queued work is admitted in order as slots are released. Clean Deployment
 exits wait at least 250 ms before replacement. Failed attempts use exponential
-backoff from one second to a maximum of 30 seconds.
+backoff from one second to a maximum of 5 minutes, and
+starts over after an attempt that stayed ready for 10 minutes.
 
 `join()` arms automatic exit in `STOP_ON_EMPTY` mode. Accepted targets,
 nonterminal Jobs, queued work, retry deadlines and occupied slots all keep the

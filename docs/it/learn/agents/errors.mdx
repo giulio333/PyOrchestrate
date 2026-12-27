@@ -53,7 +53,8 @@ OutcomeKind.FAILED 2 EmptyReport: no rows to write
 | [Job](/it/learn/orchestrator/jobs) | Riprova finché ha tentativi. `max_attempts` è 1 per impostazione predefinita: nessun retry. |
 | [Deployment](/it/learn/orchestrator/deployments) | Sostituisce la replica, ogni volta. |
 
-L'attesa prima di un nuovo tentativo parte da 1 secondo e raddoppia fino a 30 secondi.
+L'attesa prima di un nuovo tentativo parte da 1 secondo e raddoppia fino a 5 minuti. Una replica rimasta pronta per 10 minuti riparte da
+1 secondo.
 
 ## Intercettare ciò che l'agent può superare
 

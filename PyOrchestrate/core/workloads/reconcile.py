@@ -16,7 +16,7 @@ class ReconcileDecision:
 
 
 def retry_delay(failure_streak: int) -> float:
-    return float(min(30, 2 ** min(5, max(0, failure_streak - 1))))
+    return float(min(300, 2 ** min(9, max(0, failure_streak - 1))))
 
 
 def _superseded(
@@ -109,7 +109,7 @@ def settle(
             run.result = OutcomeKind.FAILED
     instance.key = None
     instance.active = instance.ready = instance.startup_expired = False
-    instance.ready_since = None
+    instance.end_ready(now)
     if outcome is OutcomeKind.SUCCEEDED:
         instance.failure_streak = 0
         instance.eligible_at = now + 0.25

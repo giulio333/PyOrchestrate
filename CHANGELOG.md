@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Orchestrator.Config`. The agents keep their own. It also takes
   `orchestrator.logs.collectLevel`, as `logs_collect_level`.
 
+- The wait before a failed Job or Deployment is tried again still starts at 1
+  second and doubles, but now goes up to 5 minutes instead of 30 seconds. An attempt that stayed ready for 10 minutes starts
+  the wait again from 1 second.
+
 - `check_plugin()`, in `PyOrchestrate.core.plugins.testing`, checks from a test
   that a plugin of an agent follows the rules every one follows. See
   [Writing a plugin](https://pyorchestrate.mintlify.app/learn/agents/plugins/writing-a-plugin),

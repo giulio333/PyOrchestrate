@@ -56,7 +56,19 @@ def test_deployment_clean_exit_delays_replacement():
 
 
 def test_failure_backoff_has_cap_and_clean_exit_resets_streak():
-    assert [retry_delay(n) for n in range(1, 8)] == [1, 2, 4, 8, 16, 30, 30]
+    assert [retry_delay(n) for n in range(1, 12)] == [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64,
+        128,
+        256,
+        300,
+        300,
+    ]
 
 
 @pytest.mark.parametrize("kind", list(OutcomeKind))

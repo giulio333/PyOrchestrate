@@ -28,7 +28,7 @@ Con la modalità predefinita `STOP_ON_EMPTY`, `join()` attende il Job e arresta 
 
 Applicare di nuovo lo stesso Job non cambia nulla e ne restituisce lo snapshot. Per eseguirlo di nuovo, usa [`run_job`](#rieseguire-un-job). Un retry riparte dall'inizio, a meno che l'agent non usi un checkpoint.
 
-Il tentativo successivo parte 1, 2, 4, 8 e 16 secondi dopo quello fallito, poi ogni 30 secondi. L'[esempio sul retry](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_job_retry.py) esegue un Job che riesce al terzo tentativo.
+Il tentativo successivo parte 1 secondo dopo quello fallito. L'attesa poi raddoppia a ogni fallimento, fino a 5 minuti, e riparte da 1 secondo dopo un tentativo rimasto pronto per 10 minuti. L'[esempio sul retry](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_job_retry.py) esegue un Job che riesce al terzo tentativo.
 
 Quando un altro tentativo è inutile, solleva
 [`NonRecoverableException`](/it/learn/agents/errors#fermare-i-retry): il Job fallisce subito.

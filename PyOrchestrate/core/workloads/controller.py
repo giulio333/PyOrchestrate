@@ -386,7 +386,7 @@ class WorkloadController:
                 if ready is not None:
                     instance.ready = ready
                 if not (instance.active and instance.ready):
-                    instance.ready_since = None
+                    instance.end_ready(self._clock())
                 elif instance.ready_since is None:
                     instance.ready_since = self._clock()
 

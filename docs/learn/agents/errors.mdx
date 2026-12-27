@@ -53,7 +53,8 @@ OutcomeKind.FAILED 2 EmptyReport: no rows to write
 | [Job](/learn/orchestrator/jobs) | Tries again while it has attempts left. `max_attempts` is 1 by default: no retry. |
 | [Deployment](/learn/orchestrator/deployments) | Replaces the replica, again and again. |
 
-The wait before a new attempt starts at 1 second and doubles up to 30 seconds.
+The wait before a new attempt starts at 1 second and doubles up to 5 minutes. A replica that stayed ready for 10 minutes starts
+again from 1 second.
 
 ## Catch what the agent can survive
 
