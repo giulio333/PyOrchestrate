@@ -14,13 +14,20 @@ from typing import TypeAlias
 
 import zmq
 
+from PyOrchestrate import JobSpec
 from PyOrchestrate.core.agent import (
     BaseProcessAgent,
+    BaseThreadAgent,
     LoopingProcessAgent,
     PeriodicProcessAgent,
 )
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator
-from PyOrchestrate.core.plugins import ZeroMQSocketPlugin
+from PyOrchestrate.core.attempt import OutcomeKind
+from PyOrchestrate.core.plugins import (
+    SocketType,
+    ZeroMQPubSub,
+    ZeroMQSocketPlugin,
+)
 
 
 def _orchestrator() -> Orchestrator:
@@ -135,8 +142,55 @@ class TestPeriodicAgentExample(unittest.TestCase):
                     agent_class[PeriodicProcessAgent.Config]
 
 
-class TestCommunicationPluginExample(unittest.TestCase):
+class _ManualProcessAgent(BaseProcessAgent):
+    def setup(self):
+        super().setup()
+        self.zmq = ZeroMQPubSub("tcp://127.0.0.1:*", SocketType.PUB)
+        self.zmq.initialize()
+
+    def execute(self):
+        super().execute()
+        self.zmq.send("Hello, World!".encode())
+
+    def on_close(self):
+        super().on_close()
+        self.zmq.finalize()
+
+
+class _ManualThreadAgent(BaseThreadAgent):
+    def setup(self):
+        super().setup()
+        self.zmq = ZeroMQPubSub("tcp://127.0.0.1:*", SocketType.PUB)
+        self.zmq.initialize()
+
+    def execute(self):
+        super().execute()
+        self.zmq.send("Hello, World!".encode())
+
+    def on_close(self):
+        super().on_close()
+        self.zmq.finalize()
+
+
+class TestManualPluginExample(unittest.TestCase):
     """docs/learn/agents/plugins/communication-plugins.mdx"""
+
+    def test_an_agent_that_manages_its_plugin_runs(self):
+        for agent_class in (_ManualProcessAgent, _ManualThreadAgent):
+            with self.subTest(agent_class=agent_class.__name__):
+                engine = _orchestrator()
+                engine.start()
+                try:
+                    engine.apply(JobSpec("manual", agent_class))
+                    engine.join()
+                finally:
+                    engine.shutdown()
+
+                self.assertIs(engine.workload("manual").result, OutcomeKind.SUCCEEDED)
+
+
+class TestAgentInitExample(unittest.TestCase):
+    """An agent that declares ``__init__``."""
 
     def test_manual_agent_can_be_registered(self):
         """

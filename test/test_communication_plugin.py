@@ -524,6 +524,65 @@ class TestFinalizeWithUndeliveredMessage(unittest.TestCase):
         self.assertFalse(worker.is_alive(), "context.term() is still waiting")
 
 
+class _BindsBeforeKeeping(ZeroMQSocketPlugin):
+    """A subclass that stores its socket only once it is bound."""
+
+    def initialize(self):
+        if self._initialized:
+            return
+        bound = self.context.socket(zmq.PUSH)
+        bound.bind(self.address)
+        self._socket = bound
+        self._initialized = True
+
+
+class TestFinalizeAfterFailedInitialize(unittest.TestCase):
+    """What a failed initialize() leaves behind must not block or poison."""
+
+    def setUp(self):
+        self.holder = zmq.Context()
+        self.taken = self.holder.socket(zmq.PUSH)
+        port = self.taken.bind_to_random_port("tcp://127.0.0.1")
+        self.address = f"tcp://127.0.0.1:{port}"
+
+    def tearDown(self):
+        self._free_the_port()
+
+    def _free_the_port(self):
+        self.taken.close(linger=0)
+        self.holder.term()
+
+    def test_finalize_does_not_wait_for_a_socket_the_plugin_did_not_keep(self):
+        # The exception's traceback keeps the unstored socket alive while the
+        # plugin manager finalizes, so term() waited for it forever.
+        plugin = _BindsBeforeKeeping(self.address)
+        finished = threading.Event()
+
+        def start_and_clean_up():
+            try:
+                plugin.initialize()
+            except zmq.ZMQError:
+                plugin.finalize()
+                finished.set()
+
+        # A daemon thread, so a regression fails the test instead of hanging it.
+        threading.Thread(target=start_and_clean_up, daemon=True).start()
+
+        self.assertTrue(finished.wait(timeout=5), "finalize() is still waiting")
+
+    def test_initialize_can_be_retried_once_the_port_is_free(self):
+        plugin = ZeroMQPushPull(self.address, SocketType.PUSH)
+        with self.assertRaises(zmq.ZMQError):
+            plugin.initialize()
+        plugin.finalize()
+        self._free_the_port()
+
+        plugin.initialize()
+
+        self.assertFalse(plugin.socket.closed)
+        plugin.finalize()
+
+
 class TestContextOwnership(unittest.TestCase):
     """finalize() terminates the context only when the plugin created it."""
 

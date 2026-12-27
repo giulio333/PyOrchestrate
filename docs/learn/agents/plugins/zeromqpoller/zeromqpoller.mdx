@@ -93,7 +93,7 @@ For the exact signatures of `register`, `unregister` and `poll`, see the [API re
 
 ### The context argument
 
-The constructor accepts an optional `context`, so a poller can be declared next to the socket plugins from the one context they share:
+The constructor accepts an optional `context`, so a poller you initialize yourself can sit next to the socket plugins from the one context they share:
 
 ```python
 import zmq
@@ -105,7 +105,7 @@ sub_socket = ZeroMQPubSub("tcp://localhost:5555", SocketType.SUB, context=contex
 poller = ZeroMQPoller(context=context)
 ```
 
-The poller only stores it. A `zmq.Poller` needs no context — it watches sockets, and each of those already carries the context of the plugin that owns it — so the poller creates none when you omit the argument, leaving `poller.context` at `None`, and `finalize()` never terminates one you pass. Terminating a shared context stays [your job](/learn/agents/plugins/communication-plugins#sharing-one-context), once every plugin using it has been finalized.
+The poller only stores it. A `zmq.Poller` needs no context — it watches sockets, and each of those already carries the context of the plugin that owns it — so the poller creates none when you omit the argument, leaving `poller.context` at `None`, and `finalize()` never terminates one you pass. Terminating a shared context stays [your job](/learn/agents/plugins/communication-plugins#sharing-one-context), once every plugin using it has been finalized. In the `Plugin` class of an agent given to `apply()`, leave `context` out.
 
 ## Error Handling
 

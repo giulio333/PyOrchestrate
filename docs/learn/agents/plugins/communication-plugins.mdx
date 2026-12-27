@@ -46,8 +46,8 @@ from PyOrchestrate.core.plugins import ZeroMQPubSub
 import zmq
 
 class MyAgent(BaseProcessAgent):
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
+    def setup(self):
+        super().setup()
         self.zmq = ZeroMQPubSub("tcp://localhost:5555", zmq.PUB)
         self.zmq.initialize()  # Manual initialization
 
@@ -61,17 +61,12 @@ class MyAgent(BaseProcessAgent):
 ```
 
 **Notes:**
-- Overriding `__init__` must keep `**kwargs` and forward them to `super()`. The
-  orchestrator constructs the agent when it *starts* it, passing `name`,
-  `config`, `plugin`, `control_events`, `state_events` and `generation_id`. With
-  a bare `def __init__(self)`, `apply()` can still succeed and the failure
-  only appears at startup, as a logged
-  `Failed to start agent 'my_agent': MyAgent.__init__() got an unexpected keyword argument 'name'` —
-  the agent never runs.
+- Open the socket in `setup()`, not in `__init__`: a process agent is sent to its
+  process after `__init__` runs, and an open socket cannot follow it.
 - You must call `initialize()` on the plugin before using it.
 - You must call `finalize()` on the plugin when the agent is shutting down.
 - Resource management is your responsibility.
-- Both calls are idempotent: `initialize()` returns immediately when the plugin is already initialized, and `finalize()` does nothing when `initialize()` never ran or failed.
+- Both calls are idempotent: `initialize()` returns immediately when the plugin is already initialized, and `finalize()` closes whatever `initialize()` opened, even when it failed halfway.
 
 ---
 
@@ -127,7 +122,7 @@ agent. [PostgreSQLPlugin](/learn/agents/plugins/postgresql/postgresql) takes
 
 ## Sharing one context
 
-ZeroMQ expects a single `zmq.Context` per process, and every socket plugin takes one as its optional `context` argument. Pass the same context to all of them and they share it; leave the argument out and each plugin builds one of its own.
+Each socket plugin has a `zmq.Context` of its own, created when the plugin is first used. Plugins you initialize yourself can share one, as ZeroMQ recommends for a process: pass it to them as `context`.
 
 Ownership follows that argument, and it decides what `finalize()` tears down:
 
@@ -152,8 +147,10 @@ results = ZeroMQPushPull("tcp://*:5557", zmq.PUSH, context=context)
 context.term()  # yours to terminate, once every socket on it is closed
 ```
 
+A plugin holding your context cannot go in the `Plugin` class of an agent given to `apply()`: a context belongs to its process, and `apply()` refuses it with a `ValueError`. Leave `context` out there.
+
 <Warning title="Terminate a shared context last">
-`zmq.Context.term()` blocks until every socket in the context is closed. Call it once, after finalizing every plugin that uses it — the plugins of a `Plugin` class are finalized one attribute at a time, so terminating it earlier would wait on the sockets the remaining plugins still hold.
+`zmq.Context.term()` blocks until every socket in the context is closed. Call it once, after finalizing every plugin that uses it. The same goes for a plugin's own context: close the sockets you create from `plugin.context`, or `finalize()` waits forever.
 </Warning>
 
 ## Messages still queued at shutdown
@@ -194,7 +191,7 @@ class ZeroMQXPubXSub(ZeroMQSocketPlugin):
         self._initialized = True
 ```
 
-The constructor you inherit takes `address`, an optional `context` and an optional `hwm`, and creates no socket: building the plugin in a parent process that will fork is safe, because the socket only comes into existence when `initialize()` runs.
+The constructor you inherit takes `address`, an optional `context` and an optional `hwm`, and opens nothing: the context and the socket come into existence in `initialize()`, inside the agent, so `apply()` can copy the plugin and send it to another process.
 
 <Warning title="Return early when already initialized">
 `initialize()` is called for you by the plugin manager, and may be called again by your own code. Without the `if self._initialized: return` guard a second call leaks the first socket.

@@ -3,11 +3,19 @@ import warnings
 import zmq
 from abc import abstractmethod
 from enum import IntEnum
+from typing import Any
 from PyOrchestrate.core.plugins.plugin_protocols import PluginProtocol
 
 # How long finalize() lets undelivered messages leave the queue. ZeroMQ's own
 # default is to wait forever.
 _FINALIZE_LINGER_MS = 1000
+
+
+def _caller_context_error(plugin: PluginProtocol) -> ValueError:
+    return ValueError(
+        f"{type(plugin).__name__} cannot be copied with a context= of yours, "
+        "because a context belongs to its process. Leave context= out."
+    )
 
 
 class SocketType(IntEnum):
@@ -66,7 +74,8 @@ class ZeroMQSocketPlugin(PluginProtocol):
 
     Attributes:
         address (str): The address the socket binds or connects to.
-        context (zmq.Context): The ZeroMQ context.
+        context (zmq.Context): The ZeroMQ context. The plugin's own one is
+            created the first time it is used.
         hwm (int | None): The high water mark applied by `initialize()`, when
             the subclass supports one.
         socket (zmq.Socket): The ZeroMQ socket. Raises until `initialize()` runs.
@@ -81,29 +90,58 @@ class ZeroMQSocketPlugin(PluginProtocol):
         """
         Stores the connection parameters without touching the network.
 
-        No socket exists until `initialize()` is called, so building a plugin is
-        safe in a parent process that will fork.
+        Nothing is opened here: no context and no socket exist until the plugin
+        is used, so `apply()` can copy it and send it to another process.
 
         A context passed in belongs to the caller: `finalize()` closes the
-        socket but leaves that context running, so several plugins can share
-        the single context per process the warning below asks for.
-
-        Warning:
-            Ensure that one process has only one zmq.Context instance.
+        socket but leaves that context running, so several plugins you
+        initialize yourself can share one. A plugin holding it cannot go in the
+        `Plugin` of an agent given to `apply()`. Close the sockets you create
+        from a plugin's context, or terminating it waits forever.
 
         Args:
             address (str): The address to bind/connect the socket.
-            context (zmq.Context, optional): The ZeroMQ context. Defaults to None,
-                which creates one owned by the plugin.
+            context (zmq.Context, optional): A context of yours, for a plugin you
+                initialize yourself. Defaults to None: the plugin creates its own.
             hwm (int, optional): The high water mark for the socket. Defaults to None.
         """
         self.address = address
-        self.context = context if context is not None else zmq.Context()
+        self._context = context
         self.hwm = hwm
 
         self._owns_context = context is None
         self._socket: zmq.Socket | None = None
         self._initialized = False
+
+    @property
+    def context(self) -> zmq.Context:
+        """The context of the socket: the one passed in, or the plugin's own.
+
+        An own context is created the first time it is used.
+        """
+        if self._context is None:
+            self._context = zmq.Context()
+        return self._context
+
+    @context.setter
+    def context(self, value: zmq.Context) -> None:
+        self._context = value
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Leave the context behind: `apply()` copies a plugin and may pickle it.
+
+        Raises:
+            ValueError: If the plugin holds a socket or a context of the
+                caller's, which cannot be copied.
+        """
+        if not self._owns_context:
+            raise _caller_context_error(self)
+        if self._socket is not None:
+            raise ValueError(
+                f"{type(self).__name__} is already initialized: give apply() a "
+                "plugin you did not initialize"
+            )
+        return {**vars(self), "_context": None}
 
     @property
     def socket(self) -> zmq.Socket:
@@ -192,17 +230,35 @@ class ZeroMQSocketPlugin(PluginProtocol):
         `setsockopt()` to allow a different number of milliseconds; its default
         of -1, no limit, is the value replaced here.
 
-        Does nothing when `initialize()` never ran or failed, since `socket`
-        would raise.
+        Also cleans up after an `initialize()` that failed halfway. Does
+        nothing when there is nothing to close.
         """
-        if not self._initialized:
-            return
+        self._close()
 
-        self._limit_linger()
-        self.socket.close()
-        if self._owns_context:
-            self.context.term()
-        self._initialized = False
+    def _close(self) -> None:
+        started = self._initialized
+        try:
+            if self._socket is not None:
+                self._limit_linger()
+                self._socket.close()
+                self._socket = None
+        finally:
+            self._initialized = False
+            if self._owns_context and self._context is not None:
+                self._release_own_context(started)
+
+    def _release_own_context(self, started: bool) -> None:
+        """Terminates the plugin's context, without waiting on a failed start."""
+        context = self.context
+        if context.closed:
+            return
+        if started:
+            context.term()
+            return
+        # initialize() did not finish: a socket it did not keep may still be
+        # open, and term() would wait for it forever.
+        context.destroy(linger=_FINALIZE_LINGER_MS)
+        self._context = None  # A later initialize() gets a new one.
 
     def _limit_linger(self) -> None:
         """Replaces an unlimited linger, unless the socket is already going away."""
@@ -246,9 +302,6 @@ class ZeroMQPubSub(ZeroMQSocketPlugin):
     ):
         """
         Initializes the ZeroMQPlugin.
-
-        Warning:
-            Ensure that one process has only one zmq.Context instance.
 
         Args:
             address (str): The address to bind/connect the socket.
@@ -796,6 +849,16 @@ class ZeroMQPoller(PluginProtocol):
         self.context = context
         self._poller: zmq.Poller | None = None
         self._initialized = False
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Refuse to copy a poller that holds a context of the caller's.
+
+        Raises:
+            ValueError: If a context was passed in.
+        """
+        if self.context is not None:
+            raise _caller_context_error(self)
+        return dict(vars(self))
 
     @property
     def poller(self) -> zmq.Poller:

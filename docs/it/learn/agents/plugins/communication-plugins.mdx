@@ -46,8 +46,8 @@ from PyOrchestrate.core.plugins import ZeroMQPubSub
 import zmq
 
 class MyAgent(BaseProcessAgent):
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
+    def setup(self):
+        super().setup()
         self.zmq = ZeroMQPubSub("tcp://localhost:5555", zmq.PUB)
         self.zmq.initialize()  # Manual initialization
 
@@ -62,11 +62,11 @@ class MyAgent(BaseProcessAgent):
 
 **Note:**
 
-- Se ridefinisci `__init__`, mantieni `**kwargs` e inoltrali a `super()`. L'orchestrator costruisce l'agent quando lo *avvia*, passando `name`, `config`, `plugin`, `control_events`, `state_events` e `generation_id`. Con il solo `def __init__(self)`, `apply()` può riuscire e l'errore emerge solo all'avvio come messaggio di log `Failed to start agent 'my_agent': MyAgent.__init__() got an unexpected keyword argument 'name'`: l'agent non viene eseguito.
+- Apri il socket in `setup()`, non in `__init__`: un agent a processo viene inviato al suo processo dopo `__init__`, e un socket aperto non può seguirlo.
 - Chiama `initialize()` sul plugin prima di usarlo.
 - Chiama `finalize()` sul plugin durante la chiusura dell'agent.
 - La gestione delle risorse è tua responsabilità.
-- Entrambe le chiamate sono idempotenti: `initialize()` ritorna subito se il plugin è già inizializzato e `finalize()` non fa nulla se `initialize()` non è mai stato eseguito o è fallito.
+- Entrambe le chiamate sono idempotenti: `initialize()` ritorna subito se il plugin è già inizializzato e `finalize()` chiude quello che `initialize()` ha aperto, anche se è fallito a metà.
 
 ---
 
@@ -122,7 +122,7 @@ accetta `required` come argomento.
 
 ## Condividere un contesto
 
-ZeroMQ prevede un solo `zmq.Context` per processo e ogni plugin socket ne accetta uno tramite l'argomento facoltativo `context`. Passa lo stesso contesto a tutti per condividerlo; se ometti l'argomento, ogni plugin ne crea uno proprio.
+Ogni plugin socket ha un proprio `zmq.Context`, creato al primo uso del plugin. I plugin che inizializzi tu possono condividerne uno, come ZeroMQ consiglia per un processo: passalo come `context`.
 
 La proprietà del contesto dipende dall'argomento e determina cosa rilascia `finalize()`:
 
@@ -147,8 +147,10 @@ results = ZeroMQPushPull("tcp://*:5557", zmq.PUSH, context=context)
 context.term()  # yours to terminate, once every socket on it is closed
 ```
 
+Un plugin che usa un tuo contesto non può stare nella classe `Plugin` di un agent passato ad `apply()`: un contesto appartiene al suo processo e `apply()` lo rifiuta con un `ValueError`. Lì ometti `context`.
+
 <Warning title="Termina il contesto condiviso per ultimo">
-`zmq.Context.term()` blocca finché tutti i socket del contesto non sono chiusi. Chiamalo una volta, dopo aver finalizzato tutti i plugin che lo usano: i plugin di una classe `Plugin` vengono finalizzati un attributo alla volta, quindi terminarlo prima attenderebbe i socket ancora posseduti dagli altri plugin.
+`zmq.Context.term()` blocca finché tutti i socket del contesto non sono chiusi. Chiamalo una volta, dopo aver finalizzato tutti i plugin che lo usano. Lo stesso vale per il contesto proprio di un plugin: chiudi i socket che crei da `plugin.context`, altrimenti `finalize()` attende all'infinito.
 </Warning>
 
 ## Messaggi ancora in coda all'arresto
@@ -189,7 +191,7 @@ class ZeroMQXPubXSub(ZeroMQSocketPlugin):
         self._initialized = True
 ```
 
-Il costruttore ereditato accetta `address`, un `context` facoltativo e un `hwm` facoltativo, e non crea socket. È quindi sicuro costruire il plugin in un processo genitore che eseguirà un fork: il socket viene creato solo quando viene eseguito `initialize()`.
+Il costruttore ereditato accetta `address`, un `context` facoltativo e un `hwm` facoltativo, e non apre nulla: contesto e socket nascono in `initialize()`, dentro l'agent, quindi `apply()` può copiare il plugin e inviarlo a un altro processo.
 
 <Warning title="Esci subito se già inizializzato">
 Il plugin manager chiama `initialize()` automaticamente e il tuo codice può chiamarlo ancora. Senza il controllo `if self._initialized: return`, una seconda chiamata lascia il primo socket aperto.
