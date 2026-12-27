@@ -65,6 +65,7 @@ PyOrchestrate.core.workloads.spec
 ---------------------------------
 
 .. automodule:: PyOrchestrate.core.workloads.spec
+   :exclude-members: same_values
 
 PyOrchestrate.core.workloads.state
 -----------------------------------
