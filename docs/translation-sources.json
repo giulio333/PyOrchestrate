@@ -21,7 +21,7 @@
   "learn/agents/built-in-agents/periodicagent.mdx": "8a5723a4954b6369e6329d1d42cfb06ebda3522c5b79bab0b6856f32a0844590",
   "learn/agents/built-in-agents/poolagent.mdx": "ad391e2310bf8923bd33ab32a5d59ad82f669a44ed4233930925f55297b5a394",
   "learn/orchestrator/built-in-orchestrator/baseorchestrator.mdx": "9c52bbd4bbd8373449cecb8062cf21d308d3ebaed3e63714cb7f0d4123c63674",
-  "learn/agents/plugins/writing-a-plugin.mdx": "e51b99dd6033cf96481a191b18cc159b6b6bee992f02d9b51f3780077a7e709f",
+  "learn/agents/plugins/writing-a-plugin.mdx": "20a7fe0e19456d6c678984aad51f2431b6aaac729f12b3ecf6d66568a8d819fe",
   "learn/agents/plugins/communication-plugins.mdx": "5f9d48a14524675deccdebdae496b54805b022167addba6ce41e41342955c96b",
   "learn/agents/plugins/zeromqpubsub/zeromqpubsub.mdx": "fd5a6287d681aeae7b8853252e3d7e2e51dd48cbda40f9d0c9cece6deab919f5",
   "learn/agents/plugins/zeromqreqrep/zeromqreqrep.mdx": "8d269c304a299440bac3039839a2ed88c9785919ec6549060261dcf2fb5bb142",

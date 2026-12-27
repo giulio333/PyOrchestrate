@@ -91,6 +91,28 @@ il plugin.
 Queste regole non valgono per un plugin dell'orchestrator, che parte quando
 l'orchestrator viene costruito e ignora `required`.
 
+## Controllarlo in un test
+
+`check_plugin()` prova le regole qui sopra su un plugin di un agent e nomina la prima che
+non rispetta. Passagli una funzione che crea un plugin nuovo, e con `broken` una che ne
+crea uno che non può partire:
+
+```python
+from PyOrchestrate.core.plugins.testing import check_plugin
+
+
+def test_report_file() -> None:
+    check_plugin(
+        lambda: ReportFile("report.txt"),
+        broken=lambda: ReportFile("/no/such/folder/report.txt"),
+    )
+```
+
+La classe del plugin va in un modulo, non dentro il test: un process agent deve poterla
+passare da `pickle`. Per un plugin usato solo nei thread agent passa `process=False`. Apre
+la risorsa davvero, e non controlla log, tempi limite di `initialize()` o connessioni che
+cadono.
+
 ## Quando la risorsa cade più tardi
 
 Lascia uscire l'errore. Il tentativo fallisce: un Job riprova se ha altri tentativi, di
