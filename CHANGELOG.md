@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The ZeroMQ socket plugins take `required=True`, as `PostgreSQLPlugin` does, and
+  have `available`, which says whether the socket is open. Before, a required
+  socket plugin needed a subclass, which still works. See
+  [When a plugin cannot start](https://pyorchestrate.mintlify.app/learn/agents/plugins/communication-plugins#when-a-plugin-cannot-start).
+
+- A subclass of `PostgreSQLPlugin` that sets `required = True` is now required.
+  The argument, `False` when left out, used to override it.
+
+- `PostgreSQLPlugin` can be imported from `PyOrchestrate.core.plugins`.
+
 - `apply()` accepts a plugin that has no attributes of its own, such as one that
   only defines `initialize()` and `finalize()`. It was refused with `contains an
   unsupported value`.
