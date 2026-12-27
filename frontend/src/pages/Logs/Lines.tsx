@@ -6,7 +6,7 @@ import { AgentName } from '../../ui/AgentName';
 import { clock } from '../../ui/format';
 import styles from './Logs.module.css';
 import {
-    copied, cutWords, gapWords, type Row, toneOf, topWords, withDays,
+    copied, cutWords, gapWords, ofOneAgent, type Row, toneOf, topWords, withDays,
 } from './words';
 
 /** What is selected goes as whole lines, unless it is a part of one message. */
@@ -58,6 +58,7 @@ export function Lines({ box, state, today, onScroll, onReach }: {
     return (
         // Hundreds of lines a second may come: none of them is announced.
         <div ref={box} className={styles.box} role="log" aria-live="off" aria-label="Lines"
+            data-one-agent={ofOneAgent(state.items) || undefined}
             tabIndex={0} onScroll={onScroll} onCopy={event => copy(event, rows)}
             onWheel={onReach} onKeyDown={onReach} onPointerDown={onReach}>
             <div>

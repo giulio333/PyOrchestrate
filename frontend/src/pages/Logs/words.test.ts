@@ -5,7 +5,7 @@ import { joined, type LogFilters } from '../../api/logs';
 import type { EngineState } from '../../api/state';
 import type { LogsAnswer } from '../../api/types';
 import {
-    copied, cutWords, emptyWords, gapWords, levelNames, toneOf, topWords, withDays,
+    copied, cutWords, emptyWords, gapWords, levelNames, ofOneAgent, toneOf, topWords, withDays,
 } from './words';
 
 const ANY: LogFilters = { workload: '', agent: '', level: '', text: '' };
@@ -106,4 +106,12 @@ test('the levels to choose from', () => {
         { value: '', label: 'All' }, { value: 'info', label: 'Info' },
         { value: 'warning', label: 'Warnings' }, { value: 'error', label: 'Errors' },
     ]);
+});
+
+test('the lines are of one agent, or of several', () => {
+    const items = state(lines(1, 2)).items;
+    expect(ofOneAgent(items)).toBe(true);
+    expect(ofOneAgent([])).toBe(true);
+    const other = state([line(3, { agent: 'other' })]).items;
+    expect(ofOneAgent([...items, ...other])).toBe(false);
 });

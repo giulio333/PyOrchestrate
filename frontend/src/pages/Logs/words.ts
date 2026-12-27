@@ -40,6 +40,10 @@ export function topWords({ restarted, earlier, filters }: LogsState): string[] {
     return words;
 }
 
+/** Whether the lines are all of the same agent, whose name then tells nothing. */
+export const ofOneAgent = (items: Item[]) =>
+    new Set(items.flatMap(item => item.kind === 'line' ? [item.line.agent] : [])).size < 2;
+
 export type Row = Item | { kind: 'day'; id: string; text: string };
 
 /** The items, each day named before its first line; of today only after another. */

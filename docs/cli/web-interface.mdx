@@ -442,6 +442,12 @@ Each level has its look, and one of your own has that of the number it reaches:
 | `ERROR` | Red, with a line on the left of the message |
 | `CRITICAL` | As an error, the word on a red ground |
 
+In a narrow window, as on a phone held upright, each line is one row with the time and the
+message, and the level is not written: a `DEBUG` message is grey, a warning or an error has its
+time in amber or red beside the line on the left, and a `CRITICAL` message is also red and bold.
+The agent is named only when the lines shown are of more than one. Long messages and the files of
+an exception do not wrap: swipe the lines sideways to read them.
+
 When an exception caused an error, under the message are the files, the lines and the
 functions it went through; the text of the code and the values of the variables are never
 shown.

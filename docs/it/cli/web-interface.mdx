@@ -425,6 +425,12 @@ Ogni livello ha il suo aspetto, e uno definito da te ha quello del numero che ra
 | `ERROR` | Rosso, con una linea a sinistra del messaggio |
 | `CRITICAL` | Come un errore, con la parola su fondo rosso |
 
+In una finestra stretta, come su un telefono tenuto in verticale, ogni riga ne occupa una sola con
+l'ora e il messaggio, e il livello non è scritto: un messaggio `DEBUG` è grigio, un avviso o un
+errore ha l'ora in ambra o in rosso accanto alla linea a sinistra, e un messaggio `CRITICAL` è anche
+rosso e in grassetto. L'agent è nominato soltanto quando le righe mostrate sono di più di uno. I
+messaggi lunghi e i file di un'eccezione non vanno a capo: scorri le righe di lato per leggerli.
+
 Quando un errore è causato da un'eccezione, sotto il messaggio ci sono i file, le righe e le funzioni
 attraversate; il testo del codice e i valori delle variabili non vengono mai mostrati.
 

@@ -24,6 +24,9 @@ const fromTheEnd = (page: Page) => box(page).evaluate(
     element => element.scrollHeight - element.clientHeight - element.scrollTop);
 const noSideways = (page: Page) => page.evaluate(
     () => document.documentElement.scrollWidth - innerWidth);
+/** How far the lines can be moved sideways, in pixels. */
+const sideways = (page: Page) => box(page).evaluate(
+    element => element.scrollWidth - element.clientWidth);
 /** How many lines were written, as it is said: the figures that roll are not for reading. */
 const written = async (page: Page) => Number(
     await page.getByTestId('fact').locator('span').first().locator('span').first().innerText());
@@ -418,10 +421,46 @@ test.describe('with an agent that writes', () => {
         console.tell('long 9000');
         await expect(line(page, 'Shortened. The log file has all of it')).toHaveCount(1);
         console.tell('say INFO the last one');
-        await expect(line(page, 'the last one')).toBeInViewport({ ratio: 1 });
+        await expect(line(page, 'the last one').locator('p')).toBeInViewport({ ratio: 1 });
+        // The lines go sideways, and not the page.
         expect(await noSideways(page)).toBe(0);
-        expect(await box(page).evaluate(item => item.scrollWidth - item.clientWidth)).toBe(0);
+        expect(await sideways(page)).toBeGreaterThan(0);
         expect(found).toEqual([]);
+    });
+
+    test('on a phone a line is one row, and the lines go sideways', async ({ page, console }) => {
+        await page.setViewportSize({ width: 375, height: 667 });
+        await open(page, console);
+        const long = `${'word '.repeat(30)}end`;
+        console.tell(`say INFO ${long}`);
+        const message = line(page, long).locator('p');
+        const time = line(page, long).locator('time');
+        await expect(message).toBeAttached();
+        const height = async (item: typeof time) => (await item.boundingBox())!.height;
+        expect(await height(message)).toBe(await height(time));
+        expect(await sideways(page)).toBeGreaterThan(0);
+        // What the colour says is not written too.
+        const word = line(page, long).getByText('INFO', { exact: true });
+        expect((await word.locator('..').boundingBox())!.width).toBeLessThanOrEqual(1);
+        // Moved sideways, it still follows the last line.
+        await box(page).evaluate(element => { element.scrollLeft = 200; });
+        console.tell('say INFO one more');
+        await expect(line(page, 'one more')).toHaveCount(1);
+        await expect.poll(() => fromTheEnd(page)).toBeLessThanOrEqual(1);
+        await expect(button(page, 'Pause')).toBeVisible();
+        expect(await box(page).evaluate(element => element.scrollLeft)).toBe(200);
+    });
+
+    test('on a phone the agent is named only among others', async ({ page, console }) => {
+        await page.setViewportSize({ width: 375, height: 667 });
+        const nameWidth = async () => (await line(page, 'Self configuration validated')
+            .locator('span[title="writer"]').locator('..').boundingBox())!.width;
+        await open(page, console);
+        await expect(line(page, 'cleanup').first()).toBeAttached();
+        expect(await nameWidth()).toBeGreaterThan(1);
+        await open(page, console, '/logs?agent=writer');
+        await expect(line(page, 'cleanup')).toHaveCount(0);
+        expect(await nameWidth()).toBeLessThanOrEqual(1);
     });
 
     test('nothing but this page reads the logs', async ({ page, console }) => {
@@ -469,9 +508,11 @@ test.describe('the names of the agents', () => {
     test('a long one is cut, and widens nothing', async ({ page, console }) => {
         await page.setViewportSize({ width: 375, height: 667 });
         await open(page, console);
-        await expect(line(page, 'e'.repeat(120)).first()).toBeAttached();
+        const named = line(page, 'e'.repeat(120)).first();
+        await expect(named).toBeAttached();
         expect(await noSideways(page)).toBe(0);
-        expect(await box(page).evaluate(item => item.scrollWidth - item.clientWidth)).toBe(0);
+        const name = await named.locator('span[title]').boundingBox();
+        expect(name!.width).toBeLessThanOrEqual(0.4 * 375);
     });
 
     test('the agents of a pool are told apart, and go with its workload', async ({ page, console }) => {
@@ -546,7 +587,9 @@ for (const [name, width, height] of [
         await page.setViewportSize({ width, height });
         await page.goto(console.url);
         await link(page, 'Logs').click();
-        await expect(box(page).locator('li').last()).toBeInViewport({ ratio: 1 });
+        // At the end, whole or not: a long line goes on to the side.
+        await expect(box(page).locator('li').last()).toBeInViewport();
+        await expect.poll(() => fromTheEnd(page)).toBeLessThanOrEqual(1);
         await expect(heading(page)).toBeInViewport({ ratio: 1 });
         await expect(button(page, 'Pause')).toBeInViewport({ ratio: 1 });
         await expect(link(page, 'Overview')).not.toBeInViewport();
@@ -581,8 +624,13 @@ test('where there is room each line is on one row, and all is in sight', async (
         await expect(shown).toBeInViewport({ ratio: 1 });
     }
     expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
+    // On a phone too, with the message beside the time.
     await page.setViewportSize({ width: 600, height: 900 });
-    expect(await rowsOf()).toBe(2);
+    const failed = line(page, 'Lifecycle failed');
+    const time = await failed.locator('time').boundingBox();
+    const message = await failed.locator('p').first().boundingBox();
+    expect(Math.abs(time!.y - message!.y)).toBeLessThan(2);
+    expect(message!.x).toBeGreaterThan(time!.x);
 });
 
 test('in the dark, on a phone, without movement', async ({ page, console }) => {
@@ -591,7 +639,9 @@ test('in the dark, on a phone, without movement', async ({ page, console }) => {
     const found = complaints(page);
     await open(page, console);
     await expect(line(page, 'Lifecycle failed')).toHaveCount(1);
-    await expect(box(page).locator('li').last()).toBeInViewport({ ratio: 1 });
+    // At the end, whole or not: a long line goes on to the side.
+    await expect(box(page).locator('li').last()).toBeInViewport();
+    await expect.poll(() => fromTheEnd(page)).toBeLessThanOrEqual(1);
     expect(await noSideways(page)).toBe(0);
     await expect(line(page, 'Lifecycle failed').getByText('ERROR', { exact: true }))
         .toHaveCSS('color', await colour(page, 'bad'));

@@ -254,7 +254,10 @@
     overflow-wrap: anywhere;
 }
 
-/* Without room for columns, what a line is of goes above what it says. */
+/*
+ * Without room for columns, a line is one row, with its level told by its colour: the
+ * long ones are read by going sideways.
+ */
 @media (max-width: 699.98px) {
     .bar {
         margin: var(--space-3) 0;
@@ -265,13 +268,72 @@
         flex-basis: 100%;
     }
 
-    .line {
-        grid-template-columns: auto auto minmax(0, 1fr);
-        gap: 0 var(--space-3);
-        padding: var(--space-1) 0;
+    .box {
+        container-type: inline-size;
+        overflow: auto;
+        /* At the end of a long line, the browser does not go back a page. */
+        overscroll-behavior-x: contain;
     }
 
-    .said {
-        grid-column: 1 / -1;
+    .box > div {
+        width: max-content;
+        min-width: 100%;
+    }
+
+    /* What is not a line wraps, and stays in sight. */
+    .note {
+        position: sticky;
+        left: 0;
+        width: 100cqw;
+    }
+
+    .line {
+        position: relative;
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-3);
+        width: max-content;
+    }
+
+    .line > * {
+        flex: none;
+    }
+
+    .agent {
+        max-width: 40cqw;
+    }
+
+    /* Still said to a screen reader. */
+    .level,
+    .box[data-one-agent] .agent {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .said p {
+        overflow-wrap: normal;
+        white-space: pre;
+    }
+
+    /* The room between the columns is narrower. */
+    .warning .said::before,
+    .error .said::before,
+    .critical .said::before {
+        left: -7px;
+    }
+
+    .warning time,
+    .error time,
+    .critical time {
+        color: var(--tone);
+    }
+
+    .critical .said > p:first-child {
+        color: var(--bad);
+        font-weight: 700;
     }
 }
