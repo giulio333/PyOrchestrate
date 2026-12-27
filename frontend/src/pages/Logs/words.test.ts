@@ -5,7 +5,7 @@ import { joined, type LogFilters } from '../../api/logs';
 import type { EngineState } from '../../api/state';
 import type { LogsAnswer } from '../../api/types';
 import {
-    copied, cutWords, emptyWords, gapWords, levelNames, ofOneAgent, toneOf, topWords, withDays,
+    copied, cutWords, emptyWords, endWords, gapWords, levelNames, ofOneAgent, toneOf, withDays,
 } from './words';
 
 const ANY: LogFilters = { workload: '', agent: '', level: '', text: '' };
@@ -26,16 +26,16 @@ test('what is missing, in words', () => {
     expect(gapWords({ ...gap, why: 'skipped', count: 340, agent: null })).toBe('340 lines skipped');
 });
 
-test('what is said on top, and nothing when there is nothing to say', () => {
-    expect(topWords(state())).toEqual([]);
+test('what is said after the lines, and nothing when there is nothing to say', () => {
+    expect(endWords(state())).toEqual([]);
     const more = { ...state(), earlier: true };
-    expect(topWords(more)).toEqual(['Earlier lines are in the log files']);
-    expect(topWords({ ...more, filters: { ...ANY, level: 'error' } })).toEqual([
+    expect(endWords(more)).toEqual(['Earlier lines are in the log files']);
+    expect(endWords({ ...more, filters: { ...ANY, level: 'error' } })).toEqual([
         'The last 100 errors of each agent are kept. The others are in the log files']);
     const again = 'The orchestrator was started again. The lines from before are in the log files';
-    expect(topWords({ ...state(), restarted: true })).toEqual([again]);
-    expect(topWords({ ...more, restarted: true }))
-        .toEqual([again, 'Earlier lines are in the log files']);
+    expect(endWords({ ...state(), restarted: true })).toEqual([again]);
+    expect(endWords({ ...more, restarted: true }))
+        .toEqual(['Earlier lines are in the log files', again]);
 });
 
 test('a day is named where it is not today, or not that of the line before', () => {
@@ -88,7 +88,7 @@ test('what was shortened is in the log file only when it is the message', () => 
 });
 
 test('a line is copied as one, with the whole name of its agent', () => {
-    const t = new Date(2026, 11, 24, 9, 5, 7).getTime() / 1000;
+    const t = new Date(2026, 11, 24, 9, 5, 7, 42).getTime() / 1000;
     const agent = 'collector-8d92c4432a8f4df1a8801806c6700ee3';
     const rows = withDays(state([
         line(1, { t, agent, message: 'Read 120 values' }),
@@ -96,8 +96,8 @@ test('a line is copied as one, with the whole name of its agent', () => {
             trace: 'report.py:9 in run\nKeyError', not_received: 2 }),
     ]).items, NOW);
     expect(rows.map(copied)).toEqual([
-        `09:05:07 INFO ${agent} Read 120 values`, '2 lines of report not received',
-        '09:05:07 ERROR report No file\nreport.py:9 in run\nKeyError',
+        `09:05:07.042 INFO ${agent} Read 120 values`, '2 lines of report not received',
+        '09:05:07.042 ERROR report No file\nreport.py:9 in run\nKeyError',
     ]);
 });
 

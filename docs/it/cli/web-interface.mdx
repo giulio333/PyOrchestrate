@@ -411,7 +411,7 @@ L'elenco contiene 200 righe; **Show older** ne aggiunge altre 200.
 />
 
 `/logs` mostra ciò che gli agent scrivono con `self.logger`, tutti insieme, con le righe più recenti
-in fondo. Le nuove righe compaiono da sole. Negli agent non c'è nulla da cambiare: l'orchestrator
+in alto e ora al millisecondo, livello, agent e messaggio in colonne. Le nuove righe compaiono da sole. Negli agent non c'è nulla da cambiare: l'orchestrator
 [raccoglie le righe](/it/advanced/orchestrator-internals/log-collector) quando consente il comando
 `logs`.
 
@@ -444,8 +444,8 @@ errori. I filtri restano nell'indirizzo, quindi un ricaricamento o un link li co
 [`PoolAgent`](/it/learn/agents/built-in-agents/poolagent) si chiamano `pool/child` e seguono il
 workload del pool.
 
-**Pause** tiene ferme le righe, e lo stesso fa lo scorrimento verso l'alto. Il pulsante dice allora
-quante righe sono nuove e riporta in fondo, come fa un cambio di filtri. Gli errori vengono contati
+**Pause** tiene ferme le righe, e lo stesso fa lo scorrimento verso il basso. Il pulsante dice allora
+quante righe sono nuove e riporta in cima, come fa un cambio di filtri. Gli errori vengono contati
 comunque.
 
 Ciò che manca viene segnalato nel punto in cui manca:

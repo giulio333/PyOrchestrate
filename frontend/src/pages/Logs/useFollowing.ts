@@ -1,8 +1,8 @@
-// The lines stay at the last one until someone reads up.
+// The lines stay at the newest one, on top, until someone reads down.
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { type LogFilters, type LogsState, newSince } from '../../api/logs';
 
-/** As close to the end as this is at the end, in pixels. */
+/** As close to the top as this is at the top, in pixels. */
 const NEAR = 24;
 
 /**
@@ -12,7 +12,7 @@ const NEAR = 24;
 const LEFTOVER_MS = 500;
 
 /**
- * What to show in `box`, which scrolls: `state`, always at its end, or what there was
+ * What to show in `box`, which scrolls: `state`, always at its top, or what there was
  * when it was held still. `filters` are those chosen, which `state` may not have yet:
  * others let go of what is held, and so does another reading than the one held.
  */
@@ -26,28 +26,13 @@ export function useFollowing(
     if (held && !kept) setHeld(null);
     const shown = kept ?? state;
     const paused = kept !== null;
-    // There is no box without lines.
-    const drawn = shown.items.length > 0;
-    // Where the box was put last: above it, someone has scrolled up, however slowly.
-    const end = useRef(0);
-    const toEnd = useCallback(() => {
-        const element = box.current;
-        if (!element) return;
-        element.scrollTop = element.scrollHeight;
-        end.current = element.scrollTop;
+    const toTop = useCallback(() => {
+        if (box.current) box.current.scrollTop = 0;
     }, [box]);
+    // What is new comes above, and the browser would keep in place what was in sight.
     useLayoutEffect(() => {
-        if (!paused) toEnd();
-    }, [shown.items, paused, toEnd]);
-    useLayoutEffect(() => {
-        const element = box.current;
-        if (!element || paused || !drawn) return;
-        // Another width breaks the lines elsewhere, and another height shows fewer.
-        const observer = new ResizeObserver(toEnd);
-        observer.observe(element);
-        for (const child of element.children) observer.observe(child);
-        return () => observer.disconnect();
-    }, [box, paused, drawn, toEnd]);
+        if (!paused) toTop();
+    }, [shown.items, paused, toTop]);
 
     // Until then the box is moved by what is left of a scroll, and not by someone.
     const leftover = useRef(0);
@@ -57,10 +42,11 @@ export function useFollowing(
         setHeld(null);
     };
     const onScroll = () => {
-        const { scrollTop, scrollHeight, clientHeight } = box.current!;
-        if (paused || scrollTop >= end.current) return;
-        if (performance.now() < leftover.current) toEnd();
-        else if (scrollHeight - clientHeight - scrollTop > NEAR) pause();
+        const { scrollTop } = box.current!;
+        // Below zero where the box bounces.
+        if (paused || scrollTop <= 0) return;
+        if (performance.now() < leftover.current) toTop();
+        else if (scrollTop > NEAR) pause();
     };
     /** Someone moves the box again, with the wheel, a key or the pointer. */
     const onReach = () => { leftover.current = 0; };

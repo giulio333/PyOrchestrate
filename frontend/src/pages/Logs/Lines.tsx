@@ -1,12 +1,11 @@
-// The lines, the oldest first, and what stands among them.
+// The lines, the newest first, and what stands among them.
 import { type ClipboardEvent, memo, type RefObject, useMemo } from 'react';
 import type { LogsState } from '../../api/logs';
 import type { LogLine } from '../../api/types';
 import { AgentName } from '../../ui/AgentName';
-import { clock } from '../../ui/format';
 import styles from './Logs.module.css';
 import {
-    copied, cutWords, gapWords, ofOneAgent, type Row, toneOf, topWords, withDays,
+    copied, cutWords, endWords, gapWords, ofOneAgent, type Row, stamp, toneOf, withDays,
 } from './words';
 
 /** What is selected goes as whole lines, unless it is a part of one message. */
@@ -27,7 +26,7 @@ const Line = memo(function Line({ line }: { line: LogLine }) {
     const cut = cutWords(line);
     return (
         <li className={`${styles.line} ${styles[toneOf(line)]}`}>
-            <time>{clock(line.t, true)}</time>
+            <time>{stamp(line.t)}</time>
             <span className={styles.level}><span>{line.level}</span></span>
             <span className={styles.agent}><AgentName name={line.agent} /></span>
             <div className={styles.said}>
@@ -54,19 +53,24 @@ export function Lines({ box, state, today, onScroll, onReach }: {
     /** The wheel, a key or the pointer is used on the lines. */
     onReach: () => void;
 }) {
-    const rows = useMemo(() => withDays(state.items, today), [state.items, today]);
-    return (
-        // Hundreds of lines a second may come: none of them is announced.
+    const rows = useMemo(
+        () => withDays([...state.items].reverse(), today), [state.items, today]);
+    return (<>
+        {/* For the eye: each row says what its parts are by what they hold. */}
+        <div className={styles.columns} aria-hidden="true" data-testid="columns">
+            <span>Time</span><span>Level</span><span>Agent</span><span>Message</span>
+        </div>
+        {/* Hundreds of lines a second may come: none of them is announced. */}
         <div ref={box} className={styles.box} role="log" aria-live="off" aria-label="Lines"
             data-one-agent={ofOneAgent(state.items) || undefined}
             tabIndex={0} onScroll={onScroll} onCopy={event => copy(event, rows)}
             onWheel={onReach} onKeyDown={onReach} onPointerDown={onReach}>
             <div>
-                {topWords(state).map(words => (
+                <ol>{rows.map(row => <RowOf key={row.id} row={row} />)}</ol>
+                {endWords(state).map(words => (
                     <p key={words} className={styles.note}>{words}</p>
                 ))}
-                <ol>{rows.map(row => <RowOf key={row.id} row={row} />)}</ol>
             </div>
         </div>
-    );
+    </>);
 }

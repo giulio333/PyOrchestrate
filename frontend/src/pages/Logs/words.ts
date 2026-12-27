@@ -26,16 +26,16 @@ export function gapWords({ why, count, agent }: Gap): string {
     return `${counted(count, 'line')}${agent === null ? '' : ` of ${agent}`} ${why}`;
 }
 
-/** What to know before the first line. */
-export function topWords({ restarted, earlier, filters }: LogsState): string[] {
+/** What to know after the oldest line. */
+export function endWords({ restarted, earlier, filters }: LogsState): string[] {
     const words = [];
-    if (restarted) {
-        words.push('The orchestrator was started again. The lines from before are in the log files');
-    }
     if (earlier) {
         words.push(filters.level === 'error'
             ? 'The last 100 errors of each agent are kept. The others are in the log files'
             : 'Earlier lines are in the log files');
+    }
+    if (restarted) {
+        words.push('The orchestrator was started again. The lines from before are in the log files');
     }
     return words;
 }
@@ -62,6 +62,10 @@ export function withDays(items: Item[], now: number): Row[] {
     return rows;
 }
 
+/** When a line was written, to the millisecond: many come within a second. */
+export const stamp = (t: number) =>
+    `${clock(t, true)}.${String(new Date(t * 1000).getMilliseconds()).padStart(3, '0')}`;
+
 /** What to say of a line longer than what is kept; the trace of a crash is in no file. */
 export function cutWords({ cut, trace }: LogLine): string | null {
     if (!cut) return null;
@@ -73,7 +77,7 @@ export function copied(row: Row): string {
     if (row.kind === 'gap') return gapWords(row);
     if (row.kind === 'day') return row.text;
     const { t, level, agent, message, trace } = row.line;
-    return [`${clock(t, true)} ${level} ${agent} ${message}`, trace].filter(Boolean).join('\n');
+    return [`${stamp(t)} ${level} ${agent} ${message}`, trace].filter(Boolean).join('\n');
 }
 
 export interface Empty {

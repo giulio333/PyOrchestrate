@@ -19,9 +19,8 @@ const button = (page: Page, name: string | RegExp) =>
     page.getByRole('main').getByRole('button', { name, exact: true });
 const link = (page: Page, name: string) =>
     page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name });
-/** How far the last line shown is from the end, in pixels. */
-const fromTheEnd = (page: Page) => box(page).evaluate(
-    element => element.scrollHeight - element.clientHeight - element.scrollTop);
+/** How far the box is from the top, where the newest line is, in pixels. */
+const fromTheTop = (page: Page) => box(page).evaluate(element => element.scrollTop);
 const noSideways = (page: Page) => page.evaluate(
     () => document.documentElement.scrollWidth - innerWidth);
 /** How far the lines can be moved sideways, in pixels. */
@@ -68,7 +67,7 @@ test.describe('with an agent that writes', () => {
         await expect(failed).toContainText('cleanup');
         await expect(failed).toContainText(/engine\.py:\d+ in execute\nRuntimeError: disk full/);
         await expect(failed.getByText('ERROR', { exact: true })).toHaveCSS('color', await colour(page, 'bad'));
-        await expect(failed.locator('time')).toHaveText(/^\d\d:\d\d:\d\d$/);
+        await expect(failed.locator('time')).toHaveText(/^\d\d:\d\d:\d\d\.\d{3}$/);
         await expect(counts(page)).toHaveText('1 error');
         await expect(choice(page, 'Agent')).toHaveCount(0);
         await page.waitForTimeout(1500);
@@ -149,53 +148,53 @@ test.describe('with an agent that writes', () => {
         await expect(line(page, /Line 40$/)).toHaveCount(1);
         await button(page, '40 new lines').click();
         await expect(line(page, /Line 40$/)).toHaveCount(2);
-        await expect.poll(() => fromTheEnd(page)).toBeLessThan(2);
+        await expect.poll(() => fromTheTop(page)).toBeLessThan(2);
         await expect(button(page, 'Pause')).toBeFocused();
         console.tell('say INFO after');
         await expect(line(page, 'after')).toBeInViewport();
     });
 
-    test('to scroll up is to pause, with the wheel and with the keys', async ({ page, console }) => {
+    test('to scroll down is to pause, with the wheel and with the keys', async ({ page, console }) => {
         await open(page, console);
         console.tell('flood 200');
         await expect(line(page, /Line 200$/)).toBeInViewport();
         await box(page).hover();
-        await page.mouse.wheel(0, -300);
+        await page.mouse.wheel(0, 300);
         await expect(button(page, 'Resume')).toBeVisible();
         console.tell('say INFO after');
         await expect(button(page, '1 new line')).toBeVisible();
-        expect(await fromTheEnd(page)).toBeGreaterThan(200);
+        expect(await fromTheTop(page)).toBeGreaterThan(200);
         await button(page, '1 new line').click();
         await expect(line(page, 'after')).toBeInViewport();
         await box(page).focus();
-        await page.keyboard.press('PageUp');
+        await page.keyboard.press('PageDown');
         await expect(button(page, 'Resume')).toBeVisible();
         await button(page, 'Resume').click();
-        await expect.poll(() => fromTheEnd(page)).toBeLessThan(2);
+        await expect.poll(() => fromTheTop(page)).toBeLessThan(2);
     });
 
-    test('Resume goes to the end also while the lines still move', async ({ page, console }) => {
+    test('Resume goes to the top also while the lines still move', async ({ page, console }) => {
         await open(page, console);
         console.tell('flood 200');
         await expect(line(page, /Line 200$/)).toBeInViewport();
         for (let time = 0; time < 6; time += 1) {
             await box(page).focus();
-            await page.keyboard.press('PageUp');
+            await page.keyboard.press('PageDown');
             // The key moves the box for a while, and this comes in the middle.
             await button(page, 'Resume').click();
             await page.waitForTimeout(600);
-            expect(await fromTheEnd(page)).toBeLessThan(2);
+            expect(await fromTheTop(page)).toBeLessThan(2);
             await expect(button(page, 'Pause')).toBeVisible();
         }
     });
 
-    test('to scroll up right after Resume is to pause again', async ({ page, console }) => {
+    test('to scroll down right after Resume is to pause again', async ({ page, console }) => {
         await open(page, console);
         console.tell('flood 200');
         await expect(line(page, /Line 200$/)).toBeInViewport();
         const again = [
-            async () => { await box(page).hover(); await page.mouse.wheel(0, -300); },
-            async () => { await box(page).focus(); await page.keyboard.press('PageUp'); },
+            async () => { await box(page).hover(); await page.mouse.wheel(0, 300); },
+            async () => { await box(page).focus(); await page.keyboard.press('PageDown'); },
         ];
         for (const scroll of again) {
             await button(page, 'Pause').click();
@@ -203,26 +202,26 @@ test.describe('with an agent that writes', () => {
             await scroll();
             await expect(button(page, 'Resume')).toBeVisible();
             await page.waitForTimeout(600);
-            expect(await fromTheEnd(page)).toBeGreaterThan(200);
+            expect(await fromTheTop(page)).toBeGreaterThan(200);
             await button(page, 'Resume').click();
         }
     });
 
-    test('to scroll up slowly is to pause too', async ({ page, console }) => {
+    test('to scroll down slowly is to pause too', async ({ page, console }) => {
         await open(page, console);
         console.tell('flood 200');
         await expect(line(page, /Line 200$/)).toBeInViewport();
         // As a light touch does, one pixel at a time.
         await box(page).evaluate(async element => {
             for (let step = 0; step < 100; step += 1) {
-                element.scrollTop -= 1;
+                element.scrollTop += 1;
                 await new Promise(requestAnimationFrame);
             }
         });
         await expect(button(page, 'Resume')).toBeVisible();
         console.tell('say INFO after');
         await expect(button(page, '1 new line')).toBeVisible();
-        expect(await fromTheEnd(page)).toBeGreaterThan(90);
+        expect(await fromTheTop(page)).toBeGreaterThan(90);
     });
 
     test('other filters let go of what was held still', async ({ page, console }) => {
@@ -286,7 +285,7 @@ test.describe('with an agent that writes', () => {
         }
     });
 
-    test('a list that was empty stays at the end as well', async ({ page, console }) => {
+    test('a list that was empty stays at the top as well', async ({ page, console }) => {
         await open(page, console, '/logs?text=nothing+like+it');
         console.tell('flood 100');
         await expect(page.getByText('No lines match')).toBeVisible();
@@ -294,7 +293,7 @@ test.describe('with an agent that writes', () => {
         await expect(line(page, /Line 100$/)).toBeInViewport();
         await page.setViewportSize({ width: 1280, height: 620 });
         await expect(line(page, /Line 100$/)).toBeInViewport({ ratio: 1 });
-        await expect.poll(() => fromTheEnd(page)).toBeLessThan(2);
+        await expect.poll(() => fromTheTop(page)).toBeLessThan(2);
     });
 
     test('lines are copied as lines', async ({ page, console }) => {
@@ -315,9 +314,9 @@ test.describe('with an agent that writes', () => {
             find(first!).dispatchEvent(event);
             return { text: event.clipboardData!.getData('text/plain'), ours: event.defaultPrevented };
         }, [from, to]);
-        const { text } = await copied('Read 120 values', 'Slow answer');
+        const { text } = await copied('Slow answer', 'Read 120 values');
         expect(text).toMatch(
-            /^\d\d:\d\d:\d\d INFO writer Read 120 values\n\d\d:\d\d:\d\d WARNING writer Slow answer$/);
+            /^\d\d:\d\d:\d\d\.\d{3} WARNING writer Slow answer\n\d\d:\d\d:\d\d\.\d{3} INFO writer Read 120 values$/);
         // Part of one message is copied as it is.
         const part = await line(page, 'Slow answer').locator('p').first().evaluate(element => {
             getSelection()!.selectAllChildren(element);
@@ -329,7 +328,7 @@ test.describe('with an agent that writes', () => {
         expect(part).toBe(false);
     });
 
-    test('it stays at the end by itself, whatever comes', async ({ page, console }) => {
+    test('it stays at the top by itself, whatever comes', async ({ page, console }) => {
         await open(page, console);
         for (const command of ['flood 50', 'long 5000', 'flood 1500', 'say ERROR no', 'flood 700']) {
             console.tell(command);
@@ -338,8 +337,8 @@ test.describe('with an agent that writes', () => {
         await page.setViewportSize({ width: 760, height: 620 });
         await page.waitForTimeout(1500);
         await expect(button(page, 'Pause')).toBeVisible();
-        expect(await fromTheEnd(page)).toBeLessThan(2);
-        await expect(line(page, /Line 700$/).last()).toBeInViewport();
+        expect(await fromTheTop(page)).toBeLessThan(2);
+        await expect(line(page, /Line 700$/).first()).toBeInViewport();
     });
 
     test('the filters are in the address', async ({ page, console }) => {
@@ -442,11 +441,11 @@ test.describe('with an agent that writes', () => {
         // What the colour says is not written too.
         const word = line(page, long).getByText('INFO', { exact: true });
         expect((await word.locator('..').boundingBox())!.width).toBeLessThanOrEqual(1);
-        // Moved sideways, it still follows the last line.
+        // Moved sideways, it still follows the newest line.
         await box(page).evaluate(element => { element.scrollLeft = 200; });
         console.tell('say INFO one more');
         await expect(line(page, 'one more')).toHaveCount(1);
-        await expect.poll(() => fromTheEnd(page)).toBeLessThanOrEqual(1);
+        await expect.poll(() => fromTheTop(page)).toBeLessThanOrEqual(1);
         await expect(button(page, 'Pause')).toBeVisible();
         expect(await box(page).evaluate(element => element.scrollLeft)).toBe(200);
     });
@@ -587,9 +586,9 @@ for (const [name, width, height] of [
         await page.setViewportSize({ width, height });
         await page.goto(console.url);
         await link(page, 'Logs').click();
-        // At the end, whole or not: a long line goes on to the side.
-        await expect(box(page).locator('li').last()).toBeInViewport();
-        await expect.poll(() => fromTheEnd(page)).toBeLessThanOrEqual(1);
+        // On top, whole or not: a long line goes on to the side.
+        await expect(box(page).locator('li').first()).toBeInViewport();
+        await expect.poll(() => fromTheTop(page)).toBeLessThanOrEqual(1);
         await expect(heading(page)).toBeInViewport({ ratio: 1 });
         await expect(button(page, 'Pause')).toBeInViewport({ ratio: 1 });
         await expect(link(page, 'Overview')).not.toBeInViewport();
@@ -604,7 +603,7 @@ for (const [name, width, height] of [
         })).toBeGreaterThanOrEqual(0);
         const share = await box(page).evaluate(item => item.clientHeight / innerHeight);
         expect(share).toBeGreaterThan(height > 600 ? 0.6 : 0.45);
-        // The menu is one scroll away, and what is below is still the end.
+        // The menu is one scroll away, and what is below is still the top.
         await page.evaluate(() => scrollTo(0, 0));
         await expect(link(page, 'Overview')).toBeInViewport({ ratio: 1 });
         await link(page, 'History').click();
@@ -620,12 +619,19 @@ test('where there is room each line is on one row, and all is in sight', async (
     await open(page, console);
     await expect(line(page, 'Lifecycle failed')).toHaveCount(1);
     expect(await rowsOf()).toBe(1);
-    for (const shown of [link(page, 'Overview'), heading(page), box(page).locator('li').last()]) {
+    // Each name stands over its column.
+    const columns = page.getByTestId('columns').locator('span');
+    await expect(columns).toHaveText(['Time', 'Level', 'Agent', 'Message']);
+    const lefts = (items: Element[]) => items.map(item => Math.round(item.getBoundingClientRect().x));
+    expect(await columns.evaluateAll(lefts))
+        .toEqual(await line(page, 'Lifecycle failed').locator(':scope > *').evaluateAll(lefts));
+    for (const shown of [link(page, 'Overview'), heading(page), box(page).locator('li').first()]) {
         await expect(shown).toBeInViewport({ ratio: 1 });
     }
     expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
     // On a phone too, with the message beside the time.
     await page.setViewportSize({ width: 600, height: 900 });
+    await expect(page.getByTestId('columns')).toBeHidden();
     const failed = line(page, 'Lifecycle failed');
     const time = await failed.locator('time').boundingBox();
     const message = await failed.locator('p').first().boundingBox();
@@ -639,9 +645,9 @@ test('in the dark, on a phone, without movement', async ({ page, console }) => {
     const found = complaints(page);
     await open(page, console);
     await expect(line(page, 'Lifecycle failed')).toHaveCount(1);
-    // At the end, whole or not: a long line goes on to the side.
-    await expect(box(page).locator('li').last()).toBeInViewport();
-    await expect.poll(() => fromTheEnd(page)).toBeLessThanOrEqual(1);
+    // On top, whole or not: a long line goes on to the side.
+    await expect(box(page).locator('li').first()).toBeInViewport();
+    await expect.poll(() => fromTheTop(page)).toBeLessThanOrEqual(1);
     expect(await noSideways(page)).toBe(0);
     await expect(line(page, 'Lifecycle failed').getByText('ERROR', { exact: true }))
         .toHaveCSS('color', await colour(page, 'bad'));

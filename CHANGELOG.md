@@ -146,7 +146,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Web Interface](https://pyorchestrate.mintlify.app/cli/web-interface#web-console).
 
 - The web console has a Logs page, at `/logs`: what all the agents write with `self.logger`, as
-  it comes, each level in its colour, with the number of lines, errors and warnings, filters by
+  it comes, the newest on top, each level in its colour, with the number of lines, errors and warnings, filters by
   workload, agent, level and text, and a button that holds the lines still. It tells where lines are missing. The page of a
   workload leads to it, and so do the name of each replica and an event of the History. In a
   narrow window, as on a phone held upright, each line is one row, and the long ones are read by

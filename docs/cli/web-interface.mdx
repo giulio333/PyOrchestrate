@@ -426,8 +426,8 @@ a link keeps them. The list holds 200 lines; **Show older** adds 200 more.
   className="hidden dark:block"
 />
 
-`/logs` shows what the agents write with `self.logger`, all of them together, the newest at
-the end. New lines appear by themselves. There is nothing to change in the agents: the
+`/logs` shows what the agents write with `self.logger`, all of them together, the newest on
+top, with their time to the millisecond, level, agent and message in columns. New lines appear by themselves. There is nothing to change in the agents: the
 orchestrator [collects the lines](/advanced/orchestrator-internals/log-collector) when it
 allows the `logs` command.
 
@@ -462,8 +462,8 @@ filters stay in the address, so a reload or a link keeps them. The
 children of a [`PoolAgent`](/learn/agents/built-in-agents/poolagent) are named `pool/child`
 and go with the workload of the pool.
 
-**Pause** holds the lines still, and so does scrolling up. The button then says how many
-lines are new, and goes back to the end, as other filters do. The errors are counted all the
+**Pause** holds the lines still, and so does scrolling down. The button then says how many
+lines are new, and goes back to the top, as other filters do. The errors are counted all the
 same.
 
 What is missing is told where it is missing:
