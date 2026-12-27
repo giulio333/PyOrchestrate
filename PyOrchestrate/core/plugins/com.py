@@ -11,6 +11,13 @@ from PyOrchestrate.core.plugins.plugin_protocols import PluginProtocol
 _FINALIZE_LINGER_MS = 1000
 
 
+def _caller_context_error(plugin: PluginProtocol) -> ValueError:
+    return ValueError(
+        f"{type(plugin).__name__} cannot be copied with a context= of yours, "
+        "because a context belongs to its process. Leave context= out."
+    )
+
+
 class SocketType(IntEnum):
     """
     Enum for ZeroMQ socket types.
@@ -124,17 +131,17 @@ class ZeroMQSocketPlugin(PluginProtocol):
         """Leave the context behind: `apply()` copies a plugin and may pickle it.
 
         Raises:
-            ValueError: If the plugin holds a socket, which cannot be copied.
+            ValueError: If the plugin holds a socket or a context of the
+                caller's, which cannot be copied.
         """
+        if not self._owns_context:
+            raise _caller_context_error(self)
         if self._socket is not None:
             raise ValueError(
                 f"{type(self).__name__} is already initialized: give apply() a "
                 "plugin you did not initialize"
             )
-        state = dict(vars(self))
-        if self._owns_context:
-            state["_context"] = None
-        return state
+        return {**vars(self), "_context": None}
 
     @property
     def socket(self) -> zmq.Socket:
@@ -831,6 +838,16 @@ class ZeroMQPoller(PluginProtocol):
         self.context = context
         self._poller: zmq.Poller | None = None
         self._initialized = False
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Refuse to copy a poller that holds a context of the caller's.
+
+        Raises:
+            ValueError: If a context was passed in.
+        """
+        if self.context is not None:
+            raise _caller_context_error(self)
+        return dict(vars(self))
 
     @property
     def poller(self) -> zmq.Poller:

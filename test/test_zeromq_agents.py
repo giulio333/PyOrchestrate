@@ -222,3 +222,23 @@ def test_an_initialized_plugin_cannot_go_in_a_spec():
             run_job(ThreadUser, ThreadUser.Plugin(p=plugin))
     finally:
         plugin.finalize()
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda context: ZeroMQPushPull(
+            free_address(), SocketType.PUSH, context=context
+        ),
+        lambda context: ZeroMQPoller(context=context),
+    ],
+    ids=["socket", "poller"],
+)
+def test_a_context_of_the_caller_cannot_go_in_a_spec(make):
+    context = zmq.Context()
+
+    try:
+        with pytest.raises(ValueError, match="context="):
+            run_job(ThreadUser, ThreadUser.Plugin(p=make(context)))
+    finally:
+        context.term()
