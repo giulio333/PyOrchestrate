@@ -21,7 +21,8 @@
   "learn/agents/built-in-agents/periodicagent.mdx": "8a5723a4954b6369e6329d1d42cfb06ebda3522c5b79bab0b6856f32a0844590",
   "learn/agents/built-in-agents/poolagent.mdx": "ad391e2310bf8923bd33ab32a5d59ad82f669a44ed4233930925f55297b5a394",
   "learn/orchestrator/built-in-orchestrator/baseorchestrator.mdx": "9c52bbd4bbd8373449cecb8062cf21d308d3ebaed3e63714cb7f0d4123c63674",
-  "learn/agents/plugins/communication-plugins.mdx": "2b6facfa2de5bdeb5f5021879daaa371fb79dd11e9126f61f9208f8db8b91e3b",
+  "learn/agents/plugins/writing-a-plugin.mdx": "e51b99dd6033cf96481a191b18cc159b6b6bee992f02d9b51f3780077a7e709f",
+  "learn/agents/plugins/communication-plugins.mdx": "5f9d48a14524675deccdebdae496b54805b022167addba6ce41e41342955c96b",
   "learn/agents/plugins/zeromqpubsub/zeromqpubsub.mdx": "fd5a6287d681aeae7b8853252e3d7e2e51dd48cbda40f9d0c9cece6deab919f5",
   "learn/agents/plugins/zeromqreqrep/zeromqreqrep.mdx": "8d269c304a299440bac3039839a2ed88c9785919ec6549060261dcf2fb5bb142",
   "learn/agents/plugins/zeromqpushpull/zeromqpushpull.mdx": "7fa73811945166a42bc8a24addeb2f1f0a13ad0e09dcbca6909aff3d0e137053",
@@ -53,7 +54,7 @@
   "advanced/orchestrator-internals/command-interface.mdx": "09f70a396a36782d76cd6b257016aaf85611ca230ff7b908392dd3e49e9bba1c",
   "advanced/utilities/index.mdx": "979f13e6db8f8de3648e14c279c38f869311eb0710e63ec9d0e8ecbd4e402cc7",
   "advanced/utilities/event-manager.mdx": "40f6ae74ddc2719e663ec3b7afd20472e3b6393acdd08d53913e04ad1c64aed8",
-  "advanced/utilities/plugin-manager.mdx": "c11b310e42ccc9e174bc203185714d73aa1cd846c9bccc12434fb63ae9b10e1b",
+  "advanced/utilities/plugin-manager.mdx": "f2b1a802cad507a47a9f4974f376814eb3b5f0f16b114f1fa538ed824e7801b4",
   "advanced/utilities/message-channel.mdx": "e3eac2f5e8b82f3d88bd0ee4fa6f31b87a5535def64393d9bf25904c53e586cd",
   "advanced/architecture/index.mdx": "87287bd0f25cbbdbe7bab6c2c9c21a4fc22a6dee71e6626274888bd14dd001eb",
   "advanced/built-in-agents/index.mdx": "5b35fa7dc0af80cb97ee4fbbd07ab6a82f30555e19fa976feccbe17ac7048bc2"

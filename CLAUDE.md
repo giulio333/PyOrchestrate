@@ -85,6 +85,8 @@ live in `PyOrchestrate/core/plugins/`.
 
 Conventions that silently break things when ignored:
 
+- **A plugin follows `docs/learn/agents/plugins/writing-a-plugin.mdx`**; one shipped in
+  `PyOrchestrate/core/plugins/` also the requirements in `CONTRIBUTING.md`.
 - **Call `super()` first in every lifecycle hook.** `BaseAgent.setup` and
   `BaseAgent.execute` wait on the control events the orchestrator uses to
   gate an agent, `PeriodicAgent.setup` creates the timer (without it the agent
