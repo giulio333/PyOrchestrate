@@ -82,6 +82,8 @@ plugin, its good habits included, and also:
 - it is typed and documented with docstrings, and exported from
   `PyOrchestrate.core.plugins`;
 - it is in `sphinx/plugins.rst`;
+- when it is a plugin of agents, it passes `check_plugin()` in
+  `test/test_check_plugin.py`;
 - it has tests in `test/`, a page in English and Italian, and a changelog entry.
 
 ## Dependencies

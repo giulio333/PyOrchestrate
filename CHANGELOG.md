@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `check_plugin()`, in `PyOrchestrate.core.plugins.testing`, checks from a test
+  that a plugin of an agent follows the rules every one follows. See
+  [Writing a plugin](https://pyorchestrate.mintlify.app/learn/agents/plugins/writing-a-plugin),
+  a new page.
+
 - The ZeroMQ socket plugins take `required=True`, as `PostgreSQLPlugin` does, and
   have `available`, which says whether the socket is open. Before, a required
   socket plugin needed a subclass, which still works. See
