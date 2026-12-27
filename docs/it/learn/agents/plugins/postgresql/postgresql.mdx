@@ -91,6 +91,35 @@ def execute(self) -> None:
         return
 ```
 
+## Errori e gestione
+
+La validazione del costruttore può sollevare `ValueError`: per esempio se
+`connect_timeout` è minore di 1, se passi i parametri riservati `password`,
+`conninfo` o `autocommit`, oppure se un parametro di connessione non è una
+stringa o un intero. Questo avviene quando crei il plugin, indipendentemente da
+`required`.
+
+Durante `initialize()`, il plugin solleva `RuntimeError` se una variabile
+indicata in `dsn_env` o `password_env` manca o è vuota, se psycopg non è
+installato o se il driver segnala un errore di connessione. In quest'ultimo caso
+il messaggio riporta il tipo di errore del driver e i nomi dei parametri forniti,
+senza i loro valori. Quando l'inizializzazione è gestita dall'agent, il
+PluginManager registra l'errore per un plugin facoltativo; per uno obbligatorio
+solleva un `RuntimeError` e il tentativo dell'agent fallisce prima di `setup()`.
+
+Durante l'esecuzione, accedere a `connection` quando la connessione non è
+disponibile solleva `RuntimeError`. Le query usano direttamente la connessione
+psycopg: i loro errori provengono dal driver e non vengono convertiti dal plugin.
+Per esempio, gestisci un errore di query con `except psycopg.Error` se l'agent
+può recuperare; altrimenti lascialo propagare. Consulta la
+[gerarchia delle eccezioni psycopg](https://www.psycopg.org/psycopg3/docs/api/errors.html)
+per scegliere una classe più specifica.
+
+`available` controlla solo che esista una connessione non segnata come chiusa:
+non interroga il server e non garantisce che la prossima query riesca. Il plugin
+non riconnette automaticamente; il codice dell'agent deve gestire gli errori
+successivi all'avvio o lasciar fallire il tentativo.
+
 ## La connessione
 
 - **Una per agent.** Un retry o un rimpiazzo è un nuovo agent e apre la sua.

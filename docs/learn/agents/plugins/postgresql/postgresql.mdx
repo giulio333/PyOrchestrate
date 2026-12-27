@@ -91,6 +91,34 @@ def execute(self) -> None:
         return
 ```
 
+## Errors and handling
+
+Constructor validation can raise `ValueError`: for example, if
+`connect_timeout` is less than 1, if you pass the reserved parameters
+`password`, `conninfo` or `autocommit`, or if a connection parameter is
+neither a string nor an integer. This happens when you create the plugin,
+regardless of `required`.
+
+During `initialize()`, the plugin raises `RuntimeError` if an environment
+variable named by `dsn_env` or `password_env` is missing or empty, if psycopg
+is not installed, or if the driver reports a connection error. In the last case
+the message names the driver error type and supplied parameter names, without
+their values. When the agent manages initialization, PluginManager logs the error
+for an optional plugin; for a required plugin it raises `RuntimeError` and the
+agent attempt fails before `setup()`.
+
+During execution, accessing `connection` when the connection is unavailable
+raises `RuntimeError`. Queries use the psycopg connection directly: query errors
+come from the driver and are not converted by the plugin. For example, catch
+`psycopg.Error` if the agent can recover; otherwise let the error propagate.
+See the [psycopg exception hierarchy](https://www.psycopg.org/psycopg3/docs/api/errors.html)
+to choose a more specific class.
+
+`available` only checks that a connection exists and is not marked closed: it
+does not contact the server or guarantee the next query will succeed. The plugin
+does not reconnect automatically; agent code must handle errors after startup
+or let the attempt fail.
+
 ## The connection
 
 - **One per agent.** A retry or a replacement is a new agent and opens its own.
