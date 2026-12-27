@@ -72,6 +72,18 @@ depend on which black version your machine has.
 Prefer integration tests over mocks: start a real orchestrator with real
 agents and assert on the observable outcome. Tests live in `test/`.
 
+## Plugins shipped with the package
+
+A plugin in `PyOrchestrate/core/plugins/` does what
+[Writing a plugin](docs/learn/agents/plugins/writing-a-plugin.mdx) asks of every
+plugin, its good habits included, and also:
+
+- its dependency is in an extra of its own, and is imported in `initialize()`;
+- it is typed and documented with docstrings, and exported from
+  `PyOrchestrate.core.plugins`;
+- it is in `sphinx/plugins.rst`;
+- it has tests in `test/`, a page in English and Italian, and a changelog entry.
+
 ## Dependencies
 
 Core dependencies are only what the package actually imports. Before adding

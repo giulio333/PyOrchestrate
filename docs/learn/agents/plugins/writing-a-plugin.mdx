@@ -1,0 +1,122 @@
+---
+title: Writing a plugin
+description: What a plugin of your own must do, and what it may do.
+---
+
+A plugin owns a resource of an agent, such as a connection or a file. The agent
+opens it before `setup()` and closes it when it stops. Write one when several agents
+need the same resource handled the same way.
+
+## A complete plugin
+
+```python
+from typing import TextIO
+
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.core.plugins import PluginProtocol
+
+
+class ReportFile(PluginProtocol):
+    def __init__(self, path: str, *, required: bool = False) -> None:
+        self.path = path
+        self.required = required
+        self._file: TextIO | None = None
+
+    @property
+    def available(self) -> bool:
+        return self._file is not None
+
+    def initialize(self) -> None:
+        if self._file is None:
+            self._file = open(self.path, "a", encoding="utf-8")
+
+    def finalize(self) -> None:
+        file, self._file = self._file, None
+        if file is not None:
+            file.close()
+
+    def write(self, line: str) -> None:
+        if self._file is None:
+            raise RuntimeError("The report file is not open")
+        self._file.write(line + "\n")
+
+
+class Reporter(BaseThreadAgent):
+    class Plugin(BaseThreadAgent.Plugin):
+        report: ReportFile
+
+    plugin: Plugin
+
+    def execute(self) -> None:
+        super().execute()
+        self.plugin.report.write("done")
+
+
+plugin = Reporter.Plugin(report=ReportFile("report.txt", required=True))
+orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+orchestrator.start()
+orchestrator.apply(JobSpec("report", AgentTemplate(Reporter, plugin=plugin)))
+orchestrator.join()
+```
+
+The Job succeeds and `report.txt` holds the line `done`.
+
+## What every plugin does
+
+- It inherits from `PluginProtocol` and implements `initialize()` and `finalize()`.
+- `__init__()` only stores the parameters. It opens nothing and starts no thread.
+- `initialize()` opens the resource, with a time limit, and raises when it fails.
+- `finalize()` closes everything within a few seconds, also when `initialize()`
+  failed halfway or never ran, and when called twice. Stopping an agent allows 10
+  seconds by default.
+
+## What an agent's plugin must also do
+
+`apply()` copies and compares the plugin before the agent starts, so:
+
+- Before `initialize()` it holds only plain values: strings, bytes, finite numbers,
+  `bool`, `None`, `Enum`, `Path`, classes, and lists, dicts, sets, tuples or
+  dataclasses of these. A lock, an open file, a callback or a `timedelta` is refused.
+- A resource lives in an attribute that is `None` until `initialize()`.
+- The same parameters give the same values. A timestamp or a random id makes every
+  `apply()` look like a change.
+- For a process agent the plugin can also be pickled.
+
+When it opens something outside the agent, it also takes `required=`, `False` by
+default, and has `available`. With `required=True` a failed start fails the attempt.
+Without it the agent starts anyway, so check `available` before you use the plugin.
+
+These rules do not apply to a plugin of the orchestrator, which starts when the
+orchestrator is built and ignores `required`.
+
+## When the resource fails later
+
+Let the error out. The attempt fails: a Job tries again if it has attempts left, by
+default it has one, and a Deployment replaces the agent. Reconnecting is up to you.
+
+## Plugins stay independent
+
+A plugin does not hold or use another plugin. When two have to work together, the
+agent connects them, in `setup()` for example. Plugins start and close in the order
+they are declared, so use them together in `on_close()`, while all are still open.
+
+## Good habits
+
+- Calling `initialize()` twice does no harm.
+- `__init__()` checks the parameters and raises `ValueError`.
+- Using the resource before the start raises a clear `RuntimeError`.
+- A call that waits has a time limit or a non-blocking mode.
+- Read secrets in `initialize()`, and keep them out of logs and errors.
+- Say whether the plugin is thread-safe.
+
+A plugin may also define `set_owner()`, when it needs the agent or its logger: store
+the reference and nothing else.
+
+## Next
+
+- [ZeroMQ plugins](/learn/agents/plugins/communication-plugins), and how to write a
+  socket plugin of your own.
+- [PostgreSQL](/learn/agents/plugins/postgresql/postgresql).
+- [How plugins are found and closed](/advanced/utilities/plugin-manager).
+- [API reference](/api/plugins).

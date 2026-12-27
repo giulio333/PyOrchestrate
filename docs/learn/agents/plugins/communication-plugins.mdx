@@ -197,10 +197,10 @@ class ZeroMQXPubXSub(ZeroMQSocketPlugin):
         self._initialized = True
 ```
 
-The constructor you inherit takes `address`, an optional `context` and an optional `hwm`, and opens nothing: the context and the socket come into existence in `initialize()`, inside the agent, so `apply()` can copy the plugin and send it to another process.
+The constructor you inherit takes `address`, an optional `context`, `hwm` and `required`, and opens nothing: the context and the socket come into existence in `initialize()`, inside the agent, so `apply()` can copy the plugin and send it to another process.
 
 <Warning title="Return early when already initialized">
 `initialize()` is called for you by the plugin manager, and may be called again by your own code. Without the `if self._initialized: return` guard a second call leaks the first socket.
 </Warning>
 
-A plugin that never needs to reach back to its agent does not have to define `set_owner()`: the default implementation ignores the owner. Override it when you want the reference, as the [heartbeat plugin](/examples/advanced/heartbeat-plugin) does.
+Set `self._initialized` once the socket is ready, as above: `available` reads it. [Writing a plugin](/learn/agents/plugins/writing-a-plugin) has what every plugin must do.
