@@ -33,6 +33,23 @@ class Slotted(Bare):
     __slots__ = ("address",)
 
 
+# Each of these holds its content where vars() does not look.
+class Listed(Bare, list):
+    pass
+
+
+class Mapped(Bare, dict):
+    pass
+
+
+class Named(Bare, str):
+    pass
+
+
+class Numbered(Bare, int):
+    pass
+
+
 class Calling(Bare):
     def __call__(self):
         pass
@@ -121,7 +138,9 @@ def test_another_bare_plugin_class_changes_the_key():
     assert key_of(Bare()) != key_of(OtherBare())
 
 
-@pytest.mark.parametrize("plugin_class", [Slotted, Calling, Holder])
+@pytest.mark.parametrize(
+    "plugin_class", [Slotted, Listed, Mapped, Named, Numbered, Calling, Holder]
+)
 def test_a_plugin_apply_cannot_compare_is_refused(plugin_class):
     with pytest.raises(ValueError, match="unsupported value"):
         key_of(plugin_class())

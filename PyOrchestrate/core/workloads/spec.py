@@ -186,8 +186,10 @@ def _settings(value, excluded: frozenset[str] = frozenset()):
     return {key: getattr(value, key) for key in keys if key not in excluded}
 
 
-def _declares_slots(kind: type) -> bool:
-    return any(cls.__dict__.get("__slots__") for cls in kind.__mro__)
+def _hides_state(kind: type) -> bool:
+    """Tell whether instances hold what vars() misses: slots or a builtin's content."""
+    size = (kind.__basicsize__, kind.__itemsize__)
+    return size != (PluginProtocol.__basicsize__, PluginProtocol.__itemsize__)
 
 
 def _key(value, field: str):
@@ -217,11 +219,11 @@ def _key(value, field: str):
         )
     if not callable(value) and getattr(value, "__dict__", None):
         return kind, _key(vars(value), field)
-    # A plugin may hold nothing at all. One with slots holds what vars() misses.
+    # A plugin may hold nothing at all.
     if (
         isinstance(value, PluginProtocol)
         and not callable(value)
-        and not _declares_slots(kind)
+        and not _hides_state(kind)
     ):
         return kind, _key(vars(value), field)
     raise ValueError(f"{field} contains an unsupported value of type {kind.__name__}")
