@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unsupported value`. A plugin now creates its `zmq.Context` when it is first used,
   and `finalize()` also cleans up after an `initialize()` that failed. A plugin you
   have already initialized, or one holding a `context=` of yours, is refused by
-  `apply()` with the reason. `plugin.socket` raises after `finalize()`.
+  `apply()` with the reason. **Breaking:** `plugin.socket` raises after
+  `finalize()`; it used to return the closed socket.
 
 - The web console reads the orchestrator every second, instead of every two.
 

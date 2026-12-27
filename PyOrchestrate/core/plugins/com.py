@@ -236,6 +236,7 @@ class ZeroMQSocketPlugin(PluginProtocol):
         self._close()
 
     def _close(self) -> None:
+        started = self._initialized
         try:
             if self._socket is not None:
                 self._limit_linger()
@@ -244,7 +245,20 @@ class ZeroMQSocketPlugin(PluginProtocol):
         finally:
             self._initialized = False
             if self._owns_context and self._context is not None:
-                self._context.term()
+                self._release_own_context(started)
+
+    def _release_own_context(self, started: bool) -> None:
+        """Terminates the plugin's context, without waiting on a failed start."""
+        context = self.context
+        if context.closed:
+            return
+        if started:
+            context.term()
+            return
+        # initialize() did not finish: a socket it did not keep may still be
+        # open, and term() would wait for it forever.
+        context.destroy(linger=_FINALIZE_LINGER_MS)
+        self._context = None  # A later initialize() gets a new one.
 
     def _limit_linger(self) -> None:
         """Replaces an unlimited linger, unless the socket is already going away."""
