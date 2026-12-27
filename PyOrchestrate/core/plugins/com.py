@@ -74,7 +74,8 @@ class ZeroMQSocketPlugin(PluginProtocol):
 
     Attributes:
         address (str): The address the socket binds or connects to.
-        context (zmq.Context): The ZeroMQ context.
+        context (zmq.Context): The ZeroMQ context. The plugin's own one is
+            created the first time it is used.
         hwm (int | None): The high water mark applied by `initialize()`, when
             the subclass supports one.
         socket (zmq.Socket): The ZeroMQ socket. Raises until `initialize()` runs.
@@ -89,20 +90,19 @@ class ZeroMQSocketPlugin(PluginProtocol):
         """
         Stores the connection parameters without touching the network.
 
-        No socket exists until `initialize()` is called, so building a plugin is
-        safe in a parent process that will fork.
+        Nothing is opened here: no context and no socket exist until the plugin
+        is used, so `apply()` can copy it and send it to another process.
 
         A context passed in belongs to the caller: `finalize()` closes the
-        socket but leaves that context running, so several plugins can share
-        the single context per process the warning below asks for.
-
-        Warning:
-            Ensure that one process has only one zmq.Context instance.
+        socket but leaves that context running, so several plugins you
+        initialize yourself can share one. A plugin holding it cannot go in the
+        `Plugin` of an agent given to `apply()`. Close the sockets you create
+        from a plugin's context, or terminating it waits forever.
 
         Args:
             address (str): The address to bind/connect the socket.
-            context (zmq.Context, optional): The ZeroMQ context. Defaults to None,
-                which creates one owned by the plugin.
+            context (zmq.Context, optional): A context of yours, for a plugin you
+                initialize yourself. Defaults to None: the plugin creates its own.
             hwm (int, optional): The high water mark for the socket. Defaults to None.
         """
         self.address = address
@@ -288,9 +288,6 @@ class ZeroMQPubSub(ZeroMQSocketPlugin):
     ):
         """
         Initializes the ZeroMQPlugin.
-
-        Warning:
-            Ensure that one process has only one zmq.Context instance.
 
         Args:
             address (str): The address to bind/connect the socket.

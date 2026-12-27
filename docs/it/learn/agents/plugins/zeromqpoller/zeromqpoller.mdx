@@ -93,7 +93,7 @@ Per le firme esatte di `register`, `unregister` e `poll`, consulta il [riferimen
 
 ### L'argomento context
 
-Il costruttore accetta un `context` facoltativo, quindi il poller può essere dichiarato accanto ai plugin socket usando il loro contesto condiviso:
+Il costruttore accetta un `context` facoltativo, quindi un poller che inizializzi tu può stare accanto ai plugin socket usando il loro contesto condiviso:
 
 ```python
 import zmq
@@ -105,7 +105,7 @@ sub_socket = ZeroMQPubSub("tcp://localhost:5555", SocketType.SUB, context=contex
 poller = ZeroMQPoller(context=context)
 ```
 
-Il poller si limita a memorizzarlo. Un `zmq.Poller` non richiede un contesto: osserva socket che portano già quello dei rispettivi plugin. Se ometti l'argomento non ne crea uno e `poller.context` vale `None`; `finalize()` non termina mai un contesto passato. La terminazione del contesto condiviso [rimane tua responsabilità](/it/learn/agents/plugins/communication-plugins#condividere-un-contesto), dopo aver finalizzato tutti i plugin che lo usano.
+Il poller si limita a memorizzarlo. Un `zmq.Poller` non richiede un contesto: osserva socket che portano già quello dei rispettivi plugin. Se ometti l'argomento non ne crea uno e `poller.context` vale `None`; `finalize()` non termina mai un contesto passato. La terminazione del contesto condiviso [rimane tua responsabilità](/it/learn/agents/plugins/communication-plugins#condividere-un-contesto), dopo aver finalizzato tutti i plugin che lo usano. Nella classe `Plugin` di un agent passato ad `apply()`, ometti `context`.
 
 ## Gestione degli errori
 
