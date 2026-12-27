@@ -538,7 +538,8 @@ class BaseAgent(BaseClass, ABC):
             logs, log = self._pyorchestrate_logs, self.logger
             if logs is not None:
                 log = logs.with_crash(log, error)
-            log.error(f"[{self.name}] Lifecycle failed: {error}")
+            kind = type(error).__name__
+            log.error(f"[{self.name}] Lifecycle failed: {kind}: {error}")
         # For managed attempts the monitor publishes this failure once, after
         # physical exit. Standalone agents still report through their channel.
         if self._outcome_writer is None:
@@ -663,11 +664,14 @@ class BaseAgent(BaseClass, ABC):
 
     def on_stop(self):
         """
-        Handles cleanup when the agent is stopped.
+        Called when the agent is asked to stop.
 
         Notes:
-            Override this method to implement custom cleanup logic
-            that should execute when the agent is stopped.
+            It runs where `stop()` is called: when the orchestrator stops the
+            agent, outside of it. For a process agent it works on a copy, in the
+            orchestrator's process, which does not have what `setup()` opened.
+            Release resources in `on_close()`, which runs in the agent at the end
+            of every attempt.
         """
         pass
 

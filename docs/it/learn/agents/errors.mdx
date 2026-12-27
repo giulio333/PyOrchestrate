@@ -117,7 +117,7 @@ Un Deployment sostituisce la replica, come dopo qualsiasi fallimento.
 
 | Metodo | Effetto dell'eccezione |
 | --- | --- |
-| `__init__()` | Il tentativo fallisce prima che l'agent parta. `reason` ha il messaggio senza il nome della classe. |
+| `__init__()` | Il tentativo fallisce prima che l'agent parta. |
 | `setup()`, `execute()`, `cycle()`, `runner()`, `pre_runner()`, `post_runner()` | Il tentativo fallisce. |
 | `on_close()` | Un tentativo riuscito diventa fallito. Dopo un fallimento, `reason` conserva la prima eccezione. |
 | `on_stop()` | Quando è l'orchestrator a fermare l'agent, l'errore va nel log e l'arresto prosegue. |
@@ -163,7 +163,8 @@ class Writer(BaseProcessAgent):
 ## Trovare l'errore
 
 - `orchestrator.workload(name)` ha il nome della classe e il messaggio in `reason`.
-- Il terminale mostra `Lifecycle failed:` e il messaggio.
+- Il terminale mostra il nome della classe e il messaggio, dopo `Lifecycle failed:`,
+  oppure dopo `Failed to start agent` per `__init__()`.
 - La pagina Logs della [console web](/it/cli/web-interface) mostra anche i file, le
   righe e le funzioni attraversate dall'eccezione.
 - [`pyorchestrate history`](/it/cli/runtime-commands#history) elenca gli eventi.

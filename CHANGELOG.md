@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- A failure names the class of its exception in the terminal, such as
+  `KeyError: 'host'` instead of `'host'`, and so does the `reason` of an error
+  raised in `__init__()`.
+
+- **Breaking:** `TerminateProcess` is removed. The framework never handled it:
+  raising it failed the attempt like any exception.
+
 - **Breaking:** `RecoverableException` is removed. Catch in `cycle()` or `runner()`
   what the agent should survive, with `try` and `except`. `LoopingAgent.safe_cycle()`,
   which only caught it, is removed too.

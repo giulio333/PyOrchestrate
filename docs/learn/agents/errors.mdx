@@ -117,7 +117,7 @@ Deployment replaces the replica, as after any failure.
 
 | Method | Effect of the exception |
 | --- | --- |
-| `__init__()` | The attempt fails before the agent starts. `reason` has the message without the class name. |
+| `__init__()` | The attempt fails before the agent starts. |
 | `setup()`, `execute()`, `cycle()`, `runner()`, `pre_runner()`, `post_runner()` | The attempt fails. |
 | `on_close()` | An attempt that had succeeded fails. After a failure, `reason` keeps the first exception. |
 | `on_stop()` | When the orchestrator stops the agent, the error is logged and the stop goes on. |
@@ -162,7 +162,8 @@ class Writer(BaseProcessAgent):
 ## Find the error
 
 - `orchestrator.workload(name)` has the class name and the message in `reason`.
-- The terminal shows `Lifecycle failed:` and the message.
+- The terminal shows the class name and the message, after `Lifecycle failed:`, or
+  after `Failed to start agent` for `__init__()`.
 - The Logs page of the [web console](/cli/web-interface) also shows the files,
   lines and functions the exception went through.
 - [`pyorchestrate history`](/cli/runtime-commands#history) lists the events.

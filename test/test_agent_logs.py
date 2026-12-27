@@ -320,7 +320,7 @@ def test_a_crash_shows_where_it_came_from(engine, agent):
     wait_for(lambda: lines(engine, min_level_no=40) != [])
 
     line = lines(engine, min_level_no=40)[0]
-    assert line.message == "[breaking] Lifecycle failed: 'path'"
+    assert line.message == "[breaking] Lifecycle failed: KeyError: 'path'"
     assert line.trace is not None
     assert line.trace.endswith("KeyError: 'path'")
     assert "test_agent_logs.py:" in line.trace
@@ -595,14 +595,18 @@ def test_a_failure_the_agent_told_is_not_told_twice(engine, agent):
     run_job(engine, "breaking", agent)
     time.sleep(1.3)  # What the orchestrator adds may come a second later.
 
-    assert messages(engine, min_level_no=30) == ["[breaking] Lifecycle failed: 'path'"]
+    assert messages(engine, min_level_no=30) == [
+        "[breaking] Lifecycle failed: KeyError: 'path'"
+    ]
 
 
 def test_an_exit_from_the_code_is_told_once(engine):
     assert run_job(engine, "leaving", LeavingProcess) is OutcomeKind.FAILED
     time.sleep(1.3)
 
-    assert messages(engine, min_level_no=30) == ["[leaving] Lifecycle failed: 3"]
+    assert messages(engine, min_level_no=30) == [
+        "[leaving] Lifecycle failed: SystemExit: 3"
+    ]
 
 
 @both(SleepingProcess, SleepingThread)

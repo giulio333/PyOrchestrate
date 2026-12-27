@@ -208,11 +208,12 @@ class AgentLifecycleManager:
                     agent, attempt
                 ) or self._finish_failed_start(agent, attempt, cancelled=True)
         except Exception as error:
-            self.logger.error(f"Failed to start agent '{agent_name}': {error}")
+            said = f"{type(error).__name__}: {error}"
+            self.logger.error(f"Failed to start agent '{agent_name}': {said}")
             return self._finish_failed_start(
                 agent,
                 attempt,
-                reason=str(error),
+                reason=said,
                 retry=not isinstance(error, NonRecoverableException),
             )
 
@@ -467,7 +468,8 @@ class AgentLifecycleManager:
             if agent.is_alive(attempt):
                 agent._stop_instance(attempt)
         except Exception as error:
-            self.logger.error(f"Failed to stop '{agent.name}': {error}")
+            kind = type(error).__name__
+            self.logger.error(f"Failed to stop '{agent.name}': {kind}: {error}")
         # Never strand the cooperative stop event if a stop hook raises.
         finally:
             agent._signal_stop(attempt)
