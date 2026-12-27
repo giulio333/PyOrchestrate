@@ -131,3 +131,183 @@
   fill: var(--diagram-strong) !important;
   stroke: var(--diagram-border) !important;
 }
+
+/*
+ * The look of the web console: the tokens of frontend/src/styles/tokens.json.
+ * White or black page, no borders, colour from the console: green for links
+ * and tips, amber for warnings, grey for notes.
+ */
+
+:root {
+  --ink: #000000;
+  --ink-soft: #666a70;
+  --surface: #f2f3f5;
+  --surface-hover: #eaecef;
+  --accent: #12873c;
+  --accent-soft: #e2f3e7;
+  --good: #12873c;
+  --good-soft: #e2f3e7;
+  --warn: #a15c00;
+  --warn-soft: #fbf0dc;
+  --radius-chip: 6px;
+  --radius-choice: 10px;
+  --radius-field: 12px;
+}
+
+.dark {
+  --ink: #ffffff;
+  --ink-soft: #a3a8b0;
+  --surface: #1a1b1e;
+  --surface-hover: #26282c;
+  --accent: #3ecf6a;
+  --accent-soft: #0f3b1f;
+  --good: #3ecf6a;
+  --good-soft: #0f3b1f;
+  --warn: #f5b83d;
+  --warn-soft: #3a2a0a;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* Type. Never on the whole of #content: Mermaid measures its labels */
+#page-title {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+#content :is(h2, h3) {
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+#content :is(p, li, td):not([data-component-name="mermaid-container"] *) {
+  font-weight: 500;
+}
+
+/* Header: the current page is in green, with no line under it */
+.nav-tabs-item {
+  color: var(--ink-soft) !important;
+  font-weight: 700;
+  text-shadow: none !important;
+}
+
+.nav-tabs-item:hover {
+  color: var(--ink) !important;
+}
+
+.nav-tabs-item[data-active="true"] {
+  color: var(--accent) !important;
+}
+
+.nav-tabs-item > div {
+  display: none;
+}
+
+#search-bar-entry,
+#search-bar-entry-mobile,
+#assistant-entry {
+  background: var(--surface) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: var(--radius-field);
+}
+
+/* Sidebar: the selected choice */
+#sidebar li[data-active="true"] > a {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  border-radius: var(--radius-choice);
+  font-weight: 700;
+  text-shadow: none !important;
+}
+
+/* A callout is a tinted box: the colour says which kind, the words are in ink */
+#content [data-callout-type] {
+  --tint: var(--surface);
+  --mark: var(--ink-soft);
+  background: var(--tint) !important;
+  border: 0 !important;
+  border-radius: var(--radius-field);
+}
+
+#content [data-callout-type="tip"],
+#content [data-callout-type="check"] {
+  --tint: var(--good-soft);
+  --mark: var(--good);
+}
+
+#content [data-callout-type="warning"] {
+  --tint: var(--warn-soft);
+  --mark: var(--warn);
+}
+
+#content [data-callout-type] [data-component-part="callout-content"],
+#content [data-callout-type] [data-component-part="callout-content"] * {
+  color: var(--ink) !important;
+}
+
+#content [data-callout-type] [data-component-part="callout-icon"] * {
+  color: var(--mark) !important;
+}
+
+#content a.link,
+#content a.link * {
+  color: var(--accent) !important;
+}
+
+/* A name from the code is a chip */
+#content :not(pre) > code {
+  background: var(--surface) !important;
+  border: 0 !important;
+  border-radius: var(--radius-chip);
+  color: var(--ink) !important;
+}
+
+/* On a tint, the chip is a shade of it */
+#content [data-callout-type] :not(pre) > code {
+  background: color-mix(in srgb, var(--ink) 7%, transparent) !important;
+}
+
+#content :is(.code-block, .code-group) {
+  background: var(--surface) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: var(--radius-field);
+}
+
+#content :is(.code-block, .code-group) :is([data-component-part="code-block-root"], pre),
+#content .code-group .code-block {
+  background: transparent !important;
+}
+
+/* The fade under the copy button ends in the colour of the block */
+#content .code-block-fade-overlay {
+  background: linear-gradient(to right, transparent, var(--surface) 40px) !important;
+}
+
+/* A card is a link: a quiet button */
+#content .card {
+  background: var(--surface) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: var(--radius-field);
+}
+
+#content a.card:hover,
+#content .card.cursor-pointer:hover {
+  background: var(--surface-hover) !important;
+}
+
+/* Tables have no lines */
+#content table :is(thead, tbody, tr, th, td) {
+  border: 0 !important;
+}
+
+#content th {
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 600;
+}

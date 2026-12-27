@@ -3,22 +3,22 @@
   "theme": "mint",
   "name": "PyOrchestrate",
   "colors": {
-    "primary": "#9D3046",
-    "light": "#FFA6B5",
-    "dark": "#9D3046"
+    "primary": "#12873C",
+    "light": "#3ECF6A",
+    "dark": "#12873C"
   },
   "background": {
     "color": {
-      "light": "#F8F3EA",
-      "dark": "#242022"
+      "light": "#FFFFFF",
+      "dark": "#000000"
     }
   },
   "fonts": {
     "body": {
-      "family": "DM Sans"
+      "family": "Host Grotesk"
     },
     "heading": {
-      "family": "Bricolage Grotesque"
+      "family": "Host Grotesk"
     }
   },
   "icons": {

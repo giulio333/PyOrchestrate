@@ -154,29 +154,48 @@ yourself in the browser, do not hand the work to the user.
    only a real paste.)
 4. Put the pointer on the text and click the blue bolt beside it. Choose a layout
    under "Suggerimenti IA", then the style: the first two are the user's own brands,
-   "PyOrchestrate · Chiaro" (light) and "PyOrchestrate · Scuro" (dark), with the
-   colours and fonts of the site. Never a preset style. Start from the light one.
+   "PyOrchestrate · Chiaro" (light) and "PyOrchestrate · Scuro" (dark). Never a
+   preset style. Take the dark one: it is the one you export. Their colours and font are
+   the old ones of the site, which the file is repainted out of (step 7).
 5. Leave only names in the picture: click a title or a description twice, select all,
    delete. Then check the icons: Napkin picks some that mean something else. To change
    one, click it twice, press the last button of the small bar above it and search in
    English. Drag the drawing up to close the space the title left: the frame follows.
    Do it now, so that both versions have the changes.
-6. Export the light one: the download button beside the visual, PNG, "Sfondo" off, 2x.
-   Then **Brand Studio** (top right) → "I tuoi brand" → "…" on "PyOrchestrate · Scuro"
-   → "Applica a questo visual", and export again. Ask once before you download, naming
-   the two files. They land in `~/Downloads` with the same name, "(1)" added to the
-   second: rename each one at once, or light and dark get mixed up.
-7. Open both files, check that they have the same size and that every fact agrees with
-   the code, then move them to `docs/images/` and add them to the page.
+6. Export **SVG**, once: the download button beside the visual, SVG, "Sfondo" off.
+   Export the dark one; both files come from it (step 7). Ask before you download, naming
+   the file. It lands in `~/Downloads`; in the browser pane of the desktop app a save
+   window opens that only the user sees.
+7. Make the light and the dark file from the export (next section), render both and
+   check that every fact agrees with the code, then move them to `docs/images/` and add
+   them to the page.
 
 Until step 7 the page has no `<img>` for it: a missing file is a broken image on the
 site. If Napkin cannot be reached, finish the rest and report the image as missing.
 
-Files go in `docs/images/` as `<name>-light` and `<name>-dark`:
+### From one export to two files
+
+In a Napkin SVG the names are real `<text>` and a drawing has few colours, so colours,
+words and font can be changed later in the file, without going back to Napkin.
+
+- **Colours:** replace each `#rrggbb` of the export with the one for the theme, once for
+  each file. Card fill and lines-and-text are separate colours.
+- **Font:** the export loads it from `fonts.napkin.ai`, which an image on the site cannot
+  do. Put the woff2 in the `<style>` as a `data:` URI (the console's copy is in
+  `frontend/node_modules/@fontsource-variable/host-grotesk/files/`). Change the family in
+  both places: the `font:` of `style`, written `&quot;Name 700&quot;`, and `font-family`.
+- **Centring:** Napkin centres a label by hand, `<tspan x="-half its width">`. Use
+  `x="0" text-anchor="middle"`, or a new word or font sits off centre.
+- The layout does not reflow, and icons and the hand-drawn line are paths: a longer name,
+  a new box or another style means checking by eye, or going back to Napkin.
+- Leave the "Made with Napkin" mark.
+
+Files go in `docs/images/` as `<name>-light.svg` and `<name>-dark.svg` (the older
+pictures are still `.png`):
 
 ```mdx
-<img src="/images/<name>-light.png" alt="What the picture says" className="block dark:hidden" />
-<img src="/images/<name>-dark.png" alt="What the picture says" className="hidden dark:block" />
+<img src="/images/<name>-light.svg" alt="What the picture says" className="block dark:hidden" />
+<img src="/images/<name>-dark.svg" alt="What the picture says" className="hidden dark:block" />
 ```
 
 **A picture has names in it (Job, Deployment, MCP server), the sentences are in the
