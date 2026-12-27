@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `apply()` accepts a plugin that has no attributes of its own, such as one that
+  only defines `initialize()` and `finalize()`. It was refused with `contains an
+  unsupported value`.
+
 - A failure names the class of its exception in the terminal, such as
   `KeyError: 'host'` instead of `'host'`, and so does the `reason` of an error
   raised in `__init__()`.

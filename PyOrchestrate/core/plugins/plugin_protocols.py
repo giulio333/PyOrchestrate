@@ -52,7 +52,9 @@ class PluginProtocol(ABC):
         """
         Initializes the plugin.
 
-        Called only once at the time of plugin registration.
+        Called before the plugin is used: by an agent on every attempt, before
+        `setup()`, and by an orchestrator when it is built. Raise when it fails: an
+        agent then fails the attempt if the plugin is `required`.
         Use this method to set up the necessary resources for subsequent execution.
         """
         pass
