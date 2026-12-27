@@ -70,6 +70,12 @@ class WorkloadSnapshot:
 
     ``start`` and the values of the ConfigMaps do not count. None for a Deployment.
     """
+    progress: int | None = None
+    """The percentage that the current or last attempt of a Job reported.
+
+    From 0 to 100, see ``BaseAgent.report_progress``. None before the first report
+    of an attempt, and always for a Deployment.
+    """
 
 
 @dataclass(frozen=True)
@@ -172,6 +178,8 @@ class Run:
     cancelled: bool = False
     result: OutcomeKind | None = None
     reason: str | None = None
+    progress: int | None = None
+    """What the last attempt reported, from 0 to 100."""
     # What a Job is edited into while it runs is for its next run.
     revision: TemplateRevision | None = None
     max_attempts: int | None = None

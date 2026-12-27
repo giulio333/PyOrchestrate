@@ -13,7 +13,7 @@ export function workload(name: string, changes: Partial<Workload> = {}): Workloa
         result: null, attempts_started: 1, next_retry_delay: null, reason: null,
         spec_version: 1, template_revision: 1,
         instance_revisions: [{ revision: 1, instances: 1 }],
-        start: null, runs_started: null, edited_since_run: null,
+        start: null, runs_started: null, edited_since_run: null, progress: null,
         ...changes,
     };
 }

@@ -23,6 +23,8 @@ export interface Workload {
     /** 0 for a Job that never ran. */
     runs_started: number | null;
     edited_since_run: boolean | null;
+    /** What the last attempt of a Job reported, from 0 to 100; null for none. */
+    progress: number | null;
 }
 
 interface AgentState {

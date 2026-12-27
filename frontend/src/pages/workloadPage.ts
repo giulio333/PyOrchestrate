@@ -57,11 +57,15 @@ export function deploymentNote(group: Group | undefined, workload: Workload, now
 
 export function jobWords(
     workload: Workload, runs: Run[], now: number,
-): Note & { fact: string } {
-    const { state, chip, detail } = jobRow(workload, runs, now);
+): Note & { fact: string; progress?: number } {
+    const { state, chip, detail, progress } = jobRow(workload, runs, now);
     const words = (note: string, tone?: 'bad') => ({ fact: state, note, tone });
     if (state === 'Never run') return words('');
-    if (state === 'Running') return words(chip ? `Since ${chip}` : '');
+    if (state === 'Running') {
+        const running = words(chip ? `Since ${chip}` : '');
+        if (progress === undefined) return running;
+        return { ...running, fact: `${state}, ${progress}%`, progress };
+    }
     if (state === 'Waiting') return words(detail ?? '');
     if (state === 'Done') {
         const done = chip ? `done at ${chip}` : '';
@@ -70,7 +74,9 @@ export function jobWords(
     }
     // The row of the Overview has the reason of a failure only.
     const why = detail ?? workload.reason?.replace(/\s+/g, ' ');
-    const end = [why, chip && `at ${chip}`].filter(Boolean).join(', ');
+    const reached = state === 'Failed' && workload.progress !== null
+        && `reached ${workload.progress}%`;
+    const end = [why, chip && `at ${chip}`, reached].filter(Boolean).join(', ');
     return words(end && end[0]!.toUpperCase() + end.slice(1),
         state === 'Failed' ? 'bad' : undefined);
 }

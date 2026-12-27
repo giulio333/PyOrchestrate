@@ -451,6 +451,7 @@ class Orchestrator(BaseClass):
         self.message_router.on_readiness = lambda key, ready: self._controller.observe(
             key, ready=ready
         )
+        self.message_router.on_progress = self._controller.report_progress
         self.lifecycle_manager.on_stop_requested = self.capability_broker.agent_stopping
 
         # Initialize plugin manager for centralized plugin management
@@ -1144,6 +1145,8 @@ class Orchestrator(BaseClass):
             for key in self.lifecycle_manager.monitor.expired_starts():
                 self._controller.startup_expired(key)
             for terminal in self.lifecycle_manager.monitor.scan():
+                # What it said last reaches the controller before its end does.
+                self.msg_channel.finish(terminal.key)
                 self._controller.terminal(terminal)
             if self._monitor_closing.is_set() and self.worker_pool.occupied_count == 0:
                 return

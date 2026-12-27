@@ -20,6 +20,8 @@ export interface JobLine {
     detail?: string;
     state: string;
     tone: 'bad' | 'plain';
+    /** What a running Job reported, from 0 to 100. */
+    progress?: number;
 }
 
 /** The revision that runs, or those: `Revisions 4 and 5`. */
@@ -61,6 +63,7 @@ function unfinished(workload: Workload, run: Run | undefined, now: number): JobL
         : workload.next_retry_delay !== null ? 'Next attempt soon' : null;
     if (waiting) return { mark: 'waiting', detail: waiting, state: 'Waiting', tone: 'plain' };
     const line: JobLine = { mark: 'running', state: 'Running', tone: 'plain' };
+    if (workload.progress !== null) line.progress = workload.progress;
     if (!run || run.to !== null || run.from === null) return line;
     return { ...line, chip: time(run.from, now), detail: duration(now - run.from) };
 }

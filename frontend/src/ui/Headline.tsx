@@ -8,6 +8,8 @@ export interface HeadlineProps {
     /** The main fact of the page. */
     children: ReactNode;
     note?: ReactNode;
+    /** Between the fact and the note, such as how far it got. */
+    bar?: ReactNode;
     /** The title is the thing that moves from one page to the other. */
     morph?: boolean;
     tone?: 'good' | 'bad';
@@ -28,7 +30,7 @@ function noteClass(tone: HeadlineProps['tone'], more = '') {
 }
 
 export function Headline(
-    { title, children, note, tone, reading, morph, quiet, compact }: HeadlineProps,
+    { title, children, note, bar, tone, reading, morph, quiet, compact }: HeadlineProps,
 ) {
     const settled = useSettled();
     const shown = reading ?? { note, tone };
@@ -48,6 +50,7 @@ export function Headline(
                     </div>
                 )}
             </div>
+            {bar}
             <div className={styles.notes}>
                 {reading && (
                     <div className={noteClass(tone, styles.unseen)} aria-hidden="true">

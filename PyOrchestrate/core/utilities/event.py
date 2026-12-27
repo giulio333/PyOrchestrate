@@ -27,6 +27,8 @@ class AgentEvent(Enum):
 
     SERVICE_REQUEST = "service_request"
 
+    AGENT_PROGRESS = "agent_progress"
+    """Event emitted when the agent says how far it got. Take the percentage as argument (`progress`)."""
     AGENT_READY = "agent_ready"
     """Event emitted when the agent is ready to execute. Take no arguments."""
     AGENT_START = "agent_started"
