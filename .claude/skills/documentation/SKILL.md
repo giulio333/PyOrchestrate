@@ -155,8 +155,8 @@ yourself in the browser, do not hand the work to the user.
 4. Put the pointer on the text and click the blue bolt beside it. Choose a layout
    under "Suggerimenti IA", then the style: the first two are the user's own brands,
    "PyOrchestrate · Chiaro" (light) and "PyOrchestrate · Scuro" (dark). Never a
-   preset style. Take the dark one: it is the one you export. Their colours and font are
-   the old ones of the site, which the file is repainted out of (step 7).
+   preset style. Take the dark one: it is the one you export. They have the colours of
+   the site, but not its font, which step 7 puts in the file.
 5. Leave only names in the picture: click a title or a description twice, select all,
    delete. Then check the icons: Napkin picks some that mean something else. To change
    one, click it twice, press the last button of the small bar above it and search in

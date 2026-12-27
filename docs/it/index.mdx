@@ -7,7 +7,7 @@ description: Semplifica lo sviluppo e la gestione di applicazioni Python multi-a
 
 # Benvenuto in PyOrchestrate
 
-**PyOrchestrate** è una libreria Python che semplifica la creazione e la gestione di applicazioni complesse composte da più componenti interagenti, chiamati **agent**, eseguiti come thread o processi.
+**PyOrchestrate** è una libreria Python che semplifica la creazione e la gestione di applicazioni complesse composte da più componenti che collaborano tra loro, chiamati **agent**, eseguiti come thread o processi.
 
 </div>
 
@@ -22,7 +22,23 @@ description: Semplifica lo sviluppo e la gestione di applicazioni Python multi-a
 
 ## Perché PyOrchestrate?
 
-- **Modularità**: costruisci sistemi con agent distinti e gestibili.
-- **Scalabilità**: progetta applicazioni che crescono in dimensioni e complessità.
-- **Flessibilità**: personalizza il comportamento degli agent e la logica di orchestrazione.
-- **Chiarezza**: sviluppa sistemi concorrenti con un approccio strutturato.
+<CardGroup cols={2}>
+  <Card title="Thread o processi" icon="microchip">
+    Ogni agent esiste in entrambe le versioni, così scegli l'isolamento adatto a ogni compito.
+  </Card>
+  <Card title="Cicli e pianificazione" icon="repeat">
+    Scrivi cosa fare; a ripetizione, tempi e pool di worker pensa il framework.
+  </Card>
+  <Card title="Supervisione" icon="shield-check">
+    I Deployment mantengono il numero di agent richiesto, i Job ritentano quando falliscono.
+  </Card>
+  <Card title="Comunicazione" icon="comments">
+    Con i plugin ZeroMQ inclusi gli agent si parlano tra loro.
+  </Card>
+  <Card title="Manifest YAML" icon="file-code">
+    Dichiari i workload in un file, poi li validi, li esegui e applichi le modifiche dalla CLI.
+  </Card>
+  <Card title="Controllo a runtime" icon="terminal">
+    Osservi e comandi l'orchestrator dalla CLI o dalla console web.
+  </Card>
+</CardGroup>

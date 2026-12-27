@@ -8,8 +8,8 @@ Each agent performs a task, while an orchestrator manages how and when those
 agents run. Agents can perform a task once, repeat it at regular intervals,
 or remain active and wait for work.
 
-<img src="/images/introduction-light.png" alt="" className="block dark:hidden" />
-<img src="/images/introduction-dark.png" alt="" className="hidden dark:block" />
+<img src="/images/introduction-light.svg" alt="An orchestrator runs three agents: TemperatureMonitor, ReportGenerator and RequestWorker." className="block dark:hidden" />
+<img src="/images/introduction-dark.svg" alt="An orchestrator runs three agents: TemperatureMonitor, ReportGenerator and RequestWorker." className="hidden dark:block" />
 
 ## Agents and workloads
 
@@ -20,8 +20,8 @@ the [orchestrator](/learn/orchestrator/index) how to run and manage the task.
 
 There are two workload types: **Job** and **Deployment**.
 
-<img src="/images/introduction-workloads-light.png" alt="Job and Deployment, the two workload types in PyOrchestrate." className="block dark:hidden" />
-<img src="/images/introduction-workloads-dark.png" alt="Job and Deployment, the two workload types in PyOrchestrate." className="hidden dark:block" />
+<img src="/images/introduction-workloads-light.svg" alt="Job and Deployment, the two workload types in PyOrchestrate." className="block dark:hidden" />
+<img src="/images/introduction-workloads-dark.svg" alt="Job and Deployment, the two workload types in PyOrchestrate." className="hidden dark:block" />
 
 | Workload | Example | What the orchestrator does |
 | --- | --- | --- |
@@ -32,24 +32,74 @@ The orchestrator tracks attempts as they start, become ready, and exit. It
 admits work as slots become available and coordinates shutdown. You can inspect
 a workload while it runs, scale a Deployment, or cancel a Job and run it again.
 
-## Configuration and communication
+```python title="monitor.py" highlight={7-9}
+class TemperatureMonitor(PeriodicThreadAgent):
+    def runner(self) -> None:
+        super().runner()
+        self.logger.info("21.5 °C")
 
-Each agent can have its own [configuration](/learn/config_and_validation),
-such as the maximum number of requests to handle per minute.
-[ConfigMaps](/learn/orchestrator/config-maps) let you share non-sensitive
-configuration values. Plugins add capabilities to agents, such as
-[communication with other components](/learn/agents/plugins/communication-plugins).
 
-An agent can make some of its functions available to other components. For
-example, an agent that monitors the temperature could provide a function to
-read the current value. In PyOrchestrate, a function exposed this way is called
-a [capability](/learn/agents/capabilities).
+orchestrator.apply(
+    DeploymentSpec(name="monitor", template=TemperatureMonitor, replicas=1)
+)
+```
 
-A **Service** gives a name to a group of agents performing the same task and
-directs requests to one that is available.
+## Configuration and plugins
 
-The [HTTP gateway](/learn/agents/gateway) is optional and lets other
-applications call selected capabilities over HTTP.
+The [configuration](/learn/config_and_validation) of an agent lives in its `Config`
+class, which holds both the settings PyOrchestrate provides, such as the interval
+between two runs, and the ones you add, for example how many requests to handle per
+minute. You read them from `self.config`, and because they are
+not buried in the code you can also change them while the application runs, from the
+[web console](/cli/web-interface#edit-the-running-configuration) or with
+[`pyorchestrate apply`](/cli/configuration#apply-changes).
+
+```python title="monitor.py" highlight={2-3}
+class TemperatureMonitor(PeriodicThreadAgent):
+    class Config(PeriodicThreadAgent.Config):
+        threshold: float = 30.0  # read it as self.config.threshold
+
+    config: Config
+```
+
+When several workloads need the same value, put it in a
+[ConfigMap](/learn/orchestrator/config-maps): a named set of values that you publish
+to the orchestrator and bind to the `Config` fields. ConfigMaps are not for
+passwords or other secrets.
+
+[Plugins](/learn/agents/plugins/communication-plugins) are ready-made pieces that you
+attach to an agent to give it something it doesn't do by itself, such as sending and
+receiving messages over ZeroMQ. You declare them in the agent's `Plugin` class.
+
+## Capabilities
+
+A [capability](/learn/agents/capabilities) is a method of an agent that others
+can call while the agent is running. The agent keeps doing its own work, and
+answers when asked. Mark the method with `@capability`:
+
+```python title="monitor.py" focus={5}
+from PyOrchestrate.core.capabilities import capability
+
+
+class TemperatureMonitor(PeriodicThreadAgent):
+    @capability(description="Last temperature read, in Celsius.")
+    def read_temperature(self) -> float:
+        return 21.5
+```
+
+A **Service** gives a stable name to a workload, and each call goes to one of its
+available agents. With a Service named `temperature`, you call the method from
+the command line:
+
+```bash
+pyorchestrate invoke temperature read_temperature
+```
+
+The same capability is available to:
+
+- other agents, with `self.call_service`;
+- AI applications, through the [MCP server](/cli/mcp-server);
+- other applications over HTTP, through the optional [HTTP gateway](/learn/agents/gateway).
 
 ## Operating a running application
 
@@ -58,6 +108,52 @@ scale Deployments, or cancel and run Jobs. The [web interface](/cli/web-interfac
 provides browser-based monitoring with optional workload control. The
 [MCP server](/cli/mcp-server) exposes inspection and capability calls to MCP
 clients, with workload control available when enabled.
+
+## Putting it together
+
+Here is everything above in one program. Paste it into `monitor.py` and run
+`python monitor.py`:
+
+```python title="monitor.py"
+from PyOrchestrate import DeploymentSpec, ServiceSpec
+from PyOrchestrate.core.agent import PeriodicThreadAgent
+from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.core.orchestrator import Orchestrator
+
+
+class TemperatureMonitor(PeriodicThreadAgent):
+    class Config(PeriodicThreadAgent.Config):
+        threshold: float = 30.0
+
+    config: Config
+    temperature = 21.5
+
+    def runner(self) -> None:
+        super().runner()
+        if self.temperature > self.config.threshold:
+            self.logger.warning("Too hot!")
+        self.logger.info(f"{self.temperature} °C")
+
+    @capability(description="Last temperature read, in Celsius.")
+    def read_temperature(self) -> float:
+        return self.temperature
+
+
+orchestrator = Orchestrator()
+orchestrator.start()
+orchestrator.apply_service(ServiceSpec("temperature", workload="monitor"))
+orchestrator.apply(
+    DeploymentSpec(name="monitor", template=TemperatureMonitor, replicas=1)
+)
+orchestrator.join()
+```
+
+Then, from a second terminal, ask the running agent for its temperature. `Ctrl+C`
+in the first one stops the application.
+
+```bash
+pyorchestrate invoke temperature read_temperature
+```
 
 To start building, define an [agent](/learn/agents/index) and run it as a
 [Job](/learn/orchestrator/jobs) or a [Deployment](/learn/orchestrator/deployments).

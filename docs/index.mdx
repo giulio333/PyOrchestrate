@@ -28,7 +28,23 @@ description: Simplify the development and management of complex multi-agent Pyth
 
 ## Why PyOrchestrate?
 
-- **Modularity** — Build systems from distinct, manageable agents
-- **Scalability** — Design applications that grow in complexity and size
-- **Flexibility** — Customize agent behavior and orchestration logic
-- **Clarity** — A structured approach to developing complex concurrent systems
+<CardGroup cols={2}>
+  <Card title="Threads or processes" icon="microchip">
+    Every agent comes in both flavours, so you pick the isolation each task needs.
+  </Card>
+  <Card title="Loops and schedules" icon="repeat">
+    Write what to do; the framework handles repetition, timing and worker pools.
+  </Card>
+  <Card title="Supervision" icon="shield-check">
+    Deployments keep the number of agents you ask for, Jobs retry when they fail.
+  </Card>
+  <Card title="Communication" icon="comments">
+    Ready-made ZeroMQ plugins let agents talk to each other.
+  </Card>
+  <Card title="YAML manifests" icon="file-code">
+    Declare your workloads in a file, then validate, run and apply changes from the CLI.
+  </Card>
+  <Card title="Control while it runs" icon="terminal">
+    Inspect and drive the orchestrator from the CLI or the web console.
+  </Card>
+</CardGroup>
