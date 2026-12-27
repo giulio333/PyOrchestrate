@@ -24,7 +24,7 @@ class OrchestratorHeartbeatPlugin(PluginProtocol):
     Orchestrator plugin that manages heartbeat monitoring for all agents.
 
     This plugin:
-    1. Automatically injects heartbeat plugins into registered agents (if auto_inject=True)
+    1. Automatically injects heartbeat plugins into registered agents
     2. Monitors incoming heartbeat messages from agents
     3. Detects agents that have stopped sending heartbeats (timeout detection)
     4. Provides status and health information for all monitored agents
@@ -32,11 +32,7 @@ class OrchestratorHeartbeatPlugin(PluginProtocol):
     Example:
         ```python
         heartbeat_plugin = OrchestratorHeartbeatPlugin(
-            config=HeartbeatConfig(
-                agent_send_interval=10.0,
-                timeout_multiplier=3.0,
-                auto_inject=True
-            )
+            agent_send_interval=10.0, timeout_multiplier=3.0
         )
 
         orchestrator = Orchestrator(

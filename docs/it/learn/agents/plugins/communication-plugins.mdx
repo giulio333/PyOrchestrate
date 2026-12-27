@@ -97,7 +97,7 @@ Consulta [/api/plugins](/api/plugins) per le firme complete.
 ## Quando un plugin non riesce a partire
 
 L'agent scrive nel log l'errore di un plugin che non si inizializza e parte senza.
-Per far fallire l'avvio, imposta `required` sul plugin:
+Per far fallire l'avvio, passa `required=True`:
 
 ```python
 import zmq
@@ -105,20 +105,26 @@ from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.plugins import ZeroMQPushPull
 
 
-class RequiredPush(ZeroMQPushPull):
-    required = True
-
-
 class Sender(BaseThreadAgent):
     class Plugin(BaseThreadAgent.Plugin):
-        results = RequiredPush("tcp://*:5557", zmq.PUSH)
+        results = ZeroMQPushPull("tcp://*:5557", zmq.PUSH, required=True)
 
     plugin: Plugin
 ```
 
-Il tentativo fallisce allora prima di `setup()`: un Job riprova, un Deployment
-rimpiazza l'agent. [PostgreSQLPlugin](/it/learn/agents/plugins/postgresql/postgresql)
-accetta `required` come argomento.
+Il tentativo fallisce allora prima di `setup()`: un Job riprova se ha altri tentativi,
+un Deployment rimpiazza l'agent. Accettano l'argomento i plugin socket e
+[PostgreSQLPlugin](/it/learn/agents/plugins/postgresql/postgresql).
+
+Senza, controlla `available` prima di usare il plugin. Dice che il socket è aperto,
+non che dall'altro capo ci sia qualcuno:
+
+```python
+def execute(self):
+    super().execute()
+    if self.plugin.results.available:
+        self.plugin.results.send(b"done")
+```
 
 ## Condividere un contesto
 
