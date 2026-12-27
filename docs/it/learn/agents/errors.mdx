@@ -46,14 +46,7 @@ stampa:
 OutcomeKind.FAILED 2 EmptyReport: no rows to write
 ```
 
-## Cosa succede dopo l'eccezione
-
-1. L'agent la intercetta, registra il tentativo come fallito e la scrive nel log.
-2. Fa la pulizia: viene eseguito [`on_close()`](/it/learn/agents/lifecycle#hook-del-ciclo-di-vita)
-   e si chiudono i plugin. `on_stop()` non viene chiamato.
-3. L'orchestrator attende l'uscita del thread o del processo, aggiunge un evento
-   `agent_error` alla cronologia e libera il posto del worker.
-4. Poi applica la regola di retry del workload.
+## I retry dopo un fallimento
 
 | Workload | Dopo un tentativo fallito |
 | --- | --- |
@@ -123,42 +116,14 @@ Un Deployment sostituisce la replica, come dopo qualsiasi fallimento.
 | `on_stop()` | Quando è l'orchestrator a fermare l'agent, l'errore va nel log e l'arresto prosegue. |
 | Una [capability](/it/learn/agents/capabilities) | Il chiamante riceve l'errore e l'agent continua a funzionare. |
 
+`on_close()` viene eseguito anche dopo un errore: vedi
+[Ciclo di vita degli agent](/it/learn/agents/lifecycle#hook-del-ciclo-di-vita).
+
 Un'impostazione che non supera la [validazione](/it/learn/config_and_validation#validazione)
 di solito non arriva a un tentativo: `apply()` solleva `ValueError` nel tuo programma.
 Se fallisce solo dentro l'agent, o se un
 [plugin obbligatorio](/it/learn/agents/plugins/communication-plugins) non parte, il
 tentativo fallisce prima di `setup()`.
-
-## Pulire dopo un fallimento
-
-Rilascia le risorse in `on_close()`: viene eseguito alla fine di ogni tentativo.
-`on_stop()` viene eseguito solo quando qualcuno chiede all'agent di fermarsi, e per un
-agent processo gira nel processo principale, dove ciò che `setup()` ha aperto non esiste.
-
-`on_close()` viene eseguito anche dopo un `setup()` fallito, quindi qualche risorsa
-può mancare:
-
-```python
-from typing import TextIO
-
-from PyOrchestrate.core.agent import BaseProcessAgent
-
-
-class Writer(BaseProcessAgent):
-    file: TextIO | None = None
-
-    def setup(self) -> None:
-        super().setup()
-        self.file = open("report.csv", "w")
-
-    def execute(self) -> None:
-        super().execute()
-
-    def on_close(self) -> None:
-        super().on_close()
-        if self.file is not None:
-            self.file.close()
-```
 
 ## Trovare l'errore
 

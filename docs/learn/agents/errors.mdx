@@ -46,14 +46,7 @@ line prints:
 OutcomeKind.FAILED 2 EmptyReport: no rows to write
 ```
 
-## What happens after the exception
-
-1. The agent catches it, records the attempt as failed and logs it.
-2. It cleans up: [`on_close()`](/learn/agents/lifecycle#lifecycle-hooks) runs and
-   the plugins close. `on_stop()` is not called.
-3. The orchestrator waits for the thread or process to exit, adds an
-   `agent_error` event to the history and frees the worker slot.
-4. It then applies the retry rule of the workload.
+## Retries after a failure
 
 | Workload | After a failed attempt |
 | --- | --- |
@@ -123,41 +116,14 @@ Deployment replaces the replica, as after any failure.
 | `on_stop()` | When the orchestrator stops the agent, the error is logged and the stop goes on. |
 | A [capability](/learn/agents/capabilities) | The caller gets the error and the agent keeps running. |
 
+`on_close()` runs after an error too: see
+[Agent lifecycle](/learn/agents/lifecycle#lifecycle-hooks).
+
 A setting that fails [validation](/learn/config_and_validation#validation) usually
 never reaches an attempt: `apply()` raises `ValueError` in your program. If it fails
 only inside the agent, or a
 [required plugin](/learn/agents/plugins/communication-plugins) does not start, the
 attempt fails before `setup()`.
-
-## Clean up after a failure
-
-Release resources in `on_close()`: it runs at the end of every attempt. `on_stop()`
-runs only when someone asks the agent to stop, and for a process agent it runs in
-the main process, where what `setup()` opened does not exist.
-
-`on_close()` also runs after a failed `setup()`, so some resources may be missing:
-
-```python
-from typing import TextIO
-
-from PyOrchestrate.core.agent import BaseProcessAgent
-
-
-class Writer(BaseProcessAgent):
-    file: TextIO | None = None
-
-    def setup(self) -> None:
-        super().setup()
-        self.file = open("report.csv", "w")
-
-    def execute(self) -> None:
-        super().execute()
-
-    def on_close(self) -> None:
-        super().on_close()
-        if self.file is not None:
-            self.file.close()
-```
 
 ## Find the error
 
