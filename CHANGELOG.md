@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   second and doubles, but now goes up to 5 minutes instead of 30 seconds. An attempt that stayed ready for 10 minutes starts
   the wait again from 1 second.
 
+- On the Manifest page of the web console, the menu of **Take from a ConfigMap**
+  starts from the first value, and no longer lists "Pick a value of a ConfigMap"
+  as if it were one.
+
 - `check_plugin()`, in `PyOrchestrate.core.plugins.testing`, checks from a test
   that a plugin of an agent follows the rules every one follows. See
   [Writing a plugin](https://pyorchestrate.mintlify.app/learn/agents/plugins/writing-a-plugin),

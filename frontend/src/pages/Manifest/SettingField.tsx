@@ -92,19 +92,21 @@ function Picker({ field, label, origin }: { field: string; label: string; origin
     const { chosen, waiting, error, choose, take, close } = origin;
     const sources = sourcesOf(viewOf(useDraft().state)).map(({ map, key }) => (
         { value: JSON.stringify([map, key]), label: `${map}.${key}` }));
+    // The first one until another is chosen: the menu holds only values that can be taken.
+    const picked = chosen || (sources[0]?.value ?? '');
     return (
         <Row actions={<>
-            <Button label={`Take this value for ${label}`} onClick={() => void take(chosen)}
+            <Button label={`Take this value for ${label}`} onClick={() => void take(picked)}
                 // What was chosen may be gone from the ConfigMap by now.
-                blocked={waiting || !sources.some(({ value }) => value === chosen)}>
+                blocked={waiting || !sources.some(({ value }) => value === picked)}>
                 Take this value
             </Button>
             <Action name={`Write ${label} here`} blocked={waiting} onPress={close}>
                 Write it here
             </Action>
         </>}>
-            <Select label={field} name={`ConfigMap for ${label}`} value={chosen}
-                options={[{ value: '', label: 'Pick a value of a ConfigMap' }, ...sources]}
+            <Select label={field} name={`ConfigMap for ${label}`} value={picked}
+                options={sources}
                 onChange={choose} disabled={waiting} error={error} />
         </Row>
     );

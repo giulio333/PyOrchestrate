@@ -311,7 +311,7 @@ test.describe('a value of a ConfigMap', () => {
         await open(page, console);
         await openPicker(page);
         const sent = countEdits(page);
-        await expect(take(page)).toHaveAttribute('aria-disabled', 'true');
+        await expect(source(page).locator('option:checked')).toHaveText(FIRST);
         // The first letters are of the other one too.
         await page.keyboard.type('disk-defaults.z', { delay: 50 });
         await expect(source(page).locator('option:checked')).toHaveText('disk-defaults.zone');
@@ -383,14 +383,15 @@ test.describe('a value of a ConfigMap', () => {
     });
 
     test('without an answer is forgotten by another choice', async ({ page, console }) => {
+        await applyElsewhere(console,
+            [{ op: 'set', path: ['configMaps', 'disk-defaults', 'home'], string: '/usr' }]);
         await open(page, console);
         await loseSource(page);
         const release = await holdDrafts(page);
         await set(page, 'temp-disk replicas', '2');
-        await source(page).selectOption({ label: 'Pick a value of a ConfigMap' });
+        await source(page).selectOption({ label: 'disk-defaults.home' });
         // At once, whatever else is on its way.
         await expect(source(page)).not.toHaveAttribute('aria-invalid');
-        await expect(take(page)).toHaveAttribute('aria-disabled', 'true');
         await write(page).click();
         await expect(field(page, LIMIT)).toBeFocused();
         release();
