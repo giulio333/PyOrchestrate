@@ -566,7 +566,8 @@ class Orchestrator(BaseClass):
         self.lifecycle_manager.stop_agent(name, key, background=True)
 
     def _retire(self, name: str, terminal: TerminalAttempt) -> None:
-        # What it said last must be handled while the attempt still counts.
+        # What it said last must be handled while the attempt still counts. The
+        # monitor has done it already, except for an attempt that never started.
         self.msg_channel.finish(terminal.key)
         entry = self.memory.get_agent(name)
         if entry is None:

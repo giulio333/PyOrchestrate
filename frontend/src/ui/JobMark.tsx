@@ -23,11 +23,8 @@ export function JobMark({ state, progress }: JobMarkProps) {
             <svg className={styles.ring} data-settled={settled || undefined}
                 width="34" height="34" viewBox="0 0 34 34" role="img" aria-label={state}>
                 <circle cx="17" cy="17" r="13.5" />
-                {/* A dash of no length would still draw its round ends. */}
-                {progress > 0 && (
-                    <circle className={styles.filled} cx="17" cy="17" r="13.5" pathLength="100"
-                        strokeDasharray={`${progress} 100`} transform="rotate(-90 17 17)" />
-                )}
+                <circle className={styles.filled} cx="17" cy="17" r="13.5" pathLength="100"
+                    strokeDasharray={`${progress} 100`} transform="rotate(-90 17 17)" />
             </svg>
         );
     }

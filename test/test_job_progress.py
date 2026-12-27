@@ -1,6 +1,6 @@
 """A Job says how far it got, over real orchestrators."""
 
-from threading import Event
+from threading import Event, Thread
 import time
 
 import pytest
@@ -186,7 +186,7 @@ def test_only_a_change_of_the_whole_part_is_sent():
 
 
 def test_a_value_outside_the_range_is_brought_inside():
-    assert sent_by(-5, 100.3, float("-inf"), float("inf")) == [0, 100, 0, 100]
+    assert sent_by(-5, 10**400, float("-inf"), float("inf")) == [0, 100, 0, 100]
 
 
 @pytest.mark.parametrize(
@@ -201,6 +201,31 @@ def test_a_value_outside_the_range_is_brought_inside():
 def test_what_is_not_a_percentage_is_refused(value, error):
     with pytest.raises(error):
         sent_by(value)
+
+
+def test_the_reports_of_several_threads_are_sent_in_the_order_they_count():
+    sent: list[int] = []
+    sending = Event()
+
+    class Slow(BaseThreadAgent):
+        def execute(self):
+            super().execute()
+
+        def send_message(self, msg):
+            if msg.payload["progress"] == 99:
+                sending.set()
+                time.sleep(0.2)  # Room for the next report to go past it.
+            sent.append(msg.payload["progress"])
+
+    agent = Slow()
+    agent._attempt_key = object()  # type: ignore[assignment]
+    first = Thread(target=agent.report_progress, args=(99,))
+    first.start()
+    assert sending.wait(8)
+    agent.report_progress(100)
+    first.join()
+
+    assert sent == [99, 100]
 
 
 def test_outside_an_orchestrator_nothing_is_sent():

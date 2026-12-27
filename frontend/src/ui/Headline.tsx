@@ -50,7 +50,8 @@ export function Headline(
                     </div>
                 )}
             </div>
-            {bar}
+            {/* It is of the page's own fact, not of what is being read. */}
+            {bar && <div className={reading ? styles.unseen : undefined}>{bar}</div>}
             <div className={styles.notes}>
                 {reading && (
                     <div className={noteClass(tone, styles.unseen)} aria-hidden="true">

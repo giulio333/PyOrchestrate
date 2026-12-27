@@ -74,7 +74,7 @@ export function jobWords(
     }
     // The row of the Overview has the reason of a failure only.
     const why = detail ?? workload.reason?.replace(/\s+/g, ' ');
-    const reached = state === 'Failed' && workload.progress !== null
+    const reached = state === 'Failed' && workload.progress != null
         && `reached ${workload.progress}%`;
     const end = [why, chip && `at ${chip}`, reached].filter(Boolean).join(', ');
     return words(end && end[0]!.toUpperCase() + end.slice(1),

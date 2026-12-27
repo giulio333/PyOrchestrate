@@ -2,7 +2,6 @@
 BaseAgent module.
 """
 
-import math
 import threading
 import multiprocessing
 import signal
@@ -139,6 +138,17 @@ class AgentRuntime:
     """
 
 
+class _ProgressReports:
+    """The last percentage an agent sent, kept in step between its threads."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.sent: int | None = None
+
+    def __reduce__(self):
+        return _ProgressReports, ()  # A process gets a lock of its own.
+
+
 class BaseAgent(BaseClass, ABC):
     """
     Abstract base class for all agents.
@@ -263,7 +273,7 @@ class BaseAgent(BaseClass, ABC):
         # A name that an agent would not choose for an attribute of its own.
         self._pyorchestrate_logs: AgentLogs | None = None
         self._execution_completed = False
-        self._pyorchestrate_progress: int | None = None
+        self._pyorchestrate_progress = _ProgressReports()
 
         self.start_time = 0
         """Timestamp when the agent started running."""
@@ -357,21 +367,24 @@ class BaseAgent(BaseClass, ABC):
         """
         if isinstance(percent, (bool, str, bytes, bytearray)):
             raise TypeError(f"percent must be a number, not {type(percent).__name__}")
-        value = float(percent)
-        if math.isnan(value):
+        if percent != percent:  # Only NaN differs from itself.
             raise ValueError("percent must be a number from 0 to 100, not NaN")
-        whole = int(min(100.0, max(0.0, value)))
-        if self._attempt_key is None or whole == self._pyorchestrate_progress:
+        whole = int(min(100, max(0, percent)))
+        if self._attempt_key is None:
             return
-        self._pyorchestrate_progress = whole
-        message = ServiceMessage.create_status(
-            sender=self.name,
-            status="success",
-            event_name=AgentEvent.AGENT_PROGRESS.value,
-            generation_id=self.generation_id,
-        )
-        message.payload["progress"] = whole
-        self.send_message(message)
+        reports = self._pyorchestrate_progress
+        with reports.lock:  # Sent in the order in which they are compared.
+            if whole == reports.sent:
+                return
+            reports.sent = whole
+            message = ServiceMessage.create_status(
+                sender=self.name,
+                status="success",
+                event_name=AgentEvent.AGENT_PROGRESS.value,
+                generation_id=self.generation_id,
+            )
+            message.payload["progress"] = whole
+            self.send_message(message)
 
     def call_service(
         self,
