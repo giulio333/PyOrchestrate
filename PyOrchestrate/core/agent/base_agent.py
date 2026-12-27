@@ -346,7 +346,6 @@ class BaseAgent(BaseClass, ABC):
         """What the orchestrator knows about this run of the agent. Read-only."""
         return AgentRuntime(attempt=self.generation_id)
 
-    @final
     def report_progress(self, percent: float) -> None:
         """Say how far the Job has got, for the web console and the snapshot.
 
