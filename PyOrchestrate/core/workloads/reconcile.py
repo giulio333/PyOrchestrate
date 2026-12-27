@@ -91,6 +91,7 @@ def settle(
     outcome: OutcomeKind,
     reason: str | None,
     now: float,
+    retry: bool = True,
 ) -> None:
     run = workload.run
     assert run is not None  # Without one there are no instances.
@@ -101,7 +102,9 @@ def settle(
         elif outcome is OutcomeKind.SUCCEEDED:
             run.result = outcome
         elif (
-            outcome is OutcomeKind.CANCELLED or run.attempts_started >= run.max_attempts
+            outcome is OutcomeKind.CANCELLED
+            or not retry
+            or run.attempts_started >= run.max_attempts
         ):
             run.result = OutcomeKind.FAILED
     instance.key = None

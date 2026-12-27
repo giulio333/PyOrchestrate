@@ -1,0 +1,173 @@
+---
+title: "Errori ed eccezioni"
+description: "Cosa succede quando il tuo codice solleva un'eccezione, e come fermare i retry."
+---
+
+Un'eccezione che il tuo codice non intercetta chiude come fallito il tentativo in
+corso dell'agent. L'orchestrator e gli altri agent continuano a funzionare. Vale
+per qualsiasi classe di eccezione, comprese le tue.
+
+| Cosa fa il tuo codice | Cosa succede |
+| --- | --- |
+| Intercetta l'errore | L'agent va avanti. |
+| Lascia uscire un'eccezione | Il tentativo fallisce. Un Job riprova finché ha tentativi. |
+| Solleva `NonRecoverableException` | Il tentativo fallisce. Un Job non riprova. |
+
+Questo Job solleva un'eccezione personalizzata in entrambi i suoi tentativi:
+
+```python
+from PyOrchestrate import JobSpec, Orchestrator
+from PyOrchestrate.core.agent import BaseThreadAgent
+
+
+class EmptyReport(Exception):
+    pass
+
+
+class Report(BaseThreadAgent):
+    def execute(self) -> None:
+        super().execute()
+        raise EmptyReport("no rows to write")
+
+
+orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+orchestrator.start()
+orchestrator.apply(JobSpec("report", Report, max_attempts=2))
+orchestrator.join()
+
+job = orchestrator.workload("report")
+print(job.result, job.attempts_started, job.reason)
+```
+
+`join()` termina normalmente: non rilancia l'eccezione dell'agent. L'ultima riga
+stampa:
+
+```text
+OutcomeKind.FAILED 2 EmptyReport: no rows to write
+```
+
+## Cosa succede dopo l'eccezione
+
+1. L'agent la intercetta, registra il tentativo come fallito e la scrive nel log.
+2. Fa la pulizia: viene eseguito [`on_close()`](/it/learn/agents/lifecycle#hook-del-ciclo-di-vita)
+   e si chiudono i plugin. `on_stop()` non viene chiamato.
+3. L'orchestrator attende l'uscita del thread o del processo, aggiunge un evento
+   `agent_error` alla cronologia e libera il posto del worker.
+4. Poi applica la regola di retry del workload.
+
+| Workload | Dopo un tentativo fallito |
+| --- | --- |
+| [Job](/it/learn/orchestrator/jobs) | Riprova finché ha tentativi. `max_attempts` è 1 per impostazione predefinita: nessun retry. |
+| [Deployment](/it/learn/orchestrator/deployments) | Sostituisce la replica, ogni volta. |
+
+L'attesa prima di un nuovo tentativo parte da 1 secondo e raddoppia fino a 30 secondi.
+
+## Intercettare ciò che l'agent può superare
+
+Usa `try` ed `except` attorno a ciò che può fallire. Il metodo prosegue da lì, in
+`setup()` come in `runner()`:
+
+```python
+from PyOrchestrate.core.agent import PeriodicThreadAgent
+
+
+class Sensor(PeriodicThreadAgent):
+    def runner(self) -> None:
+        super().runner()
+        try:
+            self.read()
+        except ConnectionError as error:
+            self.logger.error(f"Sensor not reachable: {error}")
+        self.save()  # runs after a failed read too
+
+    def read(self) -> None:
+        """Read the sensor here."""
+
+    def save(self) -> None:
+        """Save the last values here."""
+```
+
+## Fermare i retry
+
+Solleva `NonRecoverableException`, o una sua sottoclasse, quando un altro tentativo
+non può finire diversamente:
+
+```python
+from pathlib import Path
+
+from PyOrchestrate.core.agent import BaseProcessAgent
+from PyOrchestrate.core.base.exceptions import NonRecoverableException
+
+
+class Import(BaseProcessAgent):
+    def setup(self) -> None:
+        super().setup()
+        if not Path("data.csv").exists():
+            raise NonRecoverableException("data.csv is missing")
+
+    def execute(self) -> None:
+        super().execute()
+```
+
+Un Job con questo agent fallisce al primo tentativo, qualunque sia `max_attempts`.
+[`run_job`](/it/learn/orchestrator/jobs#rieseguire-un-job) può comunque rieseguirlo.
+Un Deployment sostituisce la replica, come dopo qualsiasi fallimento.
+
+## Dove la sollevi
+
+| Metodo | Effetto dell'eccezione |
+| --- | --- |
+| `__init__()` | Il tentativo fallisce prima che l'agent parta. `reason` ha il messaggio senza il nome della classe. |
+| `setup()`, `execute()`, `cycle()`, `runner()`, `pre_runner()`, `post_runner()` | Il tentativo fallisce. |
+| `on_close()` | Un tentativo riuscito diventa fallito. Dopo un fallimento, `reason` conserva la prima eccezione. |
+| `on_stop()` | Quando è l'orchestrator a fermare l'agent, l'errore va nel log e l'arresto prosegue. |
+| Una [capability](/it/learn/agents/capabilities) | Il chiamante riceve l'errore e l'agent continua a funzionare. |
+
+Un'impostazione che non supera la [validazione](/it/learn/config_and_validation#validazione)
+di solito non arriva a un tentativo: `apply()` solleva `ValueError` nel tuo programma.
+Se fallisce solo dentro l'agent, o se un
+[plugin obbligatorio](/it/learn/agents/plugins/communication-plugins) non parte, il
+tentativo fallisce prima di `setup()`.
+
+## Pulire dopo un fallimento
+
+Rilascia le risorse in `on_close()`: viene eseguito alla fine di ogni tentativo.
+`on_stop()` viene eseguito solo quando qualcuno chiede all'agent di fermarsi, e per un
+agent processo gira nel processo principale, dove ciò che `setup()` ha aperto non esiste.
+
+`on_close()` viene eseguito anche dopo un `setup()` fallito, quindi qualche risorsa
+può mancare:
+
+```python
+from typing import TextIO
+
+from PyOrchestrate.core.agent import BaseProcessAgent
+
+
+class Writer(BaseProcessAgent):
+    file: TextIO | None = None
+
+    def setup(self) -> None:
+        super().setup()
+        self.file = open("report.csv", "w")
+
+    def execute(self) -> None:
+        super().execute()
+
+    def on_close(self) -> None:
+        super().on_close()
+        if self.file is not None:
+            self.file.close()
+```
+
+## Trovare l'errore
+
+- `orchestrator.workload(name)` ha il nome della classe e il messaggio in `reason`.
+- Il terminale mostra `Lifecycle failed:` e il messaggio.
+- La pagina Logs della [console web](/it/cli/web-interface) mostra anche i file, le
+  righe e le funzioni attraversate dall'eccezione.
+- [`pyorchestrate history`](/it/cli/runtime-commands#history) elenca gli eventi.
+
+Per i dettagli, vedi il [runtime monitor](/it/advanced/orchestrator-internals/runtime-monitor)
+e il [log collector](/it/advanced/orchestrator-internals/log-collector#eccezioni).
+Le classi di eccezione sono nell'[API reference](/api/base).

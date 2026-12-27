@@ -31,27 +31,12 @@ class TerminateProcess(Exception):
         return self.args[0]
 
 
-class RecoverableException(Exception):
-    """Exception raised to signal a recoverable error in an Agent.
-
-    This custom exception can be used to signal that an error occurred during the execution
-    of an Agent, but that the Agent can be recovered and resumed.
-    """
-
-    def __init__(self, message: str) -> None:
-        """Initialize the RecoverableException exception.
-
-        Args:
-            message (str): The message to be displayed when the exception is raised.
-        """
-        super().__init__(message)
-
-
 class NonRecoverableException(Exception):
-    """Exception raised to signal a non-recoverable error in an Agent.
+    """Exception raised by an Agent to say that trying again is useless.
 
-    This custom exception can be used to signal that an error occurred during the execution
-    of an Agent, and that the Agent cannot be recovered and should be stopped.
+    Like any exception, it fails the attempt. A Job then makes no further
+    attempt, however many it has left; `run_job` still runs it again. A
+    Deployment replaces the replica as it does after any failure.
     """
 
     def __init__(self, message: str) -> None:

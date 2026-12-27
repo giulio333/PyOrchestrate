@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Breaking:** `RecoverableException` is removed. Catch in `cycle()` or `runner()`
+  what the agent should survive, with `try` and `except`. `LoopingAgent.safe_cycle()`,
+  which only caught it, is removed too.
+
+- **Breaking:** a Job makes no further attempt after a `NonRecoverableException`,
+  however many it has left. It used to be tried again like after any exception. See
+  [Errors and exceptions](https://pyorchestrate.mintlify.app/learn/agents/errors).
+
 - ZeroMQ plugins work with `apply()` again: since workloads became declarative,
   every socket plugin was refused with `plugin must support spawn` or `contains an
   unsupported value`. A plugin now creates its `zmq.Context` when it is first used,
@@ -410,10 +418,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `cancel` included, when the name of the workload has a slash. Percent-encode the
   slash as `%2F`.
 
-- A `PeriodicAgent` whose `runner()` raised a `RecoverableException` skipped the
-  wait and ran again at once: with a service down it retried thousands of times a
-  second. It now waits for `execution_interval` as after any other execution. See
-  [PeriodicAgent](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/periodicagent).
 - An error while stopping a replica, such as the system running out of threads,
   ended the thread that manages the workloads, and every later call on the
   orchestrator hung. The agent is now stopped anyway, and a step that fails is

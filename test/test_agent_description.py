@@ -135,7 +135,6 @@ def test_life_cycle_is_told_in_order():
         "run",
         "stop",
         "execute",
-        "safe_cycle",
         "cycle",
     )
 

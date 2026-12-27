@@ -85,7 +85,7 @@ class JobSpec:
         name: The name of the workload.
         template: The agent class, or an `AgentTemplate` to give it a
             configuration, plugins or ConfigMap references.
-        max_attempts: How many attempts a run makes before it fails.
+        max_attempts: The most attempts a run makes before it fails.
         start: ``"auto"`` to run the Job as soon as it is defined, ``"manual"`` to
             wait for `Orchestrator.run_job`.
     """

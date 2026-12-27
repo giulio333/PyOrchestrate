@@ -12,7 +12,7 @@ Ogni tentativo di un workload valida la configurazione, inizializza i plugin e c
 
 - Usa `setup()` per acquisire risorse o inizializzare lo stato. Chiama `super().setup()` prima della tua logica di inizializzazione.
 - Implementa l'attività nell'hook previsto dal [tipo di agent](/it/learn/agents/types). Quando implementi `BaseThreadAgent.execute()` o `BaseProcessAgent.execute()`, chiama `super().execute()` per rispettare il controllo di avvio dell'esecuzione.
-- Usa `on_close()` per rilasciare le risorse alla fine del tentativo. La pulizia viene eseguita anche se il setup o l'esecuzione falliscono: gestisci quindi anche un'inizializzazione parziale.
+- Usa `on_close()` per rilasciare le risorse alla fine del tentativo. La pulizia viene eseguita anche se il setup o l'esecuzione falliscono: gestisci quindi anche un'inizializzazione parziale. Vedi [Errori ed eccezioni](/it/learn/agents/errors).
 
 L'orchestrator richiede un arresto cooperativo quando annulli un Job, riduci le repliche di un Deployment o arresti il motore. I cicli integrati controllano la richiesta tra un'iterazione e l'altra. Il codice personalizzato di lunga durata dovrebbe controllare `self.control_events.stop_event.is_set()` e terminare quando è possibile farlo in sicurezza.
 

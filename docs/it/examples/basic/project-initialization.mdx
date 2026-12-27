@@ -54,7 +54,6 @@ from typing import TypeAlias
 
 import requests
 from PyOrchestrate.core.agent.periodic_agent import PeriodicProcessAgent
-from PyOrchestrate.core.base.exceptions import RecoverableException
 
 from configurations.weather_config import WCConfig
 
@@ -78,10 +77,10 @@ class WeatherCollector(PeriodicProcessAgent):
             data = response.json()
             self.logger.info(f"Received data: {data}")
         except requests.RequestException as e:
-            raise RecoverableException(f"Request error: {e}")
+            self.logger.error(f"Request error: {e}")
 ```
 
-Il metodo `runner` viene eseguito periodicamente e scrive la risposta nel log. Se una richiesta fallisce, solleva una `RecoverableException`, che evita l'arresto dell'agent.
+Il metodo `runner` viene eseguito periodicamente e scrive la risposta nel log. Se una richiesta fallisce, l'agent scrive l'errore nel log e riprova all'intervallo successivo. Vedi [Errori ed eccezioni](/it/learn/agents/errors).
 
 <Note>
 **Installa la dipendenza dell'esempio**

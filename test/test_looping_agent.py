@@ -12,7 +12,6 @@ from PyOrchestrate.core.agent.looping_agent import (
     LoopingProcessAgent,
     LoopingThreadAgent,
 )
-from PyOrchestrate.core.base.exceptions import RecoverableException
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
 
 from PyOrchestrate.core.base.utilities import LoggerConfig
@@ -104,24 +103,24 @@ class TestLoopingAgent(unittest.TestCase):
     def test_execute_without_limit(self):
         """Test execute with infinite loop"""
         self.config.limit = -1
-        self.agent.safe_cycle = MagicMock()  # type: ignore
+        self.agent.cycle = MagicMock()  # type: ignore
         self.control_events.stop_event.is_set.side_effect = [False, False, True]
         self.agent.run()
-        self.assertEqual(self.agent.safe_cycle.call_count, 2)
+        self.assertEqual(self.agent.cycle.call_count, 2)
 
     def test_execute_with_limit_early_stop(self):
         """Test execute with limit but stopped early"""
-        self.agent.safe_cycle = MagicMock()  # type: ignore
+        self.agent.cycle = MagicMock()  # type: ignore
         self.control_events.stop_event.is_set.side_effect = [False, True]
         self.agent.run()
-        self.assertEqual(self.agent.safe_cycle.call_count, 1)
+        self.assertEqual(self.agent.cycle.call_count, 1)
 
     def test_execute_reaches_limit(self):
         """Test execute reaches limit and logs message"""
-        self.agent.safe_cycle = MagicMock()  # type: ignore
+        self.agent.cycle = MagicMock()  # type: ignore
         self.control_events.stop_event.is_set.return_value = False
         self.agent.run()
-        self.assertEqual(self.agent.safe_cycle.call_count, 5)
+        self.assertEqual(self.agent.cycle.call_count, 5)
 
     def test_inheritance(self):
         """Test inheritance chain"""
@@ -153,12 +152,6 @@ class RecordingThread(LoopingThreadAgent):
         time.sleep(self.work)
 
 
-class FailingThread(RecordingThread):
-    def cycle(self):
-        super().cycle()
-        raise RecoverableException("try again")
-
-
 class RecordingProcess(LoopingProcessAgent):
     def cycle(self):
         super().cycle()
@@ -184,9 +177,10 @@ def test_a_negative_min_interval_is_refused():
         LoopingAgent.Config(min_interval=-0.1)._validate()
 
 
-@pytest.mark.parametrize("agent_type", [RecordingThread, FailingThread])
-def test_min_interval_spaces_the_starts_of_short_cycles(agent_type):
-    agent = agent_type(config=agent_type.Config(limit=4, min_interval=INTERVAL))
+def test_min_interval_spaces_the_starts_of_short_cycles():
+    agent = RecordingThread(
+        config=RecordingThread.Config(limit=4, min_interval=INTERVAL)
+    )
     run_to_the_end(agent)
     assert len(agent.starts) == 4
     assert min(gaps(agent.starts)) >= INTERVAL - TOLERANCE

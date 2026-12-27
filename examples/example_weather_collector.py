@@ -7,7 +7,6 @@ from multiprocessing import set_start_method
 from PyOrchestrate import AgentTemplate, JobSpec
 from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.agent.periodic_agent import PeriodicProcessAgent
-from PyOrchestrate.core.base.exceptions import RecoverableException
 from PyOrchestrate.core.utilities.event import OrchestratorEvent
 
 # Telegram configuration: esportare TELEGRAM_TOKEN e TELEGRAM_CHAT_ID
@@ -92,7 +91,7 @@ class WeatherCollector(PeriodicProcessAgent):
                 self.logger.info(f"Risultato: {data}")
 
         except Exception as e:
-            raise RecoverableException(f"Request error: {e}")
+            self.logger.error(f"Request error: {e}")
 
 
 if __name__ == "__main__":

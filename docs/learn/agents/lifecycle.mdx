@@ -21,6 +21,7 @@ their built-in execution loop.
   gate.
 - Use `on_close()` to release resources at the end of the attempt. Cleanup
   also runs after setup or execution fails, so handle partial initialization.
+  See [Errors and exceptions](/learn/agents/errors).
 
 The orchestrator requests cooperative stop when you cancel a Job, scale down
 a Deployment, or shut down the engine. Built-in loops check for stop between

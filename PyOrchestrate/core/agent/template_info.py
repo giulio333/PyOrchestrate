@@ -100,8 +100,8 @@ _CLOSES = {
         f"Stops the inner orchestrator. {_RELEASE}, calling super().on_close().",
     )
 }
-_MANAGED = ("run", "stop", "execute", "safe_cycle", "cycle", "runner")
-_MANAGED_COUNT = {"base": 2, "looping": 4, "periodic": 5, "pool": 6}
+_MANAGED = ("run", "stop", "execute", "cycle", "runner")
+_MANAGED_COUNT = {"base": 2, "looping": 3, "periodic": 4, "pool": 5}
 # By name: importing the pool agent here would import the orchestrator, which
 # imports the agents.
 _TEMPLATES = {

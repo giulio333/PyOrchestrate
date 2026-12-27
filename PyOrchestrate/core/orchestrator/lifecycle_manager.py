@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import psutil
 
+from PyOrchestrate.core.base.exceptions import NonRecoverableException
 from PyOrchestrate.core.attempt import AttemptKey, AttemptOutcome, OutcomeKind
 from PyOrchestrate.core.orchestrator.runtime_monitor import RuntimeMonitor
 from PyOrchestrate.core.agent.base_agent import BaseAgent, AgentProtocol
@@ -42,6 +43,7 @@ class LifecycleStartResult:
 
     status: LifecycleStartStatus
     reason: str | None = None
+    retry: bool = True
 
     @property
     def started(self) -> bool:
@@ -174,7 +176,9 @@ class AgentLifecycleManager:
             if result.status is LifecycleStartStatus.CANCELLED:
                 outcome = AttemptOutcome(OutcomeKind.CANCELLED)
             elif not result.started and not attempt.runtime.exited_before_ack:
-                outcome = AttemptOutcome(OutcomeKind.FAILED, result.reason)
+                outcome = AttemptOutcome(
+                    OutcomeKind.FAILED, result.reason, result.retry
+                )
             return result
         except BaseException as error:
             outcome = AttemptOutcome.failure(error)
@@ -205,7 +209,12 @@ class AgentLifecycleManager:
                 ) or self._finish_failed_start(agent, attempt, cancelled=True)
         except Exception as error:
             self.logger.error(f"Failed to start agent '{agent_name}': {error}")
-            return self._finish_failed_start(agent, attempt, reason=str(error))
+            return self._finish_failed_start(
+                agent,
+                attempt,
+                reason=str(error),
+                retry=not isinstance(error, NonRecoverableException),
+            )
 
         start_event = agent.state_events.start_event if agent.state_events else None
         deadline = attempt.deadline
@@ -277,6 +286,7 @@ class AgentLifecycleManager:
         *,
         cancelled: bool = False,
         reason: str | None = None,
+        retry: bool = True,
     ) -> LifecycleStartResult:
         try:
             cleaned = self._cleanup_failed_start(agent, attempt)
@@ -322,6 +332,7 @@ class AgentLifecycleManager:
                 else LifecycleStartStatus.FAILED_CLEAN
             ),
             reason,
+            retry,
         )
 
     def _cleanup_failed_start(

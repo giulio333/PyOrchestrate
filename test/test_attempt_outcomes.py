@@ -9,10 +9,7 @@ import pytest
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.agent.looping_agent import LoopingProcessAgent
 from PyOrchestrate.core.agent.periodic_agent import PeriodicThreadAgent
-from PyOrchestrate.core.base.exceptions import (
-    NonRecoverableException,
-    RecoverableException,
-)
+from PyOrchestrate.core.base.exceptions import NonRecoverableException
 
 
 class RecordingWriter:
@@ -63,13 +60,6 @@ class PeriodicCounter(PeriodicThreadAgent):
 
     def runner(self):
         self.calls += 1
-
-
-class RecoverableCounter(PeriodicCounter):
-    def runner(self):
-        super().runner()
-        if self.calls == 1:
-            raise RecoverableException("continue")
 
 
 def assert_outcome(agent, path, status, reason=""):
@@ -133,37 +123,6 @@ def test_cooperative_stop_reports_cancelled(tmp_path):
     finally:
         agent.stop()
     assert_outcome(agent, path, "cancelled")
-
-
-def test_recoverable_cycle_consumes_one_iteration(tmp_path):
-    path = tmp_path / "outcome"
-    agent = RecoverableCounter(
-        outcome_writer=RecordingWriter(path),
-        config=RecoverableCounter.Config(limit=2, execution_interval=0.01),
-    )
-    agent.start()
-    assert_outcome(agent, path, "succeeded")
-    assert agent.calls == 2
-
-
-def test_recoverable_error_still_waits_for_the_interval():
-    """It skipped the wait: a runner that kept failing ran in a tight loop."""
-
-    class AlwaysDown(PeriodicCounter):
-        def runner(self):
-            super().runner()
-            raise RecoverableException("still down")
-
-    agent = AlwaysDown(config=AlwaysDown.Config(execution_interval=30))
-    agent.start()
-    try:
-        agent.join(0.5)
-        assert agent.is_alive()
-        assert agent.calls == 1
-    finally:
-        agent.stop()
-        agent.join(8)
-    assert not agent.is_alive()
 
 
 def test_nonrecoverable_error_does_not_wait_for_the_interval(tmp_path):

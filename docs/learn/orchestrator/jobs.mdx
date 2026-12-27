@@ -4,7 +4,8 @@ description: "Define finite work, run it, correct it and run it again."
 ---
 
 A Job is work that ends. You define it once, and each of its runs makes one
-attempt at a time until it succeeds, exhausts its attempt limit or is cancelled.
+attempt at a time until it succeeds, is cancelled or has no more attempts to make:
+it exhausted its limit, or one of them said that retrying is useless.
 This Job generates a report and allows up to two attempts.
 
 ```python
@@ -39,6 +40,10 @@ unless the agent uses a checkpoint.
 The next attempt starts 1, 2, 4, 8 and 16 seconds after a failed one, then every
 30 seconds. The [retry example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_job_retry.py)
 runs a Job that succeeds at its third attempt.
+
+When another attempt is useless, raise
+[`NonRecoverableException`](/learn/agents/errors#stop-the-retries): the Job fails
+at once.
 
 The agent can read which attempt it is on in `self.runtime.attempt`, starting at 1,
 see [`AgentRuntime`](/api/agent). What has to survive a retry still belongs outside

@@ -43,7 +43,9 @@ class ProcessOutcomeWriter:
 
     def publish(self, outcome: AttemptOutcome) -> None:
         reason = (outcome.reason or "").encode("utf-8")
-        self.connection.send_bytes(outcome.kind.value.encode("ascii") + b"\0" + reason)
+        kind = outcome.kind.value.encode("ascii")
+        retry = b"1" if outcome.retry else b"0"
+        self.connection.send_bytes(b"\0".join((kind, retry, reason)))
 
     def close(self) -> None:
         self.connection.close()
@@ -56,9 +58,11 @@ class ProcessOutcomeReader:
     def read(self) -> AttemptOutcome | None:
         try:
             if self.connection.poll():
-                kind, reason = self.connection.recv_bytes(132).split(b"\0", 1)
+                kind, retry, reason = self.connection.recv_bytes(134).split(b"\0", 2)
                 return AttemptOutcome(
-                    OutcomeKind(kind.decode("ascii")), reason.decode() or None
+                    OutcomeKind(kind.decode("ascii")),
+                    reason.decode() or None,
+                    retry == b"1",
                 )
         except (EOFError, OSError, ValueError):
             return None

@@ -102,9 +102,10 @@ sequenceDiagram
     Agent->>StateEvents: close_event.set()
 ```
 
-A finite limit counts attempted cycles. A recoverable cycle error consumes
-one iteration and the loop continues. A `NonRecoverableException` fails the
-attempt. A cooperative stop before the limit records cancellation. See the
+A finite limit counts cycles. An exception that leaves `cycle()` fails the
+attempt: catch in `cycle()` what the agent should survive, see
+[Errors and exceptions](/learn/agents/errors). A cooperative stop before the limit
+records cancellation. See the
 [runtime monitor](/advanced/orchestrator-internals/runtime-monitor).
 
 ## Configuration

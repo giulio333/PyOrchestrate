@@ -108,11 +108,11 @@ sequenceDiagram
     Agent->>StateEvents: close_event.set()
 ```
 
-A finite limit counts attempted iterations. A `RecoverableException` in
-`runner()` is logged and uses up one iteration; the next one still waits for
-`execution_interval`. A `NonRecoverableException` in `runner()` fails the attempt
-at once. A cooperative stop before the limit records
-cancellation. See the [runtime monitor](/advanced/orchestrator-internals/runtime-monitor).
+A finite limit counts iterations. An exception that leaves `runner()` fails the
+attempt at once, without waiting for `execution_interval`: catch in `runner()` what
+the agent should survive, see [Errors and exceptions](/learn/agents/errors). A
+cooperative stop before the limit records cancellation. See the
+[runtime monitor](/advanced/orchestrator-internals/runtime-monitor).
 
 ## Configuration
 

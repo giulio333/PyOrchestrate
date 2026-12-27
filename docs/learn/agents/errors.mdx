@@ -1,0 +1,172 @@
+---
+title: "Errors and exceptions"
+description: "What happens when your code raises, and how to stop the retries."
+---
+
+An exception that your code does not catch ends the current attempt of the
+agent as failed. The orchestrator and the other agents keep running. Any
+exception class does this, your own included.
+
+| What your code does | What happens |
+| --- | --- |
+| Catches the error | The agent goes on. |
+| Lets an exception out | The attempt fails. A Job tries again while it has attempts left. |
+| Raises `NonRecoverableException` | The attempt fails. A Job does not try again. |
+
+This Job raises a custom exception at both of its attempts:
+
+```python
+from PyOrchestrate import JobSpec, Orchestrator
+from PyOrchestrate.core.agent import BaseThreadAgent
+
+
+class EmptyReport(Exception):
+    pass
+
+
+class Report(BaseThreadAgent):
+    def execute(self) -> None:
+        super().execute()
+        raise EmptyReport("no rows to write")
+
+
+orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+orchestrator.start()
+orchestrator.apply(JobSpec("report", Report, max_attempts=2))
+orchestrator.join()
+
+job = orchestrator.workload("report")
+print(job.result, job.attempts_started, job.reason)
+```
+
+`join()` returns normally: it does not raise the exception of the agent. The last
+line prints:
+
+```text
+OutcomeKind.FAILED 2 EmptyReport: no rows to write
+```
+
+## What happens after the exception
+
+1. The agent catches it, records the attempt as failed and logs it.
+2. It cleans up: [`on_close()`](/learn/agents/lifecycle#lifecycle-hooks) runs and
+   the plugins close. `on_stop()` is not called.
+3. The orchestrator waits for the thread or process to exit, adds an
+   `agent_error` event to the history and frees the worker slot.
+4. It then applies the retry rule of the workload.
+
+| Workload | After a failed attempt |
+| --- | --- |
+| [Job](/learn/orchestrator/jobs) | Tries again while it has attempts left. `max_attempts` is 1 by default: no retry. |
+| [Deployment](/learn/orchestrator/deployments) | Replaces the replica, again and again. |
+
+The wait before a new attempt starts at 1 second and doubles up to 30 seconds.
+
+## Catch what the agent can survive
+
+Use `try` and `except` around what can fail. The method goes on from there, in
+`setup()` as in `runner()`:
+
+```python
+from PyOrchestrate.core.agent import PeriodicThreadAgent
+
+
+class Sensor(PeriodicThreadAgent):
+    def runner(self) -> None:
+        super().runner()
+        try:
+            self.read()
+        except ConnectionError as error:
+            self.logger.error(f"Sensor not reachable: {error}")
+        self.save()  # runs after a failed read too
+
+    def read(self) -> None:
+        """Read the sensor here."""
+
+    def save(self) -> None:
+        """Save the last values here."""
+```
+
+## Stop the retries
+
+Raise `NonRecoverableException`, or a subclass of it, when another attempt cannot
+end differently:
+
+```python
+from pathlib import Path
+
+from PyOrchestrate.core.agent import BaseProcessAgent
+from PyOrchestrate.core.base.exceptions import NonRecoverableException
+
+
+class Import(BaseProcessAgent):
+    def setup(self) -> None:
+        super().setup()
+        if not Path("data.csv").exists():
+            raise NonRecoverableException("data.csv is missing")
+
+    def execute(self) -> None:
+        super().execute()
+```
+
+A Job with this agent fails at its first attempt, whatever `max_attempts` says.
+[`run_job`](/learn/orchestrator/jobs#run-a-job-again) still runs it again. A
+Deployment replaces the replica, as after any failure.
+
+## Where you raise it
+
+| Method | Effect of the exception |
+| --- | --- |
+| `__init__()` | The attempt fails before the agent starts. `reason` has the message without the class name. |
+| `setup()`, `execute()`, `cycle()`, `runner()`, `pre_runner()`, `post_runner()` | The attempt fails. |
+| `on_close()` | An attempt that had succeeded fails. After a failure, `reason` keeps the first exception. |
+| `on_stop()` | When the orchestrator stops the agent, the error is logged and the stop goes on. |
+| A [capability](/learn/agents/capabilities) | The caller gets the error and the agent keeps running. |
+
+A setting that fails [validation](/learn/config_and_validation#validation) usually
+never reaches an attempt: `apply()` raises `ValueError` in your program. If it fails
+only inside the agent, or a
+[required plugin](/learn/agents/plugins/communication-plugins) does not start, the
+attempt fails before `setup()`.
+
+## Clean up after a failure
+
+Release resources in `on_close()`: it runs at the end of every attempt. `on_stop()`
+runs only when someone asks the agent to stop, and for a process agent it runs in
+the main process, where what `setup()` opened does not exist.
+
+`on_close()` also runs after a failed `setup()`, so some resources may be missing:
+
+```python
+from typing import TextIO
+
+from PyOrchestrate.core.agent import BaseProcessAgent
+
+
+class Writer(BaseProcessAgent):
+    file: TextIO | None = None
+
+    def setup(self) -> None:
+        super().setup()
+        self.file = open("report.csv", "w")
+
+    def execute(self) -> None:
+        super().execute()
+
+    def on_close(self) -> None:
+        super().on_close()
+        if self.file is not None:
+            self.file.close()
+```
+
+## Find the error
+
+- `orchestrator.workload(name)` has the class name and the message in `reason`.
+- The terminal shows `Lifecycle failed:` and the message.
+- The Logs page of the [web console](/cli/web-interface) also shows the files,
+  lines and functions the exception went through.
+- [`pyorchestrate history`](/cli/runtime-commands#history) lists the events.
+
+For the details, see the [runtime monitor](/advanced/orchestrator-internals/runtime-monitor)
+and the [log collector](/advanced/orchestrator-internals/log-collector#exceptions).
+The exception classes are in the [API reference](/api/base).

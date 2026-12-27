@@ -4,7 +4,6 @@ from typing import final, TypeAlias
 import multiprocessing
 
 from PyOrchestrate.core.agent.looping_agent import LoopingAgent, LoopingAgentConfig
-from PyOrchestrate.core.base.exceptions import RecoverableException
 from PyOrchestrate.utilities.periodic_timer import PeriodicTimer
 from PyOrchestrate.core.utilities.validation import check
 
@@ -126,17 +125,13 @@ class PeriodicAgent(LoopingAgent):
         Call `runner` once, then wait for the next execution or for a stop.
 
         Notes:
-            A `RecoverableException` is logged at once and the wait still
-            happens: a runner that keeps failing is retried every
-            `execution_interval`, not in a tight loop.
+            An exception raised by `runner` ends the loop, without waiting, and
+            fails the attempt.
 
         Warnings:
             Do not override this method.
         """
-        try:
-            self.runner()
-        except RecoverableException as error:
-            self._log_recoverable(error)
+        self.runner()
         self.timer.wait(self.control_events.stop_event)
 
     @abstractmethod

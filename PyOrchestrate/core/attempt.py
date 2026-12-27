@@ -5,6 +5,8 @@ from enum import Enum
 from typing import Protocol
 from uuid import UUID
 
+from PyOrchestrate.core.base.exceptions import NonRecoverableException
+
 
 @dataclass(frozen=True, slots=True)
 class AttemptKey:
@@ -23,6 +25,7 @@ class OutcomeKind(Enum):
 class AttemptOutcome:
     kind: OutcomeKind
     reason: str | None = None
+    retry: bool = True
 
     def __post_init__(self) -> None:
         if self.reason is not None:
@@ -31,7 +34,11 @@ class AttemptOutcome:
 
     @classmethod
     def failure(cls, error: BaseException) -> "AttemptOutcome":
-        return cls(OutcomeKind.FAILED, f"{type(error).__name__}: {error}")
+        return cls(
+            OutcomeKind.FAILED,
+            f"{type(error).__name__}: {error}",
+            retry=not isinstance(error, NonRecoverableException),
+        )
 
 
 class OutcomeWriter(Protocol):

@@ -444,6 +444,7 @@ class WorkloadController:
             terminal.outcome.kind,
             terminal.outcome.reason,
             self._clock(),
+            terminal.outcome.retry,
         )
         if was_stopping or state.target == 0:
             del state.instances[instance.id]

@@ -3,7 +3,7 @@ title: Job
 description: Definisci attività finite, eseguile, correggile ed eseguile di nuovo.
 ---
 
-Un Job è un'attività che finisce. Lo definisci una volta, e ogni sua esecuzione fa un tentativo alla volta finché non riesce, esaurisce il numero massimo di tentativi o viene annullata. Questo Job genera un report e permette fino a due tentativi.
+Un Job è un'attività che finisce. Lo definisci una volta, e ogni sua esecuzione fa un tentativo alla volta finché non riesce, viene annullata o non ha altri tentativi da fare: ne ha esaurito il numero massimo, o uno ha segnalato che riprovare è inutile. Questo Job genera un report e permette fino a due tentativi.
 
 ```python
 from PyOrchestrate import JobSpec, Orchestrator
@@ -29,6 +29,9 @@ Con la modalità predefinita `STOP_ON_EMPTY`, `join()` attende il Job e arresta 
 Applicare di nuovo lo stesso Job non cambia nulla e ne restituisce lo snapshot. Per eseguirlo di nuovo, usa [`run_job`](#rieseguire-un-job). Un retry riparte dall'inizio, a meno che l'agent non usi un checkpoint.
 
 Il tentativo successivo parte 1, 2, 4, 8 e 16 secondi dopo quello fallito, poi ogni 30 secondi. L'[esempio sul retry](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_job_retry.py) esegue un Job che riesce al terzo tentativo.
+
+Quando un altro tentativo è inutile, solleva
+[`NonRecoverableException`](/it/learn/agents/errors#fermare-i-retry): il Job fallisce subito.
 
 L'agent può leggere in `self.runtime.attempt` a quale tentativo si trova, a partire da 1: vedi [`AgentRuntime`](/api/agent). Ciò che deve sopravvivere a un retry resta comunque fuori dall'agent.
 

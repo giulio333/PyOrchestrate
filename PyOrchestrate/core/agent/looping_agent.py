@@ -4,9 +4,6 @@ import multiprocessing
 import threading
 import time
 
-from PyOrchestrate.core.base.exceptions import (
-    RecoverableException,
-)
 from PyOrchestrate.core.agent.base_agent import BaseAgent
 from PyOrchestrate.core.utilities.validation import check
 
@@ -131,8 +128,8 @@ class LoopingAgent(BaseAgent):
             Do not override this method.
 
         Notes:
-            This method is a wrapper around the `safe_cycle` method that runs the agent's cycle logic in a loop.
-            It is used to ensure that the agent continues running even if well wknown exceptions are raised.
+            An exception raised by `cycle` ends the loop and fails the attempt. Catch
+            in `cycle` what the agent should survive.
         """
         super().execute()
 
@@ -140,7 +137,7 @@ class LoopingAgent(BaseAgent):
         if self.config.limit == -1:
             while not self.control_events.stop_event.is_set():
                 started = time.monotonic()
-                self.safe_cycle()
+                self.cycle()
                 self._wait_min_interval(started)
 
         # with limit
@@ -151,7 +148,7 @@ class LoopingAgent(BaseAgent):
                     limit_reached = False
                     break
                 started = time.monotonic()
-                self.safe_cycle()
+                self.cycle()
                 if remaining:
                     self._wait_min_interval(started)
 
@@ -169,34 +166,6 @@ class LoopingAgent(BaseAgent):
         left = self._min_interval - (time.monotonic() - started)
         if left > 0:
             self.control_events.stop_event.wait(left)
-
-    @final
-    def safe_cycle(self) -> None:
-        """
-        @final
-
-        Execute the agent's cycle logic to be executed in each iteration of
-        the loop in a try-except block.
-
-        Warning:
-            Do not override this method.
-
-        Notes:
-            This method is a wrapper around the `cycle` method that catches exceptions and logs them.
-            It is used to ensure that the agent continues running even if an exception is raised.
-            If a `RecoverableException` is raised, it will be logged as an error and the agent will continue.
-            A `NonRecoverableException` propagates to the runtime and fails the attempt.
-
-        Returns:
-            None
-        """
-        try:
-            self.cycle()
-        except RecoverableException as error:
-            self._log_recoverable(error)
-
-    def _log_recoverable(self, error: RecoverableException) -> None:
-        self.logger.error(f"Recoverable error: {error}")
 
     @abstractmethod
     def cycle(self) -> None:
