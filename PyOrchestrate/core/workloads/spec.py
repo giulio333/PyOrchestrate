@@ -19,6 +19,7 @@ from PyOrchestrate.core.agent.base_agent import (
     BaseAgent,
 )
 from PyOrchestrate.core.capabilities import collect_capabilities
+from PyOrchestrate.core.plugins.plugin_protocols import PluginProtocol
 from PyOrchestrate.core.base.base import BaseClass, _as_serializable, _is_setting
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
 from PyOrchestrate.core.workloads.config_map import (
@@ -185,6 +186,10 @@ def _settings(value, excluded: frozenset[str] = frozenset()):
     return {key: getattr(value, key) for key in keys if key not in excluded}
 
 
+def _declares_slots(kind: type) -> bool:
+    return any(cls.__dict__.get("__slots__") for cls in kind.__mro__)
+
+
 def _key(value, field: str):
     kind = type(value)
     if value is None or kind in (bool, int, str, bytes):
@@ -211,6 +216,13 @@ def _key(value, field: str):
             {f.name: getattr(value, f.name) for f in fields(value)}, field
         )
     if not callable(value) and getattr(value, "__dict__", None):
+        return kind, _key(vars(value), field)
+    # A plugin may hold nothing at all. One with slots holds what vars() misses.
+    if (
+        isinstance(value, PluginProtocol)
+        and not callable(value)
+        and not _declares_slots(kind)
+    ):
         return kind, _key(vars(value), field)
     raise ValueError(f"{field} contains an unsupported value of type {kind.__name__}")
 
