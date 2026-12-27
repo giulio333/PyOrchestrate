@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- A Job can say how far it got with `self.report_progress(percent)`. The web console
+  shows the percentage in the list of Jobs and on the page of the Job, and
+  `WorkloadSnapshot.progress` holds it, also in `workload-status` and in the answers of
+  `/api/workloads`. See
+  [Report progress](https://pyorchestrate.mintlify.app/learn/orchestrator/jobs#report-progress).
+
 - **Breaking:** declare configuration rules with `@check` on `Config` methods
   that return a boolean. Move each rule from a `Config.validate()` override to
   its own decorated method. Rules are inherited automatically. Remove imports

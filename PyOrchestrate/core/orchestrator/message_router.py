@@ -41,6 +41,7 @@ class MessageRouter:
         """Receives readiness, terminations and capability answers, if set."""
 
     on_readiness: Callable[[AttemptKey, bool], None] | None = None
+    on_progress: Callable[[AttemptKey, int], None] | None = None
 
     def start(self) -> None:
         from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
@@ -141,6 +142,10 @@ class MessageRouter:
                 if self.on_readiness is not None:
                     self.on_readiness(generation_id, True)
             self.event_bus.emit(OrchestratorEvent.AGENT_READY, agent_name=msg.sender)
+        elif event == AgentEvent.AGENT_PROGRESS.value:
+            # State of the attempt, not an event: it stays out of the history.
+            if self.on_progress is not None and isinstance(generation_id, AttemptKey):
+                self.on_progress(generation_id, msg.payload["progress"])
         elif event == AgentEvent.SERVICE_REQUEST.value:
             if self.capability_broker is not None and isinstance(
                 generation_id, AttemptKey

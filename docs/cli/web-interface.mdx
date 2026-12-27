@@ -109,6 +109,8 @@ how many Jobs failed, else `All workloads are fine`. Below it are the
 Deployment shows its ready replicas as a ring, its revision and its state, each
 Job its result or what it is waiting for, and the worker slots show how many are
 in use. A name opens the page of the workload.
+A running Job that [reports its progress](/learn/orchestrator/jobs#report-progress)
+shows the percentage in place of `Running`, in a ring that fills.
 
 Jobs that are going on come first, then those that never ran, then the ended ones,
 the latest first: beyond five, the older ones are folded, but never one that failed in the last hour or at
@@ -164,6 +166,8 @@ The page of a Deployment says how many replicas are ready, shows its runs on the
 same timeline, and lists the replicas with their process id (`Thread` for a thread
 agent), uptime, CPU and memory; a thread has no CPU or memory of its own, so both
 read `Not measured`. The page of a Job says how it ended, since when it runs, or `Never run`.
+When the Job reports its progress, a running one reads `Running, 63%` with a bar under
+it, and the line of a failed one says how far it got.
 **Logs**, beside the time range, leads to [what its agents write](#logs), and the
 name of a replica to what that one writes.
 

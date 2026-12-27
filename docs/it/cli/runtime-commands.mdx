@@ -240,6 +240,9 @@ Tre campi riguardano i Job, e sono `null` per un Deployment: `start`, `auto` o `
 `runs_started`, che è `0` per un Job mai eseguito; e `edited_since_run`, vero quando la
 prossima esecuzione usa una definizione diversa dall'ultima.
 
+`progress` è la percentuale [riportata](/it/learn/orchestrator/jobs#avanzamento-del-job)
+da un Job nell'ultimo tentativo, `null` se non ne ha riportata nessuna e per un Deployment.
+
 I nomi dei comandi usati nel trasporto e nei permessi sono `list_workloads`,
 `workload_status`, `scale_workload`, `cancel_job` e `run_job`.
 

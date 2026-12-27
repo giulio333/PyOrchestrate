@@ -50,12 +50,13 @@ export function Deployment(
 export function Job(
     { workload, alone, pressed, chip, runs, now }: RowProps & { runs: Run[]; now: number },
 ) {
-    const { mark, ...words } = jobRow(workload, runs, now);
+    const { mark, progress, ...words } = jobRow(workload, runs, now);
     const href = useKeptRange()(workloadHref(workload.name));
     const morph = useMorph(href, alone) && !pressed;
     return (
         <WorkloadRow name={workload.name} href={href} morph={morph} {...words}
-            chip={chip ?? words.chip} mark={<JobMark state={mark} />} />
+            state={progress === undefined ? words.state : `${progress}%`}
+            chip={chip ?? words.chip} mark={<JobMark state={mark} progress={progress} />} />
     );
 }
 

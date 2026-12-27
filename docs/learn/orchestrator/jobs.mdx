@@ -48,6 +48,25 @@ Use `orchestrator.cancel("report")` to cancel an active Job. Cancellation
 returns a snapshot of accepted intent while the attempt finishes stopping.
 For work that should stay active, use a [Deployment](/learn/orchestrator/deployments).
 
+## Report progress
+
+A long Job can tell the [web console](/cli/web-interface) how far it got, from 0 to 100:
+
+```python
+from PyOrchestrate.core.agent import BaseProcessAgent
+
+
+class Import(BaseProcessAgent):
+    def execute(self):
+        super().execute()
+        for done in range(1, 101):
+            self.report_progress(done)
+```
+
+`progress` in the snapshot holds the last value. Every attempt starts without one, and
+in a [PoolAgent](/learn/agents/built-in-agents/poolagent) only what the pool itself
+reports counts. See [`BaseAgent`](/api/agent).
+
 ## Choose when it starts
 
 A Job starts as soon as it is defined. With `start="manual"` it waits until someone

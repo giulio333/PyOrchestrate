@@ -392,6 +392,15 @@ class WorkloadController:
 
         self._post(observe)
 
+    def report_progress(self, key: AttemptKey, percent: int) -> None:
+        def report():
+            if current := self._attempts.get(key):
+                run = current[0].run
+                if run is not None and run.max_attempts is not None:  # A Job.
+                    run.progress = percent
+
+        self._post(report)
+
     def startup_expired(self, key: AttemptKey) -> None:
         def expired():
             if current := self._attempts.get(key):
@@ -572,6 +581,7 @@ class WorkloadController:
             instance.key = key
             assert state.run is not None  # Without one it has no instances.
             state.run.attempts_started += 1
+            state.run.progress = None
             self._attempts[key] = (state, instance)
             try:
                 self._launch(instance.revision, instance.name, key, state.ref)
@@ -623,4 +633,5 @@ class WorkloadController:
             job.start if job else None,
             state.runs_started if job else None,
             state.edited_since_run if job else None,
+            run.progress if job else None,
         )

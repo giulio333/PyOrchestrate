@@ -62,6 +62,14 @@ test('a running Job says since when and for how long', () => {
     });
 });
 
+test('a running Job has the percentage it reported, and no other has', () => {
+    expect(ran(null, { progress: 63 })).toMatchObject({ state: 'Running', progress: 63 });
+    expect(ran(null, { progress: 0 })).toMatchObject({ progress: 0 });
+    expect(ran(null, { progress: 63, queued: 1 })).not.toHaveProperty('progress');
+    expect(ran('succeeded', { progress: 63, result: 'succeeded' }))
+        .not.toHaveProperty('progress');
+});
+
 test('a Job that never ran says so, and nothing else', () => {
     expect(jobRow(report({ start: 'manual', runs_started: 0, active: 0 }), [], T))
         .toEqual({ mark: 'idle', state: 'Never run', tone: 'plain' });

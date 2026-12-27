@@ -10,6 +10,7 @@ import { Choice } from '../ui/Choice';
 import { Digits } from '../ui/Digits';
 import { Headline } from '../ui/Headline';
 import { useReducedMotion } from '../ui/motion';
+import { ProgressBar } from '../ui/ProgressBar';
 import { AgentOf } from './AgentOf';
 import { Controls } from './Controls';
 import { useHeadingAfter } from './focus';
@@ -41,6 +42,7 @@ function Title({ workload, runs, group, read, now }: {
     return (
         <>
             <Headline title={workload.name} note={note} tone={tone} morph={morph}
+                bar={job?.progress !== undefined && <ProgressBar value={job.progress} />}
                 reading={read && { fact: read.agent, note: read.note, tone: read.tone }}>
                 {job ? job.fact : fact(workload)}
             </Headline>

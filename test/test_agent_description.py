@@ -403,7 +403,13 @@ def test_table_matches_the_templates(agent):
     final = {name for name, value in public.items() if hasattr(value, "__final__")}
     template = template_of(agent)
     hooks = {hook.name for hook in template.hooks}
-    not_hooks = {"on_message", "send_message", "call_service", "setup_logger"}
+    not_hooks = {
+        "on_message",
+        "send_message",
+        "call_service",
+        "report_progress",
+        "setup_logger",
+    }
     assert hooks == set(public) - final - not_hooks
     assert {hook.name for hook in template.hooks if hook.required} == set(
         agent.__abstractmethods__

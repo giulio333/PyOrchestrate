@@ -241,6 +241,9 @@ Three fields are for Jobs, and `null` for a Deployment: `start`, `auto` or `manu
 `runs_started`, which is `0` for a Job that never ran; and `edited_since_run`, true
 when the next run uses another definition than the last one.
 
+`progress` is the percentage a Job [reported](/learn/orchestrator/jobs#report-progress)
+in its last attempt, `null` when it reported none and for a Deployment.
+
 The command names used on the transport and in permissions are
 `list_workloads`, `workload_status`, `scale_workload`, `cancel_job` and `run_job`.
 

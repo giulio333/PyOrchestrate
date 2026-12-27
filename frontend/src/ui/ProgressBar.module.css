@@ -1,0 +1,16 @@
+.bar {
+    display: block;
+    margin-top: var(--space-3);
+}
+
+.track {
+    fill: var(--track);
+}
+
+.value {
+    fill: var(--action);
+}
+
+.bar[data-settled] .value {
+    transition: width var(--time-slide);
+}

@@ -10,8 +10,24 @@ const SIGNS = {
     idle: 'M14.5 12.5v9l7-4.5z',
 };
 
-export function JobMark({ state }: { state: keyof typeof SIGNS }) {
+interface JobMarkProps {
+    state: keyof typeof SIGNS;
+    /** From 0 to 100: a ring that fills takes the place of the disc and its sign. */
+    progress?: number;
+}
+
+export function JobMark({ state, progress }: JobMarkProps) {
     const settled = useSettled();
+    if (progress !== undefined) {
+        return (
+            <svg className={styles.ring} data-settled={settled || undefined}
+                width="34" height="34" viewBox="0 0 34 34" role="img" aria-label={state}>
+                <circle cx="17" cy="17" r="13.5" />
+                <circle className={styles.filled} cx="17" cy="17" r="13.5" pathLength="100"
+                    strokeDasharray={`${progress} 100`} transform="rotate(-90 17 17)" />
+            </svg>
+        );
+    }
     return (
         <svg className={`${styles.disc} ${state === 'failed' ? styles.failed : ''}`}
             data-settled={settled || undefined}

@@ -232,6 +232,22 @@ describe('jobWords', () => {
         expect(jobWords(job({ result: 'failed', reason: 'disk full' }), [ended], NOW))
             .toEqual({ fact: 'Failed', note: 'Disk full, at 14:03', tone: 'bad' });
     });
+
+    it('tells the percentage the Job reported', () => {
+        const running = [attempt({ from: NOW - 300 })];
+        expect(jobWords(job({ progress: 63 }), running, NOW))
+            .toEqual({ fact: 'Running, 63%', note: 'Since 14:07', progress: 63 });
+        expect(jobWords(job({ progress: 0 }), running, NOW))
+            .toEqual({ fact: 'Running, 0%', note: 'Since 14:07', progress: 0 });
+        // Between two attempts, and once it is done, it says nothing of it.
+        expect(jobWords(job({ progress: 63, next_retry_delay: 1, queued: 1 }), [], NOW))
+            .toEqual({ fact: 'Waiting', note: 'Next attempt soon' });
+        expect(jobWords(job({ progress: 63, result: 'succeeded' }), [ended], NOW))
+            .toEqual({ fact: 'Done', note: 'Ran 1 min 26 s, done at 14:03' });
+        expect(jobWords(
+            job({ progress: 63, result: 'failed', reason: 'disk full' }), [ended], NOW))
+            .toEqual({ fact: 'Failed', note: 'Disk full, at 14:03, reached 63%', tone: 'bad' });
+    });
 });
 
 describe('settingsOf', () => {

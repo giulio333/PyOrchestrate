@@ -25,3 +25,21 @@
 .disc[data-settled] circle {
     transition: fill var(--time-slide);
 }
+
+.ring {
+    flex: none;
+}
+
+.ring circle {
+    fill: none;
+    stroke: var(--track);
+    stroke-width: 4;
+}
+
+.ring .filled {
+    stroke: var(--action);
+}
+
+.ring[data-settled] .filled {
+    transition: stroke-dasharray var(--time-slide);
+}

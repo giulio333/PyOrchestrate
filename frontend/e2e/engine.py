@@ -93,6 +93,15 @@ class Export(BaseThreadAgent):
         self.control_events.stop_event.wait()
 
 
+class Halfway(BaseThreadAgent):
+    """A Job that says it got to 63 per cent, and stays there."""
+
+    def execute(self):
+        super().execute()
+        self.report_progress(63)
+        self.control_events.stop_event.wait()
+
+
 class Lingering(BaseThreadAgent):
     """Takes its time to stop, so its workload stays listed while it is removed."""
 
@@ -268,6 +277,7 @@ def add_done_jobs(engine: Orchestrator) -> None:
 EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
     "export": lambda engine: engine.apply(JobSpec("export", AgentTemplate(Export))),
     "done": add_done_jobs,
+    "halfway": lambda engine: engine.apply(JobSpec("backup", AgentTemplate(Halfway))),
     "odd": lambda engine: engine.apply(
         DeploymentSpec("a/b <i>x</i>", AgentTemplate(Publisher), 1)
     ),

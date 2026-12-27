@@ -72,8 +72,9 @@ export function workloadPart(name: string, { connections, workloads, runs, now }
     const id = `workload:${name}`;
     const common = { id, kind: 'workload' as const, name, href: workloadHref(name), off: false };
     if (workload.workload_type === 'job') {
-        const { mark, state } = jobRow(workload, runs, now);
-        return { ...common, mark, called: `Job ${name}`, more: `Job, ${state.toLowerCase()}` };
+        const { mark, state, progress } = jobRow(workload, runs, now);
+        const told = progress === undefined ? state.toLowerCase() : `${progress}%`;
+        return { ...common, mark, called: `Job ${name}`, more: `Job, ${told}` };
     }
     const { desired, ready, chip } = deploymentRow(workload, false);
     const [agent] = connections.workloads.find(item => item.name === name)?.classes ?? [];

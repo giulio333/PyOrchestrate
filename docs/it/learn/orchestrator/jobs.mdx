@@ -34,6 +34,23 @@ L'agent può leggere in `self.runtime.attempt` a quale tentativo si trova, a par
 
 Usa `orchestrator.cancel("report")` per annullare un Job attivo. L'annullamento restituisce uno snapshot della richiesta accettata mentre il tentativo completa l'arresto. Per un'attività che deve rimanere attiva, usa un [Deployment](/it/learn/orchestrator/deployments).
 
+## Avanzamento del Job
+
+Un Job lungo può dire alla [console web](/it/cli/web-interface) a che punto è, da 0 a 100:
+
+```python
+from PyOrchestrate.core.agent import BaseProcessAgent
+
+
+class Import(BaseProcessAgent):
+    def execute(self):
+        super().execute()
+        for done in range(1, 101):
+            self.report_progress(done)
+```
+
+`progress` nello snapshot contiene l'ultimo valore. Ogni tentativo parte senza, e in un [PoolAgent](/it/learn/agents/built-in-agents/poolagent) conta solo ciò che riporta il pool stesso. Vedi [`BaseAgent`](/api/agent).
+
 ## Scegliere quando parte
 
 Un Job parte appena viene definito. Con `start="manual"` aspetta che qualcuno lo esegua:
