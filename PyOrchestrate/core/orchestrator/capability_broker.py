@@ -52,18 +52,17 @@ __all__ = ["CapabilityBroker", "Replica", "Traffic"]
 _SHUTTING_DOWN = "orchestrator is shutting down"
 
 
-def _interrupted(message: str) -> CapabilityError:
-    error = CapabilityError(message, 503)
+def _shutting_down() -> CapabilityError:
+    error = CapabilityError(_SHUTTING_DOWN, 503)
     error.interrupted = True
     return error
 
 
-def _shutting_down() -> CapabilityError:
-    return _interrupted(_SHUTTING_DOWN)
-
-
-def _caller_ended() -> CapabilityError:
-    return _interrupted("The calling agent ended before the answer")
+def _caller_ended(asked: bool) -> CapabilityError:
+    """Return how a call ended without its caller, which may have been asked to stop."""
+    error = CapabilityError("The calling agent ended before the answer", 503)
+    error.interrupted = asked
+    return error
 
 
 @dataclass(frozen=True)
@@ -762,6 +761,7 @@ class CapabilityBroker:
                 if call.key == key
             ]
             self._fail_unlocked(ended, "agent terminated during the call", 502)
+            asked = key in self._asked_to_stop
             self._asked_to_stop.discard(key)
             for request_id, attempt in list(self._executing.items()):
                 if attempt == key:
@@ -773,7 +773,10 @@ class CapabilityBroker:
                     self._record(
                         call.call,
                         Outcome(
-                            None, _caller_ended(), call.agent_name, call.side_effects
+                            None,
+                            _caller_ended(asked),
+                            call.agent_name,
+                            call.side_effects,
                         ),
                     )
             for waiting in self._queued:
@@ -784,7 +787,7 @@ class CapabilityBroker:
                     effects = self._has_side_effects(waiting.call)
                     self._record(
                         waiting.call,
-                        Outcome(error=_caller_ended(), side_effects=effects),
+                        Outcome(error=_caller_ended(asked), side_effects=effects),
                     )
             self._queued = [
                 waiting for waiting in self._queued if waiting.call.owner != key

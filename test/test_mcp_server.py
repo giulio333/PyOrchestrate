@@ -246,7 +246,7 @@ def test_stats_reports_each_agent(orchestrator):
 def test_history_can_leave_out_the_calls(orchestrator):
     result = call(create_server(ADDRESS), "history", {"calls": False})
 
-    assert result.structured_content["filters"]["calls"] is False
+    assert result["filters"]["calls"] is False
 
 
 def test_history_stats_filters_by_agent(orchestrator):

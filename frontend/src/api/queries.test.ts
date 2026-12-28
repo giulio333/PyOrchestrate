@@ -1,7 +1,7 @@
 import {
     environmentManager, focusManager, MutationObserver, QueryClient, QueryObserver,
 } from '@tanstack/react-query';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { setToken } from './client';
 import { event, type Fake, fakeFetch, history, INSTANCE, LOGS } from './fake';
 import consoleInfo from './fixtures/console.json';
@@ -10,7 +10,7 @@ import wrongToken from './fixtures/error-wrong-token.json';
 import workloads from './fixtures/workloads.json';
 import type { LogFilters } from './logs';
 import {
-    askForConnections, askForManifest, askForStats, cancelMutation, changeToken,
+    askForConnections, askForManifest, askForStats, callsQuery, cancelMutation, changeToken,
     classesQuery, consoleQuery, ENGINE_KEY,
     engineError, engineQuery, holdReadings, logsError, logsQuery, runMutation,
     retryDelay, scaleMutation,
@@ -579,6 +579,39 @@ test('the connections are not read while the readings are held', async () => {
     release();
     await tick();
     expect(maps()).toBe(1);
+});
+
+describe('the calls to the Services', () => {
+    const asked = () => fake.calls.filter(call => call.path.includes('CAPABILITY_INVOKED')).length;
+    function watchCalls() {
+        const observer = new QueryObserver(client, callsQuery(client, INSTANCE));
+        stops.push(observer.subscribe(() => {}));
+    }
+
+    test('are asked every second, and less and less without an answer', async () => {
+        watchCalls();
+        await tick();
+        await tick(3000);
+        expect(asked()).toBe(4);
+        fake.every = { status: 503, body: { detail: 'Cannot connect' } };
+        await tick(1000);
+        expect(asked()).toBe(5);
+        // After 2, 4, 8 and 15 seconds, and not every 2.
+        await tick(29_500);
+        expect(asked()).toBe(9);
+    });
+
+    test('wait while the orchestrator is busy with one command', async () => {
+        watchCalls();
+        await tick();
+        const release = holdReadings(client);
+        const before = asked();
+        await tick(20_000);
+        expect(asked()).toBe(before);
+        release();
+        await tick(1000);
+        expect(asked()).toBeGreaterThan(before);
+    });
 });
 
 test('readings wait while the orchestrator is busy with one command', async () => {

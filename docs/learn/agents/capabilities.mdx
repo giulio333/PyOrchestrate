@@ -396,7 +396,7 @@ An exception raised by the method does not stop the agent or its capability thre
 
 ## Large Data
 
-Everything a capability takes and returns travels as JSON through the command interface and the agent's queue, and its arguments are copied into the event history. Do not pass images, recordings or large files through it: pass **local paths** instead. The MCP server, the orchestrator and the agents run on the same machine, so a path one of them writes is a path the others can read.
+Everything a capability takes and returns travels as JSON through the command interface and the agent's queue, and the arguments that a client gives are copied into the event history. Do not pass images, recordings or large files through it: pass **local paths** instead. The MCP server, the orchestrator and the agents run on the same machine, so a path one of them writes is a path the others can read.
 
 ## Writing Descriptions
 
@@ -432,7 +432,7 @@ The severity is `INFO` for `ok`, `WARN` for an expected error or an interrupted 
 The calls have a space of their own, the last [`history_max_calls`](/cli/configuration), so they never push out the events of the agents. With `0` they are not recorded.
 
 ```bash
-pyorchestrate history --type CAPABILITY_INVOKED
+pyorchestrate history --type CAPABILITY_INVOKED --format json
 ```
 
 ## Known Limitations

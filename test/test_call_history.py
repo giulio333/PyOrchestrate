@@ -140,6 +140,49 @@ def test_a_replica_that_ends_by_itself(scene):  # noqa: F811
     assert (event.severity, event.data["outcome"]) == ("ERROR", "502")
 
 
+@pytest.mark.parametrize("asked", [True, False])
+def test_a_caller_that_ends_is_interrupted_only_if_it_was_asked(
+    ready, asked
+):  # noqa: F811
+    broker = ready.engine.capability_broker
+    ready.hold()
+    # The calls stay in line, and in progress, until the caller is gone.
+    ready.call(timeout=10)
+    wait_for(lambda: broker._queued)
+    entry = ready.engine.memory.get_agent("consumer")
+    key = entry.current_attempt_key
+    if asked:
+        broker.stop_requested("consumer", key)
+    broker.agent_terminated("consumer", key)
+
+    told = {(e.severity, e.data["outcome"]) for e in recorded(ready.engine)}
+    assert told == {("WARN", "interrupted") if asked else ("ERROR", "503")}
+    assert len(recorded(ready.engine)) == 2
+
+
+def test_calls_out_of_time_are_recorded_once(ready):  # noqa: F811
+    running = ready.hold(timeout=1)
+    in_line = ready.call(timeout=0.5)
+    assert (code_of(in_line), code_of(running)) == (504, 504)
+    wait_for(lambda: len(recorded(ready.engine)) == 2)
+    # The late answer adds nothing.
+    ready.release.set()
+    ready.call().result(5)
+
+    told = [(e.agent, e.data["outcome"]) for e in recorded(ready.engine)]
+    assert told == [(None, "504"), ("workers", "504"), ("workers", "ok")]
+
+
+def test_the_end_of_the_orchestrator_interrupts_the_calls(ready):  # noqa: F811
+    ready.hold()
+    ready.call(timeout=10)
+    wait_for(lambda: ready.engine.capability_broker._queued)
+    ready.engine.capability_broker.close()
+
+    told = [(e.severity, e.data["outcome"]) for e in recorded(ready.engine)]
+    assert told == [("WARN", "interrupted")] * 2
+
+
 def test_a_chain_has_an_event_for_each_call(ready):  # noqa: F811
     ready.deploy_middle("second", "reports")
     ready.release.set()
@@ -161,6 +204,9 @@ def test_the_calls_push_out_only_other_calls():
     with running_engine(history_max_calls=3, history_max_events=1000) as engine:
         scene = deployed(engine)  # noqa: F811
         store = engine.event_bus.event_store
+        # A replica is ready a moment before its event is there.
+        for name in ("consumer", "workers"):
+            wait_for(lambda: store.last(1, agent=name, event_name="agent_ready"))
         before = store.last(1000)
         for _ in range(5):
             scene.call().result(5)

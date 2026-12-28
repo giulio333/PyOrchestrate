@@ -24,7 +24,8 @@ const VIEWS = [
     { value: 'all', label: 'Every event' },
 ];
 
-function count(events: number) {
+function count(events: number | null) {
+    if (events === null) return 'Calls';
     if (!events) return 'No events';
     return <><Digits value={events} /> {events === 1 ? 'event' : 'events'}</>;
 }
@@ -41,7 +42,8 @@ function Said({ filters, words }: { filters: string; words: string }) {
     );
 }
 
-function words(events: number, filtered: boolean): string {
+function words(events: number | null, filtered: boolean): string {
+    if (events === null) return '';
     if (!events) return filtered ? 'No events match' : 'No events';
     return `${events} ${events === 1 ? 'event' : 'events'}`;
 }
@@ -85,7 +87,7 @@ function useRows(
         ? (ownCalls ?? matching(ofAgent, '', type)).map(item => ({ seq: item.seq, events: [item] }))
         : about(told, agent)), [all, ofAgent, ownCalls, type, told, agent]);
     const size = useMemo(() => rows.reduce((sum, row) => sum + row.events.length, 0), [rows]);
-    return { rows, size, counts, any: all ? (calls ?? events).length > 0 : told.length > 0 };
+    return { rows, size, counts, any: all ? kept > 0 || events.length > 0 : told.length > 0 };
 }
 
 function Loaded({ data, now, away }: { data: EngineState; now: number; away?: string }) {
@@ -95,9 +97,11 @@ function Loaded({ data, now, away }: { data: EngineState; now: number; away?: st
     const all = view === 'all';
     const chosen = type === CALL;
     const calls = useCalls(data.instance, chosen);
-    const { rows, size, counts, any } = useRows(
-        events, chosen ? calls ?? NONE : null, callsKept, filters);
-    const [first] = chosen ? calls ?? NONE : events;
+    const reading = chosen && !calls?.events;
+    const { rows, size: matched, counts, any } = useRows(
+        events, calls?.events ?? null, callsKept, filters);
+    const size = reading ? null : matched;
+    const [first] = calls ? calls.events ?? NONE : events;
     // The clock of a later reading changes only how the days are named.
     const day = new Date(now * 1000).toDateString();
     const today = useMemo(() => now, [day]);
@@ -125,7 +129,12 @@ function Loaded({ data, now, away }: { data: EngineState; now: number; away?: st
             </div>
             <HistoryFilters filters={filters} counts={counts} />
             <div className={styles.list}>
-                {chosen && !calls ? <p className={pages.hint}>Reading the calls…</p> : rows.length ? (
+                {reading ? (
+                    <p className={pages.hint}>
+                        {calls?.failure ? `The calls cannot be read: ${calls.failure}`
+                            : 'Reading the calls…'}
+                    </p>
+                ) : rows.length ? (
                     <HistoryList rows={rows} all={all} filters={key} today={today} away={away}
                         open={open} onOpen={setOpen} onOnly={only} />
                 ) : (

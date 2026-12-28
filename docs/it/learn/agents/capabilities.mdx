@@ -370,7 +370,7 @@ Un'eccezione sollevata dal metodo non arresta l'agent né il suo thread delle ca
 
 ## Dati di grandi dimensioni
 
-Tutto ciò che una capability riceve e restituisce viaggia come JSON attraverso l'interfaccia di comando e la coda dell'agent, e i suoi argomenti vengono copiati nello storico degli eventi. Non passare immagini, registrazioni o file di grandi dimensioni: passa invece **percorsi locali**. Il server MCP, l'orchestrator e gli agent vengono eseguiti sulla stessa macchina, quindi un percorso scritto da uno di essi può essere letto dagli altri.
+Tutto ciò che una capability riceve e restituisce viaggia come JSON attraverso l'interfaccia di comando e la coda dell'agent, e gli argomenti passati da un client vengono copiati nello storico degli eventi. Non passare immagini, registrazioni o file di grandi dimensioni: passa invece **percorsi locali**. Il server MCP, l'orchestrator e gli agent vengono eseguiti sulla stessa macchina, quindi un percorso scritto da uno di essi può essere letto dagli altri.
 
 ## Scrivere le descrizioni
 
@@ -406,7 +406,7 @@ La gravità è `INFO` per `ok`, `WARN` per un errore previsto o una chiamata int
 Le chiamate hanno uno spazio tutto loro, le ultime [`history_max_calls`](/it/cli/configuration), quindi non spingono mai fuori gli eventi degli agent. Con `0` non vengono registrate.
 
 ```bash
-pyorchestrate history --type CAPABILITY_INVOKED
+pyorchestrate history --type CAPABILITY_INVOKED --format json
 ```
 
 ## Limitazioni note

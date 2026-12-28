@@ -1130,6 +1130,11 @@ test.describe('with agents that call each other', () => {
         const hint = page.getByText('The calls to the Services are not in this list');
         await expect(calls).toHaveCount(0);
         await expect(hint).toHaveCount(0);
+        // A link to them, before there are any.
+        await open(page, console, '?type=CAPABILITY_INVOKED');
+        await expect(page.getByRole('paragraph').filter({ hasText: 'No events match' }))
+            .toBeVisible();
+        await button(page, 'Clear filters').click();
         const before = await held(page);
 
         console.tell('call collector');
