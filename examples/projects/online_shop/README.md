@@ -1,12 +1,13 @@
 # Online shop
 
 Customers buy, four departments serve them by calling each other's capabilities,
-and some orders fail with the reason in the log.
+and some orders are refused with the reason in the log.
 
 ```text
 online_shop/
 ├── agents/
 │   ├── services.py   # Inventory, Payments, Shipping, Orders
+│   ├── errors.py     # OutOfStock, CardRefused, NoCourier
 │   ├── customer.py   # places the orders
 │   ├── jobs.py       # LoadWarehouse
 │   └── log.py        # the log level of the agents
@@ -34,9 +35,12 @@ Run it from this directory, and stop it with Ctrl+C:
 uv run python starter.py
 ```
 
-An order that fails is an `ERROR` of the customer: `Out of stock`, `Card refused`
-or `No courier available`. The warehouse is empty after about half a minute. In
-another terminal, fill it again:
+An order that is refused is a `WARNING` of the customer, with its code: `out_of_stock`,
+`card_refused` or `no_courier`. These are
+[expected errors](https://pyorchestrate.mintlify.app/learn/agents/expected-errors):
+each department raises its own, and `orders` lets them through. An `ERROR` is a call
+that really failed. The warehouse is empty after about half a minute. In another
+terminal, fill it again:
 
 ```bash
 uv run pyorchestrate run-job load-warehouse

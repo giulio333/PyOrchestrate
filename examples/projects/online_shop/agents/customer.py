@@ -4,7 +4,7 @@ import random
 from uuid import uuid4
 
 from PyOrchestrate.core.agent import PeriodicThreadAgent
-from PyOrchestrate.core.capabilities import CapabilityError
+from PyOrchestrate.core.capabilities import CapabilityError, ServiceError
 
 from agents.log import INFO
 
@@ -32,6 +32,10 @@ class Customer(PeriodicThreadAgent):
                 timeout=10.0,
                 allow_side_effects=True,
             )
+        except ServiceError as error:
+            # Expected, so it is before CapabilityError, that has the others too.
+            self.logger.warning(f"Order {order_id} refused, {error.reason}: {error}")
+            return
         except CapabilityError as error:
             if not self.control_events.stop_event.is_set():
                 self.logger.error(f"Order {order_id} failed: {error}")

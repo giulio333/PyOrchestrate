@@ -36,8 +36,11 @@ if __name__ == "__main__":
         # A card or a courier can fail: ask until an order goes through.
         wait_for(lambda: order()["status"] == "success")
         shop.scale("customer", 0)
-        wait_for(lambda: not invoke("inventory", "take", quantity=1)["data"]["result"])
-        print("FAILURE", order()["error"])
+        wait_for(
+            lambda: invoke("inventory", "take", quantity=1)["reason"] == "out_of_stock"
+        )
+        failed = order()
+        print("FAILURE", failed["reason"], failed["error_data"])
         shop.run_job("load-warehouse")
         wait_for(lambda: order()["status"] == "success")
         print("SOLD AGAIN")
@@ -58,5 +61,5 @@ def test_the_shop_reports_a_failed_order_and_sells_again(tmp_path):
         timeout=120,
     )
     assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-4000:]
-    assert "Out of stock" in result.stdout
+    assert "FAILURE out_of_stock {'left': 0}" in result.stdout
     assert "SOLD AGAIN" in result.stdout

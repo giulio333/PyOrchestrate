@@ -1,7 +1,7 @@
 """The departments of the shop. Each one only answers when it is called.
 
-`Orders` is the one that calls the others. When an order cannot be completed it
-raises, and whoever placed it gets the reason.
+`Orders` is the one that calls the others. It does not catch the errors they raise,
+so whoever placed the order gets them as they are.
 """
 
 import random
@@ -11,6 +11,7 @@ from typing import Any
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.capabilities import capability
 
+from agents.errors import CardRefused, NoCourier, OutOfStock
 from agents.log import INFO
 
 
@@ -53,24 +54,28 @@ class Inventory(BaseThreadAgent):
 
     @capability(
         description=(
-            "Remove pieces from the stock for an order. Returns false, and takes "
-            "nothing, when there are fewer than asked."
+            "Remove pieces from the stock for an order. Returns the pieces left. "
+            "Takes nothing when there are fewer than asked."
         ),
         side_effects=True,
+        errors=[OutOfStock],
     )
-    def take(self, quantity: int) -> bool:
+    def take(self, quantity: int) -> int:
         """Take pieces for an order, if there are enough.
 
         Args:
             quantity: Number of pieces wanted.
 
         Returns:
-            True if the pieces were taken, False if there are too few.
+            The pieces left in the warehouse.
+
+        Raises:
+            OutOfStock: If there are too few; its data tells how many are left.
         """
         if self.pieces < quantity:
-            return False
+            raise OutOfStock(f"Only {self.pieces} left", data={"left": self.pieces})
         self.pieces -= quantity
-        return True
+        return self.pieces
 
     @capability(
         description=("Number of pieces now in stock. Changes nothing."),
@@ -101,21 +106,23 @@ class Payments(BaseProcessAgent):
     @capability(
         description=(
             "Charge the customer's card with an amount in euros. Takes a fraction "
-            "of a second and returns false when the card is refused."
+            "of a second."
         ),
         side_effects=True,
+        errors=[CardRefused],
     )
-    def pay(self, amount: float) -> bool:
+    def pay(self, amount: float) -> None:
         """Charge a card, slowly and not always with success.
 
         Args:
             amount: Sum to charge, in euros.
 
-        Returns:
-            True if the card was charged, False if it was refused.
+        Raises:
+            CardRefused: If the bank refuses the card.
         """
         time.sleep(random.uniform(0.1, 0.3))
-        return random.random() >= self.config.refusal_rate
+        if random.random() < self.config.refusal_rate:
+            raise CardRefused("Card refused")
 
 
 class Shipping(BaseThreadAgent):
@@ -135,10 +142,10 @@ class Shipping(BaseThreadAgent):
     @capability(
         description=(
             "Hand a paid order to a courier and return the parcel identifier. "
-            "Takes a fraction of a second and fails when no courier is available. "
-            "It does not check the payment."
+            "Takes a fraction of a second. It does not check the payment."
         ),
         side_effects=True,
+        errors=[NoCourier],
     )
     def send(self, order_id: str) -> str:
         """Send the parcel of an order.
@@ -150,11 +157,11 @@ class Shipping(BaseThreadAgent):
             The identifier of the parcel.
 
         Raises:
-            RuntimeError: If no courier is available.
+            NoCourier: If no courier is available.
         """
         time.sleep(random.uniform(0.2, 0.5))
         if random.random() < self.config.no_courier_rate:
-            raise RuntimeError("No courier available")
+            raise NoCourier("No courier available")
         return f"parcel-{order_id}"
 
 
@@ -175,11 +182,11 @@ class Orders(BaseThreadAgent):
     @capability(
         description=(
             "Buy pieces: take them from the warehouse, charge the card and ship "
-            "them. Returns the parcel identifier. Fails when out of stock, when "
-            "the card is refused or without a courier, and then the pieces go "
-            "back in stock."
+            "them. Returns the parcel identifier. When the order fails the pieces "
+            "go back in stock."
         ),
         side_effects=True,
+        errors=[OutOfStock, CardRefused, NoCourier],
     )
     def buy(self, order_id: str, quantity: int) -> str:
         """Take the pieces, charge the card and send the parcel.
@@ -192,15 +199,13 @@ class Orders(BaseThreadAgent):
             The identifier of the parcel.
 
         Raises:
-            RuntimeError: If there are too few pieces or the card is refused.
+            ServiceError: The one of the department that refused the order.
             CapabilityError: If a department cannot be called or fails.
         """
-        if not self.call("inventory", "take", quantity=quantity):
-            raise RuntimeError("Out of stock")
+        self.call("inventory", "take", quantity=quantity)
         try:
             amount = quantity * self.config.price
-            if not self.call("payments", "pay", amount=amount):
-                raise RuntimeError("Card refused")
+            self.call("payments", "pay", amount=amount)
             return self.call("shipping", "send", order_id=order_id)
         except Exception:
             # Nobody is going to receive the pieces: put them back.
