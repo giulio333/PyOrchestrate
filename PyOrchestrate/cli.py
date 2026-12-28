@@ -425,6 +425,14 @@ class ArgumentParser:
                 cmd_parser.add_argument(
                     "--after-seq", type=int, help="Filter by sequence number"
                 )
+                if cmd_name == "history":
+                    cmd_parser.add_argument(
+                        "--no-calls",
+                        dest="calls",
+                        action="store_const",
+                        const=False,
+                        help="Leave out the calls to the Services",
+                    )
 
             cmd_parser.add_argument(
                 "--format",
@@ -627,7 +635,7 @@ class ArgumentParser:
             elif hasattr(args, "agent_name") and args.agent_name:
                 args.command = [command_name, args.agent_name]
             elif command_name in ["history", "history-stats"]:
-                names = ("last", "agent", "event_name", "after_seq")
+                names = ("last", "agent", "event_name", "after_seq", "calls")
                 params = {
                     name: value
                     for name in names
@@ -987,10 +995,16 @@ class OutputFormatter:
             if filters.get("after_seq"):
                 filter_parts.append(f"after_seq={filters['after_seq']}")
 
+            if filters.get("calls") is False:
+                filter_parts.append("no calls")
+
             if filter_parts:
                 output.append(f"Filters: {', '.join(filter_parts)}")
 
         output.append(f"Buffer: {OutputFormatter._default_store_usage(capacity_info)}")
+        kept = capacity_info.get("stores", {}).get("CAPABILITY_INVOKED", {})
+        if kept.get("current_size"):
+            output.append(f"Calls: {kept['current_size']}/{kept.get('capacity', 0)}")
         output.append("")
 
         if events:

@@ -7,7 +7,7 @@ import threading
 import time
 import uuid
 from collections import Counter
-from collections.abc import Collection, Hashable, Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +30,7 @@ from PyOrchestrate.core.orchestrator.call_ledger import (
     Connection,
     Refusals,
 )
+from PyOrchestrate.core.orchestrator.event_store import EventStore
 from PyOrchestrate.core.orchestrator.memory import AgentLifecycleState, AgentEntry
 from PyOrchestrate.core.orchestrator.service_call import (
     AgentReply,
@@ -37,6 +38,7 @@ from PyOrchestrate.core.orchestrator.service_call import (
     Reply,
     ServiceCall,
     WaitingReply,
+    call_event,
 )
 
 if TYPE_CHECKING:
@@ -50,10 +52,18 @@ __all__ = ["CapabilityBroker", "Replica", "Traffic"]
 _SHUTTING_DOWN = "orchestrator is shutting down"
 
 
-def _shutting_down() -> CapabilityError:
-    error = CapabilityError(_SHUTTING_DOWN, 503)
+def _interrupted(message: str) -> CapabilityError:
+    error = CapabilityError(message, 503)
     error.interrupted = True
     return error
+
+
+def _shutting_down() -> CapabilityError:
+    return _interrupted(_SHUTTING_DOWN)
+
+
+def _caller_ended() -> CapabilityError:
+    return _interrupted("The calling agent ended before the answer")
 
 
 @dataclass(frozen=True)
@@ -83,10 +93,9 @@ class _PendingCall:
 
     agent_name: str
     key: AttemptKey
-    reply: Reply
+    call: ServiceCall
     deadline: float
     side_effects: bool
-    owner: Hashable | None = None
     connection: Connection | None = None
     """None when nobody said who calls."""
 
@@ -117,7 +126,7 @@ class CapabilityBroker:
     well, through `agent_ready` and `agent_terminated`.
 
     `traffic` tells how many calls there were, with those of the callers that said
-    who they are.
+    who they are. Every call is also an event of the history, once it is over.
     """
 
     def __init__(
@@ -125,6 +134,7 @@ class CapabilityBroker:
         memory: OMemory,
         logger: Logger,
         service_max_pending: int = 16,
+        history: EventStore | None = None,
     ) -> None:
         """Create a broker with no agent ready and no call pending.
 
@@ -134,10 +144,12 @@ class CapabilityBroker:
             service_max_pending: Service calls one agent, or another owner of
                 calls, may have in progress or waiting at once; beyond it the
                 answer is 429.
+            history: Where each call is recorded; None records none.
         """
         self.memory = memory
         self.logger = logger
         self.service_max_pending = service_max_pending
+        self._history = history
         # One lock for readiness, the pending calls and the closed flag: a
         # call is registered and a termination fails calls atomically, so no
         # call can be registered for an agent that has just ended.
@@ -190,8 +202,35 @@ class CapabilityBroker:
         if caller is not None and valid_name(service) and not self._closed:
             self._ledger.refused(caller, service, code, time.time())
 
-    def _deliver(self, reply: Reply, outcome: Outcome) -> None:
-        """Hand an outcome over: one that cannot be must not stop the other calls."""
+    def _record(self, call: ServiceCall, outcome: Outcome) -> None:
+        """Write a call that is over in the history, which only keeps it in memory."""
+        if self._history is None:
+            return
+        seconds = time.monotonic() - call.started
+        try:
+            self._history.record(
+                **call_event(
+                    call.service,
+                    call.capability,
+                    call.source,
+                    call.caller,
+                    outcome,
+                    seconds,
+                    call.shown_args,
+                )
+            )
+        except Exception as error:
+            self.logger.error(f"Failed to record a capability call: {error}")
+
+    def _deliver(self, call: ServiceCall, outcome: Outcome) -> None:
+        """Record an outcome and hand it over.
+
+        One that cannot be must not stop the other calls.
+        """
+        self._record(call, outcome)
+        self._answer(call.reply, outcome)
+
+    def _answer(self, reply: Reply, outcome: Outcome) -> None:
         try:
             reply.send(outcome)
         except Exception as error:
@@ -207,14 +246,14 @@ class CapabilityBroker:
         if error is not None and call.connection is not None:
             self._ledger.ended(call.connection, error, time.time())
         self._deliver(
-            call.reply, Outcome(result, error, call.agent_name, call.side_effects)
+            call.call, Outcome(result, error, call.agent_name, call.side_effects)
         )
 
     def _lost(self, call: _PendingCall, message: str, code: int) -> CapabilityError:
         """Return the error of a call that its replica did not answer."""
         error = CapabilityError(message, code)
         error.interrupted = self._closed or not self._asked_to_stop.isdisjoint(
-            (call.key, call.owner)
+            (call.key, call.call.owner)
         )
         return error
 
@@ -226,7 +265,7 @@ class CapabilityBroker:
         """Count and answer a Service call that will not reach a replica."""
         self._refuse_unlocked(call.caller, call.service, error.code)
         effects = self._has_side_effects(call)
-        self._deliver(call.reply, Outcome(error=error, side_effects=effects))
+        self._deliver(call, Outcome(error=error, side_effects=effects))
 
     def _has_side_effects(self, call: ServiceCall) -> bool | None:
         """Tell what the replicas declare of a capability that none of them ran."""
@@ -274,10 +313,27 @@ class CapabilityBroker:
             try:
                 call = self._agent_call(payload, reply, caller, key)
             except CapabilityError as error:
-                self._refuse_unlocked(caller, payload.get("service"), error.code)
-                reply.send(Outcome(error=error))
+                self._refuse_malformed_unlocked(payload, reply, caller, error)
                 return
             self._submit_unlocked(call)
+
+    def _refuse_malformed_unlocked(
+        self,
+        payload: dict[str, Any],
+        reply: AgentReply,
+        caller: Caller | None,
+        error: CapabilityError,
+    ) -> None:
+        """Count, record and answer a request that is not a call; it may have no names."""
+        service, capability = payload.get("service"), payload.get("capability")
+        if valid_name(service) and valid_name(capability):
+            call = ServiceCall(
+                service, capability, {}, False, reply, caller=caller, source="agent"
+            )
+            self._reject_unlocked(call, error)
+        else:
+            self._refuse_unlocked(caller, service, error.code)
+            self._answer(reply, Outcome(error=error))
 
     @staticmethod
     def _agent_call(
@@ -311,6 +367,7 @@ class CapabilityBroker:
             deadline=reply.deadline,
             caller=caller,
             owner=key,
+            source="agent",
         )
 
     def submit(self, call: ServiceCall) -> None:
@@ -340,7 +397,7 @@ class CapabilityBroker:
             raise CapabilityError("Service call timed out before dispatch", 504)
         self._advance_services_unlocked(now)
         if call.owner is not None:
-            owners = [other.owner for other in self._pending.values()]
+            owners = [other.call.owner for other in self._pending.values()]
             owners += [other.call.owner for other in self._queued]
             pending = owners.count(call.owner)
             if pending >= self.service_max_pending:
@@ -404,6 +461,7 @@ class CapabilityBroker:
                 reply,
                 deadline=deadline,
                 caller=None if route is None else Caller("route", route),
+                source="gateway",
                 waits=False,
             )
         )
@@ -424,10 +482,9 @@ class CapabilityBroker:
         pending = _PendingCall(
             entry.name,
             key,
-            call.reply,
+            call,
             deadline,
             spec.side_effects,
-            owner=call.owner,
         )
         self._pending[request_id] = pending
         self._executing[request_id] = key
@@ -711,12 +768,23 @@ class CapabilityBroker:
                     del self._executing[request_id]
             # Nobody is left to answer.
             for request_id, call in list(self._pending.items()):
-                if call.owner == key:
+                if call.call.owner == key:
                     del self._pending[request_id]
+                    self._record(
+                        call.call,
+                        Outcome(
+                            None, _caller_ended(), call.agent_name, call.side_effects
+                        ),
+                    )
             for waiting in self._queued:
                 if waiting.call.owner == key:
                     self._refuse_unlocked(
                         waiting.call.caller, waiting.call.service, 503
+                    )
+                    effects = self._has_side_effects(waiting.call)
+                    self._record(
+                        waiting.call,
+                        Outcome(error=_caller_ended(), side_effects=effects),
                     )
             self._queued = [
                 waiting for waiting in self._queued if waiting.call.owner != key
@@ -815,7 +883,7 @@ class CapabilityBroker:
             sent = [
                 (request_id, call.deadline)
                 for request_id, call in self._pending.items()
-                if call.reply is reply
+                if call.call.reply is reply
             ]
         # None is there when the outcome already is.
         for request_id, deadline in sent:

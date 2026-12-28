@@ -50,7 +50,12 @@ from PyOrchestrate.core.orchestrator.message_router import MessageRouter
 from PyOrchestrate.core.orchestrator.capability_broker import CapabilityBroker
 from PyOrchestrate.core.orchestrator.event_bus import OrchestratorEventBus
 from PyOrchestrate.core.orchestrator.command_interface import CommandInterface
-from PyOrchestrate.core.orchestrator.event_store import EventStore, BucketRingStore
+from PyOrchestrate.core.orchestrator.event_store import (
+    CAPABILITY_INVOKED,
+    BucketRingStore,
+    EventStore,
+    RingBufferStore,
+)
 from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from PyOrchestrate.core.utilities.validation import check
 
@@ -115,6 +120,7 @@ class OrchestratorConfig(BaseClass.Config):
         logger (LoggerConfig): Logger configuration.
         run_mode (RunMode): Required lifecycle policy. Defaults to RunMode.STOP_ON_EMPTY.
         history_max_events (int): Maximum number of events to store in history (ring buffer size). Defaults to 5000.
+        history_max_calls (int): Maximum number of calls to the Services to store in history, apart from the other events. 0 records none. Defaults to 5000.
         history_payload_bytes (int): Maximum size for event payload data. Defaults to 256.
         service_max_pending (int): Service calls one agent may have in progress or
             waiting for a replica at once; beyond it a call is refused with 429. For
@@ -156,6 +162,8 @@ class OrchestratorConfig(BaseClass.Config):
     """Execution mode for the orchestrator. Defaults to RunMode.STOP_ON_EMPTY."""
     history_max_events: int = 5000
     """Maximum number of events to store in history (ring buffer size)."""
+    history_max_calls: int = 5000
+    """Maximum number of calls to the Services to store in history; 0 records none."""
     history_payload_bytes: int = 256
     """Maximum size for event payload data."""
     service_max_pending: int = 16
@@ -183,6 +191,7 @@ class OrchestratorConfig(BaseClass.Config):
         allowed_commands: set[str] | str | None = None,
         run_mode: RunMode | None = None,
         history_max_events: int | None = None,
+        history_max_calls: int | None = None,
         history_payload_bytes: int | None = None,
         gateway: GatewayConfig | None = None,
         min_ready_time: float | None = None,
@@ -206,6 +215,7 @@ class OrchestratorConfig(BaseClass.Config):
             run_mode (RunMode | None, optional): Execution mode for the orchestrator. If None, defaults to RunMode.STOP_ON_EMPTY
                 (stops when all agents finish).
             history_max_events (int | None, optional): Maximum number of events to store in history (ring buffer size). Defaults to None.
+            history_max_calls (int | None, optional): Maximum number of calls to the Services to store in history; 0 records none
             history_payload_bytes (int | None, optional): Maximum size for event payload data. Defaults to None.
             gateway (GatewayConfig | None, optional): Embedded HTTP listener and Routes.
             min_ready_time (float | None, optional): Seconds a replica must stay ready before a
@@ -245,6 +255,9 @@ class OrchestratorConfig(BaseClass.Config):
 
         if history_max_events is not None:
             self.history_max_events = history_max_events
+
+        if history_max_calls is not None:
+            self.history_max_calls = history_max_calls
 
         if history_payload_bytes is not None:
             self.history_payload_bytes = history_payload_bytes
@@ -301,6 +314,10 @@ class OrchestratorConfig(BaseClass.Config):
     @check("history_max_events", "history_max_events must be greater than 0.")
     def _history_max_events_is_positive(self) -> bool:
         return self.history_max_events > 0
+
+    @check("history_max_calls", "history_max_calls must not be negative.")
+    def _history_max_calls_is_not_negative(self) -> bool:
+        return self.history_max_calls >= 0
 
     @check("history_payload_bytes", "history_payload_bytes must be greater than 0.")
     def _history_payload_bytes_is_positive(self) -> bool:
@@ -403,7 +420,8 @@ class Orchestrator(BaseClass):
             capacity=self.config.history_max_events,
             payload_max_bytes=self.config.history_payload_bytes,
             event_policies={
-                OrchestratorEvent.AGENT_HEARTBEAT.value: BucketRingStore(2)
+                OrchestratorEvent.AGENT_HEARTBEAT.value: BucketRingStore(2),
+                CAPABILITY_INVOKED: RingBufferStore(self.config.history_max_calls),
             },
         )
 
@@ -448,6 +466,7 @@ class Orchestrator(BaseClass):
             self.memory,
             self.logger,
             service_max_pending=self.config.service_max_pending,
+            history=event_store if self.config.history_max_calls else None,
         )
         """Sends the calls of the Services to the agents and hands over the answers."""
         self.message_router.capability_broker = self.capability_broker

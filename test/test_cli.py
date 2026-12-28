@@ -130,6 +130,26 @@ def _capacity_info_with(event_count: int, capacity: int = 100) -> dict:
     return store.get_capacity_info()
 
 
+def test_history_can_leave_out_the_calls():
+    parser = ArgumentParser.create_parser()
+    args = parser.parse_args(["history", "--no-calls"])
+    ArgumentParser.prepare_command_from_args(args)
+    assert json.loads(args.command[1]) == {"calls": False}
+
+    args = parser.parse_args(["history"])
+    ArgumentParser.prepare_command_from_args(args)
+    assert args.command == ["history"]
+
+
+def test_history_table_tells_how_many_calls_are_kept():
+    stores = {"CAPABILITY_INVOKED": {"current_size": 12, "capacity": 5000}}
+    output = OutputFormatter._format_history(
+        {"filters": {"calls": False}, "capacity_info": {"stores": stores}}
+    )
+    assert "Filters: no calls" in output
+    assert "Calls: 12/5000" in output
+
+
 def test_history_table_formats_event_name_filter():
     output = OutputFormatter._format_history(
         {

@@ -272,7 +272,7 @@ def test_every_invoke_is_in_the_history(scene):
     assert float(done.data.pop("duration_ms")) >= 0
     assert done.data == {
         "service": "readings",
-        "client": "other",
+        "source": "other",
         "capability": "echo",
         "side_effects": "False",
         "outcome": "ok",

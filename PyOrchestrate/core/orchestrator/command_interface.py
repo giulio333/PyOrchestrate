@@ -6,7 +6,6 @@ processing for the orchestrator. It encapsulates ZeroMQ command channel setup,
 command handler integration, and message processing logic.
 """
 
-import json
 import queue
 import time
 from dataclasses import dataclass
@@ -38,21 +37,18 @@ class _ClientReply:
     outbox: "queue.SimpleQueue[_Answer]"
     identity: bytes
     request_id: Any
-    client: str
     args: list
-    started: float
 
     def send(self, outcome: Outcome) -> None:
-        self.outbox.put(_Answer(self, outcome, time.monotonic() - self.started))
+        self.outbox.put(_Answer(self, outcome))
 
 
 @dataclass(frozen=True)
 class _Answer:
-    """The outcome of an ``invoke``, to be recorded and sent."""
+    """The outcome of an ``invoke``, to be sent."""
 
     reply: _ClientReply
     outcome: Outcome
-    seconds: float
 
 
 class CommandInterface:
@@ -71,8 +67,8 @@ class CommandInterface:
 
     ``invoke`` is answered later: the socket thread hands the call to the
     `CapabilityBroker` with the identity of the client, and goes back to receiving
-    at once. The outcome is queued by whoever has it, and the socket thread records
-    it in the event history and sends it after its next poll (every 50 ms at most).
+    at once. The broker records the outcome in the event history and queues it, and
+    the socket thread sends it after its next poll (every 50 ms at most).
     So no thread waits for a call, and a slow capability does not hold up ``ps`` or
     the calls to other Services. Every other command is executed and answered in
     the socket thread, in arrival order.
@@ -307,9 +303,7 @@ class CommandInterface:
             self._outbox,
             identity,
             request_id,
-            client_name(request_msg.sender),
             args,
-            time.monotonic(),
         )
         try:
             call = self.command_handler.service_call(
@@ -331,19 +325,18 @@ class CommandInterface:
 
     def _send_ready_replies(self) -> None:
         """
-        Record and send the outcomes that are ready; runs in the socket thread.
+        Send the outcomes that are ready; runs in the socket thread.
         """
         while True:
             try:
                 answer = self._outbox.get_nowait()
             except queue.Empty:
                 return
-            for step in (self._record_invoke, self._answer):
-                try:
-                    step(answer)
-                except Exception as error:
-                    # The other clients still wait for theirs.
-                    self.logger.error(f"Failed to finish an invoke: {error}")
+            try:
+                self._answer(answer)
+            except Exception as error:
+                # The other clients still wait for theirs.
+                self.logger.error(f"Failed to answer an invoke: {error}")
 
     def _answer(self, answer: _Answer) -> None:
         """Send the outcome of an ``invoke`` to its client."""
@@ -371,28 +364,6 @@ class CommandInterface:
                 ),
                 request_id=reply.request_id,
             ),
-        )
-
-    def _record_invoke(self, answer: _Answer) -> None:
-        """Record one ``invoke`` in the event store; the result is not kept."""
-        reply, outcome = answer.reply, answer.outcome
-        service, capability, *rest = reply.args
-        data = {
-            "service": service,
-            "client": reply.client,
-            "capability": capability,
-            "outcome": str(outcome.error.code) if outcome.error else "ok",
-            "duration_ms": str(round(answer.seconds * 1000)),
-            "args": json.dumps(rest[0] if rest else {}, default=str),
-        }
-        if outcome.side_effects is not None:
-            data["side_effects"] = str(outcome.side_effects)
-        self.event_store.record(
-            category="capability",
-            event_name="CAPABILITY_INVOKED",
-            agent=outcome.replica,
-            severity="ERROR" if outcome.error else "INFO",
-            data=data,
         )
 
     def _record_error(self, error: Exception) -> None:
