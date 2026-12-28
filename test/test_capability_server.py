@@ -237,9 +237,13 @@ def test_method_exception_becomes_error_and_agent_keeps_serving(make_agent):
     assert agent.is_alive()
 
 
-def test_unknown_capability_is_an_error(make_agent):
+@pytest.mark.parametrize("with_deadline", [True, False])
+def test_unknown_capability_is_an_error(make_agent, with_deadline):
     agent = started(make_agent())
-    agent.line.tell(request("missing", {}))
+    unknown = request("missing", {})
+    if not with_deadline:
+        del unknown.payload["deadline"]
+    agent.line.tell(unknown)
 
     reply = wait_for(agent.line, is_result)
 

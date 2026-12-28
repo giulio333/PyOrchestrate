@@ -57,8 +57,8 @@
   "advanced/utilities/index.mdx": "78269188e9c715a57c4b100b3b1f07943f0f8c87fd0dc1b9f0f5065fb12fde65",
   "advanced/utilities/event-manager.mdx": "b3faae37cdb9c840fe1c90de1de8023e7295a456ac33f0fec2016e35c46a868e",
   "advanced/utilities/plugin-manager.mdx": "f2b1a802cad507a47a9f4974f376814eb3b5f0f16b114f1fa538ed824e7801b4",
-  "advanced/utilities/message-channel.mdx": "f0f78b6079e098e8153a5028dbbe42e433e398119098e61ff0a0e82f8cd0edbc",
-  "advanced/architecture/index.mdx": "5bc77227aabce2f65d7981393c7ddcb84d813dcdc179978803249a5133fbf91f",
+  "advanced/utilities/message-channel.mdx": "fb66ae5d158d27850dcfa5b6f7809661fb89eb9d9fc7b4d8ac5539608e0b1e91",
+  "advanced/architecture/index.mdx": "27ed3a962e099ee7f27c3da2fc1d01fc5afe21170935d856545a2c01f89b741f",
   "advanced/built-in-agents/index.mdx": "5b35fa7dc0af80cb97ee4fbbd07ab6a82f30555e19fa976feccbe17ac7048bc2",
   "learn/agents/expected-errors.mdx": "ccc55483b30eaca5efa47eba3f1932220ce1cb6a33ff51d98fb276a78e02968f",
   "learn/orchestrator/dependencies.mdx": "1572a4cda7b7e7912295af798ff5f582bb75400a68cf188d5b11f88b461e7aeb"

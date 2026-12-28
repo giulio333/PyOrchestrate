@@ -33,7 +33,9 @@ L'agent riceve la sua estremità come argomento `link` del costruttore. Un solo 
 - **`send_message()` non attende l'orchestrator.** Un thread dell'agent scrive nella linea. Un agent che termina normalmente attende prima che tutto ciò che ha inviato sia scritto, a meno che l'orchestrator non sia morto; uno terminato di forza perde ciò che non lo era.
 - **Ciò che un agent invia è una copia**, quindi il payload deve essere serializzabile con pickle, anche per gli agent basati su thread. Altrimenti `send_message()` solleva un'eccezione.
 
-Non è mai la linea a dire che un agent è finito. Con il metodo di avvio `fork` i processi hanno copie dei socket degli altri, quindi una linea può restare aperta dopo la fine del suo agent: il [runtime monitor](/it/advanced/orchestrator-internals/runtime-monitor) osserva invece il processo. Per lo stesso motivo l'esito finale di un tentativo ha una pipe tutta sua: nessun messaggio può trattenerlo.
+Non è mai la linea a dire che un agent è finito. Con il metodo di avvio `fork` i processi hanno copie dei socket degli altri, quindi una linea può restare aperta dopo la fine del suo agent: il [runtime monitor](/it/advanced/orchestrator-internals/runtime-monitor) osserva invece il processo. Nemmeno l'esito finale di un tentativo viaggia sulla linea. Ha una pipe tutta sua, perché i messaggi di una linea si attendono l'un l'altro: lì, quelli che lo precedono potrebbero trattenerlo.
+
+Su Windows un programma può attendere su 512 socket alla volta, quindi un orchestrator ha al massimo 511 agent basati su processo nello stesso momento. Uno in più non si avvia, con un errore che lo dice, e gli altri proseguono.
 
 ## ServiceMessage
 

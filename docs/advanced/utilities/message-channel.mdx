@@ -34,7 +34,9 @@ The agent receives its end as the `link` argument of the constructor. One thread
 - **`send_message()` does not wait for the orchestrator.** A thread of the agent writes to the line. An agent that ends normally first waits until everything it sent is written, unless the orchestrator is dead; one that is killed loses what was not.
 - **What an agent sends is a copy**, so the payload has to be picklable, for thread agents too. Otherwise `send_message()` raises.
 
-The end of an agent is never told by its line. With the `fork` start method the processes hold copies of each other's sockets, so a line can stay open after its agent is gone: the [runtime monitor](/advanced/orchestrator-internals/runtime-monitor) watches the process instead. The final outcome of an attempt has a pipe of its own for the same reason: no message can hold it up.
+The end of an agent is never told by its line. With the `fork` start method the processes hold copies of each other's sockets, so a line can stay open after its agent is gone: the [runtime monitor](/advanced/orchestrator-internals/runtime-monitor) watches the process instead. The final outcome of an attempt does not travel on the line either. It has a pipe of its own, because the messages of a line wait for each other: there, the ones before it could hold it up.
+
+On Windows a program can wait on 512 sockets at once, so an orchestrator has at most 511 process agents at the same time. One more fails to start, with an error that says so, and the others go on.
 
 ## ServiceMessage
 

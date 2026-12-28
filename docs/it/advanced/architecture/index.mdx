@@ -136,8 +136,9 @@ strada, così nulla può trattenerlo.
 `call_service` blocca il thread che la chiama finché non arriva il risultato. Per avere più
 chiamate in corso, un agent le fa da più thread.
 
-Tutte le risposte tornano sulla linea dell'agent. Un thread dell'agent la legge, e consegna ogni
-risposta alla chiamata che la attende, in qualunque ordine arrivino. La risposta a una chiamata già
+Tutte le risposte tornano sulla linea dell'agent, e ognuna va alla chiamata che la attende, in
+qualunque ordine arrivino. In un agent basato su processo un thread legge la linea e le consegna; a
+un agent basato su thread le consegna direttamente l'orchestrator. La risposta a una chiamata già
 scaduta viene scartata.
 
 Un agent può avere insieme `service_max_pending` chiamate in corso o in attesa di una replica, 16

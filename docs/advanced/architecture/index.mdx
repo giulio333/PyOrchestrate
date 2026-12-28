@@ -138,9 +138,10 @@ another way, so that nothing can hold it up.
 `call_service` blocks the thread that calls it until the result arrives. To have
 several calls in progress, an agent makes them from several threads.
 
-All their answers come back on the line of the agent. One thread of the agent reads
-it, and hands each answer to the call waiting for it, in whatever order the answers
-arrive. An answer to a call that has already timed out is dropped.
+All their answers come back on the line of the agent, and each one goes to the call
+waiting for it, in whatever order they arrive. In a process agent one thread reads the
+line and hands them over; to a thread agent the orchestrator hands them directly. An
+answer to a call that has already timed out is dropped.
 
 An agent can have `service_max_pending` calls in progress or waiting for a replica at
 once, 16 unless you [change it](/cli/configuration). One more is refused at once with `429`. When the

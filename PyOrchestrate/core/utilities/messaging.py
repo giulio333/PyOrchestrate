@@ -335,10 +335,10 @@ def _parse_transmission(frames: list[bytes]) -> ServiceMessage:
 
 
 class _Waker:
-    """Interrupts a ZeroMQ poll from another thread.
+    """Interrupts, from any thread, a thread that waits on sockets.
 
-    A ZeroMQ socket belongs to one thread, so the poll also watches a plain socket
-    that any thread may write to.
+    What it waits on, ZeroMQ sockets or the lines of the agents, belongs to that
+    thread alone. So it also waits on a plain socket, which the others may write to.
     """
 
     def __init__(self) -> None:
@@ -353,7 +353,7 @@ class _Waker:
         return self._reader
 
     def set(self) -> None:
-        """Make the poll return; does nothing once closed."""
+        """End the wait; does nothing once closed."""
         with self._lock:
             if self._pending or self._writer.fileno() == -1:
                 return
@@ -381,12 +381,12 @@ class MessageReceiver(Protocol):
 
 
 class MessageChannel:
-    """A message channel for communication between agents and orchestrators.
+    """Carries messages between the orchestrator and the clients of its commands.
 
     Provides a unified interface for sending and receiving messages across different
     communication protocols including thread queues, process queues, and ZeroMQ sockets.
     The channel automatically handles the underlying communication mechanism based on the
-    specified type, allowing seamless communication between system components.
+    specified type. The agents do not use it: see ``AgentHub``.
 
     Attributes:
         a_type: The type of communication channel ('thread', 'process', 'zmq_router', or 'zmq_dealer').

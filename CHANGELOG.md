@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Calls to a Service made by process agents are faster: in the same test on Linux the
   orchestrator serves about 2.5 times as many each second, and a single caller waits
-  about 40% less. A process agent takes 5 open files in the orchestrator instead of
-  7, or of 9 if it declares capabilities, so more of them fit in the limit of the
+  about a quarter less. A process agent takes 5 open files in the orchestrator instead
+  of 7, or of 9 if it declares capabilities, so more of them fit in the limit of the
   system. An agent that ends no longer waits, with the `fork` start method, for an
   orchestrator that is dead.
 

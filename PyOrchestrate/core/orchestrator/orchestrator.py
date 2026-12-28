@@ -375,7 +375,7 @@ class Orchestrator(BaseClass):
     Orchestrator class to manages the agents.
 
     The Orchestrator provides centralized event management and coordination for all agents.
-    Agents communicate with the orchestrator via message channels, and the orchestrator
+    Each agent communicates with the orchestrator through a line of its own, and the orchestrator
     handles all event processing and callback execution through its own event manager.
 
     This centralized approach eliminates event duplication and provides a single point

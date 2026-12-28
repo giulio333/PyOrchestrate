@@ -27,8 +27,8 @@ if TYPE_CHECKING:
 
 __all__ = ["CapabilityServer", "capability_request"]
 
-# Margin over the deadline for the reply to be sent.
-_IDLE_JOIN = 0.5
+# Seconds for a reply to be sent, beyond the deadline of its call.
+_REPLY_MARGIN = 0.5
 
 
 def capability_request(
@@ -118,7 +118,7 @@ class CapabilityServer:
             return
         # Once the flag is set the worker starts nothing new, so the only wait
         # is for the call already running, bounded by its deadline.
-        wait = _IDLE_JOIN
+        wait = _REPLY_MARGIN
         if busy_until is not None:
             wait += max(0.0, busy_until - time.time())
         self._thread.join(timeout=wait)
@@ -161,7 +161,7 @@ class CapabilityServer:
             return float(deadline)
         # No deadline given: allow the capability's own timeout from now.
         spec = self._spec_of(payload)
-        return time.time() + (spec.timeout if spec is not None else _IDLE_JOIN)
+        return time.time() + (spec.timeout if spec is not None else _REPLY_MARGIN)
 
     def _spec_of(self, payload: dict[str, Any]) -> Optional[CapabilitySpec]:
         name = payload.get("capability")
