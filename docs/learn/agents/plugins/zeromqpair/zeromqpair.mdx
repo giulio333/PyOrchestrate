@@ -22,8 +22,8 @@ Unlike the other ZeroMQ plugins, `ZeroMQPair` lets you decide which side binds t
 ### Peer A — binds
 
 ```python
-from PyOrchestrate.core.agent import PeriodicProcessAgent
-from PyOrchestrate.core.plugins import ZeroMQPair
+from PyOrchestrate.agent import PeriodicProcessAgent
+from PyOrchestrate.plugins import ZeroMQPair
 
 
 class PairAgentA(PeriodicProcessAgent):
@@ -51,8 +51,8 @@ class PairAgentA(PeriodicProcessAgent):
 ### Peer B — connects
 
 ```python
-from PyOrchestrate.core.agent import PeriodicProcessAgent
-from PyOrchestrate.core.plugins import ZeroMQPair
+from PyOrchestrate.agent import PeriodicProcessAgent
+from PyOrchestrate.plugins import ZeroMQPair
 
 
 class PairAgentB(PeriodicProcessAgent):

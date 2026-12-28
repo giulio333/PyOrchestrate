@@ -16,8 +16,8 @@ You can create a **Publisher** or **Subscriber** using the `ZeroMQPubSub` and us
 ### Publisher Example
 
 ```python
-from PyOrchestrate.core.agent import BaseProcessAgent
-from PyOrchestrate.core.plugins import ZeroMQPubSub, SocketType
+from PyOrchestrate.agent import BaseProcessAgent
+from PyOrchestrate.plugins import SocketType, ZeroMQPubSub
 import zmq
 
 class MyAgent(BaseProcessAgent):
@@ -54,8 +54,8 @@ the parameter order of 0.3.0 and earlier — still works and raises a
 ### Subscriber Example
 
 ```python
-from PyOrchestrate.core.agent import PeriodicProcessAgent
-from PyOrchestrate.core.plugins import ZeroMQPubSub, SocketType
+from PyOrchestrate.agent import PeriodicProcessAgent
+from PyOrchestrate.plugins import SocketType, ZeroMQPubSub
 import zmq
 
 class SubscriberAgent(PeriodicProcessAgent):

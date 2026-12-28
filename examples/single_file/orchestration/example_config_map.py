@@ -8,9 +8,9 @@ from PyOrchestrate import (
     ConfigMapSpec,
     JobSpec,
     Orchestrator,
+    OutcomeKind,
 )
-from PyOrchestrate.core.agent import BaseProcessAgent
-from PyOrchestrate.core.attempt import OutcomeKind
+from PyOrchestrate.agent import BaseProcessAgent
 
 
 class Report(BaseProcessAgent):

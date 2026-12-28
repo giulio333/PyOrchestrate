@@ -8,8 +8,7 @@ import random
 import time
 from typing import Any
 
-from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
-from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.agent import BaseProcessAgent, BaseThreadAgent, capability
 
 from agents.errors import CardRefused, NoCourier, OutOfStock
 from agents.log import INFO

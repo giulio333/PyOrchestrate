@@ -17,7 +17,7 @@ Questo Job solleva un'eccezione personalizzata in entrambi i suoi tentativi:
 
 ```python
 from PyOrchestrate import JobSpec, Orchestrator
-from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.agent import BaseThreadAgent
 
 
 class EmptyReport(Exception):
@@ -62,7 +62,7 @@ Usa `try` ed `except` attorno a ciò che può fallire. Il metodo prosegue da lì
 `setup()` come in `runner()`:
 
 ```python
-from PyOrchestrate.core.agent import PeriodicThreadAgent
+from PyOrchestrate.agent import PeriodicThreadAgent
 
 
 class Sensor(PeriodicThreadAgent):
@@ -89,8 +89,7 @@ non può finire diversamente:
 ```python
 from pathlib import Path
 
-from PyOrchestrate.core.agent import BaseProcessAgent
-from PyOrchestrate.core.base.exceptions import NonRecoverableException
+from PyOrchestrate.agent import BaseProcessAgent, NonRecoverableException
 
 
 class Import(BaseProcessAgent):

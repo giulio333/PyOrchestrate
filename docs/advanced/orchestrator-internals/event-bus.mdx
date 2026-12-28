@@ -18,7 +18,7 @@ the underlying `EventManager` dispatch callbacks without writing history.
 Application code can use the high-level orchestrator method:
 
 ```python
-from PyOrchestrate.core.utilities.event import OrchestratorEvent
+from PyOrchestrate import OrchestratorEvent
 
 
 def on_agent_started(agent_name, event_time=None, **kwargs):
@@ -187,10 +187,7 @@ Services (`CAPABILITY_INVOKED`): they are many, and would push out the events of
 The default orchestrator store also uses a per-agent policy for heartbeats:
 
 ```python
-from PyOrchestrate.core.orchestrator.event_store import (
-    BucketRingStore,
-    EventStore,
-)
+from PyOrchestrate.core.orchestrator.event_store import BucketRingStore, EventStore
 
 store = EventStore(
     capacity=1000,

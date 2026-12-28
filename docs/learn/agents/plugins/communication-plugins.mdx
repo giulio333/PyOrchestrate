@@ -17,8 +17,8 @@ By defining your plugins inside the `Plugin` inner class of your agent, PyOrches
 **Example:**
 
 ```python
-from PyOrchestrate.core.agent import BaseProcessAgent
-from PyOrchestrate.core.plugins import ZeroMQPubSub
+from PyOrchestrate.agent import BaseProcessAgent
+from PyOrchestrate.plugins import ZeroMQPubSub
 import zmq
 
 class MyAgent(BaseProcessAgent):
@@ -41,8 +41,8 @@ Alternatively, you can instantiate plugins directly in your agent (outside the `
 **Example:**
 
 ```python
-from PyOrchestrate.core.agent import BaseProcessAgent
-from PyOrchestrate.core.plugins import ZeroMQPubSub
+from PyOrchestrate.agent import BaseProcessAgent
+from PyOrchestrate.plugins import ZeroMQPubSub
 import zmq
 
 class MyAgent(BaseProcessAgent):
@@ -101,8 +101,8 @@ start fail instead, pass `required=True`:
 
 ```python
 import zmq
-from PyOrchestrate.core.agent import BaseThreadAgent
-from PyOrchestrate.core.plugins import ZeroMQPushPull
+from PyOrchestrate.agent import BaseThreadAgent
+from PyOrchestrate.plugins import ZeroMQPushPull
 
 
 class Sender(BaseThreadAgent):
@@ -141,7 +141,7 @@ Ownership follows that argument, and it decides what `finalize()` tears down:
 
 ```python
 import zmq
-from PyOrchestrate.core.plugins import ZeroMQPubSub, ZeroMQPushPull
+from PyOrchestrate.plugins import ZeroMQPubSub, ZeroMQPushPull
 
 context = zmq.Context()
 
@@ -167,7 +167,7 @@ Set `zmq.LINGER` after `initialize()` to allow a different time, in milliseconds
 
 ```python
 import zmq
-from PyOrchestrate.core.plugins import ZeroMQPushPull
+from PyOrchestrate.plugins import ZeroMQPushPull
 
 results = ZeroMQPushPull("tcp://*:5557", zmq.PUSH)
 results.initialize()
@@ -182,7 +182,7 @@ ZeroMQ has socket types this module does not wrap. Subclass `ZeroMQSocketPlugin`
 
 ```python
 import zmq
-from PyOrchestrate.core.plugins import ZeroMQSocketPlugin
+from PyOrchestrate.plugins import ZeroMQSocketPlugin
 
 
 class ZeroMQXPubXSub(ZeroMQSocketPlugin):

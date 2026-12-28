@@ -84,9 +84,8 @@ L'orchestrator e ogni agent scrivono un proprio file di log, `<nome>.log`.
 
 ```python
 from PyOrchestrate import JobSpec, Orchestrator
-from PyOrchestrate.core.agent import BaseProcessAgent
-from PyOrchestrate.core.base.utilities import LoggerConfig
-from PyOrchestrate.utilities.logguru import LoggerFactory
+from PyOrchestrate.agent import BaseProcessAgent
+from PyOrchestrate.config import LoggerConfig, LoggerFactory
 
 
 class Report(BaseProcessAgent):
@@ -169,11 +168,11 @@ un'impostazione. Restituisci `True` quando il valore supera il controllo. Se
 la regola fallisce, il report include l'etichetta del campo e il messaggio.
 
 ```python
-from PyOrchestrate.core.base import BaseClassConfig
-from PyOrchestrate.core.utilities.validation import check
+from PyOrchestrate.agent import BaseAgent
+from PyOrchestrate.config import check
 
 
-class Config(BaseClassConfig):
+class Config(BaseAgent.Config):
     threshold: int = 10
 
     @check("threshold", "Threshold must be between 0 and 30.")
@@ -195,10 +194,10 @@ La validazione applica controlli predefiniti. Puoi ridefinire l'attributo
 `validation_policy` per decidere quanto debbano essere rigorosi.
 
 ```python
-from PyOrchestrate.core.base import BaseClassConfig
-from PyOrchestrate.core.utilities.validation import ValidationPolicy
+from PyOrchestrate.agent import BaseAgent
+from PyOrchestrate.config import ValidationPolicy
 
-class Config(BaseClassConfig):
+class Config(BaseAgent.Config):
     threshold: int = 10
     validation_policy = ValidationPolicy(
         ignore_warnings=False,

@@ -10,7 +10,7 @@ Questi esempi usano l'interfaccia di comando ZeroMQ e l'indirizzo locale predefi
 Usa la modalità daemon quando l'orchestrator deve restare disponibile dopo la conclusione dei suoi agent:
 
 ```python
-from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
+from PyOrchestrate import Orchestrator, RunMode
 
 config = Orchestrator.Config(
     enable_command_interface=True,

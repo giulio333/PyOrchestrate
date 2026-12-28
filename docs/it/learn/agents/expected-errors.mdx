@@ -14,8 +14,7 @@ Questo programma funziona così com'è:
 import time
 
 from PyOrchestrate import DeploymentSpec, JobSpec, Orchestrator, ServiceSpec
-from PyOrchestrate.core.agent import BaseThreadAgent
-from PyOrchestrate.core.capabilities import ServiceError, capability
+from PyOrchestrate.agent import BaseThreadAgent, ServiceError, capability
 
 
 class OutOfStock(ServiceError):

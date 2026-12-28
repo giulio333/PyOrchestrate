@@ -13,8 +13,8 @@ hanno bisogno della stessa risorsa, gestita allo stesso modo.
 from typing import TextIO
 
 from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
-from PyOrchestrate.core.agent import BaseThreadAgent
-from PyOrchestrate.core.plugins import PluginProtocol
+from PyOrchestrate.agent import BaseThreadAgent
+from PyOrchestrate.plugins import PluginProtocol
 
 
 class ReportFile(PluginProtocol):
@@ -113,7 +113,7 @@ possa farlo, e nomina la prima che non rispetta. Passagli una funzione che crea 
 crea uno che non può partire:
 
 ```python
-from PyOrchestrate.core.plugins.testing import check_plugin
+from PyOrchestrate.plugins import check_plugin
 
 
 def test_report_file() -> None:

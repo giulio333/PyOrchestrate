@@ -6,9 +6,8 @@ description: Definisci attività finite, eseguile, correggile ed eseguile di nuo
 Un Job è un'attività che finisce. Lo definisci una volta, e ogni sua esecuzione fa un tentativo alla volta finché non riesce, viene annullata o non ha altri tentativi da fare: ne ha esaurito il numero massimo, o uno ha segnalato che riprovare è inutile. Questo Job genera un report e permette fino a due tentativi.
 
 ```python
-from PyOrchestrate import JobSpec, Orchestrator
-from PyOrchestrate.core.agent import BaseThreadAgent
-from PyOrchestrate.core.attempt import OutcomeKind
+from PyOrchestrate import JobSpec, Orchestrator, OutcomeKind
+from PyOrchestrate.agent import BaseThreadAgent
 
 
 class Report(BaseThreadAgent):
@@ -42,7 +41,7 @@ Usa `orchestrator.cancel("report")` per annullare un Job attivo. L'annullamento 
 Un Job lungo può dire alla [console web](/it/cli/web-interface) a che punto è, da 0 a 100:
 
 ```python
-from PyOrchestrate.core.agent import BaseProcessAgent
+from PyOrchestrate.agent import BaseProcessAgent
 
 
 class Import(BaseProcessAgent):
@@ -71,7 +70,7 @@ Applica un Job con lo stesso nome per cambiarne l'agent, la configurazione o il 
 
 ```python
 from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator, RunMode
-from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.agent import BaseThreadAgent
 
 
 class Download(BaseThreadAgent):

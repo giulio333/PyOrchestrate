@@ -1,6 +1,6 @@
 """What can go wrong with an order, and is not a bug."""
 
-from PyOrchestrate.core.capabilities import ServiceError
+from PyOrchestrate.agent import ServiceError
 
 
 class OutOfStock(ServiceError):

@@ -11,7 +11,7 @@ In this example, the orchestrator starts an agent that writes a message to the l
 
 ```python
 from PyOrchestrate import JobSpec, Orchestrator
-from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.agent import BaseThreadAgent
 
 class ReportAgent(BaseThreadAgent):
     def execute(self) -> None:

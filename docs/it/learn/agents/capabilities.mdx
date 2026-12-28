@@ -84,10 +84,8 @@ Decora un metodo con `@capability` e annota i parametri e il tipo restituito. Qu
 import threading
 import time
 
-from PyOrchestrate.core.agent import LoopingThreadAgent, PeriodicThreadAgent
-from PyOrchestrate.core.capabilities import capability
-from PyOrchestrate import DeploymentSpec, ServiceSpec
-from PyOrchestrate.core.orchestrator import Orchestrator
+from PyOrchestrate import DeploymentSpec, Orchestrator, ServiceSpec
+from PyOrchestrate.agent import LoopingThreadAgent, PeriodicThreadAgent, capability
 
 
 class Garden:
@@ -220,8 +218,7 @@ Gli argomenti vengono controllati rispetto allo schema prima che la richiesta ra
 from dataclasses import dataclass
 from typing import Literal
 
-from PyOrchestrate.core.agent import LoopingThreadAgent
-from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.agent import LoopingThreadAgent, capability
 
 
 @dataclass

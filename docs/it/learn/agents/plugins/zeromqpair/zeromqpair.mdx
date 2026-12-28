@@ -22,8 +22,8 @@ A differenza degli altri plugin ZeroMQ, `ZeroMQPair` permette di scegliere quale
 ### Peer A: apre l'indirizzo
 
 ```python
-from PyOrchestrate.core.agent import PeriodicProcessAgent
-from PyOrchestrate.core.plugins import ZeroMQPair
+from PyOrchestrate.agent import PeriodicProcessAgent
+from PyOrchestrate.plugins import ZeroMQPair
 
 
 class PairAgentA(PeriodicProcessAgent):
@@ -51,8 +51,8 @@ class PairAgentA(PeriodicProcessAgent):
 ### Peer B: si collega
 
 ```python
-from PyOrchestrate.core.agent import PeriodicProcessAgent
-from PyOrchestrate.core.plugins import ZeroMQPair
+from PyOrchestrate.agent import PeriodicProcessAgent
+from PyOrchestrate.plugins import ZeroMQPair
 
 
 class PairAgentB(PeriodicProcessAgent):

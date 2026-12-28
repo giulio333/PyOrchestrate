@@ -9,11 +9,10 @@ from PyOrchestrate import (
     DeploymentSpec,
     JobSpec,
     Orchestrator,
+    OutcomeKind,
     ServiceSpec,
 )
-from PyOrchestrate.core.agent import BaseThreadAgent
-from PyOrchestrate.core.attempt import OutcomeKind
-from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.agent import BaseThreadAgent, capability
 
 
 class ReportWorker(BaseThreadAgent):
