@@ -568,9 +568,7 @@ def test_capability_and_execute_call_a_service_together(tmp_path, pool):
 def test_reply_at_the_deadline_is_returned(pool):
     agent = Caller("caller")
     client = ServiceClient(agent, MessageChannel("thread"))
-    call = pool.submit(
-        client.call, "reports", "hold", {}, timeout=0.3, allow_side_effects=False
-    )
+    call = pool.submit(client.call, "reports", "hold", {}, timeout=0.3)
     request = agent.msg_channel.receive(timeout=5)
     with client._lock:
         # The reader takes the slot while the caller is giving up.
@@ -593,7 +591,7 @@ def test_interrupted_wait_leaves_nothing_behind():
     try:
         signal.setitimer(signal.ITIMER_REAL, 0.2)
         with pytest.raises(Interrupted):
-            client.call("reports", "hold", {}, timeout=5, allow_side_effects=False)
+            client.call("reports", "hold", {}, timeout=5)
         assert client._waiting == {}
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)

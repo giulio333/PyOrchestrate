@@ -341,13 +341,15 @@ class CapabilityBroker:
         caller: Caller | None,
         key: AttemptKey,
     ) -> ServiceCall:
-        """Read the request of an agent."""
+        """Read the request of an agent, which may call capabilities with side effects.
+
+        The agents are the user's own code: permissions are for callers from outside.
+        """
         service, capability = payload.get("service"), payload.get("capability")
-        consent, arguments = payload.get("allow_side_effects"), payload.get("arguments")
+        arguments = payload.get("arguments")
         if not (
             valid_name(service)
             and valid_name(capability)
-            and isinstance(consent, bool)
             and isinstance(arguments, str)
         ):
             raise CapabilityError("Invalid Service request", 400)
@@ -361,7 +363,7 @@ class CapabilityBroker:
             service,
             capability,
             args,
-            consent,
+            True,
             reply,
             deadline=reply.deadline,
             caller=caller,

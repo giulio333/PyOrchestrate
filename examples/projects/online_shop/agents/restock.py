@@ -21,9 +21,6 @@ class RestockWarehouse(BaseThreadAgent):
         """
         super().execute()
         stock = self.call_service(
-            "warehouse",
-            "add_stock",
-            {"quantity": self.config.pieces},
-            allow_side_effects=True,
+            "warehouse", "add_stock", {"quantity": self.config.pieces}
         )
         self.logger.info(f"Delivery done: {stock} pieces in stock")

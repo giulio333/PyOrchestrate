@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Dependencies](https://pyorchestrate.mintlify.app/learn/orchestrator/dependencies), a
   new page.
 
+- `call_service` has no `allow_side_effects` any more: an agent may call every capability,
+  those declared with `side_effects=True` too. The permissions of the CLI, the MCP server
+  and the HTTP gateway do not change. No released version has `call_service`; in code
+  written against `main`, remove the argument. See
+  [Permissions](https://pyorchestrate.mintlify.app/learn/agents/capabilities#permissions).
+
 - Every public name has one import path, without `core`. `PyOrchestrate.agent` has the agent
   classes, `capability` and the errors, `PyOrchestrate.plugins` the plugins and
   `check_plugin`, `PyOrchestrate.config` the logger and validation settings.

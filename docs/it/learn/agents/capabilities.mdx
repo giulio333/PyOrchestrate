@@ -59,7 +59,6 @@ Un timeout termina l'attesa del chiamante. La replica resta occupata finché non
 | Codice | Significato |
 | --- | --- |
 | 400 | Argomenti o richiesta non validi |
-| 403 | La capability richiede `allow_side_effects=True` |
 | 404 | Service o capability sconosciuti |
 | 409 | Nessuna replica è pronta quando arriva la chiamata |
 | 422 | Un [errore previsto](/it/learn/agents/expected-errors) della capability, come `ServiceError` |
@@ -179,7 +178,7 @@ Il decoratore accetta tre impostazioni; consulta il [riferimento API](/api/capab
 | Impostazione | Predefinito | Significato |
 |---|---|---|
 | `description` | obbligatoria | Cosa fa la capability. È tutto ciò che un client, incluso un modello AI, sa su di essa; vedi [Scrivere le descrizioni](#scrivere-le-descrizioni) |
-| `side_effects` | `False` | Indica se la chiamata modifica lo stato anziché limitarsi a leggerlo. Determina il permesso necessario; vedi [Permessi](#permessi) |
+| `side_effects` | `False` | Indica se la chiamata modifica lo stato anziché limitarsi a leggerlo. Determina il permesso necessario a una chiamata dall'esterno; vedi [Permessi](#permessi) |
 | `timeout` | `30.0` | Secondi di attesa del risultato da parte del chiamante, da quando una replica ha la chiamata; vedi [Timeout](#timeout) |
 | `errors` | `()` | Gli [errori previsti](/it/learn/agents/expected-errors) che chi chiama può ricevere, mostrati a chi legge la capability |
 
@@ -296,6 +295,8 @@ Due comandi e un permesso, tutti configurati tramite [`allowed_commands`](/it/cl
 | `invoke-control` | Chiamare anche le capability dichiarate con `side_effects=True`. È un permesso, non un comando: ha effetto solo insieme a `invoke` |
 
 Una chiamata a una capability con effetti collaterali senza `invoke-control` viene rifiutata con `403`.
+
+Questi permessi valgono per chi chiama dall'esterno. Un agent che usa `call_service` può chiamare ogni capability, quindi dichiara `side_effects=True` anche su una capability che modifica qualcosa solo tramite un altro Service: nient'altro lo segnala ai client.
 
 | `allowed_commands` | `capabilities` | `invoke` | `invoke-control` |
 |---|---|---|---|

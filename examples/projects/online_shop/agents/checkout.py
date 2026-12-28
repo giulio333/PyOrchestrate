@@ -44,10 +44,5 @@ class Checkout(BaseThreadAgent):
             ServiceError: `OutOfStock`, raised by the warehouse.
             CapabilityError: If the warehouse cannot be called or fails.
         """
-        self.call_service(
-            "warehouse",
-            "take_stock",
-            {"quantity": quantity},
-            allow_side_effects=True,
-        )
+        self.call_service("warehouse", "take_stock", {"quantity": quantity})
         return quantity * self.config.price
