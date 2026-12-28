@@ -18,7 +18,7 @@ import uvicorn
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, ServiceSpec
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
-from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.core.capabilities import ServiceError, capability
 from PyOrchestrate.web_interface.gateway import RouteSpec, create_gateway_app
 from test.test_internal_service import running_engine
 from test.test_workload_lifecycle import wait_for
@@ -98,6 +98,12 @@ def path_route(*names, path="/reports", effects=()):
         capabilities=names,
         side_effect_capabilities=effects,
     )
+
+
+class TooLong(ServiceError):
+    """The title is too long."""
+
+    reason = "too_long"
 
 
 class Worker(BaseThreadAgent):
@@ -266,7 +272,7 @@ def test_gateway_validate_arguments_and_hide_internal_capabilities(engine):
 class Publisher(Worker):
     executions: list[str]
 
-    @capability(description="Summarize a report")
+    @capability(description="Summarize a report", errors=[TooLong])
     def summarize(self, title: str) -> str:
         self.executions.append(title)
         return f"{title} summarized"
@@ -307,6 +313,12 @@ def test_get_describes_the_route(engine):
                         "additionalProperties": False,
                     },
                     "output_schema": {"type": "string"},
+                    "errors": [
+                        {
+                            "reason": "too_long",
+                            "description": "The title is too long.",
+                        }
+                    ],
                 }
             ],
         }

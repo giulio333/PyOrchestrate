@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import inspect
 import weakref
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from collections.abc import Sequence
 from typing import Any, Callable, TypeVar, get_type_hints
 
-from PyOrchestrate.core.capabilities.errors import CapabilityError
+from PyOrchestrate.core.capabilities.errors import CapabilityError, ServiceError
 from PyOrchestrate.core.capabilities.schema import (
     check_json,
     from_json,
@@ -15,7 +16,13 @@ from PyOrchestrate.core.capabilities.schema import (
     to_json,
 )
 
-__all__ = ["capability", "CapabilityError", "CapabilitySpec", "collect_capabilities"]
+__all__ = [
+    "capability",
+    "CapabilityError",
+    "CapabilitySpec",
+    "ErrorSpec",
+    "collect_capabilities",
+]
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -27,10 +34,15 @@ class _Options:
     description: str
     side_effects: bool
     timeout: float
+    errors: object
 
 
 def capability(
-    *, description: str, side_effects: bool = False, timeout: float = 30.0
+    *,
+    description: str,
+    side_effects: bool = False,
+    timeout: float = 30.0,
+    errors: Sequence[type[ServiceError]] = (),
 ) -> Callable[[F], F]:
     """Declare an agent method as a capability an AI client can call.
 
@@ -46,17 +58,36 @@ def capability(
             replica takes the call; past it the caller gets a 504. A call not
             started by then is never started; one already running is not
             interrupted and runs to its end. Must be positive.
+        errors: The expected errors a caller may receive, those that come from
+            another Service included: subclasses of
+            :class:`~PyOrchestrate.core.capabilities.ServiceError`, each with a
+            ``reason`` of its own. They are shown with their docstring to whoever
+            reads the capability. A call never looks at them: one that is not
+            here reaches the caller just the same.
 
     Returns:
         A decorator that attaches the metadata to the method.
     """
-    options = _Options(description, side_effects, timeout)
+    options = _Options(description, side_effects, timeout, errors)
 
     def decorate(method: F) -> F:
         setattr(method, _ATTRIBUTE, options)
         return method
 
     return decorate
+
+
+@dataclass(frozen=True)
+class ErrorSpec:
+    """An expected error that a capability declares.
+
+    Attributes:
+        reason: The code a caller reads.
+        description: The docstring of its class, or None.
+    """
+
+    reason: str
+    description: str | None
 
 
 @dataclass(frozen=True)
@@ -74,6 +105,7 @@ class CapabilitySpec:
         output_schema: JSON Schema of the result.
         hints: Resolved type hints (``"return"`` included); not compared or
             shown in ``repr``.
+        errors: The expected errors it declares, in the order written.
     """
 
     name: str
@@ -83,6 +115,7 @@ class CapabilitySpec:
     input_schema: dict[str, Any]
     output_schema: dict[str, Any]
     hints: dict[str, Any] = field(compare=False, repr=False)
+    errors: tuple[ErrorSpec, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         """Return the JSON-serializable description (no type hints)."""
@@ -93,6 +126,7 @@ class CapabilitySpec:
             "timeout": self.timeout,
             "input_schema": self.input_schema,
             "output_schema": self.output_schema,
+            "errors": [asdict(error) for error in self.errors],
         }
 
     def check_arguments(self, args: dict[str, Any]) -> None:
@@ -228,7 +262,26 @@ def _spec_from_function(name: str, method: Any, options: _Options) -> Capability
         },
         output_schema=_schema("return", hints["return"]),
         hints=hints,
+        errors=_error_specs(options.errors),
     )
+
+
+def _error_specs(errors: object) -> tuple[ErrorSpec, ...]:
+    if not isinstance(errors, (list, tuple)):
+        raise TypeError(f"errors must be a list, got {errors!r}")
+    specs: dict[str, ErrorSpec] = {}
+    for item in errors:
+        if (
+            not isinstance(item, type)
+            or not issubclass(item, ServiceError)
+            or item is ServiceError
+        ):
+            raise TypeError(f"in errors, {item!r} is not a subclass of ServiceError")
+        if item.reason in specs:
+            raise TypeError(f"in errors, two have the reason '{item.reason}'")
+        doc = item.__doc__ and inspect.cleandoc(item.__doc__)
+        specs[item.reason] = ErrorSpec(item.reason, doc or None)
+    return tuple(specs.values())
 
 
 def _check_parameter(parameter: inspect.Parameter) -> None:

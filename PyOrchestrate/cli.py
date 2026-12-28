@@ -10,7 +10,11 @@ from pathlib import Path
 from typing import Dict, List, Any, Optional
 
 from PyOrchestrate import __version__
-from PyOrchestrate._cli_agents import format_class_card, format_class_list
+from PyOrchestrate._cli_agents import (
+    first_paragraph,
+    format_class_card,
+    format_class_list,
+)
 from PyOrchestrate.client import WORKLOAD_COMMANDS, OrchestratorUnavailable, request
 from PyOrchestrate.manifest.yaml_loader import DEFAULT_AGENTS, DEFAULT_MANIFEST
 
@@ -810,6 +814,16 @@ class OutputFormatter:
             if replicas:
                 titles = ("REPLICA", "STATE", "READY", "BUSY")
                 parts.append(OutputFormatter._aligned([titles, *replicas]))
+            errors = [
+                (spec["name"], error["reason"], first_paragraph(error["description"]))
+                for entry in services
+                for spec in entry["capabilities"]
+                for error in spec.get("errors", ())
+            ]
+            if errors:
+                heads = ("CAPABILITY", "EXPECTED ERROR", "MEANING")
+                told = [(*names, meaning or "-") for *names, meaning in errors]
+                parts.append(OutputFormatter._aligned([heads, *told]))
         elif data["without_service"]:
             names = ", ".join(data["without_service"])
             parts.append(f"Without a Service, so they cannot be called: {names}")

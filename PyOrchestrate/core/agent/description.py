@@ -41,7 +41,7 @@ from PyOrchestrate.core.agent.template_info import (
     template_of,
     user_classes,
 )
-from PyOrchestrate.core.capabilities.declaration import collect_capabilities
+from PyOrchestrate.core.capabilities.declaration import ErrorSpec, collect_capabilities
 
 _LONGEST_DOC = 4000
 _CONFIG_LABELS = {
@@ -97,6 +97,8 @@ class DescribedCapability:
     """JSON Schema of the arguments, without their defaults."""
     output_schema: dict[str, Any]
     """JSON Schema of the result."""
+    errors: tuple[ErrorSpec, ...]
+    """The expected errors it declares."""
 
 
 @dataclass(frozen=True)
@@ -420,6 +422,7 @@ def describe_agent_class(cls: type) -> ClassDescription:
                     spec.timeout,
                     spec.input_schema,
                     spec.output_schema,
+                    spec.errors,
                 )
             )
     told = {hook.name for hook in template.hooks} | set(template.managed)

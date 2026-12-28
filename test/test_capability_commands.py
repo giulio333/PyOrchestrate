@@ -1,5 +1,6 @@
 """The `capabilities` and `invoke` commands of the command interface."""
 
+import re
 import threading
 import time
 from contextlib import contextmanager
@@ -7,10 +8,11 @@ from typing import Any, Callable, Iterator
 
 import pytest
 
+from PyOrchestrate.cli import CLIApplication
 from PyOrchestrate.client import request
 from PyOrchestrate import AgentTemplate, DeploymentSpec, ServiceSpec
 from PyOrchestrate.core.agent import LoopingThreadAgent
-from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.core.capabilities import ServiceError, capability
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.utilities.command_handler import CommandPermissions
 from test.submitting import free_address
@@ -38,6 +40,37 @@ class Valve(LoopingThreadAgent):
     @capability(description="Open the valve of a zone.", side_effects=True)
     def open(self, zone: str) -> str:
         return f"open {zone}"
+
+
+class OutOfStock(ServiceError):
+    """There are fewer pieces than asked.
+
+    The data tells how many are left.
+    """
+
+    reason = "out_of_stock"
+
+
+class Closed(ServiceError):
+    reason = "closed"
+
+
+class Shop(LoopingThreadAgent):
+    def cycle(self) -> None:
+        super().cycle()
+        time.sleep(0.01)
+
+    @capability(description="Take pieces.", errors=[OutOfStock, Closed])
+    def take(self) -> int:
+        raise OutOfStock("Only 2 left", data={"left": 2})
+
+    @capability(description="Close the shop.")
+    def close(self) -> None:
+        raise Closed("Closed today")
+
+    @capability(description="Fail with a bug.")
+    def bug(self) -> None:
+        raise RuntimeError("broken")
 
 
 class Plain(LoopingThreadAgent):
@@ -354,3 +387,35 @@ def test_preset_contents():
     assert CommandPermissions.get_preset("development") == (
         CommandPermissions.ALL_COMMANDS
     )
+
+
+@pytest.fixture
+def shop(scene) -> str:
+    orchestrator, address = scene
+    orchestrator.apply_service(ServiceSpec("shop", "shop"))
+    orchestrator.apply(DeploymentSpec("shop", AgentTemplate(Shop), 1))
+    wait_for(lambda: orchestrator.capability_broker.is_ready("shop"))
+    return address
+
+
+def printed(capfd, address: str, *arguments: str) -> str:
+    capfd.readouterr()
+    CLIApplication().run([*arguments, "--socket", address])
+    return capfd.readouterr().out
+
+
+def test_the_expected_errors_are_listed(shop, capfd):
+    declared = {spec["name"]: spec for spec in listed(shop, "shop")["capabilities"]}
+    assert [error["reason"] for error in declared["take"]["errors"]] == [
+        "out_of_stock",
+        "closed",
+    ]
+    lines = printed(capfd, shop, "capabilities", "shop").splitlines()
+    table = [re.split(r"\s{2,}", line) for line in lines]
+    at = table.index(["CAPABILITY", "EXPECTED ERROR", "MEANING"])
+    assert table[at + 1 :] == [
+        ["take", "out_of_stock", "There are fewer pieces than asked."],
+        ["take", "closed", "-"],
+    ]
+    assert "EXPECTED ERROR" not in printed(capfd, shop, "capabilities", "taps")
+    assert "EXPECTED ERROR" not in printed(capfd, shop, "capabilities")

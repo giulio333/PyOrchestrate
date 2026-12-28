@@ -26,6 +26,7 @@ from mcp.types import (
 from pydantic import Field, StrictInt
 
 from PyOrchestrate import __version__
+from PyOrchestrate._cli_agents import told_error
 from PyOrchestrate.client import OrchestratorUnavailable, request
 
 logger = logging.getLogger(__name__)
@@ -231,9 +232,13 @@ class _CapabilityServer(MCPServer[Any]):
 
 def _capability_tool(name: str, spec: Dict[str, Any]) -> Tool:
     """Describe one capability as an MCP tool."""
+    description = spec.get("description")
+    if errors := spec.get("errors"):
+        listed = "\n".join(f"- {told_error(error)}" for error in errors)
+        description = f"{description}\n\nExpected errors:\n{listed}"
     return Tool(
         name=name,
-        description=spec.get("description"),
+        description=description,
         input_schema=spec["input_schema"],
         annotations=_SIDE_EFFECTS if spec.get("side_effects") else _READ_ONLY,
     )
