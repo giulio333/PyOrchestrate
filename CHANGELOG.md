@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `pyorchestrate run`, `validate` and `apply` read `orchestrator.yaml` when `-f` is not
+  given, and `run` and `validate` take the agents from `agents` when `--agents` is not
+  given. Inside a project with these names, `pyorchestrate run` is enough. When one of
+  them is missing, the error says which option to pass.
+
+- `--agents` of `pyorchestrate validate` and `run` takes a package with one file per
+  agent: the manifest can name the classes that its `__init__.py` imports from its own
+  files. Before, only `package:ATTRIBUTE` worked.
+
 - The header of the web console shows the PyOrchestrate version of the orchestrator
   next to its address, and both versions when `pyorchestrate-web` runs another one.
   The `commands` command answers with `version`, and `/api/console` has

@@ -291,6 +291,129 @@ def test_unusable_agents_reference_is_a_manifest_error(
         load_agents(reference, app_dir=agents_dir(tmp_path))
 
 
+def agents_package(tmp_path: Path, init: str | None, **modules: str) -> Path:
+    """Write the package ``pkg_agents`` and return the directory it is in."""
+    package = tmp_path / "pkg_agents"
+    package.mkdir()
+    if init is not None:
+        (package / "__init__.py").write_text(init)
+    for name, source in modules.items():
+        (package / f"{name}.py").write_text(source)
+    return tmp_path
+
+
+def test_package_exposes_the_agents_of_its_submodules(tmp_path, clean_imports):
+    folder = agents_package(
+        tmp_path,
+        "from outside import Outsider\nfrom pkg_agents.work import Worker\n",
+        work=AGENTS_MODULE,
+    )
+    (folder / "outside.py").write_text(
+        "from PyOrchestrate.core.agent import BaseThreadAgent\n"
+        "class Outsider(BaseThreadAgent):\n"
+        "    def execute(self): super().execute()\n"
+    )
+
+    assert list(load_agents("pkg_agents", app_dir=folder)) == ["Worker"]
+
+
+@pytest.mark.parametrize("init", ["", None])
+def test_empty_package_says_where_to_import_the_agents(tmp_path, clean_imports, init):
+    folder = agents_package(tmp_path, init, work=AGENTS_MODULE)
+
+    with pytest.raises(ManifestError, match="import them in") as refused:
+        load_agents("pkg_agents", app_dir=folder)
+    # The whole path: an installed package may have the same name.
+    init_file = folder.resolve() / "pkg_agents" / "__init__.py"
+    assert str(init_file) in str(refused.value)
+
+
+def test_two_agents_with_one_name_are_refused(tmp_path, clean_imports):
+    init = (
+        "from pkg_agents.one import Worker\n"
+        "from pkg_agents.two import Worker as Other\n"
+    )
+    folder = agents_package(tmp_path, init, one=AGENTS_MODULE, two=AGENTS_MODULE)
+
+    with pytest.raises(ManifestError, match="Worker.*pkg_agents.one.*pkg_agents.two"):
+        load_agents("pkg_agents", app_dir=folder)
+
+
+def test_package_can_replace_an_agent_of_its_submodules(tmp_path, clean_imports):
+    init = "from pkg_agents.work import Worker as Old\nclass Worker(Old): ...\n"
+    folder = agents_package(tmp_path, init, work=AGENTS_MODULE)
+
+    agents = load_agents("pkg_agents", app_dir=folder)
+
+    assert agents["Worker"].__module__ == "pkg_agents"
+
+
+def test_two_classes_with_one_name_in_a_module_are_accepted(tmp_path, clean_imports):
+    made = "\ndef make():\n    class Made(Worker): ...\n    return Made\n"
+    (tmp_path / "made_agents.py").write_text(
+        AGENTS_MODULE + made + "First = make()\nLast = make()\n"
+    )
+
+    agents = load_agents("made_agents", app_dir=tmp_path)
+
+    assert agents["Made"] is sys.modules["made_agents"].Last
+
+
+def test_run_starts_a_process_agent_of_a_package(tmp_path):
+    agents_package(tmp_path, "from pkg_agents.work import Worker\n", work=AGENTS_MODULE)
+    (tmp_path / "app.yaml").write_text(WORKER)
+    port = free_port()
+
+    with running(
+        *("-f", "app.yaml", "--agents", "pkg_agents"),
+        *("--command-port", str(port)),
+        cwd=tmp_path,
+    ) as process:
+        assert first_line(process) == "Manifest started"
+        wait_ready(port, "workers", 1)
+        process.send_signal(signal.SIGINT)
+        assert process.wait(20) == 0
+
+
+def test_validate_finds_the_default_files(tmp_path):
+    (tmp_path / "agents.py").write_text(AGENTS_MODULE)
+    (tmp_path / "orchestrator.yaml").write_text(WORKER)
+
+    result = run_cli("validate", cwd=tmp_path)
+
+    assert (result.returncode, result.stdout) == (0, "Manifest valid\n")
+
+
+@pytest.mark.parametrize("command", ["validate", "run", "apply"])
+def test_missing_default_manifest_suggests_the_option(tmp_path, command):
+    result = run_cli(command, cwd=tmp_path)
+
+    assert result.returncode == 1
+    assert "orchestrator.yaml: not found in this directory" in result.stderr
+    assert "pass -f" in result.stderr
+
+
+def test_missing_default_agents_suggests_the_option(tmp_path):
+    (tmp_path / "orchestrator.yaml").write_text(WORKER)
+
+    result = run_cli("validate", cwd=tmp_path)
+
+    assert result.returncode == 1
+    assert f"no module 'agents' in {tmp_path.resolve()}" in result.stderr
+    assert "pass --agents" in result.stderr
+
+
+def test_agents_that_miss_a_library_name_the_library(tmp_path):
+    (tmp_path / "orchestrator.yaml").write_text(WORKER)
+    (tmp_path / "agents.py").write_text("import absent_library\n")
+
+    result = run_cli("validate", cwd=tmp_path)
+
+    assert result.returncode == 1
+    assert "absent_library" in result.stderr
+    assert "pass --agents" not in result.stderr
+
+
 def test_validate_and_run_reject_before_startup(tmp_path):
     with listener() as busy:
         valid = example_copy(tmp_path, busy)

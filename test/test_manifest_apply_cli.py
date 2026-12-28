@@ -96,6 +96,24 @@ def started(folder: Path, replicas: int = 1) -> Iterator[Running]:
         yield app
 
 
+def test_run_and_apply_use_the_default_files(tmp_path):
+    port = free_port()
+    commands = f"orchestrator: {{commands: {{port: {port}, allow: development}}}}\n"
+    manifest = tmp_path / "orchestrator.yaml"
+    manifest.write_text(WORKER + commands)
+    (tmp_path / "agents.py").write_text(AGENTS)
+
+    with running(cwd=tmp_path) as process:
+        assert first_line(process) == "Manifest started"
+        wait_ready(port, "workers", 1)
+        manifest.write_text(WORKER.replace("replicas: 1", "replicas: 2") + commands)
+        result = run_cli("apply", "--socket", f"tcp://127.0.0.1:{port}", cwd=tmp_path)
+        assert result.returncode == 0, result.stderr
+        wait_ready(port, "workers", 2)
+        process.send_signal(signal.SIGINT)
+        assert process.wait(20) == 0
+
+
 def reading(gateway_port: int) -> dict:
     call = urllib.request.Request(
         f"http://127.0.0.1:{gateway_port}/disk/system",

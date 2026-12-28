@@ -122,15 +122,18 @@ whose agent checks the free space of two disks. The directory holds
 
 ```bash
 cd examples/manifest/disk_monitor
-pyorchestrate validate -f orchestrator.yaml --agents agents
-pyorchestrate run -f orchestrator.yaml --agents agents
+pyorchestrate validate
+pyorchestrate run
 ```
+
+They read `orchestrator.yaml` and import `agents` from the current directory. For other
+names, pass `-f` and `--agents`: `pyorchestrate run -f prod.yaml --agents my_agents`.
 
 | Option | Description |
 |---|---|
-| `-f`, `--file` | The manifest |
-| `--agents MODULE` | Python module to import, written as in an `import` statement: `my_agents` for `my_agents.py`. The manifest can name the concrete agent classes defined in it, not the ones it imports |
-| `--agents MODULE:ATTRIBUTE` | A mapping of names to agent classes in that module, for names that survive a class rename or agents spread over several modules |
+| `-f`, `--file` | The manifest. Defaults to `orchestrator.yaml` |
+| `--agents MODULE` | Python module to import, written as in an `import` statement: `my_agents` for `my_agents.py`. Defaults to `agents`. The manifest can name the concrete agent classes defined in it. When `MODULE` is a directory with one file per agent, it can name those that its `__init__.py` imports from these files. For classes imported from elsewhere, use `MODULE:ATTRIBUTE` |
+| `--agents MODULE:ATTRIBUTE` | A mapping of names to agent classes in that module, for names that survive a class rename |
 | `--app-dir` | Directory `MODULE` is imported from. Defaults to the current one |
 | `--command-port` | `run` only. Port of the command interface, in place of the one in the manifest. It also opens the interface when the manifest has no `commands` section |
 
@@ -190,8 +193,8 @@ Edit the file, then apply it to the running orchestrator from another terminal.
 The process keeps running, and only what differs from its current state changes:
 
 ```bash
-pyorchestrate apply -f orchestrator.yaml --dry-run
-pyorchestrate apply -f orchestrator.yaml --wait 60
+pyorchestrate apply --dry-run
+pyorchestrate apply --wait 60
 ```
 
 ```text
@@ -214,7 +217,7 @@ changes from a form.
 
 | Option | Description |
 |---|---|
-| `-f`, `--file` | The complete manifest, not only the part that changed |
+| `-f`, `--file` | The complete manifest, not only the part that changed. Defaults to `orchestrator.yaml` |
 | `--socket` | Address of the command interface, `tcp://127.0.0.1:5555` by default |
 | `--dry-run` | Show the changes without applying them |
 | `--prune` | Remove the resources that are no longer in the file. Without it, a file that removes something is refused and the resources are listed |

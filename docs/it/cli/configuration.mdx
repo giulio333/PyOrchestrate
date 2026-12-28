@@ -121,15 +121,18 @@ il cui agent controlla lo spazio libero di due dischi. La cartella contiene
 
 ```bash
 cd examples/manifest/disk_monitor
-pyorchestrate validate -f orchestrator.yaml --agents agents
-pyorchestrate run -f orchestrator.yaml --agents agents
+pyorchestrate validate
+pyorchestrate run
 ```
+
+Leggono `orchestrator.yaml` e importano `agents` dalla cartella corrente. Se i nomi sono
+altri, passa `-f` e `--agents`: `pyorchestrate run -f prod.yaml --agents my_agents`.
 
 | Opzione | Descrizione |
 |---|---|
-| `-f`, `--file` | Il manifest |
-| `--agents MODULE` | Modulo Python da importare, scritto come in un'istruzione `import`: `my_agents` per `my_agents.py`. Il manifest può indicare le classi di agent concrete definite nel modulo, non quelle che il modulo importa |
-| `--agents MODULE:ATTRIBUTE` | Una mappa da nomi a classi di agent in quel modulo, per avere nomi che resistono a una rinomina della classe o agent distribuiti in più moduli |
+| `-f`, `--file` | Il manifest. Il valore predefinito è `orchestrator.yaml` |
+| `--agents MODULE` | Modulo Python da importare, scritto come in un'istruzione `import`: `my_agents` per `my_agents.py`. Il valore predefinito è `agents`. Il manifest può indicare le classi di agent concrete definite nel modulo. Quando `MODULE` è una cartella con un file per agent, può indicare quelle che il suo `__init__.py` importa da questi file. Per le classi importate da altrove, usa `MODULE:ATTRIBUTE` |
+| `--agents MODULE:ATTRIBUTE` | Una mappa da nomi a classi di agent in quel modulo, per avere nomi che resistono a una rinomina della classe |
 | `--app-dir` | Cartella da cui importare `MODULE`. Il valore predefinito è quella corrente |
 | `--command-port` | Solo per `run`. Porta dell'interfaccia di comando, al posto di quella del manifest. Apre l'interfaccia anche quando il manifest non ha una sezione `commands` |
 
@@ -189,8 +192,8 @@ Modifica il file, poi applicalo all'orchestrator in esecuzione da un altro termi
 Il processo resta attivo e cambia solo ciò che differisce dal suo stato attuale:
 
 ```bash
-pyorchestrate apply -f orchestrator.yaml --dry-run
-pyorchestrate apply -f orchestrator.yaml --wait 60
+pyorchestrate apply --dry-run
+pyorchestrate apply --wait 60
 ```
 
 ```text
@@ -213,7 +216,7 @@ fa le stesse modifiche da un modulo.
 
 | Opzione | Descrizione |
 |---|---|
-| `-f`, `--file` | Il manifest completo, non solo la parte modificata |
+| `-f`, `--file` | Il manifest completo, non solo la parte modificata. Il valore predefinito è `orchestrator.yaml` |
 | `--socket` | Indirizzo dell'interfaccia di comando, `tcp://127.0.0.1:5555` per impostazione predefinita |
 | `--dry-run` | Mostra le modifiche senza applicarle |
 | `--prune` | Rimuove le risorse che non sono più nel file. Senza questa opzione, un file che rimuove qualcosa viene rifiutato e le risorse vengono elencate |

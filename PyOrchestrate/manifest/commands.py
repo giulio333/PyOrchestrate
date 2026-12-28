@@ -13,6 +13,7 @@ from pathlib import Path
 import signal
 import sys
 from threading import Thread
+from types import ModuleType
 from typing import NoReturn
 
 from PyOrchestrate.core.agent.base_agent import AgentProtocol, BaseAgent
@@ -44,13 +45,41 @@ def _is_agent(value: object) -> bool:
     )
 
 
+def _agents_of(module: ModuleType, where: str) -> dict[str, type[AgentProtocol]]:
+    """Collect the agents a module defines, or a package takes from its own files."""
+    found = [value for value in vars(module).values() if _is_agent(value)]
+    own = {cls.__name__: cls for cls in found if cls.__module__ == module.__name__}
+    imported: dict[str, type[AgentProtocol]] = {}
+    for cls in found:
+        # What the package defines itself replaces what it imports.
+        if cls.__name__ in own or not cls.__module__.startswith(f"{module.__name__}."):
+            continue
+        known = imported.setdefault(cls.__name__, cls)
+        if known is not cls:
+            raise ManifestError(
+                f"{where}: {cls.__name__!r} is defined in both {known.__module__} "
+                f"and {cls.__module__}; use MODULE:ATTRIBUTE to name them"
+            )
+    if own or imported:
+        return own | imported
+    if hasattr(module, "__path__"):
+        # The whole path, because an installed package may have the same name.
+        init = Path(list(module.__path__)[0], "__init__.py")
+        raise ManifestError(
+            f"{where}: the package exposes no concrete agent class of its own files: "
+            f"import them in {init}"
+        )
+    raise ManifestError(f"{where}: the module defines no concrete agent class")
+
+
 def load_agents(reference: str, *, app_dir: Path) -> Mapping[str, type[AgentProtocol]]:
     """Import the agent classes a manifest may name.
 
     Args:
         reference: ``module`` for the concrete agent classes defined in that
-            module, by class name; ``module:attribute`` for a mapping of names
-            to agent classes. The module is imported, so it runs as code.
+            module or, for a package, defined in its submodules and imported by
+            it, by class name; ``module:attribute`` for a mapping of names to
+            agent classes. The module is imported, so it runs as code.
         app_dir: Directory put first on ``sys.path``. Agent processes inherit it.
 
     Returns:
@@ -65,18 +94,16 @@ def load_agents(reference: str, *, app_dir: Path) -> Mapping[str, type[AgentProt
     try:
         module = import_module(name)
     except (Exception, SystemExit) as error:
+        if isinstance(error, ModuleNotFoundError) and error.name == name:
+            raise ManifestError(
+                f"{where}: no module {name!r} in {app_dir.resolve()}; "
+                "pass --agents or --app-dir"
+            ) from error
         raise ManifestError(
             f"{where}: cannot import {name!r}: {type(error).__name__}: {error}"
         ) from error
     if not separator:
-        agents = {
-            value.__name__: value
-            for value in vars(module).values()
-            if _is_agent(value) and value.__module__ == module.__name__
-        }
-        if not agents:
-            raise ManifestError(f"{where}: the module defines no concrete agent class")
-        return agents
+        return _agents_of(module, where)
     mapping = getattr(module, attribute, None)
     if (
         not isinstance(mapping, Mapping)

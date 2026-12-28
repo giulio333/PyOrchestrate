@@ -12,6 +12,7 @@ from typing import Dict, List, Any, Optional
 from PyOrchestrate import __version__
 from PyOrchestrate._cli_agents import format_class_card, format_class_list
 from PyOrchestrate.client import WORKLOAD_COMMANDS, OrchestratorUnavailable, request
+from PyOrchestrate.manifest.yaml_loader import DEFAULT_AGENTS, DEFAULT_MANIFEST
 
 
 class CLIConstants:
@@ -520,15 +521,20 @@ class ArgumentParser:
         ):
             parser = subparsers.add_parser(name, help=summary)
             parser.add_argument(
-                "-f", "--file", type=Path, required=True, help="Manifest to read"
+                "-f",
+                "--file",
+                type=Path,
+                default=Path(DEFAULT_MANIFEST),
+                help=f"Manifest to read (default: {DEFAULT_MANIFEST})",
             )
             parser.add_argument(
                 "--agents",
-                required=True,
+                default=DEFAULT_AGENTS,
                 metavar="MODULE[:ATTRIBUTE]",
                 help=(
-                    "Python module defining the agent classes the manifest names, "
-                    "or a mapping of names to classes inside it"
+                    "Python module or package with the agent classes the manifest names, "
+                    "or a mapping of names to classes inside it "
+                    f"(default: {DEFAULT_AGENTS})"
                 ),
             )
             parser.add_argument(
@@ -561,7 +567,11 @@ class ArgumentParser:
             "apply", help="Apply a changed YAML manifest to the running orchestrator"
         )
         parser.add_argument(
-            "-f", "--file", type=Path, required=True, help="Manifest to read"
+            "-f",
+            "--file",
+            type=Path,
+            default=Path(DEFAULT_MANIFEST),
+            help=f"Manifest to read (default: {DEFAULT_MANIFEST})",
         )
         parser.add_argument(
             "--socket",

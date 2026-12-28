@@ -13,13 +13,13 @@ In `orchestrator.yaml`, `config` holds the settings of one Deployment, and
 Run these from this directory. Check the file:
 
 ```bash
-uv run --extra manifest pyorchestrate validate -f orchestrator.yaml --agents agents
+uv run --extra manifest pyorchestrate validate
 ```
 
 Start it, and stop it with Ctrl+C:
 
 ```bash
-uv run --extra manifest --extra web pyorchestrate run -f orchestrator.yaml --agents agents
+uv run --extra manifest --extra web pyorchestrate run
 ```
 
 It keeps running, so ask for the latest reading from another terminal:
@@ -40,7 +40,7 @@ Deployments. Change it to `100.0` and apply the file from another terminal, with
 stopping anything:
 
 ```bash
-uv run --extra manifest pyorchestrate apply -f orchestrator.yaml --wait 30
+uv run --extra manifest pyorchestrate apply --wait 30
 ```
 
 Both agents are replaced, every disk now counts as low, and `/disk/system` answers

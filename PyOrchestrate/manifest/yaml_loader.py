@@ -3,6 +3,12 @@
 import json
 from pathlib import Path
 
+DEFAULT_MANIFEST = "orchestrator.yaml"
+"""Manifest the CLI reads, in the current directory, when it is given none."""
+
+DEFAULT_AGENTS = "agents"
+"""Module, or package, the CLI takes the agent classes from when it is given none."""
+
 MAX_BYTES = 256 * 1024
 """Largest manifest accepted, in bytes."""
 
@@ -76,6 +82,13 @@ def load_manifest(path: Path) -> dict[str, object]:
     try:
         with path.open("rb") as file:
             raw = file.read(MAX_BYTES + 1)
+    except FileNotFoundError as error:
+        reason = error.strerror
+        if path == Path(DEFAULT_MANIFEST):
+            reason = (
+                "not found in this directory; go to the one of the project or pass -f"
+            )
+        raise ManifestError(f"{path}: {reason}") from error
     except OSError as error:
         raise ManifestError(f"{path}: {error.strerror or 'cannot be read'}") from error
     if len(raw) > MAX_BYTES:
