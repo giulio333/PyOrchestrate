@@ -9,7 +9,11 @@ from time import time
 from typing import TYPE_CHECKING, Any, TypeGuard
 from uuid import uuid4
 
-from PyOrchestrate.core.capabilities.errors import AgentStoppingError, CapabilityError
+from PyOrchestrate.core.capabilities.errors import (
+    AgentStoppingError,
+    CapabilityError,
+    received_error,
+)
 from PyOrchestrate.core.utilities.event import AgentEvent
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
 
@@ -186,7 +190,14 @@ class ServiceClient:
         if reply is None:
             return
         if payload["code"]:
-            reply.set_exception(CapabilityError(payload["error"], payload["code"]))
+            reply.set_exception(
+                received_error(
+                    payload["error"],
+                    payload["code"],
+                    payload["reason"],
+                    payload["error_data"],
+                )
+            )
         else:
             reply.set_result(payload["data"]["result"])
 

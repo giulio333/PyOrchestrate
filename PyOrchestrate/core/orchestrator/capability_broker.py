@@ -17,6 +17,7 @@ from PyOrchestrate.core.capabilities import (
     CapabilitySpec,
     capability_request,
 )
+from PyOrchestrate.core.capabilities.errors import received_error
 from PyOrchestrate.core.capabilities.service import (
     ServiceSpec,
     valid_name,
@@ -710,6 +711,9 @@ class CapabilityBroker:
                 )
             elif payload.get("ok") is True:
                 self._finish(call, result=payload.get("result"))
+            elif (reason := payload.get("reason")) is not None:
+                text, data = str(payload.get("error")), payload.get("error_data")
+                self._finish(call, error=received_error(text, 422, reason, data))
             else:
                 message = f"{payload.get('error_type')}: {payload.get('error')}"
                 self._finish(call, error=CapabilityError(message, 500))

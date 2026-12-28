@@ -203,6 +203,8 @@ class ServiceMessage:
         data: Optional[dict] = None,
         request_id: Optional[str] = None,
         error: Optional[str] = None,
+        reason: Optional[str] = None,
+        error_data: Any = None,
     ) -> "ServiceMessage":
         """Create a COMMAND type ServiceMessage representing a response.
 
@@ -211,6 +213,8 @@ class ServiceMessage:
         - code: numeric status/code (0 for generic success, or HTTP-like error codes)
         - data: dict with response data when status is "success"
         - error: human-readable error string when status is "error"
+        - reason: stable code of an expected error of a capability, else None
+        - error_data: what that error tells besides its message, else None
         - request_id: correlates this response to the original request
         - protocol_version: the protocol version used by the framework
 
@@ -221,6 +225,8 @@ class ServiceMessage:
             data: Optional payload data for successful responses.
             request_id: Optional request identifier to correlate request/response.
             error: Optional error information (string) for error responses.
+            reason: The ``reason`` of a ``ServiceError``.
+            error_data: The ``data`` of a ``ServiceError``.
 
         Returns:
             ServiceMessage instance with type="COMMAND" and a standardized payload.
@@ -231,6 +237,8 @@ class ServiceMessage:
             payload={
                 "status": status,
                 "error": error,
+                "reason": reason,
+                "error_data": error_data,
                 "code": code,
                 "data": data or {},
                 "request_id": request_id,
