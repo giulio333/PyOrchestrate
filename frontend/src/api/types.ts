@@ -339,6 +339,7 @@ export interface EngineStatus {
     agent_start_timeout?: number;
     agent_stop_timeout?: number;
     history_max_events?: number;
+    history_max_calls?: number;
 }
 
 /** A call to a Service found in the code. What it chooses at run time is null. */

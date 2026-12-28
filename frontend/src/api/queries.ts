@@ -5,10 +5,11 @@ import {
 } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { ApiError, isOffline, request, setToken } from './client';
+import { type CallsState, readCalls } from './calls';
 import { type LogFilters, type LogsState, readLogs } from './logs';
 import { type EngineState, readState } from './state';
 import type {
-    ClassesAnswer, ConsoleInfo, EngineStatus, JobDefinition, ManifestState, SettingSource,
+    ClassesAnswer, ConsoleInfo, EngineStatus, HistoryEvent, JobDefinition, ManifestState, SettingSource,
     Workload,
 } from './types';
 
@@ -349,6 +350,36 @@ export function logsQuery(client: QueryClient, filters: LogFilters) {
         refetchOnWindowFocus: () => !locked() && 'always',
         refetchOnReconnect: false,
     });
+}
+
+/** The calls to the Services, read while a page shows them. */
+export function callsQuery(client: QueryClient, instance: string) {
+    const key = ['calls', instance] as const;
+    return queryOptions({
+        queryKey: key,
+        queryFn: ({ signal }) =>
+            readCalls(client.getQueryData<CallsState>(key) ?? null, signal),
+        enabled: () => focusManager.isFocused(),
+        retry: false,
+        networkMode: 'always',
+        structuralSharing: false,
+        staleTime: 0,
+        // The next reading adds to these.
+        gcTime: 60_000,
+        refetchInterval: query => !consoleLocked(client, query)
+            && retryDelay(query.state.fetchFailureCount),
+        refetchIntervalInBackground: false,
+        refetchOnWindowFocus: query => !consoleLocked(client, query) && 'always',
+        refetchOnReconnect: false,
+    });
+}
+
+/** Undefined until they are read, and while nobody `wants` them. */
+export function useCalls(instance: string, wants: boolean): HistoryEvent[] | undefined {
+    const client = useQueryClient();
+    const query = callsQuery(client, instance);
+    const { data } = useQuery({ ...query, enabled: wants && query.enabled });
+    return wants ? data?.events : undefined;
 }
 
 /** Why the logs cannot be read: without any, asking again does not take the reason off. */

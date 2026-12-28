@@ -98,7 +98,8 @@ const settingsOf = (status: EngineStatus): [string, string | false][] => [
     ['Stop timeout', seconds(status.agent_stop_timeout)],
     ['Ready after', seconds(status.min_ready_time)],
     ['Event history', status.history_max_events !== undefined
-        && `${status.history_max_events} events`],
+        && [`${status.history_max_events} events`, status.history_max_calls !== undefined
+            && `${status.history_max_calls} calls`].filter(Boolean).join(', ')],
 ];
 
 function Orchestrator({ data }: { data: EngineState }) {

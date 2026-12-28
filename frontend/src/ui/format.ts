@@ -1,5 +1,6 @@
 // How the console writes what it reads.
 import type { HistoryEvent } from '../api/types';
+import { CALL } from '../api/state';
 import { outcomeOf, type Run } from '../timeline/runs';
 
 const MONTHS = [
@@ -67,6 +68,21 @@ function ending(workload: string, { isJob, outcome, reason }: End, count: number
     return outcome === 'done' ? `${workload} is done` : `${workload} stopped`;
 }
 
+const SOURCES: Record<string, string> = {
+    cli: 'The CLI', mcp: 'An AI assistant', console: 'This console', gateway: 'The gateway',
+};
+
+/** `customer called buy of orders: no_courier, Nobody is free`. */
+function call({ data }: HistoryEvent): string {
+    const { source, caller, service, capability, outcome, reason, error } = data;
+    const who = caller ?? SOURCES[source ?? ''] ?? 'A client';
+    const what = `${who} called ${capability} of ${service}`;
+    if (outcome === 'ok') return what;
+    if (outcome === 'interrupted') return `${what}, interrupted`;
+    const why = [reason, error].filter(Boolean).join(', ') || `error ${outcome}`;
+    return `${what}: ${why}`;
+}
+
 /**
  * What the event says, null for those no sentence is written for: an
  * `agent_error` is always followed by an end, which would repeat it. `count` is
@@ -83,3 +99,7 @@ export function event(e: HistoryEvent, count = 1, run?: Run): string | null {
     const outcome = e.data.outcome ? outcomeOf(e.data.outcome) : run?.outcome ?? 'stopped';
     return ending(workload, { isJob, outcome, reason: e.data.reason || run?.reason || null }, count);
 }
+
+/** The same for an event as it was recorded, among which are the calls to the Services. */
+export const recorded = (e: HistoryEvent): string | null =>
+    (e.event_name === CALL ? call(e) : event(e));

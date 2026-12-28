@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import type { HistoryEvent } from '../api/types';
 import type { Run } from '../timeline/runs';
-import { clock, day, duration, event, time } from './format';
+import { clock, day, duration, event, recorded, time } from './format';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -82,6 +82,26 @@ test.each([
     ['agent_registered', {}, null],
 ])('tells %s of %o', (name, data, sentence) => {
     expect(event(told(name, data as Record<string, string>))).toBe(sentence);
+});
+
+test.each([
+    [{ source: 'agent', caller: 'customer', outcome: 'ok' }, 'customer called buy of orders'],
+    [{ source: 'gateway', caller: '/orders', outcome: 'ok' }, '/orders called buy of orders'],
+    [{ source: 'gateway', outcome: 'ok' }, 'The gateway called buy of orders'],
+    [{ source: 'mcp', outcome: 'interrupted', error: 'x' },
+        'An AI assistant called buy of orders, interrupted'],
+    [{ source: 'cli', outcome: '422', reason: 'no_courier', error: 'Nobody is free' },
+        'The CLI called buy of orders: no_courier, Nobody is free'],
+    [{ source: 'console', outcome: '500', error: 'RuntimeError: no' },
+        'This console called buy of orders: RuntimeError: no'],
+    // Of an older orchestrator.
+    [{ client: 'cli', outcome: '404' }, 'A client called buy of orders: error 404'],
+])('tells a call with %o', (data, sentence) => {
+    const names = { service: 'orders', capability: 'buy' };
+    const item = told('CAPABILITY_INVOKED', { ...names, ...data } as Record<string, string>);
+    expect(recorded(item)).toBe(sentence);
+    // Nothing that happened to a workload: an older orchestrator has them among the others.
+    expect(event(item)).toBeNull();
 });
 
 test('tells several at once of a kind that can be', () => {

@@ -31,6 +31,22 @@ test('matches whole, case included, what is between double quotes', () => {
     expect(matching(EVENTS, '"Collector', null)).toEqual([]);
 });
 
+test('finds a call by its replica and by who made it', () => {
+    const call = { ...told(5, 'CAPABILITY_INVOKED', 'orders-1'), data: { caller: 'customer' } };
+    const refused = { ...told(6, 'CAPABILITY_INVOKED', null), data: { source: 'cli' } };
+    const calls = [call, refused];
+    expect(matching(calls, 'CUSTOM', null)).toEqual([call]);
+    expect(matching(calls, '"orders-1"', null)).toEqual([call]);
+    expect(matching(calls, 'cli', null)).toEqual([]);
+    // Another event may have such a word in its data.
+    expect(matching([{ ...EVENTS[0]!, data: { caller: 'customer' } }], 'custom', null)).toEqual([]);
+});
+
+test('counts the calls that are kept apart, if there are any', () => {
+    expect(typeCounts(EVENTS.slice(0, 1), null, 7)).toEqual([['CAPABILITY_INVOKED', 7], ['INIT', 1]]);
+    expect(typeCounts(EVENTS.slice(0, 1), null, 0)).toEqual([['INIT', 1]]);
+});
+
 test('counts the types in alphabetical order, the chosen one also when it has none', () => {
     expect(typeCounts(EVENTS, null)).toEqual(
         [['agent_ready', 2], ['agent_started', 1], ['INIT', 1]]);

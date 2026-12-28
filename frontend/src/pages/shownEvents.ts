@@ -1,4 +1,5 @@
 // Which of the events held the History page shows.
+import { CALL } from '../api/state';
 import type { HistoryEvent } from '../api/types';
 
 const PAGE = 200;
@@ -26,13 +27,22 @@ export function matching(
 ): HistoryEvent[] {
     if (!agent && type === null) return events;
     const matches = named(agent);
+    // Of a call also who made it.
+    const names = ({ agent: own, event_name, data }: HistoryEvent) =>
+        [own, event_name === CALL ? data.caller : null];
     return events.filter(item => (type === null || item.event_name === type)
-        && (!agent || (item.agent !== null && matches(item.agent))));
+        && (!agent || names(item).some(name => name != null && matches(name))));
 }
 
-/** How many events of each type, in an order that does not move with them. */
-export function typeCounts(events: HistoryEvent[], chosen: string | null): [string, number][] {
+/**
+ * How many events of each type, in an order that does not move with them. `calls` are
+ * those to the Services, where they are not among `events`.
+ */
+export function typeCounts(
+    events: HistoryEvent[], chosen: string | null, calls = 0,
+): [string, number][] {
     const counts = new Map<string, number>(chosen === null ? [] : [[chosen, 0]]);
+    if (calls) counts.set(CALL, calls);
     for (const { event_name } of events) {
         counts.set(event_name, (counts.get(event_name) ?? 0) + 1);
     }
