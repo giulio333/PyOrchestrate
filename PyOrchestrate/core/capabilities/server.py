@@ -11,7 +11,11 @@ from PyOrchestrate.core.capabilities.declaration import (
     CapabilitySpec,
     collect_capabilities,
 )
-from PyOrchestrate.core.capabilities.errors import CapabilityError, ServiceError
+from PyOrchestrate.core.capabilities.errors import (
+    CapabilityError,
+    ServiceError,
+    fields_of,
+)
 from PyOrchestrate.core.utilities.event import AgentEvent
 from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
 
@@ -180,23 +184,20 @@ class CapabilityServer:
             arguments = spec.build_arguments(payload.get("args") or {})
             value = getattr(self._agent, spec.name)(**arguments)
             result = spec.encode_result(value)
-        except ServiceError as error:
-            self._reply(
-                request_id,
-                ok=False,
-                error=str(error),
-                reason=error.reason,
-                error_data=error.data,
-            )
         except Exception as error:
-            self._reply(
-                request_id,
-                ok=False,
-                error_type=type(error).__name__,
-                error=str(error),
-            )
+            self._reply(request_id, ok=False, **self._told(error))
         else:
             self._reply(request_id, ok=True, result=result)
+
+    @staticmethod
+    def _told(error: Exception) -> dict[str, Any]:
+        """Return the fields of the reply for what a capability raised."""
+        if isinstance(error, ServiceError):
+            try:
+                return {"error": str(error), **fields_of(error)}
+            except (TypeError, ValueError) as invalid:
+                error = invalid
+        return {"error_type": type(error).__name__, "error": str(error)}
 
     def _reply(self, request_id: Any, *, ok: bool, **fields: Any) -> None:
         msg = ServiceMessage.create_status(

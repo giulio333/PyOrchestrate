@@ -501,6 +501,18 @@ def test_gateway_service_errors_and_replica_replacement(engine):
         error_response(invoke(port), 503, "service_unavailable")
 
 
+def test_an_expected_error_that_cannot_be_written_keeps_the_form(engine):
+    class Odd(Worker):
+        @capability(description="Raise what UTF-8 has not")
+        def odd(self) -> str:
+            raise TooLong("\ud800")
+
+    engine.apply_service(ServiceSpec("reports", "worker"))
+    deploy(engine, "worker", Odd)
+    with serve(create_gateway_app(engine, [path_route("odd")])) as port:
+        error_response(invoke(port, name="odd"), 500, "invocation_failed")
+
+
 def test_an_expected_error_is_told_whole(engine):
     engine.apply_service(ServiceSpec("reports", "worker"))
     deploy(engine, "worker", Worker)

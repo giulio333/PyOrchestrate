@@ -8,7 +8,7 @@ from pathlib import Path
 import textwrap
 from types import FunctionType, ModuleType
 
-from PyOrchestrate.core.agent.class_parts import function_of, written
+from PyOrchestrate.core.agent.class_parts import written
 from PyOrchestrate.core.capabilities.errors import ServiceError
 
 # What is written inside these runs later, or never.
@@ -28,8 +28,8 @@ def raised_errors(cls: type, method: FunctionType) -> tuple[RaisedError, ...]:
     """Return the expected errors that a method of an agent surely lets out.
 
     The methods of the agent that it calls on ``self`` are read too. In doubt an
-    error is left out: under a ``try`` that may catch it, in a function outside the
-    class, or chosen when the agent runs.
+    error is left out: under a ``try`` or a decorator that may catch it, in a function
+    outside the class, or chosen when the agent runs.
 
     Args:
         cls: The agent class.
@@ -48,6 +48,8 @@ def _read(
     owners: dict[str, type], function: FunctionType, seen: set[FunctionType]
 ) -> Iterator[RaisedError]:
     """Yield the errors of a function, then of each method where it is called."""
+    if hasattr(function, "__wrapped__"):
+        return
     code = function.__code__
     source = textwrap.dedent(inspect.getsource(function))
     (definition,) = ast.parse(source).body
@@ -62,10 +64,10 @@ def _read(
             owner, name = node.func.value, node.func.attr
             if not (isinstance(owner, ast.Name) and owner.id == me and name in owners):
                 continue
-            found = function_of(vars(owners[name])[name])
-            if found is not None and found[1] not in seen:
-                seen.add(found[1])
-                yield from _read(owners, found[1], seen)
+            called = vars(owners[name])[name]
+            if isinstance(called, FunctionType) and called not in seen:
+                seen.add(called)
+                yield from _read(owners, called, seen)
 
 
 def _sure(node: ast.AST) -> Iterator[ast.AST]:
@@ -74,10 +76,24 @@ def _sure(node: ast.AST) -> Iterator[ast.AST]:
         if isinstance(node, (ast.Try, ast.TryStar)) and name == "body":
             if node.handlers:
                 continue
+        if isinstance(node, ast.With) and name == "body" and _suppresses(node):
+            continue
         for child in value if isinstance(value, list) else [value]:
             if isinstance(child, ast.AST) and not isinstance(child, _INNER):
                 yield child
                 yield from _sure(child)
+
+
+def _suppresses(node: ast.With) -> bool:
+    """Tell whether one of its managers is ``contextlib.suppress``."""
+    for item in node.items:
+        made = item.context_expr
+        named = made.func if isinstance(made, ast.Call) else made
+        if isinstance(named, ast.Attribute) and named.attr == "suppress":
+            return True
+        if isinstance(named, ast.Name) and named.id == "suppress":
+            return True
+    return False
 
 
 def _error_of(

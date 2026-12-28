@@ -118,7 +118,10 @@ def _expected_error(error: ServiceError) -> JSONResponse:
         "message": str(error),
         "data": error.data,
     }
-    return JSONResponse({"error": told}, status_code=422)
+    try:
+        return JSONResponse({"error": told}, status_code=422)
+    except ValueError:  # Text that UTF-8 has not.
+        return _error(500)
 
 
 async def _read_invocation(request: Request) -> tuple[str, dict[str, Any]]:

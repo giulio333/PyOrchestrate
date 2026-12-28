@@ -1,5 +1,8 @@
 """The tip for a capability that raises an expected error it does not list."""
 
+import contextlib
+from contextlib import suppress
+import functools
 import inspect
 import sys
 
@@ -131,6 +134,42 @@ class InAnotherFunction(LoopingThreadAgent):
         return len([never])
 
 
+def forgiving(method):
+    @functools.wraps(method)
+    def call(self) -> int:
+        try:
+            return method(self)
+        except ServiceError:
+            return 0
+
+    return call
+
+
+class UnderADecorator(LoopingThreadAgent):
+    @capability(description="Take pieces")
+    @forgiving
+    def take(self) -> int:
+        raise Closed("Closed today")
+
+    @capability(description="Count the pieces")
+    def count(self) -> int:
+        return self._check()
+
+    @forgiving
+    def _check(self) -> int:
+        raise Closed("Closed today")
+
+
+class Suppressed(LoopingThreadAgent):
+    @capability(description="Take pieces")
+    def take(self) -> int:
+        with contextlib.suppress(Closed):
+            raise Closed("Closed today")
+        with suppress(ServiceError):
+            raise Closed("Closed today")
+        return 0
+
+
 class ABug(LoopingThreadAgent):
     @capability(description="Take pieces")
     def take(self) -> int:
@@ -150,12 +189,25 @@ class NoCapability(LoopingThreadAgent):
         ChosenAtRunTime,
         RaisesTheBase,
         InAnotherFunction,
+        UnderADecorator,
+        Suppressed,
         ABug,
         NoCapability,
     ],
 )
 def test_no_tip_in_doubt(cls):
     assert tips(cls) == []
+
+
+class UnderALock(LoopingThreadAgent):
+    @capability(description="Take pieces")
+    def take(self) -> int:
+        with self._lock:
+            raise Closed("Closed today")
+
+
+def test_another_with_hides_nothing():
+    assert len(tips(UnderALock)) == 1
 
 
 def test_a_class_without_its_source_has_no_tip():

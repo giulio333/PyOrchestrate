@@ -62,22 +62,44 @@ class ServiceError(CapabilityError):
             TypeError: If ``data`` is not JSON serializable.
         """
         super().__init__(message, 422)
-        try:
-            self.data = json.loads(json.dumps(data, allow_nan=False))
-        except (TypeError, ValueError, RecursionError) as error:
-            raise TypeError(
-                f"The data of a ServiceError must be JSON serializable: {error}"
-            ) from error
+        self.data = _json_data(data)
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Check the ``reason`` when the class is defined."""
         super().__init_subclass__(**kwargs)
-        reason: object = cls.reason
-        if not isinstance(reason, str) or not _REASON.fullmatch(reason):
-            raise ValueError(
-                f"Invalid reason {reason!r} of {cls.__name__}: expected lowercase "
-                "letters, digits and underscores, a letter first, 64 at most"
-            )
+        _check_reason(cls.reason, cls.__name__)
+
+
+def _check_reason(reason: object, owner: str) -> None:
+    if not isinstance(reason, str) or not _REASON.fullmatch(reason):
+        raise ValueError(
+            f"Invalid reason {reason!r} of {owner}: expected lowercase "
+            "letters, digits and underscores, a letter first, 64 at most"
+        )
+
+
+def _json_data(data: Any) -> Any:
+    """Return a copy of some data as JSON has it."""
+    try:
+        return json.loads(json.dumps(data, allow_nan=False))
+    except (TypeError, ValueError, RecursionError) as error:
+        raise TypeError(
+            f"The data of a ServiceError must be JSON serializable: {error}"
+        ) from error
+
+
+def fields_of(error: ServiceError) -> dict[str, Any]:
+    """Return what an expected error tells, as it travels in a message.
+
+    Both attributes can be set after the error is made, so they are checked again:
+    a message that cannot be sent would leave the caller without an answer.
+
+    Raises:
+        ValueError: If the ``reason`` is not valid.
+        TypeError: If the ``data`` is not JSON serializable.
+    """
+    _check_reason(error.reason, type(error).__name__)
+    return {"reason": error.reason, "error_data": _json_data(error.data)}
 
 
 def received_error(
@@ -93,8 +115,9 @@ def received_error(
     """
     if reason is None:
         return CapabilityError(message, code)
-    error = ServiceError(message, data=data)
-    error.reason = reason
+    error = ServiceError(message)
+    # Checked by the sender: nothing may fail here, where a call waits for it.
+    error.reason, error.data = reason, data
     return error
 
 

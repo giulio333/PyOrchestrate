@@ -8,6 +8,8 @@ from pathlib import Path
 from queue import Empty, Queue
 import subprocess
 import sys
+from threading import Lock
+import time
 
 import pytest
 
@@ -56,6 +58,15 @@ class Shipping(BaseThreadAgent):
     @capability(description="Give data that cannot be sent")
     def bad_data(self) -> str:
         raise NoCourier("No courier available", data={1, 2})
+
+    @capability(description="Spoil an error after it is made")
+    def spoil(self, what: str) -> str:
+        error = NoCourier("No courier available")
+        if what == "reason":
+            error.reason = "Not Valid"
+        else:
+            error.data = {"set": {1, 2}, "lock": Lock()}[what]
+        raise error
 
     @capability(description="Raise an error that has an __init__ of its own")
     def own_init(self) -> str:
@@ -149,6 +160,24 @@ def test_data_that_is_not_json_is_a_bug_of_the_capability(shop):
     error = failure("shipping", "bad_data")
     assert (error.code, error.reason) == (500, None)
     assert "TypeError" in str(error) and "data" in str(error)
+
+
+@pytest.mark.parametrize("what", ["set", "lock", "reason"])
+def test_an_error_spoiled_after_it_is_made_is_a_bug_too(shop, what):
+    started = time.monotonic()
+    with pytest.raises(CapabilityError) as caught:
+        shop.capability_broker.invoke_service(
+            "shipping",
+            "spoil",
+            {"what": what},
+            allow_side_effects=False,
+            deadline=time.time() + 3,
+        )
+    assert time.monotonic() - started < 2
+    assert type(caught.value) is CapabilityError and caught.value.code == 500
+    assert ("reason" if what == "reason" else "data") in str(caught.value)
+    # The replica is free again.
+    assert failure("shipping", "send").reason == "no_courier"
 
 
 def test_an_init_of_its_own_needs_no_data(shop):

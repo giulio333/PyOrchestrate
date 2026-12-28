@@ -68,15 +68,24 @@
 }
 
 .errors {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    margin: var(--space-2) 0 0;
+    margin-top: var(--space-3);
     font-size: 13px;
     line-height: 20px;
 }
 
-.errors > div {
+.errors p {
+    margin: 0;
+    color: var(--ink-soft);
+}
+
+.errors dl {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: var(--space-1) 0 0;
+}
+
+.errors dl > div {
     display: flex;
     flex-wrap: wrap;
     gap: 0 var(--space-3);

@@ -224,13 +224,13 @@ def _annotations(cls: type) -> Iterator[Check]:
 
 def _errors_not_listed(cls: type, owners: dict[str, type]) -> Iterator[Check]:
     for name, spec in collect_capabilities(cls).items():
-        method = function_of(vars(owners[name])[name]) if name in owners else None
-        if method is None:
+        method = vars(owners[name])[name] if name in owners else None
+        if not isinstance(method, FunctionType):
             continue
         listed = {error.reason for error in spec.errors}
         raised = [
             item
-            for item in raised_errors(cls, method[1])
+            for item in raised_errors(cls, method)
             if item.error.reason not in listed
         ]
         if not raised:

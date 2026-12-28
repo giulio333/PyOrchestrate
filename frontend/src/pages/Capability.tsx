@@ -41,14 +41,17 @@ export function Capability({ capability, addresses = [], place, last, children }
                 </span>
             </div>
             {errors.length > 0 && (
-                <dl className={styles.errors} aria-label="Expected errors">
-                    {errors.map(({ reason, description: meaning }) => (
-                        <div key={reason}>
-                            <dt>{reason}</dt>
-                            {meaning && <dd>{meaning.split('\n\n')[0]}</dd>}
-                        </div>
-                    ))}
-                </dl>
+                <div className={styles.errors}>
+                    <p>Expected errors</p>
+                    <dl>
+                        {errors.map(({ reason, description: meaning }) => (
+                            <div key={reason}>
+                                <dt>{reason}</dt>
+                                {meaning && <dd>{meaning.split('\n\n')[0]}</dd>}
+                            </div>
+                        ))}
+                    </dl>
+                </div>
             )}
             {children && <div className={styles.extra}>{children}</div>}
             {(addresses.length > 0 || last) && (
