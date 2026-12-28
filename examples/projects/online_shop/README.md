@@ -10,19 +10,22 @@ online_shop/
 │   ├── checkout.py    # sells: takes the pieces and prices them
 │   ├── warehouse.py   # holds the stock, and the OutOfStock error
 │   └── restock.py     # delivers new pieces
-└── starter.py         # replicas, Services and the Job
+└── starter.py         # replicas, dependencies, Services and the Job
 ```
 
 ```text
 customer ──place_order──> checkout ──take_stock──> warehouse <──add_stock── restock-warehouse
 ```
 
-| Workload | Kind | Replicas | What it does |
-|---|---|---|---|
-| `warehouse` | Service | 1 | `take_stock` and `add_stock`. Opens with `initial_stock` pieces |
-| `checkout` | Service | 2 | `place_order`: takes the pieces, returns the amount to pay |
-| `customer` | Deployment | 0 | Buys one to three pieces every two seconds |
-| `restock-warehouse` | Job, manual | | Adds 100 pieces when you run it |
+| Workload | Kind | Replicas | Depends on | What it does |
+|---|---|---|---|---|
+| `warehouse` | Service | 1 | | `take_stock` and `add_stock`. Opens with `initial_stock` pieces |
+| `checkout` | Service | 2 | `warehouse` | `place_order`: takes the pieces, returns the amount to pay |
+| `customer` | Deployment | 0 | `checkout` | Buys one to three pieces every two seconds |
+| `restock-warehouse` | Job, manual | | `warehouse` | Adds 100 pieces when you run it |
+
+Each workload starts when the one it depends on is ready, so no call is made too early: see
+[Dependencies](https://pyorchestrate.mintlify.app/learn/orchestrator/dependencies).
 
 Run it from this directory, and stop it with Ctrl+C:
 

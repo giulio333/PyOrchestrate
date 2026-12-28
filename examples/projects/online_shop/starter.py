@@ -35,15 +35,23 @@ def build_shop(address: str = "tcp://127.0.0.1:5555") -> Orchestrator:
 
     # The warehouse holds the stock: one replica only.
     shop.apply(DeploymentSpec("warehouse", Warehouse, 1))
-    shop.apply(DeploymentSpec("checkout", Checkout, 2))
+    # Each one starts when the agent it calls is ready.
+    shop.apply(DeploymentSpec("checkout", Checkout, 2, depends_on=["warehouse"]))
+    shop.apply(DeploymentSpec("customer", Customer, 0, depends_on=["checkout"]))
 
     # The names the other agents call them by.
     for name in ("warehouse", "checkout"):
         shop.apply_service(ServiceSpec(name, workload=name))
 
     # Declared only: it runs when you ask, with `pyorchestrate run-job`.
-    shop.apply(JobSpec("restock-warehouse", RestockWarehouse, start="manual"))
-    shop.apply(DeploymentSpec("customer", Customer, 0))
+    shop.apply(
+        JobSpec(
+            "restock-warehouse",
+            RestockWarehouse,
+            start="manual",
+            depends_on=["warehouse"],
+        )
+    )
     return shop
 
 

@@ -34,6 +34,8 @@ if __name__ == "__main__":
     threading.Thread(target=shop.join, daemon=True).start()
     try:
         print("CUSTOMERS AT START", shop.workload("customer").desired_replicas)
+        for name in ("checkout", "customer", "restock-warehouse"):
+            print(name, "NEEDS", *shop.workload(name).depends_on)
         shop.scale("customer", 1)
         # One customer takes at most three pieces at once: below 98, it bought.
         wait_for(
@@ -69,6 +71,9 @@ def test_the_shop_reports_a_failed_order_and_sells_again(tmp_path):
     )
     assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-4000:]
     assert "CUSTOMERS AT START 0" in result.stdout
+    assert "checkout NEEDS warehouse" in result.stdout
+    assert "customer NEEDS checkout" in result.stdout
+    assert "restock-warehouse NEEDS warehouse" in result.stdout
     assert "RESTOCKS AT START 0" in result.stdout
     assert "FAILURE out_of_stock {'left': 0}" in result.stdout
     assert "SOLD AGAIN" in result.stdout
