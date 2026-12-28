@@ -24,7 +24,7 @@ from PyOrchestrate import (
 )
 from PyOrchestrate.client import request
 from PyOrchestrate.core.agent import BaseThreadAgent
-from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.core.capabilities import ServiceError, capability
 from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
 
 # What each caller is to do next: one entry, one call.
@@ -42,11 +42,19 @@ class Waiting(BaseThreadAgent):
         self.control_events.stop_event.wait()
 
 
+class Full(ServiceError):
+    """There is no room for a reading that large."""
+
+    reason = "store_full"
+
+
 class Publisher(Waiting):
     """Keeps what it is given."""
 
-    @capability(description="Keep a reading", side_effects=False)
+    @capability(description="Keep a reading", side_effects=False, errors=[Full])
     def save(self, value: int = 0) -> int:
+        if value > 100:
+            raise Full("At most 100", data={"most": 100})
         return value
 
 

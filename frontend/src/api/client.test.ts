@@ -53,6 +53,17 @@ test.each(errorCases)('%s is %s', async (_, reply, kind, status, message) => {
         .toEqual({ kind, status, message });
 });
 
+test('an expected error of a capability has its code and its data', async () => {
+    const error = await failure({
+        status: 422,
+        body: { detail: 'Only 2 left', reason: 'out_of_stock', data: { left: 2 } },
+    });
+    expect(error).toMatchObject({
+        message: 'Only 2 left', status: 422, reason: 'out_of_stock', data: { left: 2 },
+    });
+    expect((await failure(invalid)).reason).toBeNull();
+});
+
 describe('a request', () => {
     test('gives the data of an envelope', async () => {
         await expect(request('/api/workloads')).resolves.toEqual(workloads.body.data);

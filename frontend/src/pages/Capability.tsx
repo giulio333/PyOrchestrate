@@ -15,7 +15,8 @@ export function Capability({ capability, addresses = [], place, last, children }
     last?: string;
     children?: ReactNode;
 }) {
-    const { method, description, side_effects, timeout, input_schema, output_schema } = capability;
+    const { method, description, side_effects, timeout, input_schema, output_schema, errors = [] } =
+        capability;
     // An orchestrator older than this console tells no schema: the signature is left.
     const pieces = input_schema && signatureOf(method.name, input_schema, output_schema);
     return (
@@ -39,6 +40,16 @@ export function Capability({ capability, addresses = [], place, last, children }
                     {place && <span>{place}</span>}
                 </span>
             </div>
+            {errors.length > 0 && (
+                <dl className={styles.errors} aria-label="Expected errors">
+                    {errors.map(({ reason, description: meaning }) => (
+                        <div key={reason}>
+                            <dt>{reason}</dt>
+                            {meaning && <dd>{meaning.split('\n\n')[0]}</dd>}
+                        </div>
+                    ))}
+                </dl>
+            )}
             {children && <div className={styles.extra}>{children}</div>}
             {(addresses.length > 0 || last) && (
                 <div className={styles.foot}>
