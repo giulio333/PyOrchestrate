@@ -21,10 +21,13 @@ class CapabilityError(Exception):
         reason: The stable code of an expected error, see :class:`ServiceError`;
             None for every other error.
         data: What an expected error tells besides its message, or None.
+        interrupted: True when the call ended because an agent, or the orchestrator,
+            was stopped on purpose: nothing is wrong with the capability.
     """
 
     reason: str | None = None
     data: Any = None
+    interrupted: bool = False
 
     def __init__(self, message: str, code: int) -> None:
         super().__init__(message)
@@ -123,6 +126,8 @@ def received_error(
 
 class AgentStoppingError(CapabilityError):
     """A Service call ended, or refused, because the calling agent stops."""
+
+    interrupted = True
 
     def __init__(self) -> None:
         super().__init__(

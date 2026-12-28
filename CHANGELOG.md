@@ -20,6 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Expected errors](https://pyorchestrate.mintlify.app/learn/agents/expected-errors), a
   new page.
 
+- The Map tells the calls that end with an error: for 5 minutes the line is red, with `✕` and
+  how many failed, or amber, with `!` and how many ended with an expected error. The sentence
+  of each part keeps the numbers and the last message, and the page of a workload has them
+  under each capability. Calls interrupted because an agent was stopped, scaled or updated
+  are not counted. In the answer of the `connections` command each of the `calls` has
+  `expected` and `failed`, with the count, the time and the message of the last one, or
+  `null`: it no longer gives names only, so keep secrets out of the text of an exception. See
+  [Map](https://pyorchestrate.mintlify.app/cli/web-interface#map).
+
 - **Breaking**: `pyorchestrate create` makes a project that runs at once, with an agent,
   a plugin and a test to start from. It asks for the name, a YAML manifest or a Python
   script, the kind of the first agent, the HTTP gateway, what the CLI may do and which
@@ -229,9 +238,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The new command `connections` tells how the parts of an orchestrator are connected: Routes,
   Services, workloads and ConfigMaps, the `call_service` written in the code of each agent, and
-  the calls really made by agents, Routes and clients, with those that found no replica. It
-  gives names only, every preset allows it, and `pyorchestrate-web` serves it at
-  `/api/connections`. If `allowed_commands` is a set of your own, add `connections` to it. See
+  the calls really made by agents, Routes and clients, with those that found no replica.
+  Every preset allows it, and `pyorchestrate-web` serves it at `/api/connections`. If `allowed_commands` is a set of your own, add `connections` to it. See
   [Read the connections](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/command-interface#read-the-connections).
 
 - The orchestrator collects what its agents write with `self.logger`, and the new command

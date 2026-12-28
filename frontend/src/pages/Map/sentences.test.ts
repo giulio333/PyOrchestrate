@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { Connections } from '../../api/types';
 import { job, workload } from '../../timeline/fake';
 import {
-    aJob, called, deployment, from, given, mockup, modelOf, NOW, refused, written,
+    aJob, called, deployment, expected, failed, from, given, mockup, modelOf, NOW, refused, written,
 } from './fake';
 import { mapModel } from './model';
 import { ago, counted, mapNote, sentence } from './sentences';
@@ -306,6 +306,80 @@ test('the count', () => {
     expect(count(mockup())).toBe('4 deployments, 2 jobs, 3 services');
     expect(count(given({ workloads: [aJob('one')] }))).toBe('1 job');
     expect(count(given())).toBe('Nothing here yet');
+});
+
+describe('the calls that ended with an error', () => {
+    const calls = (changes: object, caller = nightly) =>
+        report({ calls: [called(caller, 'store', 'publisher', changes)] }, [written('store', 'save')]);
+    const more = (connections: Connections, node = 'workload:nightly-report') =>
+        said(connections, node).more;
+
+    test('from who called', () => {
+        expect(said(calls(failed(1)), 'workload:nightly-report')).toEqual({
+            title: 'nightly-report calls save of store.',
+            more: 'A call to store failed: RuntimeError: no. Written in jobs.py, line 12.',
+        });
+        expect(more(calls(failed(5, 'Is it full?'))))
+            .toMatch(/^5 calls failed, the last to store: Is it full\? Written/);
+        expect(more(calls(expected(1))))
+            .toMatch(/^A call to store ended with an expected error, no_courier: Nobody is free\. /);
+        expect(more(calls(expected(4)))).toMatch(
+            /^4 calls ended with expected errors, the last to store, no_courier: Nobody is free\. /);
+    });
+
+    test('of long ago are still told, failures first', () => {
+        const old = { ...expected(2, 'late', 'Late', NOW - 900), ...failed(1, 'no', NOW - 900) };
+        expect(more(calls(old))).toMatch(/^A call to store failed: no\. 2 calls ended with expected/);
+    });
+
+    test('an error without a message', () => {
+        expect(more(calls(failed(1, '')))).toMatch(/^A call to store failed\. Written/);
+        expect(more(calls(expected(1, 'late', ''))))
+            .toMatch(/^A call to store ended with an expected error, late\. Written/);
+    });
+
+    test('from the Service that was called', () => {
+        expect(more(calls(failed(3)), 'service:store')).toBe(
+            '3 calls failed, the last of nightly-report: RuntimeError: no. Called by nightly-report.');
+    });
+
+    test('from the workload that was called, as the list has no Services', () => {
+        expect(more(calls(failed(3), from('cli', 'client')), 'workload:publisher'))
+            .toBe('3 calls failed, the last of the CLI: RuntimeError: no.');
+    });
+
+    test('from a Service that has been removed', () => {
+        const gone = { ...calls(failed(1)), services: [] };
+        expect(said(gone, 'service:store')).toEqual({
+            title: 'store is not registered.',
+            more: 'A call of nightly-report failed: RuntimeError: no. nightly-report calls it.',
+        });
+    });
+
+    test('from a Route, a client and the gateway', () => {
+        const route = {
+            gateway: { host: '127.0.0.1', port: 8001 },
+            routes: [{ address: '/save', service: 'store', capabilities: ['save'] }],
+        };
+        const http = { ...calls(failed(1), from('/save', 'route')), ...route };
+        for (const node of ['route:/save', 'client:http', 'door:gateway']) {
+            expect(more(http, node)).toContain('A call to store failed: RuntimeError: no.');
+        }
+        expect(more(calls(expected(1), from('cli', 'client')), 'client:cli'))
+            .toContain('A call to store ended with an expected error, no_courier: Nobody is free.');
+    });
+
+    test('the note tells the failures of now, after what is refused', () => {
+        const note = (connections: Connections) => mapNote(modelOf(connections));
+        expect(note(calls(failed(1))))
+            .toEqual({ note: 'A call of nightly-report to store failed', tone: 'bad' });
+        const many = calls(failed(3));
+        expect(note(many)).toEqual({ note: '3 calls of nightly-report to store failed', tone: 'bad' });
+        expect(note({ ...many, refused: [refused(nightly, 'reports', 409)] }).note)
+            .toBe('nightly-report could not reach reports');
+        expect(note(calls(failed(1, 'no', NOW - 900)))).toEqual({});
+        expect(note(calls(expected(3)))).toEqual({});
+    });
 });
 
 test('the note tells what is refused, then what is missing', () => {

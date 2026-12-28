@@ -34,7 +34,7 @@
   "cli/index.mdx": "70c9891fe98ba4769121c2c01f6c28813334987430064d942e694be8333cd86b",
   "cli/runtime-commands.mdx": "533757b7a11b14b9376c36a85b2e302dae7120b633a0eeccc3fd4dae6383c1e7",
   "cli/configuration.mdx": "87f0b3aea2888ee8a75bc5a7a1416984e02c5decb8ef48c16c55f2b6b73719bc",
-  "cli/web-interface.mdx": "8739f8b7c0937b074b08dd460b23b803da4ccbdc8b770b6ab9a0da8f42e85cf3",
+  "cli/web-interface.mdx": "6e283b72d5149f23d892a883d686096bfb08384a81a4349af1477678e420cd9d",
   "cli/mcp-server.mdx": "4511bb92b7c06434308c6ba80abd3bcc1b308ca55663dcdba7817b6a4c01b2ca",
   "cli/examples.mdx": "675fa622f553f7f4a21fc97d35930378c8456885045aa20d826d291ff828f8b4",
   "examples/index.mdx": "7a68a87f626dc005696fe1799cb7b4361aec1ee619f43df4ce7a270dda864a52",
@@ -52,12 +52,12 @@
   "advanced/orchestrator-internals/event-bus.mdx": "9f5f243d83168d7a9be8fe6da7cd9e9435bbfa761f3f0272191db8eb0183873d",
   "advanced/orchestrator-internals/message-router.mdx": "a16b8d9756c095fe1371616dcf67124fed5b95c4b1c3e1c1c07fa424e70c9a0e",
   "advanced/orchestrator-internals/log-collector.mdx": "a9fd1c4689985bcebaca119a42b807d2978e6007ed73848d88183924b4904221",
-  "advanced/orchestrator-internals/command-interface.mdx": "8a12bf46f860312fcb6f1ba115657b7493c1474d1df75c59c2dd217b66374dbd",
+  "advanced/orchestrator-internals/command-interface.mdx": "40a17b04736e050fd0f39fb865c4c9baba86b8faa25ddd2421cfe51db8dd0d70",
   "advanced/utilities/index.mdx": "979f13e6db8f8de3648e14c279c38f869311eb0710e63ec9d0e8ecbd4e402cc7",
   "advanced/utilities/event-manager.mdx": "40f6ae74ddc2719e663ec3b7afd20472e3b6393acdd08d53913e04ad1c64aed8",
   "advanced/utilities/plugin-manager.mdx": "f2b1a802cad507a47a9f4974f376814eb3b5f0f16b114f1fa538ed824e7801b4",
   "advanced/utilities/message-channel.mdx": "e3eac2f5e8b82f3d88bd0ee4fa6f31b87a5535def64393d9bf25904c53e586cd",
   "advanced/architecture/index.mdx": "87287bd0f25cbbdbe7bab6c2c9c21a4fc22a6dee71e6626274888bd14dd001eb",
   "advanced/built-in-agents/index.mdx": "5b35fa7dc0af80cb97ee4fbbd07ab6a82f30555e19fa976feccbe17ac7048bc2",
-  "learn/agents/expected-errors.mdx": "88e5153904ddf05cd6696a4703fae43f457f1d12698f672b2d4797d760385678"
+  "learn/agents/expected-errors.mdx": "af5f91cb3926ad78206fd8deb07a98f5dfa58818a16e5e475738dd3c81922fa0"
 }

@@ -2,12 +2,16 @@
 import type { CallerRef, Connections, MadeCalls, RefusedCalls, Workload } from '../../api/types';
 import type { Run } from '../../timeline/runs';
 import { orderJobs } from '../lines';
+import { type Outcomes, outcomesOf } from '../outcomes';
 
 /** `workload:a`, `service:a`, `route:/a`, `config:a`, `client:cli`, `door:gateway`. */
 export type NodeId = string;
 export type LineState = 'live' | 'called' | 'possible' | 'refused';
 
-export interface Line {
+/** Calls of the last minutes that ended with an error, and how many there ever were. */
+export interface Trouble { kind: 'failed' | 'expected'; count: number }
+
+export interface Line extends Outcomes {
     id: string;
     from: NodeId;
     to: NodeId;
@@ -19,7 +23,19 @@ export interface Line {
     untried: string[];
     /** Why an attempt was refused, where there is something to look at. */
     code: number | null;
+    /** It gives the line its colour: a failure wins over an expected error. */
+    trouble: Trouble | null;
 }
+
+export type Look = LineState | Trouble['kind'];
+
+/** What a line looks like: a refusal stays one, and an error wins over the rest. */
+export const lookOf = ({ state, trouble }: Line): Look =>
+    (state === 'refused' ? state : trouble?.kind ?? state);
+
+/** What a client could call is a lot, and would hide the rest. */
+export const isQuiet = ({ kind, state, trouble }: Line) =>
+    kind === 'open' && state !== 'live' && trouble === null;
 
 export interface Row {
     workload: string | null;
@@ -52,6 +68,8 @@ export interface MapData {
 
 /** The console reads every second and many agents call every 5: with less it would flicker. */
 const LIVE_S = 10;
+/** How long an error gives its colour to the line, however many calls go well after it. */
+const TROUBLE_S = 300;
 /** The caller was stopped while its call waited: nothing to look at. */
 const STOPPED = 503;
 /** Those that can call a Service, whether they were seen or not. */
@@ -93,13 +111,25 @@ function mostActive(found: Told[]): Told {
 const sorted = (names: Iterable<string | null>) =>
     [...new Set(names)].filter(name => name !== null).sort();
 
+function troubleOf({ expected, failed }: Outcomes, now: number): Trouble | null {
+    if (failed && now - failed.last < TROUBLE_S) return { kind: 'failed', count: failed.count };
+    if (expected && now - expected.last < TROUBLE_S) {
+        return { kind: 'expected', count: expected.count };
+    }
+    return null;
+}
+
+const NO_ERRORS: Outcomes & Pick<Line, 'trouble'> = { expected: null, failed: null, trouble: null };
+
 // The first `>` is the one between the two: a name may have others.
 const idOf = (from: NodeId, to: NodeId) => `${from.replace(/[%>]/g, encodeURIComponent)}>${to}`;
 
 const join = (
     from: NodeId, to: NodeId, kind: Line['kind'], capabilities: Iterable<string | null>, how: Told,
+    errors = NO_ERRORS,
 ): Line => ({
-    id: idOf(from, to), from, to, kind, capabilities: sorted(capabilities), untried: [], ...how,
+    id: idOf(from, to), from, to, kind, capabilities: sorted(capabilities), untried: [],
+    ...how, ...errors,
 });
 
 /** What a line may be made of: its code, its calls and its refusals, by their ends. */
@@ -140,9 +170,11 @@ class Traffic {
         const calls = this.#calls.get(key) ?? [];
         const made = new Set<string | null>(calls.map(call => call.capability));
         const several = new Set([...known, ...made]).size > 1;
+        const outcomes = outcomesOf(calls);
         return {
             ...join(from, to, kind, [...known, ...made],
-                told(calls, this.#refusals.get(key), several, this.now)),
+                told(calls, this.#refusals.get(key), several, this.now),
+                { ...outcomes, trouble: troubleOf(outcomes, this.now) }),
             untried: made.size ? sorted(known.filter(name => !made.has(name))) : [],
         };
     }
@@ -162,13 +194,16 @@ function callsOfWorkloads({ workloads }: Connections, traffic: Traffic): Line[] 
     });
 }
 
-function throughTheGateway({ gateway, routes }: Connections, traffic: Traffic): Line[] {
+function throughTheGateway({ gateway, routes }: Connections, traffic: Traffic, now: number): Line[] {
     const calls = routes.map(({ address, service, capabilities }) =>
         traffic.line(`route:${address}`, `service:${service}`, 'call', capabilities));
     if (!gateway || !routes.length) return calls;
+    const all = outcomesOf(calls);
     return [
-        join('client:http', GATEWAY, 'way', [], mostActive(calls)),
-        ...calls.map(({ from, state, code }) => join(GATEWAY, from, 'way', [], { state, code })),
+        join('client:http', GATEWAY, 'way', [], mostActive(calls),
+            { ...all, trouble: troubleOf(all, now) }),
+        ...calls.map(({ from, state, code, expected, failed, trouble }) =>
+            join(GATEWAY, from, 'way', [], { state, code }, { expected, failed, trouble })),
         ...calls,
     ];
 }
@@ -271,7 +306,7 @@ export function mapModel(
 
     const traffic = new Traffic(connections, now);
     const lines = [
-        ...throughTheGateway(connections, traffic),
+        ...throughTheGateway(connections, traffic, now),
         ...callsOfWorkloads(connections, traffic),
         ...throughTheCommands(connections, traffic, now),
         ...valuesTaken(connections),

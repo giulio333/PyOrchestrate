@@ -178,6 +178,8 @@ def test_tells_the_calls_and_the_refusals(scene):
         "workload": "publisher",
         "capability": "save",
         "count": 1,
+        "expected": None,
+        "failed": None,
         "running": 0,
     }
     assert refused == {"from": caller, "service": "archive", "count": 1, "code": 404}

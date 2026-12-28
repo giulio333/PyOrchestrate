@@ -2,11 +2,14 @@
 
 import pytest
 
+from PyOrchestrate.core.capabilities import CapabilityError, ServiceError
 from PyOrchestrate.core.orchestrator.call_ledger import (
     Caller,
     CallLedger,
     Calls,
     Connection,
+    Expected,
+    Failed,
     Refusals,
     client_name,
 )
@@ -28,6 +31,54 @@ def test_counts_each_connection_apart(ledger):
     ledger.sent(LATEST, 2.0)
 
     assert ledger.calls() == {SAVE: Calls(2, 3.0), LATEST: Calls(1, 2.0)}
+
+
+class OutOfStock(ServiceError):
+    reason = "out_of_stock"
+
+
+def test_keeps_the_last_expected_error_and_the_last_failure(ledger):
+    ledger.sent(SAVE, 1.0)
+    ledger.ended(SAVE, OutOfStock("two left", data={"left": 2}), 2.0)
+    ledger.ended(SAVE, OutOfStock("one left"), 3.0)
+    ledger.ended(SAVE, CapabilityError("RuntimeError: no", 500), 4.0)
+    ledger.sent(SAVE, 5.0)
+
+    expected = Expected(2, 3.0, "out_of_stock", "one left")
+    failed = Failed(1, 4.0, "RuntimeError: no")
+    assert ledger.calls() == {SAVE: Calls(2, 5.0, expected, failed)}
+
+
+def test_a_long_message_is_cut(ledger):
+    ledger.sent(SAVE, 1.0)
+    ledger.ended(SAVE, ServiceError("x" * 201), 2.0)
+    ledger.ended(SAVE, CapabilityError("y" * 200, 500), 2.0)
+
+    calls = ledger.calls()[SAVE]
+    assert calls.expected.message == "x" * 199 + "…"
+    assert calls.failed.message == "y" * 200
+
+
+def test_an_interrupted_call_is_in_neither_count(ledger):
+    error = CapabilityError("agent terminated during the call", 502)
+    error.interrupted = True
+    ledger.sent(SAVE, 1.0)
+    ledger.ended(SAVE, error, 2.0)
+
+    assert ledger.calls() == {SAVE: Calls(1, 1.0)}
+
+
+def test_an_outcome_does_not_bring_a_connection_back(ledger, monkeypatch):
+    monkeypatch.setattr(CallLedger, "MAX_CONNECTIONS", 2)
+    third = Connection(COLLECTOR, "store", "publisher", "third")
+    ledger.sent(SAVE, 1.0)
+    ledger.sent(LATEST, 2.0)
+    # The end of a call does not make its connection a recent one.
+    ledger.ended(SAVE, CapabilityError("no", 500), 3.0)
+    ledger.sent(third, 4.0)
+    ledger.ended(SAVE, CapabilityError("no", 500), 5.0)
+
+    assert set(ledger.calls()) == {LATEST, third}
 
 
 def test_a_refusal_keeps_the_last_code(ledger):

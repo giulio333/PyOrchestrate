@@ -6,8 +6,10 @@ import type { EngineState } from '../../api/state';
 import type { ClassesAnswer } from '../../api/types';
 import { useKeptRange } from '../runsOfEngine';
 import { Card } from './Card';
+import { labelsOf } from './labels';
 import { layout, type Layout } from './layout';
-import { lit as litBy } from './lighting';
+import { Mark } from './Legend';
+import { type Lit, lit as litBy } from './lighting';
 import { Lines } from './Lines';
 import styles from './Map.module.css';
 import type { MapModel, NodeId } from './model';
@@ -69,24 +71,24 @@ function usePointed(boxes: Layout['boxes']) {
 
 const MOST_NAMED = 2;
 
-/** The capabilities on the lines that are lit. */
-function Labels({ model, placed, lines, open }: {
-    model: MapModel; placed: Layout; lines: ReadonlySet<string>; open: boolean;
+function Labels({ model, placed, lit, open }: {
+    model: MapModel; placed: Layout; lit: Lit | null; open: boolean;
 }) {
-    return model.lines
-        .filter(line => lines.has(line.id) && line.capabilities.length > 0
-            // Of an agent its own calls matter: that anyone may call it is said below.
-            && (line.kind === 'call' || (line.kind === 'open' && open)))
-        .map(({ id, capabilities }) => {
-            const { x, y } = placed.lines[id]!.label;
-            const others = capabilities.length - MOST_NAMED;
-            return (
-                <span key={id} className={styles.capability} style={{ left: x, top: y }}
-                    aria-hidden="true">
-                    {capabilities.slice(0, MOST_NAMED).join(', ')}{others > 0 && ` +${others}`}
-                </span>
-            );
-        });
+    return labelsOf(model, placed, lit, open).map(({ id, x, y, marks, capabilities, isLit }) => {
+        const others = capabilities.length - MOST_NAMED;
+        return (
+            <span key={id} className={styles.label} style={{ left: x, top: y }}
+                data-lit={isLit || undefined} aria-hidden="true">
+                {marks.map(mark => <Mark key={mark.kind} {...mark} />)}
+                {capabilities.length > 0 && (
+                    <span className={styles.capability}>
+                        {capabilities.slice(0, MOST_NAMED).join(', ')}
+                        {others > 0 && ` +${others}`}
+                    </span>
+                )}
+            </span>
+        );
+    });
 }
 
 export function Drawing({ model, slots, older, classes, ...told }: Told & {
@@ -131,10 +133,8 @@ export function Drawing({ model, slots, older, classes, ...told }: Told & {
                         onPoint={point} onKeep={keep} />
                 ))}
                 {leaving.map(part => <Leaving key={part.id} part={part} />)}
-                {lit && (
-                    <Labels model={model} placed={placed} lines={lit.lines}
-                        open={!active!.startsWith('workload:') && !active!.startsWith('service:')} />
-                )}
+                <Labels model={model} placed={placed} lit={lit}
+                    open={!active?.startsWith('workload:') && !active?.startsWith('service:')} />
                 {carded && (
                     <Card key={carded.id} part={carded} connections={connections} classes={classes}
                         width={width}

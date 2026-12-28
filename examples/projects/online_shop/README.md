@@ -47,4 +47,5 @@ uv run pyorchestrate run-job load-warehouse
 ```
 
 `uv run --extra web pyorchestrate-web --allow-control` shows the same in the
-[web console](https://pyorchestrate.mintlify.app/cli/web-interface).
+[web console](https://pyorchestrate.mintlify.app/cli/web-interface): on its Map the lines
+with an expected error are amber, and those with a failure red.

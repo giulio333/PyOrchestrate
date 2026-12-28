@@ -31,7 +31,7 @@ from PyOrchestrate.core.agent import (
     BaseThreadAgent,
     PeriodicThreadAgent,
 )
-from PyOrchestrate.core.capabilities import CapabilityError, capability
+from PyOrchestrate.core.capabilities import CapabilityError, ServiceError, capability
 from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
 
 SPEED = float(os.environ.get("SCENE_SPEED", "1"))
@@ -63,17 +63,27 @@ class Collector(BaseProcessAgent):
                 continue  # No sensor is ready: the next time there may be one.
 
 
+class QueueFull(ServiceError):
+    """Too many readings wait to be sent."""
+
+    reason = "queue_full"
+
+
 class Publisher(BaseThreadAgent):
     """Sends what was collected."""
+
+    saved = 0
 
     def execute(self):
         """Wait to be stopped."""
         super().execute()
         self.control_events.stop_event.wait()
 
-    @capability(description="Take a reading to send")
+    @capability(description="Take a reading to send", errors=[QueueFull])
     def save(self, reading: float | None) -> None:
-        pass
+        self.saved += 1
+        if self.saved % 20 == 0:
+            raise QueueFull("20 readings are waiting")
 
 
 class Sensor(PeriodicThreadAgent):

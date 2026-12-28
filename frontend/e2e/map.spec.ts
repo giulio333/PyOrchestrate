@@ -100,6 +100,57 @@ test('a call that finds no Service is red, and says why', async ({ page, console
     await expect(signs(page)).not.toContainText('Refused');
 });
 
+test('calls that end with an error are told apart, and stay in sight', async ({ page, console }) => {
+    await open(page, console.url);
+    const collector = part(page, 'Deployment collector');
+    // The parts, that no error is to move.
+    const places = () => map(page).locator('a, button').evaluateAll(all => all.map(item =>
+        [item.getAttribute('aria-label'), item.getAttribute('style')]));
+    const before = await places();
+    const marks = map(page).locator('span[class*=mark]');
+    const color = (kind: string) => map(page).locator(`path[class*=${kind}][class*=line]`);
+
+    console.tell('call collector 700');
+    await expect(marks).toHaveText(['! 1']);
+    await expect(signs(page)).toContainText('Expected error in the last 5 minutes');
+    await expect(color('expected')).toHaveCount(1);
+    await expect(collector).toHaveAccessibleDescription(
+        /A call to store ended with an expected error, store_full: At most 100\./);
+    await expect(note(page)).toHaveText('lost calls archive, which is not registered');
+
+    console.tell('call collector -1');
+    await expect(marks).toHaveText(['✕ 1']);
+    await expect(signs(page)).toContainText('Failed in the last 5 minutes');
+    await expect(color('failed')).toHaveCount(1);
+    await expect(note(page)).toHaveText('A call of collector to store failed');
+    for (let i = 0; i < 20; i += 1) console.tell('call collector');
+    await page.goto(`${console.url}/workloads/publisher`);
+    await expect(page.getByRole('region', { name: 'Capabilities' })).toContainText(
+        /Called .+ · 22 calls · 1 expected error \(last: store_full\) · 1 failed/);
+    await page.goBack();
+    await expect(marks).toHaveText(['✕ 1']);
+    await collector.hover();
+    await expect(sentence(page)).toContainText(
+        'A call to store failed: RuntimeError: Less than nothing.');
+    await expect(map(page).getByText('save', { exact: true })).toBeVisible();
+    await part(page, 'Deployment workers').hover();
+    await expect(marks.locator('..')).toHaveCSS('opacity', '0.13');
+    await page.mouse.move(5, 5);
+    expect(await places()).toEqual(before);
+});
+
+test('the line of a client is there while its calls fail', async ({ page, console }) => {
+    await open(page, console.url);
+    const failing = map(page).locator('path[class*=line][class*=failed]');
+    await expect(failing).toHaveCount(0);
+    console.tell('fail cli');
+    await expect(failing).toHaveCount(1);
+    await expect(failing).toHaveCSS('opacity', '1');
+    await expect(map(page).locator('span[class*=mark]')).toHaveText(['✕ 1']);
+    await part(page, 'CLI').hover();
+    await expect(sentence(page)).toContainText('A call to store failed: RuntimeError');
+});
+
 test('pointing at a workload tells what it offers', async ({ page, console }) => {
     await open(page, console.url);
     await expect(part(page, 'Deployment publisher')).toContainText('save()');

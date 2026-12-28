@@ -28,7 +28,7 @@ from PyOrchestrate.core.capabilities import ServiceError, capability
 from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
 
 # What each caller is to do next: one entry, one call.
-ASKED: dict[str, queue.SimpleQueue[bool]] = {
+ASKED: dict[str, queue.SimpleQueue[int]] = {
     "collector": queue.SimpleQueue(),
     "lost": queue.SimpleQueue(),
 }
@@ -53,6 +53,8 @@ class Publisher(Waiting):
 
     @capability(description="Keep a reading", side_effects=False, errors=[Full])
     def save(self, value: int = 0) -> int:
+        if value < 0:
+            raise RuntimeError("Less than nothing")
         if value > 100:
             raise Full("At most 100", data={"most": 100})
         return value
@@ -75,15 +77,15 @@ class OnRequest(BaseThreadAgent):
         super().execute()
         while not self.control_events.stop_event.is_set():
             try:
-                ASKED[self.asked].get(timeout=0.05)
+                value = ASKED[self.asked].get(timeout=0.05)
             except queue.Empty:
                 continue
             try:
-                self.call()
+                self.call(value)
             except Exception as error:
                 self.logger.warning(f"Refused: {error}")
 
-    def call(self) -> None:
+    def call(self, value: int) -> None:
         raise NotImplementedError
 
 
@@ -95,8 +97,8 @@ class Collector(OnRequest):
 
     config: Config
 
-    def call(self) -> None:
-        self.call_service("store", "save", {"value": 1})
+    def call(self, value: int) -> None:
+        self.call_service("store", "save", {"value": value})
 
 
 class Lost(OnRequest):
@@ -104,8 +106,8 @@ class Lost(OnRequest):
 
     asked = "lost"
 
-    def call(self) -> None:
-        self.call_service("archive", "save", {"value": 1})
+    def call(self, value: int) -> None:
+        self.call_service("archive", "save", {"value": value})
 
 
 class Nightly(BaseThreadAgent):
@@ -147,12 +149,17 @@ def add_workloads(engine: Orchestrator) -> None:
 
 
 def obey(engine: Orchestrator, line: str) -> None:
-    """Do one of ``call <name>``, ``invoke <client>``, ``register-archive``,
+    """Do one of ``call <name> [value]``, ``fail <client>``, ``invoke <client>``, ``register-archive``,
     ``remove <name>``, ``many``, ``talker`` and ``odd-names``.
     """
     command, _, name = line.partition(" ")
     if command == "call":
-        ASKED[name].put(True)
+        name, _, value = name.partition(" ")
+        ASKED[name].put(int(value or 1))
+    elif command == "fail":
+        address = engine.config.command_zmq_address
+        call = ["store", "save", {"value": -1}]
+        request(address, "invoke", call, sender=name, timeout=5)
     elif command == "invoke":
         address = engine.config.command_zmq_address
         request(address, "invoke", ["store", "save"], sender=name, timeout=5)

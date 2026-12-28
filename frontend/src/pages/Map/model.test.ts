@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import type { Connections } from '../../api/types';
+import type { Connections, MadeCalls } from '../../api/types';
 import { job, T, workload } from '../../timeline/fake';
 import {
-    aJob, called, deployment, from, given, listed, mockup, modelOf, NOW, refused, written,
+    aJob, called, deployment, expected, failed, from, given, listed, mockup, modelOf, NOW, refused, written,
 } from './fake';
-import { mapModel } from './model';
+import { isQuiet, lookOf, mapModel } from './model';
 
 /** One agent that has `store.save` in its code, and whatever happened of it. */
 const pair = (changes: Partial<Connections> = {}) => given({
@@ -26,7 +26,7 @@ describe('the state of a line', () => {
         expect(drawn({})).toEqual({
             id: 'workload:collector>service:store', from: 'workload:collector',
             to: 'service:store', kind: 'call', state: 'possible', capabilities: ['save'],
-            untried: [], code: null,
+            untried: [], code: null, trouble: null, expected: null, failed: null,
         });
     });
 
@@ -131,6 +131,68 @@ describe('the state of a line', () => {
     });
 });
 
+describe('the calls that ended with an error', () => {
+    const save = (changes: Partial<MadeCalls>) => called(collector, 'store', 'publisher', changes);
+
+    test.each([
+        ['failed', failed(3), { kind: 'failed', count: 3 }],
+        ['expected', expected(2), { kind: 'expected', count: 2 }],
+        ['both: the failures win', { ...failed(1), ...expected(9) }, { kind: 'failed', count: 1 }],
+        ['almost five minutes ago', failed(3, 'no', NOW - 299.9), { kind: 'failed', count: 3 }],
+        ['five minutes ago', failed(3, 'no', NOW - 300), null],
+        ['a failure of long ago and an expected error of now',
+            { ...failed(1, 'no', NOW - 400), ...expected(9) }, { kind: 'expected', count: 9 }],
+        ['told by an older orchestrator', {}, null],
+        ['never', { failed: null, expected: null }, null],
+    ])('%s', (_, changes, trouble) => {
+        expect(drawn({ calls: [save(changes)] })).toMatchObject({ state: 'called', trouble });
+    });
+
+    test('are still there when others go well', () => {
+        expect(drawn({ calls: [save({ ...failed(1), last: NOW, running: 1, count: 1000 })] }))
+            .toMatchObject({ state: 'live', trouble: { kind: 'failed', count: 1 } });
+    });
+
+    test('of several capabilities are added up, and the last is told', () => {
+        expect(drawn({
+            calls: [
+                save({ capability: 'delete', ...failed(2, 'late', NOW - 5) }),
+                save({ ...failed(1, 'early', NOW - 50) }), save({ capability: 'read' }),
+            ],
+        })).toMatchObject({
+            failed: { count: 3, last: NOW - 5, message: 'late' }, expected: null,
+            trouble: { kind: 'failed', count: 3 },
+        });
+    });
+
+    test('do not hide a refusal', () => {
+        const refusal = drawn({
+            calls: [save({ ...failed(1), last: NOW - 70 })],
+            refused: [refused(collector, 'store', 429)],
+        })!;
+        expect(refusal).toMatchObject({ state: 'refused', trouble: { kind: 'failed', count: 1 } });
+        expect(lookOf(refusal)).toBe('refused');
+    });
+
+    test('give their colour to the line, also while it is live', () => {
+        const look = (changes: Partial<MadeCalls>) => lookOf(drawn({ calls: [save(changes)] })!);
+        expect(look({ ...failed(1), running: 1 })).toBe('failed');
+        expect(look(expected(1))).toBe('expected');
+        expect(look({ running: 1 })).toBe('live');
+    });
+
+    test('bring out the line of a client, which is not drawn otherwise', () => {
+        const cli = from('cli', 'client');
+        const quiet = (changes: Partial<MadeCalls>) => isQuiet(line(
+            pair({ calls: [called(cli, 'store', 'publisher', changes)] }),
+            'client:cli', 'service:store')!);
+        expect(quiet({})).toBe(true);
+        expect(quiet({ running: 1 })).toBe(false);
+        expect(quiet(expected(1))).toBe(false);
+        expect(quiet(failed(1, 'no', NOW - 900))).toBe(true);
+    });
+});
+
 describe('Services', () => {
     test.each([
         ['in the code', { written_calls: [written('archive')] }, []],
@@ -196,6 +258,26 @@ describe('the ways in', () => {
             'route:/save>service:store': 'call live',
             'route:/idle>service:store': 'call possible',
         });
+    });
+
+    test('the error of a Route is on the whole way', () => {
+        const connections = given({
+            gateway: { host: '127.0.0.1', port: 8001 },
+            routes: [
+                { address: '/a', service: 'store', capabilities: ['save'] },
+                { address: '/b', service: 'store', capabilities: ['save'] },
+            ],
+            services: [{ name: 'store', workload: 'publisher' }],
+            workloads: [deployment('publisher', { capabilities: ['save'] })],
+            calls: [called(from('/a', 'route'), 'store', 'publisher', expected(2))],
+        });
+        const kinds = modelOf(connections).lines.filter(item => item.kind !== 'open')
+            .map(({ from: start, to, trouble }) => [start, to, trouble?.kind]);
+        expect(kinds).toEqual(expect.arrayContaining([
+            ['client:http', 'door:gateway', 'expected'],
+            ['door:gateway', 'route:/a', 'expected'], ['door:gateway', 'route:/b', undefined],
+            ['route:/a', 'service:store', 'expected'], ['route:/b', 'service:store', undefined],
+        ]));
     });
 
     test('with the gateway off nothing comes in, and the client is still there', () => {

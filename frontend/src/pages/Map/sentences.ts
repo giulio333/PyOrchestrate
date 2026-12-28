@@ -2,6 +2,7 @@
 import type { Connections, WrittenCall } from '../../api/types';
 import { duration } from '../../ui/format';
 import { listed } from '../Agents/words';
+import { outcomesOf } from '../outcomes';
 import { type Line, type MapModel, nameOf, type NodeId } from './model';
 
 export interface Sentence { title: string; more: string }
@@ -15,7 +16,7 @@ const NOTHING_POINTED: Sentence = {
 const few = (items: string[]) =>
     listed(items.length > 3 ? [...items.slice(0, 2), `${items.length - 2} more`] : items);
 
-const joined = (parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' ');
+const joined = (parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ');
 
 /** In one unit, as the console reads it again every second. */
 export function ago(seen: number | null, now: number): string {
@@ -71,6 +72,34 @@ class Known {
 
 const has = (...states: Line['state'][]) => (line: Line) => states.includes(line.state);
 
+/** The text of an error, as the end of a sentence: it may have none. */
+const quoted = (message: string) => {
+    const text = message.trim();
+    return `${text && `: ${text}`}${/[.!?…]$/.test(text) ? '' : '.'}`;
+};
+
+/**
+ * How the calls of some lines ended, where any ended with an error. `where` tells the
+ * other end of a line: `to store`, `of collector`.
+ */
+function endedBadly(lines: Line[], where: (line: Line) => string): string {
+    const { failed, expected } = outcomesOf(lines);
+    const last = (kind: 'failed' | 'expected', at: number) =>
+        where(lines.find(line => line[kind]?.last === at)!);
+    const failures = failed && (failed.count === 1
+        ? `A call ${last('failed', failed.last)} failed`
+        : `${failed.count} calls failed, the last ${last('failed', failed.last)}`);
+    const errors = expected && (expected.count === 1
+        ? `A call ${last('expected', expected.last)} ended with an expected error`
+        : `${expected.count} calls ended with expected errors, the last ${last('expected', expected.last)}`);
+    return joined([
+        failures && failures + quoted(failed.message),
+        errors && `${errors}, ${expected.reason}${quoted(expected.message)}`,
+    ]);
+}
+
+const toService = ({ to }: Line) => `to ${nameOf(to)}`;
+
 const CLIENTS: Record<string, string> = {
     mcp_server: 'an AI assistant', cli: 'the CLI', web_interface: 'this console',
 };
@@ -110,6 +139,8 @@ function places(calls: WrittenCall[]): string {
     }).join(', and ');
 }
 
+const ofCaller = (line: Line) => `of ${callerOf(line)}`;
+
 /** What the workload does by itself: null if it calls nothing. */
 function calling(name: string, known: Known, atRunTime: boolean): Sentence | null {
     const lines = known.calls('from', `workload:${name}`);
@@ -119,18 +150,19 @@ function calling(name: string, known: Known, atRunTime: boolean): Sentence | nul
     const some = lines.filter(line => line.code !== null && line.state !== 'refused');
     const also = some.length > 0
         && `A call to ${few(some.map(line => nameOf(line.to)))} was refused. ${known.reasons(some)}`;
+    const bad = endedBadly(lines, toService);
     const could = possible.length > 0 && `It can also call ${whatIsCalled(possible)}.`;
     if (refused.length) {
         return {
             title: `${name} could not reach ${few(refused.map(line => nameOf(line.to)))}.`,
             more: joined([
-                known.reasons(refused), made.length > 0 && `It calls ${whatIsCalled(made)}.`,
+                known.reasons(refused), bad, made.length > 0 && `It calls ${whatIsCalled(made)}.`,
                 also, could,
             ]),
         };
     }
     if (made.length) {
-        return { title: `${name} calls ${whatIsCalled(made)}.`, more: joined([also, could]) };
+        return { title: `${name} calls ${whatIsCalled(made)}.`, more: joined([bad, also, could]) };
     }
     if (possible.length) {
         return {
@@ -154,6 +186,8 @@ function aWorkload(name: string, known: Known): Sentence {
     // One that is called without being in the code may be the one chosen at run time.
     const inCode = new Set(written.map(call => `service:${call.service}`));
     const isSeen = known.calls('from', `workload:${name}`).some(line => !inCode.has(line.to));
+    const received = endedBadly(
+        services.flatMap(service => known.callers(`service:${service}`)), ofCaller);
     const values = maps.length > 0 && `Takes values from ${few(maps)}.`;
     if (calls) {
         return {
@@ -163,12 +197,12 @@ function aWorkload(name: string, known: Known): Sentence {
                 atRunTime.length > 0 && (calls.title.endsWith('run time.')
                     ? `Written in ${places(atRunTime)}.`
                     : `It ${isSeen ? '' : 'also '}calls a Service chosen at run time, in ${places(atRunTime)}.`),
-                services.length > 0 && `Reached as ${few(services)}.`, values,
+                services.length > 0 && `Reached as ${few(services)}.`, received, values,
             ]),
         };
     }
     if (services.length) {
-        return { title: `${name} is reached as ${few(services)}.`, more: values || '' };
+        return { title: `${name} is reached as ${few(services)}.`, more: joined([received, values]) };
     }
     if (found.capabilities.length) {
         return {
@@ -202,7 +236,10 @@ function aService(name: string, known: Known): Sentence {
     const Callers = (found: Line[]) => callers(found).replace(/^(an AI|the CLI|this console|another client)\b/,
         words => words[0]!.toUpperCase() + words.slice(1));
     if (!known.isRegistered(name)) {
-        const more = lines.length ? `${callers(lines)} call${lines.length === 1 ? 's' : ''} it.` : '';
+        const more = joined([
+            endedBadly(lines, ofCaller),
+            lines.length > 0 && `${callers(lines)} call${lines.length === 1 ? 's' : ''} it.`,
+        ]);
         return { title: `${name} is not registered.`, more };
     }
     const [refused, made, possible] = [
@@ -213,6 +250,7 @@ function aService(name: string, known: Known): Sentence {
     const hidden = notDrawn(name, known);
     const more = joined([
         refused.length > 0 && `${Callers(refused)} could not reach it. ${known.reasons(refused)}`,
+        endedBadly(lines, ofCaller),
         made.length > 0 && `Called by ${callers(made)}.`,
         some.length > 0 && `A call of ${callers(some)} was refused. ${known.reasons(some)}`,
         possible.length > 0 && `${callers(possible)} can call it.`,
@@ -228,17 +266,22 @@ function aService(name: string, known: Known): Sentence {
 function aRoute(address: string, known: Known): Sentence {
     const { service, capabilities } =
         known.connections.routes.find(item => item.address === address)!;
-    const refused = known.calls('from', `route:${address}`)
-        .filter(line => line.code !== null);
+    const calls = known.calls('from', `route:${address}`);
+    const refused = calls.filter(line => line.code !== null);
     return {
         title: `${address} reaches the Service ${service}.`,
         more: joined([
             capabilities.length > 0 && `It opens ${few(capabilities)}.`,
             refused.length > 0 && `${refused.some(has('refused')) ? 'The last' : 'A'} call was refused. `
                 + known.reasons(refused),
+            endedBadly(calls, toService),
         ]),
     };
 }
+
+/** Of all that comes in through the gateway. */
+const throughRoutes = ({ model }: Known) =>
+    endedBadly(model.lines.filter(line => line.from.startsWith('route:')), toService);
 
 function aConfigMap(name: string, { connections }: Known): Sentence {
     const users = connections.workloads
@@ -250,7 +293,8 @@ function aConfigMap(name: string, { connections }: Known): Sentence {
     };
 }
 
-function theGateway({ connections: { gateway, routes } }: Known): Sentence {
+function theGateway(known: Known): Sentence {
+    const { gateway, routes } = known.connections;
     if (!gateway) {
         return {
             title: 'The gateway is off.', more: 'With it, HTTP clients could reach the Services.',
@@ -261,11 +305,14 @@ function theGateway({ connections: { gateway, routes } }: Known): Sentence {
         return { title: `The gateway answers ${on}, and has no Route to open.`, more: '' };
     }
     const many = `${routes.length} Route${routes.length === 1 ? '' : 's'}`;
-    return { title: `The gateway opens ${many} ${on}.`, more: '' };
+    return { title: `The gateway opens ${many} ${on}.`, more: throughRoutes(known) };
 }
 
-function aClient(id: NodeId, { model, now }: Known): Sentence {
-    const seen = lastSeen(model.clients.find(item => item.id === id)!.seen, now);
+function aClient(id: NodeId, known: Known): Sentence {
+    const { model, now } = known;
+    const bad = id === 'client:http' ? throughRoutes(known) : endedBadly(
+        model.lines.filter(line => line.kind === 'open' && line.from === id), toService);
+    const seen = joined([lastSeen(model.clients.find(item => item.id === id)!.seen, now), bad]);
     switch (id) {
         case 'client:http':
             return model.gateway === null ? {
@@ -287,7 +334,10 @@ function aClient(id: NodeId, { model, now }: Known): Sentence {
         case 'client:web_interface':
             return {
                 title: 'This console is a client too.',
-                more: 'It reads the orchestrator, and can call the Services, through the command interface.',
+                more: joined([
+                    'It reads the orchestrator, and can call the Services, through the command interface.',
+                    bad,
+                ]),
             };
         default:
             return {
@@ -338,7 +388,7 @@ export function counted({ workloads, services }: Connections): string {
         .join(', ') || 'Nothing here yet';
 }
 
-/** What to look at: a refused call, else a Service that the code calls and is not there. */
+/** What to look at: a refused call, a failed one, or a Service that the code calls and is not there. */
 export function mapNote({ lines, rows }: MapModel): { note?: string; tone?: 'bad' } {
     const calls = lines.filter(line => line.kind === 'call');
     const tell = (found: Line[], words: (line: Line) => string) => {
@@ -352,6 +402,13 @@ export function mapNote({ lines, rows }: MapModel): { note?: string; tone?: 'bad
     const some = calls.filter(line => line.code !== null);
     if (some.length) {
         return tell(some, ({ from, to }) => `A call of ${nameOf(from)} to ${nameOf(to)} was refused`);
+    }
+    const failed = calls.filter(line => line.trouble?.kind === 'failed');
+    if (failed.length) {
+        return tell(failed, ({ from, to, trouble }) => {
+            const { count } = trouble!;
+            return `${count === 1 ? 'A call' : `${count} calls`} of ${nameOf(from)} to ${nameOf(to)} failed`;
+        });
     }
     const missing = new Set(rows.flatMap(row => row.services)
         .filter(service => !service.registered).map(service => `service:${service.name}`));

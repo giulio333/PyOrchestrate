@@ -47,6 +47,14 @@ if TYPE_CHECKING:
 
 __all__ = ["CapabilityBroker", "Replica", "Traffic"]
 
+_SHUTTING_DOWN = "orchestrator is shutting down"
+
+
+def _shutting_down() -> CapabilityError:
+    error = CapabilityError(_SHUTTING_DOWN, 503)
+    error.interrupted = True
+    return error
+
 
 @dataclass(frozen=True)
 class Traffic:
@@ -136,6 +144,8 @@ class CapabilityBroker:
         self._lock = threading.Lock()
         self._ready: dict[str, AttemptKey] = {}
         self._stopping: set[AttemptKey] = set()
+        # Those of them that somebody asked to stop: they do not end by themselves.
+        self._asked_to_stop: set[AttemptKey] = set()
         self._pending: dict[str, _PendingCall] = {}
         # A caller deadline can end the wait while the replica is still busy.
         self._executing: dict[str, AttemptKey] = {}
@@ -193,13 +203,24 @@ class CapabilityBroker:
         result: Any = None,
         error: CapabilityError | None = None,
     ) -> None:
+        """Count how a call that left for a replica ended, and answer it."""
+        if error is not None and call.connection is not None:
+            self._ledger.ended(call.connection, error, time.time())
         self._deliver(
             call.reply, Outcome(result, error, call.agent_name, call.side_effects)
         )
 
+    def _lost(self, call: _PendingCall, message: str, code: int) -> CapabilityError:
+        """Return the error of a call that its replica did not answer."""
+        error = CapabilityError(message, code)
+        error.interrupted = self._closed or not self._asked_to_stop.isdisjoint(
+            (call.key, call.owner)
+        )
+        return error
+
     def _expire_unlocked(self, request_id: str) -> None:
         call = self._pending.pop(request_id)
-        self._finish(call, error=CapabilityError("Service call timed out", 504))
+        self._finish(call, error=self._lost(call, "Service call timed out", 504))
 
     def _reject_unlocked(self, call: ServiceCall, error: CapabilityError) -> None:
         """Count and answer a Service call that will not reach a replica."""
@@ -313,7 +334,7 @@ class CapabilityBroker:
     def _admit_unlocked(self, call: ServiceCall) -> None:
         """Send a call to a replica, or put it in line."""
         if self._closed:
-            raise CapabilityError("orchestrator is shutting down", 503)
+            raise _shutting_down()
         now = time.time()
         if call.deadline is not None and call.deadline <= now:
             raise CapabilityError("Service call timed out before dispatch", 504)
@@ -455,7 +476,7 @@ class CapabilityBroker:
         """
         with self._lock:
             if self._closed:
-                raise CapabilityError("orchestrator is shutting down", 503)
+                raise _shutting_down()
             mapping = self._services.get(service)
             if mapping is None:
                 raise CapabilityError(f"Unknown Service '{service}'", 404)
@@ -574,9 +595,9 @@ class CapabilityBroker:
                 continue
             if call.owner in self._stopping:
                 # It may still wait for the answer, in `on_stop()`.
-                self._reject_unlocked(
-                    call, CapabilityError("The calling agent is stopping", 503)
-                )
+                error = CapabilityError("The calling agent is stopping", 503)
+                error.interrupted = call.owner in self._asked_to_stop
+                self._reject_unlocked(call, error)
                 continue
             target = (call.service, call.capability, call.replica)
             if target not in unavailable:
@@ -645,16 +666,29 @@ class CapabilityBroker:
     def agent_stopping(self, agent_name: str, key: AttemptKey) -> None:
         """Withdraw readiness while still accepting replies to admitted calls."""
         with self._lock:
-            entry = self.memory.get_agent(agent_name)
-            if (
-                not self._closed
-                and entry is not None
-                and entry.current_attempt_key == key
-                and entry.state
-                not in {AgentLifecycleState.TERMINATED, AgentLifecycleState.FAILED}
-            ):
-                self._stopping.add(key)
-            self._withdraw_readiness(agent_name, key)
+            self._stopping_unlocked(agent_name, key)
+
+    def _stopping_unlocked(self, agent_name: str, key: AttemptKey) -> None:
+        entry = self.memory.get_agent(agent_name)
+        if (
+            not self._closed
+            and entry is not None
+            and entry.current_attempt_key == key
+            and entry.state
+            not in {AgentLifecycleState.TERMINATED, AgentLifecycleState.FAILED}
+        ):
+            self._stopping.add(key)
+        self._withdraw_readiness(agent_name, key)
+
+    def stop_requested(self, agent_name: str, key: AttemptKey) -> None:
+        """Do the same for an attempt that is stopped on purpose.
+
+        The calls it leaves without an answer are not failures.
+        """
+        with self._lock:
+            self._stopping_unlocked(agent_name, key)
+            if key in self._stopping:
+                self._asked_to_stop.add(key)
 
     def _withdraw_readiness(self, agent_name: str, key: AttemptKey) -> None:
         if self._ready.get(agent_name) == key:
@@ -671,6 +705,7 @@ class CapabilityBroker:
                 if call.key == key
             ]
             self._fail_unlocked(ended, "agent terminated during the call", 502)
+            self._asked_to_stop.discard(key)
             for request_id, attempt in list(self._executing.items()):
                 if attempt == key:
                     del self._executing[request_id]
@@ -707,7 +742,7 @@ class CapabilityBroker:
             del self._pending[request_id]
             if payload.get("expired") or time.time() >= call.deadline:
                 self._finish(
-                    call, error=CapabilityError("Capability call timed out", 504)
+                    call, error=self._lost(call, "Capability call timed out", 504)
                 )
             elif payload.get("ok") is True:
                 self._finish(call, result=payload.get("result"))
@@ -716,7 +751,11 @@ class CapabilityBroker:
                 self._finish(call, error=received_error(text, 422, reason, data))
             else:
                 message = f"{payload.get('error_type')}: {payload.get('error')}"
-                self._finish(call, error=CapabilityError(message, 500))
+                error = CapabilityError(message, 500)
+                error.interrupted = payload.get("interrupted") is True or (
+                    payload.get("stopping") is True and key in self._asked_to_stop
+                )
+                self._finish(call, error=error)
 
     def close(self) -> None:
         """Answer every call, in line or running, with 503 and refuse the next ones.
@@ -730,10 +769,10 @@ class CapabilityBroker:
             self._ready.clear()
             self._executing.clear()
             self._stopping.clear()
-            message = "orchestrator is shutting down"
-            self._fail_unlocked(list(self._pending), message, 503)
+            self._fail_unlocked(list(self._pending), _SHUTTING_DOWN, 503)
+            self._asked_to_stop.clear()
             for waiting in self._queued:
-                self._reject_unlocked(waiting.call, CapabilityError(message, 503))
+                self._reject_unlocked(waiting.call, _shutting_down())
             self._queued = []
         for entry in self.memory.agents:
             for channel in (entry.capability_channel, entry.service_replies):
@@ -806,4 +845,4 @@ class CapabilityBroker:
         for request_id in request_ids:
             call = self._pending.pop(request_id, None)
             if call is not None:
-                self._finish(call, error=CapabilityError(message, code))
+                self._finish(call, error=self._lost(call, message, code))

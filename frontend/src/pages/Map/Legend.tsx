@@ -1,20 +1,22 @@
 // The signs that are on the map now, and what they mean.
 import styles from './Map.module.css';
-import type { MapModel } from './model';
+import { isQuiet, type Look, lookOf, type MapModel, type Trouble } from './model';
 
 const SIGNS = [
     { sign: 'live', words: 'Calling now' },
     { sign: 'called', words: 'Has called' },
     { sign: 'possible', words: 'Can call, has not tried' },
+    { sign: 'failed', words: 'Failed in the last 5 minutes' },
+    { sign: 'expected', words: 'Expected error in the last 5 minutes' },
     { sign: 'refused', words: 'Refused' },
     { sign: 'stem', words: 'Service of a workload' },
     { sign: 'values', words: 'Values from a ConfigMap' },
 ] as const;
 
 function signsOf({ lines, rows }: MapModel): Set<string> {
-    const seen = lines.filter(line => line.kind !== 'open' || line.state === 'live');
-    const found = new Set<string>(
-        seen.map(line => (line.kind === 'values' ? 'values' : line.state)));
+    const seen = lines.filter(line => !isQuiet(line));
+    const found = new Set<string>(seen.flatMap(line => (
+        line.kind === 'values' ? ['values'] : [lookOf(line), line.trouble?.kind ?? []].flat())));
     if (rows.some(row => row.workload !== null && row.services.length)) found.add('stem');
     return found;
 }
@@ -33,8 +35,9 @@ export function Legend({ model }: { model: MapModel }) {
                                     markerEnd={`url(#sign-${sign})`} />
                             )}
                         {sign !== 'stem' && sign !== 'values'
-                            && <Arrow id={`sign-${sign}`} state={sign} />}
+                            && <Arrow id={`sign-${sign}`} look={sign} />}
                     </svg>
+                    {(sign === 'failed' || sign === 'expected') && <Mark kind={sign} />}
                     {words}
                 </li>
             ))}
@@ -42,17 +45,21 @@ export function Legend({ model }: { model: MapModel }) {
     );
 }
 
-/** The head of a line, for `markerEnd`. */
-export function Arrow({ id, state }: { id: string; state: keyof typeof HEADS }) {
+/** Says by its shape too that calls ended with an error, and how many. */
+export function Mark({ kind, count }: { kind: Trouble['kind']; count?: number }) {
     return (
-        <marker id={id} markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12"
-            refX="1" refY="6" orient="auto">
-            <path className={HEADS[state]} d="M0 1L11 6L0 11Z" />
-        </marker>
+        <span className={`${styles.mark} ${styles[`${kind}Mark`]}`} aria-hidden="true">
+            {kind === 'failed' ? '✕' : '!'}{count !== undefined && ` ${count}`}
+        </span>
     );
 }
 
-const HEADS = {
-    live: styles.liveHead, called: styles.calledHead,
-    possible: styles.possibleHead, refused: styles.refusedHead,
-};
+/** The head of a line, for `markerEnd`. */
+export function Arrow({ id, look }: { id: string; look: Look }) {
+    return (
+        <marker id={id} markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12"
+            refX="1" refY="6" orient="auto">
+            <path className={styles[`${look}Head`]} d="M0 1L11 6L0 11Z" />
+        </marker>
+    );
+}
