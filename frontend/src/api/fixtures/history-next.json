@@ -54,6 +54,12 @@
       },
       "capacity_info": {
         "stores": {
+          "CAPABILITY_INVOKED": {
+            "capacity": 5000,
+            "current_size": 0,
+            "oldest_seq": 0,
+            "newest_seq": 0
+          },
           "__default__": {
             "capacity": 5000,
             "current_size": 25,

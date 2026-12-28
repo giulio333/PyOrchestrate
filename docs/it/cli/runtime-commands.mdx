@@ -199,6 +199,7 @@ La risposta JSON per l'orchestrator ha questa forma:
   "agent_start_timeout": 30.0,
   "agent_stop_timeout": 10.0,
   "history_max_events": 5000,
+  "history_max_calls": 5000,
   "allowed": "production",
   "gateway": "127.0.0.1:8001"
 }
@@ -616,6 +617,7 @@ pyorchestrate history \
   [--agent AGENT_NAME] \
   [--type EVENT_NAME] \
   [--after-seq SEQUENCE] \
+  [--no-calls] \
   [--socket ZMQ_ADDRESS] \
   [--format {table,json}]
 ```
@@ -627,6 +629,7 @@ Opzioni:
 - `--agent AGENT_NAME`: restituisce gli eventi di un agent
 - `--type EVENT_NAME`: restituisce gli eventi con un certo nome
 - `--after-seq SEQUENCE`: restituisce gli eventi successivi a un numero di sequenza
+- `--no-calls`: esclude le chiamate ai Service, così gli altri eventi non si perdono in mezzo
 
 Ogni evento restituito come JSON comprende `seq`, `timestamp`, `t_wall`, `t_mono_ns`, `category`, `event_name`, `agent`, `severity` e `data`.
 
@@ -654,15 +657,16 @@ di un agent in esecuzione non li contiene. Come ogni valore in `data`, sono tron
 `history_payload_bytes` caratteri: sotto 36, la lunghezza di un identificatore,
 `workload_id` finisce con `...`.
 
-Anche ogni `invoke` viene registrato, come `CAPABILITY_INVOKED` nella categoria `capability`,
-con il Service in `data.service` e l'esito (`ok` o il codice di errore) in `data.outcome`. Non
-viene registrato quando non è consentito o ha argomenti malformati.
+Anche ogni chiamata a un Service viene registrata, come `CAPABILITY_INVOKED` nella categoria
+`capability`: chi ha chiamato cosa, com'è finita e quanto è durata. `--agent` trova la replica
+che ha risposto, non chi ha chiamato.
 Vedi [Storico delle capability](/it/learn/agents/capabilities#storico).
 
 <Note>
   L'archivio è un ring buffer la cui dimensione è data da `history_max_events` (`5000` per
   impostazione predefinita), quindi un orchestrator attivo a lungo finisce per scartare gli
-  eventi più vecchi.
+  eventi più vecchi. Le chiamate hanno un buffer tutto loro, la cui dimensione è data da
+  `history_max_calls` (`5000` per impostazione predefinita).
 </Note>
 
 ## `history-stats`

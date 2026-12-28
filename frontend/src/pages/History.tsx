@@ -93,11 +93,10 @@ function Loaded({ data, now, away }: { data: EngineState; now: number; away?: st
     const { view, agent, type, set, only } = filters;
     const { events, since, callsKept } = data;
     const all = view === 'all';
-    // An older orchestrator has them among the others.
-    const chosen = type === CALL && callsKept !== null;
+    const chosen = type === CALL;
     const calls = useCalls(data.instance, chosen);
     const { rows, size, counts, any } = useRows(
-        events, chosen ? calls ?? NONE : null, callsKept ?? 0, filters);
+        events, chosen ? calls ?? NONE : null, callsKept, filters);
     const [first] = chosen ? calls ?? NONE : events;
     // The clock of a later reading changes only how the days are named.
     const day = new Date(now * 1000).toDateString();
@@ -133,7 +132,7 @@ function Loaded({ data, now, away }: { data: EngineState; now: number; away?: st
                     <Empty text={filtered ? 'No events match' : nothing(all ? null : since)}
                         onClear={filtered ? () => set({ agent: null, type: null }) : undefined} />
                 )}
-                {all && type === null && callsKept !== null && callsKept > 0 && (
+                {all && type === null && callsKept > 0 && (
                     <p className={pages.hint}>
                         The calls to the Services are not in this list: choose {CALL}.
                     </p>

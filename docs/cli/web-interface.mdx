@@ -434,6 +434,12 @@ internal name such as `agent_error`, with a cross on errors, and the events that
 have no sentence, heartbeats included. There you can also filter by type, each
 with its count.
 
+The calls to the Services are not in that list, where they would hide the rest. Choose the
+type `CAPABILITY_INVOKED` to read them, each with a sentence such as
+`customer called buy of orders: no_courier, Nobody is free`. Its button is there as soon as
+there is one call, with how many the orchestrator keeps. For them the name in the field is
+that of the replica or of who called: a workload or a Route.
+
 The field above the list, or on its right on a wide screen, finds any part of a
 name, whatever the case: of the workload in **What happened**, of the agent in
 **Every event**. Between double quotes the name is matched whole, case included:
@@ -551,6 +557,8 @@ runs the `production` preset by default, so the logs and these changes need
   [`history_max_events`](/api/orchestrator) events, 5000 by default, and a page
   reads those when it opens. Nothing is left out for its age: a quiet
   orchestrator still shows what it did days ago.
+- Of the calls to the Services it keeps the last `history_max_calls`, 5000 by default,
+  apart from those events.
 - A page left open keeps what it has read, up to 20,000 events, so it can
   remember more than the orchestrator does. If events were dropped before the
   page could read them, it starts again from what the orchestrator holds.
@@ -899,6 +907,7 @@ It accepts:
 | `agent` | Filter by agent name |
 | `event_type` | Filter by event name |
 | `after_seq` | Return events after a sequence number |
+| `calls` | `false` leaves out the calls to the Services |
 
 ```bash
 curl "http://127.0.0.1:8000/api/history?last=20&agent=Worker"

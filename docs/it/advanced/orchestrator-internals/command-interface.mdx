@@ -474,7 +474,7 @@ event_name: CLI_ERROR
 severity: ERROR
 ```
 
-Al momento i comandi riusciti non vengono registrati come eventi di audit dedicati, con un'eccezione: ogni `invoke`, riuscito o no, viene registrato come `CAPABILITY_INVOKED` nella categoria `capability`. Vedi [Storico delle capability](/it/learn/agents/capabilities#storico).
+Al momento i comandi riusciti non vengono registrati come eventi di audit dedicati, con un'eccezione: un `invoke`, riuscito o no, viene registrato da `CapabilityBroker` come `CAPABILITY_INVOKED`, come ogni altra chiamata a un Service. Vedi [Storico delle capability](/it/learn/agents/capabilities#storico).
 
 I messaggi sul ciclo di vita degli agent instradati da `MessageRouter` vengono registrati, quindi `history` comprende avvio, readiness, heartbeat, errore e terminazione, insieme agli eventi emessi dall'orchestrator stesso.
 

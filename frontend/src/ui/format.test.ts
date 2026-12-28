@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import type { HistoryEvent } from '../api/types';
 import type { Run } from '../timeline/runs';
-import { clock, day, duration, event, recorded, time } from './format';
+import { clock, day, duration, event, time } from './format';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -94,14 +94,11 @@ test.each([
         'The CLI called buy of orders: no_courier, Nobody is free'],
     [{ source: 'console', outcome: '500', error: 'RuntimeError: no' },
         'This console called buy of orders: RuntimeError: no'],
-    // Of an older orchestrator.
-    [{ client: 'cli', outcome: '404' }, 'A client called buy of orders: error 404'],
+    [{ source: 'other', outcome: '404' }, 'A client called buy of orders: error 404'],
 ])('tells a call with %o', (data, sentence) => {
     const names = { service: 'orders', capability: 'buy' };
     const item = told('CAPABILITY_INVOKED', { ...names, ...data } as Record<string, string>);
-    expect(recorded(item)).toBe(sentence);
-    // Nothing that happened to a workload: an older orchestrator has them among the others.
-    expect(event(item)).toBeNull();
+    expect(event(item)).toBe(sentence);
 });
 
 test('tells several at once of a kind that can be', () => {

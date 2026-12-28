@@ -13,7 +13,7 @@ export interface CallsState {
 export function joinedCalls(previous: CallsState | null, answer: HistoryAnswer): CallsState {
     const { instance, capacity_info: { stores }, events: found } = answer;
     const held = previous?.events ?? [];
-    const oldest = stores[CALL]?.oldest_seq ?? 0;
+    const oldest = stores[CALL].oldest_seq;
     const gone = held.filter(({ seq }) => seq < oldest).length;
     const events = gone || found.length ? [...held.slice(gone), ...found.map(toEvent)] : held;
     return { events, instance };

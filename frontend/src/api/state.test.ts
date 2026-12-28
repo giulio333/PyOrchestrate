@@ -43,10 +43,6 @@ test('reads the events without the calls, and how many calls there are', async (
     fake.history = [reply];
     expect((await read()).callsKept).toBe(12);
     expect(asked()[0]!.get('calls')).toBe('false');
-
-    // An older orchestrator has them among the others.
-    fake.history = [history()];
-    expect((await read()).callsKept).toBeNull();
 });
 
 test('counts as in use the slots of replicas that start, run or stop', async () => {

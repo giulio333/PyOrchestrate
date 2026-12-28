@@ -2,7 +2,7 @@
 import { memo, useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { HistoryEvent } from '../api/types';
 import { Button } from '../ui/Button';
-import { day, event, recorded } from '../ui/format';
+import { day, event } from '../ui/format';
 import { useSettled } from '../ui/motion';
 import { type Row, sentence } from './happened';
 import styles from './History.module.css';
@@ -125,8 +125,7 @@ export const HistoryList = memo(function HistoryList(props: HistoryListProps) {
                             return (
                                 <HistoryRow key={seq} first={events[0]!} count={events.length}
                                     // One alone may have none, among every event.
-                                    sentence={events.length > 1 ? sentence(row)
-                                        : (all ? recorded : event)(events[0]!)}
+                                    sentence={events.length > 1 ? sentence(row) : event(events[0]!)}
                                     all={all} opened={opened?.row.seq === seq ? opened : null}
                                     entering={seq > newest && entering.has(seq)}
                                     onOpen={choose} onOnly={only} />

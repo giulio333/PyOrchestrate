@@ -419,6 +419,12 @@ che un workload abbia lo stesso nome.
 interno come `agent_error`, con una croce sugli errori, e gli eventi che non hanno una frase,
 heartbeat compresi. Lì puoi anche filtrare per tipo, ciascuno con il suo conteggio.
 
+Le chiamate ai Service non sono in quell'elenco, dove nasconderebbero il resto. Scegli il tipo
+`CAPABILITY_INVOKED` per leggerle, ciascuna con una frase come
+`customer called buy of orders: no_courier, Nobody is free`. Il suo pulsante compare appena c'è una
+chiamata, con quante ne conserva l'orchestrator. Per loro il nome nel campo è quello della replica o
+di chi ha chiamato: un workload o una Route.
+
 Il campo sopra l'elenco, o alla sua destra su uno schermo largo, trova qualsiasi parte di un nome,
 senza distinguere maiuscole e minuscole: del workload in **What happened**, dell'agent in
 **Every event**. Tra virgolette doppie il nome deve corrispondere per intero, maiuscole comprese:
@@ -533,6 +539,8 @@ La console non usa `history-stats`.
 - L'orchestrator conserva gli ultimi [`history_max_events`](/api/orchestrator) eventi, 5000 per
   impostazione predefinita, e una pagina li legge quando si apre. Nulla viene escluso per la sua età:
   un orchestrator tranquillo mostra ancora ciò che ha fatto giorni fa.
+- Delle chiamate ai Service conserva le ultime `history_max_calls`, 5000 per impostazione
+  predefinita, a parte da quegli eventi.
 - Una pagina lasciata aperta conserva ciò che ha letto, fino a 20.000 eventi, quindi può ricordare più
   dell'orchestrator. Se degli eventi sono stati scartati prima che la pagina potesse leggerli,
   riparte da ciò che l'orchestrator conserva.
@@ -873,6 +881,7 @@ Accetta:
 | `agent` | Filtra per nome dell'agent |
 | `event_type` | Filtra per nome dell'evento |
 | `after_seq` | Restituisce gli eventi successivi a un numero di sequenza |
+| `calls` | Con `false` esclude le chiamate ai Service |
 
 ```bash
 curl "http://127.0.0.1:8000/api/history?last=20&agent=Worker"

@@ -414,7 +414,22 @@ A description is not free: the MCP client sends the description of every listed 
 
 ## History
 
-Every `invoke` is recorded in the [event history](/cli/runtime-commands#history), with category `capability` and event name `CAPABILITY_INVOKED`, so you can read what an AI client did. The event names the replica as its `agent`, or none when no replica took the call. Its `data` holds `service`, `client`, `capability`, `side_effects` when the capability is known, `outcome` (`ok` or the error code), `duration_ms`, the wait included, and the `args`, each value cut to `history_payload_bytes`. The result is not recorded. Only an `invoke` that is not allowed, or whose own arguments are malformed, leaves no record. The calls of agents and Routes are counted, not recorded: see the [Map](/cli/web-interface#map).
+Every call to a Service is recorded in the [event history](/cli/runtime-commands#history) once it is over, whoever makes it: an agent, a Route of the gateway, the CLI, an AI client or the web console. The event is `CAPABILITY_INVOKED`, in category `capability`. Its `agent` is the replica, or none when no replica took the call, and its `data` holds:
+
+| Field | Content |
+| --- | --- |
+| `source` | `agent`, `gateway`, `cli`, `mcp`, `console` or `other` |
+| `caller` | The workload or the address of the Route that calls; missing for the others |
+| `service`, `capability` | What was called |
+| `side_effects` | Whether it declares side effects; missing when the capability is not known |
+| `duration_ms` | How long it took, the wait for a replica included |
+| `outcome` | `ok`, the error code, or `interrupted` when an agent or the orchestrator was stopped meanwhile |
+| `reason`, `error` | The code of an [expected error](/learn/agents/expected-errors), and the message of any error |
+| `args` | The arguments, only for the CLI, the console, AI clients and `other`: those of agents and Routes may be confidential |
+
+The severity is `INFO` for `ok`, `WARN` for an expected error or an interrupted call, and `ERROR` for the rest. Each value is cut to `history_payload_bytes`, and the result and the `data` of an error are not recorded. An `invoke` that is not allowed, or whose own arguments are malformed, leaves no record.
+
+The calls have a space of their own, the last [`history_max_calls`](/cli/configuration), so they never push out the events of the agents. With `0` they are not recorded.
 
 ```bash
 pyorchestrate history --type CAPABILITY_INVOKED

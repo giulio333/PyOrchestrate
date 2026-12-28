@@ -20,6 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Expected errors](https://pyorchestrate.mintlify.app/learn/agents/expected-errors), a
   new page.
 
+- The history records every call to a Service, made by an agent, a Route, the CLI, an AI
+  client or the console: who called what, how it ended and how long it took. The arguments of
+  agents and Routes are not kept. The calls have a space of their own, the new setting
+  `history_max_calls` (5000, `0` for none), so they do not push out the events of the agents.
+  `pyorchestrate history --no-calls`, `calls=false` over HTTP and in the MCP tool leave them
+  out, and the History page of the console reads them when the type `CAPABILITY_INVOKED` is
+  chosen. In that event `source` and `caller` take the place of `client`. See
+  [History](https://pyorchestrate.mintlify.app/learn/agents/capabilities#history).
+
 - The Map tells the calls that end with an error: for 5 minutes the line is red, with `✕` and
   how many failed, or amber, with `!` and how many ended with an expected error. The sentence
   of each part keeps the numbers and the last message, and the page of a workload has them

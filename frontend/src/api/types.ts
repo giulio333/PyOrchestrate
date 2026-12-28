@@ -369,9 +369,8 @@ export interface MadeCalls {
     count: number;
     last: number;
     running: number;
-    /** An older orchestrator tells neither. */
-    expected?: ExpectedErrors | null;
-    failed?: FailedCalls | null;
+    expected: ExpectedErrors | null;
+    failed: FailedCalls | null;
 }
 
 /** Calls that reached no replica. */

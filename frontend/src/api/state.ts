@@ -46,11 +46,8 @@ export interface EngineState {
     connections: ConnectionsReading | null;
     /** The highest seq read, also once its event has been forgotten. */
     lastSeq: number;
-    /**
-     * How many calls to the Services the orchestrator keeps, apart from `events`; null
-     * where they are among them, as an older one does.
-     */
-    callsKept: number | null;
+    /** How many calls to the Services the orchestrator keeps, apart from `events`. */
+    callsKept: number;
 }
 
 /** The event of a call to a Service. */
@@ -63,7 +60,7 @@ export interface HistoryAnswer {
     instance: string;
     now: number;
     capacity_info: {
-        stores: { __default__: Ring; [CALL]?: Ring };
+        stores: { __default__: Ring; [CALL]: Ring };
     };
 }
 
@@ -218,7 +215,7 @@ export async function readState(
     return {
         workloads, agents, slots, stats, statsRefused, manifest, connections,
         instance, clock, endedSeen,
-        callsKept: answer.capacity_info.stores[CALL]?.current_size ?? null,
+        callsKept: answer.capacity_info.stores[CALL].current_size,
         ...remember(previous, answer),
     };
 }

@@ -89,6 +89,7 @@ function call({ data }: HistoryEvent): string {
  * of the replicas that started or stopped with it, this one included.
  */
 export function event(e: HistoryEvent, count = 1, run?: Run): string | null {
+    if (e.event_name === CALL) return call(e);
     const workload = e.data.workload ?? run?.workload;
     if (workload === undefined) return null;
     const isJob = e.data.workload_type ? e.data.workload_type === 'job' : run?.isJob === true;
@@ -99,7 +100,3 @@ export function event(e: HistoryEvent, count = 1, run?: Run): string | null {
     const outcome = e.data.outcome ? outcomeOf(e.data.outcome) : run?.outcome ?? 'stopped';
     return ending(workload, { isJob, outcome, reason: e.data.reason || run?.reason || null }, count);
 }
-
-/** The same for an event as it was recorded, among which are the calls to the Services. */
-export const recorded = (e: HistoryEvent): string | null =>
-    (e.event_name === CALL ? call(e) : event(e));

@@ -142,8 +142,7 @@ describe('the calls that ended with an error', () => {
         ['five minutes ago', failed(3, 'no', NOW - 300), null],
         ['a failure of long ago and an expected error of now',
             { ...failed(1, 'no', NOW - 400), ...expected(9) }, { kind: 'expected', count: 9 }],
-        ['told by an older orchestrator', {}, null],
-        ['never', { failed: null, expected: null }, null],
+        ['never', {}, null],
     ])('%s', (_, changes, trouble) => {
         expect(drawn({ calls: [save(changes)] })).toMatchObject({ state: 'called', trouble });
     });
