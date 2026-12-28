@@ -9,6 +9,7 @@ import time
 from typing import TYPE_CHECKING, Any, Protocol
 
 from PyOrchestrate.core.capabilities import CapabilityError
+from PyOrchestrate.core.orchestrator.event_store import CAPABILITY_INVOKED
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
 
 if TYPE_CHECKING:
@@ -26,6 +27,45 @@ class Outcome:
     """The agent that took the call; None when no one did."""
     side_effects: bool | None = None
     """Whether the capability declares side effects; None when nobody declares it."""
+
+
+def call_event(
+    service: str,
+    capability: str,
+    source: str,
+    caller: Caller | None,
+    outcome: Outcome,
+    seconds: float,
+    shown_args: str | None = None,
+) -> dict[str, Any]:
+    """Return what the history says of a call, as `EventStore.record` takes it."""
+    error = outcome.error
+    result, severity = "ok", "INFO"
+    if error is not None:
+        result = "interrupted" if error.interrupted else str(error.code)
+        expected = error.interrupted or error.reason is not None
+        severity = "WARN" if expected else "ERROR"
+    told = {
+        "source": source,
+        "caller": None if caller is None or caller.kind == "client" else caller.name,
+        "service": service,
+        "capability": capability,
+        "outcome": result,
+        "reason": error.reason if error else None,
+        "error": str(error) if error else None,
+        "duration_ms": str(round(seconds * 1000)),
+        "side_effects": (
+            None if outcome.side_effects is None else str(outcome.side_effects)
+        ),
+        "args": shown_args,
+    }
+    return {
+        "category": "capability",
+        "event_name": CAPABILITY_INVOKED,
+        "agent": outcome.replica,
+        "severity": severity,
+        "data": {name: value for name, value in told.items() if value is not None},
+    }
 
 
 class Reply(Protocol):
@@ -108,3 +148,10 @@ class ServiceCall:
     """The only agent that may take the call; None for any replica of the Service."""
     waits: bool = True
     """Whether it waits for a busy replica, or is refused with 429."""
+    source: str = "other"
+    """Where it comes from, for the history: ``agent``, ``gateway``, ``cli``, ``mcp``,
+    ``console`` or ``other``."""
+    shown_args: str | None = None
+    """The arguments as the history shows them; None where they may be confidential."""
+    started: float = field(default_factory=time.monotonic)
+    """When it arrived, as ``time.monotonic()``."""

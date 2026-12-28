@@ -32,6 +32,10 @@ if TYPE_CHECKING:
     from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator
 
 
+# How the history names the clients that call a capability.
+_SOURCES = {"cli": "cli", "mcp_server": "mcp", "web_interface": "console"}
+
+
 class CommandPermissions:
     """
     Command permissions management for PyOrchestrate CLI interface.
@@ -571,6 +575,7 @@ class CommandHandler:
                 "agent_start_timeout": config.agent_start_timeout,
                 "agent_stop_timeout": config.agent_stop_timeout,
                 "history_max_events": config.history_max_events,
+                "history_max_calls": config.history_max_calls,
                 "allowed": (
                     "all"
                     if allowed is None
@@ -871,6 +876,8 @@ class CommandHandler:
             caller=Caller("client", client),
             owner=(client, service),
             replica=replica,
+            source=_SOURCES.get(client, "other"),
+            shown_args=json.dumps(arguments, default=str),
         )
 
     def _cmd_shutdown(
@@ -896,6 +903,8 @@ class CommandHandler:
         args: list,
     ) -> dict:
         """Get event history with optional filtering.
+
+        ``calls`` false leaves out the calls to the Services.
 
         Besides the events, the answer carries ``instance``, which changes when
         the orchestrator is restarted, and ``now``, its clock in seconds, the
@@ -923,12 +932,17 @@ class CommandHandler:
                 int(params.get("after_seq", 0)) if params.get("after_seq") else None
             )
 
+            calls = params.get("calls", True)
+            if not isinstance(calls, bool):
+                raise CommandException("'calls' must be true or false", code=400)
+
             # Get events from the event store
             events: List[EventRecord] = self.orchestrator.event_bus.event_store.last(
                 n=last,
                 agent=agent,
                 event_name=event_name,
                 after_seq=after_seq,
+                calls=calls,
             )
 
             # Convert EventRecord namedtuples to dictionaries for JSON serialization
@@ -942,6 +956,7 @@ class CommandHandler:
                     "agent": agent,
                     "event_name": event_name,
                     "after_seq": after_seq,
+                    "calls": calls,
                 },
                 "capacity_info": self.orchestrator.event_bus.event_store.get_capacity_info(),
                 "instance": self.orchestrator.instance_id,
@@ -949,6 +964,8 @@ class CommandHandler:
                 "now": time.time(),
             }
 
+        except CommandException:
+            raise
         except Exception as e:
             raise CommandException(f"Failed to get event history: {str(e)}", code=500)
 

@@ -201,6 +201,7 @@ An orchestrator JSON response has this shape:
   "agent_start_timeout": 30.0,
   "agent_stop_timeout": 10.0,
   "history_max_events": 5000,
+  "history_max_calls": 5000,
   "allowed": "production",
   "gateway": "127.0.0.1:8001"
 }
@@ -619,6 +620,7 @@ pyorchestrate history \
   [--agent AGENT_NAME] \
   [--type EVENT_NAME] \
   [--after-seq SEQUENCE] \
+  [--no-calls] \
   [--socket ZMQ_ADDRESS] \
   [--format {table,json}]
 ```
@@ -630,6 +632,8 @@ Options:
 - `--agent AGENT_NAME`: Return events for one agent
 - `--type EVENT_NAME`: Return events with one event name
 - `--after-seq SEQUENCE`: Return events after a sequence number
+- `--no-calls`: Leave out the calls to the Services, so that the other events do not
+  get lost among them
 
 Each event returned as JSON includes `seq`, `timestamp`, `t_wall`, `t_mono_ns`, `category`, `event_name`, `agent`, `severity`, and `data`.
 
@@ -658,15 +662,16 @@ agent does not. Like every value in `data`, these are cut to
 `history_payload_bytes` characters: below 36, the length of an identifier,
 `workload_id` ends in `...`.
 
-Every `invoke` is recorded too, as `CAPABILITY_INVOKED` in category
-`capability`, with the Service in `data.service` and the outcome — `ok` or the
-error code — in `data.outcome`. One that is not allowed, or has malformed
-arguments, is not recorded.
+Every call to a Service is recorded too, as `CAPABILITY_INVOKED` in category
+`capability`: who called what, how it ended and how long it took. `--agent` finds the
+replica that answered, not the caller. The table has one line for each: read the rest
+with `--format json`.
 See [Capabilities — History](/learn/agents/capabilities#history).
 
 <Note>
   The store is a ring buffer sized by `history_max_events` (default `5000`), so
-  a long-running orchestrator eventually drops its oldest events.
+  a long-running orchestrator eventually drops its oldest events. The calls have a
+  buffer of their own, sized by `history_max_calls` (default `5000`).
 </Note>
 
 ## `history-stats`

@@ -104,7 +104,7 @@ def test_all_monitoring_routes_can_wait_without_blocking_health(
         "/api/agents/ghost",
         "/api/workloads",
         "/api/orchestrator/stats",
-        "/api/history?agent=Worker&last=2&after_seq=1&event_type=AGENT_ERROR",
+        "/api/history?agent=Worker&last=2&after_seq=1&event_type=AGENT_ERROR&calls=false",
         "/api/history/stats?agent=Worker",
     ]
 
@@ -149,5 +149,6 @@ def test_all_monitoring_routes_can_wait_without_blocking_health(
         "last": 2,
         "after_seq": 1,
         "event_name": "AGENT_ERROR",
+        "calls": False,
     }
     assert json.loads(by_command["history-stats"][0]) == {"agent": "Worker"}

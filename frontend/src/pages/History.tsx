@@ -1,7 +1,7 @@
 // What happened, in sentences, or every event as it was recorded: newest on top.
 import { useMemo, useRef, useState } from 'react';
-import { useEngine } from '../api/queries';
-import { type EngineState, engineNow } from '../api/state';
+import { useCalls, useEngine } from '../api/queries';
+import { CALL, type EngineState, engineNow } from '../api/state';
 import type { HistoryEvent } from '../api/types';
 import { Button } from '../ui/Button';
 import { Choice } from '../ui/Choice';
@@ -24,7 +24,8 @@ const VIEWS = [
     { value: 'all', label: 'Every event' },
 ];
 
-function count(events: number) {
+function count(events: number | null) {
+    if (events === null) return 'Calls';
     if (!events) return 'No events';
     return <><Digits value={events} /> {events === 1 ? 'event' : 'events'}</>;
 }
@@ -41,7 +42,8 @@ function Said({ filters, words }: { filters: string; words: string }) {
     );
 }
 
-function words(events: number, filtered: boolean): string {
+function words(events: number | null, filtered: boolean): string {
+    if (events === null) return '';
     if (!events) return filtered ? 'No events match' : 'No events';
     return `${events} ${events === 1 ? 'event' : 'events'}`;
 }
@@ -65,27 +67,41 @@ type Filters = ReturnType<typeof useFilters>;
 // The same one, so that what is memoised on it is not made again.
 const NONE: HistoryEvent[] = [];
 
-/** The rows of the view, once when an event is new and not at every reading. */
-function useRows(events: HistoryEvent[], { view, agent, type }: Filters) {
+/**
+ * The rows of the view, once when an event is new and not at every reading. `calls` are
+ * those to the Services when they are chosen, and `kept` how many there are otherwise.
+ */
+function useRows(
+    events: HistoryEvent[], calls: HistoryEvent[] | null, kept: number,
+    { view, agent, type }: Filters,
+) {
     const all = view === 'all';
     const [rowsOf] = useState(rememberRows);
     const told = useMemo(() => (all ? [] : rowsOf(events)), [events, all, rowsOf]);
     const ofAgent = useMemo(
         () => (all ? matching(events, agent, null) : NONE), [events, agent, all]);
-    const counts = useMemo(() => typeCounts(ofAgent, type), [ofAgent, type]);
+    const ownCalls = useMemo(() => calls && matching(calls, agent, null), [calls, agent]);
+    const others = ownCalls ? ownCalls.length : kept;
+    const counts = useMemo(() => typeCounts(ofAgent, type, others), [ofAgent, type, others]);
     const rows = useMemo<Row[]>(() => (all
-        ? matching(ofAgent, '', type).map(item => ({ seq: item.seq, events: [item] }))
-        : about(told, agent)), [all, ofAgent, type, told, agent]);
+        ? (ownCalls ?? matching(ofAgent, '', type)).map(item => ({ seq: item.seq, events: [item] }))
+        : about(told, agent)), [all, ofAgent, ownCalls, type, told, agent]);
     const size = useMemo(() => rows.reduce((sum, row) => sum + row.events.length, 0), [rows]);
-    return { rows, size, counts, any: all ? events.length > 0 : told.length > 0 };
+    return { rows, size, counts, any: all ? kept > 0 || events.length > 0 : told.length > 0 };
 }
 
 function Loaded({ data, now, away }: { data: EngineState; now: number; away?: string }) {
     const filters = useFilters();
     const { view, agent, type, set, only } = filters;
-    const { events, since } = data;
+    const { events, since, callsKept } = data;
     const all = view === 'all';
-    const { rows, size, counts, any } = useRows(events, filters);
+    const chosen = type === CALL;
+    const calls = useCalls(data.instance, chosen);
+    const reading = chosen && !calls?.events;
+    const { rows, size: matched, counts, any } = useRows(
+        events, calls?.events ?? null, callsKept, filters);
+    const size = reading ? null : matched;
+    const [first] = calls ? calls.events ?? NONE : events;
     // The clock of a later reading changes only how the days are named.
     const day = new Date(now * 1000).toDateString();
     const today = useMemo(() => now, [day]);
@@ -103,7 +119,7 @@ function Loaded({ data, now, away }: { data: EngineState; now: number; away?: st
         <main className={styles.page}>
             <div className={styles.head}>
                 <Headline title="History" quiet
-                    note={events[0] && `Since ${time(events[0].t_wall, now)}`}>
+                    note={first && `Since ${time(first.t_wall, now)}`}>
                     {count(size)}
                 </Headline>
                 <Said filters={key} words={words(size, filtered)} />
@@ -113,12 +129,22 @@ function Loaded({ data, now, away }: { data: EngineState; now: number; away?: st
             </div>
             <HistoryFilters filters={filters} counts={counts} />
             <div className={styles.list}>
-                {rows.length ? (
+                {reading ? (
+                    <p className={pages.hint}>
+                        {calls?.failure ? `The calls cannot be read: ${calls.failure}`
+                            : 'Reading the calls…'}
+                    </p>
+                ) : rows.length ? (
                     <HistoryList rows={rows} all={all} filters={key} today={today} away={away}
                         open={open} onOpen={setOpen} onOnly={only} />
                 ) : (
                     <Empty text={filtered ? 'No events match' : nothing(all ? null : since)}
                         onClear={filtered ? () => set({ agent: null, type: null }) : undefined} />
+                )}
+                {all && type === null && callsKept > 0 && (
+                    <p className={pages.hint}>
+                        The calls to the Services are not in this list: choose {CALL}.
+                    </p>
                 )}
                 {type === 'agent_heartbeat' && rows.length > 0 && (
                     <p className={pages.hint}>

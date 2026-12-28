@@ -212,6 +212,7 @@ def test_status_tells_the_settings(engine):
         "agent_start_timeout",
         "agent_stop_timeout",
         "history_max_events",
+        "history_max_calls",
     ):
         assert status[name] == getattr(settings, name)
 

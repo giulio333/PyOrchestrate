@@ -38,7 +38,7 @@ export const called = (
     changes: Partial<MadeCalls> = {},
 ): MadeCalls => ({
     from: caller, service, workload: target, capability: 'save',
-    count: 1, last: NOW - 60, running: 0, ...changes,
+    count: 1, last: NOW - 60, running: 0, expected: null, failed: null, ...changes,
 });
 
 export const failed = (count: number, message = 'RuntimeError: no', last = NOW - 60) =>

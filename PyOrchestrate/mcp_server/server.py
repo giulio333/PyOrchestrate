@@ -338,13 +338,19 @@ def create_server(
         last: Annotated[int, Field(ge=1, le=1000)] = 50,
         agent: Optional[str] = None,
         event_name: Optional[str] = None,
+        calls: bool = True,
     ) -> Dict[str, Any]:
-        """Return the most recent orchestrator events, optionally for one agent or event name."""
+        """Return the most recent orchestrator events, optionally for one agent or event name.
+
+        Every call to a Service is one, CAPABILITY_INVOKED; calls=false leaves them out.
+        """
         params: Dict[str, Any] = {"last": last}
         if agent:
             params["agent"] = agent
         if event_name:
             params["event_name"] = event_name
+        if not calls:
+            params["calls"] = False
         return send("history", [json.dumps(params)])
 
     @server.tool(name="history_stats", annotations=_READ_ONLY)

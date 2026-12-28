@@ -35,6 +35,16 @@ test('reads workloads, agents, then history', async () => {
     expect(state.instance).toBe(INSTANCE);
 });
 
+test('reads the events without the calls, and how many calls there are', async () => {
+    const reply = history();
+    const { data } = reply.body as { data: { capacity_info: { stores: object } } };
+    Object.assign(data.capacity_info.stores,
+        { CAPABILITY_INVOKED: { capacity: 5000, current_size: 12, oldest_seq: 3 } });
+    fake.history = [reply];
+    expect((await read()).callsKept).toBe(12);
+    expect(asked()[0]!.get('calls')).toBe('false');
+});
+
 test('counts as in use the slots of replicas that start, run or stop', async () => {
     const answer = fetch;
     const held = [

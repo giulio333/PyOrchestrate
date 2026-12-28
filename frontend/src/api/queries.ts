@@ -5,10 +5,11 @@ import {
 } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { ApiError, isOffline, request, setToken } from './client';
+import { type CallsState, readCalls } from './calls';
 import { type LogFilters, type LogsState, readLogs } from './logs';
 import { type EngineState, readState } from './state';
 import type {
-    ClassesAnswer, ConsoleInfo, EngineStatus, JobDefinition, ManifestState, SettingSource,
+    ClassesAnswer, ConsoleInfo, EngineStatus, HistoryEvent, JobDefinition, ManifestState, SettingSource,
     Workload,
 } from './types';
 
@@ -17,6 +18,7 @@ const LONGEST_MS = 15_000;
 const LOGS_INTERVAL_MS = 1000;
 export const ENGINE_KEY = ['engine'] as const;
 const LOGS_KEY = ['logs'] as const;
+const CALLS_KEY = ['calls'] as const;
 
 export function retryDelay(failures: number): number {
     return Math.min(INTERVAL_MS * 2 ** failures, LONGEST_MS);
@@ -34,6 +36,8 @@ interface Polling {
     error: Error | null;
     /** Of the logs, which are read on their own. */
     logs: { failures: number; error: Error | null };
+    /** Of the calls to the Services, the same. */
+    calls: { failures: number; error: Error | null };
 }
 
 const pollings = new WeakMap<QueryClient, Polling>();
@@ -44,7 +48,7 @@ function pollingOf(client: QueryClient): Polling {
         polling = {
             failures: 0, held: null, error: null,
             callers: { stats: 0, manifest: 0, connections: 0 },
-            logs: { failures: 0, error: null },
+            logs: { failures: 0, error: null }, calls: { failures: 0, error: null },
         };
         pollings.set(client, polling);
     }
@@ -85,6 +89,7 @@ export function holdReadings(client: QueryClient): () => void {
     polling.held = new Promise(resolve => { release = resolve; });
     void client.cancelQueries({ queryKey: ENGINE_KEY });
     void client.cancelQueries({ queryKey: LOGS_KEY });
+    void client.cancelQueries({ queryKey: CALLS_KEY });
     return () => {
         polling.held = null;
         release();
@@ -181,7 +186,8 @@ export function engineError(
 export function changeToken(client: QueryClient, token: string | null): void {
     setToken(token);
     Object.assign(pollingOf(client), {
-        failures: 0, error: null, logs: { failures: 0, error: null },
+        failures: 0, error: null,
+        logs: { failures: 0, error: null }, calls: { failures: 0, error: null },
     });
     void client.resetQueries();
 }
@@ -349,6 +355,64 @@ export function logsQuery(client: QueryClient, filters: LogFilters) {
         refetchOnWindowFocus: () => !locked() && 'always',
         refetchOnReconnect: false,
     });
+}
+
+async function readTheCalls(
+    client: QueryClient, instance: string, signal: AbortSignal,
+): Promise<CallsState> {
+    const polling = pollingOf(client);
+    await polling.held;
+    signal.throwIfAborted();
+    const previous = client.getQueryData<CallsState>([...CALLS_KEY, instance]) ?? null;
+    try {
+        const state = await readCalls(previous, signal);
+        polling.calls = { failures: 0, error: null };
+        return state;
+    } catch (error) {
+        if (!signal.aborted) {
+            polling.calls = { failures: polling.calls.failures + 1, error: error as Error };
+        }
+        throw error;
+    }
+}
+
+/** The calls to the Services, read only while a page shows them. */
+export function callsQuery(client: QueryClient, instance: string) {
+    const locked = () => {
+        const { error, calls } = pollingOf(client);
+        return refusesToken(error) || refusesToken(calls.error);
+    };
+    return queryOptions({
+        queryKey: [...CALLS_KEY, instance],
+        queryFn: ({ signal }) => readTheCalls(client, instance, signal),
+        enabled: () => focusManager.isFocused(),
+        retry: false,
+        networkMode: 'always',
+        structuralSharing: false,
+        staleTime: 0,
+        refetchInterval: () => !locked() && retryDelay(pollingOf(client).calls.failures),
+        refetchIntervalInBackground: false,
+        refetchOnWindowFocus: () => !locked() && 'always',
+        refetchOnReconnect: false,
+    });
+}
+
+export interface Calls {
+    /** Undefined until they are read. */
+    events?: HistoryEvent[];
+    /** Why they could not be read, while there are none to show. */
+    failure: string | null;
+}
+
+/** null while nobody `wants` them. */
+export function useCalls(instance: string, wants: boolean): Calls | null {
+    const client = useQueryClient();
+    const query = callsQuery(client, instance);
+    const { data } = useQuery({ ...query, enabled: wants && query.enabled });
+    if (!wants) return null;
+    // As for the logs: a reading tried again keeps the reason of the one before.
+    const { error } = pollingOf(client).calls;
+    return { events: data?.events, failure: data ? null : error && error.message };
 }
 
 /** Why the logs cannot be read: without any, asking again does not take the reason off. */

@@ -99,7 +99,7 @@ Enable `--allow-control` to expose Deployment scaling, running and cancelling Jo
 | `list_workloads` | `list_workloads` | Accepted Deployments and Jobs |
 | `workload_status` | `workload_status` | Snapshot for a named workload |
 | `stats` | `stats` | CPU, memory, threads and uptime per agent |
-| `history` | `history` | Most recent events, filtered by agent or event name; `last` from 1 to 1000 |
+| `history` | `history` | Most recent events, filtered by agent or event name; `last` from 1 to 1000, `calls=false` to leave out the calls to the Services |
 | `history_stats` | `history-stats` | Number of events of each type, optionally for one agent |
 | `list_capabilities` | `capabilities` | The capabilities of each Service, or of one, with the state and readiness of its replicas |
 | `scale_workload` | `scale_workload` | Set a Deployment target with `--allow-control` |

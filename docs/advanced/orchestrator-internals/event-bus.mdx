@@ -173,11 +173,15 @@ The orchestrator creates its event store from these configuration fields:
 ```python
 config = Orchestrator.Config(
     history_max_events=1000,
+    history_max_calls=2000,
     history_payload_bytes=512,
 )
 ```
 
 `history_max_events` controls the default ring-buffer capacity.
+`history_max_calls` is the capacity of a second ring buffer, only for the calls to the
+Services (`CAPABILITY_INVOKED`): they are many, and would push out the events of the agents.
+`0` records none. `EventStore.last(calls=False)` reads the history without them.
 `history_payload_bytes` limits each stored payload value.
 
 The default orchestrator store also uses a per-agent policy for heartbeats:

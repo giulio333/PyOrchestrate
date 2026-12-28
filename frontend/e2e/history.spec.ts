@@ -1116,3 +1116,55 @@ test('says that nothing started or stopped, where the rest was dropped', async (
     await expect(line).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Latest events' })).toBeVisible();
 });
+
+test.describe('with agents that call each other', () => {
+    const PROGRAM = fileURLToPath(new URL('map_engine.py', import.meta.url));
+    test.use({ options: { program: {
+        prepare: async (_, port) => [PROGRAM, String(port)],
+        workloads: { publisher: 1, workers: 3, collector: 2, lost: 1, nightly: 0 },
+    } } });
+
+    test('the calls are read on their own, when they are chosen', async ({ page, console }) => {
+        await open(page, console);
+        const calls = type(page, 'CAPABILITY_INVOKED');
+        const hint = page.getByText('The calls to the Services are not in this list');
+        await expect(calls).toHaveCount(0);
+        await expect(hint).toHaveCount(0);
+        // A link to them, before there are any.
+        await open(page, console, '?type=CAPABILITY_INVOKED');
+        await expect(page.getByRole('paragraph').filter({ hasText: 'No events match' }))
+            .toBeVisible();
+        await button(page, 'Clear filters').click();
+        const before = await held(page);
+
+        console.tell('call collector');
+        console.tell('call collector 700');
+        console.tell('call lost');
+        await expect(calls).toHaveText('CAPABILITY_INVOKED3');
+        await expect(hint).toBeVisible();
+        await expect(row(page, 'CAPABILITY_INVOKED')).toHaveCount(0);
+        expect(await held(page)).toBe(before);
+
+        await calls.click();
+        await expect(page).toHaveURL(/type=CAPABILITY_INVOKED/);
+        await expect(rows(page)).toHaveCount(3);
+        await expect(row(page, 'collector called save of store: store_full, At most 100'))
+            .toHaveCount(1);
+        // New ones come in while they are shown.
+        console.tell('call collector');
+        await expect(rows(page)).toHaveCount(4);
+
+        // By who called, and by who answered.
+        await agent(page).fill('lost');
+        await expect(rows(page)).toHaveCount(1);
+        await expect(calls).toHaveText('CAPABILITY_INVOKED1');
+        await agent(page).fill('publisher');
+        await expect(rows(page)).toHaveCount(3);
+        await agent(page).fill('');
+        await calls.click();
+        await expect(rows(page)).toHaveCount(before);
+
+        await view(page, 'What happened').click();
+        await expect(list(page)).not.toContainText('called');
+    });
+});

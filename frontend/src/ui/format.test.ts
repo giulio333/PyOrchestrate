@@ -84,6 +84,23 @@ test.each([
     expect(event(told(name, data as Record<string, string>))).toBe(sentence);
 });
 
+test.each([
+    [{ source: 'agent', caller: 'customer', outcome: 'ok' }, 'customer called buy of orders'],
+    [{ source: 'gateway', caller: '/orders', outcome: 'ok' }, '/orders called buy of orders'],
+    [{ source: 'gateway', outcome: 'ok' }, 'The gateway called buy of orders'],
+    [{ source: 'mcp', outcome: 'interrupted', error: 'x' },
+        'An AI assistant called buy of orders, interrupted'],
+    [{ source: 'cli', outcome: '422', reason: 'no_courier', error: 'Nobody is free' },
+        'The CLI called buy of orders: no_courier, Nobody is free'],
+    [{ source: 'console', outcome: '500', error: 'RuntimeError: no' },
+        'This console called buy of orders: RuntimeError: no'],
+    [{ source: 'other', outcome: '404' }, 'A client called buy of orders: error 404'],
+])('tells a call with %o', (data, sentence) => {
+    const names = { service: 'orders', capability: 'buy' };
+    const item = told('CAPABILITY_INVOKED', { ...names, ...data } as Record<string, string>);
+    expect(event(item)).toBe(sentence);
+});
+
 test('tells several at once of a kind that can be', () => {
     expect(event(told('agent_registered', deployment), 5)).toBe('collector started 5 replicas');
     expect(event(told('agent_terminated', { ...deployment, outcome: 'cancelled' }), 2))

@@ -9,7 +9,7 @@ const MAX_EVENTS = 20_000;
 const HEARTBEAT = 'agent_heartbeat';
 const HEARTBEATS_KEPT = 2;
 // More than the orchestrator can hold: by default it answers the last 100 only.
-const EVERY_EVENT = 1_000_000;
+export const EVERY_EVENT = 1_000_000;
 
 type Reading<T> = { state: T } | {
     /** Why there is none, as the server says it. */
@@ -46,14 +46,21 @@ export interface EngineState {
     connections: ConnectionsReading | null;
     /** The highest seq read, also once its event has been forgotten. */
     lastSeq: number;
+    /** How many calls to the Services the orchestrator keeps, apart from `events`. */
+    callsKept: number;
 }
 
-interface HistoryAnswer {
+/** The event of a call to a Service. */
+export const CALL = 'CAPABILITY_INVOKED';
+
+interface Ring { capacity: number; current_size: number; oldest_seq: number }
+
+export interface HistoryAnswer {
     events: (Omit<HistoryEvent, 'data'> & { data: Record<string, string> | null })[];
     instance: string;
     now: number;
     capacity_info: {
-        stores: { __default__: { capacity: number; current_size: number; oldest_seq: number } };
+        stores: { __default__: Ring; [CALL]: Ring };
     };
 }
 
@@ -72,7 +79,7 @@ function measured(raw: RawStats): AgentStats {
 }
 
 // Only what the console uses: thousands of them stay in memory.
-function toEvent(raw: HistoryAnswer['events'][number]): HistoryEvent {
+export function toEvent(raw: HistoryAnswer['events'][number]): HistoryEvent {
     const { seq, t_wall, event_name, agent, severity, category, data } = raw;
     return { seq, t_wall, event_name, agent, severity, category, data: data ?? {} };
 }
@@ -124,7 +131,8 @@ function remember(previous: EngineState | null, answer: HistoryAnswer): Remember
 
 function historyPath(previous: EngineState | null): string {
     const after = previous?.lastSeq;
-    const path = `/api/history?last=${EVERY_EVENT}`;
+    // The calls are many, and would come first and last on every page.
+    const path = `/api/history?last=${EVERY_EVENT}&calls=false`;
     return after ? `${path}&after_seq=${after}` : path;
 }
 
@@ -207,6 +215,7 @@ export async function readState(
     return {
         workloads, agents, slots, stats, statsRefused, manifest, connections,
         instance, clock, endedSeen,
+        callsKept: answer.capacity_info.stores[CALL].current_size,
         ...remember(previous, answer),
     };
 }

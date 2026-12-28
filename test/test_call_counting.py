@@ -332,14 +332,6 @@ def test_without_a_name_nothing_is_kept(ready):
     assert (traffic.calls, traffic.running, traffic.refusals) == ({}, {}, {})
 
 
-def test_calls_to_a_service_stay_out_of_the_history(ready):
-    for _ in range(5):
-        ready.call().result(5)
-
-    events = ready.engine.event_bus.event_store.last(1000)
-    assert [event for event in events if event.category == "capability"] == []
-
-
 @pytest.mark.parametrize("stop", ["scale", "remove"])
 def test_a_caller_stopped_while_in_line_was_refused(ready, stop):
     broker = ready.engine.capability_broker

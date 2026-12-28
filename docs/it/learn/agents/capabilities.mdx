@@ -370,7 +370,7 @@ Un'eccezione sollevata dal metodo non arresta l'agent né il suo thread delle ca
 
 ## Dati di grandi dimensioni
 
-Tutto ciò che una capability riceve e restituisce viaggia come JSON attraverso l'interfaccia di comando e la coda dell'agent, e i suoi argomenti vengono copiati nello storico degli eventi. Non passare immagini, registrazioni o file di grandi dimensioni: passa invece **percorsi locali**. Il server MCP, l'orchestrator e gli agent vengono eseguiti sulla stessa macchina, quindi un percorso scritto da uno di essi può essere letto dagli altri.
+Tutto ciò che una capability riceve e restituisce viaggia come JSON attraverso l'interfaccia di comando e la coda dell'agent, e gli argomenti passati da un client vengono copiati nello storico degli eventi. Non passare immagini, registrazioni o file di grandi dimensioni: passa invece **percorsi locali**. Il server MCP, l'orchestrator e gli agent vengono eseguiti sulla stessa macchina, quindi un percorso scritto da uno di essi può essere letto dagli altri.
 
 ## Scrivere le descrizioni
 
@@ -388,10 +388,25 @@ Una descrizione ha un costo: il client MCP invia al modello la descrizione di og
 
 ## Storico
 
-Ogni `invoke` viene registrato nello [storico degli eventi](/it/cli/runtime-commands#history), con categoria `capability` e nome evento `CAPABILITY_INVOKED`, così puoi leggere che cosa ha fatto un client AI. L'evento indica la replica come `agent`, o nessuno quando nessuna replica ha preso la chiamata. Il campo `data` contiene `service`, `client`, `capability`, `side_effects` quando la capability è nota, `outcome` (`ok` o il codice di errore), `duration_ms`, attesa compresa, e `args`, con ogni valore troncato a `history_payload_bytes`. Il risultato non viene registrato. Solo un `invoke` non consentito, o con i propri argomenti malformati, non lascia traccia. Le chiamate di agent e Route vengono contate, non registrate: vedi la [Map](/it/cli/web-interface#map).
+Ogni chiamata a un Service viene registrata nello [storico degli eventi](/it/cli/runtime-commands#history) quando finisce, chiunque la faccia: un agent, una Route del gateway, la CLI, un client AI o la console web. L'evento è `CAPABILITY_INVOKED`, nella categoria `capability`. Il suo `agent` è la replica, o nessuno quando nessuna replica ha preso la chiamata, e il campo `data` contiene:
+
+| Campo | Contenuto |
+| --- | --- |
+| `source` | `agent`, `gateway`, `cli`, `mcp`, `console` o `other` |
+| `caller` | Il workload o l'indirizzo della Route che chiama; manca per gli altri |
+| `service`, `capability` | Cosa è stato chiamato |
+| `side_effects` | Se dichiara side effect; manca quando la capability non è nota |
+| `duration_ms` | Quanto è durata, compresa l'attesa di una replica |
+| `outcome` | `ok`, il codice di errore, o `interrupted` quando nel frattempo è stato arrestato un agent o l'orchestrator |
+| `reason`, `error` | Il codice di un [errore previsto](/it/learn/agents/expected-errors), e il messaggio di qualsiasi errore |
+| `args` | Gli argomenti, solo per la CLI, la console, i client AI e `other`: quelli di agent e Route possono essere riservati |
+
+La gravità è `INFO` per `ok`, `WARN` per un errore previsto o una chiamata interrotta, `ERROR` per il resto. Ogni valore viene troncato a `history_payload_bytes`, e il risultato e i `data` di un errore non vengono registrati. Un `invoke` non consentito, o con i propri argomenti malformati, non lascia traccia.
+
+Le chiamate hanno uno spazio tutto loro, le ultime [`history_max_calls`](/it/cli/configuration), quindi non spingono mai fuori gli eventi degli agent. Con `0` non vengono registrate.
 
 ```bash
-pyorchestrate history --type CAPABILITY_INVOKED
+pyorchestrate history --type CAPABILITY_INVOKED --format json
 ```
 
 ## Limitazioni note

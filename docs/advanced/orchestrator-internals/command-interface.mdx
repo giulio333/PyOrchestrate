@@ -473,7 +473,7 @@ event_name: CLI_ERROR
 severity: ERROR
 ```
 
-Successful commands are not currently written as dedicated command-audit events, with one exception: every `invoke`, successful or not, is recorded as `CAPABILITY_INVOKED` in category `capability` — see [Capabilities — History](/learn/agents/capabilities#history).
+Successful commands are not currently written as dedicated command-audit events, with one exception: an `invoke`, successful or not, is recorded by `CapabilityBroker` as `CAPABILITY_INVOKED`, like every other call to a Service — see [Capabilities — History](/learn/agents/capabilities#history).
 
 Agent lifecycle messages routed by `MessageRouter` are recorded, so `history` covers start, ready, heartbeat, error and termination alongside the events emitted by the orchestrator itself.
 

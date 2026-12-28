@@ -56,7 +56,8 @@ export function history(
         newest_seq: found.at(-1)?.seq ?? 0,
         ...store,
     };
-    const capacity_info = { stores: { __default__: kept } };
+    const none: Store = { capacity: 5000, current_size: 0, oldest_seq: 0, newest_seq: 0 };
+    const capacity_info = { stores: { __default__: kept, CAPABILITY_INVOKED: none } };
     const body = {
         ...recorded.body,
         data: { ...recorded.body.data, events: found, capacity_info, ...data },

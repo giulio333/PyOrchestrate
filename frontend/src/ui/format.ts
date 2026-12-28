@@ -1,5 +1,6 @@
 // How the console writes what it reads.
 import type { HistoryEvent } from '../api/types';
+import { CALL } from '../api/state';
 import { outcomeOf, type Run } from '../timeline/runs';
 
 const MONTHS = [
@@ -67,12 +68,28 @@ function ending(workload: string, { isJob, outcome, reason }: End, count: number
     return outcome === 'done' ? `${workload} is done` : `${workload} stopped`;
 }
 
+const SOURCES: Record<string, string> = {
+    cli: 'The CLI', mcp: 'An AI assistant', console: 'This console', gateway: 'The gateway',
+};
+
+/** `customer called buy of orders: no_courier, Nobody is free`. */
+function call({ data }: HistoryEvent): string {
+    const { source, caller, service, capability, outcome, reason, error } = data;
+    const who = caller ?? SOURCES[source ?? ''] ?? 'A client';
+    const what = `${who} called ${capability} of ${service}`;
+    if (outcome === 'ok') return what;
+    if (outcome === 'interrupted') return `${what}, interrupted`;
+    const why = [reason, error].filter(Boolean).join(', ') || `error ${outcome}`;
+    return `${what}: ${why}`;
+}
+
 /**
  * What the event says, null for those no sentence is written for: an
  * `agent_error` is always followed by an end, which would repeat it. `count` is
  * of the replicas that started or stopped with it, this one included.
  */
 export function event(e: HistoryEvent, count = 1, run?: Run): string | null {
+    if (e.event_name === CALL) return call(e);
     const workload = e.data.workload ?? run?.workload;
     if (workload === undefined) return null;
     const isJob = e.data.workload_type ? e.data.workload_type === 'job' : run?.isJob === true;

@@ -12,6 +12,9 @@ import json
 from collections import deque, defaultdict
 from typing import Any, NamedTuple, Optional, List, Dict, Protocol
 
+CAPABILITY_INVOKED = "CAPABILITY_INVOKED"
+"""The event of a call to a Service. The orchestrator keeps these in a ring of their own."""
+
 
 class EventRecord(NamedTuple):
     """
@@ -462,6 +465,8 @@ class EventStore:
         agent: str | None = None,
         event_name: str | None = None,
         after_seq: int | None = None,
+        *,
+        calls: bool = True,
     ) -> List[EventRecord]:
         """
         Retrieve recent events with optional filtering.
@@ -482,6 +487,8 @@ class EventStore:
             event_name: Filter by event type (single event name only).
                        If None, searches in the default store containing all events.
             after_seq: Return only events after this sequence number
+            calls: False leaves out the calls to the Services, which are many and
+                have a store of their own.
 
         Returns:
             List of EventRecord objects, ordered by sequence number (most recent last)
@@ -501,7 +508,7 @@ class EventStore:
             agent_heartbeats = store.last(5, agent="worker1", event_name="agent_heartbeat")
             ```
         """
-        if n <= 0:
+        if n <= 0 or (event_name == CAPABILITY_INVOKED and not calls):
             return []
 
         with self._lock:
@@ -520,6 +527,8 @@ class EventStore:
                 # Query event-specific stores
                 for name, store in self._stores.items():
                     if name == "__default__":
+                        continue
+                    if name == CAPABILITY_INVOKED and not calls:
                         continue
 
                     try:

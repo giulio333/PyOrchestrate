@@ -6,7 +6,7 @@ const call = (
     workload: string, capability: string, last: number, changes: Partial<MadeCalls> = {},
 ): MadeCalls => ({
     from: { kind: 'client', name: 'cli' }, service: 'any', workload, capability,
-    count: 1, last, running: 0, ...changes,
+    count: 1, last, running: 0, expected: null, failed: null, ...changes,
 });
 
 const connections = {

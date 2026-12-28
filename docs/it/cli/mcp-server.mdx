@@ -98,7 +98,7 @@ Usa `--allow-control` per esporre la modifica delle repliche dei Deployment, l'a
 | `list_workloads` | `list_workloads` | Deployment e Job accettati |
 | `workload_status` | `workload_status` | Snapshot del workload indicato |
 | `stats` | `stats` | CPU, memoria, thread e tempo di attività di ogni agent |
-| `history` | `history` | Eventi più recenti, filtrati per agent o per nome; `last` va da 1 a 1000 |
+| `history` | `history` | Eventi più recenti, filtrati per agent o per nome; `last` va da 1 a 1000, `calls=false` esclude le chiamate ai Service |
 | `history_stats` | `history-stats` | Numero di eventi di ogni tipo, anche per un solo agent |
 | `list_capabilities` | `capabilities` | Capability di ogni Service, o di uno solo, con lo stato e la readiness delle sue repliche |
 | `scale_workload` | `scale_workload` | Imposta il numero di repliche di un Deployment, con `--allow-control` |

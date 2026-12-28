@@ -30,6 +30,7 @@ orchestrator = Orchestrator(config=config)
 | `allowed_commands` | `set[str]`, preset `str` o `None` | `None` | Limita i comandi accettati; `None` li consente tutti |
 | `run_mode` | `RunMode` | `RunMode.STOP_ON_EMPTY` | Decide se l'orchestrator termina quando non resta lavoro |
 | `history_max_events` | `int` | `5000` | Capacità dello storico degli eventi |
+| `history_max_calls` | `int` | `5000` | Quante [chiamate ai Service](/it/learn/agents/capabilities#storico) conserva lo storico, a parte dagli altri eventi; con `0` non vengono registrate |
 | `history_payload_bytes` | `int` | `256` | Dimensione massima del payload conservato per ogni evento |
 | `service_max_pending` | `int` | `16` | [Chiamate a Service](/it/learn/agents/capabilities#chiamare-un-service-da-un-agent) che un agent può avere insieme in corso o in attesa di una replica; una in più viene rifiutata con `429`. Per `invoke` conta le chiamate di un tipo di client a un Service |
 | `logs_collect_level` | `str` | `"DEBUG"` | Livello minimo raccolto di [ciò che gli agent scrivono](/it/learn/config_and_validation#leggere-i-log-da-un-client) con il loro logger |

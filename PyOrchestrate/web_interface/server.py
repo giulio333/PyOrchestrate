@@ -326,6 +326,7 @@ class PyOrchestrateWebServer:
             agent: Optional[str] = None,
             event_type: Optional[str] = None,
             after_seq: Optional[int] = None,
+            calls: Optional[bool] = None,
             token: Optional[str] = (
                 Depends(auth_dependency) if auth_dependency else None
             ),
@@ -340,6 +341,8 @@ class PyOrchestrateWebServer:
                 params["event_name"] = event_type
             if after_seq is not None:
                 params["after_seq"] = after_seq
+            if calls is not None:
+                params["calls"] = calls
 
             args = [json.dumps(params)] if params else []
             return JSONResponse(self.orchestrator_client.send_command("history", args))

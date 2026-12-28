@@ -97,6 +97,9 @@ pyorchestrate history --type agent_registered
 # Events after a known sequence number
 pyorchestrate history --after-seq 100
 
+# Without the calls to the Services
+pyorchestrate history --no-calls
+
 # Aggregated statistics
 pyorchestrate history-stats
 
@@ -104,7 +107,7 @@ pyorchestrate history-stats
 pyorchestrate history-stats --agent Worker
 ```
 
-The history holds registration events, routed start, ready, heartbeat and application errors, observed attempt errors and terminations, and everything emitted through `orchestrator.event_bus.emit(...)`. It is a ring buffer sized by `history_max_events`, so the oldest events are dropped once it is full.
+The history holds registration events, routed start, ready, heartbeat and application errors, observed attempt errors and terminations, the calls to the Services, and everything emitted through `orchestrator.event_bus.emit(...)`. It is a ring buffer sized by `history_max_events`, so the oldest events are dropped once it is full; the calls have one of their own, sized by `history_max_calls`.
 
 ## Recover from a Worker Crash
 
