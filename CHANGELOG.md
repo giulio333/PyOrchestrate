@@ -64,6 +64,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arrive or the page changes what it shows. It was lost, so a screen reader or the keyboard
   started again from the top of the page.
 
+- In the web console, a page opened before the first reading of the orchestrator gives the
+  keyboard focus to its heading: it was lost with the "Connecting" page.
+
 - **Breaking**: `pyorchestrate create` makes a project that runs at once, with an agent,
   a plugin and a test to start from. It asks for the name, a YAML manifest or a Python
   script, the kind of the first agent, the HTTP gateway, what the CLI may do and which

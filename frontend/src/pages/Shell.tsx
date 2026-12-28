@@ -12,7 +12,7 @@ import { ReadingProvider } from '../ui/motion';
 import { Notice } from '../ui/Notice';
 import { versionsText } from '../ui/versions';
 import { lastPart } from './Agents/words';
-import { focusHeading } from './focus';
+import { focusHeading, useHeadingAfter } from './focus';
 import { useBusy } from './Manifest/useDraft';
 import { useKeptRange } from './runsOfEngine';
 import { nameIn } from './search';
@@ -72,8 +72,11 @@ function useTokenGate(data: EngineState | undefined, error: Error | null) {
 }
 
 function Connecting({ error }: { error: Error | null }) {
+    // A page may be opened before the first reading: its heading takes over the focus.
+    const page = useRef<HTMLElement>(null);
+    useHeadingAfter(page);
     return (
-        <main>
+        <main ref={page}>
             <h1 tabIndex={-1}>Connecting to the orchestrator</h1>
             {error && <p className={styles.why}>{error.message}</p>}
         </main>

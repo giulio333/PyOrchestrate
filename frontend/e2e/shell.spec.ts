@@ -258,3 +258,20 @@ test.describe('on a phone that is touched', () => {
         expect(await sizes(page)).toEqual(['16px']);
     });
 });
+
+test('the focus is on the heading of a page opened before the first reading', async ({
+    page, console,
+}) => {
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/workloads', async route => {
+        await held;
+        await route.continue();
+    });
+    await page.goto(console.url);
+    await link(page, 'Map').click();
+    await expect(page.getByRole('heading', { name: 'Connecting to the orchestrator' }))
+        .toBeFocused();
+    release();
+    await expect(page.getByRole('heading', { level: 1, name: 'Map' })).toBeFocused();
+});
