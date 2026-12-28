@@ -166,7 +166,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1 at the first attempt and 2 at the first retry. `runtime` is read-only, so an agent
   that assigns its own `self.runtime` now raises `AttributeError`: rename that
   attribute. See [Jobs](https://pyorchestrate.mintlify.app/learn/orchestrator/jobs).
-- `examples/orchestration/example_job_retry.py` shows `max_attempts`: a Job that succeeds at the
+- `examples/single_file/orchestration/example_job_retry.py` shows `max_attempts`: a Job that succeeds at the
   third attempt. The [Jobs](https://pyorchestrate.mintlify.app/learn/orchestrator/jobs)
   page now states the delays between attempts.
 - A `GET` on the address of a gateway Route lists the capabilities you can call there,
@@ -276,7 +276,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the runs, a page for each workload at `/workloads/<name>` with its replicas and,
   with `--allow-control`, Scale and Cancel, and the event history at `/history`,
   where the replicas that start, stop or are replaced together are one line.
-  Installing it needs no Node. `examples/interfaces/web_interface_example.py` now starts an
+  Installing it needs no Node. `examples/single_file/interfaces/web_interface_example.py` now starts an
   orchestrator with some workloads together with the console. See
   [Web Console](https://pyorchestrate.mintlify.app/cli/web-interface#web-console).
 
@@ -389,10 +389,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The scripts in `examples/` are grouped by topic: `agents/`, `orchestration/`,
-  `communication/`, `plugins/`, `services/` and `interfaces/`. The YAML manifest
-  example moved from `yaml_manifest/` to `manifest/disk_monitor/`, and
+- `examples/` has two folders. `single_file/` holds the one-file scripts, grouped
+  by topic (`agents/`, `orchestration/`, `communication/`, `plugins/`,
+  `services/`, `interfaces/`); `projects/` holds whole programs. The YAML manifest
+  example moved from `yaml_manifest/` to `projects/disk_monitor/`, and
   `cli/py_integration.py`, which used a removed client API, is gone.
+- `examples/projects/online_shop/` is a shop where customers place orders that
+  Services complete by calling each other's capabilities, some orders fail with
+  their reason in the log, and a Job fills the warehouse.
 - Removed `example_base_agent.py` and `example_weather_collector.py`, which
   repeated `example_agent_callback.py`. The ZeroMQ examples no longer use port
   5555, where the orchestrator listens for commands: their messages could be
@@ -663,7 +667,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   replica took by then is never run, and one that has started is never
   interrupted. Stopping an agent waits for the call in progress. See the new
   [Capabilities](https://pyorchestrate.mintlify.app/learn/agents/capabilities)
-  page and `examples/services/example_capabilities.py`, a garden with a `sensors` and a
+  page and `examples/single_file/services/example_capabilities.py`, a garden with a `sensors` and a
   `valve` agent that an AI client combines.
 - The runtime commands `capabilities [service]`, which lists the Services with
   their capabilities and the state of their replicas, and names the workloads whose

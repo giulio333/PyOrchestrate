@@ -122,7 +122,7 @@ Stopping is asynchronous. The orchestrator tracks the attempt until the [runtime
 
 ## Capability Tools
 
-Each [capability](/learn/agents/capabilities) of a Service becomes a tool named `<service>__<capability>` — for the [garden example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/services/example_capabilities.py), `sensors__moisture` and `valve__open`. The tool's description is the capability's `description`, and its input schema is the schema generated from the method's annotations. Calling it sends `invoke` to the orchestrator, which picks a free replica, and returns the capability's result as JSON text. There is one tool however many replicas run.
+Each [capability](/learn/agents/capabilities) of a Service becomes a tool named `<service>__<capability>` — for the [garden example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/services/example_capabilities.py), `sensors__moisture` and `valve__open`. The tool's description is the capability's `description`, and its input schema is the schema generated from the method's annotations. Calling it sends `invoke` to the orchestrator, which picks a free replica, and returns the capability's result as JSON text. There is one tool however many replicas run.
 
 - **Names.** Every character outside `[A-Za-z0-9_-]` becomes `_`. A name longer than 64 characters, or one already taken — by a fixed tool or by an earlier capability — is skipped, with a warning on stderr.
 - **Which Services.** All of them, or those named with `--service`. The option limits what the model sees, not what can be called: the command interface does not check who calls. A workload without a Service has no tool.

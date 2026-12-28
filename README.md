@@ -75,7 +75,7 @@ uv run pytest
 
 Define an agent by inheriting from one of the built-in classes, then hand it to
 an `Orchestrator`. Here is a `FileWriter` that logs a message every second and
-stops after five cycles ([`examples/agents/example_periodic_agent.py`](examples/agents/example_periodic_agent.py)):
+stops after five cycles ([`examples/single_file/agents/example_periodic_agent.py`](examples/single_file/agents/example_periodic_agent.py)):
 
 ``` python
 from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
@@ -219,7 +219,7 @@ Plugins are initialized after the configuration is validated and before
 > as the examples do.
 
 → [Communication plugins](https://pyorchestrate.mintlify.app/learn/agents/plugins/communication-plugins) ·
-runnable examples in [`examples/communication/`](examples/communication/)
+runnable examples in [`examples/single_file/communication/`](examples/single_file/communication/)
 
 * * *
 
@@ -248,7 +248,7 @@ Runtime commands use ZeroMQ.
 `pyorchestrate-web` serves a web console (a timeline of the runs, the
 workloads with their replicas, how each agent class is made and what to correct in it,
 the event history, what the agents write and, with `--allow-control`, scale, cancel and run) and the same information as a JSON API (requires the `web`
-extra). To try it: `uv run --extra web --extra manifest python examples/interfaces/web_interface_example.py`.
+extra). To try it: `uv run --extra web --extra manifest python examples/single_file/interfaces/web_interface_example.py`.
 
 Beside an orchestrator that is already running, start only the console and open
 <http://127.0.0.1:8000>:

@@ -9,7 +9,7 @@ unexpectedly. The next one starts 1, 2, 4, 8 and 16 seconds later, then every
 
 The agent says how far it got with ``self.report_progress``, from 0 to 100.
 
-Run ``uv run python examples/orchestration/example_job_retry.py``: the first two attempts
+Run ``uv run python examples/single_file/orchestration/example_job_retry.py``: the first two attempts
 fail at once, the third one downloads for ten seconds and succeeds. With
 ``max_attempts=2`` it gives up. To see the percentage, start the web console
 first, with ``uv run pyorchestrate-web`` in another terminal (it needs the

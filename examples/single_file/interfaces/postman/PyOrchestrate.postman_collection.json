@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "PyOrchestrate",
-    "description": "Requests for the HTTP API of `pyorchestrate-web` and for the HTTP gateway.\n\nThe variables match `examples/manifest/disk_monitor`: change them to use your own orchestrator. Set `token` if the web server runs with `--enable-auth`, and `gatewayToken` if the gateway asks for one.",
+    "description": "Requests for the HTTP API of `pyorchestrate-web` and for the HTTP gateway.\n\nThe variables match `examples/projects/disk_monitor`: change them to use your own orchestrator. Set `token` if the web server runs with `--enable-auth`, and `gatewayToken` if the gateway asks for one.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {

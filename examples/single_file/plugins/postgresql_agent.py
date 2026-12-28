@@ -1,6 +1,6 @@
 """Query PostgreSQL with an agent-owned connection.
 
-Run with `uv run --extra postgresql python -m examples.plugins.postgresql_agent`
+Run with `uv run --extra postgresql python -m examples.single_file.plugins.postgresql_agent`
 after setting PYORCHESTRATE_POSTGRES_DSN. The plugin is not required: without
 a database the Job still runs, and says so in its log.
 

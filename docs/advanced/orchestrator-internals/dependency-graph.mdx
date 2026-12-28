@@ -9,6 +9,6 @@ belongs to the agent or the protocol it serves. For calls made through the
 and ready. If application code needs another workload to be ready before
 doing work, use its readiness protocol with a bounded wait.
 
-The [readiness example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/orchestration/example_readiness_barrier.py)
+The [readiness example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/orchestration/example_readiness_barrier.py)
 uses two process Jobs and a readiness marker. Give the engine enough capacity
 for both if one Job waits for the other.

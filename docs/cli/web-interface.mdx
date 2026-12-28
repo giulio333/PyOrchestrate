@@ -15,7 +15,7 @@ workloads and the console over it, with every change allowed. The `manifest` ext
 Settings of a workload and the Manifest page:
 
 ```bash
-uv run --extra web --extra manifest python examples/interfaces/web_interface_example.py
+uv run --extra web --extra manifest python examples/single_file/interfaces/web_interface_example.py
 ```
 
 Open `http://127.0.0.1:8000/`; Ctrl-C stops both. `--port` moves the console if
@@ -23,7 +23,7 @@ port 8000 is taken. The orchestrator of the example listens on
 `tcp://127.0.0.1:5555`. If an orchestrator of your own already has that port, you
 do not need the example: [start the server](#start-the-server) alone and it
 connects to yours. To run both, change `ORCHESTRATOR_ADDRESS` in the file. Read
-[`web_interface_example.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/interfaces/web_interface_example.py)
+[`web_interface_example.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/interfaces/web_interface_example.py)
 for what it declares.
 
 ## Start the Server

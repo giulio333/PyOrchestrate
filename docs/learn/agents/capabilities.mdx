@@ -16,7 +16,7 @@ Every call names a **Service**, the stable name of a workload, and the orchestra
 <img src="/images/capability-clients-light.png" alt="Three ways to call capabilities: an AI application through MCP, a script through the Python client, and the CLI." className="block dark:hidden" />
 <img src="/images/capability-clients-dark.png" alt="Three ways to call capabilities: an AI application through MCP, a script through the Python client, and the CLI." className="hidden dark:block" />
 
-The running example on this page is [`examples/services/example_capabilities.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/services/example_capabilities.py): a garden with a `sensors` agent that measures soil moisture and a `valve` agent that waters a zone. Neither agent knows the other; a client — a person at the CLI or an AI model — combines them.
+The running example on this page is [`examples/single_file/services/example_capabilities.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/services/example_capabilities.py): a garden with a `sensors` agent that measures soil moisture and a `valve` agent that waters a zone. Neither agent knows the other; a client — a person at the CLI or an AI model — combines them.
 
 ## Calling a Service from an Agent
 
@@ -91,8 +91,8 @@ seconds. The capability's own timeout starts when a replica takes the call and c
 the wait from there.
 
 The runnable example uses `enable_command_interface=False`. Run it with
-`uv run python examples/services/example_internal_service.py`.
-[View the internal Service example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/services/example_internal_service.py)
+`uv run python examples/single_file/services/example_internal_service.py`.
+[View the internal Service example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/services/example_internal_service.py)
 
 The [Map](/cli/web-interface#map) of the web console draws which agent calls which
 Service, from the code and from the calls really made.
