@@ -112,7 +112,7 @@ test('calls that end with an error are told apart, and stay in sight', async ({ 
 
     console.tell('call collector 700');
     await expect(marks).toHaveText(['! 1']);
-    await expect(signs(page)).toContainText('Expected error in the last 5 minutes');
+    await expect(signs(page)).toContainText('Expected error in the last 5 seconds');
     await expect(color('expected')).toHaveCount(1);
     await expect(collector).toHaveAccessibleDescription(
         /A call to store ended with an expected error, store_full: At most 100\./);
@@ -120,7 +120,7 @@ test('calls that end with an error are told apart, and stay in sight', async ({ 
 
     console.tell('call collector -1');
     await expect(marks).toHaveText(['✕ 1']);
-    await expect(signs(page)).toContainText('Failed in the last 5 minutes');
+    await expect(signs(page)).toContainText('Failed in the last 5 seconds');
     await expect(color('failed')).toHaveCount(1);
     await expect(note(page)).toHaveText('A call of collector to store failed');
     for (let i = 0; i < 20; i += 1) console.tell('call collector');

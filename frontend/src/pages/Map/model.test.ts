@@ -138,8 +138,8 @@ describe('the calls that ended with an error', () => {
         ['failed', failed(3), { kind: 'failed', count: 3 }],
         ['expected', expected(2), { kind: 'expected', count: 2 }],
         ['both: the failures win', { ...failed(1), ...expected(9) }, { kind: 'failed', count: 1 }],
-        ['almost five minutes ago', failed(3, 'no', NOW - 299.9), { kind: 'failed', count: 3 }],
-        ['five minutes ago', failed(3, 'no', NOW - 300), null],
+        ['almost five seconds ago', failed(3, 'no', NOW - 4.9), { kind: 'failed', count: 3 }],
+        ['five seconds ago', failed(3, 'no', NOW - 5), null],
         ['a failure of long ago and an expected error of now',
             { ...failed(1, 'no', NOW - 400), ...expected(9) }, { kind: 'expected', count: 9 }],
         ['never', {}, null],
@@ -155,11 +155,11 @@ describe('the calls that ended with an error', () => {
     test('of several capabilities are added up, and the last is told', () => {
         expect(drawn({
             calls: [
-                save({ capability: 'delete', ...failed(2, 'late', NOW - 5) }),
+                save({ capability: 'delete', ...failed(2, 'late', NOW - 4) }),
                 save({ ...failed(1, 'early', NOW - 50) }), save({ capability: 'read' }),
             ],
         })).toMatchObject({
-            failed: { count: 3, last: NOW - 5, message: 'late' }, expected: null,
+            failed: { count: 3, last: NOW - 4, message: 'late' }, expected: null,
             trouble: { kind: 'failed', count: 3 },
         });
     });

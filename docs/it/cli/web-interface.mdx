@@ -242,8 +242,8 @@ scritta con i suoi nomi, e dalle chiamate fatte davvero:
 | Linea grigia | Ha chiamato da quando l'orchestrator è stato avviato, o è stato arrestato mentre la sua chiamata attendeva una replica |
 | Linea punteggiata | Può chiamare: la chiamata è nel suo codice, ma non ci ha provato da quando l'orchestrator è stato avviato |
 | Linea punteggiata rossa | L'ultima chiamata è stata rifiutata: il Service non è registrato, nessuna replica è pronta o si è liberata in tempo, troppe chiamate di chi chiama erano già in attesa, la capability o i suoi argomenti non corrispondono, oppure ha effetti collaterali che il chiamante non ha consentito |
-| Linea rossa, con `✕` e un numero | Una chiamata è fallita negli ultimi 5 minuti: un bug della capability, un risultato del tipo sbagliato, nessuna risposta in tempo, o una replica terminata da sola |
-| Linea ambra, con `!` e un numero | Una chiamata è finita con un [errore previsto](/it/learn/agents/expected-errors), come "esaurito", negli ultimi 5 minuti |
+| Linea rossa, con `✕` e un numero | Una chiamata è fallita negli ultimi 5 secondi: un bug della capability, un risultato del tipo sbagliato, nessuna risposta in tempo, o una replica terminata da sola |
+| Linea ambra, con `!` e un numero | Una chiamata è finita con un [errore previsto](/it/learn/agents/expected-errors), come "esaurito", negli ultimi 5 secondi |
 | Barra spessa | Il Service è il punto di ingresso di quel workload |
 | Linea sottile senza freccia | Il workload prende valori dalla ConfigMap |
 
@@ -251,10 +251,10 @@ Una sola linea rappresenta tutte le capability di un Service chiamate da un agen
 sue chiamate proseguono resta verde anche se altre vengono rifiutate: di queste parlano la
 frase e la riga sotto il titolo.
 
-Un errore tiene il suo colore per 5 minuti, per quante chiamate vadano bene dopo, e il rosso vince
+Un errore tiene il suo colore per 5 secondi, per quante chiamate vadano bene dopo, e il rosso vince
 sull'ambra. I punti continuano a scorrere finché la linea è in uso, e una linea la cui ultima
 chiamata è stata rifiutata resta punteggiata, con il numero accanto. Il numero dice quanti errori ci
-sono stati dall'avvio dell'orchestrator. Passati i 5 minuti la linea torna normale, e la frase in
+sono stati dall'avvio dell'orchestrator. Passati i 5 secondi la linea torna normale, e la frase in
 basso riporta ancora i numeri e l'ultimo messaggio. Una chiamata finita perché hai arrestato, scalato
 o aggiornato uno dei suoi agent non è fallita, e non viene contata.
 
@@ -272,7 +272,7 @@ tiene in evidenza le sue linee, fino a un altro clic o a Esc.
 
 Anche un assistente AI e la CLI chiamano i Service, attraverso l'interfaccia di comando. Poiché
 possono chiamare ogni Service che ha una capability, le loro linee sono disegnate solo mentre
-chiamano, per 5 minuti dopo un errore, o quando punti loro, l'interfaccia di comando o il Service. Un Service di cui hanno
+chiamano, per 5 secondi dopo un errore, o quando punti loro, l'interfaccia di comando o il Service. Un Service di cui hanno
 sbagliato il nome non viene disegnato.
 
 I Job sono quelli elencati nella pagina [Overview](#overview), più quelli dietro un Service.
@@ -861,8 +861,8 @@ falliscono. Il loro stato segnala il fallimento:
 | `409` | Il manifest non si può applicare nella situazione attuale: nel frattempo qualcosa è cambiato o l'orchestrator è stato riavviato, una rimozione non è stata confermata, o un campo richiede un riavvio |
 | `422` | Il corpo della richiesta non ha la forma attesa |
 | `501` | L'extra `manifest` non è installato |
-| `503` | L'orchestrator non risponde, o un'anteprima ha richiesto più di 30 secondi |
-| `504` | L'orchestrator ha ricevuto il manifest ma non ha risposto entro 30 secondi. Le modifiche potrebbero essere state applicate: rileggi il manifest |
+| `503` | L'orchestrator non risponde, o un'anteprima ha richiesto più di 5 secondi |
+| `504` | L'orchestrator ha ricevuto il manifest ma non ha risposto entro 5 secondi. Le modifiche potrebbero essere state applicate: rileggi il manifest |
 
 Su ogni endpoint, `415` è la risposta a una `POST` di un browser che non è JSON, come spiega
 [Autenticazione](#autenticazione).

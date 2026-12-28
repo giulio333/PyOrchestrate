@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   chosen. In that event `source` and `caller` take the place of `client`. See
   [History](https://pyorchestrate.mintlify.app/learn/agents/capabilities#history).
 
-- The Map tells the calls that end with an error: for 5 minutes the line is red, with `✕` and
+- The Map tells the calls that end with an error: for 5 seconds the line is red, with `✕` and
   how many failed, or amber, with `!` and how many ended with an expected error. The sentence
   of each part keeps the numbers and the last message, and the page of a workload has them
   under each capability. Calls interrupted because an agent was stopped, scaled or updated
