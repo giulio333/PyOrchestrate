@@ -121,7 +121,7 @@ L'arresto è asincrono. L'orchestrator segue il tentativo finché il [runtime mo
 
 ## Tool delle capability
 
-Ogni [capability](/it/learn/agents/capabilities) di un Service diventa un tool chiamato `<service>__<capability>`: per l'[esempio del giardino](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_capabilities.py), `sensors__moisture` e `valve__open`. La descrizione del tool è la `description` della capability, e il suo schema di input è quello generato dalle annotazioni del metodo. Chiamarlo invia `invoke` all'orchestrator, che sceglie una replica libera, e restituisce il risultato della capability come testo JSON. Il tool è uno solo, qualunque sia il numero di repliche.
+Ogni [capability](/it/learn/agents/capabilities) di un Service diventa un tool chiamato `<service>__<capability>`: per l'[esempio del giardino](https://github.com/giulio333/PyOrchestrate/blob/main/examples/services/example_capabilities.py), `sensors__moisture` e `valve__open`. La descrizione del tool è la `description` della capability, e il suo schema di input è quello generato dalle annotazioni del metodo. Chiamarlo invia `invoke` all'orchestrator, che sceglie una replica libera, e restituisce il risultato della capability come testo JSON. Il tool è uno solo, qualunque sia il numero di repliche.
 
 - **Nomi.** Ogni carattere fuori da `[A-Za-z0-9_-]` diventa `_`. Un nome più lungo di 64 caratteri, o già usato da un tool fisso o da una capability precedente, viene saltato con un avviso su stderr.
 - **Quali Service.** Tutti, o quelli indicati con `--service`. L'opzione limita ciò che il modello vede, non ciò che si può chiamare: l'interfaccia di comando non verifica chi chiama. Un workload senza Service non ha tool.

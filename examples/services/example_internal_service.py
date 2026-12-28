@@ -1,6 +1,6 @@
 """Call a Service between managed agents without the command interface.
 
-Run with: uv run python examples/example_internal_service.py
+Run with: uv run python examples/services/example_internal_service.py
 """
 
 from time import monotonic, sleep

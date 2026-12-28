@@ -42,7 +42,7 @@ class RouterAgent(LoopingProcessAgent):
     class Plugin(LoopingProcessAgent.Plugin):
         """Plugin for the RouterAgent."""
 
-        zmq = ZeroMQRouterDealer("tcp://*:5555", SocketType.ROUTER)
+        zmq = ZeroMQRouterDealer("tcp://*:5562", SocketType.ROUTER)
 
     config: Config
     plugin: Plugin
@@ -100,7 +100,7 @@ class DealerAgent(PeriodicProcessAgent):
         super().setup()
         # Create the ZeroMQ plugin dynamically with the correct identity
         self.plugin.zmq = ZeroMQRouterDealer(
-            "tcp://localhost:5555",
+            "tcp://localhost:5562",
             SocketType.DEALER,
             identity=self.config.dealer_id.encode(),
         )

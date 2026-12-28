@@ -43,7 +43,7 @@ export function changed(text: string, from: string, to: string): string {
 /** `pyorchestrate run` on the example of the manifest, on ports of its own. */
 export const EXAMPLE: Program = {
     prepare: async (folder, port) => {
-        const example = join(ROOT, 'examples', 'yaml_manifest');
+        const example = join(ROOT, 'examples', 'manifest', 'disk_monitor');
         await copyFile(join(example, 'agents.py'), join(folder, 'agents.py'));
         const text = await readFile(join(example, 'orchestrator.yaml'), 'utf8');
         const own = changed(changed(text, 'port: 5555', `port: ${port}`),

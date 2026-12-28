@@ -41,10 +41,10 @@ class PollingAgent(LoopingProcessAgent):
 
         # Multiple communication patterns
         sub_socket = ZeroMQPubSub(
-            "tcp://localhost:5555", SocketType.SUB, subscribe_topic=b""
+            "tcp://localhost:5565", SocketType.SUB, subscribe_topic=b""
         )
-        rep_socket = ZeroMQReqRep("tcp://*:5556", SocketType.REP)
-        pair_socket = ZeroMQPair("tcp://*:5557", bind=True)
+        rep_socket = ZeroMQReqRep("tcp://*:5566", SocketType.REP)
+        pair_socket = ZeroMQPair("tcp://*:5567", bind=True)
         poller = ZeroMQPoller()
 
     config: Config
@@ -130,7 +130,7 @@ class PublisherAgent(LoopingProcessAgent):
     class Plugin(LoopingProcessAgent.Plugin):
         """Plugin for the PublisherAgent."""
 
-        zmq = ZeroMQPubSub("tcp://*:5555", SocketType.PUB)
+        zmq = ZeroMQPubSub("tcp://*:5565", SocketType.PUB)
 
     config: Config
     plugin: Plugin
@@ -163,7 +163,7 @@ class RequesterAgent(LoopingProcessAgent):
     class Plugin(LoopingProcessAgent.Plugin):
         """Plugin for the RequesterAgent."""
 
-        zmq = ZeroMQReqRep("tcp://localhost:5556", SocketType.REQ)
+        zmq = ZeroMQReqRep("tcp://localhost:5566", SocketType.REQ)
 
     config: Config
     plugin: Plugin
@@ -180,12 +180,13 @@ class RequesterAgent(LoopingProcessAgent):
         self.logger.info(f"Sending request: {request}")
         self.plugin.zmq.send(request.encode())
 
-        # Receive reply
-        try:
-            reply = self.plugin.zmq.recv(blocking=False)
-            self.logger.info(f"Received reply: {reply.decode()}")
-        except zmq.error.Again:
+        # A REQ socket cannot send again until it has received the reply
+        if not self.plugin.zmq.socket.poll(timeout=5000):
             self.logger.warning("No reply received")
+            self.stop()
+            return
+        reply = self.plugin.zmq.recv()
+        self.logger.info(f"Received reply: {reply.decode()}")
 
         self.config.counter += 1
         time.sleep(1.5)  # Send requests every 1.5 seconds
@@ -203,7 +204,7 @@ class PairCommunicatorAgent(LoopingProcessAgent):
     class Plugin(LoopingProcessAgent.Plugin):
         """Plugin for the PairCommunicatorAgent."""
 
-        zmq = ZeroMQPair("tcp://localhost:5557", bind=False)
+        zmq = ZeroMQPair("tcp://localhost:5567", bind=False)
 
     config: Config
     plugin: Plugin

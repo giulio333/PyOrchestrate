@@ -116,12 +116,12 @@ pip install "PyOrchestrate[manifest,web] @ git+https://github.com/giulio333/PyOr
 </CodeGroup>
 
 Check the file, then run it. These commands use the
-[YAML manifest example](https://github.com/giulio333/PyOrchestrate/tree/main/examples/yaml_manifest),
+[YAML manifest example](https://github.com/giulio333/PyOrchestrate/tree/main/examples/manifest/disk_monitor),
 whose agent checks the free space of two disks. The directory holds
 `orchestrator.yaml` and `agents.py`:
 
 ```bash
-cd examples/yaml_manifest
+cd examples/manifest/disk_monitor
 pyorchestrate validate -f orchestrator.yaml --agents agents
 pyorchestrate run -f orchestrator.yaml --agents agents
 ```

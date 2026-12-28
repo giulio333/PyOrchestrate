@@ -14,14 +14,14 @@ console collegata, con ogni modifica consentita. L'extra `manifest` serve per le
 di un workload e per la pagina Manifest:
 
 ```bash
-uv run --extra web --extra manifest python examples/web_interface_example.py
+uv run --extra web --extra manifest python examples/interfaces/web_interface_example.py
 ```
 
 Apri `http://127.0.0.1:8000/`; Ctrl-C ferma entrambi. `--port` sposta la console se la porta
 8000 è occupata. L'orchestrator dell'esempio è in ascolto su `tcp://127.0.0.1:5555`. Se un tuo
 orchestrator usa già quella porta, l'esempio non ti serve: [avvia solo il server](#avviare-il-server),
 che si connette al tuo. Per eseguirli entrambi, cambia `ORCHESTRATOR_ADDRESS` nel file. Leggi
-[`web_interface_example.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/web_interface_example.py)
+[`web_interface_example.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/interfaces/web_interface_example.py)
 per vedere cosa dichiara.
 
 ## Avviare il server

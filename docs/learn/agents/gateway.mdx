@@ -10,10 +10,10 @@ address. Agents can use `call_service` with the gateway stopped.
 
 ## Call a capability
 
-Install the `web` extra and run the [gateway example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_http_gateway.py).
+Install the `web` extra and run the [gateway example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/services/example_http_gateway.py).
 
 ```bash
-uv run --extra web python examples/example_http_gateway.py
+uv run --extra web python examples/services/example_http_gateway.py
 ```
 
 ```bash
@@ -181,4 +181,4 @@ finishes or exits. The gateway
 submits each request once. Before retrying, consider whether the original call
 may already have taken effect.
 
-To run the Service without HTTP, use the [internal Service example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_internal_service.py).
+To run the Service without HTTP, use the [internal Service example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/services/example_internal_service.py).

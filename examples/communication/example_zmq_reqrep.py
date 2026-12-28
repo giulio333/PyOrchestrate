@@ -13,7 +13,7 @@ class RequestAgent(PeriodicProcessAgent):
         counter: int = 1
 
     class Plugin(PeriodicProcessAgent.Plugin):
-        zmq = ZeroMQReqRep("tcp://localhost:5555", SocketType.REQ)
+        zmq = ZeroMQReqRep("tcp://localhost:5561", SocketType.REQ)
 
     config: Config
     plugin: Plugin
@@ -39,7 +39,7 @@ class ReplyAgent(LoopingProcessAgent):
 
     class Plugin(LoopingProcessAgent.Plugin):
 
-        zmq = ZeroMQReqRep("tcp://localhost:5555", SocketType.REP)
+        zmq = ZeroMQReqRep("tcp://localhost:5561", SocketType.REP)
 
     plugin: Plugin
 

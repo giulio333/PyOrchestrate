@@ -15,7 +15,9 @@ from PyOrchestrate.manifest.strict_yaml import (
 )
 from PyOrchestrate.manifest.yaml_loader import ManifestError
 
-EXAMPLE = Path(__file__).parent.parent / "examples/yaml_manifest/orchestrator.yaml"
+EXAMPLE = (
+    Path(__file__).parent.parent / "examples/manifest/disk_monitor/orchestrator.yaml"
+)
 SENTINEL = "sentinel-value"
 VALUES = [
     *("no", "012", "1e5", "-1E3", "1:30", "2026-12-22", "5", "5.0", "null", "~", ""),

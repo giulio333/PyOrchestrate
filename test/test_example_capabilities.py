@@ -1,5 +1,5 @@
 """
-Runs examples/example_capabilities.py the way its docstring tells a reader to:
+Runs examples/services/example_capabilities.py the way its docstring tells a reader to:
 an orchestrator with the two garden agents, driven over the command interface.
 """
 
@@ -15,7 +15,9 @@ import pytest
 from PyOrchestrate.client import request
 
 ADDRESS = "tcp://127.0.0.1:5750"
-EXAMPLE = Path(__file__).parent.parent / "examples" / "example_capabilities.py"
+EXAMPLE = (
+    Path(__file__).parent.parent / "examples" / "services" / "example_capabilities.py"
+)
 
 
 def load_example() -> ModuleType:

@@ -21,7 +21,7 @@ from PyOrchestrate.manifest.commands import load_agents
 from PyOrchestrate.manifest.yaml_loader import ManifestError
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLE = ROOT / "examples" / "yaml_manifest" / "orchestrator.yaml"
+EXAMPLE = ROOT / "examples" / "manifest" / "disk_monitor" / "orchestrator.yaml"
 EXAMPLE_AGENTS = ("--agents", "agents", "--app-dir", str(EXAMPLE.parent))
 
 AGENTS_MODULE = """

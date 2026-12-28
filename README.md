@@ -75,7 +75,7 @@ uv run pytest
 
 Define an agent by inheriting from one of the built-in classes, then hand it to
 an `Orchestrator`. Here is a `FileWriter` that logs a message every second and
-stops after five cycles ([`examples/example_periodic_agent.py`](examples/example_periodic_agent.py)):
+stops after five cycles ([`examples/agents/example_periodic_agent.py`](examples/agents/example_periodic_agent.py)):
 
 ``` python
 from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
@@ -248,7 +248,7 @@ with an empty agent list. Runtime commands use ZeroMQ.
 `pyorchestrate-web` serves a web console (a timeline of the runs, the
 workloads with their replicas, how each agent class is made and what to correct in it,
 the event history, what the agents write and, with `--allow-control`, scale, cancel and run) and the same information as a JSON API (requires the `web`
-extra). To try it: `uv run --extra web --extra manifest python examples/web_interface_example.py`.
+extra). To try it: `uv run --extra web --extra manifest python examples/interfaces/web_interface_example.py`.
 
 Beside an orchestrator that is already running, start only the console and open
 <http://127.0.0.1:8000>:

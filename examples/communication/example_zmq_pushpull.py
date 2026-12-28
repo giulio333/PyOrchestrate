@@ -34,7 +34,7 @@ class PushAgent(PeriodicProcessAgent):
     class Plugin(PeriodicProcessAgent.Plugin):
         """Plugin for the PushAgent."""
 
-        zmq = ZeroMQPushPull("tcp://*:5555", SocketType.PUSH)
+        zmq = ZeroMQPushPull("tcp://*:5560", SocketType.PUSH)
 
     config: Config
     plugin: Plugin
@@ -71,7 +71,7 @@ class PullAgent(LoopingProcessAgent):
     class Plugin(LoopingProcessAgent.Plugin):
         """Plugin for the PullAgent."""
 
-        zmq = ZeroMQPushPull("tcp://localhost:5555", SocketType.PULL)
+        zmq = ZeroMQPushPull("tcp://localhost:5560", SocketType.PULL)
 
     config: Config
     plugin: Plugin

@@ -33,7 +33,7 @@ class PairAgentA(PeriodicProcessAgent):
     class Plugin(PeriodicProcessAgent.Plugin):
         """Plugin for PairAgentA."""
 
-        zmq = ZeroMQPair("tcp://*:5555", bind=True)  # This peer binds
+        zmq = ZeroMQPair("tcp://*:5563", bind=True)  # This peer binds
 
     config: Config
     plugin: Plugin
@@ -74,7 +74,7 @@ class PairAgentB(PeriodicProcessAgent):
     class Plugin(PeriodicProcessAgent.Plugin):
         """Plugin for PairAgentB."""
 
-        zmq = ZeroMQPair("tcp://localhost:5555", bind=False)  # This peer connects
+        zmq = ZeroMQPair("tcp://localhost:5563", bind=False)  # This peer connects
 
     config: Config
     plugin: Plugin
@@ -117,7 +117,7 @@ class PairAgentListener(PeriodicProcessAgent):
     class Plugin(PeriodicProcessAgent.Plugin):
         """Plugin for PairAgentListener."""
 
-        zmq = ZeroMQPair("tcp://*:5556", bind=True)  # Different port
+        zmq = ZeroMQPair("tcp://*:5564", bind=True)  # Different port
 
     config: Config
     plugin: Plugin
@@ -146,7 +146,7 @@ class PairAgentSender(PeriodicProcessAgent):
     class Plugin(PeriodicProcessAgent.Plugin):
         """Plugin for PairAgentSender."""
 
-        zmq = ZeroMQPair("tcp://localhost:5556", bind=False)
+        zmq = ZeroMQPair("tcp://localhost:5564", bind=False)
 
     config: Config
     plugin: Plugin

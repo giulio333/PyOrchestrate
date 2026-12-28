@@ -16,12 +16,12 @@ references against one published map view and checks the resolved values before
 accepting the workload. If a referenced map changes during validation, reapply
 the workload to use the new values.
 
-Run the [ConfigMap example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_config_map.py)
+Run the [ConfigMap example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/orchestration/example_config_map.py)
 from the repository root to see one Job bind two typed fields to keys from
 the same map.
 
 ```bash
-uv run python examples/example_config_map.py
+uv run python examples/orchestration/example_config_map.py
 ```
 
 Publishing a map makes its new values available on the next explicit workload

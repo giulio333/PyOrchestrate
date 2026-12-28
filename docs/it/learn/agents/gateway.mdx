@@ -10,10 +10,10 @@ il suo indirizzo HTTP. Gli agent possono usare `call_service` anche a gateway fe
 
 ## Chiamare una capability
 
-Installa l’extra `web` ed esegui l’[esempio del gateway](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_http_gateway.py).
+Installa l’extra `web` ed esegui l’[esempio del gateway](https://github.com/giulio333/PyOrchestrate/blob/main/examples/services/example_http_gateway.py).
 
 ```bash
-uv run --extra web python examples/example_http_gateway.py
+uv run --extra web python examples/services/example_http_gateway.py
 ```
 
 ```bash
@@ -185,4 +185,4 @@ fino al suo completamento o alla sua uscita. Il gateway inoltra ogni richiesta
 una sola volta. Prima di riprovare, considera che la chiamata originale potrebbe
 aver già avuto effetto.
 
-Per eseguire il Service senza HTTP, usa l’[esempio di Service interno](https://github.com/giulio333/PyOrchestrate/blob/main/examples/example_internal_service.py).
+Per eseguire il Service senza HTTP, usa l’[esempio di Service interno](https://github.com/giulio333/PyOrchestrate/blob/main/examples/services/example_internal_service.py).

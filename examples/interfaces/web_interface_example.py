@@ -1,7 +1,7 @@
 """An orchestrator with something to look at, and the web console over it.
 
-    python examples/web_interface_example.py
-    python examples/web_interface_example.py --port 8001   # if 8000 is taken
+    python examples/interfaces/web_interface_example.py
+    python examples/interfaces/web_interface_example.py --port 8001   # if 8000 is taken
 
 It needs the web extra, and the manifest one for the settings and the Manifest
 page: ``pip install "PyOrchestrate[web,manifest]"``. Open the address
