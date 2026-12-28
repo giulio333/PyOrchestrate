@@ -56,6 +56,23 @@ test('every part is there, inside and outside', async ({ page, console }) => {
     expect(found).toEqual([]);
 });
 
+test('the heading keeps the focus when the connections arrive', async ({ page, console }) => {
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/connections', async route => {
+        await held;
+        await route.continue();
+    });
+    await page.goto(console.url);
+    await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Map' }).click();
+    const heading = page.getByRole('heading', { level: 1, name: 'Map' });
+    await expect(page.getByTestId('fact')).toHaveText('Reading the connections');
+    await expect(heading).toBeFocused();
+    release();
+    await expect(map(page)).toBeVisible();
+    await expect(heading).toBeFocused();
+});
+
 test('a line turns green when the call is made, and nothing moves', async ({ page, console }) => {
     await open(page, console.url);
     const collector = part(page, 'Deployment collector');
