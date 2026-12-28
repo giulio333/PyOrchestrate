@@ -1,33 +1,28 @@
 # Online shop
 
-Customers buy, four departments serve them by calling each other's capabilities,
-and some orders are refused with the reason in the log.
+A shop that sells one product. Customers place orders at the checkout, the checkout
+takes the pieces from the warehouse, and when the stock is over the orders are refused.
 
 ```text
 online_shop/
 ├── agents/
-│   ├── services.py   # Inventory, Payments, Shipping, Orders
-│   ├── errors.py     # OutOfStock, CardRefused, NoCourier
-│   ├── customer.py   # places the orders
-│   ├── jobs.py       # LoadWarehouse
-│   └── log.py        # the log level of the agents
-└── starter.py        # replicas, Services and Jobs
+│   ├── customer.py    # places the orders
+│   ├── checkout.py    # sells: takes the pieces and prices them
+│   ├── warehouse.py   # holds the stock, and the OutOfStock error
+│   └── restock.py     # delivers new pieces
+└── starter.py         # replicas, Services and the Job
 ```
 
 ```text
-customer ──> orders ──> inventory   (take the pieces)
-                   ├──> payments    (charge the card)
-                   └──> shipping    (send the parcel)
+customer ──place_order──> checkout ──take_stock──> warehouse <──add_stock── restock-warehouse
 ```
 
 | Workload | Kind | Replicas | What it does |
 |---|---|---|---|
-| `orders` | Service | 3 | Calls the other three |
-| `inventory` | Service | 1 | Holds the stock |
-| `payments` | Service, processes | 2 | Refuses one card in ten |
-| `shipping` | Service | 2 | Has no courier one time in twenty |
-| `customer` | Deployment | 3 | One order every two seconds |
-| `load-warehouse` | Job | | Adds 100 pieces |
+| `warehouse` | Service | 1 | `take_stock` and `add_stock`. Opens with `initial_stock` pieces |
+| `checkout` | Service | 2 | `place_order`: takes the pieces, returns the amount to pay |
+| `customer` | Deployment | 0 | Buys one to three pieces every two seconds |
+| `restock-warehouse` | Job, manual | | Adds 100 pieces when you run it |
 
 Run it from this directory, and stop it with Ctrl+C:
 
@@ -35,15 +30,20 @@ Run it from this directory, and stop it with Ctrl+C:
 uv run python starter.py
 ```
 
-An order that is refused is a `WARNING` of the customer, with its code: `out_of_stock`,
-`card_refused` or `no_courier`. These are
-[expected errors](https://pyorchestrate.mintlify.app/learn/agents/expected-errors):
-each department raises its own, and `orders` lets them through. An `ERROR` is a call
-that really failed. The warehouse is empty after about half a minute. In another
-terminal, fill it again:
+The shop opens with no customers. In another terminal, let them in:
 
 ```bash
-uv run pyorchestrate run-job load-warehouse
+uv run pyorchestrate scale customer 3
+```
+
+With three customers the warehouse is empty after about half a minute. From then on each order is a
+`WARNING` of the customer with the code `out_of_stock`, an
+[expected error](https://pyorchestrate.mintlify.app/learn/agents/expected-errors):
+the warehouse raises it and `checkout` lets it through. An `ERROR` is a call that
+really failed. Fill the warehouse again:
+
+```bash
+uv run pyorchestrate run-job restock-warehouse
 ```
 
 `uv run --extra web pyorchestrate-web --allow-control` shows the same in the

@@ -1,14 +1,8 @@
 """The agents of the online shop."""
 
+from agents.checkout import Checkout
 from agents.customer import Customer
-from agents.jobs import LoadWarehouse
-from agents.services import Inventory, Orders, Payments, Shipping
+from agents.restock import RestockWarehouse
+from agents.warehouse import Warehouse
 
-__all__ = [
-    "Customer",
-    "Inventory",
-    "LoadWarehouse",
-    "Orders",
-    "Payments",
-    "Shipping",
-]
+__all__ = ["Checkout", "Customer", "RestockWarehouse", "Warehouse"]

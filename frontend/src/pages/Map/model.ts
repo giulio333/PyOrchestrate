@@ -69,7 +69,7 @@ export interface MapData {
 /** The console reads every second and many agents call every 5: with less it would flicker. */
 const LIVE_S = 10;
 /** How long an error gives its colour to the line, however many calls go well after it. */
-const TROUBLE_S = 300;
+const TROUBLE_S = 5;
 /** The caller was stopped while its call waited: nothing to look at. */
 const STOPPED = 503;
 /** Those that can call a Service, whether they were seen or not. */

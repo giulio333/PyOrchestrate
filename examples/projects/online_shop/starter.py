@@ -1,24 +1,16 @@
 """
-An online shop: customers buy, the departments serve them, some are refused.
+An online shop that sells one product: customers buy it until the stock is over.
 
     python starter.py
 
-The warehouse is filled once with 100 pieces. When they are gone every order is
-refused with `out_of_stock`, until you run the `load-warehouse` Job again. Stop with
-Ctrl+C.
+The warehouse opens with 100 pieces. When they are gone every order is refused with
+`out_of_stock`, until you run the `restock-warehouse` Job. Stop with Ctrl+C.
 """
 
 from PyOrchestrate import DeploymentSpec, JobSpec, Orchestrator, RunMode, ServiceSpec
 from PyOrchestrate.config import LoggerConfig
 
-from agents import (
-    Customer,
-    Inventory,
-    LoadWarehouse,
-    Orders,
-    Payments,
-    Shipping,
-)
+from agents import Checkout, Customer, RestockWarehouse, Warehouse
 
 
 def build_shop(address: str = "tcp://127.0.0.1:5555") -> Orchestrator:
@@ -33,7 +25,7 @@ def build_shop(address: str = "tcp://127.0.0.1:5555") -> Orchestrator:
     shop = Orchestrator(
         Orchestrator.Config(
             run_mode=RunMode.DAEMON,
-            max_workers=16,
+            max_workers=8,
             command_zmq_address=address,
             logger_config=LoggerConfig(level="INFO"),
         ),
@@ -41,20 +33,17 @@ def build_shop(address: str = "tcp://127.0.0.1:5555") -> Orchestrator:
     )
     shop.start()
 
-    # The departments. Inventory holds the stock: one replica only.
-    shop.apply(DeploymentSpec("inventory", Inventory, 1))
-    shop.apply(DeploymentSpec("payments", Payments, 2))
-    shop.apply(DeploymentSpec("shipping", Shipping, 2))
-    shop.apply(DeploymentSpec("orders", Orders, 3))
+    # The warehouse holds the stock: one replica only.
+    shop.apply(DeploymentSpec("warehouse", Warehouse, 1))
+    shop.apply(DeploymentSpec("checkout", Checkout, 2))
 
     # The names the other agents call them by.
-    for name in ("inventory", "payments", "shipping", "orders"):
+    for name in ("warehouse", "checkout"):
         shop.apply_service(ServiceSpec(name, workload=name))
 
-    # The first delivery, then the customers. A call to a department that is not
-    # ready yet fails: the Job tries again, the customers at their next round.
-    shop.apply(JobSpec("load-warehouse", LoadWarehouse, max_attempts=5))
-    shop.apply(DeploymentSpec("customer", Customer, 3))
+    # Declared only: it runs when you ask, with `pyorchestrate run-job`.
+    shop.apply(JobSpec("restock-warehouse", RestockWarehouse, start="manual"))
+    shop.apply(DeploymentSpec("customer", Customer, 0))
     return shop
 
 

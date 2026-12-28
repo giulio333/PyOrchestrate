@@ -14,11 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   failed or was cancelled fails at once, so `join()` returns; a Deployment goes on waiting.
   Cycles are refused. The snapshot of a workload, the CLI and the MCP server tell
   `depends_on` and `waiting_for`, with the reason. The web console says what a workload
-  waits for, and **Depends on** in the **Manifest** page edits it. `pyorchestrate apply` creates new Services
-  before the Deployments, so that a replica finds the Service it calls, and `--wait` tells
-  what a Deployment waits for. The example `example_dependencies.py` takes the place of
-  `example_readiness_barrier.py`. See
-  [Dependencies](https://pyorchestrate.mintlify.app/learn/orchestrator/dependencies), a new
+  waits for, and **Depends on** in the **Manifest** page edits it. `pyorchestrate apply`
+  creates new Services before the Deployments, so that a replica finds the Service it
+  calls, and `--wait` tells what a Deployment waits for. The example
+  `example_dependencies.py` takes the place of `example_readiness_barrier.py`. See
+  [Dependencies](https://pyorchestrate.mintlify.app/learn/orchestrator/dependencies), a
+  new
   page.
 
 - Every public name has one import path, without `core`. `PyOrchestrate.agent` has the agent
@@ -51,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   chosen. In that event `source` and `caller` take the place of `client`. See
   [History](https://pyorchestrate.mintlify.app/learn/agents/capabilities#history).
 
-- The Map tells the calls that end with an error: for 5 minutes the line is red, with `✕` and
+- The Map tells the calls that end with an error: for 5 seconds the line is red, with `✕` and
   how many failed, or amber, with `!` and how many ended with an expected error. The sentence
   of each part keeps the numbers and the last message, and the page of a workload has them
   under each capability. Calls interrupted because an agent was stopped, scaled or updated
@@ -59,6 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `expected` and `failed`, with the count, the time and the message of the last one, or
   `null`: it no longer gives names only, so keep secrets out of the text of an exception. See
   [Map](https://pyorchestrate.mintlify.app/cli/web-interface#map).
+
+- In the web console, the heading of the Map keeps the keyboard focus when the connections
+  arrive or the page changes what it shows. It was lost, so a screen reader or the keyboard
+  started again from the top of the page.
 
 - **Breaking**: `pyorchestrate create` makes a project that runs at once, with an agent,
   a plugin and a test to start from. It asks for the name, a YAML manifest or a Python
@@ -446,9 +451,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `services/`, `interfaces/`); `projects/` holds whole programs. The YAML manifest
   example moved from `yaml_manifest/` to `projects/disk_monitor/`, and
   `cli/py_integration.py`, which used a removed client API, is gone.
-- `examples/projects/online_shop/` is a shop where customers place orders that
-  Services complete by calling each other's capabilities, some orders fail with
-  their reason in the log, and a Job fills the warehouse.
+- `examples/projects/online_shop/` is a shop that sells one product: customers
+  place orders at a checkout, which takes the pieces from a warehouse, the orders
+  are refused with `out_of_stock` when the stock is over, and a Job restocks it.
 - Removed `example_base_agent.py` and `example_weather_collector.py`, which
   repeated `example_agent_callback.py`. The ZeroMQ examples no longer use port
   5555, where the orchestrator listens for commands: their messages could be
