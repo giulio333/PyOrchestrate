@@ -1,0 +1,53 @@
+---
+title: Imports
+description: The four places to import PyOrchestrate names from, and which paths are safe to rely on.
+---
+
+Everything you need to write an application comes from four places. The path tells you
+what a name is for:
+
+```python
+from PyOrchestrate import JobSpec, Orchestrator, RunMode
+from PyOrchestrate.agent import PeriodicProcessAgent, capability
+from PyOrchestrate.config import LoggerConfig
+from PyOrchestrate.plugins import SocketType, ZeroMQPubSub
+```
+
+| Import from | To | Names |
+| --- | --- | --- |
+| `PyOrchestrate` | Start the system and say what runs in it | `Orchestrator`, `RunMode`, `AgentTemplate`, `JobSpec`, `DeploymentSpec`, `ServiceSpec`, `ConfigMapSpec`, `ConfigMapRef`, `GatewayConfig`, `RouteSpec`, `OrchestratorEvent`, `OutcomeKind` |
+| `PyOrchestrate.agent` | Write an [agent](/learn/agents/index) | The [agent classes](/learn/agents/types), `capability`, `CapabilityError`, `ServiceError`, `NonRecoverableException` |
+| `PyOrchestrate.config` | Set up [logs and validation](/learn/config_and_validation), for agents and orchestrator | `LoggerConfig`, `LoggerFactory`, `ValidationPolicy`, `check`, `ConfigValidationError`, `ConfigValidationWarning` |
+| `PyOrchestrate.plugins` | Give an agent a plugin, or [write one](/learn/agents/plugins/writing-a-plugin) | The `ZeroMQ...` plugins, `SocketType`, `PostgreSQLPlugin`, the heartbeat plugins, `PluginProtocol`, `check_plugin` |
+
+The [API reference](/api/public) has every name, with its parameters.
+
+## What you can rely on
+
+What is listed here is public and keeps its path. Anything under `PyOrchestrate.core` is
+internal: it works, but it may change in any release.
+
+Two more modules are public, for programs that talk to a running orchestrator:
+[`PyOrchestrate.client`](/api/client) sends it commands, and
+[`PyOrchestrate.web_interface.server`](/api/web) serves the web console.
+
+## Config and Plugin
+
+The base classes of the inner `Config` and `Plugin` need no import. They are attributes
+of the class you extend:
+
+```python
+from PyOrchestrate import Orchestrator
+from PyOrchestrate.agent import PeriodicThreadAgent
+
+
+class Sensor(PeriodicThreadAgent):
+    class Config(PeriodicThreadAgent.Config):
+        threshold: int = 10
+
+    config: Config
+
+
+class Plugin(Orchestrator.Plugin):
+    pass
+```
