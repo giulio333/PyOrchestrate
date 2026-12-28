@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable
+from contextlib import suppress
+import errno
 import multiprocessing
 import os
 import pickle
@@ -12,6 +14,7 @@ import selectors
 import socket
 import struct
 from threading import Event, Lock, Thread
+import time
 import traceback
 
 from PyOrchestrate.core.attempt import AttemptKey
@@ -25,6 +28,12 @@ _TURN_MESSAGES = 64
 """The same, in messages, for an agent that runs in a thread."""
 _ALIVE_CHECK = 0.2
 """Seconds between two looks at the orchestrator, for an agent that waits for it."""
+_NO_MEMORY_WAIT = 0.01
+"""Seconds before writing again, after the system had no memory for it (ENOBUFS)."""
+_FAILED_WAIT = 0.1
+"""Seconds before waiting for the agents again, after the system failed to."""
+_SELECT_LIMIT = 512
+"""How many sockets Windows can wait on at once."""
 
 
 def _frame(msg: ServiceMessage) -> bytes:
@@ -114,7 +123,7 @@ class AgentLink:
     def calls(self) -> SimpleQueue[ServiceMessage | None]:
         """Return where the capability calls for this agent arrive.
 
-        None is there when the line has closed and no others will come.
+        None is there once the line has closed: no others will come.
         """
         return self._calls
 
@@ -123,7 +132,7 @@ class AgentLink:
 
         Args:
             handler: Called for each one, from a thread that must not be made to
-                wait, and with None when the line has closed.
+                wait, and with None once the line has closed.
         """
         self._on_reply = handler
 
@@ -139,14 +148,22 @@ class AgentLink:
         elif (handler := self._on_reply) is not None:
             handler(msg)
 
+    def hang_up(self) -> None:
+        """Tell who waits for a message that the line has closed."""
+        self._closed = True
+        self._calls.put(None)
+        if (handler := self._on_reply) is not None:
+            handler(None)
+
 
 class ThreadLink(AgentLink):
     """The link of an agent that runs in the process of the orchestrator."""
 
     connected = True
 
-    def __init__(self, hub: AgentHub) -> None:
+    def __init__(self, hub: AgentHub, key: AttemptKey) -> None:
         super().__init__()
+        self.key = key
         self._hub = hub
 
     def __reduce__(self):
@@ -220,10 +237,20 @@ class ProcessLink(AgentLink):
     def _write(self) -> None:
         while (frame := self._unwritten.get()) is not None:
             try:
-                self._line.sendall(frame)
+                self._send_all(frame)
             except OSError:
                 self._closed = True  # The orchestrator is gone.
                 return
+
+    def _send_all(self, frame: bytes) -> None:
+        unsent = memoryview(frame)
+        while unsent:
+            try:
+                unsent = unsent[self._line.send(unsent) :]
+            except OSError as error:
+                if error.errno != errno.ENOBUFS:
+                    raise
+                time.sleep(_NO_MEMORY_WAIT)
 
     def _start_reading(self) -> None:
         with self._lock:
@@ -243,10 +270,7 @@ class ProcessLink(AgentLink):
                         traceback.print_exc()  # The next ones can still be read.
         except OSError:
             pass
-        self._closed = True  # The orchestrator is gone.
-        self._calls.put(None)
-        if (handler := self._on_reply) is not None:
-            handler(None)
+        self.hang_up()  # The orchestrator is gone.
 
 
 class _Line:
@@ -273,6 +297,9 @@ class _Line:
     def write(self, frame: bytes) -> bool:
         """Write what there is room for, behind what is still unwritten.
 
+        An error of the system is left to ``flush``, which will meet it again if it
+        lasts.
+
         Returns:
             Whether from now on something is left for ``flush``.
 
@@ -286,13 +313,28 @@ class _Line:
             self._unwritten.append(memoryview(frame))
             if in_line:
                 return False
-            self._write_some()
+            with suppress(OSError):
+                self._write_some()
             return bool(self._unwritten)
 
-    def flush(self) -> None:
-        """Write a little of what is left, now that there is room."""
+    def flush(self) -> bool:
+        """Write a little of what is left, now that there is room.
+
+        Returns:
+            Whether to wait before the next try, because the system has no memory for
+            it: the line counts as having room all the same.
+
+        Raises:
+            OSError: If the line is broken.
+        """
         with self._lock:
-            self._write_some()
+            try:
+                self._write_some()
+            except OSError as error:
+                if error.errno != errno.ENOBUFS:
+                    raise
+                return True
+            return False
 
     def _write_some(self) -> None:
         room = _TURN_SIZE
@@ -351,11 +393,12 @@ class AgentHub:
         self._lock = Lock()
         self._lines: dict[AttemptKey, _Line] = {}
         self._threads: dict[AttemptKey, ThreadLink] = {}
-        self._local: dict[ThreadLink, deque[bytes | Event]] = {}
+        self._local: dict[ThreadLink, deque[bytes]] = {}
         """What each thread agent has said, until its turn."""
         self._changed: list[_Line] = []
         """Lines to wait on for something else than before."""
-        self._ending: dict[_Line, Event] = {}
+        self._ending: dict[_Line | ThreadLink, Event] = {}
+        """Who has ended, until a turn finds nothing more of theirs."""
         self._closed = False
         # Held during a turn of the thread that receives, so that nothing it is
         # waiting on is closed meanwhile.
@@ -365,6 +408,8 @@ class AgentHub:
         self._selector.register(self._waker.reader, selectors.EVENT_READ)
         # Used only by the thread that receives.
         self._batch: deque[bytes | Event] = deque()
+        self._no_memory: list[_Line] = []
+        """Lines to write on again after a while."""
 
     @property
     def closed(self) -> bool:
@@ -381,12 +426,18 @@ class AgentHub:
 
         Raises:
             ValueError: If the hub is closed.
+            OSError: If the system allows no other line.
         """
         with self._lock:
             self._refuse_if_closed()
             if not process:
-                link = self._threads[key] = ThreadLink(self)
+                link = self._threads[key] = ThreadLink(self, key)
                 return link
+            if (
+                isinstance(self._selector, selectors.SelectSelector)
+                and len(self._lines) + 1 >= _SELECT_LIMIT  # One is the waker.
+            ):
+                raise OSError(errno.EMFILE, "Too many process agents for this system")
             line = self._lines[key] = _Line(key)
             self._changed.append(line)
         self._waker.set()
@@ -427,11 +478,17 @@ class AgentHub:
 
         Raises:
             ValueError: If the hub is closed.
-            RuntimeError: If a message cannot be unpickled. The next ones can
-                still be received.
+            RuntimeError: If a message cannot be unpickled, or the system fails to
+                wait for one. The next ones can still be received.
         """
         if not self._batch:
-            self._batch.extend(self._collect(timeout))
+            try:
+                self._batch.extend(self._collect(timeout))
+            except (OSError, ValueError) as error:
+                if self._closed:
+                    raise
+                time.sleep(_FAILED_WAIT)  # It may last: do not spin.
+                raise RuntimeError(f"Cannot wait for the agents: {error}") from error
         while self._batch:
             item = self._batch.popleft()
             if isinstance(item, Event):
@@ -459,16 +516,12 @@ class AgentHub:
         with self._lock:
             if self._closed:
                 return
-            if (line := self._lines.get(key)) is not None:
-                finished = self._ending.setdefault(line, finished)
-            elif (link := self._threads.get(key)) is not None:
-                self._local.setdefault(link, deque()).append(finished)
-            else:
+            ended = self._lines.get(key) or self._threads.get(key)
+            if ended is None:
                 return
+            finished = self._ending.setdefault(ended, finished)
         self._waker.set()
         finished.wait(timeout)
-        with self._lock:
-            self._threads.pop(key, None)
 
     def close(self) -> None:
         """Close every line. What was not received yet is lost."""
@@ -481,8 +534,12 @@ class AgentHub:
             self._selector.close()
             for line in self._lines.values():
                 line.close()
-            self._lines.clear()
-            self._threads.clear()
+            for link in self._threads.values():
+                link.hang_up()
+            for finished in self._ending.values():
+                finished.set()
+            for kept in (self._lines, self._threads, self._local, self._ending):
+                kept.clear()
             self._waker.close()
 
     def _take(self, link: ThreadLink, data: bytes) -> None:
@@ -503,16 +560,23 @@ class AgentHub:
                 ending = dict(self._ending)
                 if ending or self._local:
                     timeout = 0
+            if self._no_memory and (timeout is None or timeout > _NO_MEMORY_WAIT):
+                timeout = _NO_MEMORY_WAIT
             for line in changed:
                 self._watch(line)
-            for ready, events in self._selector.select(timeout):
+            found = self._selector.select(timeout)
+            waited, self._no_memory = self._no_memory, []
+            for line in waited:
+                self._watch(line)
+            for ready, events in found:
                 line = ready.data
                 if line is None:
                     self._waker.clear()
                     continue
                 try:
                     if events & selectors.EVENT_WRITE:
-                        line.flush()
+                        if line.flush():
+                            self._no_memory.append(line)
                         self._watch(line)
                     if events & selectors.EVENT_READ:
                         ending.pop(line, None)
@@ -522,26 +586,37 @@ class AgentHub:
                     self._close(line)
             with self._lock:
                 for link, said in list(self._local.items()):
+                    ending.pop(link, None)
                     for _ in range(min(len(said), _TURN_MESSAGES)):
                         items.append(said.popleft())
                     if not said:
                         del self._local[link]
-            for line, finished in ending.items():
-                self._close(line)
+            for ended, finished in ending.items():
+                if isinstance(ended, _Line):
+                    self._close(ended)
+                else:
+                    ended.hang_up()
                 with self._lock:
-                    del self._lines[line.key], self._ending[line]
+                    self._lines.pop(ended.key, None)
+                    self._threads.pop(ended.key, None)
+                    del self._ending[ended]
                 items.append(finished)
         return items
 
     def _watch(self, line: _Line) -> None:
-        """Wait on a line for what it needs now."""
+        """Wait on a line for what it needs now, or close it if that cannot be done."""
         events = line.events()
         if not events:
             return
+        if line in self._no_memory:
+            events = selectors.EVENT_READ
         try:
-            self._selector.modify(line.ours, events, line)
-        except KeyError:
-            self._selector.register(line.ours, events, line)
+            try:
+                self._selector.modify(line.ours, events, line)
+            except KeyError:
+                self._selector.register(line.ours, events, line)
+        except (OSError, ValueError):
+            self._close(line)
 
     def _close(self, line: _Line) -> None:
         """Close a line, after having stopped waiting on it.
@@ -550,7 +625,8 @@ class AgentHub:
         the ones that are ready.
         """
         if line.events():
-            self._selector.unregister(line.ours)
+            with suppress(KeyError):  # It may never have got that far.
+                self._selector.unregister(line.ours)
         line.close()
 
     def _refuse_if_closed(self) -> None:

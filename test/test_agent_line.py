@@ -1,12 +1,15 @@
 """The lines between the agents and the orchestrator."""
 
+from collections.abc import Callable
+import errno
 import multiprocessing
 import os
 import pickle
 import selectors
 import socket
 import struct
-from threading import Thread, current_thread
+from queue import SimpleQueue
+from threading import Event, Thread, current_thread
 import time
 from uuid import uuid4
 
@@ -14,6 +17,7 @@ import pytest
 
 from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
+from PyOrchestrate.core.utilities import agent_line
 from PyOrchestrate.core.utilities.agent_line import AgentHub, AgentLink
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
 
@@ -95,6 +99,49 @@ def receive_all(hub: AgentHub, count: int, seconds: float = 20) -> list[ServiceM
     return received
 
 
+def wait_until(condition: Callable[[], object], seconds: float = 10) -> None:
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+
+def turns_in(hub: AgentHub, seconds: float) -> int:
+    """Count how often the thread that receives wakes up, with nothing to do."""
+    turns = 0
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        assert hub.receive(timeout=0.1) is None
+        turns += 1
+    return turns
+
+
+class FailingSocket:
+    """A socket whose first sends, or all of them, fail with an error of the system."""
+
+    def __init__(self, line: socket.socket, code: int, times: float) -> None:
+        self._line = line
+        self._code = code
+        self.times = times
+        self.tried = 0
+
+    def send(self, data: bytes) -> int:
+        self.tried += 1
+        if self.tried <= self.times:
+            raise OSError(self._code, os.strerror(self._code))
+        return self._line.send(data)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._line, name)
+
+
+def make_sends_fail(hub: AgentHub, key: AttemptKey, code: int, times: float):
+    line = hub._lines[key]
+    failing = FailingSocket(line.ours, code, times)
+    line.ours = failing  # type: ignore[assignment]
+    return failing
+
+
 @pytest.fixture
 def hub():
     result = AgentHub()
@@ -173,16 +220,23 @@ def test_agent_that_sends_a_lot_leaves_room_for_the_others(
 ):
     chatty = hub.open(new_key(), chatty_process)
     quiet = hub.open(new_key(), quiet_process)
+    padding = bytes(1000)
+    one_turn = agent_line._TURN_MESSAGES
+    if chatty_process:
+        shortest = len(agent_line._frame(message("chatty", (0, padding))))
+        one_turn = agent_line._TURN_SIZE // shortest + 1
     for number in range(2000):
-        chatty.send(message("chatty", number))
+        chatty.send(message("chatty", (number, padding)))
     quiet.send(message("quiet"))
     quiet.close()
+    time.sleep(0.2)  # Let the line of a chatty process fill up.
 
     received = receive_all(hub, 2001)
 
-    assert [msg.sender for msg in received].index("quiet") < 1000
-    numbers = [msg.payload["content"] for msg in received if msg.sender == "chatty"]
-    assert numbers == list(range(2000))
+    # Both had something to say from the first turn.
+    assert [msg.sender for msg in received].index("quiet") <= one_turn
+    contents = [msg.payload["content"] for msg in received if msg.sender == "chatty"]
+    assert [number for number, _ in contents] == list(range(2000))
 
 
 def test_what_a_thread_agent_said_does_not_wait_for_a_new_message(hub):
@@ -301,6 +355,82 @@ def test_tell_does_not_wait_and_keeps_the_order_of_what_has_no_room(hub, receivi
     while hub._selector.get_key(hub._lines[key].ours).events != selectors.EVENT_READ:
         assert time.monotonic() < deadline
         time.sleep(0.01)
+
+
+def test_what_has_no_room_wakes_up_who_receives(hub):
+    # The next poll is far away: only a wake-up can make it write the rest in time.
+    handler = ChannelHandler(hub, print, "Test", poll_timeout=30)
+    key = new_key()
+    link = hub.open(key)
+    handler.start()
+    time.sleep(0.2)
+
+    hub.tell(key, call(bytes(BIG)))
+
+    msg = link.calls().get(timeout=10)
+    assert msg is not None and len(msg.payload["content"]) == BIG
+    hub.close()
+    handler.stop()
+
+
+@pytest.mark.parametrize("code, times", [(errno.ENOBUFS, 5), (errno.EIO, 1)])
+def test_send_that_fails_for_a_moment_loses_nothing(hub, receiving, code, times):
+    key = new_key()
+    calls = hub.open(key).calls()
+    make_sends_fail(hub, key, code, times)
+
+    for number in range(5):
+        hub.tell(key, call(number))
+
+    arrived = [calls.get(timeout=5) for _ in range(5)]
+    assert [msg.payload["content"] for msg in arrived if msg] == list(range(5))
+    wait_until(lambda: not hub._lines[key]._unwritten)
+
+
+def test_system_without_memory_for_a_line_does_not_burn_the_processor(hub):
+    key, other = new_key(), new_key()
+    calls, others = hub.open(key).calls(), hub.open(other).calls()
+    failing = make_sends_fail(hub, key, errno.ENOBUFS, times=float("inf"))
+    hub.tell(key, call("late"))
+
+    turns = turns_in(hub, seconds=1)
+    hub.tell(other, call("in time"))
+
+    assert 2 < failing.tried < 250 and turns < 250
+    msg = others.get(timeout=5)
+    assert msg is not None and msg.payload["content"] == "in time"
+    failing.times = 0
+    turns_in(hub, seconds=0.2)
+    msg = calls.get(timeout=5)
+    assert msg is not None and msg.payload["content"] == "late"
+    assert turns_in(hub, seconds=0.5) <= 6  # It sleeps again.
+
+
+def test_line_that_cannot_be_written_any_more_is_closed(hub, receiving):
+    key, other = new_key(), new_key()
+    calls, others = hub.open(key).calls(), hub.open(other).calls()
+    make_sends_fail(hub, key, errno.EIO, times=float("inf"))
+
+    hub.tell(key, call("lost"))
+
+    assert calls.get(timeout=5) is None
+    with pytest.raises(ValueError):
+        hub.tell(key, call("too late"))
+    hub.tell(other, call("in time"))
+    msg = others.get(timeout=5)
+    assert msg is not None and msg.payload["content"] == "in time"
+
+
+def test_agent_waits_when_the_system_has_no_memory_for_its_line(hub):
+    link = hub.open(new_key())
+    link._line = FailingSocket(  # type: ignore[attr-defined]
+        link._line, errno.ENOBUFS, times=3  # type: ignore[attr-defined]
+    )
+
+    link.send(message("a", bytes(BIG)))
+    link.send(message("b"))
+
+    assert [msg.sender for msg in receive_all(hub, 2)] == ["a", "b"]
 
 
 def test_many_threads_can_speak_to_the_same_agent(hub, receiving):
@@ -457,6 +587,45 @@ def test_finish_waits_until_the_last_messages_are_handled(hub, process):
 
 
 @pytest.mark.parametrize("process", [True, False])
+def test_finish_waits_again_after_its_time_ran_out(hub, process):
+    handled: list[int] = []
+
+    def handle(msg: ServiceMessage) -> None:
+        time.sleep(0.2)
+        handled.append(msg.payload["content"])
+
+    key = new_key()
+    link = hub.open(key, process=process)
+    for number in range(5):
+        link.send(message("a", number))
+    link.close()
+    handler = ChannelHandler(hub, handle, "Test", poll_timeout=0.05)
+    handler.start()
+
+    hub.finish(key, timeout=0.3)
+    assert len(handled) < 5
+    hub.finish(key, timeout=20)
+
+    assert handled == list(range(5))
+    handler.stop()
+
+
+@pytest.mark.parametrize("process", [True, False])
+def test_nothing_is_kept_for_an_attempt_that_has_ended(hub, process):
+    key = new_key()
+    link = hub.open(key, process=process)
+    link.send(message("a"))
+    link.close()
+
+    hub.finish(key, timeout=0)  # Nobody receives yet.
+    assert [msg.sender for msg in receive_all(hub, 1)] == ["a"]
+    assert receive_all(hub, 1, seconds=0.3) == []
+
+    kept = hub._lines, hub._threads, hub._local, hub._ending, hub._changed
+    assert not any(kept)
+
+
+@pytest.mark.parametrize("process", [True, False])
 def test_everyone_who_waits_for_an_end_is_told(hub, process):
     key = new_key()
     hub.open(key, process)
@@ -500,6 +669,20 @@ def test_nothing_reaches_an_attempt_that_has_ended(hub, receiving, process):
     assert msg is not None and msg.payload["content"] == "for the next one"
     assert calls.empty()
     assert link is not None
+
+
+def test_line_of_an_ended_agent_leaves_the_processor_alone(hub, receiving):
+    key = new_key()
+    hub.open(key)
+    # As an agent started with a fork holds, for as long as it runs.
+    copy = hub._lines[key].ours.dup()
+
+    hub.finish(key, timeout=5)
+
+    with copy:
+        started = time.process_time()
+        time.sleep(1)
+        assert time.process_time() - started < 0.3
 
 
 def test_nothing_can_be_sent_once_closed(hub):
@@ -590,3 +773,96 @@ def test_link_without_an_orchestrator_drops_what_is_sent():
 
     assert not link.connected
     assert link.closed
+
+
+@pytest.mark.parametrize("process", [True, False])
+def test_who_waits_is_told_that_the_line_has_closed(hub, process):
+    link = hub.open(new_key(), process)
+    replies: SimpleQueue[ServiceMessage | None] = SimpleQueue()
+    calls = link.calls()
+    link.on_reply(replies.put)
+
+    hub.close()
+
+    assert calls.get(timeout=5) is None
+    assert replies.get(timeout=5) is None
+    assert link.closed
+
+
+# What only some systems do
+
+
+def test_agents_beyond_what_the_system_can_watch_are_refused(monkeypatch):
+    monkeypatch.setattr(selectors, "DefaultSelector", selectors.SelectSelector)
+    monkeypatch.setattr(agent_line, "_SELECT_LIMIT", 4)
+    hub = AgentHub()
+    keys = [new_key() for _ in range(3)]
+    links = [hub.open(key) for key in keys]
+
+    with pytest.raises(OSError, match="process agents"):
+        hub.open(new_key())
+    hub.open(new_key(), process=False).send(message("thread"))
+    links[0].send(message("process"))
+    assert len(receive_all(hub, 2)) == 2
+
+    hub.finish(keys[0], timeout=0)
+    receive_all(hub, 1, seconds=0.3)
+    hub.open(new_key()).send(message("next"))
+    assert [msg.sender for msg in receive_all(hub, 1)] == ["next"]
+    hub.close()
+
+
+def test_line_that_cannot_be_watched_stops_nobody_else(hub, receiving, monkeypatch):
+    good, bad = hub.open(new_key()), new_key()
+    good.send(message("before"))
+    wait_until(lambda: len(receiving) == 1)
+    register = hub._selector.register
+
+    def refuse(*args):
+        monkeypatch.setattr(hub._selector, "register", register)
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    monkeypatch.setattr(hub._selector, "register", refuse)
+    link = hub.open(bad)
+
+    assert link.calls().get(timeout=5) is None
+    with pytest.raises(ValueError):
+        hub.tell(bad, call("lost"))
+    good.send(message("after"))
+    hub.open(new_key()).send(message("new"))
+    wait_until(lambda: len(receiving) == 3)
+
+
+def test_wait_that_fails_does_not_end_the_reading(hub, monkeypatch):
+    received: list[str] = []
+    errors: list[str] = []
+
+    class Logger:
+        def error(self, text):
+            errors.append(text)
+
+        def __getattr__(self, level):
+            return lambda text: None
+
+    failing = Event()
+    real = hub._selector.select
+
+    def select_or_fail(timeout=None):
+        if failing.is_set():
+            raise ValueError("too many file descriptors in select()")
+        return real(timeout)
+
+    monkeypatch.setattr(hub._selector, "select", select_or_fail)
+    handler = ChannelHandler(
+        hub, lambda msg: received.append(msg.sender), "Test", Logger(), 0.05
+    )
+    handler.start()
+    failing.set()
+    time.sleep(0.5)
+    assert handler.is_running()
+    failing.clear()
+
+    hub.open(new_key()).send(message("a"))
+    wait_until(lambda: received == ["a"])
+    assert 0 < len(errors) < 50 and "too many" in errors[0]
+    handler.stop()

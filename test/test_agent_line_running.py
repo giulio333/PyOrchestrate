@@ -13,9 +13,12 @@ import time
 import psutil
 import pytest
 
-from PyOrchestrate import AgentTemplate, DeploymentSpec, ServiceSpec
-from PyOrchestrate.core.agent import BaseProcessAgent
+from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, ServiceSpec
+from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
+from PyOrchestrate.core.attempt import OutcomeKind
 from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.core.utilities.event import AgentEvent, OrchestratorEvent
+from PyOrchestrate.core.utilities.messaging import ServiceMessage
 from test.submitting import invoke
 from test.test_internal_service import running_engine
 
@@ -37,6 +40,25 @@ class Echo(Plain):
     @capability(description="Return the text", timeout=20)
     def echo(self, text: str) -> str:
         return text
+
+
+class SaysFiveThings:
+    def execute(self):
+        super().execute()
+        for _ in range(5):
+            self.send_message(
+                ServiceMessage.create_status(
+                    self.name, "success", AgentEvent.AGENT_HEARTBEAT.value
+                )
+            )
+
+
+class ProcessTalker(SaysFiveThings, BaseProcessAgent):
+    pass
+
+
+class ThreadTalker(SaysFiveThings, BaseThreadAgent):
+    pass
 
 
 def wait_until(condition, timeout: float = 20) -> None:
@@ -87,6 +109,34 @@ def test_frozen_replica_does_not_slow_down_the_others():
             os.kill(pid, signal.SIGCONT)
         caller.join(20)
         assert answers == [big]
+
+
+@pytest.mark.parametrize("talker", [ProcessTalker, ThreadTalker])
+def test_last_words_count_while_the_orchestrator_waits_for_them(talker, monkeypatch):
+    heard: list[str] = []
+    with running_engine() as engine:
+        engine.register_event(
+            OrchestratorEvent.AGENT_HEARTBEAT,
+            lambda agent_name: heard.append(agent_name),
+        )
+        router = engine.message_router._channel_handler
+        assert router is not None
+        handle = router.message_handler
+
+        def handle_slowly(msg: ServiceMessage) -> None:
+            if msg.payload["event"] == AgentEvent.AGENT_HEARTBEAT.value:
+                time.sleep(0.3)  # Five take longer than one wait, less than two.
+            handle(msg)
+
+        monkeypatch.setattr(router, "message_handler", handle_slowly)
+
+        engine.apply(JobSpec("talker", AgentTemplate(talker)))
+
+        wait_until(lambda: engine.workload("talker").result is not None)
+        assert engine.workload("talker").result is OutcomeKind.SUCCEEDED
+        wait_until(lambda: not engine.memory.agents)
+    # The engine has shut down: every event has been published.
+    assert len(heard) == 5
 
 
 @pytest.mark.skipif(not hasattr(psutil.Process, "num_fds"), reason="needs POSIX")
