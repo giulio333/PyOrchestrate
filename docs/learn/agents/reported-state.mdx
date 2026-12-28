@@ -5,7 +5,8 @@ description: Let an agent show how its work is going, such as the messages left 
 
 An agent that is running is not always doing its work: every replica can be ready while
 the queue in front of it grows. With `report_state()` an agent shows a few values of its
-own, and you read them from the CLI, Python, HTTP or an AI application.
+own, and you read them in the [web console](/cli/web-interface#workload-page), from the CLI,
+Python, HTTP or an AI application.
 
 ## Report a state
 
@@ -65,6 +66,8 @@ AGENT      pending  processed  phase  REPORTED
 processor  983      17         busy   0s ago
 ```
 
+The page of the workload in the web console shows the same table, and keeps it up to date.
+
 A field is an `int`, a `float`, a `bool`, a `str` or a `Literal`, each of them also with
 `| None`. The text in `Annotated` is optional: it tells whoever reads the state what the
 value means.
@@ -99,7 +102,7 @@ Each call replaces the whole state, so the values you read together belong to th
 moment. You can call it at every step of a loop: it does not wait, and the agent sends
 the last state at most once per second.
 
-`REPORTED` is the age of the state. PyOrchestrate cannot know how often yours should
+`REPORTED`, or **Reported** in the console, is the age of the state. PyOrchestrate cannot know how often yours should
 change, so it never calls a state old: a busy agent whose state is ten minutes old is
 probably stuck.
 

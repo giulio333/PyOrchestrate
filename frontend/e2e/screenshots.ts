@@ -30,7 +30,7 @@ const PAGES = [
         shows: (page: Page) => page.getByLabel('Service sensors'),
     },
     {
-        name: 'workload', path: '/workloads/collector', height: 912,
+        name: 'workload', path: '/workloads/collector', height: 1330,
         // The statistics come with a later reading than the replicas.
         shows: (page: Page) => page.getByRole('cell', { name: /MB$/ }).first(),
     },

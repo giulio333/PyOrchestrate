@@ -152,12 +152,12 @@ prende il posto delle righe quando l'intervallo non contiene esecuzioni, a meno 
 
 <img
   src="/images/console-workload-light.png"
-  alt="La pagina di un Deployment: le sue esecuzioni, le repliche, il controllo Scale e le impostazioni"
+  alt="La pagina di un Deployment: le sue esecuzioni, le repliche, lo stato che riportano, il controllo Scale e le impostazioni"
   className="block dark:hidden"
 />
 <img
   src="/images/console-workload-dark.png"
-  alt="La pagina di un Deployment: le sue esecuzioni, le repliche, il controllo Scale e le impostazioni"
+  alt="La pagina di un Deployment: le sue esecuzioni, le repliche, lo stato che riportano, il controllo Scale e le impostazioni"
   className="hidden dark:block"
 />
 
@@ -172,7 +172,13 @@ dove è arrivato. Un workload che non può ancora partire dice perché:
 [Dipendenze](/it/learn/orchestrator/dependencies). **Logs**, accanto all'intervallo di tempo, porta a
 [ciò che scrivono i suoi agent](#logs), e il nome di una replica a ciò che scrive quella.
 
-**Capabilities**, sotto le repliche, è ciò che gli altri possono chiamare sul workload, tramite il
+**Reported state**, sotto le repliche, è ciò che gli agent dicono del proprio lavoro con
+[`report_state()`](/it/learn/agents/reported-state): una riga per ogni replica e una colonna per ogni
+campo, con il nome che ha nel codice e la descrizione sotto. **Reported** dice quanto è vecchio. L'ultimo
+stato di un agent terminato resta, segnato come `ended`. Dove non è stato riportato nulla la sezione
+non c'è.
+
+**Capabilities**, più sotto, è ciò che gli altri possono chiamare sul workload, tramite il
 suo Service: ciascuna con gli argomenti, la forma del risultato, l'indicazione dei side effect, il
 timeout, le Route HTTP che la espongono e quando è stata chiamata l'ultima volta. Un argomento con
 `?` si può omettere. Sotto la descrizione ci sono gli
@@ -523,6 +529,7 @@ qualsiasi client:
 | `get_manifest` | Le impostazioni di un workload e la pagina Manifest |
 | `agent_classes` | Le pagine Agents e il link da un workload alla sua classe. Senza, le pagine dicono cosa consentire |
 | `connections` | La pagina Map. Senza, la pagina dice cosa consentire |
+| `reported_state` | Lo stato riportato di un workload. Senza, la sezione dice cosa consentire |
 | `status` | Le impostazioni dell'orchestrator nella pagina Agents. Senza, ci sono solo gli slot worker |
 | `logs` | La pagina Logs. Senza, non viene raccolto nulla e la pagina dice cosa consentire |
 | `scale_workload` | Scale |

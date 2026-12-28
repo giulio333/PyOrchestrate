@@ -5,12 +5,14 @@
 ``SCENE_SPEED=10`` plays it ten times as fast, to try the script.
 """
 
+from dataclasses import dataclass
 import json
 import multiprocessing
 import os
 import sys
 import threading
 import time
+from typing import Annotated
 from urllib.request import Request, urlopen
 
 from engine import Cleanup
@@ -43,6 +45,15 @@ LOSE_ONE = threading.Semaphore(0)
 GATEWAY_PORT = 8001
 
 
+@dataclass(frozen=True)
+class CollectorState:
+    """What a collector says of its work."""
+
+    sent: Annotated[int, "Readings passed on"]
+    missed: Annotated[int, "No sensor, or a full queue"]
+    latest: float | None = None
+
+
 class Collector(BaseProcessAgent):
     """Collects the readings of a floor."""
 
@@ -55,12 +66,15 @@ class Collector(BaseProcessAgent):
     def execute(self):
         """Pass the last reading on, at every interval."""
         super().execute()
+        sent, missed, reading = 0, 0, None
         while not self.control_events.stop_event.wait(self.config.interval):
             try:
                 reading = self.call_service("sensors", "reading", {})
                 self.call_service("store", "save", {"reading": reading})
+                sent += 1
             except CapabilityError:
-                continue  # No sensor is ready: the next time there may be one.
+                missed += 1  # The next time it may go better.
+            self.report_state(CollectorState(sent, missed, reading))
 
 
 class QueueFull(ServiceError):
