@@ -41,6 +41,13 @@ export const called = (
     count: 1, last: NOW - 60, running: 0, ...changes,
 });
 
+export const failed = (count: number, message = 'RuntimeError: no', last = NOW - 60) =>
+    ({ failed: { count, last, message } });
+
+export const expected = (
+    count: number, reason = 'no_courier', message = 'Nobody is free', last = NOW - 60,
+) => ({ expected: { count, last, reason, message } });
+
 export const refused = (
     caller: CallerRef, service: string, code: number, last = NOW - 60,
 ): RefusedCalls => ({ from: caller, service, count: 1, last, code });

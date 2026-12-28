@@ -78,6 +78,16 @@
     stroke-dasharray: 0.1 7;
 }
 
+.failed {
+    stroke: var(--bad);
+    stroke-width: 2.5;
+}
+
+.expected {
+    stroke: var(--warn);
+    stroke-width: 2.5;
+}
+
 .liveHead {
     fill: var(--good);
 }
@@ -90,12 +100,16 @@
     fill: var(--ink-soft);
 }
 
-.refusedHead {
+.refusedHead,
+.failedHead {
     fill: var(--bad);
 }
 
+.expectedHead {
+    fill: var(--warn);
+}
+
 .dot {
-    fill: var(--good);
     animation: flow var(--time-flow) var(--ease-clock) infinite;
 }
 
@@ -121,6 +135,7 @@
 .values,
 .line,
 .dot,
+.label,
 .part {
     transition: opacity var(--time-slide);
 }
@@ -133,7 +148,7 @@
     opacity: 1;
 }
 
-.map[data-lit] :is(.stem, .values, .line, .dot, .part):not([data-lit]) {
+.map[data-lit] :is(.stem, .values, .line, .dot, .label, .part):not([data-lit]) {
     opacity: 0.13;
 }
 
@@ -349,15 +364,37 @@
     pointer-events: none;
 }
 
-.capability {
+.label {
     position: absolute;
+    display: flex;
+    gap: 2px;
     transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+.mark {
+    padding: 2px 7px;
+    border: 1.5px solid currentColor;
+    border-radius: var(--radius-chip);
+    background: var(--page);
+    font: 700 12px/16px var(--font-mono);
+    white-space: nowrap;
+}
+
+.failedMark {
+    color: var(--bad);
+}
+
+.expectedMark {
+    color: var(--warn);
+}
+
+.capability {
     padding: 3px var(--space-2);
     border-radius: var(--radius-chip);
     background: var(--surface-hover);
     font: 600 12px/16px var(--font-mono);
     white-space: nowrap;
-    pointer-events: none;
 }
 
 .older {

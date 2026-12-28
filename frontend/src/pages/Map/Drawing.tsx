@@ -7,10 +7,11 @@ import type { ClassesAnswer } from '../../api/types';
 import { useKeptRange } from '../runsOfEngine';
 import { Card } from './Card';
 import { layout, type Layout } from './layout';
-import { lit as litBy } from './lighting';
+import { Mark } from './Legend';
+import { type Lit, lit as litBy } from './lighting';
 import { Lines } from './Lines';
 import styles from './Map.module.css';
-import type { MapModel, NodeId } from './model';
+import type { Line, MapModel, NodeId } from './model';
 import { type How, Leaving, PartNode } from './Nodes';
 import { partsOf, type Told } from './parts';
 import { sentence } from './sentences';
@@ -69,21 +70,30 @@ function usePointed(boxes: Layout['boxes']) {
 
 const MOST_NAMED = 2;
 
-/** The capabilities on the lines that are lit. */
-function Labels({ model, placed, lines, open }: {
-    model: MapModel; placed: Layout; lines: ReadonlySet<string>; open: boolean;
+/** The errors of the lines, and the capabilities of those that are lit. */
+function Labels({ model, placed, lit, open }: {
+    model: MapModel; placed: Layout; lit: Lit | null; open: boolean;
 }) {
+    // Of an agent its own calls matter: that anyone may call it is said below.
+    const isNamed = ({ id, kind, capabilities }: Line) => lit?.lines.has(id)
+        && capabilities.length > 0 && (kind === 'call' || (kind === 'open' && open));
     return model.lines
-        .filter(line => lines.has(line.id) && line.capabilities.length > 0
-            // Of an agent its own calls matter: that anyone may call it is said below.
-            && (line.kind === 'call' || (line.kind === 'open' && open)))
-        .map(({ id, capabilities }) => {
+        .filter(line => isNamed(line)
+            || (line.trouble && (line.kind === 'call' || line.kind === 'open')))
+        .map(line => {
+            const { id, capabilities, trouble } = line;
             const { x, y } = placed.lines[id]!.label;
             const others = capabilities.length - MOST_NAMED;
             return (
-                <span key={id} className={styles.capability} style={{ left: x, top: y }}
-                    aria-hidden="true">
-                    {capabilities.slice(0, MOST_NAMED).join(', ')}{others > 0 && ` +${others}`}
+                <span key={id} className={styles.label} style={{ left: x, top: y }}
+                    data-lit={lit?.lines.has(id) || undefined} aria-hidden="true">
+                    {trouble && <Mark {...trouble} />}
+                    {isNamed(line) && (
+                        <span className={styles.capability}>
+                            {capabilities.slice(0, MOST_NAMED).join(', ')}
+                            {others > 0 && ` +${others}`}
+                        </span>
+                    )}
                 </span>
             );
         });
@@ -131,10 +141,8 @@ export function Drawing({ model, slots, older, classes, ...told }: Told & {
                         onPoint={point} onKeep={keep} />
                 ))}
                 {leaving.map(part => <Leaving key={part.id} part={part} />)}
-                {lit && (
-                    <Labels model={model} placed={placed} lines={lit.lines}
-                        open={!active!.startsWith('workload:') && !active!.startsWith('service:')} />
-                )}
+                <Labels model={model} placed={placed} lit={lit}
+                    open={!active?.startsWith('workload:') && !active?.startsWith('service:')} />
                 {carded && (
                     <Card key={carded.id} part={carded} connections={connections} classes={classes}
                         width={width}

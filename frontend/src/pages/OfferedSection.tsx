@@ -5,8 +5,7 @@ import type { Workload } from '../api/types';
 import { listed } from './Agents/words';
 import { Capability } from './Capability';
 import cards from './Capability.module.css';
-import { ago } from './Map/sentences';
-import { offeredBy, servicesOf, useOf } from './offered';
+import { offeredBy, servicesOf, usedIn, useOf } from './offered';
 import pages from './Overview.module.css';
 import { TryIt } from './TryIt';
 import styles from './Workload.module.css';
@@ -36,10 +35,7 @@ export function Offered({ data, workload }: { data: EngineState; workload: Workl
                     return (
                         <Capability key={name} capability={capability}
                             addresses={use?.addresses ?? []}
-                            last={use ? use.last === null
-                                ? 'Never called'
-                                : `Called ${ago(use.last, connections.now).toLowerCase()}`
-                                : undefined}>
+                            last={use ? usedIn(use, connections.now) : undefined}>
                             {services && services.length > 0 && info?.can_invoke && (
                                 capability.side_effects && !info.can_invoke_side_effects
                                     ? (

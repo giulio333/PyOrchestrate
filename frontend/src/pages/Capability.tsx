@@ -11,7 +11,7 @@ export function Capability({ capability, addresses = [], place, last, children }
     /** Of the Routes that open it: of a workload, not of its class. */
     addresses?: string[];
     place?: string;
-    /** When it was last called, where that is known. */
+    /** When it was last called and how that went, where it is known. */
     last?: string;
     children?: ReactNode;
 }) {

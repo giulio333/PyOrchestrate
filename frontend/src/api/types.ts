@@ -354,6 +354,12 @@ export interface CallerRef {
     name: string;
 }
 
+/** The calls that ended with an expected error, and the last of them. */
+export interface ExpectedErrors { count: number; last: number; reason: string; message: string }
+
+/** Those that failed. */
+export interface FailedCalls { count: number; last: number; message: string }
+
 export interface MadeCalls {
     from: CallerRef;
     service: string;
@@ -362,6 +368,9 @@ export interface MadeCalls {
     count: number;
     last: number;
     running: number;
+    /** An older orchestrator tells neither. */
+    expected?: ExpectedErrors | null;
+    failed?: FailedCalls | null;
 }
 
 /** Calls that reached no replica. */
