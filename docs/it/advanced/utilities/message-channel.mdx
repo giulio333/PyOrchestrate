@@ -101,7 +101,8 @@ client.close()
 
 - I costruttori limitano `a_type` ai quattro valori letterali supportati.
 - `ServiceMessage.from_bytes()` solleva un'eccezione per JSON malformato, campi mancanti o timestamp non validi.
-- Il percorso di ricezione ZeroMQ di livello più basso intercetta i messaggi malformati e restituisce `None`.
+- `receive()` restituisce `None` per una trasmissione ZeroMQ che non è un messaggio. Un ROUTER chiama prima il suo attributo `on_malformed`, se ne hai impostato uno, con l'identità del client e il motivo, così puoi rispondere con `send_to()`.
+- `wake()` fa terminare subito la `receive()` di un ROUTER. È l'unico metodo che qualsiasi thread può chiamare: metti in una coda ciò che hai preparato, chiama `wake()` e lascia che sia il thread che riceve a inviarlo. Se non c'è una `receive()` in corso, termina la successiva.
 - Un `request_id` generato viaggia nei payload dei comandi, ma `MessageChannel` non lo usa per abbinare più risposte in sospeso.
 - Questa classe non impone un limite alla dimensione dei messaggi.
 - `close()` usa ZeroMQ con `LINGER=0`; non svuota i messaggi applicativi in sospeso.

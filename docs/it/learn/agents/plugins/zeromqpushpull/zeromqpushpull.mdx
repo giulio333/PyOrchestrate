@@ -116,7 +116,7 @@ Un worker che si collega dopo l'avvio del produttore perde le attività già dis
 
 ### Controllo della pressione
 
-Senza un `hwm`, un produttore più veloce dei worker fa crescere la coda di invio fino a esaurire la memoria. Imposta il limite affinché `send()` si blocchi, o sollevi un'eccezione se non bloccante, quando la coda è piena.
+Quando i worker sono più lenti del produttore, i task aspettano in una coda a ciascuna estremità. Quando entrambe le code sono piene, `send()` si blocca, o solleva `zmq.error.Again` se non bloccante. Ogni coda contiene 1000 messaggi per ogni connessione, il valore predefinito di ZeroMQ: con task grandi è molta memoria. Passa un `hwm` più basso sia al plugin PUSH sia al plugin PULL per fermarti prima. Su TCP, i buffer del sistema contengono qualche altro messaggio.
 
 ## Esempio completo
 

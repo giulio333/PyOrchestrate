@@ -563,9 +563,10 @@ class ZeroMQPushPull(ZeroMQSocketPlugin):
 
         if self.socket_type == SocketType.PUSH:
             self._socket = self.context.socket(SocketType.PUSH)
-            self._socket.bind(self.address)
+            # Before bind(): ZeroMQ ignores a limit set on a bound socket.
             if self.hwm:
                 self._socket.setsockopt(zmq.SNDHWM, self.hwm)
+            self._socket.bind(self.address)
         elif self.socket_type == SocketType.PULL:
             self._socket = self.context.socket(SocketType.PULL)
             if self.hwm:

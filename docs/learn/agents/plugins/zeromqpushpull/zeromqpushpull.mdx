@@ -116,7 +116,7 @@ A worker that connects after the producer has started misses the tasks already d
 
 ### Backpressure
 
-Without an `hwm`, a producer faster than its workers grows the send queue until memory runs out. Set the high water mark to make `send()` block (or raise, when non-blocking) once the queue is full.
+When the workers are slower than the producer, tasks wait in a queue on each end. Once both queues are full, `send()` blocks, or raises `zmq.error.Again` when non-blocking. Each queue holds 1000 messages for each connection, the default of ZeroMQ: with large tasks that is a lot of memory. Pass a lower `hwm` to both the PUSH and the PULL plugin to stop earlier. Over TCP, the buffers of the system hold some more messages.
 
 ## Complete Example
 

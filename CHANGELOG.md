@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `invoke`, from the CLI, the web console or the MCP server, no longer waits up to 50
+  ms after its capability has answered: a short call takes about 2 ms instead of 52.
+  `MessageChannel` has `wake()`, which makes the `receive()` of a ROUTER return at once,
+  from any thread.
+
+- The command interface answers `400`, with the reason, to a message it cannot read: one
+  that is not JSON, or has no `sender`, `event_name` or `payload`. It dropped it, and the
+  client waited for its whole timeout. A request without a `command` gets `400` too, no
+  longer `0`. A client may use a ZeroMQ REQ socket, whose requests were dropped as well.
+  See [Error handling](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/command-interface#error-handling).
+
+- `ZeroMQPushPull` ignored the `hwm` of a PUSH socket, which kept the default of 1000
+  messages. A producer that passes `hwm` now stops at that limit: `send()` blocks, or
+  raises `zmq.error.Again` with `blocking=False`. See
+  [Backpressure](https://pyorchestrate.mintlify.app/learn/agents/plugins/zeromqpushpull/zeromqpushpull#backpressure).
+
 - A workload can wait for the ones it needs: `depends_on=["db", "migrate"]` in a
   `DeploymentSpec` or a `JobSpec`, `dependsOn` in a manifest. It starts when a Deployment
   has a ready replica and a Job has succeeded once, whatever the order they are applied in,
