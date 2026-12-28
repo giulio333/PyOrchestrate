@@ -5,7 +5,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass, field
 import os
 from queue import Empty, Queue
-from threading import Event, Thread
+from threading import Event, Thread, Timer
 import time
 
 import pytest
@@ -126,6 +126,11 @@ class Scene:
             def on_stop(self):
                 time.sleep(stops_in)
 
+            @capability(description="Stop, and ask the next one")
+            def give_up(self) -> str:
+                Timer(0.3, self.stop).start()
+                return self.hold()
+
             @capability(description="Ask the next one")
             def hold(self) -> str:
                 return self.call_service(service, "hold", {}, timeout=20)
@@ -134,10 +139,13 @@ class Scene:
         self.engine.apply(DeploymentSpec(name, Middle, 1))
         wait_for(lambda: self.engine.workload(name).ready == 1)
 
-    def deploy_consumer(self, replicas: int = 1) -> None:
+    def deploy_consumer(self, replicas: int = 1, stops_in: float = 0) -> None:
         requests = self.requests
 
         class Consumer(BaseThreadAgent):
+            def on_stop(self):
+                time.sleep(stops_in)
+
             def answer(self, future, service, name, options):
                 try:
                     future.set_result(self.call_service(service, name, {}, **options))
@@ -378,7 +386,7 @@ def test_a_bug_is_a_failure(ready, name, text):
 
 
 def test_a_call_out_of_time_failed(ready):
-    assert code_of(ready.hold(timeout=0.3)) == 504
+    assert code_of(ready.hold(timeout=1)) == 504
     wait_for(lambda: outcomes(ready, "hold")[1])
     ready.release.set()
     # The late answer is not a second outcome.
@@ -438,6 +446,25 @@ def test_an_agent_stopped_in_the_middle_did_not_fail(ready, stopped):
     ready.release.set()
     wait_for(lambda: not ready.engine.capability_broker._executing)
     assert total_outcomes(ready) == []
+
+
+def test_a_call_out_of_time_while_its_caller_stops_did_not_fail(scene):
+    scene.deploy_consumer(stops_in=2)
+    scene.deploy_workers()
+    held = scene.hold(timeout=1)
+    scene.engine.scale("consumer", 0)
+
+    assert code_of(held) == 504
+    wait_for(lambda: not scene.traffic.running)
+    assert total_outcomes(scene) == []
+
+
+def test_an_agent_that_stops_by_itself_in_the_middle_failed(ready):
+    ready.deploy_middle("second", "reports")
+    assert code_of(ready.call("give_up", service="second", timeout=5)) == 500
+
+    call = Connection(CONSUMER, "second", "second", "give_up")
+    assert ready.traffic.calls[call].failed.count == 1
 
 
 def test_an_agent_stopped_while_its_call_waits_did_not_fail(ready):

@@ -752,7 +752,9 @@ class CapabilityBroker:
             else:
                 message = f"{payload.get('error_type')}: {payload.get('error')}"
                 error = CapabilityError(message, 500)
-                error.interrupted = payload.get("interrupted") is True
+                error.interrupted = payload.get("interrupted") is True or (
+                    payload.get("stopping") is True and key in self._asked_to_stop
+                )
                 self._finish(call, error=error)
 
     def close(self) -> None:

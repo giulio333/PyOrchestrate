@@ -139,6 +139,8 @@ function places(calls: WrittenCall[]): string {
     }).join(', and ');
 }
 
+const ofCaller = (line: Line) => `of ${callerOf(line)}`;
+
 /** What the workload does by itself: null if it calls nothing. */
 function calling(name: string, known: Known, atRunTime: boolean): Sentence | null {
     const lines = known.calls('from', `workload:${name}`);
@@ -184,6 +186,8 @@ function aWorkload(name: string, known: Known): Sentence {
     // One that is called without being in the code may be the one chosen at run time.
     const inCode = new Set(written.map(call => `service:${call.service}`));
     const isSeen = known.calls('from', `workload:${name}`).some(line => !inCode.has(line.to));
+    const received = endedBadly(
+        services.flatMap(service => known.callers(`service:${service}`)), ofCaller);
     const values = maps.length > 0 && `Takes values from ${few(maps)}.`;
     if (calls) {
         return {
@@ -193,12 +197,12 @@ function aWorkload(name: string, known: Known): Sentence {
                 atRunTime.length > 0 && (calls.title.endsWith('run time.')
                     ? `Written in ${places(atRunTime)}.`
                     : `It ${isSeen ? '' : 'also '}calls a Service chosen at run time, in ${places(atRunTime)}.`),
-                services.length > 0 && `Reached as ${few(services)}.`, values,
+                services.length > 0 && `Reached as ${few(services)}.`, received, values,
             ]),
         };
     }
     if (services.length) {
-        return { title: `${name} is reached as ${few(services)}.`, more: values || '' };
+        return { title: `${name} is reached as ${few(services)}.`, more: joined([received, values]) };
     }
     if (found.capabilities.length) {
         return {
@@ -232,7 +236,10 @@ function aService(name: string, known: Known): Sentence {
     const Callers = (found: Line[]) => callers(found).replace(/^(an AI|the CLI|this console|another client)\b/,
         words => words[0]!.toUpperCase() + words.slice(1));
     if (!known.isRegistered(name)) {
-        const more = lines.length ? `${callers(lines)} call${lines.length === 1 ? 's' : ''} it.` : '';
+        const more = joined([
+            endedBadly(lines, ofCaller),
+            lines.length > 0 && `${callers(lines)} call${lines.length === 1 ? 's' : ''} it.`,
+        ]);
         return { title: `${name} is not registered.`, more };
     }
     const [refused, made, possible] = [
@@ -243,7 +250,7 @@ function aService(name: string, known: Known): Sentence {
     const hidden = notDrawn(name, known);
     const more = joined([
         refused.length > 0 && `${Callers(refused)} could not reach it. ${known.reasons(refused)}`,
-        endedBadly(lines, line => `of ${callerOf(line)}`),
+        endedBadly(lines, ofCaller),
         made.length > 0 && `Called by ${callers(made)}.`,
         some.length > 0 && `A call of ${callers(some)} was refused. ${known.reasons(some)}`,
         possible.length > 0 && `${callers(possible)} can call it.`,

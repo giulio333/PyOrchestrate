@@ -343,6 +343,19 @@ describe('the calls that ended with an error', () => {
             '3 calls failed, the last of nightly-report: RuntimeError: no. Called by nightly-report.');
     });
 
+    test('from the workload that was called, as the list has no Services', () => {
+        expect(more(calls(failed(3), from('cli', 'client')), 'workload:publisher'))
+            .toBe('3 calls failed, the last of the CLI: RuntimeError: no.');
+    });
+
+    test('from a Service that has been removed', () => {
+        const gone = { ...calls(failed(1)), services: [] };
+        expect(said(gone, 'service:store')).toEqual({
+            title: 'store is not registered.',
+            more: 'A call of nightly-report failed: RuntimeError: no. nightly-report calls it.',
+        });
+    });
+
     test('from a Route, a client and the gateway', () => {
         const route = {
             gateway: { host: '127.0.0.1', port: 8001 },

@@ -31,7 +31,7 @@ export function useOf(connections: Connections, workload: string, capability: st
     };
 }
 
-/** `Called 3 s ago · 100 calls · 4 expected errors (last: no_courier) · 1 failed`. */
+/** `Called 30 s ago · 100 calls · 4 expected errors (last: no_courier) · 1 failed`. */
 export function usedIn(
     { last, count, expected, failed }: ReturnType<typeof useOf>, now: number,
 ): string {

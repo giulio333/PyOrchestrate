@@ -12,6 +12,7 @@ from PyOrchestrate.core.capabilities.declaration import (
     collect_capabilities,
 )
 from PyOrchestrate.core.capabilities.errors import (
+    AgentStoppingError,
     CapabilityError,
     ServiceError,
     fields_of,
@@ -201,7 +202,10 @@ class CapabilityServer:
             "error_type": type(error).__name__,
             "error": str(error),
         }
-        if isinstance(error, CapabilityError) and error.interrupted:
+        if isinstance(error, AgentStoppingError):
+            # Only the orchestrator knows whether it was asked to, or stops by itself.
+            told["stopping"] = True
+        elif isinstance(error, CapabilityError) and error.interrupted:
             told["interrupted"] = True
         return told
 
