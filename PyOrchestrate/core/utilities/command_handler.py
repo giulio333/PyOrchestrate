@@ -421,7 +421,8 @@ class CommandHandler:
     def _workload_data(snapshot: WorkloadSnapshot) -> dict:
         data = asdict(snapshot)
         data["workload_id"] = str(snapshot.workload_id)
-        data["instance_revisions"] = list(data["instance_revisions"])
+        for name in ("instance_revisions", "depends_on", "waiting_for"):
+            data[name] = list(data[name])
         data["result"] = snapshot.result.value if snapshot.result is not None else None
         return data
 

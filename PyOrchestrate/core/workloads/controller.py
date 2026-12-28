@@ -22,12 +22,19 @@ from PyOrchestrate.core.workloads.config_map import (
     ConfigMapSnapshot,
     PreparedConfigMap,
 )
+from PyOrchestrate.core.workloads.dependencies import (
+    describe_cycle,
+    find_cycle,
+    hopeless_dependency,
+    unmet_dependencies,
+)
 from PyOrchestrate.core.workloads.reconcile import reconcile, settle
 from PyOrchestrate.core.workloads.spec import (
     DeploymentSpec,
     JobSpec,
     PreparedSpec,
     TemplateRevision,
+    WorkloadSpec,
 )
 from PyOrchestrate.core.workloads.state import (
     AcceptedDeployment,
@@ -62,6 +69,7 @@ class WorkloadController:
         terminate: Callable[[str, AttemptKey], None],
         min_ready_time: float,
         clock: Callable[[], float] = monotonic,
+        warn: Callable[[str], None] = logger.warning,
     ):
         self.pool = pool
         self._launch = launch
@@ -70,6 +78,7 @@ class WorkloadController:
         self._terminate = terminate
         self._min_ready_time = min_ready_time
         self._clock = clock
+        self._warn = warn
         self._states: dict[str, WorkloadState] = {}
         self._attempts: dict[AttemptKey, tuple[WorkloadState, Instance]] = {}
         self._waiting: dict[UUID, tuple[WorkloadState, Instance]] = {}
@@ -185,9 +194,20 @@ class WorkloadController:
         raise KeyError(name)
 
     def apply(
-        self, prepared: PreparedSpec, *, managed: bool = False
+        self,
+        prepared: PreparedSpec,
+        *,
+        managed: bool = False,
+        check_cycles: bool = True,
     ) -> WorkloadSnapshot:
-        """Accept a workload. A Job is ``managed`` from when a manifest applies it."""
+        """Accept a workload.
+
+        Args:
+            prepared: The workload.
+            managed: A Job is managed from when a manifest applies it.
+            check_cycles: Whether to refuse a ``depends_on`` that forms a cycle.
+                False for one of several changes that form none when all are made.
+        """
         spec = prepared.spec
 
         def apply():
@@ -195,6 +215,8 @@ class WorkloadController:
             state = self._states.get(spec.name)
             if state is not None:
                 self._refuse_removing(state)
+            if check_cycles:
+                self._refuse_cycle(spec)
             if state is None:
                 state = self._states[spec.name] = WorkloadState(prepared)
                 if isinstance(spec, JobSpec) and spec.start == "auto":
@@ -224,6 +246,16 @@ class WorkloadController:
         result = self._submit_workload(manage, name)
         assert result is not None
         return result
+
+    def _refuse_cycle(self, spec: WorkloadSpec) -> None:
+        graph = {
+            name: state.prepared.spec.depends_on
+            for name, state in self._states.items()
+            if not state.removing
+        }
+        cycle = find_cycle(spec.name, {**graph, spec.name: spec.depends_on})
+        if cycle is not None:
+            raise ValueError(describe_cycle(cycle))
 
     def _refuse_outdated(self, prepared: PreparedSpec, advice: str) -> None:
         for used in prepared.config_maps:
@@ -451,6 +483,7 @@ class WorkloadController:
 
     def _advance(self) -> None:
         now = self._clock()
+        self._fail_hopeless_jobs()
         self._deadline = min(
             (
                 deadline
@@ -464,6 +497,9 @@ class WorkloadController:
             for name, state in self._states.items()
             if state.instances or not state.removing
         }
+        # Once all are reconciled: that may stop what another one depends on.
+        for state in self._states.values():
+            self._queue(state, now)
         if not self._closing:
             self._admit()
             if (
@@ -558,15 +594,50 @@ class WorkloadController:
                 state.launch_revision,
                 intent_order=next(self._intents),
             )
+        return decision.deadline
+
+    def _fail_hopeless_jobs(self) -> None:
+        """End the Jobs that wait for a Job that ended without ever succeeding.
+
+        Nothing would start them, and an orchestrator that is being joined would
+        never end. A Deployment goes on waiting: it has no end of its own.
+        """
+        jobs = [
+            state
+            for state in self._states.values()
+            if isinstance(state.prepared.spec, JobSpec)
+            and state.prepared.spec.depends_on
+        ]
+        failed = True
+        while failed:  # One that fails may be what another one waits for.
+            failed = False
+            for state in jobs:
+                run = state.run
+                if (
+                    run is None
+                    or state.target == 0
+                    or any(item.key is not None for item in state.instances.values())
+                ):
+                    continue
+                needed = hopeless_dependency(state, self._states)
+                if needed is not None:
+                    run.result = OutcomeKind.FAILED
+                    run.reason = f"dependency {needed.name!r} {needed.reason}"
+                    name = state.prepared.spec.name
+                    self._warn(f"Job {name!r} failed without starting: {run.reason}")
+                    failed = True
+
+    def _queue(self, state: WorkloadState, now: float) -> None:
+        """Put in line for a slot the instances that can start, and no other."""
+        blocked = bool(unmet_dependencies(state, self._states))
         for item in state.instances.values():
-            if (
-                item.key is None
-                and item.eligible_at <= now
-                and item.id not in self._waiting
-            ):
+            if item.key is not None or item.eligible_at > now:
+                continue
+            if blocked:
+                self._waiting.pop(item.id, None)
+            elif item.id not in self._waiting:
                 item.intent_order = next(self._intents)
                 self._waiting[item.id] = (state, item)
-        return decision.deadline
 
     def _admit(self) -> None:
         while self._waiting:
@@ -635,4 +706,10 @@ class WorkloadController:
             state.runs_started if job else None,
             state.edited_since_run if job else None,
             run.progress if job else None,
+            spec.depends_on,
+            (
+                unmet_dependencies(state, self._states)
+                if any(item.key is None for item in instances)
+                else ()
+            ),
         )

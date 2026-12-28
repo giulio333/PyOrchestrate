@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     )
     from PyOrchestrate.core.workloads.state import (
         RevisionCount as RevisionCount,
+        UnmetDependency as UnmetDependency,
         WorkloadSnapshot as WorkloadSnapshot,
     )
     from PyOrchestrate.web_interface.gateway_routes import (
@@ -73,6 +74,7 @@ __all__ += [
     "WorkloadSpec",
     "WorkloadSnapshot",
     "RevisionCount",
+    "UnmetDependency",
 ]
 
 
@@ -105,7 +107,7 @@ if not TYPE_CHECKING:
             )
         if name in {"AgentTemplate", "DeploymentSpec", "JobSpec", "WorkloadSpec"}:
             return getattr(import_module("PyOrchestrate.core.workloads.spec"), name)
-        if name in {"WorkloadSnapshot", "RevisionCount"}:
+        if name in {"WorkloadSnapshot", "RevisionCount", "UnmetDependency"}:
             return getattr(import_module("PyOrchestrate.core.workloads.state"), name)
         if name == "OrchestratorEvent":
             return getattr(import_module("PyOrchestrate.core.utilities.event"), name)

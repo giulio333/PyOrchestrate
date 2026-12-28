@@ -101,6 +101,7 @@ def settle(
             run.result = OutcomeKind.CANCELLED
         elif outcome is OutcomeKind.SUCCEEDED:
             run.result = outcome
+            workload.succeeded = True
         elif (
             outcome is OutcomeKind.CANCELLED
             or not retry

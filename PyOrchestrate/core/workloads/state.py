@@ -35,6 +35,15 @@ class RevisionCount:
 
 
 @dataclass(frozen=True)
+class UnmetDependency:
+    """A workload that another one waits for before it starts."""
+
+    name: str
+    reason: str
+    """Why the wait goes on, to read after the name: ``"is not ready"``."""
+
+
+@dataclass(frozen=True)
 class WorkloadSnapshot:
     """A point-in-time view of accepted intent and observed execution."""
 
@@ -76,6 +85,13 @@ class WorkloadSnapshot:
     From 0 to 100, see ``BaseAgent.report_progress``. None before the first report
     of an attempt, and always for a Deployment.
     """
+    depends_on: tuple[str, ...] = ()
+    """The workloads that must be there before a replica or an attempt starts."""
+    waiting_for: tuple[UnmetDependency, ...] = ()
+    """What keeps a replica or an attempt from starting now, among ``depends_on``.
+
+    Empty when nothing has to start, even if a dependency is down.
+    """
 
 
 @dataclass(frozen=True)
@@ -95,6 +111,7 @@ class AcceptedDeployment:
     """The Config of the current revision, defaults included."""
     outdated: bool
     """Whether replicas stay on an older revision until a rollout."""
+    depends_on: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -116,6 +133,7 @@ class AcceptedJob:
     declaration: Declaration
     version: str = field(compare=False)
     """Another one after each edit, and for a Job removed and defined again."""
+    depends_on: tuple[str, ...] = ()
 
     @property
     def agent_class(self) -> type[AgentProtocol]:
@@ -210,6 +228,8 @@ class WorkloadState:
     runs_started: int = field(default=0, init=False)
     managed: bool = field(default=False, init=False)
     """Whether a manifest manages the Job, which code cannot undo."""
+    succeeded: bool = field(default=False, init=False)
+    """Whether any run of a Job has succeeded since it was defined."""
     _definition_id: UUID = field(default_factory=uuid4, init=False)
     """Of a Job from when it is defined until it is removed."""
 
@@ -278,6 +298,7 @@ class WorkloadState:
             self.prepared.definition_key == prepared.definition_key
             and previous.max_attempts == current.max_attempts
             and previous.start == current.start
+            and previous.depends_on == current.depends_on
         ):
             # New values in a ConfigMap are read by the next run.
             if redeclare:
@@ -304,7 +325,10 @@ class WorkloadState:
             current, DeploymentSpec
         )
         changed = prepared.template_key != self.revision.template_key
-        if changed or previous.replicas != current.replicas:
+        if changed or (previous.replicas, previous.depends_on) != (
+            current.replicas,
+            current.depends_on,
+        ):
             self.spec_version += 1
         # Also when nothing changed: equal settings may come from another source.
         self._accept_template(prepared)
@@ -325,6 +349,7 @@ class WorkloadState:
             config,
             self.minimum_revision < number
             and any(item.revision.number < number for item in self.instances.values()),
+            spec.depends_on,
         )
 
     def accepted_job(self) -> AcceptedJob:
@@ -340,6 +365,7 @@ class WorkloadState:
             source,
             declaration,
             f"{self._definition_id}.{self.spec_version}",
+            source.depends_on,
         )
 
     def classes(self) -> tuple[ClassInUse, ...]:

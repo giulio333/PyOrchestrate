@@ -9,7 +9,12 @@ from PyOrchestrate.core.orchestrator.orchestrator import (
     OrchestratorConfig,
 )
 from PyOrchestrate.core.workloads.config_map import ConfigMapSpec
-from PyOrchestrate.core.workloads.spec import WorkloadSpec
+from PyOrchestrate.core.workloads.dependencies import find_cycle
+from PyOrchestrate.core.workloads.spec import (
+    DeploymentSpec,
+    JobSpec,
+    WorkloadSpec,
+)
 from PyOrchestrate.core.utilities.validation import check
 
 
@@ -38,6 +43,25 @@ class PoolAgentConfig(PeriodicAgent.Config):
     @check("workloads", "No child workloads to apply.", severity="warning")
     def _has_child_workloads(self) -> bool:
         return bool(getattr(self, "workloads", ()))
+
+    def _dependencies(self) -> dict[str, tuple[str, ...]]:
+        # What is no valid spec is refused when it is applied, with a reason.
+        return {
+            spec.name: spec.depends_on
+            for spec in self.workloads or ()
+            if isinstance(spec, (DeploymentSpec, JobSpec))
+            and isinstance(spec.depends_on, tuple)
+        }
+
+    @check("workloads", "A depends_on names a workload that is not in the pool.")
+    def _dependencies_are_in_the_pool(self) -> bool:
+        graph = self._dependencies()
+        return all(needed in graph for names in graph.values() for needed in names)
+
+    @check("workloads", "The depends_on of the workloads form a cycle.")
+    def _dependencies_form_no_cycle(self) -> bool:
+        graph = self._dependencies()
+        return all(find_cycle(name, graph) is None for name in graph)
 
     @check(
         "orchestrator_config",
@@ -94,7 +118,7 @@ class PoolAgent(PeriodicAgent):
         for config_map in self.config.config_maps:
             self.orchestrator.apply_config_map(config_map)
         for spec in self.config.workloads or ():
-            self.orchestrator.apply(spec)
+            self.orchestrator._apply(spec)
         self.orchestrator._arm_auto_exit()
 
     @final

@@ -454,6 +454,7 @@ class Orchestrator(BaseClass):
             self._retire,
             self.lifecycle_manager.terminate_later,
             self.config.min_ready_time,
+            warn=self.logger.warning,
         )
 
         # Message router for agent message handling (manages its own ChannelHandler)
@@ -817,17 +818,43 @@ class Orchestrator(BaseClass):
         A Job starts when it is defined, unless its ``start`` is ``"manual"``. A Job
         that is already there is only edited: its next run, which `run_job` starts,
         uses the new definition, and an open run ends as it started.
+
+        A new ``depends_on`` counts at once for what has not started yet, and never
+        stops what has.
+
+        Raises:
+            ValueError: If the spec is not valid, its ``depends_on`` closes a cycle or
+                its name belongs to a workload of the other type or being removed.
+            RuntimeError: If the orchestrator is not running.
         """
+        snapshot = self._apply(spec)
+        known = {item.name for item in self.workloads()}
+        for name in snapshot.depends_on:
+            if name not in known:
+                self.logger.warning(
+                    f"Workload {spec.name!r} depends on {name!r}, which does not "
+                    "exist yet: it waits until it is applied"
+                )
+        return snapshot
+
+    def _apply(self, spec: WorkloadSpec) -> WorkloadSnapshot:
+        """Do the same without a word about the dependencies still to come."""
         self._require_admissions()
         # Outside the lock, because it runs the agent's Config validator.
         maps = prepared_maps(self._controller.config_maps)
         return self._accept(prepare_spec(spec, config_maps=maps))
 
     def _accept(
-        self, prepared: PreparedSpec, *, managed: bool = False
+        self,
+        prepared: PreparedSpec,
+        *,
+        managed: bool = False,
+        check_cycles: bool = True,
     ) -> WorkloadSnapshot:
         with self._changing():
-            return self._controller.apply(prepared, managed=managed)
+            return self._controller.apply(
+                prepared, managed=managed, check_cycles=check_cycles
+            )
 
     def _manage_job(self, name: str) -> WorkloadSnapshot:
         with self._changing():
