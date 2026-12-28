@@ -62,6 +62,9 @@ orchestrator.join()
 
 Il Job riesce e `report.txt` contiene la riga `done`.
 
+- Nel `main`, crea `Reporter.Plugin(report=ReportFile("report.txt", required=True))` e passalo come `plugin=` a `AgentTemplate`, come sopra.
+- Per un valore predefinito dell'agent, scrivi `report = ReportFile("report.txt", required=True)` nella classe interna `Plugin` e usa `AgentTemplate(Reporter)`.
+
 ## Cosa fa ogni plugin
 
 - Eredita da `PluginProtocol` e implementa `initialize()` e `finalize()`.

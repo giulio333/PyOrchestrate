@@ -62,6 +62,9 @@ orchestrator.join()
 
 The Job succeeds and `report.txt` holds the line `done`.
 
+- In `main`, create `Reporter.Plugin(report=ReportFile("report.txt", required=True))` and pass it as `plugin=` to `AgentTemplate`, as shown above.
+- For an agent default, write `report = ReportFile("report.txt", required=True)` inside the nested `Plugin` class and use `AgentTemplate(Reporter)`.
+
 ## What every plugin does
 
 - It inherits from `PluginProtocol` and implements `initialize()` and `finalize()`.
