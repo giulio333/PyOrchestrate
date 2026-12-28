@@ -223,6 +223,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The constructor of an agent takes `link` instead of `msg_channel`. An agent class
     that writes its own `__init__` and names `msg_channel` has to rename it, or to accept
     `**kwargs` and pass them on.
+  - An agent that is given `msg_channel` or `capability_channel` raises a `TypeError`.
   - `BaseAgent.msg_channel` is gone: use `send_message()`. An agent that you create
     without an orchestrator drops what it sends, where it used to make a channel that you
     could read.

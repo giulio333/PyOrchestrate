@@ -255,7 +255,17 @@ class BaseAgent(BaseClass, ABC):
             generation_id (int): Lifecycle generation assigned by the orchestrator.
             outcome_writer: Internal sink for the final logical attempt outcome.
             **kwargs: Additional keyword arguments for agent configuration.
+
+        Raises:
+            TypeError: If it is given a channel, which `link` has replaced.
         """
+        for replaced in ("msg_channel", "capability_channel"):
+            if replaced in kwargs:
+                # As an attribute it would be ignored, and every message lost.
+                raise TypeError(
+                    f"{type(self).__name__} got '{replaced}', which no longer exists: "
+                    "an agent takes 'link', the end of its line with the orchestrator"
+                )
         super().__init__(**kwargs)
 
         self.config = config if config else self.Config()

@@ -3,6 +3,9 @@ from unittest.mock import MagicMock, patch, call, ANY
 from datetime import datetime
 import time
 
+import pytest
+
+from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.agent.base_agent import (
     BaseAgent,
     ServiceMessage,
@@ -346,6 +349,20 @@ class TestServiceMessage(unittest.TestCase):
             message.payload, {"event": "test_event", "message": "test message"}
         )
         self.assertEqual(message.timestamp, timestamp)
+
+
+@pytest.mark.parametrize("replaced", ["msg_channel", "capability_channel"])
+@pytest.mark.parametrize("flavour", [BaseProcessAgent, BaseThreadAgent])
+def test_channel_in_place_of_the_link_is_refused(flavour, replaced):
+    class WithItsOwnInit(flavour):
+        def __init__(self, **kwargs):
+            super().__init__(**{replaced: None}, **kwargs)
+
+        def execute(self):
+            super().execute()
+
+    with pytest.raises(TypeError, match=f"WithItsOwnInit got '{replaced}'.*'link'"):
+        WithItsOwnInit(name="old")
 
 
 class TestBaseAgentWithServiceMessage(unittest.TestCase):
