@@ -76,6 +76,8 @@ Un comando che fallisce risponde con un payload strutturato al posto dei propri 
 {
   "status": "error",
   "error": "Agent ghost not found",
+  "reason": null,
+  "error_data": null,
   "code": 404,
   "data": {},
   "request_id": "0e5a6e0e-1d1e-4f39-9a2f-2d9a2e5f7c31",
@@ -98,6 +100,7 @@ Il motivo è sempre in `error`, e `code` lo classifica:
 | `403` | Il comando non è in `allowed_commands`: vedi [`commands`](#commands). Per `invoke`, anche una capability con effetti collaterali chiamata senza `invoke-control` |
 | `404` | Il workload o l'istanza sono sconosciuti. Per `invoke`, il Service è sconosciuto, o non ha quella capability o quella replica |
 | `409` | Il tipo di workload non è compatibile o le ammissioni sono chiuse. Per `apply`, il manifest non si può applicare a questo orchestrator così com'è ora. Per `invoke`, nessuna replica è pronta, oppure non lo è quella precisa |
+| `422` | Per `invoke`, un [errore previsto](/it/learn/agents/expected-errors) della capability: `reason` contiene il suo codice ed `error_data` i suoi dati |
 | `429` | Per `invoke`, questo tipo di client ha già `service_max_pending` chiamate al Service in corso o in attesa |
 | `500` | Il comando è fallito in modo imprevisto; per `invoke`, la capability ha sollevato un'eccezione (`<ExceptionType>: <message>`) o ha restituito un valore che non corrisponde al tipo dichiarato |
 | `502` | La replica è terminata durante un `invoke` |
@@ -360,7 +363,14 @@ REPLICA  STATE    READY  BUSY
 valve    running  yes    no
 ```
 
-L'output JSON contiene, per ogni Service, `name`, `workload`, le sue `replicas` e le sue `capabilities`, ciascuna di queste con `name`, `description`, `side_effects`, `timeout`, `input_schema` e `output_schema`. `without_service` c'è solo quando non è stato indicato un Service:
+Quando le sue capability dichiarano [errori previsti](/it/learn/agents/expected-errors), una terza tabella li elenca:
+
+```text
+CAPABILITY  EXPECTED ERROR  MEANING
+take        out_of_stock    There are fewer pieces than asked.
+```
+
+L'output JSON contiene, per ogni Service, `name`, `workload`, le sue `replicas` e le sue `capabilities`, ciascuna di queste con `name`, `description`, `side_effects`, `timeout`, `input_schema`, `output_schema` ed `errors`. `without_service` c'è solo quando non è stato indicato un Service:
 
 ```json
 {
@@ -386,7 +396,8 @@ L'output JSON contiene, per ogni Service, `name`, `workload`, le sue `replicas` 
           "output_schema": {
             "type": "object",
             "additionalProperties": {"type": "number"}
-          }
+          },
+          "errors": []
         }
       ]
     }
@@ -439,6 +450,15 @@ L'output in tabella stampa solo il risultato, come JSON:
   "replica": "valve",
   "capability": "open",
   "result": "Valve of zone B open for 5 s"
+}
+```
+
+Un [errore previsto](/it/learn/agents/expected-errors) stampa il suo codice, il messaggio e, se ci sono, i dati:
+
+```text
+Error [out_of_stock]: Only 2 left
+{
+  "left": 2
 }
 ```
 
@@ -545,6 +565,7 @@ riceve `404`.
 | `config-not-extended` | `warning` | Le ha tutte, ma non la loro validazione |
 | `docstrings-missing` | `tip` | La classe, il suo metodo obbligatorio o un suo metodo pubblico non ha una docstring |
 | `annotation-missing` | `tip` | La classe ridefinisce `Config` o `Plugin` senza `config: Config` o `plugin: Plugin` |
+| `error-not-listed` | `tip` | Una capability solleva un [errore previsto](/it/learn/agents/expected-errors) che `errors` non elenca. Uno che arriva da un altro Service, o da una funzione esterna alla classe, non viene trovato |
 
 Viene controllato solo l'uso del template, e nel dubbio non viene segnalato nulla: una classe
 senza nulla da correggere può comunque essere sbagliata. Chiamare `super()` per primo in ogni

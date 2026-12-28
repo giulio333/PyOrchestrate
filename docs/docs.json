@@ -71,6 +71,7 @@
                   "learn/orchestrator/deployments",
                   "learn/orchestrator/config-maps",
                   "learn/agents/capabilities",
+                  "learn/agents/expected-errors",
                   "learn/agents/gateway",
                   "learn/config_and_validation"
                 ]
@@ -239,6 +240,7 @@
                   "it/learn/orchestrator/deployments",
                   "it/learn/orchestrator/config-maps",
                   "it/learn/agents/capabilities",
+                  "it/learn/agents/expected-errors",
                   "it/learn/agents/gateway",
                   "it/learn/config_and_validation"
                 ]

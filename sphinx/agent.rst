@@ -31,6 +31,11 @@ PyOrchestrate.core.agent.checks
 
 .. automodule:: PyOrchestrate.core.agent.checks
 
+PyOrchestrate.core.agent.raised_errors
+--------------------------------------
+
+.. automodule:: PyOrchestrate.core.agent.raised_errors
+
 PyOrchestrate.core.agent.service_calls
 --------------------------------------
 

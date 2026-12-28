@@ -99,14 +99,16 @@ class RaisesInsideTry(LoopingThreadAgent):
         raise Closed("Closed today")
 
 
+KINDS: dict[str, type[ServiceError]] = {"closed": Closed}
+
+
 class ChosenAtRunTime(LoopingThreadAgent):
     @capability(description="Take pieces")
     def take(self, code: str) -> int:
-        kinds = {"closed": Closed}
         if code == "again":
-            Closed = kinds["closed"]
-            raise Closed("Closed today")
-        raise kinds[code]("Closed today")
+            for Closed in KINDS.values():
+                raise Closed("Closed today")
+        raise KINDS[code]("Closed today")
 
 
 class RaisesTheBase(LoopingThreadAgent):

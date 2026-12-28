@@ -1,0 +1,138 @@
+---
+title: "Errori previsti"
+description: "Come una capability dice di no con un codice che chi chiama può gestire, invece di fallire."
+---
+
+Una [capability](/it/learn/agents/capabilities) può fallire in due modi: per un bug, oppure
+perché la risposta è no, per esempio "esaurito". Il secondo è un **errore previsto**.
+Solleva un `ServiceError`, e chi chiama legge un codice stabile invece di cercare nel
+testo di un'eccezione.
+
+Questo programma funziona così com'è:
+
+```python
+import time
+
+from PyOrchestrate import DeploymentSpec, JobSpec, Orchestrator, ServiceSpec
+from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.core.capabilities import ServiceError, capability
+
+
+class OutOfStock(ServiceError):
+    """There are fewer pieces than asked."""
+
+    reason = "out_of_stock"
+
+
+class Inventory(BaseThreadAgent):
+    def execute(self) -> None:
+        super().execute()
+        self.control_events.stop_event.wait()
+
+    @capability(description="Take pieces from the warehouse.", errors=[OutOfStock])
+    def take(self, quantity: int) -> int:
+        left = 2
+        if quantity > left:
+            raise OutOfStock(f"Only {left} left", data={"left": left})
+        return left - quantity
+
+
+class Customer(BaseThreadAgent):
+    def execute(self) -> None:
+        super().execute()
+        try:
+            self.call_service("inventory", "take", {"quantity": 5})
+        except ServiceError as error:
+            print(error.reason, "|", error, "|", error.data)
+
+
+orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+orchestrator.start()
+orchestrator.apply_service(ServiceSpec("inventory", workload="inventory"))
+orchestrator.apply(DeploymentSpec("inventory", Inventory, 1))
+while not orchestrator.workload("inventory").ready:
+    time.sleep(0.1)
+orchestrator.apply(JobSpec("customer", Customer))
+while orchestrator.workload("customer").result is None:
+    time.sleep(0.1)
+orchestrator.shutdown()
+```
+
+```text
+out_of_stock | Only 2 left | {'left': 2}
+```
+
+- `reason` è il codice: lettere minuscole, cifre e `_`. Chi chiama ci fa affidamento,
+  quindi non cambiarlo.
+- Il messaggio è per le persone.
+- `data` è facoltativo, e accetta qualunque valore JSON.
+
+## Catturarlo
+
+Chi chiama riceve sempre un `ServiceError`, non la tua classe, che potrebbe non avere:
+confronta `error.reason`. Tutto il resto, come un bug, un timeout o nessuna replica pronta,
+è un `CapabilityError` con un [codice numerico](/it/learn/agents/capabilities#errori). Anche
+un `ServiceError` lo è, quindi catturalo per primo:
+
+```python
+try:
+    self.call_service("inventory", "take", {"quantity": 5})
+except ServiceError as error:  # expected: look at error.reason
+    self.logger.warning(f"Refused: {error.reason}")
+except CapabilityError as error:  # anything else: look at error.code
+    self.logger.error(f"Failed: {error}")
+```
+
+Solo un `ServiceError` è previsto. Qualunque altra eccezione che esce da una capability è
+un bug, e arriva a chi chiama con il codice `500`.
+
+## Dire quali errori aspettarsi
+
+Elenca le classi in `errors`, come fa `take`. La CLI, il
+[gateway](/it/learn/agents/gateway), un modello AI e la console web mostrano così ogni
+codice, con la docstring della sua classe, prima che qualcuno chiami.
+
+L'elenco informa e basta. Un errore che non c'è arriva comunque a chi chiama.
+Le [pagine Agents](/it/cli/web-interface#agents) della console danno un suggerimento quando
+una capability solleva un errore che non elenca.
+
+## Errori che attraversano un agent
+
+Supponi che un cliente chiami `orders`, e che `orders` chiami `inventory`. Se `orders` non
+cattura l'errore, il cliente lo riceve com'era, con gli stessi `reason` e `data`.
+Aggiungilo anche agli `errors` di `orders`, così chi lo chiama lo sa.
+
+Per nascondere il codice di un Service interno, catturalo e solleva un errore tuo:
+
+```python
+class Unavailable(ServiceError):
+    """The order cannot be completed today."""
+
+    reason = "unavailable"
+
+
+try:
+    self.call_service("inventory", "take", {"quantity": quantity})
+except ServiceError as error:
+    raise Unavailable("Try again tomorrow") from error
+```
+
+<Warning>
+Il messaggio e i `data` di un errore previsto arrivano a tutti i chiamanti, compresi i
+client HTTP del gateway. Non metterci segreti. Il testo di un bug non viene inviato via
+HTTP.
+</Warning>
+
+## Cosa vede ogni chiamante
+
+| Chiamante | Errore previsto |
+| --- | --- |
+| Un agent | `ServiceError`, con `reason` e `data` |
+| [`pyorchestrate invoke`](/it/cli/runtime-commands#invoke) | `Error [out_of_stock]: Only 2 left`, poi i dati |
+| [Gateway HTTP](/it/learn/agents/gateway#errori-e-scadenze) | Stato `422`, con `reason`, `message` e `data` |
+| [Modello AI](/it/cli/mcp-server) | Un errore del tool, `out_of_stock: Only 2 left`, e le sue parti |
+| [Console web](/it/cli/web-interface) | Il codice, il messaggio e i dati, sotto **Try it** |
+
+L'[online shop](https://github.com/giulio333/PyOrchestrate/tree/main/examples/projects/online_shop)
+è un progetto intero, con tre errori previsti che attraversano un agent. Per le firme vedi
+il [riferimento API](/api/capabilities).
