@@ -490,10 +490,14 @@ I comandi rifiutati o non validi restituiscono un payload di errore strutturato:
   "code": 403,
   "data": {},
   "error": "Command 'shutdown' is not allowed...",
+  "reason": null,
+  "error_data": null,
   "request_id": "...",
   "protocol_version": "..."
 }
 ```
+
+`reason` ed `error_data` servono per un [errore previsto](/it/learn/agents/expected-errors) di una capability chiamata con `invoke`: il suo codice e i suoi dati. In ogni altra risposta sono `null`.
 
 I tipi di errore più comuni comprendono:
 

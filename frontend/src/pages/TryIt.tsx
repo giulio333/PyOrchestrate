@@ -1,6 +1,6 @@
 // Calls a capability from a dialog: its arguments on one side, the answer on the other.
 import { type FormEvent, useId, useRef, useState } from 'react';
-import { request } from '../api/client';
+import { ApiError, request } from '../api/client';
 import type { DescribedCapability, Schema } from '../api/types';
 import { Button } from '../ui/Button';
 import { argumentsOf, choicesOf, fieldOf } from './call';
@@ -10,6 +10,7 @@ import styles from './TryIt.module.css';
 type Answer =
     | { state: 'none' | 'waiting' | 'asked' }
     | { state: 'refused'; why: string }
+    | { state: 'expected'; reason: string; why: string; data: unknown }
     | { state: 'done'; result: unknown; replica: string; ms: number };
 
 function Argument({ name, schema, optional, onWrite }: {
@@ -41,6 +42,17 @@ function Argument({ name, schema, optional, onWrite }: {
 
 function Result({ answer }: { answer: Answer }) {
     if (answer.state === 'refused') return <p className={styles.refused}>{answer.why}</p>;
+    if (answer.state === 'expected') {
+        const { reason, why, data } = answer;
+        return (
+            <>
+                <p className={styles.expected}><b>{reason}</b>{why}</p>
+                {data !== null
+                    && <pre className={styles.result}>{JSON.stringify(data, null, 2)}</pre>}
+                <p className={styles.soft}>An expected error of the capability</p>
+            </>
+        );
+    }
     if (answer.state === 'waiting') return <p className={styles.soft}>Waiting for the answer</p>;
     if (answer.state !== 'done') return <p className={styles.soft}>Nothing called yet</p>;
     return (
@@ -87,7 +99,10 @@ export function TryIt({ capability, service }: {
             const ms = Math.round(performance.now() - from);
             setAnswer({ state: 'done', result, replica, ms });
         } catch (error) {
-            setAnswer({ state: 'refused', why: (error as Error).message });
+            const why = (error as Error).message;
+            setAnswer(error instanceof ApiError && error.reason !== null
+                ? { state: 'expected', reason: error.reason, why, data: error.data }
+                : { state: 'refused', why });
         }
     };
 

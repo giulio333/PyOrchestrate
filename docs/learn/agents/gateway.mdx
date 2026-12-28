@@ -57,11 +57,15 @@ curl -sS http://127.0.0.1:8001/reports
         "required": ["title"],
         "additionalProperties": false
       },
-      "output_schema": {"type": "string"}
+      "output_schema": {"type": "string"},
+      "errors": []
     }
   ]
 }
 ```
+
+`errors` has the `reason` and the `description` of each
+[expected error](/learn/agents/expected-errors) that the capability declares.
 
 The list has the capabilities of the Route that a ready replica would accept, even
 if every replica is busy. A capability with side effects that the Route
@@ -168,11 +172,26 @@ Errors return a stable code in `{"error":{"code":"..."}}`.
 | 405 | `method_not_allowed` | The gateway accepts GET and POST |
 | 409 | `no_ready_replica` | The Service has no ready replica |
 | 413 / 415 | `body_too_large` / `unsupported_media_type` | Body too large or unsupported content type |
+| 422 | `capability_error` | An [expected error](/learn/agents/expected-errors) of the capability, see below |
 | 429 | `replicas_busy` | Compatible replicas have no free capacity; unlike `call_service`, a request does not wait for one |
 | 500 | `invocation_failed` | Capability failed or returned an invalid result |
 | 502 | `replica_lost` | The selected replica exited or its queue closed |
 | 503 | `service_unavailable` | The broker has closed |
 | 504 | `deadline_exceeded` | The request ran out of time |
+
+An expected error also tells what the capability said. `reason` is its code, and `data` is
+`null` when there is none:
+
+```json
+{
+  "error": {
+    "code": "capability_error",
+    "reason": "out_of_stock",
+    "message": "Only 2 left",
+    "data": {"left": 2}
+  }
+}
+```
 
 Set `timeout` on `GatewayConfig` to change the default five-second budget.
 A capability's own timeout can shorten the wait. After a timeout, the selected

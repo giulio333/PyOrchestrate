@@ -387,4 +387,20 @@ test.describe('calling from the console', () => {
         await expect(dialog.getByRole('textbox')).toHaveValue('');
         await expect(answer).toContainText('Nothing called yet');
     });
+
+    test('an expected error is told before a call and in its answer', async ({ page, console }) => {
+        await page.goto(`${console.url}/workloads/publisher`);
+        const offered = page.getByRole('region', { name: 'Capabilities' });
+        await expect(offered.getByRole('term')).toHaveText('store_full');
+        await expect(offered.getByRole('definition'))
+            .toHaveText('There is no room for a reading that large.');
+        await offered.getByRole('button', { name: 'Try it' }).click();
+        const dialog = page.getByRole('dialog', { name: 'save()' });
+        await dialog.getByRole('textbox').fill('700');
+        await dialog.getByRole('button', { name: 'Run', exact: true }).click();
+        const answer = dialog.getByRole('region', { name: 'Answer' });
+        await expect(answer).toContainText('store_full');
+        await expect(answer).toContainText('At most 100');
+        await expect(answer.locator('pre')).toContainText('"most": 100');
+    });
 });

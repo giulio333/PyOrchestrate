@@ -40,7 +40,7 @@ from PyOrchestrate.core.agent.description import (
     describe_agent_class,
 )
 from PyOrchestrate.core.agent.template_info import template_of, user_classes
-from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.core.capabilities import ErrorSpec, ServiceError, capability
 from PyOrchestrate.core.plugins import ZeroMQPushPull
 
 TEMPLATES = [
@@ -53,6 +53,12 @@ TEMPLATES = [
     PoolProcessAgent,
     PoolThreadAgent,
 ]
+
+
+class NotRead(ServiceError):
+    """No reading yet."""
+
+    reason = "not_read"
 
 
 class Probe(PeriodicThreadAgent):
@@ -82,7 +88,7 @@ class Probe(PeriodicThreadAgent):
     def broken(self) -> int:
         raise AssertionError("evaluated")
 
-    @capability(description="Latest reading")
+    @capability(description="Latest reading", errors=[NotRead])
     def latest(self) -> float:
         return 0.0
 
@@ -170,6 +176,7 @@ def test_capabilities_are_told_apart():
     )
     assert latest.input_schema["properties"] == {}
     assert latest.output_schema == {"type": "number"}
+    assert latest.errors == (ErrorSpec("not_read", "No reading yet."),)
 
 
 def test_final_override_is_forbidden():

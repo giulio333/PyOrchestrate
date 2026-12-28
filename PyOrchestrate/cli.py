@@ -10,7 +10,11 @@ from pathlib import Path
 from typing import Dict, List, Any, Optional
 
 from PyOrchestrate import __version__
-from PyOrchestrate._cli_agents import format_class_card, format_class_list
+from PyOrchestrate._cli_agents import (
+    first_paragraph,
+    format_class_card,
+    format_class_list,
+)
 from PyOrchestrate.client import WORKLOAD_COMMANDS, OrchestratorUnavailable, request
 from PyOrchestrate.manifest.yaml_loader import DEFAULT_AGENTS, DEFAULT_MANIFEST
 
@@ -705,7 +709,10 @@ class OutputFormatter:
 
     @staticmethod
     def format_error(response_data: Dict[str, Any]) -> str:
-        """Render a failed command response as a single ``Error: <reason>`` line.
+        """Render a failed command response as a single ``Error: <text>`` line.
+
+        An expected error of a capability has its code too, as in
+        ``Error [out_of_stock]: Only 2 left``, and its data below, if it has any.
 
         The orchestrator reports why a command failed under ``error``, never
         under ``message``: see
@@ -720,7 +727,14 @@ class OutputFormatter:
             str: The reason reported by the orchestrator, or a generic message
             when the payload carries none.
         """
-        return f"Error: {response_data.get('error') or 'Unknown error'}"
+        text = response_data.get("error") or "Unknown error"
+        reason, data = response_data.get("reason"), response_data.get("error_data")
+        if reason is None:
+            return f"Error: {text}"
+        told = f"Error [{reason}]: {text}"
+        if data is None:
+            return told
+        return f"{told}\n{json.dumps(data, indent=2, ensure_ascii=False)}"
 
     @staticmethod
     def _format_table_output(command: str, response_data: Dict[str, Any]) -> str:
@@ -810,6 +824,16 @@ class OutputFormatter:
             if replicas:
                 titles = ("REPLICA", "STATE", "READY", "BUSY")
                 parts.append(OutputFormatter._aligned([titles, *replicas]))
+            errors = [
+                (spec["name"], error["reason"], first_paragraph(error["description"]))
+                for entry in services
+                for spec in entry["capabilities"]
+                for error in spec.get("errors", ())
+            ]
+            if errors:
+                heads = ("CAPABILITY", "EXPECTED ERROR", "MEANING")
+                told = [(*names, meaning or "-") for *names, meaning in errors]
+                parts.append(OutputFormatter._aligned([heads, *told]))
         elif data["without_service"]:
             names = ", ".join(data["without_service"])
             parts.append(f"Without a Service, so they cannot be called: {names}")

@@ -80,13 +80,15 @@ A call that timed out may already have taken effect.
 | 403 | The capability requires `allow_side_effects=True` |
 | 404 | Unknown Service or capability |
 | 409 | No replica is ready when the call arrives |
+| 422 | An [expected error](/learn/agents/expected-errors) of the capability, as a `ServiceError` |
 | 429 | The caller already has `service_max_pending` calls in progress or waiting |
 | 500 | The capability failed |
 | 502 | The selected replica exited or its queue closed |
 | 503 | The orchestrator is shutting down, the caller is stopping or the caller is unmanaged |
 | 504 | The caller or capability deadline elapsed, or no replica was free before the caller's |
 
-Failures raise `CapabilityError`. The caller's default timeout is five
+Failures raise `CapabilityError`. For an answer such as "out of stock", which is not a
+failure, see [Expected errors](/learn/agents/expected-errors). The caller's default timeout is five
 seconds. The capability's own timeout starts when a replica takes the call and caps
 the wait from there.
 
@@ -205,6 +207,7 @@ The decorator takes three settings — see the [API reference](/api/capabilities
 | `description` | required | What the capability does. It is all a client — and an AI model — knows about it, see [Writing Descriptions](#writing-descriptions) |
 | `side_effects` | `False` | Whether the call changes the world rather than only reading it. It decides which permission the call needs, see [Permissions](#permissions) |
 | `timeout` | `30.0` | Seconds the caller waits for the result once a replica has the call, see [Timeouts](#timeouts) |
+| `errors` | `()` | The [expected errors](/learn/agents/expected-errors) that a caller may receive, shown to whoever reads the capability |
 
 The rest follows from the method:
 
@@ -218,7 +221,8 @@ The declaration is checked by `apply()`, which raises a `ValueError` naming the 
 - is not a plain `def` method (an `async def` is refused);
 - takes `*args`, `**kwargs` or a positional-only parameter;
 - leaves a parameter or the return type unannotated, or uses an unsupported type;
-- has an empty `description` or a `timeout` that is not positive.
+- has an empty `description` or a `timeout` that is not positive;
+- has in `errors` something that is not a subclass of `ServiceError`, or two with the same `reason`.
 
 ## Supported Types
 
@@ -381,6 +385,7 @@ A refused or failed call answers with an error code and a message:
 | `403` | `invoke` is not allowed, or the capability has side effects and `invoke-control` is not allowed |
 | `404` | Unknown Service, or its replicas have no such capability, or it has no such replica |
 | `409` | No replica is ready, or the exact one is not ready or stopped during the wait |
+| `422` | An [expected error](/learn/agents/expected-errors) of the capability, with its `reason` and data |
 | `429` | This kind of client already has `service_max_pending` calls to the Service in progress or waiting |
 | `500` | The method raised — the message is `<ExceptionType>: <message>` — or returned a value that does not match its return type |
 | `502` | The replica ended during the call |
@@ -401,6 +406,8 @@ An AI model decides whether and how to call a capability from two things only: i
 - the units of numbers (`seconds`, `percent`) and the values a parameter accepts;
 - what the result means.
 
+Leave the [expected errors](/learn/agents/expected-errors) out of it: list them in `errors`, and the MCP server adds them to the description.
+
 Prefer `Literal["A", "B"]` to a `str` checked at runtime: the allowed values then appear in the schema, as an `enum` the model can read, and a wrong value is refused with `400` before the call.
 
 A description is not free: the MCP client sends the description of every listed tool to the model with each request. Keep each one precise and short, and declare as capabilities the operations a client actually needs.
@@ -420,5 +427,5 @@ pyorchestrate history --type CAPABILITY_INVOKED
 
 ## API Reference
 
-- [Capabilities](/api/capabilities): `capability`, `CapabilitySpec`, `CapabilityError` and the supported types
+- [Capabilities](/api/capabilities): `capability`, `CapabilitySpec`, `CapabilityError`, `ServiceError` and the supported types
 - [Orchestrator](/api/orchestrator): `CapabilityBroker`, and the `service_max_pending` setting

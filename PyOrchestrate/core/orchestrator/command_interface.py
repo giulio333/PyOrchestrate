@@ -356,6 +356,8 @@ class CommandInterface:
                 sender="command_handler",
                 status="error" if error else "success",
                 error=str(error) if error else None,
+                reason=error.reason if error else None,
+                error_data=error.data if error else None,
                 code=error.code if error else 0,
                 data=(
                     None

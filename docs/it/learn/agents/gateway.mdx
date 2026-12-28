@@ -58,11 +58,15 @@ curl -sS http://127.0.0.1:8001/reports
         "required": ["title"],
         "additionalProperties": false
       },
-      "output_schema": {"type": "string"}
+      "output_schema": {"type": "string"},
+      "errors": []
     }
   ]
 }
 ```
+
+`errors` contiene il `reason` e la `description` di ogni
+[errore previsto](/it/learn/agents/expected-errors) che la capability dichiara.
 
 L'elenco contiene le capability della Route che una replica pronta accetterebbe, anche
 se tutte le repliche sono occupate. Una capability con effetti collaterali che la Route
@@ -172,11 +176,26 @@ Gli errori restituiscono un codice stabile in `{"error":{"code":"..."}}`.
 | 405 | `method_not_allowed` | Il gateway accetta GET e POST |
 | 409 | `no_ready_replica` | Il Service non ha repliche pronte |
 | 413 / 415 | `body_too_large` / `unsupported_media_type` | Corpo troppo grande o tipo di contenuto non supportato |
+| 422 | `capability_error` | Un [errore previsto](/it/learn/agents/expected-errors) della capability, vedi sotto |
 | 429 | `replicas_busy` | Le repliche compatibili non hanno capacità libera; a differenza di `call_service`, una richiesta non la aspetta |
 | 500 | `invocation_failed` | La capability è fallita o ha restituito un risultato non valido |
 | 502 | `replica_lost` | La replica selezionata è terminata o la sua coda è stata chiusa |
 | 503 | `service_unavailable` | Il broker è stato chiuso |
 | 504 | `deadline_exceeded` | Il tempo disponibile per la richiesta è scaduto |
+
+Un errore previsto riporta anche ciò che ha detto la capability. `reason` è il suo codice, e
+`data` è `null` quando non ce n'è:
+
+```json
+{
+  "error": {
+    "code": "capability_error",
+    "reason": "out_of_stock",
+    "message": "Only 2 left",
+    "data": {"left": 2}
+  }
+}
+```
 
 Imposta `timeout` su `GatewayConfig` per modificare il limite predefinito di
 cinque secondi. Il timeout della capability può ridurre l'attesa. Dopo un timeout,

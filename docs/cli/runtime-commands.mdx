@@ -77,6 +77,8 @@ data. `--format json` prints it unchanged:
 {
   "status": "error",
   "error": "Agent ghost not found",
+  "reason": null,
+  "error_data": null,
   "code": 404,
   "data": {},
   "request_id": "0e5a6e0e-1d1e-4f39-9a2f-2d9a2e5f7c31",
@@ -99,6 +101,7 @@ The reason is always carried by `error`, and `code` classifies it:
 | `403` | The command is not in `allowed_commands` — see [`commands`](#commands). For `invoke`, also a capability with side effects called without `invoke-control` |
 | `404` | The workload or instance is unknown. For `invoke`, the Service is unknown, or has no such capability or replica |
 | `409` | The workload type is incompatible or admissions are closed. For `apply`, the manifest cannot be applied to this orchestrator as it is now. For `invoke`, no replica is ready, or the exact one is not |
+| `422` | For `invoke`, an [expected error](/learn/agents/expected-errors) of the capability: `reason` has its code and `error_data` its data |
 | `429` | For `invoke`, this kind of client already has `service_max_pending` calls to the Service in progress or waiting |
 | `500` | The command failed unexpectedly; for `invoke`, the capability raised (`<ExceptionType>: <message>`) or returned a value that does not match its return type |
 | `502` | The replica ended during an `invoke` |
@@ -361,7 +364,14 @@ REPLICA  STATE    READY  BUSY
 valve    running  yes    no
 ```
 
-JSON output carries, for each Service, `name`, `workload`, its `replicas` and its `capabilities`, each of these with `name`, `description`, `side_effects`, `timeout`, `input_schema` and `output_schema`. `without_service` is there only when no Service was given:
+When its capabilities declare [expected errors](/learn/agents/expected-errors), a third table lists them:
+
+```text
+CAPABILITY  EXPECTED ERROR  MEANING
+take        out_of_stock    There are fewer pieces than asked.
+```
+
+JSON output carries, for each Service, `name`, `workload`, its `replicas` and its `capabilities`, each of these with `name`, `description`, `side_effects`, `timeout`, `input_schema`, `output_schema` and `errors`. `without_service` is there only when no Service was given:
 
 ```json
 {
@@ -387,7 +397,8 @@ JSON output carries, for each Service, `name`, `workload`, its `replicas` and it
           "output_schema": {
             "type": "object",
             "additionalProperties": {"type": "number"}
-          }
+          },
+          "errors": []
         }
       ]
     }
@@ -441,6 +452,15 @@ Table output prints the result alone, as JSON:
   "replica": "valve",
   "capability": "open",
   "result": "Valve of zone B open for 5 s"
+}
+```
+
+An [expected error](/learn/agents/expected-errors) prints its code, its message and, if it has any, its data:
+
+```text
+Error [out_of_stock]: Only 2 left
+{
+  "left": 2
 }
 ```
 
@@ -549,6 +569,7 @@ not in use is answered `404`.
 | `config-not-extended` | `warning` | It has all of them, but not their validation |
 | `docstrings-missing` | `tip` | The class, its required method or a public method of its own has no docstring |
 | `annotation-missing` | `tip` | The class redefines `Config` or `Plugin` without `config: Config` or `plugin: Plugin` |
+| `error-not-listed` | `tip` | A capability raises an [expected error](/learn/agents/expected-errors) that its `errors` does not list. One that comes from another Service, or from a function outside the class, is not found |
 
 Only the use of the template is checked, and in doubt nothing is reported: a class
 with nothing to correct may still be wrong. Calling `super()` first in every hook

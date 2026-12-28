@@ -1,11 +1,11 @@
 """
-An online shop: customers buy, the departments serve them, some orders fail.
+An online shop: customers buy, the departments serve them, some are refused.
 
     python starter.py
 
-The warehouse is filled once with 100 pieces. When they are gone every order
-fails with "Out of stock", until you run the `load-warehouse` Job again. Stop
-with Ctrl+C.
+The warehouse is filled once with 100 pieces. When they are gone every order is
+refused with `out_of_stock`, until you run the `load-warehouse` Job again. Stop with
+Ctrl+C.
 """
 
 from PyOrchestrate import (

@@ -18,7 +18,7 @@ import uvicorn
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, ServiceSpec
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
-from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.core.capabilities import ServiceError, capability
 from PyOrchestrate.web_interface.gateway import RouteSpec, create_gateway_app
 from test.test_internal_service import running_engine
 from test.test_workload_lifecycle import wait_for
@@ -100,6 +100,12 @@ def path_route(*names, path="/reports", effects=()):
     )
 
 
+class TooLong(ServiceError):
+    """The title is too long."""
+
+    reason = "too_long"
+
+
 class Worker(BaseThreadAgent):
     def execute(self):
         super().execute()
@@ -112,6 +118,10 @@ class Worker(BaseThreadAgent):
     @capability(description="Raise an application exception")
     def broken(self) -> str:
         raise RuntimeError("private-detail")
+
+    @capability(description="Raise an expected error")
+    def refuse(self, data: bool = True) -> str:
+        raise TooLong("80 at most", data={"most": 80} if data else None)
 
 
 @pytest.mark.parametrize(
@@ -266,7 +276,7 @@ def test_gateway_validate_arguments_and_hide_internal_capabilities(engine):
 class Publisher(Worker):
     executions: list[str]
 
-    @capability(description="Summarize a report")
+    @capability(description="Summarize a report", errors=[TooLong])
     def summarize(self, title: str) -> str:
         self.executions.append(title)
         return f"{title} summarized"
@@ -307,6 +317,12 @@ def test_get_describes_the_route(engine):
                         "additionalProperties": False,
                     },
                     "output_schema": {"type": "string"},
+                    "errors": [
+                        {
+                            "reason": "too_long",
+                            "description": "The title is too long.",
+                        }
+                    ],
                 }
             ],
         }
@@ -483,6 +499,37 @@ def test_gateway_service_errors_and_replica_replacement(engine):
         assert status == 200 and replacement != first
         engine.capability_broker.close()
         error_response(invoke(port), 503, "service_unavailable")
+
+
+def test_an_expected_error_that_cannot_be_written_keeps_the_form(engine):
+    class Odd(Worker):
+        @capability(description="Raise what UTF-8 has not")
+        def odd(self) -> str:
+            raise TooLong("\ud800")
+
+    engine.apply_service(ServiceSpec("reports", "worker"))
+    deploy(engine, "worker", Odd)
+    with serve(create_gateway_app(engine, [path_route("odd")])) as port:
+        error_response(invoke(port, name="odd"), 500, "invocation_failed")
+
+
+def test_an_expected_error_is_told_whole(engine):
+    engine.apply_service(ServiceSpec("reports", "worker"))
+    deploy(engine, "worker", Worker)
+    with serve(create_gateway_app(engine, [path_route("refuse")])) as port:
+        for data in ({"most": 80}, None):
+            answer = invoke(port, name="refuse", args={"data": data is not None})
+            assert answer[:2] == (
+                422,
+                {
+                    "error": {
+                        "code": "capability_error",
+                        "reason": "too_long",
+                        "message": "80 at most",
+                        "data": data,
+                    }
+                },
+            )
 
 
 @pytest.mark.parametrize("capability_timeout, gateway_timeout", [(1.5, 5), (5, 1.5)])

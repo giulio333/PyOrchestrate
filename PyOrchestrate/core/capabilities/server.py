@@ -11,7 +11,11 @@ from PyOrchestrate.core.capabilities.declaration import (
     CapabilitySpec,
     collect_capabilities,
 )
-from PyOrchestrate.core.capabilities.errors import CapabilityError
+from PyOrchestrate.core.capabilities.errors import (
+    CapabilityError,
+    ServiceError,
+    fields_of,
+)
 from PyOrchestrate.core.utilities.event import AgentEvent
 from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
 
@@ -68,8 +72,8 @@ class CapabilityServer:
     Requests are taken from ``channel`` one at a time and answered on the
     agent's message channel with a ``capability_result`` status message. A
     request whose deadline has passed is dropped without calling the method.
-    An exception in the method becomes an error reply; the thread keeps
-    serving.
+    An exception in the method becomes an error reply, with the ``reason`` and the
+    data of a :class:`ServiceError`; the thread keeps serving.
     """
 
     def __init__(self, agent: BaseAgent, channel: MessageChannel) -> None:
@@ -181,14 +185,19 @@ class CapabilityServer:
             value = getattr(self._agent, spec.name)(**arguments)
             result = spec.encode_result(value)
         except Exception as error:
-            self._reply(
-                request_id,
-                ok=False,
-                error_type=type(error).__name__,
-                error=str(error),
-            )
+            self._reply(request_id, ok=False, **self._told(error))
         else:
             self._reply(request_id, ok=True, result=result)
+
+    @staticmethod
+    def _told(error: Exception) -> dict[str, Any]:
+        """Return the fields of the reply for what a capability raised."""
+        if isinstance(error, ServiceError):
+            try:
+                return {"error": str(error), **fields_of(error)}
+            except (TypeError, ValueError) as invalid:
+                error = invalid
+        return {"error_type": type(error).__name__, "error": str(error)}
 
     def _reply(self, request_id: Any, *, ok: bool, **fields: Any) -> None:
         msg = ServiceMessage.create_status(

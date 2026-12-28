@@ -67,6 +67,41 @@
     color: var(--warn);
 }
 
+.errors {
+    margin-top: var(--space-3);
+    font-size: 13px;
+    line-height: 20px;
+}
+
+.errors p {
+    margin: 0;
+    color: var(--ink-soft);
+}
+
+.errors dl {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: var(--space-1) 0 0;
+}
+
+.errors dl > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-3);
+}
+
+.errors dt {
+    color: var(--warn);
+    font-family: var(--font-mono);
+}
+
+.errors dd {
+    margin: 0;
+    color: var(--ink-soft);
+    overflow-wrap: anywhere;
+}
+
 .foot {
     display: flex;
     flex-wrap: wrap;

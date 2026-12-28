@@ -80,8 +80,15 @@ def format_class_list(data: dict[str, Any]) -> str:
     return "\n".join(_columns(rows))
 
 
-def _first_paragraph(doc: str | None) -> str:
+def first_paragraph(doc: str | None) -> str:
+    """Return the first paragraph of a docstring on one line."""
     return " ".join((doc or "").partition("\n\n")[0].split())
+
+
+def told_error(error: dict[str, Any]) -> str:
+    """Return an expected error on one line: ``reason: what it means``."""
+    meaning = first_paragraph(error["description"])
+    return f"{error['reason']}: {meaning}" if meaning else error["reason"]
 
 
 def _checks(entry: dict[str, Any]) -> list[str]:
@@ -104,7 +111,7 @@ def _life_cycle(entry: dict[str, Any]) -> list[str]:
             where, text = "from the template", step["summary"]
         else:
             where = _place(method)
-            text = _first_paragraph(method and method["doc"]) or "No docstring."
+            text = first_paragraph(method and method["doc"]) or "No docstring."
             if step["name"] == "on_stop" and entry["runs_in"] == "process":
                 # It runs elsewhere than the rest of the agent.
                 text = f"{text} {step['summary']}"
@@ -125,6 +132,8 @@ def _capabilities(entry: dict[str, Any]) -> list[str]:
         effects = "  has side effects" if item["side_effects"] else ""
         lines.append(f"  {_call(item['method'])}  {_place(item['method'])}{effects}")
         lines.append(f"    {item['description']}")
+        # An orchestrator older than this CLI does not tell them.
+        lines += [f"    raises {told_error(error)}" for error in item.get("errors", ())]
     return lines
 
 
@@ -132,7 +141,7 @@ def _methods(entry: dict[str, Any]) -> list[str]:
     lines = []
     for method in entry["methods"]:
         lines.append(f"  {_call(method)}  {_place(method)}")
-        if text := _first_paragraph(method["doc"]):
+        if text := first_paragraph(method["doc"]):
             lines.append(f"    {text}")
     return lines
 

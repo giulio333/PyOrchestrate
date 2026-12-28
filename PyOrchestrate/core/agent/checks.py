@@ -19,6 +19,7 @@ from PyOrchestrate.core.agent.class_parts import (
     parts,
     written,
 )
+from PyOrchestrate.core.agent.raised_errors import raised_errors
 from PyOrchestrate.core.agent.template_info import (
     Template,
     framework_method,
@@ -221,6 +222,33 @@ def _annotations(cls: type) -> Iterator[Check]:
             break
 
 
+def _errors_not_listed(cls: type, owners: dict[str, type]) -> Iterator[Check]:
+    for name, spec in collect_capabilities(cls).items():
+        method = vars(owners[name])[name] if name in owners else None
+        if not isinstance(method, FunctionType):
+            continue
+        listed = {error.reason for error in spec.errors}
+        raised = [
+            item
+            for item in raised_errors(cls, method)
+            if item.error.reason not in listed
+        ]
+        if not raised:
+            continue
+        names = list(dict.fromkeys(item.error.__name__ for item in raised))
+        *others, last = names
+        told = f"{', '.join(others)} and {last}" if others else last
+        yield Check(
+            "tip",
+            "error-not-listed",
+            "Tell the errors to expect",
+            f"{name}() raises {told}, which {'are' if others else 'is'} not in its "
+            "errors: who calls it cannot know.",
+            raised[0].file,
+            raised[0].line,
+        )
+
+
 def check_agent_class(cls: type) -> tuple[Check, ...]:
     """Return what to correct in an agent class, the worst first.
 
@@ -237,5 +265,6 @@ def check_agent_class(cls: type) -> tuple[Check, ...]:
         *_config(cls, template),
         *_docstrings(cls, template, owners),
         *_annotations(cls),
+        *_errors_not_listed(cls, owners),
     ]
     return tuple(sorted(checks, key=lambda check: _LEVELS.index(check.level)))

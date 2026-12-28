@@ -15,7 +15,7 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse
 
 from PyOrchestrate import Orchestrator
-from PyOrchestrate.core.capabilities import CapabilityError
+from PyOrchestrate.core.capabilities import CapabilityError, ServiceError
 from PyOrchestrate.core.capabilities.service import valid_name, valid_timeout
 from PyOrchestrate.web_interface.gateway_routes import (
     RouteSpec,
@@ -108,6 +108,20 @@ def _check_json_depth(value: dict[str, Any]) -> None:
             raise HTTPException(400)
         children = item.values() if isinstance(item, dict) else item
         stack.extend((child, depth + 1) for child in children)
+
+
+def _expected_error(error: ServiceError) -> JSONResponse:
+    """Tell it whole: unlike any other failure, it is meant for the caller."""
+    told = {
+        "code": "capability_error",
+        "reason": error.reason,
+        "message": str(error),
+        "data": error.data,
+    }
+    try:
+        return JSONResponse({"error": told}, status_code=422)
+    except ValueError:  # Text that UTF-8 has not.
+        return _error(500)
 
 
 async def _read_invocation(request: Request) -> tuple[str, dict[str, Any]]:
@@ -261,6 +275,8 @@ def create_gateway_app(
                     authenticated=authenticated,
                     deadline=deadline,
                 )
+        except ServiceError as error:
+            return _expected_error(error)
         except CapabilityError as error:
             status = error.code if error.code in _ERROR_NAMES else 500
             return _error(status)

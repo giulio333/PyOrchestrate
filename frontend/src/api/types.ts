@@ -218,6 +218,8 @@ export interface DescribedCapability {
     /** These two are missing from an orchestrator older than this console. */
     input_schema?: Schema;
     output_schema?: Schema;
+    /** The expected errors it declares; missing too from an older one. */
+    errors?: { reason: string; description: string | null }[];
 }
 
 /** A setting of the Config of an agent class. */

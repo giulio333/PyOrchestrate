@@ -489,10 +489,14 @@ Rejected or invalid commands return a structured error payload:
   "code": 403,
   "data": {},
   "error": "Command 'shutdown' is not allowed...",
+  "reason": null,
+  "error_data": null,
   "request_id": "...",
   "protocol_version": "..."
 }
 ```
+
+`reason` and `error_data` are for an [expected error](/learn/agents/expected-errors) of a capability called with `invoke`: its code and its data. They are `null` in every other response.
 
 Common failure categories include:
 

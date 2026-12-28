@@ -60,13 +60,14 @@ Un timeout termina l'attesa del chiamante. La replica resta occupata finché non
 | 403 | La capability richiede `allow_side_effects=True` |
 | 404 | Service o capability sconosciuti |
 | 409 | Nessuna replica è pronta quando arriva la chiamata |
+| 422 | Un [errore previsto](/it/learn/agents/expected-errors) della capability, come `ServiceError` |
 | 429 | Il chiamante ha già `service_max_pending` chiamate in corso o in attesa |
 | 500 | La capability è fallita |
 | 502 | La replica selezionata è terminata o la sua coda è stata chiusa |
 | 503 | L'orchestrator si sta arrestando, il chiamante si sta fermando o il chiamante non è gestito |
 | 504 | Il tempo disponibile per il chiamante o la capability è scaduto, oppure nessuna replica si è liberata prima della scadenza del chiamante |
 
-Gli errori sollevano `CapabilityError`. Il timeout predefinito del chiamante è di cinque secondi. Quello della capability parte quando una replica prende la chiamata e da lì limita la durata dell'attesa.
+Gli errori sollevano `CapabilityError`. Per una risposta come "esaurito", che non è un guasto, vedi [Errori previsti](/it/learn/agents/expected-errors). Il timeout predefinito del chiamante è di cinque secondi. Quello della capability parte quando una replica prende la chiamata e da lì limita la durata dell'attesa.
 
 L'esempio eseguibile usa `enable_command_interface=False`. Avvialo con `uv run python examples/single_file/services/example_internal_service.py`.
 [Visualizza l'esempio di Service interno](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/services/example_internal_service.py)
@@ -180,6 +181,7 @@ Il decoratore accetta tre impostazioni; consulta il [riferimento API](/api/capab
 | `description` | obbligatoria | Cosa fa la capability. È tutto ciò che un client, incluso un modello AI, sa su di essa; vedi [Scrivere le descrizioni](#scrivere-le-descrizioni) |
 | `side_effects` | `False` | Indica se la chiamata modifica lo stato anziché limitarsi a leggerlo. Determina il permesso necessario; vedi [Permessi](#permessi) |
 | `timeout` | `30.0` | Secondi di attesa del risultato da parte del chiamante, da quando una replica ha la chiamata; vedi [Timeout](#timeout) |
+| `errors` | `()` | Gli [errori previsti](/it/learn/agents/expected-errors) che chi chiama può ricevere, mostrati a chi legge la capability |
 
 Il resto deriva dal metodo:
 
@@ -193,7 +195,8 @@ La dichiarazione viene controllata da `apply()`, che solleva un `ValueError` con
 - non è un normale metodo `def` (un `async def` viene rifiutato);
 - accetta `*args`, `**kwargs` o un parametro esclusivamente posizionale;
 - non annota un parametro o il tipo restituito, oppure usa un tipo non supportato;
-- ha una `description` vuota o un `timeout` non positivo.
+- ha una `description` vuota o un `timeout` non positivo;
+- ha in `errors` qualcosa che non è una sottoclasse di `ServiceError`, o due con lo stesso `reason`.
 
 ## Tipi supportati
 
@@ -356,6 +359,7 @@ Una chiamata rifiutata o fallita restituisce un codice e un messaggio di errore:
 | `403` | `invoke` non è consentito, oppure la capability ha effetti collaterali e `invoke-control` non è consentito |
 | `404` | Service sconosciuto, oppure le sue repliche non hanno la capability, o non ha quella replica |
 | `409` | Nessuna replica è pronta, oppure quella precisa non è pronta o si è fermata durante l'attesa |
+| `422` | Un [errore previsto](/it/learn/agents/expected-errors) della capability, con il suo `reason` e i dati |
 | `429` | Questo tipo di client ha già `service_max_pending` chiamate al Service in corso o in attesa |
 | `500` | Il metodo ha sollevato un'eccezione (il messaggio è `<ExceptionType>: <message>`) oppure ha restituito un valore che non corrisponde al tipo dichiarato |
 | `502` | La replica è terminata durante la chiamata |
@@ -376,6 +380,8 @@ Un modello AI decide se e come chiamare una capability basandosi solo su due ele
 - le unità dei numeri (`seconds`, `percent`) e i valori accettati da un parametro;
 - il significato del risultato.
 
+Non metterci gli [errori previsti](/it/learn/agents/expected-errors): elencali in `errors`, e il server MCP li aggiunge alla descrizione.
+
 Preferisci `Literal["A", "B"]` a uno `str` controllato a runtime: i valori consentiti appaiono così nello schema come `enum` leggibile dal modello e un valore errato viene rifiutato con `400` prima della chiamata.
 
 Una descrizione ha un costo: il client MCP invia al modello la descrizione di ogni tool elencato a ogni richiesta. Mantieni ciascuna descrizione precisa e breve e dichiara come capability le operazioni di cui un client ha effettivamente bisogno.
@@ -395,5 +401,5 @@ pyorchestrate history --type CAPABILITY_INVOKED
 
 ## Riferimento API
 
-- [Capability](/api/capabilities): `capability`, `CapabilitySpec`, `CapabilityError` e i tipi supportati
+- [Capability](/api/capabilities): `capability`, `CapabilitySpec`, `CapabilityError`, `ServiceError` e i tipi supportati
 - [Orchestrator](/api/orchestrator): `CapabilityBroker` e l'impostazione `service_max_pending`

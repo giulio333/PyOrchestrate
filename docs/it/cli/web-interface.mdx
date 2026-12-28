@@ -173,10 +173,12 @@ dove è arrivato. **Logs**, accanto all'intervallo di tempo, porta a
 **Capabilities**, sotto le repliche, è ciò che gli altri possono chiamare sul workload, tramite il
 suo Service: ciascuna con gli argomenti, la forma del risultato, l'indicazione dei side effect, il
 timeout, le Route HTTP che la espongono e quando è stata chiamata l'ultima volta. Un argomento con
-`?` si può omettere.
+`?` si può omettere. Sotto la descrizione ci sono gli
+[errori previsti](/it/learn/agents/expected-errors) che dichiara.
 
 **Try it** apre una finestra con un campo per ogni argomento e chiama la capability sul Service,
 come `pyorchestrate invoke`; accanto al modulo ci sono la risposta e la replica che l'ha data.
+Un errore previsto è in ambra, con il codice e i dati; ogni altro errore è in rosso.
 Richiede `--allow-control` sul server web e `invoke` tra i
 [permessi dei comandi](/it/cli/configuration#permessi-dei-comandi), più `invoke-control` per quelle
 con side effect, che chiedono anche un'altra conferma prima di partire.
@@ -717,7 +719,7 @@ server ricevono un sì. I programmi che non inviano `Origin`, come `curl`, non h
 | `POST` | `/api/workloads/{name}/scale` | Imposta il numero di repliche di un Deployment con `{"replicas": 0}` |
 | `POST` | `/api/workloads/{name}/cancel` | Annulla un Job |
 | `POST` | `/api/workloads/{name}/run` | Esegue un Job, per la prima volta o di nuovo |
-| `POST` | `/api/invoke` | Chiama una capability con `{"service": ..., "capability": ..., "arguments": {}}` |
+| `POST` | `/api/invoke` | Chiama una capability con `{"service": ..., "capability": ..., "arguments": {}}`. Un [errore previsto](/it/learn/agents/expected-errors) risponde `422` con `detail`, `reason` e `data` |
 | `GET` | `/api/orchestrator/stats` | Legge le statistiche degli agent e dell'orchestrator |
 | `GET` | `/api/history` | Legge lo storico degli eventi |
 | `GET` | `/api/history/stats` | Legge le statistiche aggregate sugli eventi |

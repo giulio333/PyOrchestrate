@@ -13,7 +13,7 @@ from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, ServiceSpec
 from PyOrchestrate.core.agent import LoopingThreadAgent  # noqa: E402
-from PyOrchestrate.core.capabilities import capability  # noqa: E402
+from PyOrchestrate.core.capabilities import ServiceError, capability  # noqa: E402
 from PyOrchestrate.core.orchestrator.orchestrator import (  # noqa: E402
     Orchestrator,
     RunMode,
@@ -250,6 +250,16 @@ def test_history_stats_filters_by_agent(orchestrator):
     assert "statistics" in result
 
 
+class TooLong(ServiceError):
+    """The text is too long."""
+
+    reason = "too_long"
+
+
+class Closed(ServiceError):
+    reason = "closed"
+
+
 class Sensors(LoopingThreadAgent):
     def cycle(self) -> None:
         super().cycle()
@@ -279,8 +289,12 @@ class Echo(LoopingThreadAgent):
         super().cycle()
         time.sleep(0.01)
 
-    @capability(description="Echo a text.")
+    @capability(description="Echo a text.", errors=[TooLong, Closed])
     def echo(self, text: str) -> str:
+        if text == "bug":
+            raise RuntimeError("broken")
+        if len(text) > 5:
+            raise TooLong("5 at most", data={"most": 5})
         return text
 
 
@@ -590,3 +604,29 @@ def test_mcp_rejects_non_integer_replica_counts(orchestrator, replicas):
     with pytest.raises(ToolError):
         call(server, "scale_workload", {"name": "worker", "replicas": replicas})
     assert orchestrator.workload("worker").desired_replicas == 1
+
+
+@pytest.fixture
+def echo() -> Iterator[str]:
+    yield from capability_orchestrator({"echo": Echo})
+
+
+def test_the_expected_errors_are_in_the_description(echo):
+    tool = tools_by_name(create_server(echo))["echo__echo"]
+    assert tool.description == (
+        "Echo a text.\n\nExpected errors:\n- too_long: The text is too long.\n- closed"
+    )
+
+
+def test_an_expected_error_is_a_result_with_its_parts(echo):
+    server = create_server(echo)
+    result = asyncio.run(server.call_tool("echo__echo", {"text": "too long"}))
+    assert result.is_error
+    assert result.content[0].text == "too_long: 5 at most"
+    assert result.structured_content == {
+        "reason": "too_long",
+        "message": "5 at most",
+        "data": {"most": 5},
+    }
+    with pytest.raises(ToolError, match="^500: RuntimeError: broken$"):
+        call(server, "echo__echo", {"text": "bug"})

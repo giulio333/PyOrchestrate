@@ -6,12 +6,21 @@ export class ApiError extends Error {
     readonly kind: 'offline' | 'locked' | 'refused' | 'failed';
     /** The code of the answer, 0 without one. */
     readonly status: number;
+    /** The code of an expected error of a capability, null for any other. */
+    readonly reason: string | null;
+    /** What that error tells besides its message. */
+    readonly data: unknown;
 
-    constructor(kind: ApiError['kind'], status: number, message: string) {
+    constructor(
+        kind: ApiError['kind'], status: number, message: string,
+        reason: string | null = null, data: unknown = null,
+    ) {
         super(message);
         this.name = 'ApiError';
         this.kind = kind;
         this.status = status;
+        this.reason = reason;
+        this.data = data;
     }
 }
 
@@ -32,6 +41,7 @@ interface Body {
     error?: unknown;
     code?: unknown;
     detail?: unknown;
+    reason?: unknown;
 }
 
 function parse(text: string): Body | null {
@@ -68,7 +78,9 @@ function dataOf(response: Response, text: string): unknown {
     }
     const status = typeof body?.code === 'number' && body.code ? body.code : response.status;
     const message = messageOf(body, status);
-    throw new ApiError(kindOf(status, message), status, message);
+    const reason = typeof body?.reason === 'string' ? body.reason : null;
+    throw new ApiError(
+        kindOf(status, message), status, message, reason, reason && body?.data);
 }
 
 // fetch would refuse such a token too, but as it does when there is no network.

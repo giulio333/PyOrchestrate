@@ -8,6 +8,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from PyOrchestrate import __version__
@@ -154,9 +155,13 @@ def add_console_routes(
             "read_only": read_only,
         }
 
-    @app.post("/api/invoke", dependencies=protected)
-    def invoke(body: InvokeRequest) -> dict[str, Any]:
-        """Call a capability of a Service and return its result."""
+    @app.post("/api/invoke", dependencies=protected, response_model=None)
+    def invoke(body: InvokeRequest) -> dict[str, Any] | JSONResponse:
+        """Call a capability of a Service and return its result.
+
+        An expected error is a 422 with its ``reason`` and ``data`` besides the
+        ``detail`` that every error has.
+        """
         if not allow_control:
             raise HTTPException(403, _NO_CONTROL)
         # That long to wait for a free replica, and that long to run.
@@ -166,6 +171,13 @@ def add_console_routes(
             [body.service, body.capability, body.arguments],
             timeout=limit + _INVOKE_MARGIN,
         )
+        if (reason := answer.get("reason")) is not None:
+            told = {
+                "detail": answer["error"],
+                "reason": reason,
+                "data": answer["error_data"],
+            }
+            return JSONResponse(told, status_code=422)
         data = data_of(answer)
         return {"replica": data["replica"], "result": data["result"]}
 

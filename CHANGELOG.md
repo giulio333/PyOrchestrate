@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- A capability can tell an expected error from a bug: raise a `ServiceError`, or a subclass
+  with a `reason` of its own such as `out_of_stock`, with a message and optional JSON
+  `data`. The caller of `call_service` catches a `ServiceError` and reads `error.reason`
+  and `error.data`; one that an agent does not catch goes on to its own caller as it is.
+  `pyorchestrate invoke`, the HTTP gateway (`422`, `capability_error`), the MCP server and
+  **Try it** in the web console give the same three parts. `errors=[...]` in `@capability`
+  lists the errors to expect, shown by the CLI, the gateway, the MCP server and the
+  console, and the Agents pages give a tip when one is missing. Any other exception is
+  still a `500` with the same text. Every response of the command interface has two more
+  fields, `reason` and `error_data`, `null` when there is no expected error. See
+  [Expected errors](https://pyorchestrate.mintlify.app/learn/agents/expected-errors), a
+  new page.
+
 - **Breaking**: `pyorchestrate create` makes a project that runs at once, with an agent,
   a plugin and a test to start from. It asks for the name, a YAML manifest or a Python
   script, the kind of the first agent, the HTTP gateway, what the CLI may do and which

@@ -57,6 +57,8 @@ class AgentReply:
             "error" if error else "success",
             code=error.code if error else 0,
             error=str(error) if error else None,
+            reason=error.reason if error else None,
+            error_data=error.data if error else None,
             data={"result": outcome.result},
             request_id=self.request_id,
         )

@@ -10,10 +10,20 @@ from PyOrchestrate import DeploymentSpec, Orchestrator
 from PyOrchestrate._cli_agents import format_class_list
 from PyOrchestrate.cli import CLIApplication, OutputFormatter
 from PyOrchestrate.core.agent import PeriodicProcessAgent, PeriodicThreadAgent
-from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.core.capabilities import ServiceError, capability
 from test.test_agent_classes_command import made, running
 
 FILE = "test_cli_agents.py"
+
+
+class NotRead(ServiceError):
+    """No reading yet."""
+
+    reason = "not_read"
+
+
+class Busy(ServiceError):
+    reason = "busy"
 
 
 class DiskMonitor(PeriodicThreadAgent):
@@ -31,7 +41,7 @@ class DiskMonitor(PeriodicThreadAgent):
     def runner(self) -> None:
         super().runner()
 
-    @capability(description="Result of the latest disk check")
+    @capability(description="Result of the latest disk check", errors=[NotRead, Busy])
     def status(self) -> float | None:
         return self.latest
 
@@ -124,6 +134,8 @@ def test_agents_card(run):
     assert "The first reading comes at once." in card
     assert "Add a docstring to: runner()." in card
     assert "Result of the latest disk check" in card
+    assert "    raises not_read: No reading yet." in lines
+    assert "    raises busy" in lines
     assert re.split(r"\s{2,}", line("path").strip()) == [
         "path",
         "str",

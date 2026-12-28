@@ -11,6 +11,7 @@ from PyOrchestrate.core.agent import LoopingThreadAgent
 from PyOrchestrate.core.capabilities import (
     CapabilityError,
     CapabilitySpec,
+    ServiceError,
     capability,
     collect_capabilities,
 )
@@ -127,6 +128,7 @@ def test_to_dict_has_the_documented_keys_and_is_json_serializable():
         "timeout",
         "input_schema",
         "output_schema",
+        "errors",
     }
     assert json.loads(json.dumps(data)) == data
 
@@ -466,3 +468,56 @@ def test_class_without_capabilities_has_none():
 def test_collection_is_cached_per_class():
     assert collect_capabilities(Sample) == collect_capabilities(Sample)
     assert collect_capabilities(Sample)["echo"] is collect_capabilities(Sample)["echo"]
+
+
+class OutOfStock(ServiceError):
+    """There are fewer pieces than asked.
+
+    The data tells how many are left.
+    """
+
+    reason = "out_of_stock"
+
+
+class SameReason(ServiceError):
+    reason = "out_of_stock"
+
+
+class Closed(ServiceError):
+    reason = "closed"
+
+
+def agent_with(errors: Any) -> type:
+    class Shop(LoopingThreadAgent):
+        @capability(description="Take pieces.", errors=errors)
+        def take(self) -> None: ...
+
+    return Shop
+
+
+def test_errors_are_part_of_the_declaration():
+    told = collect_capabilities(agent_with([OutOfStock, Closed]))["take"].to_dict()
+    assert told["errors"] == [
+        {
+            "reason": "out_of_stock",
+            "description": "There are fewer pieces than asked.\n\n"
+            "The data tells how many are left.",
+        },
+        {"reason": "closed", "description": None},
+    ]
+    assert sample_specs()["echo"].to_dict()["errors"] == []
+
+
+@pytest.mark.parametrize(
+    ("errors", "said"),
+    [
+        (OutOfStock, "must be a list"),
+        (["out_of_stock"], "subclass of ServiceError"),
+        ([ValueError], "subclass of ServiceError"),
+        ([ServiceError], "subclass of ServiceError"),
+        ([OutOfStock, SameReason], "out_of_stock"),
+    ],
+)
+def test_errors_that_are_not_valid_are_refused(errors, said):
+    with pytest.raises(TypeError, match=f"Invalid capability Shop.take: .*{said}"):
+        collect_capabilities(agent_with(errors))

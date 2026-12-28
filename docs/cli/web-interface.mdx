@@ -177,9 +177,11 @@ name of a replica to what that one writes.
 **Capabilities**, under the replicas, are what others can call on the workload, on its Service:
 each with its arguments, the shape of its result, whether it has side effects, its timeout, the
 HTTP Routes that open it and when it was last called. An argument with `?` can be left out.
+Under the description are the [expected errors](/learn/agents/expected-errors) that it declares.
 
 **Try it** opens a dialog with a field for each argument and calls the capability on the Service,
-as `pyorchestrate invoke` does; the answer and the replica that gave it are beside the form. It
+as `pyorchestrate invoke` does; the answer and the replica that gave it are beside the form. An
+expected error is amber, with its code and data; any other error is red. It
 needs `--allow-control` on the web server and `invoke` among the
 [command permissions](/cli/configuration#command-permissions), and `invoke-control` for one with
 side effects, which also asks once more before running.
@@ -741,7 +743,7 @@ Programs that send no `Origin`, such as `curl`, need nothing more.
 | `POST` | `/api/workloads/{name}/scale` | Set a Deployment target with `{"replicas": 0}` |
 | `POST` | `/api/workloads/{name}/cancel` | Cancel a Job |
 | `POST` | `/api/workloads/{name}/run` | Run a Job, for the first time or again |
-| `POST` | `/api/invoke` | Call a capability with `{"service": ..., "capability": ..., "arguments": {}}` |
+| `POST` | `/api/invoke` | Call a capability with `{"service": ..., "capability": ..., "arguments": {}}`. An [expected error](/learn/agents/expected-errors) answers `422` with `detail`, `reason` and `data` |
 | `GET` | `/api/orchestrator/stats` | Read agent and orchestrator statistics |
 | `GET` | `/api/history` | Read event history |
 | `GET` | `/api/history/stats` | Read aggregated event statistics |
