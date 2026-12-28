@@ -1,0 +1,12 @@
+
+services:
+  hello:
+    workload: hello
+
+# Answers at http://127.0.0.1:<port><path>
+gateway:
+  port: 8001
+  routes:
+    - path: /hello
+      service: hello
+      capabilities: [greet]

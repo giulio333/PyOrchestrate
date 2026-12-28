@@ -86,7 +86,8 @@ def load_manifest(path: Path) -> dict[str, object]:
         reason = error.strerror
         if path == Path(DEFAULT_MANIFEST):
             reason = (
-                "not found in this directory; go to the one of the project or pass -f"
+                "not found in this directory; go to the one of the project, pass -f, "
+                "or start a project with 'pyorchestrate create'"
             )
         raise ManifestError(f"{path}: {reason}") from error
     except OSError as error:

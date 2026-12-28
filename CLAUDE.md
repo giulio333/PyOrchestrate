@@ -109,6 +109,8 @@ The CLI (`pyorchestrate`, `PyOrchestrate/cli.py`) exposes `create`, `ps`,
 `validate` and `run` are local: they compile a YAML manifest into the public
 specs (`PyOrchestrate/manifest/`) and run it in the foreground. `apply` sends a
 changed manifest to that process, where `ManifestRuntime` applies the difference.
+`create` lives in `PyOrchestrate/scaffold/`: its templates end in `.tmpl`, and
+`test/test_scaffold.py` generates and runs every variant.
 `pyorchestrate-web` serves the FastAPI interface in
 `PyOrchestrate/web_interface/`. The `/manifest` page of the console
 (`frontend/src/pages/Manifest/`) keeps the draft as YAML text: a JSON number would

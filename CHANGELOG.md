@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Breaking**: `pyorchestrate create` makes a project that runs at once, with an agent,
+  a plugin and a test to start from. It asks for the name, a YAML manifest or a Python
+  script, the kind of the first agent, the HTTP gateway, what the CLI may do and which
+  extra files to add; each answer can be an argument, and `--yes` takes the defaults. It
+  no longer makes `models/` and `configurations/`, and makes `starter.py` only with
+  `--template python`. `CLIConstants.STARTER_TEMPLATE` and `ProjectCommand` are gone.
+  Existing projects do not change. See
+  [Project structure](https://pyorchestrate.mintlify.app/learn/introduction/project-structure),
+  a new page.
+
 - In the web console, the rest of a docstring keeps its indentation when a line wraps on a
   narrow screen, and text between backticks is shown as code instead of with the backticks.
 

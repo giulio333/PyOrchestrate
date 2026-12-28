@@ -1,0 +1,22 @@
+"""An empty plugin to start from.
+
+A plugin owns a resource of an agent, such as a connection or a file. The rules:
+https://pyorchestrate.mintlify.app/learn/agents/plugins/writing-a-plugin
+
+To give it to an agent, declare it in the agent's inner Plugin class:
+
+    class Plugin($base.Plugin):
+        example = ExamplePlugin()
+
+    plugin: Plugin
+"""
+
+from PyOrchestrate.core.plugins import PluginProtocol
+
+
+class ExamplePlugin(PluginProtocol):
+    def initialize(self) -> None:
+        """Open the resource. Runs before the agent's setup(); raise if it fails."""
+
+    def finalize(self) -> None:
+        """Close the resource. Must also work when initialize() did not run."""

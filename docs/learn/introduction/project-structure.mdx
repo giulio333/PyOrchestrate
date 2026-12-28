@@ -1,0 +1,114 @@
+---
+title: Project structure
+description: What pyorchestrate create makes, and where your agents, plugins and settings go.
+---
+
+A PyOrchestrate project is a directory with your agents and one file that says which
+of them run. `pyorchestrate create` makes one that already works, for you to change.
+
+## Create a project
+
+```bash
+pyorchestrate create
+```
+
+It asks for a name and five choices. Press Enter at each question to take the
+default, then start the project:
+
+```bash
+cd my_project
+pyorchestrate run
+```
+
+An agent logs `Hello, world!` every 5 seconds, until you press Ctrl+C.
+
+<Note>
+`run` needs the `manifest` extra. If it is missing, `create` shows how to install it.
+</Note>
+
+## What is in it
+
+<Tree>
+  <Tree.Folder name="my_project" defaultOpen>
+    <Tree.Folder name="agents" defaultOpen>
+      <Tree.File name="__init__.py" />
+      <Tree.File name="hello.py" />
+    </Tree.Folder>
+    <Tree.Folder name="plugins" defaultOpen>
+      <Tree.File name="__init__.py" />
+      <Tree.File name="example.py" />
+    </Tree.Folder>
+    <Tree.Folder name="tests" defaultOpen>
+      <Tree.File name="test_hello.py" />
+    </Tree.Folder>
+    <Tree.File name="orchestrator.yaml" />
+    <Tree.File name="pyproject.toml" />
+    <Tree.File name=".gitignore" />
+    <Tree.File name="README.md" />
+  </Tree.Folder>
+</Tree>
+
+| Path | What goes there |
+| --- | --- |
+| `agents/` | The [agents](/learn/agents/index), one file each. `__init__.py` imports those the manifest can use |
+| `plugins/` | The [plugins](/learn/agents/plugins/writing-a-plugin) you write, such as connections that several agents use. `example.py` is an empty one to copy |
+| `orchestrator.yaml` | Which agents run, how many, and with which settings: the [manifest](/cli/configuration#run-from-a-yaml-manifest) |
+| `tests/` | Tests that run the agents. Start them with `pytest` |
+| `pyproject.toml` | The libraries the project needs. `uv sync` installs them |
+
+With the Python template, `starter.py` takes the place of `orchestrator.yaml`. It does
+the same with the [Python API](/learn/introduction/orchestrator_api), and you start it
+with `python starter.py`.
+
+## Add an agent
+
+1. Write it in a new file, such as `agents/report.py`.
+2. Import it in `agents/__init__.py`:
+
+   ```python
+   from agents.hello import HelloAgent
+   from agents.report import Report
+
+   __all__ = ["HelloAgent", "Report"]
+   ```
+
+3. Add it to `orchestrator.yaml`:
+
+   ```yaml
+   deployments:
+     hello:
+       agent: HelloAgent
+       replicas: 1
+     report:
+       agent: Report
+       replicas: 1
+   ```
+
+   Then restart the project.
+
+`pyorchestrate validate` checks the file without starting anything.
+
+## Choose without questions
+
+Each choice has an argument, which skips its question:
+
+```bash
+pyorchestrate create shop --template python --agent looping --yes
+```
+
+| Argument | Choice |
+| --- | --- |
+| `NAME` | The directory. `.` is the current one |
+| `--template` | `manifest` (default) or `python` |
+| `--agent` | The first agent runs at intervals with `periodic` (default), continuously with `looping`, once with `base` |
+| `--gateway` | Expose the agent [over HTTP](/learn/agents/gateway). Not with `--agent base`: it becomes a [Job](/learn/orchestrator/jobs), which the gateway cannot reach |
+| `--allow` | What the CLI and the web console may do: `development` (default), `production`, `monitoring` or `read_only` |
+| `--port` | The port the CLI connects to, `5555` by default. With another one, pass `--socket` to the other commands |
+| `--minimal` | Only `agents/` and the file that starts it |
+| `--yes` | Take the default of every choice that is not given |
+
+Without a terminal, as in a script, `create` asks nothing and takes the defaults.
+
+It never overwrites a file. If the directory already has one of its files, it writes
+nothing and lists them. Only `pyproject.toml`, `.gitignore` and `README.md` may be
+there: they stay as they are.

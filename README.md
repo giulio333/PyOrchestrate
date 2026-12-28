@@ -225,10 +225,10 @@ runnable examples in [`examples/communication/`](examples/communication/)
 
 ## Command Line Interface
 
-`pyorchestrate create <app_name>` scaffolds a project (`models/`,
-`configurations/` and a `starter.py`). An existing `starter.py` is preserved.
-The generated starter runs in daemon mode until `pyorchestrate shutdown`, even
-with an empty agent list. Runtime commands use ZeroMQ.
+`pyorchestrate create` asks a few questions and makes a project that runs at once:
+an agent, a manifest or a Python starter, a plugin and a test to start from. See
+[Project structure](https://pyorchestrate.mintlify.app/learn/introduction/project-structure).
+Runtime commands use ZeroMQ.
 
 | Command | Description |
 | --- | --- |

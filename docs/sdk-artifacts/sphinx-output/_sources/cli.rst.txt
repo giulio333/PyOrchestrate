@@ -9,4 +9,13 @@ PyOrchestrate.cli
 -----------------
 
 .. automodule:: PyOrchestrate.cli
-   :exclude-members: STARTER_TEMPLATE
+
+PyOrchestrate.scaffold.command
+------------------------------
+
+.. automodule:: PyOrchestrate.scaffold.command
+
+PyOrchestrate.scaffold.project
+------------------------------
+
+.. automodule:: PyOrchestrate.scaffold.project

@@ -1,98 +1,29 @@
 ---
 title: Weather Collector Agent
+description: Create a project and a periodic agent that queries an API and logs the result.
 ---
 
-# Weather Collector Agent Example
+This example builds an agent that asks a web API for data every 10 seconds and logs the
+answer. The API used here needs no key and returns a random fact: put the address of a
+weather service in its place.
 
-This example demonstrates how to create an agent that periodically collects weather data from a weather API and logs the result.
-
-## Overview
-
-Imagine you require an agent that fetches weather information every 10 seconds. In this scenario, the built-in `PeriodicAgent` is ideal since it executes a function at regular intervals.
-
-## Project Initialization
-
-Start by creating a new PyOrchestrate project with the following command:
+## Create the project
 
 ```bash
-pyorchestrate create weather_collector
+pyorchestrate create weather_collector --yes
+cd weather_collector
 ```
 
-`create` scaffolds a project. The starter below applies a Job to run the collector.
+`--yes` takes the default of every question. The result is described in
+[Project structure](/learn/introduction/project-structure).
 
-After execution, your project structure should look like this:
-
-```plaintext
-weather_collector/
-├── models/
-├── configurations/
-├── starter.py
-```
-
-## Configuration Setup
-
-In the `configurations` directory, create `weather_config.py` with a
-configuration class named `WCConfig`:
-
-```python
-from PyOrchestrate.core.agent.periodic_agent import PeriodicProcessAgent
-
-class WCConfig(PeriodicProcessAgent.Config):
-    limit: int = 2
-    execution_interval: float = 2
-    url: str = "https://catfact.ninja/fact"
-```
-
-Here, `WCConfig` inherits from `PeriodicProcessAgent.Config`. The properties `limit` and `execution_interval` are provided by the base class, while `url` is a custom field. This configuration enables the agent to query the provided URL every `execution_interval` seconds for a maximum of `limit` iterations.
-
-## Agent Implementation
-
-Next, in the `models` directory, create `weathercollector.py` with an agent
-called `WeatherCollector`:
-
-```python
-from typing import TypeAlias
-
-import requests
-from PyOrchestrate.core.agent.periodic_agent import PeriodicProcessAgent
-
-from configurations.weather_config import WCConfig
-
-class WeatherCollector(PeriodicProcessAgent):
-
-    Config: TypeAlias = WCConfig  # Associate the configuration class with the agent
-    config: Config                # Type hint for the config attribute
-
-    def setup(self):
-        super().setup()
-        self.logger.info("Initializing WeatherCollector configuration...")
-
-    def runner(self):
-        super().runner()
-
-        self.logger.info(f"Requesting data from {self.config.url}...")
-
-        try:
-            response = requests.get(self.config.url)
-            response.raise_for_status()
-            data = response.json()
-            self.logger.info(f"Received data: {data}")
-        except requests.RequestException as e:
-            self.logger.error(f"Request error: {e}")
-```
-
-The `runner` method executes periodically and logs the response. If a request fails, the agent logs the error and tries again at the next interval. See [Errors and exceptions](/learn/agents/errors).
-
-<Note>
-**Install the example dependency**
-
-`requests` is not a PyOrchestrate dependency — only the examples use it. Install
-it before running this project:
+The agent uses `requests`, which is not a dependency of PyOrchestrate. Install it:
 
 <CodeGroup>
 
 ```bash uv
 uv add requests
+source .venv/bin/activate
 ```
 
 ```bash pip
@@ -100,36 +31,71 @@ pip install requests
 ```
 
 </CodeGroup>
-</Note>
 
-<Tip>
-**Use the capitalized `Config` attribute**
+## Write the agent
 
-When adding a new agent, override the inner `Config` attribute — capital `C` —
-to use a custom configuration class, as shown with `WCConfig`. Do not assign the
-lowercase `config` attribute instead. `BaseAgent.__init__` replaces it with the
-provided configuration or an instance of `self.Config()`. Otherwise, the agent
-silently uses its base configuration and `self.config.url` does not exist.
-</Tip>
-
-## Orchestrator Integration
-
-Finally, update `starter.py` to register the new agent:
+Create `agents/weather.py`:
 
 ```python
-import os, sys
+import requests
+from PyOrchestrate.core.agent import PeriodicProcessAgent
 
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-# Imports
-from PyOrchestrate import JobSpec, Orchestrator
-from models.weathercollector import WeatherCollector
+class WeatherCollector(PeriodicProcessAgent):
+    class Config(PeriodicProcessAgent.Config):
+        url: str = "https://catfact.ninja/fact"
 
-if __name__ == "__main__":
-    orchestrator = Orchestrator()
-    orchestrator.start()
-    orchestrator.apply(JobSpec("WeatherCollector", WeatherCollector))
-    orchestrator.join()
+    config: Config
+
+    def runner(self) -> None:
+        super().runner()
+        try:
+            response = requests.get(self.config.url, timeout=5)
+            response.raise_for_status()
+            self.logger.info(f"Received data: {response.json()}")
+        except requests.RequestException as error:
+            self.logger.error(f"Request error: {error}")
 ```
 
-This setup imports and registers the `WeatherCollector` agent with the orchestrator, which then manages its execution.
+[`PeriodicProcessAgent`](/learn/agents/built-in-agents/periodicagent) calls `runner` at every interval.
+`Config` holds the settings: `url` is new, while `limit` and `execution_interval` come
+from the base class. When a request fails, the agent logs the error and tries again at
+the next interval. See [Errors and exceptions](/learn/agents/errors).
+
+Then import it in `agents/__init__.py`, in place of the agent of the template:
+
+```python
+from agents.weather import WeatherCollector
+
+__all__ = ["WeatherCollector"]
+```
+
+## Run it
+
+Declare a [Job](/learn/orchestrator/jobs) in `orchestrator.yaml`. This is the whole file:
+
+```yaml
+version: 1
+
+orchestrator:
+  commands:
+    port: 5555
+    allow: development
+
+jobs:
+  weather:
+    agent: WeatherCollector
+    config:
+      limit: 2
+      execution_interval: 10.0
+```
+
+`limit: 2` ends the agent after two requests. Start it:
+
+```bash
+pyorchestrate run
+```
+
+The log shows two answers, 10 seconds apart. The orchestrator stays up when the Job has
+ended: stop it with Ctrl+C. The template's `agents/hello.py` and `tests/test_hello.py`
+are no longer used, so you can delete them.

@@ -84,15 +84,16 @@ pyorchestrate --help
 ### Create and Start a Project
 
 ```bash
-pyorchestrate create my-project
-cd my-project
-python starter.py
+pyorchestrate create my_project
+cd my_project
+pyorchestrate run
 ```
 
-The generated starter runs in daemon mode with the command interface on
-`tcp://127.0.0.1:5555`. It stays available even with no registered agents.
-If the target already contains `starter.py`, `create` reports an error and
-preserves the file.
+`create` asks a few questions: press Enter at each one to take the default. The project
+has an agent that works at once, and
+[Project structure](/learn/introduction/project-structure) explains each file and the
+arguments that replace the questions. `run` needs the `manifest` extra: `create` shows
+how to install it when it is missing.
 
 In another terminal, inspect the orchestrator and then shut it down:
 

@@ -1,0 +1,16 @@
+from PyOrchestrate.core.agent import $base
+$capability_import
+
+class HelloAgent($base):
+    """$summary"""
+
+    class Config($base.Config):
+        # The settings of the agent. $entry can change them.
+        name: str = "world"
+$interval
+    config: Config
+
+    def $hook(self) -> None:
+        super().$hook()  # always first
+        self.logger.info($message)
+$capability

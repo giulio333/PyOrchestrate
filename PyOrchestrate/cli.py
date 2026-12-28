@@ -33,35 +33,6 @@ class CLIConstants:
     #: timeout of ``@capability``.
     DEFAULT_CAPABILITY_TIMEOUT = 30.0
 
-    STARTER_TEMPLATE = """import os, sys
-
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-
-# Imports
-from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
-
-if __name__ == "__main__":
-
-    # Keep the orchestrator available for CLI commands, even without agents.
-    # This address is reachable from this machine only. The interface
-    # authenticates nobody, so use "tcp://*:5555" for remote CLI clients only
-    # when the port is protected by something else.
-    config = Orchestrator.Config(
-        enable_command_interface=True,
-        command_zmq_address="tcp://127.0.0.1:5555",
-        run_mode=RunMode.DAEMON,
-    )
-    orchestrator = Orchestrator(config=config)
-
-    orchestrator.start()
-    # Declare a maintained workload after starting the engine.
-    # from PyOrchestrate import DeploymentSpec
-    # orchestrator.apply(DeploymentSpec("worker", YourAgent, 1))
-
-    # Wait for the shutdown command.
-    orchestrator.join()
-"""
-
 
 class CommandClient:
     """Handles communication with the orchestrator via MessageChannel."""
@@ -116,41 +87,6 @@ class BaseCommand(ABC):
     def execute(self, args: argparse.Namespace) -> None:
         """Execute the command with the given arguments."""
         pass
-
-
-class ProjectCommand(BaseCommand):
-    """Handles project creation commands."""
-
-    def execute(self, args: argparse.Namespace) -> None:
-        """Create a new project structure."""
-        self._create_project_structure(args.app_name)
-
-        print(f"Project structure for '{args.app_name}' created successfully.")
-        print(
-            f"📁 Created directories: {args.app_name}/models, {args.app_name}/configurations"
-        )
-        print(f"📄 Created file: {args.app_name}/starter.py")
-        print("\n🚀 To get started:")
-        print(f"   cd {args.app_name}")
-        print("   python starter.py")
-        print("\n📋 In another terminal, control it with:")
-        print("   pyorchestrate status")
-        print("   pyorchestrate shutdown")
-
-    def _create_project_structure(self, app_name: str) -> None:
-        """Create the project structure for the specified app name."""
-        if not app_name:
-            raise ValueError("Project path must not be empty")
-
-        project_path = Path(app_name)
-        starter_path = project_path / "starter.py"
-        if starter_path.exists() or starter_path.is_symlink():
-            raise FileExistsError(f"Starter file already exists: {starter_path}")
-
-        (project_path / "models").mkdir(parents=True, exist_ok=True)
-        (project_path / "configurations").mkdir(exist_ok=True)
-        with starter_path.open("x", encoding="utf-8") as starter:
-            starter.write(CLIConstants.STARTER_TEMPLATE)
 
 
 class OrchestratorCommand(BaseCommand):
@@ -308,7 +244,6 @@ class CommandRouter:
         self.client = client
         self.formatter = formatter
         self._commands = {
-            "create": ProjectCommand(client, formatter),
             "orchestrator": OrchestratorCommand(client, formatter),
             "stats": StatsCommand(client, formatter),
         }
@@ -324,9 +259,7 @@ class CommandRouter:
 
     def _determine_command_type(self, args: argparse.Namespace) -> str:
         """Determine the type of command based on the arguments."""
-        if hasattr(args, "app_name"):
-            return "create"
-        elif hasattr(args, "interval"):  # stats command
+        if hasattr(args, "interval"):  # stats command
             return "stats"
         else:
             return "orchestrator"
@@ -366,10 +299,69 @@ class ArgumentParser:
     @staticmethod
     def _add_create_command(subparsers) -> None:
         """Add the create command parser."""
-        create_parser = subparsers.add_parser(
-            "create", help="Create a new project structure with the specified app name"
+        parser = subparsers.add_parser(
+            "create",
+            help="Create a new project, asking what it needs",
+            description=(
+                "Create a new project that runs at once. On a terminal it asks for "
+                "each choice that is not given here; elsewhere it takes the defaults."
+            ),
         )
-        create_parser.add_argument("app_name", help="Name of the app to create")
+        parser.add_argument(
+            "name",
+            nargs="?",
+            type=ArgumentParser._directory_name,
+            help="Directory of the project, . for the current one",
+        )
+        parser.add_argument(
+            "--template",
+            choices=["manifest", "python"],
+            help="Start from a YAML manifest (default) or from a Python script",
+        )
+        parser.add_argument(
+            "--agent",
+            choices=["periodic", "looping", "base"],
+            help="First agent: runs at intervals (default), continuously, or once",
+        )
+        parser.add_argument(
+            "--gateway",
+            action=argparse.BooleanOptionalAction,
+            help="Expose the agent over HTTP, on port 8001 (default: no)",
+        )
+        parser.add_argument(
+            "--allow",
+            choices=["development", "production", "monitoring", "read_only"],
+            help="What the CLI and the web console may do (default: development)",
+        )
+        parser.add_argument(
+            "--port",
+            type=ArgumentParser._port,
+            default=5555,
+            help="Port the CLI connects to (default: 5555)",
+        )
+        size = parser.add_mutually_exclusive_group()
+        size.add_argument(
+            "--full",
+            action="store_true",
+            default=None,
+            help="Add a plugin, a test, pyproject.toml, .gitignore, README (default)",
+        )
+        size.add_argument(
+            "--minimal",
+            dest="full",
+            action="store_false",
+            default=None,
+            help="Only the agent and the file that starts it",
+        )
+        parser.add_argument(
+            "--yes", action="store_true", help="Ask nothing and take the defaults"
+        )
+
+    @staticmethod
+    def _directory_name(text: str) -> str:
+        if not text.strip():
+            raise argparse.ArgumentTypeError("must not be empty")
+        return text
 
     @staticmethod
     def _add_orchestrator_commands(subparsers) -> None:
@@ -659,6 +651,11 @@ class CLIApplication:
         if not hasattr(args, "command") or args.command is None:
             self.parser.print_help()
             return
+
+        if args.command == "create":
+            from PyOrchestrate.scaffold.command import execute_create
+
+            sys.exit(execute_create(args))
 
         if args.command in {"validate", "run"}:
             # Imported here: these are the only commands that load the engine.

@@ -150,7 +150,7 @@ check_untyped_defs = true
 ignore_missing_imports = true
 
 [tool.setuptools.package-data]
-PyOrchestrate = ["py.typed", "web_interface/app/**/*"]
+PyOrchestrate = ["py.typed", "scaffold/templates/*.tmpl", "web_interface/app/**/*"]
 
 [tool.setuptools.packages.find]
 include = ["PyOrchestrate*"]

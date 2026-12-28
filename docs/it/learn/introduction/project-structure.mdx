@@ -1,0 +1,115 @@
+---
+title: Struttura di un progetto
+description: Che cosa crea pyorchestrate create, e dove vanno agent, plugin e impostazioni.
+---
+
+Un progetto PyOrchestrate è una cartella con i tuoi agent e un file che dice quali
+eseguire. `pyorchestrate create` ne crea uno che funziona già, da modificare.
+
+## Creare un progetto
+
+```bash
+pyorchestrate create
+```
+
+Chiede un nome e cinque scelte. Premi Invio a ogni domanda per accettare il valore
+predefinito, poi avvia il progetto:
+
+```bash
+cd my_project
+pyorchestrate run
+```
+
+Un agent scrive nel log `Hello, world!` ogni 5 secondi, finché non premi Ctrl+C.
+
+<Note>
+`run` richiede l'extra `manifest`. Se manca, `create` mostra come installarlo.
+</Note>
+
+## Che cosa contiene
+
+<Tree>
+  <Tree.Folder name="my_project" defaultOpen>
+    <Tree.Folder name="agents" defaultOpen>
+      <Tree.File name="__init__.py" />
+      <Tree.File name="hello.py" />
+    </Tree.Folder>
+    <Tree.Folder name="plugins" defaultOpen>
+      <Tree.File name="__init__.py" />
+      <Tree.File name="example.py" />
+    </Tree.Folder>
+    <Tree.Folder name="tests" defaultOpen>
+      <Tree.File name="test_hello.py" />
+    </Tree.Folder>
+    <Tree.File name="orchestrator.yaml" />
+    <Tree.File name="pyproject.toml" />
+    <Tree.File name=".gitignore" />
+    <Tree.File name="README.md" />
+  </Tree.Folder>
+</Tree>
+
+| Percorso | Che cosa contiene |
+| --- | --- |
+| `agents/` | Gli [agent](/it/learn/agents/index), uno per file. `__init__.py` importa quelli che il manifest può usare |
+| `plugins/` | I [plugin](/it/learn/agents/plugins/writing-a-plugin) che scrivi, per esempio connessioni usate da più agent. `example.py` è un plugin vuoto da copiare |
+| `orchestrator.yaml` | Quali agent eseguire, quanti e con quali impostazioni: il [manifest](/it/cli/configuration#eseguire-un-manifest-yaml) |
+| `tests/` | Test che eseguono gli agent. Avviali con `pytest` |
+| `pyproject.toml` | Le librerie che servono al progetto. `uv sync` le installa |
+
+Con il template Python, `starter.py` prende il posto di `orchestrator.yaml`. Fa le stesse
+cose con l'[API Python](/it/learn/introduction/orchestrator_api) e si avvia con
+`python starter.py`.
+
+## Aggiungere un agent
+
+1. Scrivilo in un nuovo file, per esempio `agents/report.py`.
+2. Importalo in `agents/__init__.py`:
+
+   ```python
+   from agents.hello import HelloAgent
+   from agents.report import Report
+
+   __all__ = ["HelloAgent", "Report"]
+   ```
+
+3. Aggiungilo a `orchestrator.yaml`:
+
+   ```yaml
+   deployments:
+     hello:
+       agent: HelloAgent
+       replicas: 1
+     report:
+       agent: Report
+       replicas: 1
+   ```
+
+   Poi riavvia il progetto.
+
+`pyorchestrate validate` controlla il file senza avviare nulla.
+
+## Scegliere senza domande
+
+Ogni scelta ha un argomento, che salta la sua domanda:
+
+```bash
+pyorchestrate create shop --template python --agent looping --yes
+```
+
+| Argomento | Scelta |
+| --- | --- |
+| `NAME` | La cartella. `.` è quella corrente |
+| `--template` | `manifest` (predefinito) o `python` |
+| `--agent` | Il primo agent lavora a intervalli con `periodic` (predefinito), di continuo con `looping`, una volta sola con `base` |
+| `--gateway` | Espone l'agent [via HTTP](/it/learn/agents/gateway). Non con `--agent base`: diventa un [Job](/it/learn/orchestrator/jobs), che il gateway non può raggiungere |
+| `--allow` | Che cosa possono fare la CLI e la console web: `development` (predefinito), `production`, `monitoring` o `read_only` |
+| `--port` | La porta a cui si collega la CLI, `5555` per impostazione predefinita. Se la cambi, passa `--socket` agli altri comandi |
+| `--minimal` | Solo `agents/` e il file che lo avvia |
+| `--yes` | Accetta il valore predefinito di ogni scelta non indicata |
+
+Senza un terminale, per esempio in uno script, `create` non chiede nulla e usa i valori
+predefiniti.
+
+Non sovrascrive mai un file. Se la cartella contiene già uno dei suoi file, non scrive
+nulla e li elenca. Possono esserci solo `pyproject.toml`, `.gitignore` e `README.md`:
+restano come sono.

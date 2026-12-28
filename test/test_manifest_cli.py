@@ -391,6 +391,7 @@ def test_missing_default_manifest_suggests_the_option(tmp_path, command):
     assert result.returncode == 1
     assert "orchestrator.yaml: not found in this directory" in result.stderr
     assert "pass -f" in result.stderr
+    assert "pyorchestrate create" in result.stderr
 
 
 def test_missing_default_agents_suggests_the_option(tmp_path):

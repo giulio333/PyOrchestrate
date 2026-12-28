@@ -10,7 +10,6 @@ Issues #87 and #88.
 """
 
 import unittest
-from typing import TypeAlias
 
 import zmq
 
@@ -82,20 +81,11 @@ class TestPeriodicAgentExample(unittest.TestCase):
     """docs/examples/basic/project-initialization.mdx"""
 
     def test_weather_collector_uses_its_own_config(self):
-        """
-        ``Config = WCConfig`` is what binds a config class to an agent.
-
-        The page used to write ``config = WCConfig`` (lowercase), which
-        ``__init__`` overwrites, so the custom config was silently ignored.
-        """
-
-        class WCConfig(PeriodicProcessAgent.Config):
-            limit: int = 2
-            execution_interval: float = 2
-            url: str = "https://catfact.ninja/fact"
+        """A setting of the inner ``Config`` sits beside the ones of the base."""
 
         class WeatherCollector(PeriodicProcessAgent):
-            Config: TypeAlias = WCConfig
+            class Config(PeriodicProcessAgent.Config):
+                url: str = "https://catfact.ninja/fact"
 
             config: Config
 
@@ -104,9 +94,9 @@ class TestPeriodicAgentExample(unittest.TestCase):
 
         agent = WeatherCollector(name="weather_collector")
 
-        self.assertIsInstance(agent.config, WCConfig)
+        self.assertIsInstance(agent.config, WeatherCollector.Config)
         self.assertEqual(agent.config.url, "https://catfact.ninja/fact")
-        self.assertEqual(agent.config.limit, 2)
+        self.assertEqual(agent.config.limit, -1)
 
     def test_lowercase_config_does_not_bind_the_class(self):
         """The pattern the page used to show leaves the base config in place."""

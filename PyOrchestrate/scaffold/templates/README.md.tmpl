@@ -1,0 +1,45 @@
+# $name
+
+A [PyOrchestrate](https://pyorchestrate.mintlify.app) project.
+
+- `agents/`: the agents, one file each. `__init__.py` imports those that `$entry` can use.
+- `plugins/`: the resources agents share, such as connections.
+- `$entry`: $entry_role
+- `tests/`: run them with `pytest`.
+
+## Start it
+
+Install the dependencies in a virtual environment, with uv:
+
+```bash
+uv sync
+source .venv/bin/activate
+```
+
+or with pip:
+
+```bash
+pip install "$requirement" pytest
+```
+
+Then start the project, and stop it with Ctrl+C:
+
+```bash
+$start
+```
+
+While it runs, use another terminal:
+
+```bash
+$commands
+```
+$gateway
+## Change it
+
+After one of these changes, restart the project.
+
+- **Add an agent:** write it in a new file of `agents/`, import it in
+  `agents/__init__.py` and add it to `$entry`.
+- **Change the port:** set another one in `$entry`, then pass
+  `--socket tcp://127.0.0.1:PORT` to the commands above.
+- **Change what the commands may do:** set $allow_field in `$entry`.

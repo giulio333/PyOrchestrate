@@ -53,6 +53,7 @@
                 "pages": [
                   "index",
                   "learn/introduction/index",
+                  "learn/introduction/project-structure",
                   "learn/introduction/orchestrator/index",
                   "learn/introduction/agents/index",
                   "learn/introduction/orchestrator_api"
@@ -220,6 +221,7 @@
                 "pages": [
                   "it/index",
                   "it/learn/introduction/index",
+                  "it/learn/introduction/project-structure",
                   "it/learn/introduction/orchestrator/index",
                   "it/learn/introduction/agents/index",
                   "it/learn/introduction/orchestrator_api"
