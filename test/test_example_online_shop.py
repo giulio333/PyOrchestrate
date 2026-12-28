@@ -37,6 +37,10 @@ if __name__ == "__main__":
         for name in ("checkout", "customer", "restock-warehouse"):
             print(name, "NEEDS", *shop.workload(name).depends_on)
         shop.scale("customer", 1)
+        # The call is refused until the warehouse is ready.
+        wait_for(
+            lambda: invoke("warehouse", "add_stock", quantity=0)["status"] == "success"
+        )
         # One customer takes at most three pieces at once: below 98, it bought.
         wait_for(
             lambda: invoke("warehouse", "add_stock", quantity=0)["data"]["result"] < 100
