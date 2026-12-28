@@ -1,0 +1,134 @@
+---
+title: Stato riportato
+description: Un agent mostra come procede il suo lavoro, per esempio i messaggi rimasti in coda, senza leggere i log.
+---
+
+Un agent in esecuzione non sempre sta facendo il suo lavoro: tutte le repliche possono
+essere pronte mentre la coda davanti a loro cresce. Con `report_state()` un agent mostra
+pochi valori suoi, e tu li leggi dalla CLI, da Python, via HTTP o da un'applicazione AI.
+
+## Riportare uno stato
+
+Metti i valori in una dataclass e passala a `report_state()`:
+
+```python
+from dataclasses import dataclass
+from typing import Annotated, Literal
+
+from PyOrchestrate import AgentTemplate, DeploymentSpec, Orchestrator
+from PyOrchestrate.agent import PeriodicProcessAgent
+
+
+@dataclass(frozen=True)
+class QueueState:
+    pending: Annotated[int, "Messages waiting in the queue"]
+    processed: int
+    phase: Literal["idle", "busy"] = "idle"
+
+
+class Processor(PeriodicProcessAgent):
+    class Config(PeriodicProcessAgent.Config):
+        execution_interval = 0.5
+
+    config: Config
+
+    def setup(self):
+        super().setup()
+        self.queue = list(range(1000))
+        self.processed = 0
+
+    def runner(self):
+        super().runner()
+        self.queue.pop()
+        self.processed += 1
+        self.report_state(QueueState(len(self.queue), self.processed, "busy"))
+
+
+if __name__ == "__main__":
+    orchestrator = Orchestrator(
+        Orchestrator.Config(command_zmq_address="tcp://127.0.0.1:5555")
+    )
+    orchestrator.start()
+    orchestrator.apply(DeploymentSpec("processor", AgentTemplate(Processor), 1))
+    orchestrator.join()
+```
+
+Mentre è in esecuzione, chiedi lo stato da un altro terminale:
+
+```bash
+pyorchestrate reported-state processor
+```
+
+```text
+processor
+AGENT      pending  processed  phase  REPORTED
+processor  983      17         busy   0s ago
+```
+
+Un campo è un `int`, un `float`, un `bool`, una `str` o un `Literal`, ciascuno anche con
+`| None`. Il testo in `Annotated` è facoltativo: dice a chi legge lo stato che cosa significa
+il valore.
+
+Un valore del tipo sbagliato solleva `TypeError`, anche in un test che esegue l'agent senza
+orchestrator. Un type checker lo trova ancora prima, insieme a un nome sbagliato o a un campo
+dimenticato.
+
+<Warning>
+  Non mettere segreti nello stato. Ogni
+  [preset di permessi](/it/cli/configuration#permessi-dei-comandi) consente a un client di
+  leggerlo.
+</Warning>
+
+## Leggerlo da Python
+
+`reported_state()` restituisce un [`ReportedState`](/api/orchestrator) per ogni replica che
+ha riportato qualcosa:
+
+```python
+for state in orchestrator.reported_state("processor"):
+    print(state.agent, state.values["pending"], state.ended)
+```
+
+Senza un nome restituisce lo stato di tutti i workload. Ci sono anche il
+[comando `reported-state`](/it/cli/runtime-commands#reported-state), un
+[endpoint HTTP](/it/cli/web-interface#endpoint-disponibili) e un [tool per le applicazioni
+AI](/it/cli/mcp-server#tool).
+
+## Quanto è aggiornato
+
+Ogni chiamata sostituisce tutto lo stato, quindi i valori che leggi insieme appartengono allo
+stesso momento. Puoi chiamarlo a ogni passo di un ciclo: non aspetta, e l'agent invia
+l'ultimo stato al massimo una volta al secondo.
+
+`REPORTED` è l'età dello stato. PyOrchestrate non può sapere ogni quanto il tuo debba
+cambiare, quindi non dice mai che uno stato è vecchio: un agent al lavoro con uno stato di
+dieci minuti fa è probabilmente bloccato.
+
+## Dopo un crash
+
+Quando un agent termina, per qualunque motivo, il suo ultimo stato resta, segnato come
+`ended`: dice a che punto era arrivato. Sparisce quando la replica riparte, quando viene
+rimossa o quando esegui di nuovo il Job. Un nuovo tentativo parte senza stato.
+
+Un agent che viene ucciso non può inviare altro, quindi può mancare fino a un secondo di
+lavoro.
+
+## Quando usare altro
+
+- Per dire quanto di un Job è fatto, da 0 a 100, usa
+  [`report_progress()`](/it/learn/orchestrator/jobs#avanzamento-del-job).
+- Per una risposta calcolata quando qualcuno la chiede, usa una
+  [capability](/it/learn/agents/capabilities).
+- Per ciò che è successo nel tempo, scrivi nel log. Viene conservato solo l'ultimo stato.
+
+## Limiti
+
+- Lo stato viene inviato solo mentre l'agent è in esecuzione: non da `__init__`, dall'`on_stop()`
+  di un agent basato su processo, né da un processo che l'agent crea con un fork.
+- Una `str` più lunga di 500 caratteri viene tagliata.
+- In un [PoolAgent](/it/learn/agents/built-in-agents/poolagent) si vede solo ciò che riporta
+  il pool stesso.
+
+Vedi [`BaseAgent`](/api/agent) per il riferimento, e
+[MessageRouter](/it/advanced/orchestrator-internals/message-router#stato-riportato) per come
+viaggia uno stato.

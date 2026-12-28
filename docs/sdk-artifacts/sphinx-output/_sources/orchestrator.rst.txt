@@ -16,6 +16,11 @@ PyOrchestrate.core.orchestrator.agent_classes
 
 .. automodule:: PyOrchestrate.core.orchestrator.agent_classes
 
+PyOrchestrate.core.orchestrator.reported_states
+-----------------------------------------------
+
+.. automodule:: PyOrchestrate.core.orchestrator.reported_states
+
 PyOrchestrate.core.orchestrator.connections
 -------------------------------------------
 

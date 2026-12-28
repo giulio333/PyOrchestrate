@@ -416,6 +416,7 @@ def test_table_matches_the_templates(agent):
         "send_message",
         "call_service",
         "report_progress",
+        "report_state",
         "setup_logger",
     }
     assert hooks == set(public) - final - not_hooks

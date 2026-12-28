@@ -751,6 +751,7 @@ server ricevono un sì. I programmi che non inviano `Origin`, come `curl`, non h
 | `GET` | `/api/history` | Legge lo storico degli eventi |
 | `GET` | `/api/history/stats` | Legge le statistiche aggregate sugli eventi |
 | `GET` | `/api/connections` | Legge come sono collegate le parti dell'orchestrator, e chi ha chiamato chi |
+| `GET` | `/api/reported-state` | Legge lo stato che gli agent [riportano](/it/learn/agents/reported-state). Con `?workload=NAME`, di un solo workload |
 | `GET` | `/api/logs` | Legge [ciò che scrivono gli agent](#filtri-dei-log) |
 | `GET` | `/api/manifest` | Legge la configurazione in esecuzione come manifest. Con `?job=NAME`, anche la [definizione di un Job](/it/cli/runtime-commands#apply) in `job`, con `view` al posto di `entry`: ogni valore è `{"text": ...}` o `{"string": ...}` |
 | `POST` | `/api/manifest/draft` | Controlla un testo YAML e vi applica delle modifiche, senza toccare l'orchestrator |
@@ -845,6 +846,10 @@ che non consente modifiche.
 `/api/connections` risponde con il solo
 [risultato di `connections`](/it/advanced/orchestrator-internals/command-interface#leggere-le-connessioni),
 e con `{"detail": "..."}` quando fallisce, con gli stessi stati di `/api/agent-classes`.
+
+`/api/reported-state` risponde con il solo
+[risultato di `reported_state`](/it/cli/runtime-commands#reported-state), e con `{"detail": "..."}`
+quando fallisce, con gli stessi stati di `/api/agent-classes`, o `404` per un workload sconosciuto.
 
 `/api/logs` risponde con il solo
 [risultato di `logs`](/it/advanced/orchestrator-internals/command-interface#leggere-i-log-degli-agent),

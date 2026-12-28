@@ -51,7 +51,7 @@ class Import(BaseProcessAgent):
             self.report_progress(done)
 ```
 
-`progress` nello snapshot contiene l'ultimo valore. Ogni tentativo parte senza, e in un [PoolAgent](/it/learn/agents/built-in-agents/poolagent) conta solo ciò che riporta il pool stesso. Vedi [`BaseAgent`](/api/agent).
+`progress` nello snapshot contiene l'ultimo valore. Ogni tentativo parte senza, e in un [PoolAgent](/it/learn/agents/built-in-agents/poolagent) conta solo ciò che riporta il pool stesso. Vedi [`BaseAgent`](/api/agent). Per mostrare altri valori, come le righe saltate, [riporta uno stato](/it/learn/agents/reported-state).
 
 ## Scegliere quando parte
 

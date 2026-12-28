@@ -378,6 +378,7 @@ class ArgumentParser:
             ("scale", "Set a Deployment replica target"),
             ("cancel", "Cancel a Job"),
             ("run-job", "Run a Job, for the first time or again"),
+            ("reported-state", "Show the state that the agents report"),
             ("commands", "List allowed commands for this orchestrator"),
             ("shutdown", "Shutdown the orchestrator gracefully"),
             ("history", "Get event history with optional filtering"),
@@ -399,6 +400,10 @@ class ArgumentParser:
                 cmd_parser.add_argument("workload_name")
                 if cmd_name == "scale":
                     cmd_parser.add_argument("replicas", type=int)
+            elif cmd_name == "reported-state":
+                cmd_parser.add_argument(
+                    "workload_name", nargs="?", help="Workload name"
+                )
             elif cmd_name == "status":
                 cmd_parser.add_argument("agent_name", nargs="?", help="Agent name")
             elif cmd_name == "capabilities":
@@ -615,7 +620,7 @@ class ArgumentParser:
 
             if command_name in WORKLOAD_COMMANDS:
                 args.command = [WORKLOAD_COMMANDS[command_name]]
-                if hasattr(args, "workload_name"):
+                if getattr(args, "workload_name", None) is not None:
                     args.command.append(args.workload_name)
                 if hasattr(args, "replicas"):
                     args.command.append(args.replicas)
@@ -766,6 +771,8 @@ class OutputFormatter:
             return OutputFormatter._format_history_stats(data)
         elif command == "capabilities":
             return OutputFormatter._format_capabilities(data)
+        elif command == "reported_state":
+            return OutputFormatter._format_reported_state(data)
         elif command == "agent_classes":
             return format_class_list(data)
         elif command == "agent_class":
@@ -783,6 +790,45 @@ class OutputFormatter:
             "  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip()
             for row in rows
         )
+
+    @staticmethod
+    def _format_reported_state(data: Dict[str, Any]) -> str:
+        """Format the state of the agents, one table for each workload.
+
+        Replicas of different versions may have different fields: there is a column
+        for each of them, with ``-`` where a replica does not have it.
+        """
+
+        def cell(replica: Dict[str, Any], name: str) -> str:
+            if name not in replica["values"]:
+                return "-"
+            value = replica["values"][name]
+            # On one line, whatever it holds.
+            text = value if isinstance(value, str) else json.dumps(value)
+            return " ".join(text.split())
+
+        def reported(replica: Dict[str, Any]) -> str:
+            seconds = max(0, int(time.time() - replica["at"]))
+            for size, unit in ((86400, "d"), (3600, "h"), (60, "m"), (1, "s")):
+                if seconds >= size or size == 1:
+                    break
+            age = f"{seconds // size}{unit} ago"
+            return f"{age}, ended" if replica["ended"] else age
+
+        workloads: Dict[str, List[Dict[str, Any]]] = {}
+        for replica in data["replicas"]:
+            workloads.setdefault(replica["workload"], []).append(replica)
+        tables = []
+        for workload, replicas in workloads.items():
+            names = dict.fromkeys(
+                field["name"] for item in replicas for field in item["fields"]
+            )
+            rows: List[tuple[str, ...]] = [("AGENT", *names, "REPORTED")]
+            for item in replicas:
+                values = (cell(item, name) for name in names)
+                rows.append((item["agent"], *values, reported(item)))
+            tables.append(f"{workload}\n{OutputFormatter._aligned(rows)}")
+        return "\n\n".join(tables) or "No agent has reported a state"
 
     @staticmethod
     def _format_capabilities(data: Dict[str, Any]) -> str:

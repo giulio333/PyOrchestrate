@@ -21,7 +21,7 @@ from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 
 from PyOrchestrate.core.capabilities.errors import CapabilityError
 
-__all__ = ["schema_for", "check_json", "from_json", "to_json"]
+__all__ = ["schema_for", "mismatch", "check_json", "from_json", "to_json"]
 
 _NONE_TYPE = type(None)
 _SCALARS: dict[Any, str] = {
@@ -250,6 +250,21 @@ def _validate_object(value: Any, annotation: Any, path: str) -> None:
             raise _Invalid(_join(path, key), "missing required field")
     for key, item in value.items():
         _validate(item, types_[key], _join(path, key))
+
+
+def mismatch(value: Any, annotation: Any, path: str) -> str | None:
+    """Say how a JSON value does not match a type hint, None if it does.
+
+    Args:
+        value: The decoded JSON value.
+        annotation: A resolved, supported type hint.
+        path: Name of the value in the message (``zone``, ``point.x``).
+    """
+    try:
+        _validate(value, annotation, path)
+    except _Invalid as exc:
+        return str(exc)
+    return None
 
 
 def check_json(value: Any, annotation: Any, path: str) -> None:

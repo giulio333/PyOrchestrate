@@ -29,6 +29,8 @@ class AgentEvent(Enum):
 
     AGENT_PROGRESS = "agent_progress"
     """Event emitted when the agent says how far it got. Take the percentage as argument (`progress`)."""
+    AGENT_STATE = "agent_state"
+    """Event emitted when the agent reports its state. Take the report as argument (`report`)."""
     AGENT_READY = "agent_ready"
     """Event emitted when the agent is ready to execute. Take no arguments."""
     AGENT_START = "agent_started"

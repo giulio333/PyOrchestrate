@@ -208,6 +208,8 @@ class Run:
     reason: str | None = None
     progress: int | None = None
     """What the last attempt reported, from 0 to 100."""
+    last_instance: UUID | None = None
+    """The instance launched last, which a Job forgets when it ends."""
     # What a Job is edited into while it runs is for its next run.
     revision: TemplateRevision | None = None
     max_attempts: int | None = None

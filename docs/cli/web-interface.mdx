@@ -776,6 +776,7 @@ Programs that send no `Origin`, such as `curl`, need nothing more.
 | `GET` | `/api/history` | Read event history |
 | `GET` | `/api/history/stats` | Read aggregated event statistics |
 | `GET` | `/api/connections` | Read how the parts of the orchestrator are connected, and who called whom |
+| `GET` | `/api/reported-state` | Read the state that the agents [report](/learn/agents/reported-state). With `?workload=NAME`, of one workload |
 | `GET` | `/api/logs` | Read [what the agents write](#log-filters) |
 | `GET` | `/api/manifest` | Read the running configuration as a manifest. With `?job=NAME`, also the [definition of one Job](/cli/runtime-commands#apply) in `job`, with `view` in place of `entry`: each value is `{"text": ...}` or `{"string": ...}` |
 | `POST` | `/api/manifest/draft` | Check a YAML text and carry out edits on it, without touching the orchestrator |
@@ -872,6 +873,11 @@ command is not a failure: the answer is a `200` that allows no change.
 [result of `connections`](/advanced/orchestrator-internals/command-interface#read-the-connections)
 alone, and with `{"detail": "..."}` when it fails, with the same statuses as
 `/api/agent-classes`.
+
+`/api/reported-state` answers with the
+[result of `reported_state`](/cli/runtime-commands#reported-state) alone, and with
+`{"detail": "..."}` when it fails, with the same statuses as `/api/agent-classes`, or
+`404` for an unknown workload.
 
 `/api/logs` answers with the
 [result of `logs`](/advanced/orchestrator-internals/command-interface#read-the-logs-of-the-agents)

@@ -109,6 +109,9 @@ class WorkloadController:
         """The names of the ConfigMaps each workload takes values from, Jobs too."""
         self.instance_names: frozenset[str] = frozenset()
         """The agents that run or will run again, published with the snapshots."""
+        self.on_instances: Callable[[frozenset[UUID]], None] | None = None
+        """Told after every change which instances still count: the ones that run or
+        will run again, and the one of the last run of each Job."""
 
     def start(self) -> None:
         with self._gate:
@@ -540,11 +543,24 @@ class WorkloadController:
                 if isinstance(state.prepared.spec, JobSpec) and not state.removing
             }
         )
+        if self.on_instances is not None:
+            self.on_instances(self._instances_that_count())
         if self._closing:
             with self._gate:
                 self.closed.set()
         if not self._attempts:
             self.drained.set()
+
+    def _instances_that_count(self) -> frozenset[UUID]:
+        states = self._states.values()
+        last = {
+            state.run.last_instance
+            for state in states
+            if isinstance(state.prepared.spec, JobSpec)
+            and state.run is not None
+            and state.run.last_instance is not None
+        }
+        return frozenset(last.union(*(state.instances for state in states)))
 
     def _try_reconcile(self, state: WorkloadState, now: float) -> float | None:
         """Reconcile one workload and return when to look at it again.
@@ -654,6 +670,7 @@ class WorkloadController:
             assert state.run is not None  # Without one it has no instances.
             state.run.attempts_started += 1
             state.run.progress = None
+            state.run.last_instance = instance_id
             self._attempts[key] = (state, instance)
             try:
                 self._launch(instance.revision, instance.name, key, state.ref)

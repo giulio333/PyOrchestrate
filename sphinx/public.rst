@@ -18,10 +18,12 @@ PyOrchestrate
 - :class:`~PyOrchestrate.core.orchestrator.orchestrator.Orchestrator`
 - :class:`~PyOrchestrate.core.utilities.event.OrchestratorEvent`
 - :class:`~PyOrchestrate.core.attempt.OutcomeKind`
+- :class:`~PyOrchestrate.core.orchestrator.reported_states.ReportedState`
 - :class:`~PyOrchestrate.core.workloads.state.RevisionCount`
 - :class:`~PyOrchestrate.web_interface.gateway_routes.RouteSpec`
 - :class:`~PyOrchestrate.core.orchestrator.orchestrator.RunMode`
 - :class:`~PyOrchestrate.core.capabilities.service.ServiceSpec`
+- :class:`~PyOrchestrate.core.agent.state_reports.StateField`
 - :class:`~PyOrchestrate.core.workloads.state.UnmetDependency`
 - :class:`~PyOrchestrate.core.workloads.state.WorkloadSnapshot`
 - ``WorkloadSpec``: a ``JobSpec`` or a ``DeploymentSpec``, for type hints
