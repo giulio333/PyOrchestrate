@@ -472,6 +472,8 @@ test.describe('with an agent that writes', () => {
         await expect.poll(() => asked.length).toBeGreaterThan(1);
         await link(page, 'Overview').click();
         await expect(page).toHaveURL(`${console.url}/?range=1h`);
+        // The address changes first: until its page goes, the logs may be read once more.
+        await expect(heading(page)).toHaveText('Overview');
         const before = asked.length;
         await page.waitForTimeout(2500);
         expect(asked.length).toBe(before);
