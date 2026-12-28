@@ -236,8 +236,8 @@ def test_jobs_come_after_what_they_call_and_leave_before_what_they_read(start):
     # The Route of the program was there, without the Service to express it.
     assert [change.kind for change in result.changes] == [
         "configMap",
-        "deployment",
         "service",
+        "deployment",
         "job",
     ]
     assert ended(engine).result.value == "succeeded"

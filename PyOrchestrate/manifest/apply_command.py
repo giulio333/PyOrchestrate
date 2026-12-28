@@ -80,7 +80,11 @@ def _wait(address: str, names: list[str], seconds: float) -> None:
             status = _call(address, "workload_status", [name], _ANSWER_TIMEOUT)
             if not _is_ready(status):
                 ready = f"{status['available']}/{status['desired_replicas']}"
-                waiting.append(f"{name} ({ready} ready)")
+                missing = "".join(
+                    f", {item['name']} {item['reason']}"
+                    for item in status.get("waiting_for", ())
+                )
+                waiting.append(f"{name} ({ready} ready{missing})")
         if not waiting:
             return
         if monotonic() >= deadline:

@@ -15,6 +15,7 @@ from PyOrchestrate.core.workloads.config_map import (
 )
 from PyOrchestrate.core.workloads.spec import (
     Declaration,
+    DeploymentSpec,
     JobSpec,
     PreparedSpec,
 )
@@ -132,6 +133,15 @@ def _written_fields(document: Mapping[str, object], name: str) -> set[str]:
     assert isinstance(deployments, Mapping)  # The document was compiled.
     entry = deployments[name]
     return {*entry.get("config", {}), *entry.get("configRefs", {})}
+
+
+def _dependency_details(
+    old: tuple[str, ...], new: DeploymentSpec | JobSpec
+) -> list[str]:
+    if old == new.depends_on:
+        return []
+    names = " and ".join(new.depends_on)
+    return [f"depends on {names}" if names else "depends on nothing"]
 
 
 def _touched(jobs: list[str]) -> ManifestConflict:
@@ -370,11 +380,15 @@ class ManifestRuntime:
             raise ManifestConflict(f"removing resources requires prune: {names}")
         resize = self._resize(now.max_workers, wanted.max_workers)
         grows = wanted.max_workers > now.max_workers
+        services = self._services(wanted, now)
         return [
             *(resize if grows else ()),
             *self._config_maps(wanted, now),
+            # New Services first: a replica may call one as soon as what it depends
+            # on is ready. One that moves waits for the workload it moves to.
+            *(step for step in services if step.change.action == "create"),
             *self._deployments(wanted, document, now, live),
-            *self._services(wanted, now),
+            *(step for step in services if step.change.action != "create"),
             *self._routes(wanted, now),
             *self._jobs(wanted, live),
             *removals,
@@ -478,14 +492,21 @@ class ManifestRuntime:
                 action = "update"
                 details = [] if old.managed else ["managed by the manifest from now on"]
                 if item.prepared is not None:
-                    details += self._job_details(old, item.spec)
-                    details.append("used by the next run")
+                    if edits := self._job_details(old, item.spec):
+                        details += [*edits, "used by the next run"]
+                    # Also what an open run waits for, unlike the rest.
+                    details += _dependency_details(old.depends_on, item.spec)
             if not details:
                 continue
             run = (
                 partial(self.orchestrator._manage_job, name)
                 if item.prepared is None
-                else partial(self.orchestrator._accept, item.prepared, managed=True)
+                else partial(
+                    self.orchestrator._accept,
+                    item.prepared,
+                    managed=True,
+                    check_cycles=False,
+                )
             )
             steps.append(_Step(Change("job", name, action, ", ".join(details)), run))
         return steps
@@ -532,6 +553,7 @@ class ManifestRuntime:
                 details = [reason] if reason is not None else []
                 if old.replicas != replicas:
                     details.append(f"replicas {old.replicas} -> {replicas}")
+                details += _dependency_details(old.depends_on, item.spec)
                 assert item.declaration is not None
                 if not rollout and (
                     _sources(old.declaration, lost) != _sources(item.declaration, lost)
@@ -541,7 +563,9 @@ class ManifestRuntime:
                 continue
 
             def run(name=name, item=item, rollout=rollout) -> None:
-                self.orchestrator._accept(item)
+                # The document has no cycle, but this change alone may form one
+                # with those that are still to come.
+                self.orchestrator._accept(item, check_cycles=False)
                 if rollout:
                     self.orchestrator.rollout(name)
 
