@@ -91,7 +91,10 @@ workload at `/workloads/<name>`, the [agent classes](#agents) at `/agents`, the 
 [manifest](#edit-the-running-configuration) at `/manifest`. The
 pages hold no data, so they open without a token; the data comes from the
 [API](#available-endpoints). The header leads to Map, Agents, History, Logs and Manifest, has a
-search over workload and agent names, and shows the address of the orchestrator.
+search over workload and agent names, and shows the address of the orchestrator with
+the PyOrchestrate version it runs. When `pyorchestrate-web` runs another version, both
+are shown, as `0.3.0 ≠ 0.4.0`: the orchestrator first. Where the orchestrator does not
+allow `commands`, it says `version unknown`.
 While a manifest is previewed or applied it says `Previewing` or `Applying`
 instead: until the orchestrator answers, every page stands still.
 
@@ -767,6 +770,7 @@ curl http://127.0.0.1:8000/api/console
 | Field | Description |
 |---|---|
 | `version` | PyOrchestrate version of the web server |
+| `orchestrator_version` | PyOrchestrate version of the orchestrator, `null` when it does not allow `commands` |
 | `socket` | Orchestrator address, the value of `--socket` |
 | `can_scale` | `--allow-control` is set and the orchestrator allows `scale_workload` |
 | `can_cancel` | `--allow-control` is set and the orchestrator allows `cancel_job` |

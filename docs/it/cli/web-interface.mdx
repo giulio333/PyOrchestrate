@@ -89,7 +89,10 @@ Il server ha queste pagine: Overview in `/`, [Map](#map) in `/map`, una pagina p
 [manifest](#modificare-la-configurazione-in-esecuzione) in `/manifest`. Le pagine non
 contengono dati, quindi si aprono senza token; i dati arrivano dall'[API](#endpoint-disponibili).
 L'intestazione porta a Map, Agents, History, Logs e Manifest, permette di cercare tra i nomi di
-workload e agent e mostra l'indirizzo dell'orchestrator.
+workload e agent e mostra l'indirizzo dell'orchestrator con la versione di PyOrchestrate
+che esegue. Se `pyorchestrate-web` esegue un'altra versione, le mostra entrambe, come
+`0.3.0 ≠ 0.4.0`: prima quella dell'orchestrator. Dove l'orchestrator non consente
+`commands`, scrive `version unknown`.
 Durante l'anteprima o l'applicazione di un manifest mostra invece `Previewing` o `Applying`:
 finché l'orchestrator non risponde, tutte le pagine restano ferme.
 
@@ -743,6 +746,7 @@ curl http://127.0.0.1:8000/api/console
 | Campo | Descrizione |
 |---|---|
 | `version` | Versione di PyOrchestrate del server web |
+| `orchestrator_version` | Versione di PyOrchestrate dell'orchestrator, `null` se non consente `commands` |
 | `socket` | Indirizzo dell'orchestrator, il valore di `--socket` |
 | `can_scale` | `--allow-control` è impostato e l'orchestrator consente `scale_workload` |
 | `can_cancel` | `--allow-control` è impostato e l'orchestrator consente `cancel_job` |

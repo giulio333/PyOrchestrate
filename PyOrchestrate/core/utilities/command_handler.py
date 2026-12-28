@@ -15,6 +15,7 @@ from PyOrchestrate.core.workloads.state import WorkloadSnapshot
 from PyOrchestrate.core.orchestrator.memory import AgentLifecycleState
 from typing import TYPE_CHECKING, Any, Dict, List, Set
 
+from PyOrchestrate import __version__
 from PyOrchestrate.core.capabilities.service import (
     MAX_SERVICE_TIMEOUT,
     valid_name,
@@ -992,6 +993,7 @@ class CommandHandler:
         """List allowed commands for this orchestrator instance."""
         try:
             return {
+                "version": __version__,
                 "allowed_commands": sorted(list(self.allowed_commands)),
                 "total_available_commands": sorted(
                     list(CommandPermissions.ALL_COMMANDS)

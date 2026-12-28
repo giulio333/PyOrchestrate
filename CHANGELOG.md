@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The header of the web console shows the PyOrchestrate version of the orchestrator
+  next to its address, and both versions when `pyorchestrate-web` runs another one.
+  The `commands` command answers with `version`, and `/api/console` has
+  `orchestrator_version`.
+
 - The web console shows what each workload offers. On the Map the names of its
   capabilities are under it, and pointing at it lists them. The page of a workload
   and the page of an agent class have a **Capabilities** section with the arguments,

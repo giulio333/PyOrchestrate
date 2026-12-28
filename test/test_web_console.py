@@ -16,6 +16,7 @@ from PyOrchestrate import (
     Orchestrator,
     __version__,
 )
+from PyOrchestrate.core.utilities import command_handler
 from PyOrchestrate.core.utilities.command_handler import (
     CommandException,
     CommandPermissions,
@@ -66,6 +67,11 @@ def web(address: str, **config) -> TestClient:
     return TestClient(create_app(WebServerConfig(socket_path=address, **config)))
 
 
+def refuses_commands(allowed) -> bool:
+    """Whether these allowed commands leave out `commands`."""
+    return isinstance(allowed, set) and "commands" not in allowed
+
+
 @pytest.mark.parametrize(
     "allow_control, allowed, can, reason",
     [
@@ -93,6 +99,8 @@ def test_console_says_what_can_be_done(allow_control, allowed, can, reason):
     assert response.status_code == 200, response.text
     assert response.json() == {
         "version": __version__,
+        # Told by `commands`: without it there is no telling.
+        "orchestrator_version": None if refuses_commands(allowed) else __version__,
         "socket": address,
         "can_scale": "scale" in can,
         "can_cancel": "cancel" in can,
@@ -101,6 +109,16 @@ def test_console_says_what_can_be_done(allow_control, allowed, can, reason):
         "can_invoke_side_effects": allow_control and allowed in (None, "development"),
         "read_only": reason,
     }
+
+
+def test_console_tells_the_version_of_the_orchestrator(monkeypatch):
+    """The two can run from different installations."""
+    monkeypatch.setattr(command_handler, "__version__", "9.9.9")
+    with running() as orchestrator:
+        with web(orchestrator.config.command_zmq_address) as client:
+            answer = client.get("/api/console").json()
+
+    assert (answer["version"], answer["orchestrator_version"]) == (__version__, "9.9.9")
 
 
 def test_console_needs_the_token_when_there_is_one():

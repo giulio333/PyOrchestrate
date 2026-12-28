@@ -18,7 +18,7 @@
 }
 
 .search {
-    flex: 1 1 260px;
+    flex: 1 1 180px;
     max-width: 420px;
 }
 
@@ -72,10 +72,22 @@
     font-size: 13px;
 }
 
-.link span {
+/* A long address is cut, never the version after it. */
+.address {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.version,
+.differ {
+    flex: none;
+    white-space: nowrap;
+}
+
+.differ {
+    color: var(--bad);
+    font-weight: 700;
 }
 
 .link::before {

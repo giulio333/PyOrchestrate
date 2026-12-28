@@ -10,6 +10,7 @@ import { time } from '../ui/format';
 import { Header, type PageName } from '../ui/Header';
 import { ReadingProvider } from '../ui/motion';
 import { Notice } from '../ui/Notice';
+import { versionsText } from '../ui/versions';
 import { lastPart } from './Agents/words';
 import { focusHeading } from './focus';
 import { useBusy } from './Manifest/useDraft';
@@ -114,6 +115,7 @@ export function Shell() {
         <ReadingProvider value={data?.clock.local}>
             <Header current={current} home={home} lost={lost} doing={busy ? DOING[busy] : undefined}
                 address={shown && info?.socket.replace(/^tcp:\/\//, '')}
+                versions={info && versionsText(info.version, info.orchestrator_version)}
                 search={shown && <SearchBox workloads={shown.workloads} agents={shown.agents} />} />
             {gate.asking
                 ? <Token waiting={gate.waiting} refusal={gate.refusal} onSend={gate.send} />

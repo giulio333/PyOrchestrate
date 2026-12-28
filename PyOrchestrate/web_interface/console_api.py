@@ -54,12 +54,12 @@ def data_of(answer: dict[str, Any]) -> Any:
     return answer["data"]
 
 
-def _allowed_commands(client: "OrchestratorClient") -> list[str] | None:
-    """Return the commands the orchestrator accepts, None if it will not say."""
+def _commands_of(client: "OrchestratorClient") -> dict[str, Any] | None:
+    """Return the version and the allowed commands, None if it will not say."""
     answer = client.send_command("commands")
     if answer.get("code") == 403:
         return None
-    return data_of(answer)["allowed_commands"]
+    return data_of(answer)
 
 
 #: Timeout of a capability that does not tell its own: the one of ``@capability``.
@@ -126,9 +126,10 @@ def add_console_routes(
 
     @app.get("/api/console", dependencies=protected)
     def get_console() -> dict[str, Any]:
-        """Return the version, the orchestrator address and what can be changed."""
+        """Return the versions, the orchestrator address and what can be changed."""
         # Asked even without control: a missing orchestrator is always a 503.
-        allowed = _allowed_commands(client)
+        commands = _commands_of(client)
+        allowed = None if commands is None else commands["allowed_commands"]
         can_scale = allow_control and "scale_workload" in (allowed or ())
         can_cancel = allow_control and "cancel_job" in (allowed or ())
         can_run = allow_control and "run_job" in (allowed or ())
@@ -142,6 +143,7 @@ def add_console_routes(
         can_invoke = allow_control and "invoke" in (allowed or ())
         return {
             "version": __version__,
+            "orchestrator_version": None if commands is None else commands["version"],
             "socket": socket,
             "can_scale": can_scale,
             "can_cancel": can_cancel,

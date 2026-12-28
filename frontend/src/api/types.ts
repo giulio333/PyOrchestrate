@@ -64,7 +64,10 @@ export interface HistoryEvent {
 }
 
 export interface ConsoleInfo {
+    /** Of the console: the package `pyorchestrate-web` runs from. */
     version: string;
+    /** Null when the orchestrator will not tell it. */
+    orchestrator_version: string | null;
     socket: string;
     can_scale: boolean;
     can_cancel: boolean;
