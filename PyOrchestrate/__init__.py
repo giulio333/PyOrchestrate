@@ -24,6 +24,7 @@ __all__ = ["__version__"]
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from PyOrchestrate.core.attempt import OutcomeKind as OutcomeKind
     from PyOrchestrate.core.capabilities.service import ServiceSpec as ServiceSpec
     from PyOrchestrate.core.workloads.config_map import (
         ConfigMapRef as ConfigMapRef,
@@ -34,6 +35,9 @@ if TYPE_CHECKING:
     from PyOrchestrate.core.orchestrator.orchestrator import (
         Orchestrator as Orchestrator,
         RunMode as RunMode,
+    )
+    from PyOrchestrate.core.utilities.event import (
+        OrchestratorEvent as OrchestratorEvent,
     )
     from PyOrchestrate.core.workloads.spec import (
         AgentTemplate as AgentTemplate,
@@ -60,6 +64,8 @@ __all__ += [
     "ConfigMapSpec",
     "ConfigValue",
     "Orchestrator",
+    "OrchestratorEvent",
+    "OutcomeKind",
     "RunMode",
     "AgentTemplate",
     "DeploymentSpec",
@@ -89,4 +95,13 @@ def __getattr__(name: str):
         return getattr(import_module("PyOrchestrate.core.workloads.spec"), name)
     if name in {"WorkloadSnapshot", "RevisionCount"}:
         return getattr(import_module("PyOrchestrate.core.workloads.state"), name)
+    if name == "OrchestratorEvent":
+        return getattr(import_module("PyOrchestrate.core.utilities.event"), name)
+    if name == "OutcomeKind":
+        return getattr(import_module("PyOrchestrate.core.attempt"), name)
     raise AttributeError(name)
+
+
+def __dir__() -> list[str]:
+    """List the public names too, that are loaded on first use."""
+    return sorted(set(globals()) | set(__all__))

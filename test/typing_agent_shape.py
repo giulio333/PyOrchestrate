@@ -13,8 +13,7 @@ whose body is trivial makes that call a `safe-super` error in annotated code.
 
 from typing import TYPE_CHECKING
 
-from PyOrchestrate.core.agent import (
-    AgentProtocol,
+from PyOrchestrate.agent import (
     BaseProcessAgent,
     BaseThreadAgent,
     LoopingProcessAgent,
@@ -24,6 +23,7 @@ from PyOrchestrate.core.agent import (
     PoolProcessAgent,
     PoolThreadAgent,
 )
+from PyOrchestrate.core.agent import AgentProtocol
 from PyOrchestrate.core.agent.base_agent import AgentPlugin
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, WorkloadSpec
 from PyOrchestrate.core.orchestrator.memory import AgentEntry
