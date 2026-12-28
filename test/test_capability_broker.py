@@ -350,13 +350,12 @@ def test_process_that_dies_leaves_the_line_to_the_next_one(proc_orch):
 
     assert dying.join().error.code == 502
     assert [call.join().result for call in in_line] == ["0", "1"]
-    channel = proc_orch.memory.get_agent("proc").capability_channel
 
     started = time.monotonic()
     proc_orch.shutdown()
 
     assert time.monotonic() - started < 10.0
-    assert channel is not None and channel._closed
+    assert proc_orch.msg_channel.closed
 
 
 def test_stop_during_a_call_longer_than_agent_stop_timeout():

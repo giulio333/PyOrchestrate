@@ -1,24 +1,47 @@
-"""The agent side of capabilities: the per-generation queue and its server."""
+"""The agent side of capabilities: the line of each attempt and its server."""
 
 import threading
 import time
 from datetime import datetime
 from typing import Any, Callable, Optional
+from uuid import uuid4
 
 import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec
 from PyOrchestrate.core.agent import LoopingProcessAgent, LoopingThreadAgent
+from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.capabilities import capability, capability_request
 from PyOrchestrate.core.orchestrator.memory import AgentEntry
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
+from PyOrchestrate.core.utilities.agent_line import (
+    AgentHub,
+    ProcessLink,
+    ThreadLink,
+)
 from PyOrchestrate.core.utilities.event import AgentEvent
 from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
 
 RESULT = AgentEvent.CAPABILITY_RESULT.value
 
 
+class Line:
+    """The line of an agent started by hand, on the side of the orchestrator."""
+
+    def __init__(self, process: bool) -> None:
+        self.hub = AgentHub()
+        self.key = AttemptKey(uuid4(), 1)
+        self.link = self.hub.open(self.key, process)
+
+    def tell(self, msg: ServiceMessage) -> None:
+        self.hub.tell(self.key, msg)
+
+    def receive(self, timeout: float) -> Optional[ServiceMessage]:
+        return self.hub.receive(timeout)
+
+
 class Echo(LoopingThreadAgent):
+    line: Line
     calls = 0
     slow_started = threading.Event()
 
@@ -93,7 +116,7 @@ class ExplicitInit(LoopingThreadAgent):
         plugin=None,
         control_events=None,
         state_events=None,
-        msg_channel=None,
+        link=None,
         generation_id=0,
     ):
         super().__init__(
@@ -102,7 +125,7 @@ class ExplicitInit(LoopingThreadAgent):
             plugin=plugin,
             control_events=control_events,
             state_events=state_events,
-            msg_channel=msg_channel,
+            link=link,
             generation_id=generation_id,
         )
 
@@ -116,29 +139,36 @@ def request(capability: str, args: dict, request_id: str = "r1", ttl: float = 5.
 
 
 def wait_for(
-    channel: MessageChannel,
+    line: Line,
     predicate: Callable[[ServiceMessage], bool],
     timeout: float = 5.0,
 ) -> Optional[ServiceMessage]:
     """Return the first message matching ``predicate``, or None at the timeout."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        msg = channel.receive(timeout=0.05)
+        msg = line.receive(timeout=0.05)
         if msg is not None and predicate(msg):
             return msg
     return None
+
+
+def wait_until(condition: Callable[[], object], timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
 
 
 def is_result(msg: ServiceMessage) -> bool:
     return msg.payload.get("event") == RESULT
 
 
-def collect(channel: MessageChannel, until_event: str, timeout: float = 5.0):
+def collect(line: Line, until_event: str, timeout: float = 5.0):
     """Collect every message up to and including the one with ``until_event``."""
     seen: list[ServiceMessage] = []
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        msg = channel.receive(timeout=0.05)
+        msg = line.receive(timeout=0.05)
         if msg is None:
             continue
         seen.append(msg)
@@ -152,11 +182,9 @@ def make_agent():
     agents: list[Echo] = []
 
     def make(**attributes: Any) -> Echo:
-        agent = Echo(
-            name="echo",
-            msg_channel=MessageChannel("thread"),
-            capability_channel=MessageChannel("thread"),
-        )
+        line = Line(process=False)
+        agent = Echo(name="echo", link=line.link)
+        agent.line = line
         for key, value in attributes.items():
             setattr(agent, key, value)
         agents.append(agent)
@@ -176,9 +204,9 @@ def started(agent: Echo) -> Echo:
 
 def test_answers_a_request_with_the_encoded_result(make_agent):
     agent = started(make_agent())
-    agent.capability_channel.send("", request("echo", {"zone": "B", "times": 2}))
+    agent.line.tell(request("echo", {"zone": "B", "times": 2}))
 
-    reply = wait_for(agent.msg_channel, is_result)
+    reply = wait_for(agent.line, is_result)
 
     assert reply is not None
     assert reply.type == "STATUS"
@@ -191,11 +219,11 @@ def test_answers_a_request_with_the_encoded_result(make_agent):
 
 def test_method_exception_becomes_error_and_agent_keeps_serving(make_agent):
     agent = started(make_agent())
-    agent.capability_channel.send("", request("explode", {}, "r1"))
-    agent.capability_channel.send("", request("echo", {"zone": "A"}, "r2"))
+    agent.line.tell(request("explode", {}, "r1"))
+    agent.line.tell(request("echo", {"zone": "A"}, "r2"))
 
-    failed = wait_for(agent.msg_channel, is_result)
-    served = wait_for(agent.msg_channel, is_result)
+    failed = wait_for(agent.line, is_result)
+    served = wait_for(agent.line, is_result)
 
     assert failed is not None and served is not None
     assert failed.payload["request_id"] == "r1"
@@ -211,9 +239,9 @@ def test_method_exception_becomes_error_and_agent_keeps_serving(make_agent):
 
 def test_unknown_capability_is_an_error(make_agent):
     agent = started(make_agent())
-    agent.capability_channel.send("", request("missing", {}))
+    agent.line.tell(request("missing", {}))
 
-    reply = wait_for(agent.msg_channel, is_result)
+    reply = wait_for(agent.line, is_result)
 
     assert reply is not None
     assert reply.payload["ok"] is False
@@ -223,9 +251,9 @@ def test_unknown_capability_is_an_error(make_agent):
 
 def test_non_json_result_is_an_error_naming_the_type(make_agent):
     agent = started(make_agent())
-    agent.capability_channel.send("", request("stamp", {}))
+    agent.line.tell(request("stamp", {}))
 
-    reply = wait_for(agent.msg_channel, is_result)
+    reply = wait_for(agent.line, is_result)
 
     assert reply is not None
     assert reply.payload["ok"] is False
@@ -236,9 +264,9 @@ def test_non_json_result_is_an_error_naming_the_type(make_agent):
 def test_expired_request_is_not_executed(make_agent):
     Echo.calls = 0
     agent = started(make_agent())
-    agent.capability_channel.send("", request("bump", {}, ttl=-1))
+    agent.line.tell(request("bump", {}, ttl=-1))
 
-    reply = wait_for(agent.msg_channel, is_result, timeout=0.5)
+    reply = wait_for(agent.line, is_result, timeout=0.5)
 
     assert reply is None
     assert Echo.calls == 0
@@ -247,13 +275,13 @@ def test_expired_request_is_not_executed(make_agent):
 def test_stop_waits_for_the_call_in_progress(make_agent):
     Echo.slow_started.clear()
     agent = started(make_agent())
-    agent.capability_channel.send("", request("slow", {"seconds": 1.0}))
+    agent.line.tell(request("slow", {"seconds": 1.0}))
     assert Echo.slow_started.wait(timeout=5)
 
     agent.stop()
     agent.join(timeout=5)
 
-    seen = collect(agent.msg_channel, AgentEvent.AGENT_CLOSE.value)
+    seen = collect(agent.line, AgentEvent.AGENT_CLOSE.value)
     results = [msg for msg in seen if is_result(msg)]
     assert len(results) == 1
     assert results[0].payload["ok"] is True
@@ -264,15 +292,15 @@ def test_requests_still_queued_at_stop_are_not_executed(make_agent):
     Echo.calls = 0
     Echo.slow_started.clear()
     agent = started(make_agent())
-    agent.capability_channel.send("", request("slow", {"seconds": 0.5}, "r1"))
-    agent.capability_channel.send("", request("bump", {}, "r2"))
-    agent.capability_channel.send("", request("bump", {}, "r3"))
+    agent.line.tell(request("slow", {"seconds": 0.5}, "r1"))
+    agent.line.tell(request("bump", {}, "r2"))
+    agent.line.tell(request("bump", {}, "r3"))
     assert Echo.slow_started.wait(timeout=5)
 
     agent.stop()
     agent.join(timeout=5)
 
-    seen = collect(agent.msg_channel, AgentEvent.AGENT_CLOSE.value)
+    seen = collect(agent.line, AgentEvent.AGENT_CLOSE.value)
     answered = [msg.payload["request_id"] for msg in seen if is_result(msg)]
     assert answered == ["r1"]
     assert Echo.calls == 0
@@ -281,9 +309,9 @@ def test_requests_still_queued_at_stop_are_not_executed(make_agent):
 def test_server_starts_after_setup(make_agent):
     agent = make_agent(setup_delay=0.5)
     agent.start()
-    agent.capability_channel.send("", request("ready", {}))
+    agent.line.tell(request("ready", {}))
 
-    reply = wait_for(agent.msg_channel, is_result)
+    reply = wait_for(agent.line, is_result)
 
     assert reply is not None
     assert reply.payload["ok"] is True
@@ -295,7 +323,7 @@ def test_server_is_listening_when_ready_is_sent(make_agent):
     agent.start()
 
     ready = wait_for(
-        agent.msg_channel,
+        agent.line,
         lambda msg: msg.payload.get("event") == AgentEvent.AGENT_READY.value,
     )
 
@@ -304,13 +332,13 @@ def test_server_is_listening_when_ready_is_sent(make_agent):
     assert "echo-capabilities" in names
 
 
-def test_agent_without_capability_channel_serves_nothing():
-    agent = Echo(name="no-channel", msg_channel=MessageChannel("thread"))
+def test_agent_without_an_orchestrator_serves_nothing():
+    agent = Echo(name="alone")
     agent.start()
     try:
         assert agent.state_events.ready_event.wait(timeout=5)
         names = {thread.name for thread in threading.enumerate()}
-        assert "no-channel-capabilities" not in names
+        assert "alone-capabilities" not in names
     finally:
         agent.stop()
         agent.join(timeout=5)
@@ -350,61 +378,84 @@ def test_entry_exposes_the_capabilities_of_its_class(orchestrator):
         "slow",
         "ready",
     }
-    assert entry.capability_channel is None
 
 
-def test_each_generation_gets_a_fresh_queue():
-    entry = AgentEntry(Echo, "echo", msg_channel=MessageChannel("thread"))
+def ready_agent(orchestrator: Orchestrator, but: list[AttemptKey]) -> AgentEntry:
+    """Return the agent of the workload "orchestrated", once it is a new attempt."""
 
-    entry._initialize_instance()
-    first = entry.capability_channel
-    entry._initialize_instance()
-    second = entry.capability_channel
+    def ready() -> list[AgentEntry]:
+        return [
+            entry
+            for entry in orchestrator.memory.agents
+            if orchestrator.capability_broker.is_ready(entry.name)
+            and entry.current_attempt_key not in but
+        ]
 
-    assert first is not None and second is not None
-    assert first is not second
-    assert first.a_type == "thread"
-    assert entry.instance.capability_channel is second
-
-
-def test_a_process_generation_queue_is_discarded_on_the_next_one():
-    entry = AgentEntry(
-        ProcessEcho, "process-echo", msg_channel=MessageChannel("process")
-    )
-
-    entry._initialize_instance()
-    first = entry.capability_channel
-    assert first is not None and first.a_type == "process"
-    first.send("", request("echo", {"zone": "never read"}))
-    entry._initialize_instance()
-
-    assert first.closed
-    assert entry.capability_channel is not first
-    entry.capability_channel.discard()
+    wait_until(ready)
+    return ready()[0]
 
 
-def test_orchestrated_agent_receives_its_generation_queue(orchestrator):
+@pytest.mark.parametrize(
+    "agent, link", [(Echo, ThreadLink), (ProcessEcho, ProcessLink)]
+)
+def test_each_attempt_gets_a_line_of_its_own(orchestrator, agent, link):
+    orchestrator.start()
+    hub = orchestrator.msg_channel
+    keys: list[AttemptKey] = []
+    for _ in range(2):
+        orchestrator.apply(DeploymentSpec("orchestrated", AgentTemplate(agent), 1))
+        entry = ready_agent(orchestrator, keys)
+        key = entry.current_attempt_key
+        hub.tell(key, request("echo", {"zone": "A"}))
+        assert type(entry.instance._pyorchestrate_link) is link
+
+        orchestrator.scale("orchestrated", 0)
+        wait_until(lambda: not orchestrator.memory.agents)
+
+        with pytest.raises(ValueError):
+            hub.tell(key, request("echo", {"zone": "too late"}))
+        keys.append(key)
+
+    assert keys[0] != keys[1]
+    assert not hub._lines and not hub._threads
+
+
+def test_requests_left_by_an_attempt_never_reach_the_next_one(orchestrator):
+    Echo.calls = 0
+    Echo.slow_started.clear()
+    orchestrator.start()
+    orchestrator.apply(DeploymentSpec("orchestrated", AgentTemplate(Echo), 1))
+    key = ready_agent(orchestrator, []).current_attempt_key
+    for left in (request("slow", {"seconds": 0.5}), request("bump", {}, "r2")):
+        orchestrator.msg_channel.tell(key, left)
+    assert Echo.slow_started.wait(timeout=5)
+
+    orchestrator.scale("orchestrated", 0)
+    orchestrator.scale("orchestrated", 1)
+    ready_agent(orchestrator, [key])
+    wait_until(lambda: len(orchestrator.memory.agents) == 1)
+    time.sleep(0.2)
+
+    assert Echo.calls == 0
+
+
+def test_orchestrated_agent_with_capabilities_serves_them(orchestrator):
     orchestrator.start()
     orchestrator.apply(DeploymentSpec("orchestrated", AgentTemplate(Echo), 1))
     entry = orchestrator.memory.get_agent("orchestrated")
     assert entry.state_events.ready_event.wait(timeout=5)
 
-    assert entry.capability_channel is not None
-    assert entry.capability_channel.a_type == "thread"
-    assert entry.instance.capability_channel is entry.capability_channel
     names = {thread.name for thread in threading.enumerate()}
     assert "orchestrated-capabilities" in names
 
 
-def test_agent_without_capabilities_gets_no_channel(orchestrator):
+def test_agent_without_capabilities_starts_no_thread_for_them(orchestrator):
     orchestrator.start()
     orchestrator.apply(DeploymentSpec("plain", AgentTemplate(Plain), 1))
     entry = orchestrator.memory.get_agent("plain")
     assert entry.state_events.ready_event.wait(timeout=5)
 
     assert entry.capabilities == {}
-    assert entry.capability_channel is None
-    assert entry.instance.capability_channel is None
     names = {thread.name for thread in threading.enumerate()}
     assert "plain-capabilities" not in names
 
@@ -419,18 +470,13 @@ def test_agent_with_explicit_init_without_kwargs_still_starts(orchestrator):
 
 
 def test_process_agent_serves_a_capability():
-    msg_channel = MessageChannel("process")
-    capability_channel = MessageChannel("process")
-    agent = ProcessEcho(
-        name="process-echo",
-        msg_channel=msg_channel,
-        capability_channel=capability_channel,
-    )
+    line = Line(process=True)
+    agent = ProcessEcho(name="process-echo", link=line.link)
     agent.start()
     try:
-        capability_channel.send("", request("echo", {"zone": "P", "times": 3}))
+        line.tell(request("echo", {"zone": "P", "times": 3}))
 
-        reply = wait_for(msg_channel, is_result, timeout=15)
+        reply = wait_for(line, is_result, timeout=15)
 
         assert reply is not None
         assert reply.payload["ok"] is True
@@ -441,8 +487,7 @@ def test_process_agent_serves_a_capability():
         if agent.is_alive():
             agent.terminate()
             agent.join(timeout=5)
-        capability_channel.discard()
-        msg_channel.close()
+        line.hub.close()
 
 
 def test_discard_does_not_block_on_unread_requests():

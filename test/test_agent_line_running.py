@@ -1,0 +1,144 @@
+"""The lines between the agents and a running orchestrator."""
+
+import gc
+import multiprocessing
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+from threading import Thread
+import time
+
+import psutil
+import pytest
+
+from PyOrchestrate import AgentTemplate, DeploymentSpec, ServiceSpec
+from PyOrchestrate.core.agent import BaseProcessAgent
+from PyOrchestrate.core.capabilities import capability
+from test.submitting import invoke
+from test.test_internal_service import running_engine
+
+RUNNER = Path(__file__).with_name("orphan_runner.py")
+METHODS = [
+    method
+    for method in ("spawn", "fork", "forkserver")
+    if method in multiprocessing.get_all_start_methods()
+]
+
+
+class Plain(BaseProcessAgent):
+    def execute(self):
+        super().execute()
+        self.control_events.stop_event.wait()
+
+
+class Echo(Plain):
+    @capability(description="Return the text", timeout=20)
+    def echo(self, text: str) -> str:
+        return text
+
+
+def wait_until(condition, timeout: float = 20) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() >= deadline:
+            raise TimeoutError("condition did not become true")
+        time.sleep(0.01)
+
+
+def deploy(engine, name: str, agent, replicas: int = 1) -> None:
+    engine.apply_service(ServiceSpec(name, name))
+    engine.apply(DeploymentSpec(name, AgentTemplate(agent), replicas))
+    wait_until(lambda: engine.workload(name).ready == replicas)
+
+
+def echo(engine, service: str, text: str) -> str:
+    return invoke(
+        engine,
+        service,
+        "echo",
+        {"text": text},
+        allow_side_effects=False,
+        timeout=20,
+    )
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGSTOP"), reason="needs SIGSTOP")
+def test_frozen_replica_does_not_slow_down_the_others():
+    with running_engine() as engine:
+        deploy(engine, "frozen", Echo)
+        deploy(engine, "free", Echo)
+        pid = engine.memory.get_agent("frozen").instance.pid
+        big = "x" * 5_000_000
+        answers: list[str] = []
+        os.kill(pid, signal.SIGSTOP)
+        try:
+            caller = Thread(target=lambda: answers.append(echo(engine, "frozen", big)))
+            caller.start()
+            time.sleep(0.3)  # Its line is full, with most of the request to go.
+
+            started = time.monotonic()
+            for number in range(100):
+                assert echo(engine, "free", str(number)) == str(number)
+            assert time.monotonic() - started < 5
+            assert answers == []
+        finally:
+            os.kill(pid, signal.SIGCONT)
+        caller.join(20)
+        assert answers == [big]
+
+
+@pytest.mark.skipif(not hasattr(psutil.Process, "num_fds"), reason="needs POSIX")
+def test_line_takes_the_same_files_for_every_agent_and_gives_them_back():
+    process = psutil.Process()
+    with running_engine() as engine:
+        deploy(engine, "warm up", Echo)
+        echo(engine, "warm up", "")
+        gc.collect()  # Not in the middle: other tests may have left files to it.
+        taken = []
+        for name, agent in (("plain", Plain), ("serving", Echo)):
+            before = process.num_fds()
+            deploy(engine, name, agent, replicas=3)
+            taken.append(process.num_fds() - before)
+            engine.scale(name, 0)
+            wait_until(lambda: len(engine.memory.agents) == 1)
+            wait_until(lambda: process.num_fds() <= before)
+        assert taken[0] == taken[1]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="kills with a signal")
+@pytest.mark.parametrize("method", METHODS)
+def test_agent_does_not_wait_for_an_orchestrator_that_is_dead(method, tmp_path):
+    runner = subprocess.Popen(
+        [sys.executable, str(RUNNER), method, str(tmp_path)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    agents: list[psutil.Process] = []
+
+    def ended(agent: psutil.Process) -> bool:
+        # Nobody may be there to collect its exit code.
+        try:
+            return agent.status() == psutil.STATUS_ZOMBIE
+        except psutil.NoSuchProcess:
+            return True
+
+    try:
+        for name in ("first", "second"):
+            wait_until(lambda: list(tmp_path.glob(f"{name}.*")), 60)
+            pid = int(next(tmp_path.glob(f"{name}.*")).suffix[1:])
+            agents.append(psutil.Process(pid))
+        runner.kill()
+        runner.wait(10)
+
+        (tmp_path / "end first").touch()
+
+        wait_until(lambda: ended(agents[0]), 10)
+        assert not ended(agents[1])
+    finally:
+        runner.kill()
+        for agent in agents:
+            if not ended(agent):
+                agent.kill()

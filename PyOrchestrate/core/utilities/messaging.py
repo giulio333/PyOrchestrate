@@ -287,15 +287,6 @@ class ServiceMessage:
         return f"ServiceMessage(sender={self.sender}, type={self.type})"
 
 
-class MessageSender(Protocol):
-    """What an agent needs to send its messages."""
-
-    @property
-    def closed(self) -> bool: ...
-
-    def send(self, target: str, msg: ServiceMessage) -> None: ...
-
-
 # How long closing a ROUTER may wait for the messages already sent.
 _ROUTER_LINGER_MS = 500
 
@@ -607,10 +598,9 @@ class MessageChannel:
     def discard(self) -> None:
         """Close the channel without waiting for what this process queued.
 
-        For a process channel this process wrote to -- the orchestrator side of
-        a capability request queue -- `close()` would join the feeder thread,
-        which blocks while the reader is gone and the pipe still holds unread
-        messages. Here the feeder is cancelled first, so the call returns at
+        For a process channel this process wrote to, `close()` would join the
+        feeder thread, which blocks while the reader is gone and the pipe still
+        holds unread messages. Here the feeder is cancelled first, so the call returns at
         once and the unread messages are dropped. Other channel types are
         closed as `close()` does.
 

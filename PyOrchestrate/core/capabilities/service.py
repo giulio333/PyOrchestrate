@@ -4,7 +4,7 @@ from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import dataclass
 import json
-from threading import Lock, Thread
+from threading import Lock
 from time import time
 from typing import TYPE_CHECKING, Any, TypeGuard
 from uuid import uuid4
@@ -19,7 +19,7 @@ from PyOrchestrate.core.utilities.messaging import ServiceMessage
 
 if TYPE_CHECKING:
     from PyOrchestrate.core.agent.base_agent import BaseAgent
-    from PyOrchestrate.core.utilities.messaging import MessageChannel
+    from PyOrchestrate.core.utilities.agent_line import AgentLink
 
 
 @dataclass(frozen=True)
@@ -31,9 +31,8 @@ class ServiceSpec:
 
 
 MAX_SERVICE_TIMEOUT = 1e9
-_POLL_INTERVAL = 0.1
-# Enough for the reader to see that the client is closed; covers one idle poll.
-_CLOSE_JOIN = 0.5
+# How often a call that waits looks at whether the agent has to stop.
+_STOP_CHECK = 0.1
 
 
 def valid_name(value: object) -> TypeGuard[str]:
@@ -48,27 +47,27 @@ def valid_timeout(value: object) -> bool:
     )
 
 
-def _channel_closed() -> CapabilityError:
-    return CapabilityError("Service reply channel closed", 503)
+def _line_closed() -> CapabilityError:
+    return CapabilityError("The line with the orchestrator is closed", 503)
 
 
 class ServiceClient:
     """Synchronous outbound calls of one agent generation, from any thread.
 
-    A daemon thread, started by the first call, is the only reader of the reply
-    queue. It hands each reply to the call waiting for that ``request_id`` and
-    drops a reply nobody waits for any more. When the agent is asked to stop, or
-    ends, the waiting calls fail at once with 503 and no other call is accepted.
+    The link of the agent hands over each reply, for the call waiting for that
+    ``request_id``; one nobody waits for any more is dropped. When the agent is asked
+    to stop, or ends, the waiting calls fail at once with 503 and no other call is
+    accepted.
     """
 
-    def __init__(self, agent: "BaseAgent", replies: "MessageChannel"):
+    def __init__(self, agent: "BaseAgent", link: "AgentLink"):
         self._agent = agent
-        self._replies = replies
+        self._link = link
         # Guards the fields below: a call is registered or refused atomically,
-        # so none can be left waiting without a reader.
+        # so none can be left waiting once the client is closed.
         self._lock = Lock()
         self._waiting: dict[str, Future[Any]] = {}
-        self._reader: Thread | None = None
+        self._listening = False
         self._closed: Callable[[], CapabilityError] | None = None
 
     @property
@@ -76,11 +75,8 @@ class ServiceClient:
         return self._agent.control_events.stop_event.is_set()
 
     def close(self) -> None:
-        """Fail the waiting calls, refuse the next ones and end the reader."""
+        """Fail the waiting calls and refuse the next ones."""
         self._refuse_calls(AgentStoppingError)
-        reader = self._reader
-        if reader is not None:
-            reader.join(timeout=_CLOSE_JOIN)
 
     def call(
         self,
@@ -123,21 +119,30 @@ class ServiceClient:
         )
         reply = self._register(request_id)
         try:
-            try:
-                self._agent.send_message(msg)
-            except (EOFError, OSError, ValueError) as error:
-                raise _channel_closed() from error
-            try:
-                return reply.result(max(0.0, deadline - time()))
-            except TimeoutError:
+            self._agent.send_message(msg)
+            while True:
+                left = max(0.0, deadline - time())
+                try:
+                    return reply.result(min(_STOP_CHECK, left))
+                except TimeoutError:
+                    pass
+                error = self._reason_to_give_up(service, deadline)
+                if error is None:
+                    continue
                 if self._forget(request_id):
-                    raise CapabilityError(
-                        f"Service '{service}' call timed out", 504
-                    ) from None
-            # The reader took the call just before the deadline.
-            return reply.result()
+                    raise error
+                return reply.result()  # It was taken just before.
         finally:
             self._forget(request_id)
+
+    def _reason_to_give_up(
+        self, service: str, deadline: float
+    ) -> CapabilityError | None:
+        if self._stopping:
+            return AgentStoppingError()
+        if time() >= deadline:
+            return CapabilityError(f"Service '{service}' call timed out", 504)
+        return None
 
     def _register(self, request_id: str) -> "Future[Any]":
         with self._lock:
@@ -145,14 +150,11 @@ class ServiceClient:
                 raise self._closed()
             if self._stopping:
                 raise AgentStoppingError()
-            if self._reader is None:
-                reader = Thread(
-                    target=self._read_replies,
-                    name=f"{self._agent.name}-service-replies",
-                    daemon=True,
-                )
-                reader.start()
-                self._reader = reader
+            if not self._listening:
+                self._link.on_reply(self._receive)
+                self._listening = True
+            if self._link.closed:
+                raise _line_closed()
             reply: Future[Any] = Future()
             self._waiting[request_id] = reply
             return reply
@@ -162,24 +164,12 @@ class ServiceClient:
         with self._lock:
             return self._waiting.pop(request_id, None) is not None
 
-    def _read_replies(self) -> None:
-        reason: Callable[[], CapabilityError] = _channel_closed
-        try:
-            while self._closed is None:
-                if self._stopping:
-                    reason = AgentStoppingError
-                    return
-                msg = self._replies.receive(timeout=_POLL_INTERVAL)
-                if msg is not None:
-                    self._deliver(msg.payload)
-        except (EOFError, OSError, ValueError):
-            self._agent.logger.debug(
-                f"[{self._agent.name}] Service reply queue closed."
-            )
-        finally:
-            self._refuse_calls(reason)
-
-    def _deliver(self, payload: dict[str, Any]) -> None:
+    def _receive(self, msg: ServiceMessage | None) -> None:
+        """Hand a reply to the call that waits for it; None means no others come."""
+        if msg is None:
+            self._refuse_calls(AgentStoppingError if self._stopping else _line_closed)
+            return
+        payload = msg.payload
         with self._lock:
             reply = self._waiting.pop(str(payload.get("request_id")), None)
         if reply is None:

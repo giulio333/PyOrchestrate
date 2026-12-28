@@ -84,7 +84,7 @@ class ChannelHandler:
 
     Encapsulates thread lifecycle management for message processing,
     providing a clean interface for starting, stopping, and handling
-    messages from a MessageReceiver: a MessageChannel or the AgentInbox.
+    messages from a MessageReceiver: a MessageChannel or the AgentHub.
 
     This class follows the Single Responsibility Principle by managing
     only the thread lifecycle and message polling, delegating message

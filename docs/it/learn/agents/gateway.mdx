@@ -179,7 +179,7 @@ Gli errori restituiscono un codice stabile in `{"error":{"code":"..."}}`.
 | 422 | `capability_error` | Un [errore previsto](/it/learn/agents/expected-errors) della capability, vedi sotto |
 | 429 | `replicas_busy` | Le repliche compatibili non hanno capacità libera; a differenza di `call_service`, una richiesta non la aspetta |
 | 500 | `invocation_failed` | La capability è fallita o ha restituito un risultato non valido |
-| 502 | `replica_lost` | La replica selezionata è terminata o la sua coda è stata chiusa |
+| 502 | `replica_lost` | La replica selezionata è terminata o non era raggiungibile |
 | 503 | `service_unavailable` | Il broker è stato chiuso |
 | 504 | `deadline_exceeded` | Il tempo disponibile per la richiesta è scaduto |
 

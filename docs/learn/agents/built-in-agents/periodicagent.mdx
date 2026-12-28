@@ -75,12 +75,12 @@ sequenceDiagram
     participant Config as Config
     participant StateEvents as StateEvents
     participant ControlEvents as ControlEvents
-    participant MessageChannel as Message channel
+    participant Line as Line
     participant Orchestrator as Orchestrator
     participant Timer as PeriodicTimer
 
-    Agent->>MessageChannel: send(AGENT_START)
-    MessageChannel->>Orchestrator: forward message
+    Agent->>Line: send(AGENT_START)
+    Line->>Orchestrator: forward message
     Agent->>Config: validate_config()
     Agent->>ControlEvents: setup_event.wait()
     activate ControlEvents
@@ -88,8 +88,8 @@ sequenceDiagram
     deactivate ControlEvents
     Agent->>Agent: setup()
     Agent->>Timer: initialize PeriodicTimer
-    Agent->>MessageChannel: send(AGENT_READY)
-    MessageChannel->>Orchestrator: forward message
+    Agent->>Line: send(AGENT_READY)
+    Line->>Orchestrator: forward message
     Agent->>StateEvents: ready_event.set()
     Agent->>ControlEvents: execute_event.wait()
     activate ControlEvents
@@ -103,8 +103,8 @@ sequenceDiagram
         Timer-->>Agent: interval elapsed or stop requested
     end
     Agent->>Agent: on_close()
-    Agent->>MessageChannel: send(AGENT_CLOSE)
-    MessageChannel->>Orchestrator: forward message
+    Agent->>Line: send(AGENT_CLOSE)
+    Line->>Orchestrator: forward message
     Agent->>StateEvents: close_event.set()
 ```
 

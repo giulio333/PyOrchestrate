@@ -7,16 +7,18 @@ from pathlib import Path
 import signal
 import threading
 import time
+from uuid import uuid4
 
 import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, ServiceSpec
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
-from PyOrchestrate.core.attempt import OutcomeKind
+from PyOrchestrate.core.attempt import AttemptKey, OutcomeKind
 from PyOrchestrate.core.capabilities import CapabilityError, capability
+from PyOrchestrate.core.capabilities.errors import AgentStoppingError
 from PyOrchestrate.core.capabilities.service import ServiceClient
+from PyOrchestrate.core.utilities.agent_line import AgentHub
 from PyOrchestrate.core.utilities.event import OrchestratorEvent
-from PyOrchestrate.core.utilities.messaging import MessageChannel
 from test.submitting import invoke
 from test.test_internal_service import deploy, running_engine
 from test.test_workload_lifecycle import wait_for
@@ -485,20 +487,28 @@ def test_shutdown_ends_a_waiting_call(tmp_path, pool):
         assert engine.capability_broker._queued == []
 
 
-def out_of_threads(*_):
-    raise RuntimeError("can't start new thread")
+def break_line_of(engine, name, patch):
+    """Make the messages for an agent fail, and only those."""
+    broken = engine.memory.get_agent(name).current_attempt_key
+    tell = engine.msg_channel.tell
+
+    def fail_for_one(key, msg):
+        if key == broken:
+            raise OSError("broken line")
+        tell(key, msg)
+
+    patch.setattr(engine.msg_channel, "tell", fail_for_one)
 
 
 def test_failed_send_ends_the_call_and_frees_the_replica(tmp_path, monkeypatch):
     with reports_service(tmp_path, replicas=1) as engine:
         caller = start_caller(engine)
-        requests = engine.memory.get_agent("workers").capability_channel
 
         def call():
             return caller.call_service("reports", "meet", {"expected": 1}, timeout=2)
 
         with monkeypatch.context() as patch:
-            patch.setattr(requests, "send", out_of_threads)
+            break_line_of(engine, "workers", patch)
             assert outcome_of(call) == 502
         assert call() == "workers"
 
@@ -511,9 +521,8 @@ def test_failed_reply_does_not_hold_the_line(tmp_path, pool, monkeypatch):
         hold(pool, caller, tmp_path, "a")
         wait_in_line(pool, engine, caller, "b")
         waiting = wait_in_line(pool, engine, other, "c")
-        replies = engine.memory.get_agent("caller").service_replies
         with monkeypatch.context() as patch:
-            patch.setattr(replies, "send", out_of_threads)
+            break_line_of(engine, "caller", patch)
             engine.remove_service("reports")
             assert outcome_of(lambda: waiting.result(3)) == 404
 
@@ -566,16 +575,39 @@ def test_capability_and_execute_call_a_service_together(tmp_path, pool):
 
 
 def test_reply_at_the_deadline_is_returned(pool):
-    agent = Caller("caller")
-    client = ServiceClient(agent, MessageChannel("thread"))
+    hub = AgentHub()
+    link = hub.open(AttemptKey(uuid4(), 1), process=False)
+    client = ServiceClient(Caller("caller", link=link), link)
     call = pool.submit(client.call, "reports", "hold", {}, timeout=0.3)
-    request = agent.msg_channel.receive(timeout=5)
+    request = hub.receive(timeout=5)
     with client._lock:
-        # The reader takes the slot while the caller is giving up.
+        # The reply takes the slot while the caller is giving up.
         time.sleep(0.5)
         client._waiting.pop(request.payload["request_id"]).set_result("in time")
     assert call.result(5) == "in time"
     client.close()
+
+
+@pytest.mark.parametrize("stopping", [False, True])
+def test_waiting_call_fails_when_the_line_closes(pool, stopping):
+    hub = AgentHub()
+    link = hub.open(AttemptKey(uuid4(), 1))
+    agent = Caller("caller", link=link)
+    client = ServiceClient(agent, link)
+    call = pool.submit(client.call, "reports", "hold", {}, timeout=30)
+    wait_until(lambda: hub.receive(timeout=0.1) is not None, 5)
+    if stopping:
+        agent.control_events.stop_event.set()
+    hub.close()
+
+    with pytest.raises(CapabilityError) as error:
+        call.result(5)
+    assert error.value.code == 503
+    assert isinstance(error.value, AgentStoppingError) is stopping
+    with pytest.raises(CapabilityError) as error:
+        client.call("reports", "hold", {}, timeout=30)
+    assert error.value.code == 503
+    link.close()
 
 
 @pytest.mark.skipif(not hasattr(signal, "setitimer"), reason="needs setitimer")
@@ -586,7 +618,8 @@ def test_interrupted_wait_leaves_nothing_behind():
     def interrupt(*_):
         raise Interrupted
 
-    client = ServiceClient(Caller("caller"), MessageChannel("thread"))
+    link = AgentHub().open(AttemptKey(uuid4(), 1), process=False)
+    client = ServiceClient(Caller("caller", link=link), link)
     previous = signal.signal(signal.SIGALRM, interrupt)
     try:
         signal.setitimer(signal.ITIMER_REAL, 0.2)
@@ -640,14 +673,16 @@ def test_uncaught_stop_error_is_a_cancellation(tmp_path):
 
 
 def test_on_close_can_call_a_service_after_a_natural_end(tmp_path):
+    before = set(threading.enumerate())
     with reports_service(tmp_path) as engine:
         config = ClosingCaller.Config(folder=tmp_path)
         engine.apply(JobSpec("caller", AgentTemplate(ClosingCaller, config)))
         assert read_outcome(tmp_path, timeout=5).startswith("workers")
         wait_until(lambda: engine.workload("caller").result is not None, 5)
         assert engine.workload("caller").result is OutcomeKind.SUCCEEDED
-        alive = {thread.name for thread in threading.enumerate()}
-        assert "caller-service-replies" not in alive
+        # The answers reached it without a thread to carry them.
+        started = {thread.name for thread in set(threading.enumerate()) - before}
+        assert not started & {"AgentReader", "AgentWriter"}
 
 
 def test_on_close_cannot_call_a_service_after_a_stop(tmp_path):

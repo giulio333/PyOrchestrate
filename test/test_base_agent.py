@@ -57,7 +57,7 @@ class TestBaseAgent(unittest.TestCase):
         self.control_events = BaseAgent.ControlEvents(
             MagicMock(), MagicMock(), MagicMock()
         )
-        self.msg_channel = MagicMock()
+        self.link = MagicMock()
 
         # Create test config
         self.config = BaseAgent.Config()
@@ -73,7 +73,7 @@ class TestBaseAgent(unittest.TestCase):
             state_events=self.state_events,
             control_events=self.control_events,
             custom_attr="custom_value",
-            msg_channel=self.msg_channel,
+            link=self.link,
         )
 
     def test_initialization(self):
@@ -116,7 +116,7 @@ class TestBaseAgent(unittest.TestCase):
             a_type="process",
             state_events=self.state_events,
             control_events=self.control_events,
-            msg_channel=self.msg_channel,
+            link=self.link,
         )
         self.assertEqual(agent.name, "MyBaseAgent")
 
@@ -133,7 +133,7 @@ class TestBaseAgent(unittest.TestCase):
             a_type="process",
             state_events=self.state_events,
             control_events=self.control_events,
-            msg_channel=self.msg_channel,
+            link=self.link,
         )
         self.assertEqual(agent.config.logger_config.level, "WARNING")
         self.assertEqual(agent.config.logger_config.filename, "test.log")
@@ -198,9 +198,9 @@ class TestBaseAgent(unittest.TestCase):
         self.agent.run()
         self.state_events.close_event.set.assert_called_once()
         error_messages = [
-            call_args.args[1]
-            for call_args in self.msg_channel.send.call_args_list
-            if call_args.args[1].payload["status"] == "error"
+            call_args.args[0]
+            for call_args in self.link.send.call_args_list
+            if call_args.args[0].payload["status"] == "error"
         ]
         self.assertEqual(len(error_messages), 1)
         self.assertEqual(
@@ -239,7 +239,7 @@ class TestBaseAgent(unittest.TestCase):
             a_type="process",
             control_events=None,  # type: ignore
             state_events=None,  # type: ignore
-            msg_channel=self.msg_channel,
+            link=self.link,
         )
         agent_missing.logger = MagicMock()
 
@@ -254,26 +254,26 @@ class TestBaseAgent(unittest.TestCase):
         self.agent.run()
         self.state_events.close_event.set.assert_called_once()
 
-    def test_message_channel_send_calls(self):
-        """Test message channel send calls during run."""
+    def test_messages_sent_during_run(self):
+        """Test the messages that go to the orchestrator during run."""
         self.agent.logger = MagicMock()
         self.agent.run()
 
         # Verify that messages were sent to the orchestrator
         expected_calls = [
-            call("orchestrator", ANY),  # AGENT_START
-            call("orchestrator", ANY),  # AGENT_READY
-            call("orchestrator", ANY),  # AGENT_CLOSE
+            call(ANY),  # AGENT_START
+            call(ANY),  # AGENT_READY
+            call(ANY),  # AGENT_CLOSE
         ]
 
-        self.msg_channel.send.assert_has_calls(expected_calls, any_order=False)
+        self.link.send.assert_has_calls(expected_calls, any_order=False)
 
         # Verify the content of the messages
-        calls = self.msg_channel.send.call_args_list
+        calls = self.link.send.call_args_list
         self.assertEqual(len(calls), 3)
 
         # Check AGENT_START message
-        start_msg = calls[0][0][1]  # Second argument of first call
+        start_msg = calls[0].args[0]
         self.assertEqual(start_msg.sender, "test_base_agent")
         self.assertEqual(start_msg.type, "STATUS")
         self.assertEqual(
@@ -282,7 +282,7 @@ class TestBaseAgent(unittest.TestCase):
         )
 
         # Check AGENT_READY message
-        ready_msg = calls[1][0][1]  # Second argument of second call
+        ready_msg = calls[1].args[0]
         self.assertEqual(ready_msg.sender, "test_base_agent")
         self.assertEqual(ready_msg.type, "STATUS")
         self.assertEqual(
@@ -291,7 +291,7 @@ class TestBaseAgent(unittest.TestCase):
         )
 
         # Check AGENT_CLOSE message
-        close_msg = calls[2][0][1]  # Second argument of third call
+        close_msg = calls[2].args[0]
         self.assertEqual(close_msg.sender, "test_base_agent")
         self.assertEqual(close_msg.type, "STATUS")
         self.assertEqual(
@@ -309,7 +309,7 @@ class TestBaseAgent(unittest.TestCase):
 
         self.agent.send_message(message)
 
-        sent_message = self.msg_channel.send.call_args.args[1]
+        sent_message = self.link.send.call_args.args[0]
         self.assertEqual(sent_message.payload["generation_id"], 7)
 
     def test_send_message_preserves_explicit_status_generation(self):
@@ -323,7 +323,7 @@ class TestBaseAgent(unittest.TestCase):
 
         self.agent.send_message(message)
 
-        sent_message = self.msg_channel.send.call_args.args[1]
+        sent_message = self.link.send.call_args.args[0]
         self.assertEqual(sent_message.payload["generation_id"], 6)
 
 
@@ -371,7 +371,7 @@ class TestBaseAgentWithServiceMessage(unittest.TestCase):
         self.control_events = BaseAgent.ControlEvents(
             MagicMock(), MagicMock(), MagicMock()
         )
-        self.msg_channel = MagicMock()
+        self.link = MagicMock()
 
         # Create test config
         self.config = BaseAgent.Config()
@@ -386,7 +386,7 @@ class TestBaseAgentWithServiceMessage(unittest.TestCase):
             a_type="process",
             state_events=self.state_events,
             control_events=self.control_events,
-            msg_channel=self.msg_channel,
+            link=self.link,
         )
         self.agent.logger = MagicMock()
 

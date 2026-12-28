@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Calls to a Service made by process agents are faster: in the same test on Linux the
+  orchestrator serves about 2.5 times as many each second, and a single caller waits
+  about 40% less. A process agent takes 5 open files in the orchestrator instead of
+  7, or of 9 if it declares capabilities, so more of them fit in the limit of the
+  system. An agent that ends no longer waits, with the `fork` start method, for an
+  orchestrator that is dead.
+
 - `invoke`, from the CLI, the web console or the MCP server, no longer waits up to 50
   ms after its capability has answered: a short call takes about 2 ms instead of 52.
   `MessageChannel` has `wake()`, which makes the `receive()` of a ROUTER return at once,
@@ -211,14 +218,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Use `workloads`, `workload-status`, `scale`, and `cancel` to operate workloads.
   `PoolAgent.Config.workloads` declares the inner engine's Jobs and Deployments.
 
-- **Breaking:** agents no longer send their messages to the orchestrator through a
-  shared `MessageChannel`. `send_message()` raises if the payload cannot be pickled:
-  it used to print a traceback, lose the message and go on. `Orchestrator.msg_channel`
-  is an `AgentInbox`, which cannot be handed to a process agent of your own: use the
-  pipe that its `open()` returns. `BaseAgent.msg_channel` is annotated as
-  `MessageSender`, which has no `receive()`: a type checker reports code that reads
-  from it, so keep the `MessageChannel` you passed to the agent. See
-  [Message Channel](https://pyorchestrate.mintlify.app/advanced/utilities/message-channel#from-the-agents-to-the-orchestrator).
+- **Breaking:** an agent has one line with its orchestrator, for the messages of both
+  directions, in place of a shared `MessageChannel`.
+  - The constructor of an agent takes `link` instead of `msg_channel`. An agent class
+    that writes its own `__init__` and names `msg_channel` has to rename it, or to accept
+    `**kwargs` and pass them on.
+  - `BaseAgent.msg_channel` is gone: use `send_message()`. An agent that you create
+    without an orchestrator drops what it sends, where it used to make a channel that you
+    could read.
+  - `Orchestrator.msg_channel` is an `AgentHub`, which has no `send()`.
+  - `send_message()` raises if the payload cannot be pickled: it used to print a
+    traceback, lose the message and go on.
+
+  See [The line of an agent](https://pyorchestrate.mintlify.app/advanced/utilities/message-channel#the-line-of-an-agent).
 
 - **Breaking:** every `/api` endpoint of `pyorchestrate-web` answers JSON only.
   The HTML views of agents, status, statistics and history are gone, so opening
@@ -650,10 +662,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   good: the process agents started later never became ready nor exited, capability
   calls to the running ones timed out, and `shutdown()` hung. All the agents wrote to
   one queue, and the dead one left its lock taken or half a message in it. Each
-  process agent now writes to a pipe of its own, and a message cut short is dropped.
+  agent now has a line of its own, and a message cut short is dropped.
   What a process wrote before it exited is handled before its termination is
   published. See
-  [Message Channel](https://pyorchestrate.mintlify.app/advanced/utilities/message-channel#from-the-agents-to-the-orchestrator).
+  [Message Channel](https://pyorchestrate.mintlify.app/advanced/utilities/message-channel#the-line-of-an-agent).
 - `cli.CommandClient.send_command()` never closed its ZeroMQ channel, so every
   command left a context and a socket open for the life of the process. It
   now closes it before returning.

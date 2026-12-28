@@ -10,28 +10,31 @@ title: Message Channel
 
 | `a_type` | Backend | Current use |
 |---|---|---|
-| `thread` | `queue.Queue` | Capability requests and Service replies of a thread agent |
-| `process` | `multiprocessing.Queue` | Capability requests and Service replies of a process agent |
 | `zmq_router` | ZeroMQ ROUTER | Orchestrator command server |
 | `zmq_dealer` | ZeroMQ DEALER | CLI/web command client |
+| `thread` | `queue.Queue` | None: for code of your own, between two threads |
+| `process` | `multiprocessing.Queue` | None: for code of your own, between two processes |
 
-An agent created without an orchestrator makes a channel of its own flavour, which nobody reads unless you do.
+## The line of an agent
 
-## From the agents to the orchestrator
+The messages between an agent and its orchestrator do not use `MessageChannel`. Each attempt has a line, made by the `AgentHub` in `Orchestrator.msg_channel` for it alone, which carries messages both ways: status messages, capability requests, their results and the answers to `call_service`.
 
-The messages that agents send to their orchestrator do not use `MessageChannel`. They go to `Orchestrator.msg_channel`, an `AgentInbox`:
-
-| Agent | Its `msg_channel` | How the message travels |
+| Agent | Its end of the line | How a message travels |
 |---|---|---|
-| Process | An `AgentPipe`, made by `AgentInbox.open()` for that attempt alone | A pipe that no other agent writes to |
-| Thread | The `AgentInbox` itself | The memory of the orchestrator |
+| Process | A `ProcessLink` | A pair of connected sockets, made by `socket.socketpair()` |
+| Thread | A `ThreadLink` | The memory of the orchestrator |
+| Made without an orchestrator | An `AgentLink` | It does not: what the agent sends is dropped |
 
-One thread, that of the [message router](/advanced/orchestrator-internals/message-router), reads them all.
+The agent receives its end as the `link` argument of the constructor. One thread of the orchestrator, that of the [message router](/advanced/orchestrator-internals/message-router), reads all the lines.
 
-- **An agent that dies affects only itself.** A process can be killed at any instant, even while it writes. The processes that write share no lock, so it leaves none taken, and the reader never waits for the rest of a message: one that was cut short is dropped with its pipe.
-- **The messages of an attempt arrive in order**, and those that a process wrote before it exited are handled before its termination is published.
-- **`send()` does not wait for the orchestrator.** A thread of the agent writes to the pipe. An agent that ends normally first waits until everything it sent is written; one that is killed loses what was not.
-- **The payload has to be picklable**, for thread agents too. Otherwise `send_message()` raises.
+- **An agent that dies affects only itself.** A process can be killed at any instant, even while it writes. The lines share no lock, so it leaves none taken, and the reader never waits for the rest of a message: one that was cut short is dropped with its line.
+- **An agent that does not read affects only itself.** `AgentHub.tell()` writes what the line has room for and returns. The rest waits in the memory of the orchestrator, with the messages that follow it, and the thread that reads the lines sends it as room is made.
+- **An agent that sends without pause leaves room for the others.** At every turn the orchestrator reads a limited amount from each line.
+- **The messages of an attempt arrive in order**, in both directions, and those that a process wrote before it exited are handled before its termination is published.
+- **`send_message()` does not wait for the orchestrator.** A thread of the agent writes to the line. An agent that ends normally first waits until everything it sent is written, unless the orchestrator is dead; one that is killed loses what was not.
+- **What an agent sends is a copy**, so the payload has to be picklable, for thread agents too. Otherwise `send_message()` raises.
+
+The end of an agent is never told by its line. With the `fork` start method the processes hold copies of each other's sockets, so a line can stay open after its agent is gone: the [runtime monitor](/advanced/orchestrator-internals/runtime-monitor) watches the process instead. The final outcome of an attempt has a pipe of its own for the same reason: no message can hold it up.
 
 ## ServiceMessage
 
@@ -56,9 +59,8 @@ current `AttemptKey` is added automatically for managed runtimes. The router
 checks it before accepting a status or capability result. The numeric
 `generation_id` also remains in normal lifecycle status messages.
 
-The inbox carries agent-to-orchestrator status
-notifications. Startup acknowledgement and cooperative stop control use shared
-state/control events instead: `start_event` releases the startup wait and
+Startup acknowledgement and cooperative stop control do not travel on the line. They use shared
+state/control events: `start_event` releases the startup wait and
 `stop_event` requests agent termination. Start and stop are not messages.
 
 The serialized envelope contains:
@@ -108,10 +110,10 @@ client.close()
 - No message-size limit is enforced by this class.
 - `close()` uses ZeroMQ `LINGER=0`; it does not drain pending application messages.
 - A ROUTER reply through `send()` goes to the identity from its most recent receive operation. To answer a client later, after other requests were received in between, read `last_identity` right after `receive()` and reply with `send_to(identity, msg)` — from the thread that receives on the channel, like every use of the socket.
-- `discard()` closes a process channel without waiting for the messages this process queued: they are dropped. The orchestrator uses it for the capability request queues it writes to.
+- `discard()` closes a process channel without waiting for the messages this process queued: they are dropped.
 
 These details matter when reusing the utility directly; the supported CLI/web command path goes through `CommandInterface`, which answers `invoke` with `send_to` — see [Asynchronous `invoke`](/advanced/orchestrator-internals/command-interface#asynchronous-invoke).
 
 ## API reference
 
-See [`MessageChannel`, `ServiceMessage`, `AgentInbox` and `AgentPipe`](/api/utilities) for generated signatures.
+See [`MessageChannel`, `ServiceMessage`, `AgentHub` and `AgentLink`](/api/utilities) for generated signatures.

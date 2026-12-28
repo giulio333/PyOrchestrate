@@ -4,7 +4,7 @@ title: MessageRouter
 
 # MessageRouter
 
-`MessageRouter` owns a background `ChannelHandler` that reads agent `STATUS` messages from the orchestrator's `AgentInbox` and emits corresponding callbacks through an `EventManager`. Each process agent writes to a pipe of its own, so one that dies while it writes cannot stop the router or the other agents: see [From the agents to the orchestrator](/advanced/utilities/message-channel#from-the-agents-to-the-orchestrator).
+`MessageRouter` owns a background `ChannelHandler` that reads agent `STATUS` messages from the orchestrator's `AgentHub` and emits corresponding callbacks through an `EventManager`. Each agent has a line of its own, so one that dies while it writes, or that does not read, cannot stop the router or the other agents: see [The line of an agent](/advanced/utilities/message-channel#the-line-of-an-agent).
 
 ## Current mapping
 
@@ -69,8 +69,8 @@ interpreter alive. Two rules keep that thread from turning a normal exit into a
 crash — they apply to every handler, including the one the
 [CommandInterface](/advanced/orchestrator-internals/command-interface) owns:
 
-- **A closed channel ends the loop.** When `receive()` raises because the inbox,
-  the queue handle or the ZeroMQ socket is gone, the handler leaves the loop and logs a
+- **A closed channel ends the loop.** When `receive()` raises because the hub
+  is closed or the ZeroMQ socket is gone, the handler leaves the loop and logs a
   single `debug` line. It does not log an error and try again, which would
   repeat the same failure once per poll.
 - **`atexit` stops whatever is left.** A handler still running when the
@@ -150,5 +150,5 @@ that key to filter agent status messages before dispatch.
 
 - `PyOrchestrate/core/orchestrator/message_router.py`
 - `PyOrchestrate/core/orchestrator/channel_handler.py`
-- `PyOrchestrate/core/utilities/agent_inbox.py`
+- `PyOrchestrate/core/utilities/agent_line.py`
 - `PyOrchestrate/core/utilities/messaging.py`

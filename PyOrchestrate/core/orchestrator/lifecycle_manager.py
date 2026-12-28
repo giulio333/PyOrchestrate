@@ -22,7 +22,7 @@ from PyOrchestrate.core.orchestrator.memory import (
     AgentLifecycleState,
     AgentStartAttempt,
 )
-from PyOrchestrate.core.utilities.messaging import MessageSender
+from PyOrchestrate.core.utilities.agent_line import AgentLink
 
 if TYPE_CHECKING:
     from PyOrchestrate.core.workloads.state import WorkloadRef
@@ -110,7 +110,7 @@ class AgentLifecycleManager:
         custom_plugin: BaseClass.Plugin | None = None,
         control_events: BaseAgent.ControlEvents | None = None,
         state_events: BaseAgent.StateEvents | None = None,
-        msg_channel: MessageSender | None = None,
+        link: AgentLink | None = None,
         workload_ref: "WorkloadRef | None" = None,
         workload_revision: int | None = None,
         **kwargs,
@@ -124,7 +124,7 @@ class AgentLifecycleManager:
                 custom_plugin=custom_plugin,
                 control_events=control_events,
                 state_events=state_events,
-                msg_channel=msg_channel,
+                link=link,
                 workload_ref=workload_ref,
                 workload_revision=workload_revision,
                 **kwargs,

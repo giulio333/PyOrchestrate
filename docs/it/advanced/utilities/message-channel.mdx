@@ -9,28 +9,31 @@ description: Il trasporto interno dei messaggi tra agent, orchestrator e client.
 
 | `a_type` | Backend | Uso attuale |
 |---|---|---|
-| `thread` | `queue.Queue` | Richieste alle capability e risposte dei Service per un agent basato su thread |
-| `process` | `multiprocessing.Queue` | Richieste alle capability e risposte dei Service per un agent basato su processo |
 | `zmq_router` | ZeroMQ ROUTER | Server dei comandi dell'orchestrator |
 | `zmq_dealer` | ZeroMQ DEALER | Client dei comandi della CLI e del web |
+| `thread` | `queue.Queue` | Nessuno: per il tuo codice, tra due thread |
+| `process` | `multiprocessing.Queue` | Nessuno: per il tuo codice, tra due processi |
 
-Un agent creato senza un orchestrator crea un canale del proprio tipo, che nessuno legge se non lo fai tu.
+## La linea di un agent
 
-## I messaggi degli agent
+I messaggi tra un agent e il suo orchestrator non usano `MessageChannel`. Ogni tentativo ha una linea, che l'`AgentHub` in `Orchestrator.msg_channel` crea solo per lui e che porta messaggi nei due versi: messaggi di stato, richieste alle capability, i loro risultati e le risposte a `call_service`.
 
-I messaggi che gli agent inviano al loro orchestrator non usano `MessageChannel`. Vanno a `Orchestrator.msg_channel`, un `AgentInbox`:
-
-| Agent | Il suo `msg_channel` | Come viaggia il messaggio |
+| Agent | La sua estremità della linea | Come viaggia un messaggio |
 |---|---|---|
-| Processo | Un `AgentPipe`, creato da `AgentInbox.open()` solo per quel tentativo | Una pipe in cui non scrive nessun altro agent |
-| Thread | L'`AgentInbox` stesso | La memoria dell'orchestrator |
+| Processo | Un `ProcessLink` | Una coppia di socket collegati, creata da `socket.socketpair()` |
+| Thread | Un `ThreadLink` | La memoria dell'orchestrator |
+| Creato senza un orchestrator | Un `AgentLink` | Non viaggia: ciò che l'agent invia viene scartato |
 
-Un solo thread, quello del [message router](/it/advanced/orchestrator-internals/message-router), li legge tutti.
+L'agent riceve la sua estremità come argomento `link` del costruttore. Un solo thread dell'orchestrator, quello del [message router](/it/advanced/orchestrator-internals/message-router), legge tutte le linee.
 
-- **Un agent che muore danneggia solo se stesso.** Un processo può essere terminato in qualsiasi istante, anche mentre scrive. I processi che scrivono non condividono alcun lock, quindi non ne lascia nessuno occupato, e il lettore non attende mai il resto di un messaggio: uno rimasto a metà viene scartato con la sua pipe.
-- **I messaggi di un tentativo arrivano in ordine**, e quelli scritti da un processo prima di uscire vengono gestiti prima della pubblicazione della sua terminazione.
-- **`send()` non attende l'orchestrator.** Un thread dell'agent scrive nella pipe. Un agent che termina normalmente attende prima che tutto ciò che ha inviato sia scritto; uno terminato di forza perde ciò che non lo era.
-- **Il payload deve essere serializzabile con pickle**, anche per gli agent basati su thread. Altrimenti `send_message()` solleva un'eccezione.
+- **Un agent che muore danneggia solo se stesso.** Un processo può essere terminato in qualsiasi istante, anche mentre scrive. Le linee non condividono alcun lock, quindi non ne lascia nessuno occupato, e il lettore non attende mai il resto di un messaggio: uno rimasto a metà viene scartato con la sua linea.
+- **Un agent che non legge danneggia solo se stesso.** `AgentHub.tell()` scrive ciò che sta nella linea e termina. Il resto attende nella memoria dell'orchestrator, con i messaggi che lo seguono, e il thread che legge le linee lo invia man mano che si libera spazio.
+- **Un agent che invia senza sosta lascia spazio agli altri.** A ogni giro l'orchestrator legge una quantità limitata da ciascuna linea.
+- **I messaggi di un tentativo arrivano in ordine**, nei due versi, e quelli scritti da un processo prima di uscire vengono gestiti prima della pubblicazione della sua terminazione.
+- **`send_message()` non attende l'orchestrator.** Un thread dell'agent scrive nella linea. Un agent che termina normalmente attende prima che tutto ciò che ha inviato sia scritto, a meno che l'orchestrator non sia morto; uno terminato di forza perde ciò che non lo era.
+- **Ciò che un agent invia è una copia**, quindi il payload deve essere serializzabile con pickle, anche per gli agent basati su thread. Altrimenti `send_message()` solleva un'eccezione.
+
+Non è mai la linea a dire che un agent è finito. Con il metodo di avvio `fork` i processi hanno copie dei socket degli altri, quindi una linea può restare aperta dopo la fine del suo agent: il [runtime monitor](/it/advanced/orchestrator-internals/runtime-monitor) osserva invece il processo. Per lo stesso motivo l'esito finale di un tentativo ha una pipe tutta sua: nessun messaggio può trattenerlo.
 
 ## ServiceMessage
 
@@ -55,8 +58,8 @@ runtime gestiti viene aggiunta automaticamente l'`AttemptKey` attuale dell'agent
 controlla prima di accettare uno stato o il risultato di una capability. Anche il
 `generation_id` numerico resta nei normali messaggi di stato del ciclo di vita.
 
-La inbox trasporta le notifiche di stato dagli agent all'orchestrator. La conferma dell'avvio e
-l'arresto cooperativo usano invece eventi condivisi di stato e di controllo: `start_event`
+La conferma dell'avvio e l'arresto cooperativo non viaggiano sulla linea. Usano eventi
+condivisi di stato e di controllo: `start_event`
 conclude l'attesa dell'avvio e `stop_event` richiede la terminazione dell'agent. Avvio e arresto
 non sono messaggi.
 
@@ -107,10 +110,10 @@ client.close()
 - Questa classe non impone un limite alla dimensione dei messaggi.
 - `close()` usa ZeroMQ con `LINGER=0`; non svuota i messaggi applicativi in sospeso.
 - La risposta di un ROUTER con `send()` va all'identità della sua ricezione più recente. Per rispondere a un client più tardi, dopo aver ricevuto altre richieste nel frattempo, leggi `last_identity` subito dopo `receive()` e rispondi con `send_to(identity, msg)`, dal thread che riceve sul canale, come per ogni uso del socket.
-- `discard()` chiude un canale tra processi senza attendere i messaggi messi in coda da questo processo, che vengono scartati. L'orchestrator lo usa per le code di richieste alle capability in cui scrive.
+- `discard()` chiude un canale tra processi senza attendere i messaggi messi in coda da questo processo, che vengono scartati.
 
 Questi dettagli contano quando riusi direttamente il componente; il percorso supportato dei comandi di CLI e web passa da `CommandInterface`, che risponde a `invoke` con `send_to`: vedi [`invoke` asincrono](/it/advanced/orchestrator-internals/command-interface#invoke-asincrono).
 
 ## Riferimento API
 
-Per le firme generate, vedi [`MessageChannel`, `ServiceMessage`, `AgentInbox` e `AgentPipe`](/api/utilities).
+Per le firme generate, vedi [`MessageChannel`, `ServiceMessage`, `AgentHub` e `AgentLink`](/api/utilities).

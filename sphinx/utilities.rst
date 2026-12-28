@@ -16,10 +16,10 @@ PyOrchestrate.core.utilities.messaging
 
 .. automodule:: PyOrchestrate.core.utilities.messaging
 
-PyOrchestrate.core.utilities.agent_inbox
-----------------------------------------
+PyOrchestrate.core.utilities.agent_line
+---------------------------------------
 
-.. automodule:: PyOrchestrate.core.utilities.agent_inbox
+.. automodule:: PyOrchestrate.core.utilities.agent_line
 
 PyOrchestrate.core.utilities.process_event
 ------------------------------------------

@@ -10,7 +10,7 @@ import pytest
 RUNNER = Path(__file__).with_name("dead_writer_runner.py")
 METHODS = [
     method
-    for method in ("spawn", "fork")
+    for method in ("spawn", "fork", "forkserver")
     if method in multiprocessing.get_all_start_methods()
 ]
 

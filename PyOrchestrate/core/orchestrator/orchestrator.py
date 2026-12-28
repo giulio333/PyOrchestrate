@@ -42,7 +42,7 @@ from PyOrchestrate.core.orchestrator.runtime_monitor import TerminalAttempt
 from PyOrchestrate.core.orchestrator.memory import (
     AgentEntry,
     OMemory,
-    _queue_flavour,
+    _runs_in_a_thread,
 )
 from PyOrchestrate.core.orchestrator.lifecycle_manager import AgentLifecycleManager
 from PyOrchestrate.core.orchestrator.worker_pool import WorkerPoolScheduler
@@ -60,7 +60,7 @@ from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from PyOrchestrate.core.utilities.validation import check
 
 from PyOrchestrate.core.base.base import BaseClass
-from PyOrchestrate.core.utilities.agent_inbox import AgentInbox
+from PyOrchestrate.core.utilities.agent_line import AgentHub
 from PyOrchestrate.core.plugins.plugin_manager import PluginManager
 from PyOrchestrate.core.plugins.heartbeat import (
     OrchestratorHeartbeatPlugin,
@@ -412,8 +412,8 @@ class Orchestrator(BaseClass):
         self.validate_config()
 
         self.memory = OMemory()
-        self.msg_channel = AgentInbox()
-        """What the agents send; each process agent has a pipe of its own."""
+        self.msg_channel = AgentHub()
+        """The lines with the agents, one for each attempt."""
 
         # Event store for history tracking
         event_store = EventStore(
@@ -465,6 +465,7 @@ class Orchestrator(BaseClass):
 
         self.capability_broker = CapabilityBroker(
             self.memory,
+            self.msg_channel,
             self.logger,
             service_max_pending=self.config.service_max_pending,
             history=event_store if self.config.history_max_calls else None,
@@ -554,11 +555,7 @@ class Orchestrator(BaseClass):
         entry = self.lifecycle_manager.register_agent(
             agent_class,
             name,
-            msg_channel=(
-                self.msg_channel
-                if _queue_flavour(agent_class) == "thread"
-                else self.msg_channel.open(key)
-            ),
+            link=self.msg_channel.open(key, process=not _runs_in_a_thread(agent_class)),
             workload_ref=workload,
             workload_revision=revision.number,
         )
@@ -604,14 +601,6 @@ class Orchestrator(BaseClass):
         except Exception as error:
             self.logger.error(f"Failed to record termination for '{name}': {error}")
         finally:
-            for channel in (entry.capability_channel, entry.service_replies):
-                if channel is not None:
-                    try:
-                        channel.discard()
-                    except Exception as error:
-                        self.logger.error(
-                            f"Failed to close a queue for '{name}': {error}"
-                        )
             self.message_router.retire_generation(name, terminal.key)
             self.memory.remove_agent(name)
 

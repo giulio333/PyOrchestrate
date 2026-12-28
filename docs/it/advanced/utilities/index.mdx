@@ -18,10 +18,10 @@ flowchart TD
     O["OrchestratorEventBus"] --> E["EventManager"]
     O --> S["EventStore"]
     R["MessageRouter"] --> E
-    R --> M["AgentInbox"]
+    R --> M["AgentHub"]
     C["CommandInterface"] --> Z["MessageChannel (zmq_router)"]
     A["BaseAgent"] --> P["PluginManager"]
-    A -->|"una pipe per ogni processo"| M
+    A <-->|"una linea per ogni agent"| M
 ```
 
 `MessageRouter` riceve l'`OrchestratorEventBus`, quindi i suoi eventi del ciclo di vita passano sia dalla chiamata delle callback sia dalla registrazione nell'archivio eventi.
@@ -38,7 +38,7 @@ orchestrator.register_event(
 )
 ```
 
-Le istanze di agent espongono `plugin_manager` e `msg_channel`. L'attributo si chiama `msg_channel`, non `message_channel`.
+Le istanze di agent espongono `plugin_manager`. Un agent parla con il suo orchestrator con `send_message()` e `call_service()`.
 
 Usa l'accesso diretto a questi componenti soprattutto quando estendi o provi il framework:
 
