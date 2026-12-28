@@ -202,7 +202,8 @@ for call in response["data"]["calls"]:
     print(call["from"]["name"], "->", call["service"], call["count"])
 ```
 
-La risposta contiene solo nomi, mai il valore di una ConfigMap, di un argomento o di un risultato:
+La risposta contiene nomi, conteggi e l'ultimo messaggio di errore di ogni collegamento, mai il
+valore di una ConfigMap, di un argomento, di un risultato o dei `data` di un errore:
 
 ```json
 {
@@ -236,6 +237,13 @@ La risposta contiene solo nomi, mai il valore di una ConfigMap, di un argomento 
       "capability": "save",
       "count": 12,
       "last": 1798188999.0,
+      "expected": {
+        "count": 2,
+        "last": 1798188700.0,
+        "reason": "store_full",
+        "message": "At most 100"
+      },
+      "failed": null,
       "running": 0
     }
   ],
@@ -270,6 +278,12 @@ La risposta contiene solo nomi, mai il valore di una ConfigMap, di un argomento 
   interfaccia. `running`
   è il numero di quelle che attendono ancora una risposta, `last` il momento in cui è partita
   l'ultima.
+- `expected`, in ogni elemento di `calls`, conta le chiamate finite con un
+  [errore previsto](/it/learn/agents/expected-errors), e `failed` quelle fallite dopo essere partite:
+  un bug, un risultato del tipo sbagliato, nessuna risposta in tempo, una replica terminata da sola.
+  Ognuno ha il momento e il messaggio dell'ultima, ed è `null` se non è mai successo. Una chiamata
+  interrotta perché è stato arrestato il chiamante, la replica, un agent in mezzo a una catena o
+  l'orchestrator non è in nessuno dei due.
 - `refused` conta le chiamate a un Service che non hanno mai raggiunto una replica, con il `code`
   dell'ultima, dalla tabella seguente. Un errore sollevato dalla capability non è un rifiuto. Per
   ogni chiamante vengono conservati gli ultimi 16 Service rifiutati.
@@ -287,6 +301,11 @@ La risposta contiene solo nomi, mai il valore di una ConfigMap, di un argomento 
 I conteggi sono in memoria e ripartono da capo con l'orchestrator, quando `instance` cambia. Ciò che
 non esiste più viene omesso. Le chiamate attraverso un tuo gateway, creato con `create_gateway_app`,
 non sono nella risposta: ci sono solo quelle del gateway eseguito dall'orchestrator.
+
+<Warning>
+Un messaggio viene riportato come l'ha scritto la capability, tagliato a 200 caratteri, a chiunque
+possa inviare questo comando o aprire la console web. Non mettere segreti nel testo di un'eccezione.
+</Warning>
 
 ## Percorso dei comandi del ciclo di vita
 

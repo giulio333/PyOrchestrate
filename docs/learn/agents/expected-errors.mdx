@@ -119,7 +119,8 @@ except ServiceError as error:
 
 <Warning>
 The message and the `data` of an expected error reach every caller, HTTP clients of the
-gateway included. Do not put secrets in them. The text of a bug is not sent over HTTP.
+gateway included. Do not put secrets in them. The text of a bug is not sent over HTTP, but
+the web console shows it.
 </Warning>
 
 ## What each caller sees
@@ -131,6 +132,9 @@ gateway included. Do not put secrets in them. The text of a bug is not sent over
 | [HTTP gateway](/learn/agents/gateway#errors-and-deadlines) | Status `422`, with `reason`, `message` and `data` |
 | [AI model](/cli/mcp-server#capability-tools) | A tool error, `out_of_stock: Only 2 left`, and its parts |
 | [Web console](/cli/web-interface) | The code, the message and the data, under **Try it** |
+
+The [Map](/cli/web-interface#map) of the console counts them apart from the failures: an
+expected error turns the line between the two agents amber, a bug turns it red.
 
 The [online shop](https://github.com/giulio333/PyOrchestrate/tree/main/examples/projects/online_shop)
 is a whole project with three expected errors that go through an agent. For signatures,

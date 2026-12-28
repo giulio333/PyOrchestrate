@@ -120,7 +120,7 @@ except ServiceError as error:
 <Warning>
 Il messaggio e i `data` di un errore previsto arrivano a tutti i chiamanti, compresi i
 client HTTP del gateway. Non metterci segreti. Il testo di un bug non viene inviato via
-HTTP.
+HTTP, ma la console web lo mostra.
 </Warning>
 
 ## Cosa vede ogni chiamante
@@ -132,6 +132,9 @@ HTTP.
 | [Gateway HTTP](/it/learn/agents/gateway#errori-e-scadenze) | Stato `422`, con `reason`, `message` e `data` |
 | [Modello AI](/it/cli/mcp-server) | Un errore del tool, `out_of_stock: Only 2 left`, e le sue parti |
 | [Console web](/it/cli/web-interface) | Il codice, il messaggio e i dati, sotto **Try it** |
+
+La [Map](/it/cli/web-interface#map) della console li conta a parte rispetto ai guasti: un errore
+previsto rende ambra la linea tra i due agent, un bug la rende rossa.
 
 L'[online shop](https://github.com/giulio333/PyOrchestrate/tree/main/examples/projects/online_shop)
 è un progetto intero, con tre errori previsti che attraversano un agent. Per le firme vedi

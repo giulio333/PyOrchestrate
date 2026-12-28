@@ -203,7 +203,8 @@ for call in response["data"]["calls"]:
     print(call["from"]["name"], "->", call["service"], call["count"])
 ```
 
-The answer holds names only, never the value of a ConfigMap, an argument or a result:
+The answer holds names, counts and the last error message of each connection, never the value
+of a ConfigMap, an argument, a result or the `data` of an error:
 
 ```json
 {
@@ -237,6 +238,13 @@ The answer holds names only, never the value of a ConfigMap, an argument or a re
       "capability": "save",
       "count": 12,
       "last": 1798188999.0,
+      "expected": {
+        "count": 2,
+        "last": 1798188700.0,
+        "reason": "store_full",
+        "message": "At most 100"
+      },
+      "failed": null,
       "running": 0
     }
   ],
@@ -267,6 +275,12 @@ The answer holds names only, never the value of a ConfigMap, an argument or a re
   their outcome. `from` is a `workload`, a `route` of the gateway, or a `client` of this
   interface. `running` is
   how many still wait for an answer, `last` when the last one left.
+- `expected`, in each item of `calls`, counts the calls that ended with an
+  [expected error](/learn/agents/expected-errors), and `failed` those that failed after they left:
+  a bug, a result of the wrong type, no answer in time, a replica that ended by itself. Each has
+  the time and the message of the last one, and is `null` when it never happened. A call
+  interrupted because its caller, its replica, an agent in the middle of a chain or the
+  orchestrator was stopped is in neither.
 - `refused` counts the calls to a Service that never reached a replica, with the `code` of the
   last one, from the table below. An error raised by the capability is not a refusal. The last
   16 Services refused to each caller are kept.
@@ -285,6 +299,11 @@ The counts are in memory and start again with the orchestrator, when `instance` 
 no longer exists is left out. Calls through a gateway of your own, made with
 `create_gateway_app`, are not in the answer: only those of the gateway that the orchestrator
 runs are.
+
+<Warning>
+A message is told as the capability wrote it, cut to 200 characters, to anyone who can send
+this command or open the web console. Do not put secrets in the text of an exception.
+</Warning>
 
 ## Lifecycle command routing
 
