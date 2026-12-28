@@ -86,7 +86,7 @@ Every command but `invoke` is executed and answered in the socket thread, in arr
 
 1. the socket thread hands the call to the orchestrator's `CapabilityBroker`, with the identity of the client as the place to answer, and goes back to receiving;
 2. the broker treats it like the `call_service` of an agent: it sends the call to a free replica, or keeps it in the same line until one is free;
-3. the outcome is queued by the thread that has it, and the socket thread records it in the history and sends it to that client after its next poll, every 50 ms at most — the socket is only ever used from its own thread.
+3. the broker records the outcome in the history, and the thread that has it queues it and wakes the socket thread, which sends it to that client at once — the socket is only ever used from its own thread. The wake-up is the [`wake()`](/advanced/utilities/message-channel#current-guarantees-and-limits) of the channel.
 
 ```mermaid
 sequenceDiagram
@@ -519,14 +519,18 @@ Rejected or invalid commands return a structured error payload:
 
 Common failure categories include:
 
-- malformed request (code 400): a payload that is not an object, a `command`
-  that is not a string, or `args` that is not a list;
+- malformed request (code 400): a message that is not JSON or has no `sender`,
+  `event_name` or `payload`, a payload that is not an object, a `command` that is
+  missing or is not a string, or `args` that is not a list. The answer to a message
+  that could not be read has no `request_id`;
 - command not allowed;
 - unknown command;
 - missing required agent name;
 - unknown agent;
-- transport timeout or unavailable endpoint. A frame that is not a JSON
-  message at all gets no reply, so its sender waits for its own timeout.
+- transport timeout or unavailable endpoint.
+
+A client can be a ZeroMQ DEALER or REQ socket. A DEALER receives an empty frame
+before the answer, as `MessageChannel` expects; a REQ removes it by itself.
 
 ## Testing
 

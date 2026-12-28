@@ -2,10 +2,12 @@ import ipaddress
 import queue
 import multiprocessing
 import json
+import socket
+import threading
 import uuid
 from datetime import datetime
 from dataclasses import dataclass
-from typing import Optional, Literal, Dict, Any, Protocol
+from typing import Callable, Optional, Literal, Dict, Any, Protocol
 import zmq
 
 # Constants
@@ -298,6 +300,89 @@ class MessageSender(Protocol):
 _ROUTER_LINGER_MS = 500
 
 
+def _parse_transmission(frames: list[bytes]) -> ServiceMessage:
+    """Read the message in the frames of a transmission, its identity left out.
+
+    An empty frame may come first: a ROUTER and a REQ send one, a DEALER does not.
+
+    Args:
+        frames: The frames received.
+
+    Returns:
+        The message.
+
+    Raises:
+        ValueError: The frames hold no message; it tells what is wrong.
+    """
+    if len(frames) > 1 and frames[0] == b"":
+        frames = frames[1:]
+    if len(frames) != 1:
+        raise ValueError(
+            f"The message must be in one frame, not in {len(frames)} frames"
+        )
+    try:
+        envelope = json.loads(frames[0].decode())
+    except (ValueError, RecursionError) as error:
+        raise ValueError(f"The message is not JSON: {error}") from error
+    if not isinstance(envelope, dict):
+        raise ValueError("The message must be an object")
+    missing = [
+        name for name in ("sender", "event_name", "payload") if name not in envelope
+    ]
+    if missing:
+        raise ValueError(f"The message has no {', '.join(missing)}")
+
+    timestamp: Any = envelope.get("timestamp")
+    if isinstance(timestamp, str):
+        timestamp = datetime.fromisoformat(timestamp)
+    return ServiceMessage(
+        sender=envelope["sender"],
+        type=envelope["event_name"],
+        payload=envelope["payload"],
+        timestamp=timestamp,
+    )
+
+
+class _Waker:
+    """Interrupts a ZeroMQ poll from another thread.
+
+    A ZeroMQ socket belongs to one thread, so the poll also watches a plain socket
+    that any thread may write to.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._pending = False
+        # Not a pipe: on Windows only sockets can be polled.
+        self._reader, self._writer = socket.socketpair()
+
+    @property
+    def reader(self) -> socket.socket:
+        """The socket to poll: it is readable from `set` to `clear`."""
+        return self._reader
+
+    def set(self) -> None:
+        """Make the poll return; does nothing once closed."""
+        with self._lock:
+            if self._pending or self._writer.fileno() == -1:
+                return
+            self._writer.send(b"\0")
+            self._pending = True
+
+    def clear(self) -> None:
+        """Forget the wake-ups so far."""
+        with self._lock:
+            if self._pending:
+                self._reader.recv(1)
+                self._pending = False
+
+    def close(self) -> None:
+        with self._lock:
+            self._pending = False
+            self._reader.close()
+            self._writer.close()
+
+
 class MessageReceiver(Protocol):
     """What a ``ChannelHandler`` reads its messages from."""
 
@@ -315,6 +400,10 @@ class MessageChannel:
     Attributes:
         a_type: The type of communication channel ('thread', 'process', 'zmq_router', or 'zmq_dealer').
         zmq_address: ZeroMQ address (only used for ZMQ types, e.g., 'tcp://127.0.0.1:5555').
+        on_malformed: For a ROUTER only, `None` at first. `receive` calls it, in its thread,
+            for a transmission that is not a message, with the identity of the client and
+            what is wrong, so that the owner can answer with `send_to`. `receive` returns
+            `None` in any case.
 
     Example:
         >>> # Server mode (orchestrator)
@@ -336,11 +425,13 @@ class MessageChannel:
     ):
         self.a_type = a_type
         self.zmq_address = zmq_address
+        self.on_malformed: Optional[Callable[[bytes, str], None]] = None
         self._zmq_context: Optional[zmq.Context] = None
         self._zmq_socket: Optional[zmq.Socket] = None
         self._closed = False
         # Identity of the client a ROUTER channel last received from.
         self._last_identity: Optional[bytes] = None
+        self._waker: Optional[_Waker] = None  # For a ROUTER only.
         # Declared once for the two queue flavours -- a `queue.Queue` for a
         # thread, a `multiprocessing.Queue` for a process. The two ZeroMQ
         # flavours never assign it: they talk through `_zmq_socket`.
@@ -402,6 +493,23 @@ class MessageChannel:
             # Would block, skip this message, as send() does.
             pass
 
+    def wake(self) -> None:
+        """Make :meth:`receive` of a ROUTER channel return at once.
+
+        The one method to call from any thread: it lets a thread that prepared
+        something for the socket hand it to the thread that owns the socket, without
+        waiting for its timeout. A wake-up that finds no ``receive`` in progress ends
+        the next one, and several before it count as one. Nothing happens on a closed
+        channel.
+
+        Raises:
+            ValueError: The channel is not a ROUTER.
+        """
+        if self.a_type != "zmq_router":
+            raise ValueError("wake is only available for zmq_router mode")
+        if self._waker:
+            self._waker.set()
+
     def send(self, target: str, msg: ServiceMessage) -> None:
         """Send a message through the communication channel.
 
@@ -429,8 +537,8 @@ class MessageChannel:
                      default blocking behaviour for ZMQ sockets.
 
         Returns:
-            A ServiceMessage if one was received, None if no message is available or
-            timeout was reached.
+            A ServiceMessage if one was received, None if no message is available,
+            timeout was reached or :meth:`wake` was called.
         """
         if self.a_type in ["thread", "process"]:
             try:
@@ -481,6 +589,8 @@ class MessageChannel:
             if self._zmq_socket:
                 self._zmq_socket.close()
                 self._zmq_socket = None
+            if self._waker:
+                self._waker.close()
             if self._zmq_context:
                 self._zmq_context.term()
                 self._zmq_context = None
@@ -524,6 +634,7 @@ class MessageChannel:
         # The last answers leave before the socket does, if their clients read them.
         self._zmq_socket.setsockopt(zmq.LINGER, _ROUTER_LINGER_MS)
         self._zmq_socket.bind(self.zmq_address)
+        self._waker = _Waker()
 
     def _setup_zmq_dealer(self):
         """Setup ZMQ DEALER socket (client mode for CLI/web)."""
@@ -569,62 +680,35 @@ class MessageChannel:
 
         Returns the ServiceMessage or None if timeout.
         """
-        if not self._zmq_socket:
+        zmq_socket = self._zmq_socket
+        if not zmq_socket:
             return None
 
-        # Convert timeout to milliseconds for ZMQ
-        timeout_ms = int(timeout * 1000) if timeout is not None else -1
-
         try:
-            if self._zmq_socket.poll(timeout_ms, zmq.POLLIN):
-                if self.a_type == "zmq_router":
-                    # ROUTER receives: [identity, message] from DEALER
-                    # Note: DEALER doesn't send empty delimiter frame
-                    frames = self._zmq_socket.recv_multipart()
-                    if len(frames) >= 2:
-                        self._last_identity = frames[0]  # Store for reply
-                        msg_json = frames[1].decode()
-                        msg_dict = json.loads(msg_json)
-
-                        # Reconstruct ServiceMessage
-                        timestamp = msg_dict.get("timestamp")
-                        if isinstance(timestamp, str):
-                            timestamp = datetime.fromisoformat(timestamp)
-
-                        return ServiceMessage(
-                            sender=msg_dict["sender"],
-                            type=msg_dict["event_name"],
-                            payload=msg_dict["payload"],
-                            timestamp=timestamp,
-                        )
-                else:  # zmq_dealer
-                    # DEALER receives: [empty_delimiter, message] from ROUTER
-                    # (ZMQ removes the identity frame automatically)
-                    frames = self._zmq_socket.recv_multipart()
-
-                    # Skip empty delimiter if present
-                    if len(frames) == 2 and frames[0] == b"":
-                        msg_json = frames[1].decode()
-                    elif len(frames) == 1:
-                        msg_json = frames[0].decode()
-                    else:
-                        return None
-
-                    msg_dict = json.loads(msg_json)
-
-                    timestamp = msg_dict.get("timestamp")
-                    if isinstance(timestamp, str):
-                        timestamp = datetime.fromisoformat(timestamp)
-
-                    return ServiceMessage(
-                        sender=msg_dict["sender"],
-                        type=msg_dict["event_name"],
-                        payload=msg_dict["payload"],
-                        timestamp=timestamp,
-                    )
+            if not self._wait_zmq(zmq_socket, timeout):
+                return None
+            frames = zmq_socket.recv_multipart(zmq.NOBLOCK)
         except zmq.Again:
-            pass
-        except (json.JSONDecodeError, KeyError, ValueError):
-            pass
+            return None
 
-        return None
+        if self.a_type == "zmq_router":
+            self._last_identity = frames.pop(0)  # Store for reply
+        try:
+            return _parse_transmission(frames)
+        except ValueError as error:
+            if self._last_identity is not None and self.on_malformed:
+                self.on_malformed(self._last_identity, str(error))
+            return None
+
+    def _wait_zmq(self, zmq_socket: zmq.Socket, timeout: Optional[float]) -> bool:
+        """Wait for a transmission or a wake-up; tell whether a transmission is there."""
+        timeout_ms = int(timeout * 1000) if timeout is not None else -1
+        if self._waker is None:
+            return bool(zmq_socket.poll(timeout_ms, zmq.POLLIN))
+
+        poller = zmq.Poller()
+        poller.register(zmq_socket, zmq.POLLIN)
+        poller.register(self._waker.reader, zmq.POLLIN)
+        ready = dict(poller.poll(timeout_ms))
+        self._waker.clear()
+        return zmq_socket in ready

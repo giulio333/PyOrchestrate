@@ -9,7 +9,7 @@ command handler integration, and message processing logic.
 import queue
 import time
 from dataclasses import dataclass
-from typing import Any, Optional, TYPE_CHECKING
+from typing import Any, Callable, Optional, TYPE_CHECKING
 
 from PyOrchestrate.core.utilities.messaging import (
     MessageChannel,
@@ -34,13 +34,13 @@ if TYPE_CHECKING:
 class _ClientReply:
     """Answer a client of the command interface, once the socket thread gets to it."""
 
-    outbox: "queue.SimpleQueue[_Answer]"
+    deliver: "Callable[[_Answer], None]"
     identity: bytes
     request_id: Any
     args: list
 
     def send(self, outcome: Outcome) -> None:
-        self.outbox.put(_Answer(self, outcome))
+        self.deliver(_Answer(self, outcome))
 
 
 @dataclass(frozen=True)
@@ -67,8 +67,8 @@ class CommandInterface:
 
     ``invoke`` is answered later: the socket thread hands the call to the
     `CapabilityBroker` with the identity of the client, and goes back to receiving
-    at once. The broker records the outcome in the event history and queues it, and
-    the socket thread sends it after its next poll (every 50 ms at most).
+    at once. The broker records the outcome in the event history and queues it, which
+    wakes the socket thread, and that thread sends it.
     So no thread waits for a call, and a slow capability does not hold up ``ps`` or
     the calls to other Services. Every other command is executed and answered in
     the socket thread, in arrival order.
@@ -169,12 +169,15 @@ class CommandInterface:
         if self._channel_handler is not None:
             raise RuntimeError("Command interface is already started")
 
+        # Not in __init__: the two would refer to each other, and a channel that only
+        # the garbage collector frees hangs while it terminates its ZeroMQ context.
+        self.command_channel.on_malformed = self._reject_malformed
         self._channel_handler = ChannelHandler(
             channel=self.command_channel,
             message_handler=self.handle_command,
             name="OrchestratorCommandHandler",
             logger=self.logger,
-            # Short, because the replies of `invoke` wait for the next poll.
+            # How long `stop` may wait: a command or a ready reply ends the poll.
             poll_timeout=0.05,
             after_poll=self._send_ready_replies,
         )
@@ -232,7 +235,7 @@ class CommandInterface:
 
             # Validate command presence
             if not command:
-                raise ValueError("Command is required")
+                raise CommandException("Command is required", 400)
 
             if command == "invoke":
                 self._start_invoke(request_msg, request_id)
@@ -300,7 +303,7 @@ class CommandInterface:
             raise RuntimeError("no client identity to answer the invoke to")
         args = request_msg.payload.get("args", [])
         reply = _ClientReply(
-            self._outbox,
+            self._queue_answer,
             identity,
             request_id,
             args,
@@ -322,6 +325,28 @@ class CommandInterface:
             )
             return
         self.orchestrator.capability_broker.submit(call)
+
+    def _reject_malformed(self, identity: bytes, reason: str) -> None:
+        """
+        Answer a client whose message is not a request; runs in the socket thread.
+
+        Args:
+            identity: The client.
+            reason: What is wrong with the message.
+        """
+        self.logger.error(f"Malformed external command: {reason}")
+        self._record_error(CommandException(reason, 400))
+        self.command_channel.send_to(
+            identity,
+            ServiceMessage.create_command_response(
+                sender="orchestrator", status="error", error=reason, code=400
+            ),
+        )
+
+    def _queue_answer(self, answer: _Answer) -> None:
+        """Leave the outcome of an ``invoke`` to the socket thread; for any thread."""
+        self._outbox.put(answer)
+        self.command_channel.wake()
 
     def _send_ready_replies(self) -> None:
         """

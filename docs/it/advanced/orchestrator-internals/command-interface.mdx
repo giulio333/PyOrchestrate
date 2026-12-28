@@ -85,7 +85,7 @@ Ogni comando tranne `invoke` viene eseguito e riceve risposta nel thread del soc
 
 1. il thread del socket passa la chiamata al `CapabilityBroker` dell'orchestrator, con l'identità del client come destinazione della risposta, e torna a ricevere;
 2. il broker la tratta come la `call_service` di un agent: la invia a una replica libera, o la tiene nella stessa fila finché una non si libera;
-3. l'esito viene messo in coda dal thread che lo ha, e il thread del socket lo registra nello storico e lo invia a quel client dopo il polling successivo, al massimo ogni 50 ms: il socket viene usato solo dal proprio thread.
+3. il broker registra l'esito nello storico, e il thread che lo ha lo mette in coda e sveglia il thread del socket, che lo invia subito a quel client: il socket viene usato solo dal proprio thread. A svegliarlo è il metodo [`wake()`](/it/advanced/utilities/message-channel#garanzie-e-limiti-attuali) del canale.
 
 ```mermaid
 sequenceDiagram
@@ -520,14 +520,18 @@ I comandi rifiutati o non validi restituiscono un payload di errore strutturato:
 
 I tipi di errore più comuni comprendono:
 
-- richiesta malformata (codice 400): un payload che non è un oggetto, un `command`
-  che non è una stringa, o `args` che non è una lista;
+- richiesta malformata (codice 400): un messaggio che non è JSON o in cui mancano `sender`,
+  `event_name` o `payload`, un payload che non è un oggetto, un `command` che manca o non è
+  una stringa, o `args` che non è una lista. La risposta a un messaggio che non è stato
+  possibile leggere non ha `request_id`;
 - comando non consentito;
 - comando sconosciuto;
 - nome dell'agent obbligatorio mancante;
 - agent sconosciuto;
-- timeout del trasporto o indirizzo non disponibile. Un frame che non è affatto un messaggio
-  JSON non riceve risposta, quindi il suo mittente attende il proprio timeout.
+- timeout del trasporto o indirizzo non disponibile.
+
+Un client può essere un socket ZeroMQ DEALER o REQ. Un DEALER riceve un frame vuoto prima
+della risposta, come si aspetta `MessageChannel`; un REQ lo toglie da solo.
 
 ## Test
 

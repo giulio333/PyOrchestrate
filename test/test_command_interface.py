@@ -427,22 +427,31 @@ def listening_orchestrator():
     result.shutdown()
 
 
-def _send_raw(payload) -> dict:
-    """Send one request over a real DEALER socket and return the reply payload."""
-    context = zmq.Context.instance()
-    socket = context.socket(zmq.DEALER)
+def _exchange(*frames: bytes, socket_type: int = zmq.DEALER) -> dict:
+    """Send the frames as they are over a real socket and return the reply payload."""
+    socket = zmq.Context.instance().socket(socket_type)
     socket.setsockopt(zmq.LINGER, 0)
     socket.connect(MALFORMED_ADDRESS)
     try:
-        socket.send(
-            json.dumps(
-                {"sender": "client", "event_name": "COMMAND", "payload": payload}
-            ).encode()
-        )
+        socket.send_multipart(frames)
         assert socket.poll(5000), "the orchestrator did not answer"
         return json.loads(socket.recv_multipart()[-1])["payload"]
     finally:
         socket.close()
+
+
+def _envelope(payload, **fields) -> bytes:
+    """The bytes of a request."""
+    envelope = {"sender": "client", "event_name": "COMMAND", "payload": payload}
+    return json.dumps({**envelope, **fields}).encode()
+
+
+def _send_raw(payload) -> dict:
+    """Send one request over a real DEALER socket and return the reply payload."""
+    return _exchange(_envelope(payload))
+
+
+PS = {"command": "ps", "args": []}
 
 
 @pytest.mark.parametrize("payload", ["ps", None, ["ps"]])
@@ -461,3 +470,54 @@ def test_a_request_whose_payload_is_not_an_object_gets_a_validation_error(
 
     # The endpoint keeps serving well-formed requests afterwards.
     assert _send_raw({"command": "ps", "args": []})["status"] == "success"
+
+
+@pytest.mark.parametrize(
+    "frames, reason",
+    [
+        ([b"hello"], "not JSON"),
+        ([b"\xff\xfe"], "not JSON"),
+        ([b""], "not JSON"),
+        ([b"[" * 100_000], "not JSON"),
+        ([b'["ps"]'], "must be an object"),
+        ([b'{"payload": {"command": "ps"}}'], "no sender, event_name"),
+        ([_envelope(PS, timestamp="yesterday")], "yesterday"),
+        ([_envelope(PS), b"more"], "2 frames"),
+    ],
+    ids=[
+        "text",
+        "binary",
+        "empty",
+        "nested",
+        "list",
+        "fields",
+        "timestamp",
+        "frames",
+    ],
+)
+def test_a_message_that_is_not_a_request_gets_a_validation_error(
+    listening_orchestrator, frames, reason
+):
+    """It used to be dropped, and its sender waited for the whole timeout."""
+    response = _exchange(*frames)
+
+    assert response["status"] == "error"
+    assert response["code"] == 400
+    assert reason in response["error"]
+    recorded = listening_orchestrator.event_bus.event_store.last(event_name="CLI_ERROR")
+    assert any(reason in record.data["error"] for record in recorded)
+
+    assert _send_raw(PS)["status"] == "success"
+
+
+def test_a_request_without_a_command_gets_a_validation_error(listening_orchestrator):
+    response = _send_raw({"args": []})
+
+    assert response["code"] == 400
+    assert response["error"] == "Command is required"
+
+
+def test_a_req_client_is_answered(listening_orchestrator):
+    """REQ puts an empty frame before the message, which was taken for the message."""
+    assert _exchange(_envelope(PS), socket_type=zmq.REQ)["status"] == "success"
+    assert _exchange(b"hello", socket_type=zmq.REQ)["code"] == 400

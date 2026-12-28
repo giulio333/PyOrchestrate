@@ -376,6 +376,30 @@ class TestEnhancedNonBlockingOperations(unittest.TestCase):
         pull.finalize()
 
 
+class TestHighWaterMark(unittest.TestCase):
+    """The `hwm` of the constructor limits the messages a socket keeps."""
+
+    def test_a_push_socket_is_full_at_its_hwm(self):
+        # The option was set after bind(), where ZeroMQ ignores it: the socket
+        # kept its default of 1000 messages. Over inproc nothing else buffers, so
+        # the room is exactly the limit of the two ends together.
+        context = zmq.Context()
+        self.addCleanup(context.destroy, linger=0)
+        address = "inproc://high-water-mark"
+        push = ZeroMQPushPull(address, SocketType.PUSH, context=context, hwm=10)
+        pull = ZeroMQPushPull(address, SocketType.PULL, context=context, hwm=5)
+        push.initialize()
+        pull.initialize()
+
+        sent = 0
+        with self.assertRaises(zmq.error.Again):
+            for _ in range(2000):
+                push.send(b"task", blocking=False)
+                sent += 1
+
+        self.assertEqual(sent, 15)
+
+
 class TestFinalizeWithoutInitialize(unittest.TestCase):
     """finalize() must be a no-op when initialize() never ran or failed."""
 
@@ -598,14 +622,15 @@ class TestContextOwnership(unittest.TestCase):
     def test_caller_context_survives_finalize(self):
         # Terminating a context the caller owns left every sibling plugin with
         # a dead context: the next socket raised "Context was terminated".
-        address = "tcp://127.0.0.1:5607"
+        # An address each: ZeroMQ frees a port some time after close(), and a
+        # failed bind left a socket open for context.term() to wait on forever.
         context = zmq.Context()
         plugins = [
-            ZeroMQPubSub(address, SocketType.PUB, context=context),
-            ZeroMQReqRep(address, SocketType.REP, context=context),
-            ZeroMQPushPull(address, SocketType.PUSH, context=context),
-            ZeroMQRouterDealer(address, SocketType.ROUTER, context=context),
-            ZeroMQPair(address, context=context),
+            ZeroMQPubSub("inproc://pubsub", SocketType.PUB, context=context),
+            ZeroMQReqRep("inproc://reqrep", SocketType.REP, context=context),
+            ZeroMQPushPull("inproc://pushpull", SocketType.PUSH, context=context),
+            ZeroMQRouterDealer("inproc://router", SocketType.ROUTER, context=context),
+            ZeroMQPair("inproc://pair", context=context),
         ]
 
         for plugin in plugins:

@@ -102,7 +102,8 @@ client.close()
 
 - Constructors restrict `a_type` to the four supported literal values.
 - `ServiceMessage.from_bytes()` raises on malformed JSON, missing fields or invalid timestamps.
-- The lower-level ZeroMQ receive path catches malformed envelopes and returns `None`.
+- `receive()` returns `None` for a ZeroMQ transmission that is not a message. A ROUTER first calls its `on_malformed` attribute, if you set one, with the identity of the client and the reason, so that you can answer with `send_to()`.
+- `wake()` makes the `receive()` of a ROUTER return at once. It is the one method any thread may call: put what you prepared in a queue, call `wake()`, and let the thread that receives send it. A wake-up that finds no `receive()` in progress ends the next one.
 - A generated `request_id` is carried in command payloads, but `MessageChannel` itself does not match multiple outstanding responses by that ID.
 - No message-size limit is enforced by this class.
 - `close()` uses ZeroMQ `LINGER=0`; it does not drain pending application messages.
