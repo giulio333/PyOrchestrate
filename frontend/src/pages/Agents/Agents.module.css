@@ -108,7 +108,7 @@
 /* Written in the code, like the names in black: what PyOrchestrate says is soft. */
 .does.code,
 .doc .does,
-.doc .more p {
+.doc .more .rest {
     color: var(--ink);
 }
 
@@ -148,14 +148,22 @@
     line-height: var(--size-field);
 }
 
-.more p {
+.rest {
     max-width: 60ch;
     margin: 0 0 var(--space-3);
     color: var(--ink-soft);
     font-weight: 500;
     overflow-wrap: anywhere;
-    /* As it was written, lists and examples included. */
+}
+
+/* An empty line keeps its height, and spaces inside a line are as written. */
+.textLine {
+    min-height: 1lh;
     white-space: pre-wrap;
+}
+
+.indented {
+    padding-left: 2ch;
 }
 
 .stack {

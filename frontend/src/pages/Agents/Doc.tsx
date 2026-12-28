@@ -1,6 +1,19 @@
 import hidden from '../../ui/hidden.module.css';
 import styles from './Agents.module.css';
-import { firstParagraph } from './words';
+import { firstParagraph, type Line, outline, spans } from './words';
+
+const marked = (line: string) => spans(line).map((part, index) =>
+    typeof part === 'string' ? part : <code key={index}>{part.code}</code>);
+
+/** A line that wraps stays under where it starts. */
+function Lines({ lines }: { lines: Line[] }) {
+    return lines.map(({ text, under }, index) => (
+        <div key={index}>
+            <div className={styles.textLine}>{marked(text)}</div>
+            {under.length > 0 && <div className={styles.indented}><Lines lines={under} /></div>}
+        </div>
+    ));
+}
 
 /**
  * A docstring: its first paragraph, and the rest once opened. The line beside it tells it
@@ -22,13 +35,13 @@ export function Doc({ doc, of, otherwise, told = false }: {
         <div className={told ? undefined : styles.doc}>
             {!told && (
                 <p className={styles.does}>
-                    <span className={hidden.hidden}>Docstring: </span>{first}
+                    <span className={hidden.hidden}>Docstring: </span>{marked(first)}
                 </p>
             )}
             {rest && (
                 <details className={styles.more}>
                     <summary aria-label={`More about ${of}`}>More</summary>
-                    <p>{rest}</p>
+                    <div className={styles.rest}><Lines lines={outline(rest)} /></div>
                 </details>
             )}
         </div>

@@ -74,6 +74,46 @@ export function firstParagraph(doc: string | null): [string, string] {
     return [first.replace(/\s+/g, ' ').trim(), rest.length ? after : ''];
 }
 
+export type Line = { text: string; under: Line[] };
+
+/** The lines of a docstring, each under the one it is indented from. */
+export function outline(text: string): Line[] {
+    const top: Line[] = [];
+    const open: { indent: number; under: Line[] }[] = [{ indent: -1, under: top }];
+    let blank = 0;
+    for (const line of text.split('\n')) {
+        const words = line.trim();
+        if (!words) {
+            blank += 1;
+            continue;
+        }
+        const indent = line.length - line.trimStart().length;
+        while (open.length > 1 && open.at(-1)!.indent >= indent) open.pop();
+        const beside = open.at(-1)!.under;
+        // An empty line goes with what comes after it.
+        for (; blank; blank -= 1) beside.push({ text: '', under: [] });
+        const next: Line = { text: words, under: [] };
+        beside.push(next);
+        open.push({ indent, under: next.under });
+    }
+    return top;
+}
+
+const MARKED = /(?::[a-z:]+:)?(?<!`)(``?)(?!`)([^`]+)\1(?!`)/g;
+
+/** A line, with what reStructuredText or Markdown mark as code set apart. */
+export function spans(line: string): (string | { code: string })[] {
+    const parts: (string | { code: string })[] = [];
+    let after = 0;
+    for (const found of line.matchAll(MARKED)) {
+        if (found.index > after) parts.push(line.slice(after, found.index));
+        parts.push({ code: found[2]! });
+        after = found.index + found[0].length;
+    }
+    if (after < line.length) parts.push(line.slice(after));
+    return parts;
+}
+
 /** The one line under the title of a class. */
 export function classNote(entry: ClassEntry): Note {
     if (entry.error !== null) return { note: 'It cannot be described', tone: 'bad' };

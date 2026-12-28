@@ -343,7 +343,9 @@ The page of a class lets you understand an agent without opening its code:
 
 A docstring has a line on its left, except for the one under the title. Among the methods
 PyOrchestrate calls, the words without it are its own. A docstring shows its first paragraph, and
-**More** opens the rest. A value written in the code is never shown, as it may be a
+**More** opens the rest. There a line too long for the screen wraps under where it starts, so
+the `Args:` or `Returns:` of a section stay indented, and text between backticks is shown as
+code. A value written in the code is never shown, as it may be a
 secret: the page says `Set in code`. What else is missing is under
 [What Is Not Shown](/cli/runtime-commands#what-is-not-shown).
 

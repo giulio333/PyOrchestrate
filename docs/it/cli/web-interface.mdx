@@ -334,7 +334,9 @@ La pagina di una classe permette di capire un agent senza aprirne il codice:
 
 Una docstring ha una linea alla sua sinistra, tranne quella sotto il titolo. Tra i metodi chiamati
 da PyOrchestrate, il testo senza la linea è di PyOrchestrate. Di una docstring si vede il primo
-paragrafo, e **More** apre il resto. Un valore scritto nel codice non viene mai mostrato, perché
+paragrafo, e **More** apre il resto. Lì una riga troppo lunga per lo schermo va a capo sotto il
+punto in cui inizia, così le sezioni come `Args:` o `Returns:` restano rientrate, e il testo tra
+backtick è mostrato come codice. Un valore scritto nel codice non viene mai mostrato, perché
 potrebbe essere un segreto: la pagina dice `Set in code`. Cos'altro manca è descritto in
 [Cosa non viene mostrato](/it/cli/runtime-commands#cosa-non-viene-mostrato).
 

@@ -4,7 +4,7 @@ import { ANSWER, described, failed, sampler } from './fake';
 import {
     agentHref, classesNote, classNote, connections, currentClass, explained, firstParagraph, kindOf, lastPart,
     isRunning, lifeGroups, listed, loopReplaced, namedAmong, notYet, orderClasses, outcome,
-    place, revisionWord, signMeans,
+    outline, place, revisionWord, signMeans, spans,
 } from './words';
 import { live, workload } from '../../timeline/fake';
 
@@ -275,4 +275,21 @@ test('what the sign of a method means', () => {
     expect(signMeans(setup)).toBe("Not written: the template's own is used");
     expect(signMeans({ ...runner, status: 'template' })).toBe('Required, and not written');
     expect(signMeans(cycle)).toBe('Written in the code, where it must not be');
+});
+
+test('a docstring keeps the indent of each line, one level for each step in', () => {
+    const rest = '    Args:\n        name: The name\n            of it.\n\n    Raises:\n        KeyError: Never.';
+    expect(outline(rest)).toEqual([
+        { text: 'Args:', under: [{ text: 'name: The name', under: [{ text: 'of it.', under: [] }] }] },
+        { text: '', under: [] },
+        { text: 'Raises:', under: [{ text: 'KeyError: Never.', under: [] }] },
+    ]);
+});
+
+test('what is between backticks is code, and the rest stays as written', () => {
+    expect(spans('``shipped``, `refused` or :class:`Order`.')).toEqual([
+        { code: 'shipped' }, ', ', { code: 'refused' }, ' or ', { code: 'Order' }, '.',
+    ]);
+    expect(spans('```python')).toEqual(['```python']);
+    expect(spans('a ` alone')).toEqual(['a ` alone']);
 });

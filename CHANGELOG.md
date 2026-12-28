@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- In the web console, the rest of a docstring keeps its indentation when a line wraps on a
+  narrow screen, and text between backticks is shown as code instead of with the backticks.
+
 - `pyorchestrate run`, `validate` and `apply` read `orchestrator.yaml` when `-f` is not
   given, and `run` and `validate` take the agents from `agents` when `--agents` is not
   given. Inside a project with these names, `pyorchestrate run` is enough. When one of
