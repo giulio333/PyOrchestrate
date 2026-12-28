@@ -68,8 +68,12 @@ orchestrator.run_job("report")
 
 Applica un Job con lo stesso nome per cambiarne l'agent, la configurazione o il numero massimo di tentativi. **Questo non lo fa mai partire**: la prossima esecuzione usa la nuova definizione, e un'esecuzione in corso finisce com'era partita, tentativi rimasti compresi.
 
+Qui la prima esecuzione fallisce per un URL sbagliato e la seconda riesce:
+
 ```python
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator, RunMode
+import time
+
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator, OutcomeKind
 from PyOrchestrate.agent import BaseThreadAgent
 
 
@@ -81,19 +85,34 @@ class Download(BaseThreadAgent):
 
     def execute(self) -> None:
         super().execute()
+        if self.config.url != "https://example.com/right":
+            raise RuntimeError(f"404 {self.config.url}")  # a stand-in for a download
         self.logger.info(f"Downloading {self.config.url}")
 
 
 def download(url: str) -> JobSpec:
-    return JobSpec("download", AgentTemplate(Download, Download.Config(url=url)))
+    template = AgentTemplate(Download, Download.Config(url=url))
+    return JobSpec("download", template, max_attempts=1)
 
 
-orchestrator = Orchestrator(Orchestrator.Config(run_mode=RunMode.DAEMON))
+orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
 orchestrator.start()
 orchestrator.apply(download("https://example.com/wrong"))
-# Once it has failed:
+
+deadline = time.monotonic() + 10
+while orchestrator.workload("download").result is None:
+    assert time.monotonic() < deadline, "the first run did not end"
+    time.sleep(0.1)
+failed = orchestrator.workload("download")
+assert failed.result is OutcomeKind.FAILED
+print(failed.reason)  # RuntimeError: 404 https://example.com/wrong
+
 orchestrator.apply(download("https://example.com/right"))
 orchestrator.run_job("download")
+orchestrator.join()  # waits for the new run, then shuts down
+corrected = orchestrator.workload("download")
+assert corrected.result is OutcomeKind.SUCCEEDED
+assert corrected.runs_started == 2
 ```
 
 Nello snapshot, `edited_since_run` è vero finché l'ultima esecuzione ha usato un'altra definizione. Per fermare un'esecuzione in corso che hai appena corretto, prima annullala.
