@@ -27,21 +27,28 @@ def wait_for(condition):
         time.sleep(0.2)
 
 def order():
-    return invoke("orders", "buy", order_id="test", quantity=1)
+    return invoke("checkout", "place_order", quantity=1)
 
 if __name__ == "__main__":
     shop = build_shop(ADDRESS)
     threading.Thread(target=shop.join, daemon=True).start()
     try:
-        # A card or a courier can fail: ask until an order goes through.
+        print("CUSTOMERS AT START", shop.workload("customer").desired_replicas)
+        shop.scale("customer", 1)
+        # One customer takes at most three pieces at once: below 98, it bought.
+        wait_for(
+            lambda: invoke("warehouse", "add_stock", quantity=0)["data"]["result"] < 100
+        )
         wait_for(lambda: order()["status"] == "success")
+        print("RESTOCKS AT START", shop.workload("restock-warehouse").attempts_started)
         shop.scale("customer", 0)
         wait_for(
-            lambda: invoke("inventory", "take", quantity=1)["reason"] == "out_of_stock"
+            lambda: invoke("warehouse", "take_stock", quantity=1)["reason"]
+            == "out_of_stock"
         )
         failed = order()
         print("FAILURE", failed["reason"], failed["error_data"])
-        shop.run_job("load-warehouse")
+        shop.run_job("restock-warehouse")
         wait_for(lambda: order()["status"] == "success")
         print("SOLD AGAIN")
     finally:
@@ -61,5 +68,7 @@ def test_the_shop_reports_a_failed_order_and_sells_again(tmp_path):
         timeout=120,
     )
     assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-4000:]
+    assert "CUSTOMERS AT START 0" in result.stdout
+    assert "RESTOCKS AT START 0" in result.stdout
     assert "FAILURE out_of_stock {'left': 0}" in result.stdout
     assert "SOLD AGAIN" in result.stdout

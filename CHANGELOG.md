@@ -432,9 +432,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `services/`, `interfaces/`); `projects/` holds whole programs. The YAML manifest
   example moved from `yaml_manifest/` to `projects/disk_monitor/`, and
   `cli/py_integration.py`, which used a removed client API, is gone.
-- `examples/projects/online_shop/` is a shop where customers place orders that
-  Services complete by calling each other's capabilities, some orders fail with
-  their reason in the log, and a Job fills the warehouse.
+- `examples/projects/online_shop/` is a shop that sells one product: customers
+  place orders at a checkout, which takes the pieces from a warehouse, the orders
+  are refused with `out_of_stock` when the stock is over, and a Job restocks it.
 - Removed `example_base_agent.py` and `example_weather_collector.py`, which
   repeated `example_agent_callback.py`. The ZeroMQ examples no longer use port
   5555, where the orchestrator listens for commands: their messages could be
