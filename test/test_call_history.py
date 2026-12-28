@@ -141,9 +141,7 @@ def test_a_replica_that_ends_by_itself(scene):  # noqa: F811
 
 
 @pytest.mark.parametrize("asked", [True, False])
-def test_a_caller_that_ends_is_interrupted_only_if_it_was_asked(
-    ready, asked
-):  # noqa: F811
+def test_a_caller_that_ends(ready, asked):  # noqa: F811
     broker = ready.engine.capability_broker
     ready.hold()
     # The calls stay in line, and in progress, until the caller is gone.
