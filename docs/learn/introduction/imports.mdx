@@ -13,12 +13,18 @@ from PyOrchestrate.config import LoggerConfig
 from PyOrchestrate.plugins import SocketType, ZeroMQPubSub
 ```
 
-| Import from | To | Names |
-| --- | --- | --- |
-| `PyOrchestrate` | Start the system and say what runs in it | `Orchestrator`, `RunMode`, `AgentTemplate`, `JobSpec`, `DeploymentSpec`, `ServiceSpec`, `ConfigMapSpec`, `ConfigMapRef`, `GatewayConfig`, `RouteSpec`, `OrchestratorEvent`, `OutcomeKind` |
-| `PyOrchestrate.agent` | Write an [agent](/learn/agents/index) | The [agent classes](/learn/agents/types), `capability`, `CapabilityError`, `ServiceError`, `NonRecoverableException` |
-| `PyOrchestrate.config` | Set up [logs and validation](/learn/config_and_validation), for agents and orchestrator | `LoggerConfig`, `LoggerFactory`, `ValidationPolicy`, `check`, `ConfigValidationError`, `ConfigValidationWarning` |
-| `PyOrchestrate.plugins` | Give an agent a plugin, or [write one](/learn/agents/plugins/writing-a-plugin) | The `ZeroMQ...` plugins, `SocketType`, `PostgreSQLPlugin`, the heartbeat plugins, `PluginProtocol`, `check_plugin` |
+- **`PyOrchestrate`** starts the system and says what runs in it: `Orchestrator`, `RunMode`,
+  `AgentTemplate`, `JobSpec`, `DeploymentSpec`, `ServiceSpec`, `ConfigMapSpec`,
+  `ConfigMapRef`, `GatewayConfig`, `RouteSpec`, `OrchestratorEvent`, `OutcomeKind`.
+- **`PyOrchestrate.agent`** is for writing an [agent](/learn/agents/index): the
+  [agent classes](/learn/agents/types), `capability`, `CapabilityError`, `ServiceError`,
+  `NonRecoverableException`.
+- **`PyOrchestrate.config`** sets up [logs and validation](/learn/config_and_validation),
+  for agents and orchestrator: `LoggerConfig`, `LoggerFactory`, `ValidationPolicy`, `check`,
+  `ConfigValidationError`, `ConfigValidationWarning`.
+- **`PyOrchestrate.plugins`** is for using a plugin, or
+  [writing one](/learn/agents/plugins/writing-a-plugin): the `ZeroMQ...` plugins,
+  `SocketType`, `PostgreSQLPlugin`, the heartbeat plugins, `PluginProtocol`, `check_plugin`.
 
 The [API reference](/api/public) has every name, with its parameters.
 

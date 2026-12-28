@@ -11,7 +11,7 @@ PyOrchestrate
 - :class:`~PyOrchestrate.core.workloads.config_map.ConfigMapRef`
 - :class:`~PyOrchestrate.core.workloads.config_map.ConfigMapSnapshot`
 - :class:`~PyOrchestrate.core.workloads.config_map.ConfigMapSpec`
-- :data:`~PyOrchestrate.core.workloads.config_map.ConfigValue`
+- ``ConfigValue``
 - :class:`~PyOrchestrate.core.workloads.spec.DeploymentSpec`
 - :class:`~PyOrchestrate.web_interface.gateway_routes.GatewayConfig`
 - :class:`~PyOrchestrate.core.workloads.spec.JobSpec`
@@ -23,7 +23,7 @@ PyOrchestrate
 - :class:`~PyOrchestrate.core.orchestrator.orchestrator.RunMode`
 - :class:`~PyOrchestrate.core.capabilities.service.ServiceSpec`
 - :class:`~PyOrchestrate.core.workloads.state.WorkloadSnapshot`
-- :data:`~PyOrchestrate.core.workloads.spec.WorkloadSpec`
+- ``WorkloadSpec``
 
 PyOrchestrate.agent
 -------------------
@@ -45,7 +45,7 @@ PyOrchestrate.agent
 - :class:`~PyOrchestrate.core.agent.pool_agent.PoolProcessAgent`
 - :class:`~PyOrchestrate.core.agent.pool_agent.PoolThreadAgent`
 - :exc:`~PyOrchestrate.core.capabilities.errors.ServiceError`
-- :func:`~PyOrchestrate.core.capabilities.declaration.capability`
+- :func:`~PyOrchestrate.core.capabilities.capability`
 
 PyOrchestrate.config
 --------------------
