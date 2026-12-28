@@ -119,6 +119,10 @@ class Worker(BaseThreadAgent):
     def broken(self) -> str:
         raise RuntimeError("private-detail")
 
+    @capability(description="Raise an expected error")
+    def refuse(self, data: bool = True) -> str:
+        raise TooLong("80 at most", data={"most": 80} if data else None)
+
 
 @pytest.mark.parametrize(
     "routes, options",
@@ -495,6 +499,25 @@ def test_gateway_service_errors_and_replica_replacement(engine):
         assert status == 200 and replacement != first
         engine.capability_broker.close()
         error_response(invoke(port), 503, "service_unavailable")
+
+
+def test_an_expected_error_is_told_whole(engine):
+    engine.apply_service(ServiceSpec("reports", "worker"))
+    deploy(engine, "worker", Worker)
+    with serve(create_gateway_app(engine, [path_route("refuse")])) as port:
+        for data in ({"most": 80}, None):
+            answer = invoke(port, name="refuse", args={"data": data is not None})
+            assert answer[:2] == (
+                422,
+                {
+                    "error": {
+                        "code": "capability_error",
+                        "reason": "too_long",
+                        "message": "80 at most",
+                        "data": data,
+                    }
+                },
+            )
 
 
 @pytest.mark.parametrize("capability_timeout, gateway_timeout", [(1.5, 5), (5, 1.5)])

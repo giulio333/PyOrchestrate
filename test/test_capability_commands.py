@@ -1,5 +1,6 @@
 """The `capabilities` and `invoke` commands of the command interface."""
 
+import json
 import re
 import threading
 import time
@@ -419,3 +420,26 @@ def test_the_expected_errors_are_listed(shop, capfd):
     ]
     assert "EXPECTED ERROR" not in printed(capfd, shop, "capabilities", "taps")
     assert "EXPECTED ERROR" not in printed(capfd, shop, "capabilities")
+
+
+def test_an_expected_error_answers_an_invoke(shop):
+    answer = send(shop, "invoke", ["shop", "take"])
+    assert (answer["status"], answer["code"]) == ("error", 422)
+    assert answer["error"] == "Only 2 left"
+    assert answer["reason"] == "out_of_stock"
+    assert answer["error_data"] == {"left": 2}
+
+    bug = send(shop, "invoke", ["shop", "bug"])
+    assert (bug["code"], bug["error"]) == (500, "RuntimeError: broken")
+    assert (bug["reason"], bug["error_data"]) == (None, None)
+
+
+def test_the_cli_prints_an_expected_error(shop, capfd):
+    out = printed(capfd, shop, "invoke", "shop", "take")
+    assert out == 'Error [out_of_stock]: Only 2 left\n{\n  "left": 2\n}\n'
+    out = printed(capfd, shop, "invoke", "shop", "close")
+    assert out == "Error [closed]: Closed today\n"
+    out = printed(capfd, shop, "invoke", "shop", "bug")
+    assert out == "Error: RuntimeError: broken\n"
+    out = json.loads(printed(capfd, shop, "invoke", "shop", "take", "--format", "json"))
+    assert (out["reason"], out["error_data"]) == ("out_of_stock", {"left": 2})

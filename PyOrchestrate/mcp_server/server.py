@@ -56,6 +56,14 @@ _INVOKE_MARGIN = 5.0
 _CAPABILITY_THREADS = 100
 
 
+class _ExpectedError(ToolError):
+    """An expected error of a capability, which the model gets in its parts."""
+
+    def __init__(self, reason: str, message: str, data: Any) -> None:
+        super().__init__(f"{reason}: {message}")
+        self.parts = {"reason": reason, "message": message, "data": data}
+
+
 def _forward(
     address: str, timeout: float, command: str, args: Optional[List[Any]] = None
 ) -> Dict[str, Any]:
@@ -69,6 +77,8 @@ def _forward(
             ) from e
         raise ToolError(str(e)) from e
     if payload.get("status") != "success":
+        if (reason := payload.get("reason")) is not None:
+            raise _ExpectedError(reason, payload["error"], payload["error_data"])
         raise ToolError(f"{payload.get('code')}: {payload.get('error')}")
     return payload.get("data") or {}
 
@@ -150,9 +160,16 @@ class _CapabilityServer(MCPServer[Any]):
             target = self._targets.get(name)
         if target is None:
             return await super().call_tool(name, arguments, context)
-        data = await anyio.to_thread.run_sync(
-            self._invoke, target, arguments, limiter=self._limiter
-        )
+        try:
+            data = await anyio.to_thread.run_sync(
+                self._invoke, target, arguments, limiter=self._limiter
+            )
+        except _ExpectedError as e:
+            return CallToolResult(
+                content=[TextContent(type="text", text=str(e))],
+                structured_content=e.parts,
+                is_error=True,
+            )
         text = json.dumps(data.get("result"))
         return CallToolResult(content=[TextContent(type="text", text=text)])
 

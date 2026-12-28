@@ -7,9 +7,13 @@ import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, Orchestrator, ServiceSpec
 from PyOrchestrate.core.agent import BaseThreadAgent
-from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.core.capabilities import ServiceError, capability
 from test.test_web_console import NO_CONTROL, running, web
 from test.test_workload_lifecycle import wait_for
+
+
+class Full(ServiceError):
+    reason = "full"
 
 
 class Store(BaseThreadAgent):
@@ -28,6 +32,10 @@ class Store(BaseThreadAgent):
     @capability(description="Always fails", side_effects=False)
     def fail(self) -> None:
         raise RuntimeError("broken")
+
+    @capability(description="Always refuses", side_effects=False)
+    def refuse(self) -> None:
+        raise Full("No room", data={"most": 5})
 
 
 @contextmanager
@@ -89,3 +97,17 @@ def test_side_effects_need_their_permission():
 
     assert refused.status_code == 403, refused.text
     assert allowed.json()["result"] == 1
+
+
+def test_tells_an_expected_error_whole():
+    with store() as orchestrator:
+        response = call(orchestrator, "refuse", {})
+        bug = call(orchestrator, "fail", {})
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": "No room",
+        "reason": "full",
+        "data": {"most": 5},
+    }
+    assert bug.json() == {"detail": "RuntimeError: broken"}

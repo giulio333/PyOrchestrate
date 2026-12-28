@@ -291,6 +291,10 @@ class Echo(LoopingThreadAgent):
 
     @capability(description="Echo a text.", errors=[TooLong, Closed])
     def echo(self, text: str) -> str:
+        if text == "bug":
+            raise RuntimeError("broken")
+        if len(text) > 5:
+            raise TooLong("5 at most", data={"most": 5})
         return text
 
 
@@ -612,3 +616,17 @@ def test_the_expected_errors_are_in_the_description(echo):
     assert tool.description == (
         "Echo a text.\n\nExpected errors:\n- too_long: The text is too long.\n- closed"
     )
+
+
+def test_an_expected_error_is_a_result_with_its_parts(echo):
+    server = create_server(echo)
+    result = asyncio.run(server.call_tool("echo__echo", {"text": "too long"}))
+    assert result.is_error
+    assert result.content[0].text == "too_long: 5 at most"
+    assert result.structured_content == {
+        "reason": "too_long",
+        "message": "5 at most",
+        "data": {"most": 5},
+    }
+    with pytest.raises(ToolError, match="^500: RuntimeError: broken$"):
+        call(server, "echo__echo", {"text": "bug"})
