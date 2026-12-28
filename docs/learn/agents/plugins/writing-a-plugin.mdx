@@ -62,8 +62,20 @@ orchestrator.join()
 
 The Job succeeds and `report.txt` holds the line `done`.
 
-- In `main`, create `Reporter.Plugin(report=ReportFile("report.txt", required=True))` and pass it as `plugin=` to `AgentTemplate`, as shown above.
-- For an agent default, write `report = ReportFile("report.txt", required=True)` inside the nested `Plugin` class and use `AgentTemplate(Reporter)`.
+You can also set a default in `Reporter`'s `Plugin` class and override it in `main` for an individual job.
+
+```python
+class Reporter(BaseThreadAgent):
+    class Plugin(BaseThreadAgent.Plugin):
+        report = ReportFile("report.txt", required=True)
+
+    # ...
+
+# main
+default_template = AgentTemplate(Reporter)  # uses report.txt
+plugin = Reporter.Plugin(report=ReportFile("custom.txt", required=True))
+custom_template = AgentTemplate(Reporter, plugin=plugin)  # uses custom.txt
+```
 
 ## What every plugin does
 

@@ -62,8 +62,20 @@ orchestrator.join()
 
 Il Job riesce e `report.txt` contiene la riga `done`.
 
-- Nel `main`, crea `Reporter.Plugin(report=ReportFile("report.txt", required=True))` e passalo come `plugin=` a `AgentTemplate`, come sopra.
-- Per un valore predefinito dell'agent, scrivi `report = ReportFile("report.txt", required=True)` nella classe interna `Plugin` e usa `AgentTemplate(Reporter)`.
+Puoi anche assegnare un valore predefinito nella classe `Plugin` di `Reporter` e sostituirlo nel `main` per un singolo job.
+
+```python
+class Reporter(BaseThreadAgent):
+    class Plugin(BaseThreadAgent.Plugin):
+        report = ReportFile("report.txt", required=True)
+
+    # ...
+
+# main
+default_template = AgentTemplate(Reporter)  # usa report.txt
+plugin = Reporter.Plugin(report=ReportFile("custom.txt", required=True))
+custom_template = AgentTemplate(Reporter, plugin=plugin)  # usa custom.txt
+```
 
 ## Cosa fa ogni plugin
 
