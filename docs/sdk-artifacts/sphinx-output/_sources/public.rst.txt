@@ -11,7 +11,7 @@ PyOrchestrate
 - :class:`~PyOrchestrate.core.workloads.config_map.ConfigMapRef`
 - :class:`~PyOrchestrate.core.workloads.config_map.ConfigMapSnapshot`
 - :class:`~PyOrchestrate.core.workloads.config_map.ConfigMapSpec`
-- ``ConfigValue``
+- ``ConfigValue``: a value of a ConfigMap, for type hints
 - :class:`~PyOrchestrate.core.workloads.spec.DeploymentSpec`
 - :class:`~PyOrchestrate.web_interface.gateway_routes.GatewayConfig`
 - :class:`~PyOrchestrate.core.workloads.spec.JobSpec`
@@ -23,7 +23,7 @@ PyOrchestrate
 - :class:`~PyOrchestrate.core.orchestrator.orchestrator.RunMode`
 - :class:`~PyOrchestrate.core.capabilities.service.ServiceSpec`
 - :class:`~PyOrchestrate.core.workloads.state.WorkloadSnapshot`
-- ``WorkloadSpec``
+- ``WorkloadSpec``: a ``JobSpec`` or a ``DeploymentSpec``, for type hints
 
 PyOrchestrate.agent
 -------------------

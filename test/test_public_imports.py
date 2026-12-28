@@ -176,3 +176,32 @@ def test_an_agent_from_the_public_path_runs_in_a_process(tmp_path):
     engine.join()
 
     assert pathlib.Path(written).read_text() == "done"
+
+
+@pytest.mark.parametrize("language", ["", "it/"])
+def test_the_imports_page_lists_every_public_name(language):
+    page = (
+        pathlib.Path(__file__)
+        .parents[1]
+        .joinpath(f"docs/{language}learn/introduction/imports.mdx")
+    )
+    text = page.read_text()
+
+    missing = [n for names in PUBLIC.values() for n in names if f"`{n}`" not in text]
+    assert missing == []
+
+
+@every_module
+def test_a_type_checker_reports_a_wrong_name(module, tmp_path):
+    pytest.importorskip("mypy")
+    wrong = tmp_path / "wrong.py"
+    wrong.write_text(f"from {module} import NoSuchName\n")
+
+    result = subprocess.run(
+        [sys.executable, "-m", "mypy", "--no-incremental", str(wrong)],
+        capture_output=True,
+        text=True,
+        cwd=pathlib.Path(__file__).parents[1],
+    )
+
+    assert 'has no attribute "NoSuchName"' in result.stdout, result.stdout

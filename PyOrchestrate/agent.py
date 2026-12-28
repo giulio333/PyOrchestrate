@@ -43,13 +43,16 @@ __all__ = [
 ]
 
 
-def __getattr__(name: str) -> Any:
-    """Load the pool agents on first use: they bring the orchestrator with them."""
-    if name in {"PoolProcessAgent", "PoolThreadAgent"}:
-        from PyOrchestrate.core import agent
+# Hidden from type checkers: they would take any name as valid.
+if not TYPE_CHECKING:
 
-        return getattr(agent, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    def __getattr__(name: str) -> Any:
+        """Load the pool agents on first use: they bring the orchestrator with them."""
+        if name in {"PoolProcessAgent", "PoolThreadAgent"}:
+            from PyOrchestrate.core import agent
+
+            return getattr(agent, name)
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def __dir__() -> list[str]:

@@ -13,20 +13,27 @@ from PyOrchestrate.config import LoggerConfig
 from PyOrchestrate.plugins import SocketType, ZeroMQPubSub
 ```
 
-- **`PyOrchestrate`** starts the system and says what runs in it: `Orchestrator`, `RunMode`,
-  `AgentTemplate`, `JobSpec`, `DeploymentSpec`, `ServiceSpec`, `ConfigMapSpec`,
-  `ConfigMapRef`, `GatewayConfig`, `RouteSpec`, `OrchestratorEvent`, `OutcomeKind`.
-- **`PyOrchestrate.agent`** is for writing an [agent](/learn/agents/index): the
-  [agent classes](/learn/agents/types), `capability`, `CapabilityError`, `ServiceError`,
+- **`PyOrchestrate`** starts the system and says what runs in it: `Orchestrator`,
+  `RunMode`, `AgentTemplate`, `JobSpec`, `DeploymentSpec`, `ServiceSpec`, `ConfigMapSpec`,
+  `ConfigMapRef`, `GatewayConfig`, `RouteSpec`, `OrchestratorEvent`, `OutcomeKind`. For
+  reading its state and for type hints: `WorkloadSnapshot`, `RevisionCount`,
+  `ConfigMapSnapshot`, `WorkloadSpec`, `ConfigValue`.
+- **`PyOrchestrate.agent`** is for writing an [agent](/learn/agents/index). The [agent
+  classes](/learn/agents/types): `BaseAgent`, `BaseProcessAgent`, `BaseThreadAgent`,
+  `LoopingAgent`, `LoopingProcessAgent`, `LoopingThreadAgent`, `PeriodicAgent`,
+  `PeriodicProcessAgent`, `PeriodicThreadAgent`, `PoolProcessAgent`, `PoolThreadAgent`.
+  What goes with them: `capability`, `CapabilityError`, `ServiceError`,
   `NonRecoverableException`.
 - **`PyOrchestrate.config`** sets up [logs and validation](/learn/config_and_validation),
-  for agents and orchestrator: `LoggerConfig`, `LoggerFactory`, `ValidationPolicy`, `check`,
-  `ConfigValidationError`, `ConfigValidationWarning`.
-- **`PyOrchestrate.plugins`** is for using a plugin, or
-  [writing one](/learn/agents/plugins/writing-a-plugin): the `ZeroMQ...` plugins,
-  `SocketType`, `PostgreSQLPlugin`, the heartbeat plugins, `PluginProtocol`, `check_plugin`.
+  for agents and orchestrator: `LoggerConfig`, `LoggerFactory`, `ValidationPolicy`,
+  `check`, `ConfigValidationError`, `ConfigValidationWarning`.
+- **`PyOrchestrate.plugins`** is for using a plugin, or [writing
+  one](/learn/agents/plugins/writing-a-plugin): `ZeroMQPubSub`, `ZeroMQReqRep`,
+  `ZeroMQPushPull`, `ZeroMQRouterDealer`, `ZeroMQPair`, `ZeroMQPoller`,
+  `ZeroMQSocketPlugin`, `SocketType`, `PostgreSQLPlugin`, `AgentHeartbeatTimerPlugin`,
+  `OrchestratorHeartbeatPlugin`, `PluginProtocol`, `check_plugin`.
 
-The [API reference](/api/public) has every name, with its parameters.
+The [API reference](/api/public) links each name to its description.
 
 ## What you can rely on
 
