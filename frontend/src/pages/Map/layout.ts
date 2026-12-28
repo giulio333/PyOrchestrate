@@ -258,7 +258,7 @@ function callOfWorkload(line: Line, ground: Ground, { i, of }: { i: number; of: 
     const served = own.half > 0;
     const step = Math.min(served ? 8 : 12, 30 / Math.max(1, of - 1));
     const y = served
-        ? own.middle + own.half + 12 + i * step : own.middle + (i - (of - 1) / 2) * step;
+        ? own.middle + own.half + 7 + i * step : own.middle + (i - (of - 1) / 2) * step;
     const way = served
         ? new Way(columns.ring - 20, own.middle + 22).slope(columns.ring - 90, y)
         : new Way(columns.ring - RING - 8, y);
