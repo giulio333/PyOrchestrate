@@ -25,6 +25,10 @@ export interface Workload {
     edited_since_run: boolean | null;
     /** What the last attempt of a Job reported, from 0 to 100; null for none. */
     progress: number | null;
+    /** Not told by an orchestrator older than these two. */
+    depends_on?: string[];
+    /** Those that keep it from starting now, each with why. */
+    waiting_for?: { name: string; reason: string }[];
 }
 
 interface AgentState {
@@ -85,6 +89,7 @@ export interface SettingsView {
     agent?: unknown;
     config?: Record<string, Setting>;
     configRefs?: Record<string, { configMap?: unknown; key?: unknown }>;
+    dependsOn?: unknown[];
 }
 
 export interface DeploymentView extends SettingsView { replicas?: unknown }

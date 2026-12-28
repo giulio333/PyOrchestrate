@@ -195,6 +195,18 @@ def test_wait_timeout_exits_1(tmp_path):
         assert app.apply("--wait", "30").returncode == 0
 
 
+def test_wait_tells_what_a_deployment_waits_for(tmp_path):
+    with started(tmp_path) as app:
+        app.write(1, "jobs: {seed: {agent: Worker, start: manual}}")
+        text = (tmp_path / "app.yaml").read_text()
+        late = "  late: {agent: Worker, replicas: 1, dependsOn: [seed]}"
+        text = text.replace("deployments:", f"deployments:\n{late}")
+        (tmp_path / "app.yaml").write_text(text)
+        result = app.apply("--wait", "1")
+        assert result.returncode == 1
+        assert "late (0/1 ready, seed has not been run)" in result.stderr
+
+
 def test_wait_does_not_accept_a_replica_that_crashes_once_started(tmp_path):
     with started(tmp_path) as app:
         app.write(1, crash_after=1.5)

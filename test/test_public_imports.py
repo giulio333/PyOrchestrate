@@ -42,6 +42,7 @@ PUBLIC: dict[str, dict[str, str]] = {
         "OrchestratorEvent": "PyOrchestrate.core.utilities.event",
         "OutcomeKind": "PyOrchestrate.core.attempt",
         "RevisionCount": _STATE,
+        "UnmetDependency": _STATE,
         "RouteSpec": _GATEWAY,
         "RunMode": _ORCHESTRATOR,
         "ServiceSpec": "PyOrchestrate.core.capabilities.service",

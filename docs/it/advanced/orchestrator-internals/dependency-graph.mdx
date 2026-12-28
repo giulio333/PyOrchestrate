@@ -1,14 +1,77 @@
 ---
-title: "Readiness applicativa"
-description: "Coordina in modo esplicito la readiness tra workload."
+title: "Dipendenze e readiness"
+description: "Come il controller trattiene un workload finché non c'è ciò da cui dipende."
 ---
 
-La pianificazione dei workload si basa sulla capacità e su ciò che è stato accettato. La readiness
-applicativa riguarda invece l'agent o il protocollo che serve. Per le chiamate che passano dal
-[broker delle capability](/it/learn/agents/capabilities), il destinatario deve essere attivo
-e pronto. Se il codice dell'applicazione ha bisogno che un altro workload sia pronto prima di
-lavorare, usa il protocollo di readiness di quel workload con un'attesa limitata.
+Un workload indica in [`depends_on`](/it/learn/orchestrator/dependencies) quelli di cui ha
+bisogno. Il `WorkloadController` non tiene un grafo a parte né un ordine di avvio: ogni volta
+che qualcosa cambia, si chiede di nuovo che cosa aspetta ancora ciascun workload.
 
-L'[esempio sulla readiness](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/orchestration/example_readiness_barrier.py)
-usa due Job basati su processo e un indicatore di readiness. Se un Job attende l'altro, dai al
-motore capacità sufficiente per entrambi.
+## Il controllo
+
+Viene fatto per ogni replica o tentativo che deve partire: il primo, un riavvio dopo un
+errore, una replica in più, la sostituzione durante un rollout.
+
+```mermaid
+flowchart LR
+    C[Qualcosa cambia] --> F[Fallisce i Job senza speranza]
+    F --> R[Riconcilia ogni workload]
+    R --> Q{Dipendenze soddisfatte?}
+    Q -->|sì| A[In coda per uno slot worker]
+    Q -->|no| W[Aspetta, fuori dalla coda]
+```
+
+Un cambiamento è una richiesta accettata, un segnale di readiness o un tentativo finito,
+quindi non c'è polling. Un'istanza che aspetta:
+
+- non occupa slot worker e non consuma tentativi;
+- non è nella coda di ammissione, quindi non blocca chi viene dopo;
+- esce dalla coda, se c'era, quando una dipendenza smette di essere pronta.
+
+| Dipendenza | `reason` in `waiting_for` |
+| --- | --- |
+| Deployment senza una replica pronta | `is not ready` |
+| Job mai riuscito | `has not been run`, `has not ended`, `failed`, `was cancelled` |
+| Qualsiasi | `does not exist`, `is being removed` |
+
+Un Job è soddisfatto dal suo primo successo fino a quando viene rimosso. Eseguirlo di nuovo, o
+un suo errore successivo, non trattiene una replica che si è interrotta.
+
+`depends_on` non fa parte del template: cambiarlo incrementa `spec_version`, non crea una
+revisione e non richiede un rollout. La nuova lista conta subito per tutto ciò che non è ancora
+partito, compresa l'esecuzione in corso di un Job.
+
+## Job senza speranza
+
+Un Job che aspetta un Job finito senza mai riuscire terrebbe aperto per sempre un orchestrator
+`STOP_ON_EMPTY`, o un pool. Il controller ne conclude l'esecuzione come fallita, senza
+tentativi, e prosegue lungo la catena. Non essendoci un tentativo, lo storico non ha un evento:
+il log ha un avviso, e lo snapshot il `reason`.
+
+Nient'altro mette fine all'attesa. Un Job che dipende da un nome che non arriva mai, da un Job
+`manual` che nessuno esegue o da un Deployment che non diventa mai pronto fa aspettare
+`join()`.
+
+## Cicli
+
+`apply()` rifiuta lo spec che chiuderebbe un ciclo, e lo mostra:
+`depends_on forms a cycle: api -> db -> api`. Un
+[manifest](/it/cli/configuration#dichiarare-le-dipendenze) e i workload di un
+[PoolAgent](/it/learn/agents/built-in-agents/poolagent) vengono controllati nel loro insieme,
+quindi lì anche un nome che non esiste è un errore. Un manifest può invertire una dipendenza
+con un solo `apply`.
+
+## Che cosa vuol dire pronto
+
+Una replica è pronta da quando il suo `setup()` ritorna fino a quando finisce. L'orchestrator
+non sa se fa ancora bene il suo lavoro: un agent che ha perso la connessione e gestisce
+l'errore da sé resta pronto. Se non può lavorare senza, lascia uscire l'errore dall'agent: la
+replica riparte, e non è pronta finché `setup()` non riesce.
+
+`depends_on` conta solo alla partenza. Una
+[chiamata a una capability](/it/learn/agents/capabilities#chiamare-un-service-da-un-agent)
+fatta mentre nessuna replica è pronta riceve ancora `409`: gestiscilo in un agent che deve
+sopravvivere al riavvio di ciò che chiama.
+
+Un Service non è una dipendenza. Registralo prima dei workload che lo chiamano: un manifest lo
+fa da sé.

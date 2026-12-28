@@ -1,6 +1,6 @@
 """Declarative workload inputs and validation at the application boundary."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 import inspect
 import json
 import math
@@ -53,6 +53,11 @@ def _as_template(template: AgentTemplate | type[AgentProtocol]) -> AgentTemplate
 JobStart: TypeAlias = Literal["auto", "manual"]
 
 
+def _as_names(names: Sequence[str]) -> Sequence[str]:
+    """Copy a list of names; `prepare_spec` refuses anything else, as it is."""
+    return tuple(names) if isinstance(names, (list, tuple)) else names
+
+
 # The two specs write their own __init__ because it takes more than the field
 # holds: whoever reads ``template`` always finds an AgentTemplate.
 @dataclass(frozen=True, init=False)
@@ -64,18 +69,27 @@ class DeploymentSpec:
         template: The agent class, or an `AgentTemplate` to give it a
             configuration, plugins or ConfigMap references.
         replicas: How many replicas to keep.
+        depends_on: The names of the workloads that a replica waits for before it
+            starts: a Deployment until one of its replicas is ready, a Job until it
+            has succeeded once.
     """
 
     name: str
     template: AgentTemplate
     replicas: int
+    depends_on: tuple[str, ...] = ()
 
     def __init__(
-        self, name: str, template: AgentTemplate | type[AgentProtocol], replicas: int
+        self,
+        name: str,
+        template: AgentTemplate | type[AgentProtocol],
+        replicas: int,
+        depends_on: Sequence[str] = (),
     ) -> None:
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "template", _as_template(template))
         object.__setattr__(self, "replicas", replicas)
+        object.__setattr__(self, "depends_on", _as_names(depends_on))
 
 
 @dataclass(frozen=True, init=False)
@@ -89,12 +103,16 @@ class JobSpec:
         max_attempts: The most attempts a run makes before it fails.
         start: ``"auto"`` to run the Job as soon as it is defined, ``"manual"`` to
             wait for `Orchestrator.run_job`.
+        depends_on: The names of the workloads that an attempt waits for before it
+            starts, as in a `DeploymentSpec`. The Job fails without an attempt if one
+            of them is a Job that ended without ever succeeding.
     """
 
     name: str
     template: AgentTemplate
     max_attempts: int = 1
     start: JobStart = "auto"
+    depends_on: tuple[str, ...] = ()
 
     def __init__(
         self,
@@ -102,11 +120,13 @@ class JobSpec:
         template: AgentTemplate | type[AgentProtocol],
         max_attempts: int = 1,
         start: JobStart = "auto",
+        depends_on: Sequence[str] = (),
     ) -> None:
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "template", _as_template(template))
         object.__setattr__(self, "max_attempts", max_attempts)
         object.__setattr__(self, "start", start)
+        object.__setattr__(self, "depends_on", _as_names(depends_on))
 
 
 WorkloadSpec: TypeAlias = DeploymentSpec | JobSpec
@@ -654,6 +674,20 @@ def resolve_refs(
     return found
 
 
+def _check_depends_on(names: object) -> tuple[str, ...]:
+    """Return the names a workload depends on, each of them once."""
+    if isinstance(names, str):
+        raise ValueError(f"depends_on must be a list of names: write [{names!r}]")
+    if not isinstance(names, tuple):
+        raise ValueError("depends_on must be a list of names")
+    for name in names:
+        if not isinstance(name, str) or not name or name.strip() != name:
+            raise ValueError(
+                "depends_on must hold nonempty names without surrounding whitespace"
+            )
+    return tuple(dict.fromkeys(names))
+
+
 def _prepare_template(
     template: AgentTemplate,
     cls: type[BaseAgent],
@@ -705,6 +739,7 @@ def prepare_spec(
         validate_count("max_attempts", spec.max_attempts, 1)
         if spec.start not in get_args(JobStart):
             raise ValueError("start must be 'auto' or 'manual'")
+    spec = replace(spec, depends_on=_check_depends_on(spec.depends_on))
     if not isinstance(spec.template, AgentTemplate):
         raise ValueError("template must be an agent class or an AgentTemplate")
     cls = spec.template.agent_class

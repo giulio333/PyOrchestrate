@@ -219,6 +219,15 @@
     gap: 0 var(--space-6);
 }
 
+/* What a workload depends on, over the others there are. */
+.folded summary {
+    width: fit-content;
+    max-width: 100%;
+    min-height: var(--space-8);
+    cursor: pointer;
+    line-height: var(--space-8);
+}
+
 .adder {
     display: flex;
     flex-direction: column;

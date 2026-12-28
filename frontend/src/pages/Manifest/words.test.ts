@@ -214,6 +214,17 @@ describe('a row of a Job', () => {
         }]);
     });
 
+    test('tells what it depends on once, as the page has it', () => {
+        const effect = 'depends on db and seed';
+        expect(rows(withJob({}), withJob({ dependsOn: ['db', 'seed'] }),
+            change('job', 'download', 'update', effect))[0]).toMatchObject({
+            fields: [{ field: 'dependsOn', before: 'nothing', after: 'db, seed' }], effect: '',
+        });
+        // One that the page has not read.
+        expect(rows(withJob(null), withJob({ dependsOn: ['db', 'seed'] }),
+            change('job', 'download', 'update', effect))[0]).toMatchObject({ fields: [], effect });
+    });
+
     test('says whether a new one starts, and that one goes', () => {
         const effects = (...changes: ManifestChange[]) =>
             rows(withJob({}), withJob(null), ...changes)

@@ -19,6 +19,7 @@ from PyOrchestrate.core.workloads.config_map import (
     prepare_config_map,
     validate_label,
 )
+from PyOrchestrate.core.workloads.dependencies import describe_cycle, find_cycle
 from PyOrchestrate.core.workloads.spec import (
     AgentTemplate,
     Declaration,
@@ -305,11 +306,51 @@ def _deployment(
     opaque: bool,
 ) -> tuple[DeploymentSpec, PreparedSpec]:
     path = f"deployments.{name}"
-    entry = _fields(value, path, ("agent", "replicas"), ("config", "configRefs"))
+    entry = _fields(
+        value, path, ("agent", "replicas"), ("config", "configRefs", "dependsOn")
+    )
     template = _template(entry, path, agents, base, opaque)
     replicas = _integer(entry["replicas"], f"{path}.replicas", 0)
-    spec = DeploymentSpec(name, template, replicas)
+    spec = DeploymentSpec(name, template, replicas, _depends_on(entry, path))
     return spec, _prepare(spec, path, maps)
+
+
+def _depends_on(entry: Mapping[str, object], path: str) -> tuple[str, ...]:
+    """Read the names of the workloads an entry waits for, each of them once."""
+    where = f"{path}.dependsOn"
+    names = entry.get("dependsOn", [])
+    if not isinstance(names, list):
+        raise ManifestError(f"{where}: must be a list")
+    return tuple(dict.fromkeys(_string(name, where) for name in names))
+
+
+def _check_dependencies(
+    dependencies: Mapping[str, tuple[str, ...]],
+    jobs: Collection[str],
+    running: "LiveManifest | None",
+) -> None:
+    """Refuse names that lead nowhere, and cycles.
+
+    Args:
+        dependencies: What each workload of the document waits for.
+        jobs: The names in it that are Jobs.
+        running: The manifest in force. The Jobs that only code applied are not in
+            the document, and stay.
+    """
+    in_code = {
+        name: job.depends_on
+        for name, job in (running.jobs if running is not None else {}).items()
+        if not job.managed and name not in dependencies
+    }
+    graph = {**in_code, **dependencies}
+    for name, names in dependencies.items():
+        path = f"{'jobs' if name in jobs else 'deployments'}.{name}.dependsOn"
+        for needed in names:
+            if needed not in graph:
+                raise ManifestError(f"{path}: unknown workload {needed!r}")
+        cycle = find_cycle(name, graph)
+        if cycle is not None:
+            raise ManifestError(f"{path}: {describe_cycle(cycle)}")
 
 
 def _declared(
@@ -351,7 +392,10 @@ def _job(
 ) -> _CompiledJob:
     path = f"jobs.{name}"
     entry = _fields(
-        value, path, ("agent",), ("config", "configRefs", "maxAttempts", "start")
+        value,
+        path,
+        ("agent",),
+        ("config", "configRefs", "maxAttempts", "start", "dependsOn"),
     )
     old = running.jobs.get(name) if running is not None else None
     base, opaque = (
@@ -362,6 +406,7 @@ def _job(
     template = _template(entry, path, agents, base, opaque)
     attempts = _integer(entry.get("maxAttempts", 1), f"{path}.maxAttempts", 1)
     start = _start(entry.get("start", "auto"), f"{path}.start")
+    depends_on = _depends_on(entry, path)
     # What the entry says, never worked out from the Config: a default may be the date.
     values = _config_values(entry.get("config", {}), f"{path}.config")
     refs = dict(template.config_refs or {})
@@ -372,15 +417,17 @@ def _job(
         or old.declaration.refs != refs
         or not same_values(old.declaration.values, values)
     ):
-        spec = JobSpec(name, template, attempts, start)
+        spec = JobSpec(name, template, attempts, start, depends_on)
         ready = _prepare(spec, path, maps)
         assert ready.declaration is not None
         return _CompiledJob(
             spec, replace(ready, declaration=_declared(ready.declaration, values, old))
         )
     # As applied: built again it may count as edited without being so.
-    spec = replace(old.source, max_attempts=attempts, start=start)
-    if (attempts, start) != (old.max_attempts, old.start):
+    spec = replace(
+        old.source, max_attempts=attempts, start=start, depends_on=depends_on
+    )
+    if (attempts, start, depends_on) != (old.max_attempts, old.start, old.depends_on):
         ready = _prepare(spec, path, maps)
         return _CompiledJob(spec, replace(ready, declaration=old.declaration))
     # What is wrong with a Job already must not block the other changes.
@@ -559,6 +606,9 @@ def _compile(
         if name in deployments:
             raise ManifestError(f"jobs.{name}: a Deployment has this name")
         jobs[name] = _job(name, value, agents, prepared, running)
+    dependencies = {name: spec.depends_on for name, spec in deployments.items()}
+    dependencies.update({name: item.spec.depends_on for name, item in jobs.items()})
+    _check_dependencies(dependencies, jobs, running)
     _check_capacity(deployments, jobs, max_workers, running)
     services = _services(root.get("services", {}), deployments)
     gateway = (

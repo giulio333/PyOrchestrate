@@ -258,11 +258,11 @@ EDITS = (
     Change("orchestrator", "maxWorkers", "update", "4 -> 6"),
     Change("configMap", "shared", "update"),
     Change("configMap", "added", "create"),
+    Change("service", "extra", "create"),
     Change("deployment", "workers", "rollout", "config changed"),
     Change("deployment", "standalone", "rollout", "agent changed, replicas 1 -> 2"),
     Change("deployment", "extra", "create", "replicas 1"),
     Change("service", "standalone", "update", "workload standalone -> extra"),
-    Change("service", "extra", "create"),
     Change("route", "/own", "update", "capabilities changed"),
     Change("route", "/extra", "create"),
 )

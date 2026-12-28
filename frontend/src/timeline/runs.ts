@@ -171,9 +171,12 @@ function place(rows: Row[], run: Run): void {
 export const retries = ({ workloadId }: Run, next: Run): boolean =>
     workloadId === null || next.workloadId === null || sameId(workloadId, next.workloadId);
 
-/** In the pause before a retry what is queued waits for its time, not for a slot. */
-export function slotWaiters({ queued, next_retry_delay }: Workload): number {
-    return next_retry_delay === null ? queued : 0;
+/**
+ * In the pause before a retry what is queued waits for its time, not for a slot, and
+ * what depends on a workload that is not there waits for that one.
+ */
+export function slotWaiters({ queued, next_retry_delay, waiting_for }: Workload): number {
+    return next_retry_delay === null && !waiting_for?.length ? queued : 0;
 }
 
 /** One group for each workload, then one for each name only the runs have. */

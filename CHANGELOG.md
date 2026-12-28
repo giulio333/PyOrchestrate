@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- A workload can wait for the ones it needs: `depends_on=["db", "migrate"]` in a
+  `DeploymentSpec` or a `JobSpec`, `dependsOn` in a manifest. It starts when a Deployment
+  has a ready replica and a Job has succeeded once, whatever the order they are applied in,
+  and meanwhile it takes no worker slot and uses no attempt. A Job that waits for a Job that
+  failed or was cancelled fails at once, so `join()` returns; a Deployment goes on waiting.
+  Cycles are refused. The snapshot of a workload, the CLI and the MCP server tell
+  `depends_on` and `waiting_for`, with the reason. The web console says what a workload
+  waits for, and **Depends on** in the **Manifest** page edits it. `pyorchestrate apply`
+  creates new Services before the Deployments, so that a replica finds the Service it
+  calls, and `--wait` tells what a Deployment waits for. The example
+  `example_dependencies.py` takes the place of `example_readiness_barrier.py`. See
+  [Dependencies](https://pyorchestrate.mintlify.app/learn/orchestrator/dependencies), a
+  new page.
+
 - Every public name has one import path, without `core`. `PyOrchestrate.agent` has the agent
   classes, `capability` and the errors, `PyOrchestrate.plugins` the plugins and
   `check_plugin`, `PyOrchestrate.config` the logger and validation settings.

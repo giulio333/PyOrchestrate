@@ -248,6 +248,11 @@ when the next run uses another definition than the last one.
 `progress` is the percentage a Job [reported](/learn/orchestrator/jobs#report-progress)
 in its last attempt, `null` when it reported none and for a Deployment.
 
+`depends_on` has the names of the workloads this one
+[depends on](/learn/orchestrator/dependencies). `waiting_for` has those that keep it from
+starting now, each with `name` and `reason`, such as `is not ready` or `failed`. It is
+empty when nothing has to start.
+
 The command names used on the transport and in permissions are
 `list_workloads`, `workload_status`, `scale_workload`, `cancel_job` and `run_job`.
 

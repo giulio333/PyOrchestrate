@@ -198,6 +198,7 @@ def test_view_marks_configuration_values():
         ({"jobs": {"a": SENTINEL}}, "jobs.a"),
         ({"jobs": {"a": {"config": 1}}}, "jobs.a.config"),
         ({"jobs": {"a": {"configRefs": {"b": 1}}}}, "jobs.a.configRefs.b"),
+        ({"jobs": {"a": {"dependsOn": "b"}}}, "jobs.a.dependsOn"),
         ({"services": {"a": SENTINEL}}, "services.a"),
         ({"gateway": {"routes": {}}}, "gateway.routes"),
         ({"gateway": {"routes": [1]}}, "gateway.routes[0]"),

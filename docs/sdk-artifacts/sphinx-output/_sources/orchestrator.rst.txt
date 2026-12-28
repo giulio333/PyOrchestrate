@@ -77,6 +77,11 @@ PyOrchestrate.core.workloads.controller
 
 .. automodule:: PyOrchestrate.core.workloads.controller
 
+PyOrchestrate.core.workloads.dependencies
+-----------------------------------------
+
+.. automodule:: PyOrchestrate.core.workloads.dependencies
+
 PyOrchestrate.core.workloads.reconcile
 --------------------------------------
 

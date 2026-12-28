@@ -155,6 +155,8 @@ def _deployment(
         entry["configRefs"] = _written_refs(
             {field: ref for field, ref in declaration.refs.items() if field in usable}
         )
+    if item.depends_on:
+        entry["dependsOn"] = list(item.depends_on)
     return entry, base, frozenset(lost), extra
 
 
@@ -170,7 +172,10 @@ def _job(item: AcceptedJob, agent: str) -> _Document:
         entry["config"] = deepcopy(dict(declaration.values))
     if declaration.refs:
         entry["configRefs"] = _written_refs(declaration.refs)
-    return {**entry, "maxAttempts": item.max_attempts, "start": item.start}
+    entry |= {"maxAttempts": item.max_attempts, "start": item.start}
+    if item.depends_on:
+        entry["dependsOn"] = list(item.depends_on)
+    return entry
 
 
 def describe_job(live: LiveManifest, name: str) -> dict[str, object]:

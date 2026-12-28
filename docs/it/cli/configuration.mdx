@@ -187,6 +187,27 @@ jobs:
 - Un nome è di un Deployment o di un Job. Per spostarlo nell'altra sezione, rimuovilo con un
   `apply` e aggiungilo con il successivo.
 
+### Dichiarare le dipendenze
+
+`dependsOn` elenca i workload che un Deployment o un Job
+[aspetta](/it/learn/orchestrator/dependencies) prima di partire: un Deployment finché una
+delle sue repliche è pronta, un Job finché è riuscito una volta.
+
+```yaml
+deployments:
+  db: {agent: Database, replicas: 1}
+  api:
+    agent: Api
+    replicas: 2
+    dependsOn: [db, migrate]
+jobs:
+  migrate: {agent: Migrate}
+```
+
+L'ordine nel file non conta. `validate`, `run` e `apply` rifiutano un nome che non è nel file
+e le dipendenze che formano un ciclo. Dopo un `apply` la nuova lista vale per tutto ciò che
+non è ancora partito: niente di ciò che è in esecuzione viene fermato o sostituito.
+
 ### Applicare le modifiche
 
 Modifica il file, poi applicalo all'orchestrator in esecuzione da un altro terminale.
@@ -207,7 +228,8 @@ Every Deployment is ready
 
 Per un Job l'ultima colonna dice che cosa gli succede: `starts now` (parte ora),
 `waits to be run` (aspetta di essere eseguito), `used by the next run` (vale dalla prossima
-esecuzione) o `stops the current run` (ferma quella in corso).
+esecuzione) o `stops the current run` (ferma quella in corso). Per un `dependsOn` cambiato
+dice `depends on db and migrate`, o `depends on nothing` (non dipende da nulla).
 
 `apply` richiede `orchestrator.commands` con `allow: development`; il preset predefinito
 `production` lo rifiuta. Non accetta `--agents`: il processo in esecuzione controlla il
@@ -233,8 +255,9 @@ errato della riga di comando.
 | `configMaps` | Nuovi valori. Il rollout riguarda solo i Deployment le cui impostazioni cambiano; un Job li legge alla prossima esecuzione |
 | `deployments.NAME.replicas` | Avvia o arresta repliche, e prevale su uno `scale` precedente |
 | `deployments.NAME.agent`, `config`, `configRefs` | [Rollout](/it/learn/orchestrator/deployments#distribuire-una-revisione): le repliche vengono sostituite una alla volta. Con una sola replica c'è una breve interruzione |
+| `deployments.NAME.dependsOn`, `jobs.NAME.dependsOn` | Vale subito per ciò che non è ancora partito. Nessun rollout |
 | `jobs.NAME` aggiunto | Parte subito, o aspetta di essere eseguito con `start: manual` |
-| `jobs.NAME`, qualsiasi campo | Vale dalla prossima esecuzione. Non parte nulla, e un'esecuzione in corso finisce com'era partita. `start` conta solo quando il Job viene aggiunto |
+| `jobs.NAME`, qualsiasi altro campo | Vale dalla prossima esecuzione. Non parte nulla, e un'esecuzione in corso finisce com'era partita. `start` conta solo quando il Job viene aggiunto |
 | `jobs.NAME` rimosso | La sua esecuzione in corso viene fermata |
 | `services`, `gateway.routes` | In uso dalla richiesta successiva |
 | `orchestrator.maxWorkers` | Gli slot in più sono disponibili subito. Ridurli non ferma mai un agent in esecuzione |
@@ -317,10 +340,12 @@ altrimenti conserva il valore dell'host predefinito.
 | `deployments.NAME` | `agent` e `replicas` sono obbligatori. Un manifest ha almeno un Deployment o un Job |
 | `deployments.NAME.config` | Valori per i campi della `Config` dell'agent, per nome di campo. Gli altri campi mantengono il valore predefinito della classe |
 | `deployments.NAME.configRefs` | Campi che prendono il valore da una ConfigMap: `FIELD: {configMap: NAME}`. La chiave è il nome del campo; aggiungi `key: KEY` quando è diversa. Un campo non può essere anche in `config` |
+| `deployments.NAME.dependsOn` | Nomi dei Deployment e dei Job da [aspettare](#dichiarare-le-dipendenze). Nessuno per impostazione predefinita |
 | `jobs.NAME` | `agent` è obbligatorio |
 | `jobs.NAME.config`, `configRefs` | Come per un Deployment. Un riferimento a una ConfigMap che non c'è più resta, e il Job non si può eseguire finché non torna |
 | `jobs.NAME.maxAttempts` | Quanti tentativi fa un'esecuzione, `1` per impostazione predefinita |
 | `jobs.NAME.start` | `auto`, il valore predefinito, o `manual` |
+| `jobs.NAME.dependsOn` | Come per un Deployment |
 | `services.NAME.workload` | Il Deployment dietro il Service. Non può essere un Job |
 | `gateway.port` | Porta HTTP su `127.0.0.1`, `8001` per impostazione predefinita; `0` ne sceglie una libera |
 | `gateway.routes` | Ogni Route richiede `path`, `service` e `capabilities`. Da un manifest non si possono esporre capability con effetti collaterali |
