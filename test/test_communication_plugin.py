@@ -598,14 +598,15 @@ class TestContextOwnership(unittest.TestCase):
     def test_caller_context_survives_finalize(self):
         # Terminating a context the caller owns left every sibling plugin with
         # a dead context: the next socket raised "Context was terminated".
-        address = "tcp://127.0.0.1:5607"
+        # An address each: ZeroMQ frees a port some time after close(), and a
+        # failed bind left a socket open for context.term() to wait on forever.
         context = zmq.Context()
         plugins = [
-            ZeroMQPubSub(address, SocketType.PUB, context=context),
-            ZeroMQReqRep(address, SocketType.REP, context=context),
-            ZeroMQPushPull(address, SocketType.PUSH, context=context),
-            ZeroMQRouterDealer(address, SocketType.ROUTER, context=context),
-            ZeroMQPair(address, context=context),
+            ZeroMQPubSub("inproc://pubsub", SocketType.PUB, context=context),
+            ZeroMQReqRep("inproc://reqrep", SocketType.REP, context=context),
+            ZeroMQPushPull("inproc://pushpull", SocketType.PUSH, context=context),
+            ZeroMQRouterDealer("inproc://router", SocketType.ROUTER, context=context),
+            ZeroMQPair("inproc://pair", context=context),
         ]
 
         for plugin in plugins:
