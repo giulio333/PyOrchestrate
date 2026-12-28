@@ -84,7 +84,9 @@ custom_template = AgentTemplate(Reporter, plugin=plugin)  # usa custom.txt
 - `initialize()` apre la risorsa, con un tempo limite, e solleva un errore se fallisce.
 - `finalize()` chiude tutto in pochi secondi, anche quando `initialize()` è fallito a
   metà o non è mai partito, e quando è chiamato due volte. Fermare un agent concede 10
-  secondi, di default, e un suo errore fa fallire il tentativo.
+  secondi, di default, e un suo errore fa fallire il tentativo. Fa eccezione la pulizia
+  subito dopo l'inizializzazione fallita di un plugin facoltativo: quell'errore finisce
+  solo nel log e l'agent parte.
 
 ## Cosa deve fare in più il plugin di un agent
 

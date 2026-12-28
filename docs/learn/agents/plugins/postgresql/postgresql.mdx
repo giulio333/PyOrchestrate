@@ -127,8 +127,10 @@ or let the attempt fail.
   `connection` raises `RuntimeError`.
 - **Timeout.** `connect_timeout` is 3 seconds by default, for each host. PostgreSQL's
   client library waits at least 2.
-- **Errors in the log** name the kind of failure and the parameters you gave, never
-  their values: the driver's message can contain them.
+- **Errors in the log.** When the connection cannot be opened, the error names the
+  kind of failure and the parameters you gave, never their values. Query errors are not
+  filtered: one that `execute()` lets out is logged with the driver's message, which can
+  contain data. Catch it if that data is sensitive.
 
 See [/api/plugins](/api/plugins) for the signatures and the
 [PostgreSQL example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/plugins/postgresql_agent.py) for an optional connection.
