@@ -46,6 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `null`: it no longer gives names only, so keep secrets out of the text of an exception. See
   [Map](https://pyorchestrate.mintlify.app/cli/web-interface#map).
 
+- In the web console, the heading of the Map keeps the keyboard focus when the connections
+  arrive or the page changes what it shows. It was lost, so a screen reader or the keyboard
+  started again from the top of the page.
+
 - **Breaking**: `pyorchestrate create` makes a project that runs at once, with an agent,
   a plugin and a test to start from. It asks for the name, a YAML manifest or a Python
   script, the kind of the first agent, the HTTP gateway, what the CLI may do and which
