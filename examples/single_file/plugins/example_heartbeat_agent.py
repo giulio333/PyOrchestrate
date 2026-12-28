@@ -5,13 +5,9 @@ This example shows how to use the heartbeat plugin to send periodic
 heartbeat messages to the orchestrator for monitoring purposes.
 """
 
-from PyOrchestrate import JobSpec
-from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
-from PyOrchestrate.core.orchestrator.orchestrator import OrchestratorPlugin
-from PyOrchestrate.core.agent import PeriodicProcessAgent
-from PyOrchestrate.core.plugins.heartbeat import (
-    OrchestratorHeartbeatPlugin,
-)
+from PyOrchestrate import JobSpec, Orchestrator, RunMode
+from PyOrchestrate.agent import PeriodicProcessAgent
+from PyOrchestrate.plugins import OrchestratorHeartbeatPlugin
 
 
 class CriticalAgent(PeriodicProcessAgent):
@@ -46,7 +42,7 @@ class CriticalAgent(PeriodicProcessAgent):
 
 
 class MyOrchestrator(Orchestrator):
-    class Plugin(OrchestratorPlugin):
+    class Plugin(Orchestrator.Plugin):
         heartbeat = OrchestratorHeartbeatPlugin(agent_send_interval=2)
 
     class Config(Orchestrator.Config):

@@ -1,0 +1,66 @@
+---
+title: Import
+description: I quattro posti da cui importare i nomi di PyOrchestrate, e i percorsi su cui puoi contare.
+---
+
+Tutto ciò che serve per scrivere un'applicazione arriva da quattro posti. Il percorso dice
+a che cosa serve un nome:
+
+```python
+from PyOrchestrate import JobSpec, Orchestrator, RunMode
+from PyOrchestrate.agent import PeriodicProcessAgent, capability
+from PyOrchestrate.config import LoggerConfig
+from PyOrchestrate.plugins import SocketType, ZeroMQPubSub
+```
+
+- **`PyOrchestrate`** avvia il sistema e dice che cosa esegue: `Orchestrator`, `RunMode`,
+  `AgentTemplate`, `JobSpec`, `DeploymentSpec`, `ServiceSpec`, `ConfigMapSpec`,
+  `ConfigMapRef`, `GatewayConfig`, `RouteSpec`, `OrchestratorEvent`, `OutcomeKind`. Per
+  leggerne lo stato e per i type hint: `WorkloadSnapshot`, `RevisionCount`,
+  `ConfigMapSnapshot`, `WorkloadSpec`, `ConfigValue`.
+- **`PyOrchestrate.agent`** serve per scrivere un [agent](/it/learn/agents/index). Le
+  [classi degli agent](/it/learn/agents/types): `BaseAgent`, `BaseProcessAgent`,
+  `BaseThreadAgent`, `LoopingAgent`, `LoopingProcessAgent`, `LoopingThreadAgent`,
+  `PeriodicAgent`, `PeriodicProcessAgent`, `PeriodicThreadAgent`, `PoolProcessAgent`,
+  `PoolThreadAgent`. Ciò che le accompagna: `capability`, `CapabilityError`,
+  `ServiceError`, `NonRecoverableException`.
+- **`PyOrchestrate.config`** imposta [log e validazione](/it/learn/config_and_validation),
+  per agent e orchestrator: `LoggerConfig`, `LoggerFactory`, `ValidationPolicy`, `check`,
+  `ConfigValidationError`, `ConfigValidationWarning`.
+- **`PyOrchestrate.plugins`** serve per usare un plugin, o [scriverne
+  uno](/it/learn/agents/plugins/writing-a-plugin): `ZeroMQPubSub`, `ZeroMQReqRep`,
+  `ZeroMQPushPull`, `ZeroMQRouterDealer`, `ZeroMQPair`, `ZeroMQPoller`,
+  `ZeroMQSocketPlugin`, `SocketType`, `PostgreSQLPlugin`, `AgentHeartbeatTimerPlugin`,
+  `OrchestratorHeartbeatPlugin`, `PluginProtocol`, `check_plugin`.
+
+L'[API reference](/api/public) collega ogni nome alla sua descrizione.
+
+## Su che cosa puoi contare
+
+Ciò che è elencato qui è pubblico e mantiene il suo percorso. Tutto ciò che sta sotto
+`PyOrchestrate.core` è interno: funziona, ma può cambiare in qualsiasi versione.
+
+Altri due moduli sono pubblici, per i programmi che parlano con un orchestrator in
+esecuzione: [`PyOrchestrate.client`](/api/client) gli invia comandi, e
+[`PyOrchestrate.web_interface.server`](/api/web) serve la console web.
+
+## Config e Plugin
+
+Le classi base di `Config` e `Plugin` non vanno importate. Sono attributi della classe che
+estendi:
+
+```python
+from PyOrchestrate import Orchestrator
+from PyOrchestrate.agent import PeriodicThreadAgent
+
+
+class Sensor(PeriodicThreadAgent):
+    class Config(PeriodicThreadAgent.Config):
+        threshold: int = 10
+
+    config: Config
+
+
+class Plugin(Orchestrator.Plugin):
+    pass
+```

@@ -16,7 +16,7 @@ all'`EventManager` sottostante chiamano le callback senza scrivere nello storico
 Il codice dell'applicazione può usare il metodo di alto livello dell'orchestrator:
 
 ```python
-from PyOrchestrate.core.utilities.event import OrchestratorEvent
+from PyOrchestrate import OrchestratorEvent
 
 
 def on_agent_started(agent_name, event_time=None, **kwargs):
@@ -185,10 +185,7 @@ vengono registrate. `EventStore.last(calls=False)` legge lo storico senza di lor
 L'archivio predefinito dell'orchestrator usa anche una policy per singolo agent per gli heartbeat:
 
 ```python
-from PyOrchestrate.core.orchestrator.event_store import (
-    BucketRingStore,
-    EventStore,
-)
+from PyOrchestrate.core.orchestrator.event_store import BucketRingStore, EventStore
 
 store = EventStore(
     capacity=1000,

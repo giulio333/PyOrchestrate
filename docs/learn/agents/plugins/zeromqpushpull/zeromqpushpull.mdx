@@ -26,8 +26,8 @@ Declare the plugin in your agent's `Plugin` class and PyOrchestrate initializes 
 ### Producer Example (PUSH)
 
 ```python
-from PyOrchestrate.core.agent import PeriodicProcessAgent
-from PyOrchestrate.core.plugins import ZeroMQPushPull, SocketType
+from PyOrchestrate.agent import PeriodicProcessAgent
+from PyOrchestrate.plugins import SocketType, ZeroMQPushPull
 
 
 class PushAgent(PeriodicProcessAgent):
@@ -55,8 +55,8 @@ class PushAgent(PeriodicProcessAgent):
 ### Worker Example (PULL)
 
 ```python
-from PyOrchestrate.core.agent import LoopingProcessAgent
-from PyOrchestrate.core.plugins import ZeroMQPushPull, SocketType
+from PyOrchestrate.agent import LoopingProcessAgent
+from PyOrchestrate.plugins import SocketType, ZeroMQPushPull
 
 
 class PullAgent(LoopingProcessAgent):

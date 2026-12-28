@@ -5,10 +5,9 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from PyOrchestrate import AgentTemplate, JobSpec
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
 
-from PyOrchestrate.core.agent.periodic_agent import PeriodicProcessAgent
-from PyOrchestrate.core.orchestrator import Orchestrator
+from PyOrchestrate.agent import PeriodicProcessAgent
 
 
 class Database(PeriodicProcessAgent):

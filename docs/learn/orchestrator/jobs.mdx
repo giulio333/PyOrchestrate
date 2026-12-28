@@ -9,9 +9,8 @@ it exhausted its limit, or one of them said that retrying is useless.
 This Job generates a report and allows up to two attempts.
 
 ```python
-from PyOrchestrate import JobSpec, Orchestrator
-from PyOrchestrate.core.agent import BaseThreadAgent
-from PyOrchestrate.core.attempt import OutcomeKind
+from PyOrchestrate import JobSpec, Orchestrator, OutcomeKind
+from PyOrchestrate.agent import BaseThreadAgent
 
 
 class Report(BaseThreadAgent):
@@ -59,7 +58,7 @@ For work that should stay active, use a [Deployment](/learn/orchestrator/deploym
 A long Job can tell the [web console](/cli/web-interface) how far it got, from 0 to 100:
 
 ```python
-from PyOrchestrate.core.agent import BaseProcessAgent
+from PyOrchestrate.agent import BaseProcessAgent
 
 
 class Import(BaseProcessAgent):
@@ -95,7 +94,7 @@ open ends as it started, its remaining attempts included.
 
 ```python
 from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator, RunMode
-from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.agent import BaseThreadAgent
 
 
 class Download(BaseThreadAgent):

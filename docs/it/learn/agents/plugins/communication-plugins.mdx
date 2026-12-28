@@ -17,8 +17,8 @@ Definendo i plugin nella classe interna `Plugin` dell'agent, PyOrchestrate ne ge
 **Esempio:**
 
 ```python
-from PyOrchestrate.core.agent import BaseProcessAgent
-from PyOrchestrate.core.plugins import ZeroMQPubSub
+from PyOrchestrate.agent import BaseProcessAgent
+from PyOrchestrate.plugins import ZeroMQPubSub
 import zmq
 
 class MyAgent(BaseProcessAgent):
@@ -41,8 +41,8 @@ Puoi anche istanziare i plugin direttamente nell'agent, fuori dalla classe `Plug
 **Esempio:**
 
 ```python
-from PyOrchestrate.core.agent import BaseProcessAgent
-from PyOrchestrate.core.plugins import ZeroMQPubSub
+from PyOrchestrate.agent import BaseProcessAgent
+from PyOrchestrate.plugins import ZeroMQPubSub
 import zmq
 
 class MyAgent(BaseProcessAgent):
@@ -101,8 +101,8 @@ Per far fallire l'avvio, passa `required=True`:
 
 ```python
 import zmq
-from PyOrchestrate.core.agent import BaseThreadAgent
-from PyOrchestrate.core.plugins import ZeroMQPushPull
+from PyOrchestrate.agent import BaseThreadAgent
+from PyOrchestrate.plugins import ZeroMQPushPull
 
 
 class Sender(BaseThreadAgent):
@@ -141,7 +141,7 @@ La proprietà del contesto dipende dall'argomento e determina cosa rilascia `fin
 
 ```python
 import zmq
-from PyOrchestrate.core.plugins import ZeroMQPubSub, ZeroMQPushPull
+from PyOrchestrate.plugins import ZeroMQPubSub, ZeroMQPushPull
 
 context = zmq.Context()
 
@@ -167,7 +167,7 @@ Imposta `zmq.LINGER` dopo `initialize()` per concedere un tempo diverso, in mill
 
 ```python
 import zmq
-from PyOrchestrate.core.plugins import ZeroMQPushPull
+from PyOrchestrate.plugins import ZeroMQPushPull
 
 results = ZeroMQPushPull("tcp://*:5557", zmq.PUSH)
 results.initialize()
@@ -182,7 +182,7 @@ ZeroMQ ha tipi di socket non inclusi in questo modulo. Crea una sottoclasse di `
 
 ```python
 import zmq
-from PyOrchestrate.core.plugins import ZeroMQSocketPlugin
+from PyOrchestrate.plugins import ZeroMQSocketPlugin
 
 
 class ZeroMQXPubXSub(ZeroMQSocketPlugin):

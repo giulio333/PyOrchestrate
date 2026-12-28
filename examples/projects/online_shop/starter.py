@@ -8,15 +8,8 @@ refused with `out_of_stock`, until you run the `load-warehouse` Job again. Stop 
 Ctrl+C.
 """
 
-from PyOrchestrate import (
-    DeploymentSpec,
-    JobSpec,
-    Orchestrator,
-    RunMode,
-    ServiceSpec,
-)
-from PyOrchestrate.core.base.utilities import LoggerConfig
-from PyOrchestrate.core.utilities.messaging import DEFAULT_ZMQ_ADDRESS
+from PyOrchestrate import DeploymentSpec, JobSpec, Orchestrator, RunMode, ServiceSpec
+from PyOrchestrate.config import LoggerConfig
 
 from agents import (
     Customer,
@@ -28,7 +21,7 @@ from agents import (
 )
 
 
-def build_shop(address: str = DEFAULT_ZMQ_ADDRESS) -> Orchestrator:
+def build_shop(address: str = "tcp://127.0.0.1:5555") -> Orchestrator:
     """Start an orchestrator and open the shop on it.
 
     Args:

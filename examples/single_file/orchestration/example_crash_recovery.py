@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, Orchestrator, RunMode
-from PyOrchestrate.core.agent import BaseProcessAgent
+from PyOrchestrate.agent import BaseProcessAgent
 
 
 class Worker(BaseProcessAgent):

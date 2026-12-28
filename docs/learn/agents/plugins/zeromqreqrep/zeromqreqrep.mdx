@@ -15,8 +15,8 @@ You can create a **Requester** or **Replier** using the `ZeroMQReqRep` and use t
 ### Requester Example
 
 ```python
-from PyOrchestrate.core.agent import BaseProcessAgent
-from PyOrchestrate.core.plugins import ZeroMQReqRep, SocketType
+from PyOrchestrate.agent import BaseProcessAgent
+from PyOrchestrate.plugins import SocketType, ZeroMQReqRep
 import zmq
 
 class RequesterAgent(BaseProcessAgent):
@@ -36,8 +36,8 @@ class RequesterAgent(BaseProcessAgent):
 ### Replier Example
 
 ```python
-from PyOrchestrate.core.agent import PeriodicProcessAgent
-from PyOrchestrate.core.plugins import ZeroMQReqRep, SocketType
+from PyOrchestrate.agent import PeriodicProcessAgent
+from PyOrchestrate.plugins import SocketType, ZeroMQReqRep
 import zmq
 
 class ReplierAgent(PeriodicProcessAgent):

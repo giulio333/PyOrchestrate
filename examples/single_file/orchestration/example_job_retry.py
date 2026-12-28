@@ -23,7 +23,7 @@ stop it with ``uv run pyorchestrate shutdown``.
 import time
 
 from PyOrchestrate import JobSpec, Orchestrator, RunMode
-from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.agent import BaseThreadAgent
 
 
 class Download(BaseThreadAgent):

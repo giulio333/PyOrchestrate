@@ -128,8 +128,8 @@ An agent that waits for messages in `cycle()` uses no CPU while there are none, 
 under a heavy load it runs without a pause. `min_interval` puts a limit on it:
 
 ```python
-from PyOrchestrate.core.agent import LoopingProcessAgent
-from PyOrchestrate.core.plugins.com import SocketType, ZeroMQPubSub
+from PyOrchestrate.agent import LoopingProcessAgent
+from PyOrchestrate.plugins import SocketType, ZeroMQPubSub
 
 
 class Subscriber(LoopingProcessAgent):
@@ -292,7 +292,7 @@ In this example, we create a custom agent that monitors a log file for a specifi
 
 
 ```python
-from PyOrchestrate.core.agent import LoopingProcessAgent
+from PyOrchestrate.agent import LoopingProcessAgent
 
 class LogMonitorAgent(LoopingProcessAgent):
 

@@ -1,7 +1,6 @@
-from PyOrchestrate import JobSpec
-from PyOrchestrate.core.orchestrator import Orchestrator
-from PyOrchestrate.core.agent import PeriodicProcessAgent, LoopingProcessAgent
-from PyOrchestrate.core.plugins.com import ZeroMQReqRep, SocketType
+from PyOrchestrate import JobSpec, Orchestrator
+from PyOrchestrate.agent import LoopingProcessAgent, PeriodicProcessAgent
+from PyOrchestrate.plugins import SocketType, ZeroMQReqRep
 
 
 class RequestAgent(PeriodicProcessAgent):

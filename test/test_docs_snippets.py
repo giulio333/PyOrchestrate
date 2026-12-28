@@ -7,6 +7,7 @@ complaint: an unknown one is stored as a user-defined attribute that nothing
 reads. Snippets drifted in exactly those two ways, so CI checks:
 
 - every `PyOrchestrate` import resolves, fragments included;
+- a name that has a public path is imported from it, in the examples too;
 - every complete snippet passes mypy;
 - every keyword passed to a framework `Config(...)` is one of its settings.
 
@@ -29,6 +30,8 @@ import textwrap
 from dataclasses import dataclass
 
 import pytest
+
+from test.test_public_imports import PUBLIC
 
 # Only to skip cleanly where mypy is not installed: it runs in a subprocess,
 # because in-process it leaves a heap so large that the per-test gc.collect()
@@ -125,6 +128,44 @@ def test_every_pyorchestrate_import_in_the_docs_resolves():
                         f"from {module} import {name}" if name else (f"import {module}")
                     )
                     failures.append(f"{snippet.where}: {statement} ({error})")
+
+    assert not failures, "\n".join(failures)
+
+
+def _not_public(node: ast.Import | ast.ImportFrom, advanced: bool) -> list[str]:
+    """The imports of a statement that a reader should not copy."""
+    if isinstance(node, ast.Import):
+        # `import PyOrchestrate.core.x` has no name to look up: never teach it.
+        pairs = [(a.name, "") for a in node.names]
+    else:
+        pairs = [(node.module or "", a.name) for a in node.names]
+    paths = {name: module for module, names in PUBLIC.items() for name in names}
+    wrong = []
+    for module, name in pairs:
+        if module.split(".")[0] != "PyOrchestrate":
+            continue
+        if name in paths and module != paths[name]:
+            wrong.append(f"{name} from {module}: use {paths[name]}")
+        elif f"{module}.".startswith("PyOrchestrate.core.") and not advanced:
+            wrong.append(f"{name or module} is internal: it has no public path")
+    return wrong
+
+
+def test_pages_and_examples_use_the_public_paths():
+    """`docs/advanced` describes the internals, so it may import those from `core`."""
+    failures = []
+    for snippet in SNIPPETS:
+        page = snippet.page.relative_to(ROOT).as_posix()
+        advanced = page.startswith(("docs/advanced/", "docs/it/advanced/"))
+        for node in _imports(snippet):
+            failures += [f"{snippet.where}: {w}" for w in _not_public(node, advanced)]
+    examples = sorted((ROOT / "examples").rglob("*.py"))
+    assert len(examples) > 20
+    for path in examples:
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                where = path.relative_to(ROOT)
+                failures += [f"{where}: {w}" for w in _not_public(node, False)]
 
     assert not failures, "\n".join(failures)
 

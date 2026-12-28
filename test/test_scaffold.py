@@ -61,6 +61,41 @@ def test_full_project_has_the_documented_files():
     }
 
 
+@pytest.mark.parametrize("template, agent, gateway", VARIANTS)
+def test_generated_files_do_not_import_from_core(template, agent, gateway):
+    files = render(ProjectOptions(template=template, agent=agent, gateway=gateway))
+
+    assert [name for name, text in files.items() if "PyOrchestrate.core" in text] == []
+
+
+def test_agent_with_a_capability_has_one_import_line():
+    text = render(ProjectOptions(gateway=True))["agents/hello.py"]
+
+    assert text.startswith(
+        "from PyOrchestrate.agent import PeriodicThreadAgent, capability\n"
+    )
+
+
+def test_the_manifest_takes_only_the_agents_of_the_project(tmp_path):
+    write_project(tmp_path, ProjectOptions())
+    manifest = tmp_path / "orchestrator.yaml"
+    command = cli("validate")
+    own = subprocess.run(command, cwd=tmp_path, env=environment(), capture_output=True)
+    (tmp_path / "agents/__init__.py").write_text(
+        "from agents.hello import HelloAgent, PeriodicThreadAgent\n"
+    )
+    manifest.write_text(
+        manifest.read_text().replace("HelloAgent", "PeriodicThreadAgent")
+    )
+    framework = subprocess.run(
+        command, cwd=tmp_path, env=environment(), capture_output=True, text=True
+    )
+
+    assert own.returncode == 0, own.stderr
+    assert framework.returncode != 0
+    assert "PeriodicThreadAgent" in framework.stdout + framework.stderr
+
+
 @pytest.mark.parametrize(
     "name, expected",
     [("My Project!", "my-project"), ("Città", "citta"), ("---", "project")],

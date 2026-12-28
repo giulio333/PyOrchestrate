@@ -10,8 +10,7 @@ from PyOrchestrate import (
     RunMode,
     ServiceSpec,
 )
-from PyOrchestrate.core.agent import BaseThreadAgent
-from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.agent import BaseThreadAgent, capability
 
 
 class ReportWorker(BaseThreadAgent):

@@ -1,10 +1,9 @@
 import multiprocessing
 import zmq
 
-from PyOrchestrate import JobSpec
-from PyOrchestrate.core.orchestrator import Orchestrator
-from PyOrchestrate.core.plugins import ZeroMQPubSub
-from PyOrchestrate.core.agent.periodic_agent import PeriodicProcessAgent
+from PyOrchestrate import JobSpec, Orchestrator
+from PyOrchestrate.agent import PeriodicProcessAgent
+from PyOrchestrate.plugins import ZeroMQPubSub
 
 ############################################################
 # FILE SEND AGENT

@@ -23,8 +23,8 @@ For a detailed explanation of how validation works in PyOrchestrate, please refe
 Let's create a `SimpleAgent` that includes custom configuration validation:
 
 ```python
-from PyOrchestrate.core.utilities.validation import ValidationPolicy, check
-from PyOrchestrate.core.agent.base_agent import BaseProcessAgent
+from PyOrchestrate.agent import BaseProcessAgent
+from PyOrchestrate.config import ValidationPolicy, check
 
 
 class SimpleAgent(BaseProcessAgent):
@@ -112,9 +112,9 @@ Here's the complete code example with imports and main execution:
 """
 Simple example of custom validation and usage of Orchestrator.
 """
-from PyOrchestrate.core.utilities.validation import ValidationPolicy, check
-from PyOrchestrate.core.agent.base_agent import BaseProcessAgent
 from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate.agent import BaseProcessAgent
+from PyOrchestrate.config import ValidationPolicy, check
 
 
 class SimpleAgent(BaseProcessAgent):

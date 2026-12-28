@@ -24,10 +24,9 @@ Dynamic Plugin Configuration:
 """
 
 import time
-from PyOrchestrate import AgentTemplate, JobSpec
-from PyOrchestrate.core.orchestrator import Orchestrator
-from PyOrchestrate.core.agent import PeriodicProcessAgent, LoopingProcessAgent
-from PyOrchestrate.core.plugins.com import ZeroMQRouterDealer, SocketType
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate.agent import LoopingProcessAgent, PeriodicProcessAgent
+from PyOrchestrate.plugins import SocketType, ZeroMQRouterDealer
 
 
 class RouterAgent(LoopingProcessAgent):

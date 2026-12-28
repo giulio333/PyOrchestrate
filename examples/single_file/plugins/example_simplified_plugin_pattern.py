@@ -5,10 +5,9 @@ This example shows how the improved BaseClassPlugin eliminates the need
 for explicit __init__ implementations when defining custom Plugin classes.
 """
 
-from PyOrchestrate import JobSpec
-from PyOrchestrate.core.orchestrator import Orchestrator
-from PyOrchestrate.core.agent import PeriodicProcessAgent
-from PyOrchestrate.core.plugins.com import ZeroMQPubSub, SocketType
+from PyOrchestrate import JobSpec, Orchestrator
+from PyOrchestrate.agent import PeriodicProcessAgent
+from PyOrchestrate.plugins import SocketType, ZeroMQPubSub
 
 
 class Publisher(PeriodicProcessAgent):

@@ -17,8 +17,8 @@ connection string and run:
 """
 
 from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator, RunMode
-from PyOrchestrate.core.agent import BaseThreadAgent
-from PyOrchestrate.core.plugins.postgresql import PostgreSQLPlugin
+from PyOrchestrate.agent import BaseThreadAgent
+from PyOrchestrate.plugins import PostgreSQLPlugin
 
 
 class ReadDatabaseAgent(BaseThreadAgent):

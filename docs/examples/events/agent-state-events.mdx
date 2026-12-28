@@ -17,7 +17,7 @@ In this example, we'll create a simple counter agent that counts up to a configu
 Let's create a simple periodic agent called `SimpleCounterAgent`:
 
 ```python
-from PyOrchestrate.core.agent import PeriodicProcessAgent
+from PyOrchestrate.agent import PeriodicProcessAgent
 
 
 class SimpleCounterAgent(PeriodicProcessAgent):
@@ -86,7 +86,7 @@ These state events work for both process-based and thread-based agents, making t
 Here's the complete example, including the agent and the main function:
 
 ```python
-from PyOrchestrate.core.agent import PeriodicProcessAgent
+from PyOrchestrate.agent import PeriodicProcessAgent
 
 
 class SimpleCounterAgent(PeriodicProcessAgent):
