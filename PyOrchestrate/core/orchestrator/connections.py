@@ -76,7 +76,8 @@ def _told(traffic: "Traffic", workloads: set[str], routes: set[str]) -> _Entry:
 def list_connections(orchestrator: "Orchestrator") -> dict[str, Any]:
     """Tell what an orchestrator is made of and how its parts are connected.
 
-    Only names are told: no value of a ConfigMap, argument or result.
+    No value of a ConfigMap, argument, result or ``data`` of an error is told. The
+    last message of the errors of a call is, as the capability wrote it.
 
     Args:
         orchestrator: A running orchestrator.
@@ -86,7 +87,8 @@ def list_connections(orchestrator: "Orchestrator") -> dict[str, Any]:
         ``clients`` seen at the second one; ``routes``, ``services``, ``config_maps``
         and ``workloads``, each of these with its classes, the current one first, and
         the calls ``written_calls`` found in their code; ``calls``, those made since
-        the orchestrator started, and ``refused``, those that reached no replica.
+        the orchestrator started, each with its ``expected`` errors and those that
+        ``failed``, or None, and ``refused``, those that reached no replica.
     """
     controller = orchestrator._controller
     traffic = orchestrator.capability_broker.traffic()

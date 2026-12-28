@@ -190,14 +190,14 @@ class ServiceClient:
         if reply is None:
             return
         if payload["code"]:
-            reply.set_exception(
-                received_error(
-                    payload["error"],
-                    payload["code"],
-                    payload["reason"],
-                    payload["error_data"],
-                )
+            error = received_error(
+                payload["error"],
+                payload["code"],
+                payload["reason"],
+                payload["error_data"],
             )
+            error.interrupted = payload.get("interrupted", False)
+            reply.set_exception(error)
         else:
             reply.set_result(payload["data"]["result"])
 

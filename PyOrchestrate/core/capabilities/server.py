@@ -197,7 +197,13 @@ class CapabilityServer:
                 return {"error": str(error), **fields_of(error)}
             except (TypeError, ValueError) as invalid:
                 error = invalid
-        return {"error_type": type(error).__name__, "error": str(error)}
+        told: dict[str, Any] = {
+            "error_type": type(error).__name__,
+            "error": str(error),
+        }
+        if isinstance(error, CapabilityError) and error.interrupted:
+            told["interrupted"] = True
+        return told
 
     def _reply(self, request_id: Any, *, ok: bool, **fields: Any) -> None:
         msg = ServiceMessage.create_status(

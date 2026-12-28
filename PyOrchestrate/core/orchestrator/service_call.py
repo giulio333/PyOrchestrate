@@ -62,6 +62,9 @@ class AgentReply:
             data={"result": outcome.result},
             request_id=self.request_id,
         )
+        if error is not None and error.interrupted:
+            # For the agent to pass on, if it lets the error through.
+            response.payload["interrupted"] = True
         try:
             self.channel.send("", response)
         except Exception:

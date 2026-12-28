@@ -455,7 +455,7 @@ class Orchestrator(BaseClass):
             key, ready=ready
         )
         self.message_router.on_progress = self._controller.report_progress
-        self.lifecycle_manager.on_stop_requested = self.capability_broker.agent_stopping
+        self.lifecycle_manager.on_stop_requested = self.capability_broker.stop_requested
 
         # Initialize plugin manager for centralized plugin management
         self.plugin_manager = PluginManager(self.plugin)
