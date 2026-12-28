@@ -102,17 +102,14 @@ def _fill(template: str, **values: object) -> str:
 
 def _agent(options: ProjectOptions) -> str:
     gateway = options.gateway
+    base = _AGENTS[options.agent]["base"]
     return (
         _fill(
             "hello.py",
             **_AGENTS[options.agent],
             entry=options.entry,
             message="self.greet()" if gateway else 'f"Hello, {self.config.name}!"',
-            capability_import=(
-                "from PyOrchestrate.core.capabilities import capability\n"
-                if gateway
-                else ""
-            ),
+            imports=base + (", capability" if gateway else ""),
             capability=_fill("capability.py") if gateway else "",
         ).rstrip()
         + "\n"
