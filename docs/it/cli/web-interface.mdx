@@ -103,8 +103,8 @@ altre schede aperte si adeguano.
 ### Overview
 
 Il titolo conta gli agent in esecuzione, con una riga sotto: l'ultimo errore ancora aperto,
-altrimenti ciò che sta cambiando (repliche in avvio, in attesa di uno slot worker libero o in
-arresto, un rollout), altrimenti quanti Job sono falliti, altrimenti `All workloads are fine`.
+altrimenti ciò che sta cambiando (repliche in avvio, in attesa di uno slot worker libero o di
+[un altro workload](/it/learn/orchestrator/dependencies), o in arresto, un rollout), altrimenti quanti Job sono falliti, altrimenti `All workloads are fine`.
 Più sotto ci sono la [timeline](#leggere-la-timeline) e gli ultimi eventi. A destra, ogni
 Deployment mostra le repliche pronte come un anello, la revisione e lo stato, ogni Job il suo
 risultato o ciò che sta aspettando, e gli slot worker mostrano quanti sono in uso. Un nome apre
@@ -167,7 +167,9 @@ thread), il tempo di attività, la CPU e la memoria; un thread non ha CPU o memo
 entrambe riportano `Not measured`. La pagina di un Job dice com'è terminato, da quando è in
 esecuzione, o `Never run` se non è mai stato eseguito. Se il Job riporta l'avanzamento, mentre è
 in esecuzione si legge `Running, 63%` con una barra sotto, e la riga di un Job fallito dice fin
-dove è arrivato. **Logs**, accanto all'intervallo di tempo, porta a
+dove è arrivato. Un workload che non può ancora partire dice perché:
+`Waiting: db is not ready, migrate has not ended`. Vedi
+[Dipendenze](/it/learn/orchestrator/dependencies). **Logs**, accanto all'intervallo di tempo, porta a
 [ciò che scrivono i suoi agent](#logs), e il nome di una replica a ciò che scrive quella.
 
 **Capabilities**, sotto le repliche, è ciò che gli altri possono chiamare sul workload, tramite il
@@ -190,7 +192,7 @@ A destra:
 - **Scale**, per un Deployment. Scegli un numero, fino a quanto consentono gli slot worker liberi,
   e premi `Scale to N`: prima non viene inviato nulla. Uno scale a 0 chiede un'altra conferma, e
   dice quando non resta altro da eseguire. Il pulsante indica poi ciò che si sta ancora avviando o
-  arrestando, o che è in attesa di uno slot.
+  arrestando, o che è in attesa di uno slot o di un altro workload.
 - **Cancel**, per un Job non concluso. La pagina chiede un'altra conferma prima di inviarlo.
 - **Run**, per un Job mai eseguito, e **Run again**, per uno concluso, comunque sia andata. Avvia subito, senza chiedere, una
   [nuova esecuzione](/it/learn/orchestrator/jobs#rieseguire-un-job), con i valori attuali delle
@@ -599,6 +601,11 @@ contrario: scegline una e premi **Take this value**, o torna indietro con **Writ
 Sotto Deployments, ConfigMaps, Services, Routes e Jobs, e in ogni ConfigMap, un pulsante come **Add Deployment** o **Add value** apre il
 modulo per crearne uno nuovo. **Cancel** lo chiude e scarta ciò che avevi scritto.
 
+**Depends on** dice quali workload un Deployment o un Job
+[aspetta](/it/cli/configuration#dichiarare-le-dipendenze). Aprilo per spuntarne altri. L'anteprima
+rifiuta le dipendenze che formano un ciclo. Togliere un workload dal modulo lo toglie anche da ciò
+da cui dipendono gli altri.
+
 **On this page**, accanto al modulo, elenca le sue sezioni e i nomi in quella che stai leggendo. Premi
 una voce per raggiungerla. Accanto, `Edited` o `Added` segnala ciò che la bozza cambia, e una croce
 rossa un valore rifiutato; una sezione dice quante delle sue risorse sono diverse, `2 edited`. Quando
@@ -663,8 +670,8 @@ applicarla.
 
 Un [Job](/it/cli/configuration#dichiarare-i-job) è fallito perché un'impostazione è sbagliata:
 
-1. In **Jobs**, correggi l'impostazione. Puoi cambiare anche **Attempts** (i tentativi) e **Start**
-   (l'avvio).
+1. In **Jobs**, correggi l'impostazione. Puoi cambiare anche **Attempts** (i tentativi), **Start**
+   (l'avvio) e **Depends on** (le dipendenze).
 2. Chiedi l'anteprima e applica. Applicare non fa mai partire un Job che c'è già.
 3. Premi **Run again** nella pagina del Job.
 

@@ -168,6 +168,7 @@ def view_document(document: Mapping[str, object]) -> dict[str, object]:
             refs = _mapping(item.get("configRefs", {}), f"{path}.configRefs")
             for field, ref in refs.items():
                 _mapping(ref, f"{path}.configRefs.{field}")
+            _list(item.get("dependsOn", []), f"{path}.dependsOn")
     for name, item in _mapping(view.get("services", {}), "services").items():
         _mapping(item, f"services.{name}")
     gateway = _mapping(view.get("gateway", {}), "gateway")

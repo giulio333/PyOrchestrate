@@ -51,6 +51,9 @@ export function noteOf(state: DraftState, current: boolean): Note {
     return { note: 'The page follows the orchestrator' };
 }
 
+/** The workloads that another one depends on, as the form and a preview say them. */
+export const listed = (names: string[]) => names.join(', ') || 'Nothing';
+
 /** `was` is undefined for what is new. */
 export function wasHint(was: string | undefined, is: string): string {
     if (was === undefined || was === is) return '';

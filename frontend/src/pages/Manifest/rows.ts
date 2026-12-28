@@ -40,9 +40,12 @@ export function described(row: SettingRow | undefined, plain = false): string {
 
 // Each with what it is when it is left out.
 const PLAIN: Record<Workloads, Record<string, unknown>> = {
-    deployments: { agent: undefined, replicas: undefined },
-    jobs: { agent: undefined, maxAttempts: 1, start: 'auto' },
+    deployments: { agent: undefined, replicas: undefined, dependsOn: [] },
+    jobs: { agent: undefined, maxAttempts: 1, start: 'auto', dependsOn: [] },
 };
+
+const said = (value: unknown) =>
+    (Array.isArray(value) ? value.join(', ') || 'nothing' : String(value));
 
 function workloadFields(
     live: ManifestState, view: ManifestView, section: Workloads, name: string,
@@ -53,8 +56,7 @@ function workloadFields(
         settings: settingsOf(live, each, name, [], section),
     })) as [Side, Side];
     const plain = Object.entries(PLAIN[section]).map(([field, unsaid]) => ({
-        field, before: String(old.item?.[field] ?? unsaid),
-        after: String(now.item?.[field] ?? unsaid),
+        field, before: said(old.item?.[field] ?? unsaid), after: said(now.item?.[field] ?? unsaid),
     }));
     const names = new Set([...now.settings, ...old.settings].map(row => row.field));
     const settings = [...names].map(field => ({
@@ -90,9 +92,11 @@ function fieldsOf(
 
 /** The words of the server, without the values that the fields have told already. */
 function effectOf(change: ManifestChange, fields: ChangedField[], live: ManifestState): string {
-    const left = change.detail.split(', ').filter(part =>
-        !part.includes(' -> ')
-        || !fields.some(({ field }) => part.startsWith(field ? `${field} ` : '')));
+    const isTold = (part: string) => (part.startsWith('depends on ')
+        ? fields.some(({ field }) => field === 'dependsOn')
+        : part.includes(' -> ')
+            && fields.some(({ field }) => part.startsWith(field ? `${field} ` : '')));
+    const left = change.detail.split(', ').filter(part => !isTold(part));
     const detail = left.join(', ');
     if (change.action !== 'rollout') return detail;
     const count = Number(lookUp(live.view.deployments, change.name)?.replicas);

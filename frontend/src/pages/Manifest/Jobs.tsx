@@ -7,6 +7,8 @@ import { Problem } from '../../ui/Labelled';
 import { focusLost } from '../focus';
 import pages from '../Overview.module.css';
 import { Adder } from './Adder';
+import { DependsOn } from './Dependencies';
+import { isOnlyDrafted } from './draft';
 import { jobAttempts, lookUp, removeJob, setString, setText } from './edits';
 import { placeOf } from './entries';
 import styles from './Manifest.module.css';
@@ -26,7 +28,9 @@ const startWord = (start: string) => STARTS.find(({ value }) => value === start)
 function Job({ live, view, name, workload }: {
     live: ManifestState; view: ManifestView; name: string; workload?: Workload;
 }) {
-    const { store } = useDraft();
+    const { store, state } = useDraft();
+    // Taken over from the program, which goes on with it.
+    const stays = isOnlyDrafted(state, name) && lookUp(state.opened, name) !== undefined;
     const item = lookUp(view.jobs, name) ?? {};
     const old = lookUp(live.view.jobs, name);
     const [start, attempts] = [startOf(item), attemptsOf(item)];
@@ -36,7 +40,7 @@ function Job({ live, view, name, workload }: {
         <Resource name={name} place={placeOf('jobs', name)}
             state={workload && jobState(workload)} action={(
                 <Action name={`Remove Job ${name}`}
-                    onPress={() => void store.edit(removeJob(name))}>
+                    onPress={() => void store.edit(removeJob(name, stays))}>
                     Remove
                 </Action>
             )}>
@@ -51,6 +55,7 @@ function Job({ live, view, name, workload }: {
                     value={attempts} numeric build={text => jobAttempts(name, text)}
                     hint={wasHint(old && attemptsOf(old), attempts)} />
             </Row>
+            <DependsOn {...of} />
             <Settings {...of} />
         </Resource>
     );

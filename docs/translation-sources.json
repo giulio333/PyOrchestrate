@@ -35,7 +35,7 @@
   "cli/index.mdx": "70c9891fe98ba4769121c2c01f6c28813334987430064d942e694be8333cd86b",
   "cli/runtime-commands.mdx": "7f1cd4c9d141c48529bba218c859573cd02d2aa9565793d207597fd567833ab5",
   "cli/configuration.mdx": "8a871d53f5c0194ef29128f1af550b3fdbae001b933c74a3a166663c94675078",
-  "cli/web-interface.mdx": "e332e07c1e50ede5105c116a98007f40217656c02b669a9f93e82aa13410c0b6",
+  "cli/web-interface.mdx": "5cb2c31d3f64c89e05695a773d2e547db0de5d6449bcfe9b5aa82d2dad3afd4b",
   "cli/mcp-server.mdx": "1d4c089b2ae2d35380d7b8840925be0cc6d7968f1e464790f96faf5b667f2333",
   "cli/examples.mdx": "c1edea399477b7038f6d4696490d2ae464a1165c708875f8535c51cff1511e09",
   "examples/index.mdx": "09e29be9eb2d822e8fc21bd9618f351d42ff37a6fdb946446cea5343855d3a01",
@@ -61,5 +61,5 @@
   "advanced/architecture/index.mdx": "87287bd0f25cbbdbe7bab6c2c9c21a4fc22a6dee71e6626274888bd14dd001eb",
   "advanced/built-in-agents/index.mdx": "5b35fa7dc0af80cb97ee4fbbd07ab6a82f30555e19fa976feccbe17ac7048bc2",
   "learn/agents/expected-errors.mdx": "5767329e96e0ce71162559e07b77e2debf067372d423da37381ae89a26f94eea",
-  "learn/orchestrator/dependencies.mdx": "b8947e10408d419940f83cb59a0706ce42349b1bced55a804d0566d3db488ce8"
+  "learn/orchestrator/dependencies.mdx": "1572a4cda7b7e7912295af798ff5f582bb75400a68cf188d5b11f88b461e7aeb"
 }

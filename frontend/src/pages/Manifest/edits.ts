@@ -135,8 +135,36 @@ export const changeAgent = (
     return [setString([section, name, 'agent'], agent), ...dropped];
 };
 
-export const removeJob = (name: string): Build => view =>
-    (lookUp(view.jobs, name) ? [remove(['jobs', name])] : []);
+/** No name is left with an empty list: it would differ from what never had one. */
+const setDependencies = (section: Workloads, name: string, names: string[]): Edit => {
+    const path = [section, name, 'dependsOn'];
+    return names.length ? { op: 'set', path, strings: names } : remove(path);
+};
+
+/** `order`: the one to write them in, for what is put back to be no change. */
+export const dependOn = (
+    section: Workloads, name: string, on: string, wanted: boolean, order: string[],
+): Build => view => {
+    const now = (workloadOf(view, section, name).dependsOn ?? []).map(String);
+    if (now.includes(on) === wanted) return [];
+    const names = [...new Set([...order, ...now, on])].filter(other =>
+        (other === on ? wanted : now.includes(other)));
+    return [setDependencies(section, name, names)];
+};
+
+/** Without the one that goes: naming it would make the draft invalid. */
+const forget = (view: ManifestView, gone: string): Edit[] =>
+    (['deployments', 'jobs'] as const).flatMap(section =>
+        Object.entries<SettingsView>(view[section] ?? {}).flatMap(([name, { dependsOn }]) => {
+            const names = (dependsOn ?? []).map(String);
+            if (name === gone || !names.includes(gone)) return [];
+            return [setDependencies(section, name, names.filter(other => other !== gone))];
+        }));
+
+/** `stays`: only the manifest lets it go, and the program still has it. */
+export const removeJob = (name: string, stays = false): Build => view =>
+    (lookUp(view.jobs, name)
+        ? [...(stays ? [] : forget(view, name)), remove(['jobs', name])] : []);
 
 /** Emptied, it is the one attempt of the default: what is running always writes it. */
 export const jobAttempts = (name: string, text: string): Build => () =>
@@ -156,6 +184,8 @@ export const jobEdits = ({ name, view: job }: JobDefinition): Build => view => {
         ]),
         setText(at('maxAttempts'), String(job.maxAttempts)),
         setString(at('start'), String(job.start)),
+        ...(job.dependsOn?.length
+            ? [{ op: 'set' as const, path: at('dependsOn'), strings: job.dependsOn.map(String) }] : []),
     ];
 };
 
@@ -213,7 +243,8 @@ export const removeServices = (
 export const removeDeployment = (name: string, live: ManifestState): Build => view => {
     const users = Object.entries(view.services ?? {})
         .filter(([, service]) => service.workload === name).map(([service]) => service);
-    return [...removeServices(view, live, users), remove(['deployments', name])];
+    return [...removeServices(view, live, users), ...forget(view, name),
+        remove(['deployments', name])];
 };
 
 /** `port` is the one of the gateway: a section without it would ask for the default. */

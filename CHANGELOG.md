@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and meanwhile it takes no worker slot and uses no attempt. A Job that waits for a Job that
   failed or was cancelled fails at once, so `join()` returns; a Deployment goes on waiting.
   Cycles are refused. The snapshot of a workload, the CLI and the MCP server tell
-  `depends_on` and `waiting_for`, with the reason. `pyorchestrate apply` creates new Services
+  `depends_on` and `waiting_for`, with the reason. The web console says what a workload
+  waits for, and **Depends on** in the **Manifest** page edits it. `pyorchestrate apply` creates new Services
   before the Deployments, so that a replica finds the Service it calls, and `--wait` tells
   what a Deployment waits for. The example `example_dependencies.py` takes the place of
   `example_readiness_barrier.py`. See

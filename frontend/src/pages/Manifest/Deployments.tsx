@@ -2,6 +2,7 @@
 import type { ManifestState, ManifestView, Workload } from '../../api/types';
 import pages from '../Overview.module.css';
 import { Adder } from './Adder';
+import { DependsOn } from './Dependencies';
 import { lookUp, number, removeDeployment, setString, setText } from './edits';
 import { placeOf } from './entries';
 import { Action, Resource, Row, Section, TextField } from './Parts';
@@ -30,6 +31,7 @@ function Deployment({ live, view, name, workload }: {
                     value={replicas} numeric build={text => () => [number(path, text)]}
                     hint={wasHint(old && String(old.replicas), replicas) || readyHint(workload)} />
             </Row>
+            <DependsOn {...of} />
             <Settings {...of} />
         </Resource>
     );

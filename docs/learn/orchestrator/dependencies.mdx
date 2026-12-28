@@ -92,7 +92,8 @@ for unmet in orchestrator.workload("api").waiting_for:
     print(unmet.name, unmet.reason)  # db is not ready
 ```
 
-`pyorchestrate workload-status api` shows the same. `apply()` logs a warning when a name
+`pyorchestrate workload-status api` and the page of the workload in the
+[web console](/cli/web-interface#workload-page) show the same. `apply()` logs a warning when a name
 does not exist yet: usually it comes later, but it may be a typing error. Apply the
 workload again with the right name to correct it.
 

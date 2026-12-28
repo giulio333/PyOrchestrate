@@ -6,6 +6,7 @@ import { time } from '../ui/format';
 import { headline, type Note, openFailure, settled } from './headline';
 import { isOpen, neverRan } from './jobs';
 import { jobRow, revisions } from './lines';
+import { awaited, onTheirWay, whyWaiting } from './waiting';
 
 const plural = (count: number) => `${count} ${count === 1 ? 'replica' : 'replicas'}`;
 
@@ -51,6 +52,11 @@ export function deploymentNote(group: Group | undefined, workload: Workload, now
     if (noReplicas(workload)) return { note: `Revision ${workload.template_revision}` };
     const failure = openFailure([workload], group ? [group] : [], now);
     const told = headline({ workloads: [workload], failure, now });
+    const why = whyWaiting(workload);
+    if (why) {
+        const waiting = `Waiting: ${why}`;
+        return failure ? { ...told, note: `${told.note}. ${waiting}` } : { note: waiting };
+    }
     // Anything but "all is fine" is a failure or something going on.
     return told.tone === 'good' ? revisionNote(rows, workload, now) : told;
 }
@@ -66,7 +72,7 @@ export function jobWords(
         if (progress === undefined) return running;
         return { ...running, fact: `${state}, ${progress}%`, progress };
     }
-    if (state === 'Waiting') return words(detail ?? '');
+    if (state === 'Waiting') return words(whyWaiting(workload) || (detail ?? ''));
     if (state === 'Done') {
         const done = chip ? `done at ${chip}` : '';
         if (detail) return words(`Ran ${detail}, ${done}`);
@@ -122,6 +128,8 @@ function progress(workload: Workload): string {
     const ending = Math.max(stopping, active - desired);
     if (ending > 0) return `Stopping ${plural(ending)}`;
     if (desired <= ready) return 'Scale';
+    const needed = awaited(workload);
+    if (needed && !onTheirWay(workload)) return `Waiting for ${needed}`;
     const starting = desired - ready - slotWaiters(workload);
     return starting > 0 ? `Starting ${plural(starting)}` : 'Waiting for a slot';
 }

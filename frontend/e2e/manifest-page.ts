@@ -101,6 +101,39 @@ jobs:
     workloads: { download: 0 },
 };
 
+const DEPENDENT_AGENTS = `from PyOrchestrate.agent import BaseThreadAgent
+
+
+class Server(BaseThreadAgent):
+    def execute(self):
+        super().execute()
+        self.control_events.stop_event.wait()
+
+
+class Migrate(BaseThreadAgent):
+    def execute(self):
+        super().execute()
+`;
+
+/** `api` waits for the Job `migrate`, which waits for someone to run it. */
+export const DEPENDENT: Program = {
+    prepare: async (folder, port) => {
+        await writeFile(join(folder, 'agents.py'), DEPENDENT_AGENTS);
+        await writeFile(join(folder, 'orchestrator.yaml'), `version: 1
+orchestrator:
+  commands: {port: ${port}, allow: development}
+deployments:
+  api: {agent: Server, replicas: 1, dependsOn: [migrate]}
+  db: {agent: Server, replicas: 1}
+jobs:
+  migrate: {agent: Migrate, start: manual}
+`);
+        return ['-m', 'PyOrchestrate.cli', 'run', '-f', 'orchestrator.yaml', '--agents', 'agents'];
+    },
+    signalled: true,
+    workloads: { db: 1, api: 0, migrate: 0 },
+};
+
 /** The same program, with Routes of which only one can be written in a manifest. */
 export const CODE_WITH_ROUTES: Program = {
     prepare: async (_, port) => [`${ROOT}frontend/e2e/manifest_engine.py`, String(port),

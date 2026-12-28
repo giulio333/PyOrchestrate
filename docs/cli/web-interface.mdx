@@ -106,7 +106,7 @@ address of the console, and the other open tabs follow.
 
 The heading counts the agents that run, with one line under it: the latest open
 failure, else what is changing (replicas starting, waiting for a free worker slot
-or stopping, a rollout), else
+or for [another workload](/learn/orchestrator/dependencies), or stopping, a rollout), else
 how many Jobs failed, else `All workloads are fine`. Below it are the
 [timeline](#read-the-timeline) and the latest events. On the right, each
 Deployment shows its ready replicas as a ring, its revision and its state, each
@@ -171,6 +171,8 @@ agent), uptime, CPU and memory; a thread has no CPU or memory of its own, so bot
 read `Not measured`. The page of a Job says how it ended, since when it runs, or `Never run`.
 When the Job reports its progress, a running one reads `Running, 63%` with a bar under
 it, and the line of a failed one says how far it got.
+A workload that cannot start yet says why: `Waiting: db is not ready, migrate has not ended`.
+See [Dependencies](/learn/orchestrator/dependencies).
 **Logs**, beside the time range, leads to [what its agents write](#logs), and the
 name of a replica to what that one writes.
 
@@ -193,7 +195,7 @@ On the right:
 - **Scale**, for a Deployment. Choose a number, up to what the free worker slots
   allow, and press `Scale to N`: nothing is sent before. A scale to 0 asks once
   more, and says when nothing else is left to run. The button then says what is
-  still starting or stopping, or that it is waiting for a slot.
+  still starting or stopping, or that it is waiting for a slot or for another workload.
 - **Cancel**, for a Job that has not ended. The page asks once more before
   sending it.
 - **Run**, for a Job that never ran, and **Run again**, for one that has ended,
@@ -620,6 +622,11 @@ opposite: pick one and press **Take this value**, or go back with **Write it her
 Under Deployments, ConfigMaps, Services, Routes and Jobs, and in each ConfigMap, a button such as **Add Deployment** or
 **Add value** opens the form for a new one. **Cancel** closes it and drops what you wrote.
 
+**Depends on** says which workloads a Deployment or a Job
+[waits for](/cli/configuration#declare-dependencies). Open it to tick others. The preview
+refuses dependencies that form a cycle. Removing a workload from the form also takes it out
+of what the others depend on.
+
 **On this page**, beside the form, lists its sections and the names in the one you are
 reading. Press an entry to go there. Beside it, `Edited` or `Added` marks what the
 draft changes, and a red cross a value that is refused; a section says how many of its
@@ -687,7 +694,8 @@ apply it.
 
 A [Job](/cli/configuration#declare-jobs) failed because a setting is wrong:
 
-1. In **Jobs**, correct the setting. **Attempts** and **Start** can be changed too.
+1. In **Jobs**, correct the setting. **Attempts**, **Start** and **Depends on** can be
+   changed too.
 2. Preview and apply. Applying never starts a Job that is already there.
 3. Press **Run again** on the page of the Job.
 

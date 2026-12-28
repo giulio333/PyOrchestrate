@@ -1,5 +1,7 @@
 // What the form shows of a configuration: which fields there are, and of what kind.
-import type { Kind, ManifestState, ManifestView, RouteView, Setting } from '../../api/types';
+import type {
+    Kind, ManifestState, ManifestView, RouteView, Setting, SettingsView,
+} from '../../api/types';
 import { lookUp, type Path, referred, routesOf, setInCode, type Workloads } from './edits';
 import type { Known } from './routeIds';
 
@@ -71,6 +73,25 @@ export function capabilitiesOf(live: ManifestState, view: ManifestView, route: R
     return { chosen, names: [...new Set([...declared, ...chosen])] };
 }
 
+/** What a workload depends on, and what it could: any other one of the manifest. */
+export function dependenciesOf(
+    live: ManifestState, view: ManifestView, section: Workloads, name: string,
+) {
+    const of = (each: ManifestView) => {
+        const item = lookUp<SettingsView>(each[section], name);
+        return item && (item.dependsOn ?? []).map(String);
+    };
+    const [chosen, was] = [of(view) ?? [], of(live.view)];
+    const manifest = [view.deployments, view.jobs].flatMap(each => Object.keys(each ?? {}));
+    const unique = (...names: string[]) => [...new Set(names)].filter(other => other !== name);
+    return {
+        chosen, was,
+        // Those that only the program applied come last, if one is named already.
+        names: unique(...manifest, ...was ?? [], ...chosen),
+        order: unique(...was ?? [], ...chosen, ...manifest),
+    };
+}
+
 /** All that says which controls the form has. */
 export interface FormOf {
     live: ManifestState;
@@ -99,6 +120,7 @@ export function exists({ live, view, known, overriding }: FormOf, key: string): 
     }
     if (section !== 'deployments' && section !== 'jobs') return false;
     if (!lookUp<unknown>(view[section], of)) return false;
+    if (part === 'dependsOn') return dependenciesOf(live, view, section, of).names.includes(item);
     if (part !== 'config' && part !== 'configRefs') return true;
     const row = settingsOf(live, view, of, overriding, section)
         .find(each => each.field === item);

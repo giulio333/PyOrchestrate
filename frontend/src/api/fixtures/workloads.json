@@ -32,7 +32,9 @@
           "start": null,
           "runs_started": null,
           "edited_since_run": null,
-          "progress": null
+          "progress": null,
+          "depends_on": [],
+          "waiting_for": []
         },
         {
           "name": "publisher",
@@ -60,7 +62,9 @@
           "start": null,
           "runs_started": null,
           "edited_since_run": null,
-          "progress": null
+          "progress": null,
+          "depends_on": [],
+          "waiting_for": []
         },
         {
           "name": "nightly-report",
@@ -83,7 +87,9 @@
           "start": "auto",
           "runs_started": 1,
           "edited_since_run": false,
-          "progress": null
+          "progress": null,
+          "depends_on": [],
+          "waiting_for": []
         },
         {
           "name": "cleanup",
@@ -106,7 +112,9 @@
           "start": "auto",
           "runs_started": 1,
           "edited_since_run": false,
-          "progress": null
+          "progress": null,
+          "depends_on": [],
+          "waiting_for": []
         }
       ]
     },

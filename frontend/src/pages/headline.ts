@@ -3,6 +3,7 @@
 import type { Workload } from '../api/types';
 import { type Group, type Row, type Run, sameId, slotWaiters } from '../timeline/runs';
 import { time } from '../ui/format';
+import { awaited, onTheirWay } from './waiting';
 
 // Seconds a failure stays open, and a retry must last to close it.
 const OPEN_S = 300;
@@ -79,6 +80,8 @@ function change(workload: Workload): string | null {
         return `${name} is moving to revision ${template_revision}`;
     }
     const missing = (workload.desired_replicas ?? 0) - ready;
+    const needed = awaited(workload);
+    if (needed && missing > 0 && !onTheirWay(workload)) return `${name} is waiting for ${needed}`;
     const waiting = Math.min(slotWaiters(workload), Math.max(0, missing));
     if (missing > waiting) return `${name} is starting ${replicas(missing - waiting)}`;
     if (waiting > 0) {
