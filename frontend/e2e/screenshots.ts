@@ -49,7 +49,7 @@ const PAGES = [
     },
     {
         name: 'logs', path: '/logs', height: 900,
-        shows: (page: Page) => page.getByText('RuntimeError: disk full'),
+        shows: (page: Page) => page.getByText('RuntimeError: disk full').first(),
     },
     {
         name: 'manifest', path: '/manifest', height: 1000, shows: previewed,

@@ -19,8 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   calls, and `--wait` tells what a Deployment waits for. The example
   `example_dependencies.py` takes the place of `example_readiness_barrier.py`. See
   [Dependencies](https://pyorchestrate.mintlify.app/learn/orchestrator/dependencies), a
-  new
-  page.
+  new page.
 
 - Every public name has one import path, without `core`. `PyOrchestrate.agent` has the agent
   classes, `capability` and the errors, `PyOrchestrate.plugins` the plugins and
