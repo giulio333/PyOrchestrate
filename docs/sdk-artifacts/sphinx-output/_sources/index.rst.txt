@@ -7,6 +7,7 @@ in the sources.
 .. toctree::
    :maxdepth: 2
 
+   public
    agent
    capabilities
    orchestrator

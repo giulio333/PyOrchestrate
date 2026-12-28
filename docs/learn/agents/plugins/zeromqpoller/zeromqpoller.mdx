@@ -26,13 +26,13 @@ Declaring the poller in the `Plugin` class gets it initialized with the agent, b
 ```python
 import zmq
 
-from PyOrchestrate.core.agent import LoopingProcessAgent
-from PyOrchestrate.core.plugins import (
+from PyOrchestrate.agent import LoopingProcessAgent
+from PyOrchestrate.plugins import (
+    SocketType,
     ZeroMQPair,
     ZeroMQPoller,
     ZeroMQPubSub,
     ZeroMQReqRep,
-    SocketType,
 )
 
 
@@ -97,7 +97,7 @@ The constructor accepts an optional `context`, so a poller you initialize yourse
 
 ```python
 import zmq
-from PyOrchestrate.core.plugins import ZeroMQPoller, ZeroMQPubSub, SocketType
+from PyOrchestrate.plugins import SocketType, ZeroMQPoller, ZeroMQPubSub
 
 context = zmq.Context()
 

@@ -3,8 +3,7 @@
 from dataclasses import dataclass
 import shutil
 
-from PyOrchestrate.core.agent import PeriodicThreadAgent
-from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.agent import PeriodicThreadAgent, capability
 
 
 @dataclass

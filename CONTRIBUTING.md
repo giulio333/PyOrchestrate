@@ -119,6 +119,8 @@ every push to `main`. A few rules that are easy to get wrong:
   extension:** `/learn/agents/index`, not `./index.mdx`.
 - **Every page must be listed in `docs/docs.json`**, otherwise it exists but is
   unreachable.
+- **Import public names from their public path**, never from `PyOrchestrate.core`:
+  [Imports](https://pyorchestrate.mintlify.app/learn/introduction/imports) lists them.
 
 Preview locally, clearing the cache first — the dev server keeps the previous
 build and will happily show you stale content:

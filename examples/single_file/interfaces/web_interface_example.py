@@ -11,13 +11,8 @@ it prints, and stop both with Ctrl-C.
 import argparse
 import random
 
-from PyOrchestrate import (
-    DeploymentSpec,
-    JobSpec,
-    Orchestrator,
-    RunMode,
-)
-from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate import DeploymentSpec, JobSpec, Orchestrator, RunMode
+from PyOrchestrate.agent import BaseThreadAgent
 from PyOrchestrate.web_interface.server import PyOrchestrateWebServer, WebServerConfig
 
 ORCHESTRATOR_ADDRESS = "tcp://127.0.0.1:5555"

@@ -20,8 +20,8 @@ Usalo per creare un broker, un proxy o un server che deve tenere traccia delle r
 Il lato ROUTER deve usare `recv_multipart()` e `send_multipart()`: il primo frame è l'identità del client, il resto è il payload.
 
 ```python
-from PyOrchestrate.core.agent import LoopingProcessAgent
-from PyOrchestrate.core.plugins import ZeroMQRouterDealer, SocketType
+from PyOrchestrate.agent import LoopingProcessAgent
+from PyOrchestrate.plugins import SocketType, ZeroMQRouterDealer
 
 
 class RouterAgent(LoopingProcessAgent):
@@ -49,8 +49,8 @@ class RouterAgent(LoopingProcessAgent):
 Il lato DEALER usa `send()` e `recv()` normali: ZeroMQ aggiunge e rimuove automaticamente il frame di identità.
 
 ```python
-from PyOrchestrate.core.agent import PeriodicProcessAgent
-from PyOrchestrate.core.plugins import ZeroMQRouterDealer, SocketType
+from PyOrchestrate.agent import PeriodicProcessAgent
+from PyOrchestrate.plugins import SocketType, ZeroMQRouterDealer
 
 
 class DealerAgent(PeriodicProcessAgent):

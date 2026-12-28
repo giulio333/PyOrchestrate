@@ -97,6 +97,12 @@ Conventions that silently break things when ignored:
   `Plugin` class**, both re-declared with their type annotation
   (`config: Config`, `plugin: Plugin`). This is the framework's public shape,
   not a stylistic preference.
+- **A public name has one import path, without `core`**: `PyOrchestrate`,
+  `PyOrchestrate.agent`, `.config` or `.plugins`. `test/test_public_imports.py` lists them
+  all; a new one goes there, in its module and in `docs/learn/introduction/imports.mdx`.
+  Documentation and examples never teach `core` for a name that has a public path, and a
+  path that was published does not change: tutorials and videos show it. Inside the
+  package, import from `core`.
 - **The version number has one source**, `pyproject.toml`, exposed as
   `PyOrchestrate.__version__`. Never write the literal anywhere else.
 - **The annotations are shipped** (`PyOrchestrate/py.typed`), so a type checker

@@ -9,7 +9,7 @@ Un Deployment mantiene il numero desiderato di repliche di un template di agent.
 from time import monotonic, sleep
 
 from PyOrchestrate import DeploymentSpec, Orchestrator
-from PyOrchestrate.core.agent import LoopingThreadAgent
+from PyOrchestrate.agent import LoopingThreadAgent
 
 
 class Worker(LoopingThreadAgent):

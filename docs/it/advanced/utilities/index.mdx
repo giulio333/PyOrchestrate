@@ -29,8 +29,7 @@ flowchart TD
 ## Esempi per le applicazioni
 
 ```python
-from PyOrchestrate.core.orchestrator import Orchestrator
-from PyOrchestrate.core.utilities.event import OrchestratorEvent
+from PyOrchestrate import Orchestrator, OrchestratorEvent
 
 orchestrator = Orchestrator()
 orchestrator.register_event(
@@ -53,10 +52,10 @@ orchestrator.command_interface
 ## Percorsi di importazione
 
 ```python
-from PyOrchestrate.core.agent.base_agent import BaseAgent
+from PyOrchestrate.agent import BaseAgent
 from PyOrchestrate.core.utilities.event_manager import EventManager
 from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
 from PyOrchestrate.core.plugins.plugin_manager import PluginManager
 ```
 
-Nota il percorso del package al singolare, `core.agent`.
+Solo il primo di questi percorsi è pubblico: vedi [Import](/it/learn/introduction/imports). Gli altri sono interni, e possono cambiare in qualsiasi versione.

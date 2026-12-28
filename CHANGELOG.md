@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Every public name has one import path, without `core`. `PyOrchestrate.agent` has the agent
+  classes, `capability` and the errors, `PyOrchestrate.plugins` the plugins and
+  `check_plugin`, `PyOrchestrate.config` the logger and validation settings.
+  `OrchestratorEvent` and `OutcomeKind` can be imported from `PyOrchestrate`. The paths
+  under `PyOrchestrate.core` still work, but are internal and may change in any release.
+  `pyorchestrate create` writes the new paths. See
+  [Imports](https://pyorchestrate.mintlify.app/learn/introduction/imports), a new page.
+
 - A capability can tell an expected error from a bug: raise a `ServiceError`, or a subclass
   with a `reason` of its own such as `out_of_stock`, with a message and optional JSON
   `data`. The caller of `call_service` catches a `ServiceError` and reads `error.reason`

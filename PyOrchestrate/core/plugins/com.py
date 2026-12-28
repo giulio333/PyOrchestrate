@@ -307,7 +307,7 @@ class ZeroMQPubSub(ZeroMQSocketPlugin):
     topic and `recv()` drops it, returning the payload alone.
 
     Example:
-        >>> from PyOrchestrate.core.plugins.com import ZeroMQPubSub, SocketType
+        >>> from PyOrchestrate.plugins import SocketType, ZeroMQPubSub
         >>> zmq_plugin = ZeroMQPubSub("tcp://localhost:5555", SocketType.PUB)
         >>> zmq_plugin.initialize()
         >>> zmq_plugin.send(b"Hello, World!")
@@ -443,7 +443,7 @@ class ZeroMQReqRep(ZeroMQSocketPlugin):
     This plugin provides communication using ZeroMQ REQ/REP sockets.
 
     Example:
-        >>> from PyOrchestrate.core.plugins.com import ZeroMQReqRep, SocketType
+        >>> from PyOrchestrate.plugins import SocketType, ZeroMQReqRep
         >>> reqrep = ZeroMQReqRep("tcp://localhost:5555", SocketType.REQ)
         >>> reqrep.initialize()
         >>> reqrep.send(b"Hello")
@@ -511,7 +511,7 @@ class ZeroMQPushPull(ZeroMQSocketPlugin):
 
     Example:
         >>> # Producer (PUSH)
-        >>> from PyOrchestrate.core.plugins.com import ZeroMQPushPull, SocketType
+        >>> from PyOrchestrate.plugins import SocketType, ZeroMQPushPull
         >>> push = ZeroMQPushPull("tcp://localhost:5555", SocketType.PUSH)
         >>> push.initialize()
         >>> push.send(b"Task data")

@@ -83,9 +83,8 @@ The orchestrator and each agent write a log file of their own, `<name>.log`.
 
 ```python
 from PyOrchestrate import JobSpec, Orchestrator
-from PyOrchestrate.core.agent import BaseProcessAgent
-from PyOrchestrate.core.base.utilities import LoggerConfig
-from PyOrchestrate.utilities.logguru import LoggerFactory
+from PyOrchestrate.agent import BaseProcessAgent
+from PyOrchestrate.config import LoggerConfig, LoggerFactory
 
 
 class Report(BaseProcessAgent):
@@ -169,11 +168,11 @@ Return `True` when the setting passes. A failure includes its field label and
 message in the report.
 
 ```python
-from PyOrchestrate.core.base import BaseClassConfig
-from PyOrchestrate.core.utilities.validation import check
+from PyOrchestrate.agent import BaseAgent
+from PyOrchestrate.config import check
 
 
-class Config(BaseClassConfig):
+class Config(BaseAgent.Config):
     threshold: int = 10
 
     @check("threshold", "Threshold must be between 0 and 30.")
@@ -194,10 +193,10 @@ By default, validation applies reasonable checks.
 But you can override the `validation_policy` attribute to decide how strict it should be.
 
 ```python
-from PyOrchestrate.core.base import BaseClassConfig
-from PyOrchestrate.core.utilities.validation import ValidationPolicy
+from PyOrchestrate.agent import BaseAgent
+from PyOrchestrate.config import ValidationPolicy
 
-class Config(BaseClassConfig):
+class Config(BaseAgent.Config):
     threshold: int = 10
     validation_policy = ValidationPolicy(
         ignore_warnings=False,

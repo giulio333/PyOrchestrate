@@ -3,10 +3,9 @@
 Simple example of custom validation and usage of Orchestrator.
 """
 
-from PyOrchestrate import AgentTemplate, JobSpec
-from PyOrchestrate.core.utilities.validation import ValidationPolicy, check
-from PyOrchestrate.core.agent.base_agent import BaseProcessAgent
-from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate.agent import BaseProcessAgent
+from PyOrchestrate.config import ValidationPolicy, check
 
 
 class SimpleAgent(BaseProcessAgent):

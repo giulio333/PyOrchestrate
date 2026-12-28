@@ -110,10 +110,8 @@ Decorate a method with `@capability` and annotate its parameters and its return 
 import threading
 import time
 
-from PyOrchestrate.core.agent import LoopingThreadAgent, PeriodicThreadAgent
-from PyOrchestrate.core.capabilities import capability
-from PyOrchestrate import DeploymentSpec, ServiceSpec
-from PyOrchestrate.core.orchestrator import Orchestrator
+from PyOrchestrate import DeploymentSpec, Orchestrator, ServiceSpec
+from PyOrchestrate.agent import LoopingThreadAgent, PeriodicThreadAgent, capability
 
 
 class Garden:
@@ -246,8 +244,7 @@ The arguments are checked against the schema before the request reaches the agen
 from dataclasses import dataclass
 from typing import Literal
 
-from PyOrchestrate.core.agent import LoopingThreadAgent
-from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.agent import LoopingThreadAgent, capability
 
 
 @dataclass

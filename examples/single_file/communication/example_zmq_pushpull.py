@@ -14,10 +14,9 @@ Run multiple instances of this script with --worker to create multiple workers.
 
 import time
 
-from PyOrchestrate import AgentTemplate, JobSpec
-from PyOrchestrate.core.plugins.com import ZeroMQPushPull, SocketType
-from PyOrchestrate.core.orchestrator import Orchestrator
-from PyOrchestrate.core.agent import PeriodicProcessAgent, LoopingProcessAgent
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate.agent import LoopingProcessAgent, PeriodicProcessAgent
+from PyOrchestrate.plugins import SocketType, ZeroMQPushPull
 
 
 class PushAgent(PeriodicProcessAgent):

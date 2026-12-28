@@ -11,7 +11,7 @@ These examples use the current ZeroMQ command interface and the default local cl
 Use daemon mode when the orchestrator should remain available after its agents finish:
 
 ```python
-from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
+from PyOrchestrate import Orchestrator, RunMode
 
 config = Orchestrator.Config(
     enable_command_interface=True,

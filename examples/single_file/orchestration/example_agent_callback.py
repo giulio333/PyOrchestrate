@@ -1,12 +1,10 @@
 import time
 import requests
 
-from PyOrchestrate import JobSpec
-from PyOrchestrate.core.orchestrator import Orchestrator
-from PyOrchestrate.core.utilities.event import OrchestratorEvent
-from PyOrchestrate.core.agent import BaseProcessAgent
+from PyOrchestrate import JobSpec, Orchestrator, OrchestratorEvent
+from PyOrchestrate.agent import BaseProcessAgent
 
-from PyOrchestrate.core.base.utilities import LoggerConfig
+from PyOrchestrate.config import LoggerConfig
 
 
 class APIFetchAgent(BaseProcessAgent):

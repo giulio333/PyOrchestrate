@@ -22,7 +22,7 @@ The standalone mode is particularly useful when:
 Let's create a simple periodic agent called `SimpleCounterAgent` that counts up to a configured limit:
 
 ```python
-from PyOrchestrate.core.agent import PeriodicProcessAgent
+from PyOrchestrate.agent import PeriodicProcessAgent
 
 
 class SimpleCounterAgent(PeriodicProcessAgent):
@@ -86,7 +86,7 @@ This code demonstrates how to:
 Here's the complete example, including the agent and the main function:
 
 ```python
-from PyOrchestrate.core.agent import PeriodicProcessAgent
+from PyOrchestrate.agent import PeriodicProcessAgent
 
 
 class SimpleCounterAgent(PeriodicProcessAgent):

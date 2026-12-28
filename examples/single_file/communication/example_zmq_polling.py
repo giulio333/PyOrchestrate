@@ -15,15 +15,14 @@ Run this script to see polling in action with multiple socket types.
 
 import time
 import zmq
-from PyOrchestrate import JobSpec
-from PyOrchestrate.core.orchestrator import Orchestrator
-from PyOrchestrate.core.agent import LoopingProcessAgent
-from PyOrchestrate.core.plugins.com import (
-    ZeroMQPubSub,
-    ZeroMQReqRep,
+from PyOrchestrate import JobSpec, Orchestrator
+from PyOrchestrate.agent import LoopingProcessAgent
+from PyOrchestrate.plugins import (
+    SocketType,
     ZeroMQPair,
     ZeroMQPoller,
-    SocketType,
+    ZeroMQPubSub,
+    ZeroMQReqRep,
 )
 
 

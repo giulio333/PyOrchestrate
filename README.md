@@ -79,7 +79,7 @@ stops after five cycles ([`examples/single_file/agents/example_periodic_agent.py
 
 ``` python
 from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
-from PyOrchestrate.core.agent.periodic_agent import PeriodicProcessAgent
+from PyOrchestrate.agent import PeriodicProcessAgent
 
 
 class FileWriter(PeriodicProcessAgent):
@@ -163,8 +163,8 @@ plugins wrap the ZeroMQ patterns — `ZeroMQPair`, `ZeroMQPubSub`,
 for serving several sockets at once.
 
 ``` python
-from PyOrchestrate.core.agent import PeriodicProcessAgent, LoopingProcessAgent
-from PyOrchestrate.core.plugins.com import ZeroMQPubSub, SocketType
+from PyOrchestrate.agent import LoopingProcessAgent, PeriodicProcessAgent
+from PyOrchestrate.plugins import SocketType, ZeroMQPubSub
 
 
 class Publisher(PeriodicProcessAgent):

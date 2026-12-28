@@ -13,8 +13,8 @@ need the same resource handled the same way.
 from typing import TextIO
 
 from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
-from PyOrchestrate.core.agent import BaseThreadAgent
-from PyOrchestrate.core.plugins import PluginProtocol
+from PyOrchestrate.agent import BaseThreadAgent
+from PyOrchestrate.plugins import PluginProtocol
 
 
 class ReportFile(PluginProtocol):
@@ -112,7 +112,7 @@ names the first one it breaks. Give it a function that makes a new plugin, and w
 start:
 
 ```python
-from PyOrchestrate.core.plugins.testing import check_plugin
+from PyOrchestrate.plugins import check_plugin
 
 
 def test_report_file() -> None:

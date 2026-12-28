@@ -11,7 +11,7 @@ Runtime commands let you inspect and control a running PyOrchestrate orchestrato
 The orchestrator command interface must be enabled. It is enabled by default, but configuring it explicitly makes the runtime endpoint clear:
 
 ```python
-from PyOrchestrate.core.orchestrator import Orchestrator
+from PyOrchestrate import Orchestrator
 
 config = Orchestrator.Config(
     enable_command_interface=True,

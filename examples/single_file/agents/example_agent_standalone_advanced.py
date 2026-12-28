@@ -4,7 +4,7 @@ from typing import List
 from enum import Enum
 from dataclasses import dataclass
 
-from PyOrchestrate.core.agent import PeriodicProcessAgent
+from PyOrchestrate.agent import PeriodicProcessAgent
 
 
 class SensorType(Enum):

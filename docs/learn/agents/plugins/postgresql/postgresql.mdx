@@ -31,8 +31,8 @@ export DATABASE_URL="host=localhost dbname=app user=app password=your-password"
 
 ```python
 from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
-from PyOrchestrate.core.agent import BaseThreadAgent
-from PyOrchestrate.core.plugins.postgresql import PostgreSQLPlugin
+from PyOrchestrate.agent import BaseThreadAgent
+from PyOrchestrate.plugins import PostgreSQLPlugin
 
 
 class Report(BaseThreadAgent):

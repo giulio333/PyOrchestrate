@@ -1,4 +1,4 @@
-from PyOrchestrate.core.agent import PeriodicProcessAgent
+from PyOrchestrate.agent import PeriodicProcessAgent
 
 
 class SimpleCounterAgent(PeriodicProcessAgent):

@@ -1,7 +1,7 @@
 """Run finite child Jobs through a process pool with one inner slot."""
 
 from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
-from PyOrchestrate.core.agent import PeriodicThreadAgent, PoolProcessAgent
+from PyOrchestrate.agent import PeriodicThreadAgent, PoolProcessAgent
 
 
 class Worker(PeriodicThreadAgent):

@@ -1,6 +1,6 @@
 """Work that starts, ends, and reports how it went."""
 
-from PyOrchestrate.core.agent import BaseThreadAgent
+from PyOrchestrate.agent import BaseThreadAgent
 
 from agents.log import INFO
 

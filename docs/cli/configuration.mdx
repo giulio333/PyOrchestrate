@@ -9,7 +9,7 @@ Runtime CLI commands communicate with the orchestrator through a ZeroMQ ROUTER/D
 ## Basic Configuration
 
 ```python
-from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
+from PyOrchestrate import Orchestrator, RunMode
 
 config = Orchestrator.Config(
     enable_command_interface=True,
@@ -443,7 +443,7 @@ pyorchestrate commands
 `RunMode.STOP_ON_EMPTY` exits when all registered work is complete. For a service controlled through the CLI, use `RunMode.DAEMON` and shut it down explicitly:
 
 ```python
-from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
+from PyOrchestrate import Orchestrator, RunMode
 
 config = Orchestrator.Config(
     enable_command_interface=True,

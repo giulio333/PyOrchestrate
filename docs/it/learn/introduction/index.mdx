@@ -69,7 +69,7 @@ possono chiamare mentre l'agent è in esecuzione. L'agent continua il proprio la
 risponde quando glielo chiedono. Basta decorare il metodo con `@capability`:
 
 ```python title="monitor.py" focus={5}
-from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.agent import capability
 
 
 class TemperatureMonitor(PeriodicThreadAgent):
@@ -102,10 +102,8 @@ Ecco quanto visto finora in un unico programma. Incollalo in `monitor.py` ed ese
 con `python monitor.py`:
 
 ```python title="monitor.py"
-from PyOrchestrate import DeploymentSpec, ServiceSpec
-from PyOrchestrate.core.agent import PeriodicThreadAgent
-from PyOrchestrate.core.capabilities import capability
-from PyOrchestrate.core.orchestrator import Orchestrator
+from PyOrchestrate import DeploymentSpec, Orchestrator, ServiceSpec
+from PyOrchestrate.agent import PeriodicThreadAgent, capability
 
 
 class TemperatureMonitor(PeriodicThreadAgent):

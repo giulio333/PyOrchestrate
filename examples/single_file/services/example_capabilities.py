@@ -27,10 +27,8 @@ Stop the script with Ctrl+C.
 import threading
 import time
 
-from PyOrchestrate import DeploymentSpec, ServiceSpec
-from PyOrchestrate.core.agent import LoopingThreadAgent, PeriodicThreadAgent
-from PyOrchestrate.core.capabilities import capability
-from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
+from PyOrchestrate import DeploymentSpec, Orchestrator, RunMode, ServiceSpec
+from PyOrchestrate.agent import LoopingThreadAgent, PeriodicThreadAgent, capability
 
 ADDRESS = "tcp://127.0.0.1:5555"
 

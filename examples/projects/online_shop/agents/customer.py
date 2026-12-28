@@ -3,8 +3,7 @@
 import random
 from uuid import uuid4
 
-from PyOrchestrate.core.agent import PeriodicThreadAgent
-from PyOrchestrate.core.capabilities import CapabilityError, ServiceError
+from PyOrchestrate.agent import CapabilityError, PeriodicThreadAgent, ServiceError
 
 from agents.log import INFO
 

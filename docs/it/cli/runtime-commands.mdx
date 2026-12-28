@@ -10,7 +10,7 @@ I comandi runtime ti permettono di ispezionare e controllare un orchestrator PyO
 L'interfaccia di comando dell'orchestrator deve essere abilitata. Lo è per impostazione predefinita, ma configurarla in modo esplicito rende chiaro l'indirizzo:
 
 ```python
-from PyOrchestrate.core.orchestrator import Orchestrator
+from PyOrchestrate import Orchestrator
 
 config = Orchestrator.Config(
     enable_command_interface=True,

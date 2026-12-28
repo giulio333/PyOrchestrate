@@ -7,7 +7,7 @@ Un PoolAgent avvia un orchestrator interno e applica i Job e Deployment elencati
 
 ```python
 from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
-from PyOrchestrate.core.agent import PeriodicThreadAgent, PoolThreadAgent
+from PyOrchestrate.agent import PeriodicThreadAgent, PoolThreadAgent
 
 
 class Worker(PeriodicThreadAgent):

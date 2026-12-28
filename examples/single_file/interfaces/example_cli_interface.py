@@ -1,6 +1,5 @@
-from PyOrchestrate import AgentTemplate, JobSpec
-from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
-from PyOrchestrate.core.agent.periodic_agent import PeriodicProcessAgent
+from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator, RunMode
+from PyOrchestrate.agent import PeriodicProcessAgent
 
 
 class FileWriter(PeriodicProcessAgent):

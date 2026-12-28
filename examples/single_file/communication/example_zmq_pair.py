@@ -14,10 +14,9 @@ Run this script to see two pairs communicating bidirectionally.
 """
 
 import time
-from PyOrchestrate import JobSpec
-from PyOrchestrate.core.orchestrator import Orchestrator
-from PyOrchestrate.core.agent import PeriodicProcessAgent
-from PyOrchestrate.core.plugins.com import ZeroMQPair
+from PyOrchestrate import JobSpec, Orchestrator
+from PyOrchestrate.agent import PeriodicProcessAgent
+from PyOrchestrate.plugins import ZeroMQPair
 
 
 class PairAgentA(PeriodicProcessAgent):

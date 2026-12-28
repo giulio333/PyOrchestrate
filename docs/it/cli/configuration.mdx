@@ -8,7 +8,7 @@ I comandi runtime della CLI comunicano con l'orchestrator attraverso un canale Z
 ## Configurazione di base
 
 ```python
-from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
+from PyOrchestrate import Orchestrator, RunMode
 
 config = Orchestrator.Config(
     enable_command_interface=True,
@@ -443,7 +443,7 @@ pyorchestrate commands
 `RunMode.STOP_ON_EMPTY` termina quando tutto il lavoro registrato è concluso. Per un servizio controllato dalla CLI, usa `RunMode.DAEMON` e arrestalo in modo esplicito:
 
 ```python
-from PyOrchestrate.core.orchestrator import Orchestrator, RunMode
+from PyOrchestrate import Orchestrator, RunMode
 
 config = Orchestrator.Config(
     enable_command_interface=True,

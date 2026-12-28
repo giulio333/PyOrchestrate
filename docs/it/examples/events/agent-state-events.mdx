@@ -16,7 +16,7 @@ In questo esempio creiamo un semplice agent contatore che conta fino a un limite
 Creiamo un semplice agent periodico chiamato `SimpleCounterAgent`:
 
 ```python
-from PyOrchestrate.core.agent import PeriodicProcessAgent
+from PyOrchestrate.agent import PeriodicProcessAgent
 
 
 class SimpleCounterAgent(PeriodicProcessAgent):
@@ -85,7 +85,7 @@ Questi eventi di stato funzionano sia con gli agent basati su processo sia con q
 Ecco l'esempio completo, con l'agent e la funzione principale:
 
 ```python
-from PyOrchestrate.core.agent import PeriodicProcessAgent
+from PyOrchestrate.agent import PeriodicProcessAgent
 
 
 class SimpleCounterAgent(PeriodicProcessAgent):
