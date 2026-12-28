@@ -31,6 +31,8 @@ orchestrator.apply_service(ServiceSpec("reports", workload="report-workers"))
 summary = self.call_service("reports", "summarize", {"title": "Weekly report"})
 ```
 
+Un agent che chiama un Service nel suo `setup()` ha bisogno che le repliche siano già pronte: indica il loro workload in [`depends_on`](/it/learn/orchestrator/dependencies).
+
 Il Service può essere registrato prima del suo workload. Applicare di nuovo lo stesso nome aggiorna la destinazione delle chiamate future. Il broker seleziona la prima replica pronta, compatibile e libera, in ordine di nome dell'istanza: una replica esegue una chiamata alla volta.
 
 `call_service` attende il risultato. Per tenere occupate più repliche, chiamalo da più thread dell'agent:

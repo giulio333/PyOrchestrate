@@ -60,6 +60,8 @@ orchestrator.scale("workers", 2)   # Request two Deployment replicas
 
 Queste chiamate si riferiscono a workload già applicati a un orchestrator in esecuzione. Accettare una richiesta non significa che l'operazione sia già conclusa: gli agent vengono avviati e arrestati in modo asincrono. Usa `workload(name)` per verificare lo stato aggiornato.
 
+Per avviare un workload solo quando altri sono pronti o conclusi, usa [`depends_on`](/it/learn/orchestrator/dependencies).
+
 Per condividere valori di configurazione non sensibili tra agent puoi usare una [ConfigMap](/it/learn/orchestrator/config-maps). La guida spiega come collegarne i valori a un template.
 
 ## Dettagli di esecuzione
@@ -70,7 +72,7 @@ Una volta assegnato a un Job o a un Deployment, un nome mantiene quel tipo, e il
 
 ## Capacità e arresto
 
-Ogni tentativo ammesso occupa uno slot worker dalla costruzione fino alla terminazione effettiva, anche durante l'arresto. La readiness è un attributo di un tentativo attivo e controlla le [chiamate alle capability](/it/learn/agents/capabilities). Le attività in coda vengono ammesse in ordine quando si liberano slot. Dopo una terminazione regolare, le repliche di un Deployment vengono sostituite dopo almeno 250 ms. I tentativi falliti usano un backoff esponenziale da un secondo fino a un massimo di 5 minuti, e riparte da capo dopo un tentativo rimasto pronto per 10 minuti.
+Ogni tentativo ammesso occupa uno slot worker dalla costruzione fino alla terminazione effettiva, anche durante l'arresto. La readiness è un attributo di un tentativo attivo e controlla le [chiamate alle capability](/it/learn/agents/capabilities). Le attività in coda vengono ammesse in ordine quando si liberano slot. Quelle che aspettano una [dipendenza](/it/learn/orchestrator/dependencies) non sono ancora in coda. Dopo una terminazione regolare, le repliche di un Deployment vengono sostituite dopo almeno 250 ms. I tentativi falliti usano un backoff esponenziale da un secondo fino a un massimo di 5 minuti, e riparte da capo dopo un tentativo rimasto pronto per 10 minuti.
 
 In modalità `STOP_ON_EMPTY`, `join()` abilita l'uscita automatica. Il motore rimane attivo finché esistono target accettati, Job non conclusi, attività in coda, retry in attesa o slot occupati. In modalità `DAEMON`, usa `stop()`, `shutdown()` o il comando di shutdown per chiudere l'ammissione. `shutdown()` attende la conclusione dei tentativi entro il tempo configurato e restituisce i nomi dei thread ancora attivi o degli avvii non completati. Questi tentativi occupano i propri slot fino alla conclusione.
 

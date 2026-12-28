@@ -188,6 +188,27 @@ jobs:
 - A name is of a Deployment or of a Job. To move it to the other section, remove it
   with one `apply` and add it with the next.
 
+### Declare Dependencies
+
+`dependsOn` lists the workloads that a Deployment or a Job
+[waits for](/learn/orchestrator/dependencies) before it starts: a Deployment until one of
+its replicas is ready, a Job until it has succeeded once.
+
+```yaml
+deployments:
+  db: {agent: Database, replicas: 1}
+  api:
+    agent: Api
+    replicas: 2
+    dependsOn: [db, migrate]
+jobs:
+  migrate: {agent: Migrate}
+```
+
+The order in the file does not matter. `validate`, `run` and `apply` refuse a name that is
+not in the file and dependencies that form a cycle. After an `apply` the new list counts
+for whatever has not started yet: nothing that runs is stopped or replaced.
+
 ### Apply Changes
 
 Edit the file, then apply it to the running orchestrator from another terminal.
@@ -207,7 +228,8 @@ Every Deployment is ready
 ```
 
 For a Job the last column says what happens to it: `starts now`, `waits to be run`,
-`used by the next run` or `stops the current run`.
+`used by the next run` or `stops the current run`. For a changed `dependsOn` it says
+`depends on db and migrate`, or `depends on nothing`.
 
 `apply` needs `orchestrator.commands` with `allow: development`; the default
 `production` preset refuses it. It does not take `--agents`: the running process
@@ -234,8 +256,9 @@ command-line usage.
 | `configMaps` | New values. Only the Deployments whose settings change are rolled out; a Job reads them at its next run |
 | `deployments.NAME.replicas` | Starts or stops replicas, and overrides an earlier `scale` |
 | `deployments.NAME.agent`, `config`, `configRefs` | [Rollout](/learn/orchestrator/deployments#roll-out-a-revision): the replicas are replaced one at a time. With a single replica there is a short interruption |
+| `deployments.NAME.dependsOn`, `jobs.NAME.dependsOn` | Counts at once for what has not started yet. No rollout |
 | `jobs.NAME` added | Runs at once, or waits to be run with `start: manual` |
-| `jobs.NAME`, any field | Used by the next run. Nothing starts, and an open run ends as it started. `start` counts only when the Job is added |
+| `jobs.NAME`, any other field | Used by the next run. Nothing starts, and an open run ends as it started. `start` counts only when the Job is added |
 | `jobs.NAME` removed | Its open run is stopped |
 | `services`, `gateway.routes` | Used from the next request |
 | `orchestrator.maxWorkers` | More slots are available at once. Fewer never stop a running agent |
@@ -317,10 +340,12 @@ computes a field from another, such as a URL from a host, compute it in the agen
 | `deployments.NAME` | `agent` and `replicas` are required. A manifest has at least one Deployment or Job |
 | `deployments.NAME.config` | Values for the fields of the agent's `Config`, by field name. Other fields keep the class default |
 | `deployments.NAME.configRefs` | Fields that take their value from a ConfigMap: `FIELD: {configMap: NAME}`. The key is the field name; add `key: KEY` when it differs. A field cannot be in `config` too |
+| `deployments.NAME.dependsOn` | Names of the Deployments and Jobs to [wait for](#declare-dependencies). None by default |
 | `jobs.NAME` | `agent` is required |
 | `jobs.NAME.config`, `configRefs` | As for a Deployment. A reference to a ConfigMap that is gone stays, and the Job cannot run until it is back |
 | `jobs.NAME.maxAttempts` | How many attempts a run makes, `1` by default |
 | `jobs.NAME.start` | `auto`, the default, or `manual` |
+| `jobs.NAME.dependsOn` | As for a Deployment |
 | `services.NAME.workload` | The Deployment behind the Service. It cannot be a Job |
 | `gateway.port` | HTTP port on `127.0.0.1`, `8001` by default; `0` picks a free one |
 | `gateway.routes` | Each Route requires `path`, `service` and `capabilities`. Capabilities with side effects cannot be exposed from a manifest |

@@ -33,6 +33,9 @@ orchestrator.apply_service(ServiceSpec("reports", workload="report-workers"))
 summary = self.call_service("reports", "summarize", {"title": "Weekly report"})
 ```
 
+An agent that calls a Service in its `setup()` needs the replicas to be ready first: name
+their workload in [`depends_on`](/learn/orchestrator/dependencies).
+
 The Service can be registered before its workload. Reapplying the same name
 updates the target for future calls. The broker selects the first ready,
 compatible replica that is free, in instance-name order: a replica runs one call at

@@ -247,6 +247,11 @@ prossima esecuzione usa una definizione diversa dall'ultima.
 `progress` è la percentuale [riportata](/it/learn/orchestrator/jobs#avanzamento-del-job)
 da un Job nell'ultimo tentativo, `null` se non ne ha riportata nessuna e per un Deployment.
 
+`depends_on` contiene i nomi dei workload da cui questo
+[dipende](/it/learn/orchestrator/dependencies). `waiting_for` contiene quelli che ora gli
+impediscono di partire, ognuno con `name` e `reason`, come `is not ready` o `failed`. È vuoto
+quando non c'è nulla da far partire.
+
 I nomi dei comandi usati nel trasporto e nei permessi sono `list_workloads`,
 `workload_status`, `scale_workload`, `cancel_job` e `run_job`.
 

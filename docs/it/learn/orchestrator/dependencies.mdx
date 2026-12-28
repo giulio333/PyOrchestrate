@@ -1,0 +1,113 @@
+---
+title: "Dipendenze"
+description: "Avvia un workload solo quando c'è ciò di cui ha bisogno."
+---
+
+Un agent che ne chiama un altro all'avvio fallisce se l'altro non è ancora pronto. Indica
+in `depends_on` ciò di cui un workload ha bisogno, e aspetterà prima di partire.
+
+```python
+from time import sleep
+
+from PyOrchestrate import DeploymentSpec, JobSpec, Orchestrator, ServiceSpec
+from PyOrchestrate.agent import BaseThreadAgent, LoopingThreadAgent, capability
+
+
+class Migrate(BaseThreadAgent):
+    def execute(self) -> None:
+        super().execute()
+        self.logger.info("Tables are there")
+
+
+class Database(LoopingThreadAgent):
+    def setup(self) -> None:
+        super().setup()
+        sleep(2)  # Slow to become ready
+
+    def cycle(self) -> None:
+        super().cycle()
+        sleep(0.1)
+
+    @capability(description="Number of users.")
+    def users(self) -> int:
+        return 3
+
+
+class Api(LoopingThreadAgent):
+    def setup(self) -> None:
+        super().setup()
+        self.logger.info(self.call_service("db", "users", {}))
+
+    def cycle(self) -> None:
+        super().cycle()
+        sleep(0.1)
+
+
+orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+orchestrator.start()
+orchestrator.apply_service(ServiceSpec("db", workload="db"))
+orchestrator.apply(DeploymentSpec("db", Database, 1))
+orchestrator.apply(JobSpec("migrate", Migrate))
+orchestrator.apply(DeploymentSpec("api", Api, 1, depends_on=["db", "migrate"]))
+```
+
+`api` parte dopo circa due secondi, quando `db` è pronto e `migrate` è riuscito, e il suo
+primo tentativo funziona. L'ordine delle chiamate ad `apply()` non conta.
+
+`depends_on` è una lista di nomi di workload, per un Deployment e per un Job. Che cosa
+aspetta dipende dal workload indicato:
+
+| Indica | Aspetta che |
+| --- | --- |
+| Un [Deployment](/it/learn/orchestrator/deployments) | almeno una replica sia pronta |
+| Un [Job](/it/learn/orchestrator/jobs) | il Job sia riuscito una volta |
+
+Un agent è pronto quando il suo `setup()` ritorna. Quindi in `setup()` apri le connessioni,
+carica e controlla tutto ciò su cui gli altri contano, e lascialo fallire se manca qualcosa.
+
+<Note>
+Se conosci `depends_on` da Docker Compose: lì una lista semplice aspetta che un servizio sia
+*partito*, qui aspetta che il workload sia *pronto*.
+</Note>
+
+## Dichiararle in un manifest
+
+In un [manifest YAML](/it/cli/configuration#dichiarare-le-dipendenze) il campo è `dependsOn`:
+
+```yaml
+deployments:
+  db: {agent: Database, replicas: 1}
+  api:
+    agent: Api
+    replicas: 1
+    dependsOn: [db, migrate]
+jobs:
+  migrate: {agent: Migrate}
+```
+
+## Vedere che cosa aspetta un workload
+
+```python
+for unmet in orchestrator.workload("api").waiting_for:
+    print(unmet.name, unmet.reason)  # db is not ready
+```
+
+`pyorchestrate workload-status api` mostra lo stesso. `apply()` scrive un avviso nel log
+quando un nome non esiste ancora: di solito arriva dopo, ma può essere un errore di battitura.
+Per correggerlo, applica di nuovo il workload con il nome giusto.
+
+## Quando una dipendenza fallisce
+
+Se un Job fallisce, o viene annullato, e non è mai riuscito:
+
+- un **Job** che lo aspetta fallisce subito, senza tentativi, e il suo `reason` dice perché.
+  Niente lo farebbe mai partire. Esegui di nuovo il primo, poi questo;
+- un **Deployment** continua ad aspettare. Parte da solo quando
+  [esegui di nuovo il Job](/it/learn/orchestrator/jobs#rieseguire-un-job) e questo riesce.
+
+Una dipendenza conta solo alla partenza: se `db` cade dopo, `api` resta in esecuzione. Se nel
+frattempo `api` si interrompe, aspetta `db` prima di ripartire.
+
+Vedi [come funziona all'interno](/it/advanced/orchestrator-internals/dependency-graph),
+l'[esempio completo](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/orchestration/example_dependencies.py)
+e la [reference API](/api/orchestrator), disponibile in inglese.

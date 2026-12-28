@@ -1,14 +1,77 @@
 ---
-title: "Application Readiness"
-description: "Coordinate readiness explicitly between workloads."
+title: "Dependencies and Readiness"
+description: "How the controller holds back a workload until what it depends on is there."
 ---
 
-Workload scheduling uses capacity and accepted intent. Application readiness
-belongs to the agent or the protocol it serves. For calls made through the
-[capability broker](/learn/agents/capabilities), the target must be active
-and ready. If application code needs another workload to be ready before
-doing work, use its readiness protocol with a bounded wait.
+A workload names in [`depends_on`](/learn/orchestrator/dependencies) the ones it needs.
+The `WorkloadController` keeps no separate graph and no start order: each time
+something changes, it asks again what every workload still waits for.
 
-The [readiness example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/orchestration/example_readiness_barrier.py)
-uses two process Jobs and a readiness marker. Give the engine enough capacity
-for both if one Job waits for the other.
+## The check
+
+It is made for each replica or attempt that has to start: the first one, a restart after
+a failure, one more replica, the replacement in a rollout.
+
+```mermaid
+flowchart LR
+    C[Something changes] --> F[Fail the Jobs without hope]
+    F --> R[Reconcile every workload]
+    R --> Q{Dependencies met?}
+    Q -->|yes| A[Queue for a worker slot]
+    Q -->|no| W[Wait, outside the queue]
+```
+
+A change is an accepted request, a readiness report or an attempt that ended, so nothing
+is polled. An instance that waits:
+
+- holds no worker slot and uses no attempt;
+- is not in the admission queue, so it does not hold up those behind it;
+- leaves the queue, if it was there, when a dependency stops being ready.
+
+| Dependency | `reason` in `waiting_for` |
+| --- | --- |
+| Deployment without a ready replica | `is not ready` |
+| Job that never succeeded | `has not been run`, `has not ended`, `failed`, `was cancelled` |
+| Any | `does not exist`, `is being removed` |
+
+A Job is met from its first success until it is removed. Running it again, or a later
+failure, does not hold back a replica that crashed.
+
+`depends_on` is not part of the template: changing it increments `spec_version`, makes no
+revision and needs no rollout. The new list counts at once for whatever has not started,
+the open run of a Job included.
+
+## Jobs without hope
+
+A Job that waits for a Job that ended without ever succeeding would keep a
+`STOP_ON_EMPTY` orchestrator, or a pool, open forever. The controller ends its run as
+failed, with no attempt, and goes on down the chain. There is no attempt, so the event
+history has no event for it: the log has a warning, and the snapshot the `reason`.
+
+Nothing else ends the wait. A Job that depends on a name that never comes, on a
+`manual` Job that nobody runs or on a Deployment that never becomes ready keeps
+`join()` waiting.
+
+## Cycles
+
+`apply()` refuses the spec that would close a cycle, and names it:
+`depends_on forms a cycle: api -> db -> api`. A
+[manifest](/cli/configuration#declare-dependencies) and the workloads of a
+[PoolAgent](/learn/agents/built-in-agents/poolagent) are checked as a whole, so there a
+name that does not exist is an error too. A manifest can turn a dependency around in
+one `apply`.
+
+## What ready means
+
+A replica is ready from when its `setup()` returns until it ends. The orchestrator does
+not know whether it still does its work well: an agent that lost its connection and
+handles the error by itself stays ready. Let the error out of the agent if it cannot
+work without it: the replica restarts, and is not ready until `setup()` succeeds.
+
+`depends_on` counts at the start only. A
+[capability call](/learn/agents/capabilities#calling-a-service-from-an-agent) made while
+no replica is ready still gets `409`, so handle it in an agent that has to survive a
+restart of what it calls.
+
+A Service is not a dependency. Register it before the workloads that call it: a
+manifest does so by itself.

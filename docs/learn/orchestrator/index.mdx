@@ -60,6 +60,8 @@ orchestrator.scale("workers", 2)   # Request two Deployment replicas
 
 These calls refer to workloads already applied to a running orchestrator. An accepted request does not mean the operation has finished: agents start and stop asynchronously. Use `workload(name)` to check the latest state.
 
+To start a workload only when others are ready or done, use [`depends_on`](/learn/orchestrator/dependencies).
+
 To share non-sensitive configuration values between agents, use a [ConfigMap](/learn/orchestrator/config-maps). The guide explains how to bind its values to a template.
 
 ## Execution details
@@ -73,7 +75,8 @@ Once assigned to a Job or Deployment, a name retains that type, and its state re
 Each admitted attempt holds one worker slot through construction and until
 physical exit. A stopping attempt still occupies its slot. Readiness is an
 attribute of an active attempt and controls [capability calls](/learn/agents/capabilities).
-Queued work is admitted in order as slots are released. Clean Deployment
+Queued work is admitted in order as slots are released. Work that waits for a
+[dependency](/learn/orchestrator/dependencies) is not in the queue yet. Clean Deployment
 exits wait at least 250 ms before replacement. Failed attempts use exponential
 backoff from one second to a maximum of 5 minutes, and
 starts over after an attempt that stayed ready for 10 minutes.
