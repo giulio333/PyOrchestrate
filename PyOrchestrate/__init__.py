@@ -24,6 +24,7 @@ __all__ = ["__version__"]
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from PyOrchestrate.core.agent.state_reports import StateField as StateField
     from PyOrchestrate.core.attempt import OutcomeKind as OutcomeKind
     from PyOrchestrate.core.capabilities.service import ServiceSpec as ServiceSpec
     from PyOrchestrate.core.workloads.config_map import (
@@ -35,6 +36,9 @@ if TYPE_CHECKING:
     from PyOrchestrate.core.orchestrator.orchestrator import (
         Orchestrator as Orchestrator,
         RunMode as RunMode,
+    )
+    from PyOrchestrate.core.orchestrator.reported_states import (
+        ReportedState as ReportedState,
     )
     from PyOrchestrate.core.utilities.event import (
         OrchestratorEvent as OrchestratorEvent,
@@ -75,6 +79,8 @@ __all__ += [
     "WorkloadSnapshot",
     "RevisionCount",
     "UnmetDependency",
+    "ReportedState",
+    "StateField",
 ]
 
 
@@ -109,6 +115,14 @@ if not TYPE_CHECKING:
             return getattr(import_module("PyOrchestrate.core.workloads.spec"), name)
         if name in {"WorkloadSnapshot", "RevisionCount", "UnmetDependency"}:
             return getattr(import_module("PyOrchestrate.core.workloads.state"), name)
+        if name == "ReportedState":
+            return getattr(
+                import_module("PyOrchestrate.core.orchestrator.reported_states"), name
+            )
+        if name == "StateField":
+            return getattr(
+                import_module("PyOrchestrate.core.agent.state_reports"), name
+            )
         if name == "OrchestratorEvent":
             return getattr(import_module("PyOrchestrate.core.utilities.event"), name)
         if name == "OutcomeKind":

@@ -31,6 +31,7 @@ READ_TOOLS = {
     "history",
     "list_workloads",
     "workload_status",
+    "reported_state",
     "stats",
     "history_stats",
     "list_capabilities",

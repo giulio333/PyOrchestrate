@@ -396,10 +396,10 @@ I permessi vengono applicati dall'orchestrator a ogni richiesta, qualunque clien
 
 | Preset | Uso previsto |
 |---|---|
-| `"production"` | Comandi operativi di sola lettura, compresi workload, classi di agent, connessioni e storico, e chiamate alle capability senza effetti collaterali |
+| `"production"` | Comandi operativi di sola lettura, compresi workload, classi di agent, connessioni, stato riportato e storico, e chiamate alle capability senza effetti collaterali |
 | `"development"` | Tutti i comandi, compreso `logs`, e chiamate alle capability con effetti collaterali |
 | `"read_only"` | Uguale a `"production"` |
-| `"monitoring"` | Stato, statistiche, classi di agent, connessioni, storico, ispezione dei comandi ed elenco delle capability, senza poterle chiamare |
+| `"monitoring"` | Stato, statistiche, classi di agent, connessioni, stato riportato, storico, ispezione dei comandi ed elenco delle capability, senza poterle chiamare |
 
 ```python
 config = Orchestrator.Config(
@@ -433,6 +433,7 @@ history-stats
 invoke
 logs
 ps
+reported_state
 shutdown
 scale_workload
 stats

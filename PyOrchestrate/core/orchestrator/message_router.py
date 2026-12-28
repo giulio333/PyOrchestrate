@@ -4,6 +4,7 @@ from collections.abc import Callable
 import threading
 from typing import TYPE_CHECKING, Optional, Set
 
+from PyOrchestrate.core.agent.state_reports import StateReport
 from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.utilities.event import AgentEvent, OrchestratorEvent
 from PyOrchestrate.core.utilities.messaging import MessageReceiver, ServiceMessage
@@ -42,6 +43,7 @@ class MessageRouter:
 
     on_readiness: Callable[[AttemptKey, bool], None] | None = None
     on_progress: Callable[[AttemptKey, int], None] | None = None
+    on_state: Callable[[AttemptKey, StateReport], None] | None = None
 
     def start(self) -> None:
         from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
@@ -146,6 +148,10 @@ class MessageRouter:
             # State of the attempt, not an event: it stays out of the history.
             if self.on_progress is not None and isinstance(generation_id, AttemptKey):
                 self.on_progress(generation_id, msg.payload["progress"])
+        elif event == AgentEvent.AGENT_STATE.value:
+            # Out of the history too: only the last one counts.
+            if self.on_state is not None and isinstance(generation_id, AttemptKey):
+                self.on_state(generation_id, msg.payload["report"])
         elif event == AgentEvent.SERVICE_REQUEST.value:
             if self.capability_broker is not None and isinstance(
                 generation_id, AttemptKey

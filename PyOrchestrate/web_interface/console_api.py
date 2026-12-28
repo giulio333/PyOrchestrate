@@ -32,6 +32,10 @@ _CLASSES_NOT_ALLOWED = (
 _CONNECTIONS_NOT_ALLOWED = (
     "The orchestrator does not allow connections: add it to its command permissions."
 )
+_STATE_NOT_ALLOWED = (
+    "The orchestrator does not allow reported_state: add it to its command "
+    "permissions."
+)
 _LOGS_NOT_ALLOWED = (
     "The orchestrator does not allow logs: add it to its command permissions, or use "
     "the development preset. Lines are collected from the next start on."
@@ -195,6 +199,15 @@ def add_console_routes(
         answer = client.send_command("connections")
         if answer.get("code") == 403:
             raise _refusal_of(client, "connections", _CONNECTIONS_NOT_ALLOWED)
+        return data_of(answer)
+
+    @app.get("/api/reported-state", dependencies=protected)
+    def get_reported_state(workload: str | None = None) -> dict[str, Any]:
+        """Return the state that the agents reported last, of all or of a workload."""
+        args = [] if workload is None else [workload]
+        answer = client.send_command("reported_state", args)
+        if answer.get("code") == 403:
+            raise _refusal_of(client, "reported_state", _STATE_NOT_ALLOWED)
         return data_of(answer)
 
     @app.get("/api/logs", dependencies=protected)

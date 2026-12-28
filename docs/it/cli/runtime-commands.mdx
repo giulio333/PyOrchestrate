@@ -123,6 +123,7 @@ Il motivo è sempre in `error`, e `code` lo classifica:
 | `scale` | Imposta il numero di repliche di un Deployment |
 | `cancel` | Annulla un Job |
 | `apply` | Applica un manifest YAML modificato |
+| `reported-state` | Mostra lo stato che gli agent riportano sul loro lavoro |
 | `commands` | Elenca i comandi consentiti dalla configurazione attuale dell'orchestrator |
 | `capabilities` | Elenca i Service e le loro capability |
 | `invoke` | Chiama una capability di un Service e ne stampa il risultato |
@@ -329,6 +330,53 @@ programma ha applicato, che non sono in `document`:
 Un nome che non è di un Job dà `404`.
 
 Il server MCP non offre nessuno dei due comandi.
+
+## `reported-state`
+
+Mostra ciò che gli agent hanno detto per ultimo con
+[`report_state()`](/it/learn/agents/reported-state), per tutti i workload o per uno solo:
+
+```bash
+pyorchestrate reported-state [WORKLOAD] [--socket ZMQ_ADDRESS] [--format {table,json}]
+```
+
+```text
+processor
+AGENT         pending  processed  phase  REPORTED
+processor     42       18204      busy   1s ago
+processor-3f  0        17990      idle   2m ago, ended
+```
+
+C'è una tabella per ogni workload e una colonna per ogni campo. Una replica che non ha un
+campo, perché esegue un'altra versione dell'agent, mostra `-`. `ended` segna l'ultimo stato di
+un tentativo concluso. Una replica che non ha mai riportato nulla non compare.
+
+`--format json` restituisce la risposta del comando `reported_state`, con il tipo e la
+descrizione dei campi:
+
+```json
+{
+  "replicas": [
+    {
+      "workload": "processor",
+      "agent": "processor",
+      "attempt": 1,
+      "ended": false,
+      "at": 1798480000.0,
+      "fields": [
+        {
+          "name": "pending",
+          "schema": {"type": "integer"},
+          "description": "Messages waiting in the queue"
+        }
+      ],
+      "values": {"pending": 42}
+    }
+  ]
+}
+```
+
+`at` è in secondi dall'epoch. Un workload sconosciuto risponde `404`.
 
 ## `commands`
 

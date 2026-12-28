@@ -14,6 +14,7 @@ title: MessageRouter
 | `agent_ready` | `OrchestratorEvent.AGENT_READY` | `agent_name` |
 | `agent_close` | Withdraw readiness for a managed attempt | — |
 | `agent_heartbeat` | `OrchestratorEvent.AGENT_HEARTBEAT` | `agent_name` |
+| `agent_state` | None: kept as the [reported state](#reported-state) of the replica | — |
 | `service_request` | None: handed to the `CapabilityBroker` | — |
 | `capability_result` | None: handed to the `CapabilityBroker` | — |
 | `agent_error` (or legacy `ERROR`) | `OrchestratorEvent.AGENT_ERROR` | `agent_name`, `error_message` |
@@ -107,6 +108,24 @@ Activating a new generation removes termination records for older generations
 of the same agent name. The router therefore retains only current termination
 state rather than accumulating one tuple for every restart.
 
+## Reported state
+
+A [state](/learn/agents/reported-state) that an agent reports arrives as `agent_state`. It
+emits no event and is not in the history: only the last one of each replica is kept, in
+memory.
+
+The channel an agent writes to has no limit, and its readiness, its heartbeats and the
+answers of its capabilities travel on it too. So `report_state()` never sends by itself. It
+leaves the state to a thread of the agent, started by the first call, which sends the last
+one at most once per second. The first goes at once, and what is left goes after
+`on_close()`, before `agent_close`.
+
+The orchestrator keeps the states by instance, apart from the workload snapshots: a report
+does not start a reconciliation. The launch of an attempt clears the state of the instance,
+and its end marks it. The controller says after every change which instances still count: the
+ones that run or will run again, and the one of the last run of each Job, which otherwise
+forgets its instance when it ends.
+
 ## Event history
 
 The constructor accepts an `OrchestratorEventBus`, and every routed event goes
@@ -150,5 +169,7 @@ that key to filter agent status messages before dispatch.
 
 - `PyOrchestrate/core/orchestrator/message_router.py`
 - `PyOrchestrate/core/orchestrator/channel_handler.py`
+- `PyOrchestrate/core/orchestrator/reported_states.py`
+- `PyOrchestrate/core/agent/state_reports.py`
 - `PyOrchestrate/core/utilities/agent_inbox.py`
 - `PyOrchestrate/core/utilities/messaging.py`

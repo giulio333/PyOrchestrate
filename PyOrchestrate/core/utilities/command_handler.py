@@ -63,6 +63,7 @@ class CommandPermissions:
         "capabilities",
         "agent_classes",
         "connections",
+        "reported_state",
         # In no other preset: what agents write may be confidential.
         "logs",
         "invoke",
@@ -85,6 +86,7 @@ class CommandPermissions:
         "capabilities",
         "agent_classes",
         "connections",
+        "reported_state",
         "invoke",
     }
 
@@ -103,6 +105,7 @@ class CommandPermissions:
         "capabilities",
         "agent_classes",
         "connections",
+        "reported_state",
         "invoke",
     }
 
@@ -119,6 +122,7 @@ class CommandPermissions:
         "capabilities",
         "agent_classes",
         "connections",
+        "reported_state",
     }
 
     @classmethod
@@ -310,6 +314,8 @@ class CommandHandler:
             return self._cmd_agent_classes(args)
         elif command == "connections":
             return self._cmd_connections(args)
+        elif command == "reported_state":
+            return self._cmd_reported_state(args)
         elif command == "logs":
             return self._cmd_logs(args)
         elif command == "shutdown":
@@ -743,6 +749,23 @@ class CommandHandler:
             return list_services(self.orchestrator, *args)
         except KeyError:
             raise CommandException(f"Unknown Service '{args[0]}'", code=404) from None
+
+    def _cmd_reported_state(self, args: list) -> dict:
+        """Return what the agents said last with ``report_state()``.
+
+        Args:
+            args: Empty, or ``[workload]`` for the replicas of a single one.
+
+        Raises:
+            CommandException: 400 on malformed arguments, 404 on an unknown workload.
+        """
+        if len(args) > 1 or (args and not isinstance(args[0], str)):
+            raise CommandException("Usage: reported_state [workload]", code=400)
+        try:
+            states = self.orchestrator.reported_state(*args)
+        except KeyError:
+            raise CommandException(f"Unknown workload {args[0]!r}", code=404) from None
+        return {"replicas": [state.to_dict() for state in states]}
 
     def _cmd_agent_classes(self, args: list) -> dict:
         """Tell how the agent classes in use are made.

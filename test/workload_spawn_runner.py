@@ -1,5 +1,6 @@
 """Run workload integration scenarios in a fresh spawn-only interpreter."""
 
+from dataclasses import dataclass
 import json
 import multiprocessing
 import sys
@@ -116,6 +117,24 @@ def deployment_retry(engine, path, now):
     engine.scale("app", 0)
 
 
+@dataclass(frozen=True)
+class SpawnState:
+    pending: int
+
+
+class SpawnReporter(BaseProcessAgent):
+    def execute(self):
+        super().execute()
+        self.report_state(SpawnState(1))
+        self.control_events.stop_event.wait(15)
+
+
+def reported_state(engine, path, now):
+    engine.apply(DeploymentSpec("queue", AgentTemplate(SpawnReporter), 1))
+    (state,) = wait_for(lambda: engine.reported_state("queue"))
+    assert dict(state.values) == {"pending": 1}
+
+
 class SpawnPool(PoolProcessAgent):
     class Config(PoolProcessAgent.Config):
         config_maps = (ConfigMapSpec("defaults", MappingProxyType({"values": [3]})),)
@@ -199,6 +218,7 @@ def main(scenario, directory):
             "job_retry": job_retry,
             "deployment_retry": deployment_retry,
             "pool_maps": pool_maps,
+            "reported_state": reported_state,
         }[scenario](engine, Path(directory) / "attempts", now)
     finally:
         engine.shutdown()

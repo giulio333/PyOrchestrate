@@ -75,6 +75,7 @@ The handler recognizes:
 | `invoke` | Call a capability of a Service |
 | `agent_classes` | Tell how the [agent classes in use](/cli/runtime-commands#agents) are made |
 | `connections` | Tell [how the parts are connected](#read-the-connections) and who called whom |
+| `reported_state` | Read the state that the agents [report](/learn/agents/reported-state) about their work |
 | `logs` | Read [what the agents write](#read-the-logs-of-the-agents) with their logger |
 | `shutdown` | Request graceful shutdown |
 
@@ -349,6 +350,7 @@ history
 history-stats
 invoke
 ps
+reported_state
 stats
 status
 ```
@@ -375,6 +377,7 @@ get_manifest
 history
 history-stats
 ps
+reported_state
 stats
 status
 ```

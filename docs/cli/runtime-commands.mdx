@@ -124,6 +124,7 @@ The reason is always carried by `error`, and `code` classifies it:
 | `scale` | Set a Deployment target |
 | `cancel` | Cancel a Job |
 | `apply` | Apply a changed YAML manifest |
+| `reported-state` | Show the state that the agents report about their work |
 | `commands` | List commands allowed by the current orchestrator configuration |
 | `capabilities` | List the Services and their capabilities |
 | `invoke` | Call a capability of a Service and print its result |
@@ -330,6 +331,53 @@ only a program applied too, which are not in `document`:
 A name that is not of a Job gives `404`.
 
 The MCP server offers neither command.
+
+## `reported-state`
+
+Show what the agents said last with [`report_state()`](/learn/agents/reported-state), for
+every workload or for one:
+
+```bash
+pyorchestrate reported-state [WORKLOAD] [--socket ZMQ_ADDRESS] [--format {table,json}]
+```
+
+```text
+processor
+AGENT         pending  processed  phase  REPORTED
+processor     42       18204      busy   1s ago
+processor-3f  0        17990      idle   2m ago, ended
+```
+
+There is a table for each workload and a column for each field. A replica that does not
+have a field, because it runs another version of the agent, shows `-`. `ended` marks the
+last state of an attempt that is over. A replica that never reported is not listed.
+
+`--format json` returns the answer of the `reported_state` command, with the type and the
+description of the fields:
+
+```json
+{
+  "replicas": [
+    {
+      "workload": "processor",
+      "agent": "processor",
+      "attempt": 1,
+      "ended": false,
+      "at": 1798480000.0,
+      "fields": [
+        {
+          "name": "pending",
+          "schema": {"type": "integer"},
+          "description": "Messages waiting in the queue"
+        }
+      ],
+      "values": {"pending": 42}
+    }
+  ]
+}
+```
+
+`at` is in seconds since the epoch. An unknown workload answers `404`.
 
 ## `commands`
 

@@ -75,6 +75,7 @@
                   "learn/agents/capabilities",
                   "learn/agents/expected-errors",
                   "learn/agents/gateway",
+                  "learn/agents/reported-state",
                   "learn/config_and_validation"
                 ]
               },
@@ -246,6 +247,7 @@
                   "it/learn/agents/capabilities",
                   "it/learn/agents/expected-errors",
                   "it/learn/agents/gateway",
+                  "it/learn/agents/reported-state",
                   "it/learn/config_and_validation"
                 ]
               },
