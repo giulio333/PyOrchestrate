@@ -103,3 +103,92 @@
     background: none;
     box-shadow: inset 0 0 0 2px var(--bad);
 }
+
+.tools {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-6);
+}
+
+/* Only a phone has them: elsewhere there is room for the field. */
+.sign {
+    display: none;
+}
+
+/* A phone: the orchestrator, the search and the theme beside the mark, then the pages. */
+@media (max-width: 479.98px) {
+    .header {
+        margin-bottom: var(--space-8);
+    }
+
+    .mark {
+        order: -2;
+    }
+
+    .side {
+        order: -1;
+        flex: 1 1 0;
+    }
+
+    /* At the edge also with no address before them. */
+    .tools {
+        margin-left: auto;
+    }
+
+    /* As large as a field to the touch, taking the room of the 20px sign. */
+    .sign {
+        display: flex;
+        flex: none;
+        justify-content: center;
+        align-items: center;
+        width: var(--size-field);
+        height: var(--size-field);
+        margin: calc((20px - var(--size-field)) / 2);
+        padding: 0;
+        border: 0;
+        border-radius: var(--radius-field);
+        background: none;
+        cursor: pointer;
+    }
+
+    .sign svg {
+        fill: none;
+        stroke: var(--ink-soft);
+        stroke-width: 2;
+        stroke-linecap: round;
+    }
+
+    .sign:hover svg {
+        stroke: var(--ink);
+    }
+
+    .search {
+        display: none;
+    }
+
+    .pages {
+        flex: 1 1 100%;
+    }
+
+    /* The field in place of the first line, which keeps its height. */
+    .searching .mark,
+    .searching .side {
+        display: none;
+    }
+
+    .searching .search {
+        display: flex;
+        align-items: center;
+        gap: var(--space-6);
+        order: -1;
+        flex: 1 1 100%;
+        max-width: none;
+        margin: calc((34px - var(--size-field)) / 2) 0;
+    }
+
+    .searching .search > :first-child {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+}

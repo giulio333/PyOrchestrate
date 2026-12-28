@@ -14,3 +14,10 @@
     opacity: 0.6;
     filter: saturate(0.3);
 }
+
+/* The header leaves less room under it on a phone. */
+@media (max-width: 479.98px) {
+    .lost {
+        margin-top: calc(-1 * var(--space-4));
+    }
+}

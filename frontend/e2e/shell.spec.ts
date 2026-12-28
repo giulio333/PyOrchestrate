@@ -102,6 +102,48 @@ test('on a phone the pages of the header are on one line', async ({ page, consol
     expect(new Set(tops).size).toBe(1);
 });
 
+test('on a phone the search opens in place of the first line', async ({ page, console }) => {
+    const found = complaints(page);
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto(console.url);
+    const header = page.getByRole('banner');
+    const field = header.getByRole('combobox', { name: 'Search' });
+    const sign = header.getByRole('button', { name: 'Open search' });
+    await expect(sign).toBeVisible();
+    await expect(field).toBeHidden();
+    await page.evaluate(() => document.fonts.ready);
+    const height = (await header.boundingBox())!.height;
+
+    await sign.click();
+    await expect(field).toBeFocused();
+    await expect(sign).toBeHidden();
+    expect((await header.boundingBox())!.height).toBe(height);
+    await page.keyboard.press('Escape');
+    await expect(field).toBeHidden();
+    await expect(sign).toBeFocused();
+
+    await sign.click();
+    await header.getByRole('button', { name: 'Close search' }).click();
+    await expect(field).toBeHidden();
+    await expect(sign).toBeFocused();
+
+    // What is chosen closes it too, also when its page is the one already open.
+    for (let time = 0; time < 2; time++) {
+        await sign.click();
+        await field.fill('a');
+        await header.getByRole('option').first().click();
+        await expect(page).not.toHaveURL(`${console.url}/`);
+        await expect(field).toBeHidden();
+        await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+    }
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(field).toBeVisible();
+    await expect(sign).toBeHidden();
+    await page.waitForLoadState('networkidle');
+    expect(found).toEqual([]);
+});
+
 test('a reading cut off by leaving for another document is no complaint', async ({ page, console }) => {
     const found = complaints(page);
     await page.goto(console.url);
@@ -203,7 +245,8 @@ test.describe('on a phone that is touched', () => {
         const token = page.getByLabel('Token');
         await expect(token).toHaveCSS('font-size', '16px');
         await token.fill('sesame');
-        await page.getByRole('button', { name: 'Open' }).click();
+        await page.getByRole('button', { name: 'Open', exact: true }).click();
+        await page.getByRole('button', { name: 'Open search' }).click();
         await expect(page.getByRole('combobox', { name: 'Search' }))
             .toHaveCSS('font-size', '16px');
         await expect(page.getByRole('textbox', { name: 'Workload' }))

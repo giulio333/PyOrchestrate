@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
-import { Link } from 'react-router';
+import { type ReactNode, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { Link, useLocation } from 'react-router';
 import styles from './Header.module.css';
 import hidden from './hidden.module.css';
 import { Mark } from './Mark';
@@ -41,16 +42,51 @@ function Connection({ address, versions, lost, doing }: HeaderProps) {
     );
 }
 
+/** On a phone the search is a sign, and once pressed a field in place of the first line. */
+function usePhoneSearch() {
+    // Where it was opened: whatever was chosen in it leaves that place, and closes it.
+    const { key } = useLocation();
+    const [openAt, setOpenAt] = useState<string | null>(null);
+    const field = useRef<HTMLDivElement>(null);
+    const sign = useRef<HTMLButtonElement>(null);
+    // Drawn at once: a phone shows its keyboard only for a focus given during the press.
+    const open = () => {
+        flushSync(() => setOpenAt(key));
+        field.current?.querySelector('input')?.focus();
+    };
+    const close = () => {
+        flushSync(() => setOpenAt(null));
+        // Not shown, and so not focused, where there is room for the field.
+        sign.current?.focus();
+    };
+    return { opened: openAt === key, field, sign, open, close, leave: () => setOpenAt(null) };
+}
+
 export function Header(props: HeaderProps) {
     const { current, home = '/', address, doing, search } = props;
     const mark = (name: PageName) => (current === name ? 'page' : undefined);
     const moves = !useReducedMotion();
+    const { opened, field, sign, open, close, leave } = usePhoneSearch();
     return (
-        <header className={styles.header}>
+        <header className={`${styles.header} ${search && opened ? styles.searching : ''}`}>
             <Link className={styles.mark} to={home} viewTransition={moves} aria-label="PyOrchestrate, overview">
                 <Mark />
             </Link>
-            {search && <div className={styles.search}>{search}</div>}
+            {search && (
+                <div ref={field} className={styles.search} onBlur={({ currentTarget, relatedTarget }) => {
+                    // To nothing is the keyboard of the phone put away: the names found stay.
+                    if (relatedTarget && !currentTarget.contains(relatedTarget)) leave();
+                }} onKeyDown={event => {
+                    if (opened && event.key === 'Escape') close();
+                }}>
+                    {search}
+                    <button type="button" className={styles.sign} aria-label="Close search" onClick={close}>
+                        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+                            <path d="M4 4l12 12M16 4L4 16" />
+                        </svg>
+                    </button>
+                </div>
+            )}
             <nav className={styles.pages} aria-label="Pages">
                 <Link to={home} viewTransition={moves} aria-current={mark('Overview')}>Overview</Link>
                 <Link to="/map" aria-current={mark('Map')}>Map</Link>
@@ -61,7 +97,18 @@ export function Header(props: HeaderProps) {
             </nav>
             <div className={styles.side}>
                 {(address || doing) && <Connection {...props} />}
-                <ThemeChoice />
+                <div className={styles.tools}>
+                    {search && (
+                        <button ref={sign} type="button" className={styles.sign} aria-label="Open search"
+                            onClick={open}>
+                            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+                                <circle cx="8.5" cy="8.5" r="5.5" />
+                                <path d="M12.5 12.5l5 5" />
+                            </svg>
+                        </button>
+                    )}
+                    <ThemeChoice />
+                </div>
             </div>
         </header>
     );
