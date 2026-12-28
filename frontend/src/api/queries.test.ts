@@ -10,7 +10,7 @@ import wrongToken from './fixtures/error-wrong-token.json';
 import workloads from './fixtures/workloads.json';
 import type { LogFilters } from './logs';
 import {
-    askForConnections, askForManifest, askForStats, callsQuery, cancelMutation, changeToken,
+    askForConnections, askForManifest, askForReported, askForStats, callsQuery, cancelMutation, changeToken,
     classesQuery, consoleQuery, ENGINE_KEY,
     engineError, engineQuery, holdReadings, logsError, logsQuery, runMutation,
     retryDelay, scaleMutation,
@@ -567,6 +567,22 @@ test('the connections are read at once when asked for, and until nobody asks', a
     await tick(4000);
     expect(maps()).toBe(2);
     expect(observer.getCurrentResult().data?.connections).toBeNull();
+});
+
+test('what the agents report is read with the rest, until nobody asks', async () => {
+    const reports = () => fake.paths().filter(path => path === '/api/reported-state').length;
+    // Asked before the connections, it is part of the reading that those start.
+    watch();
+    await tick();
+    const stop = askForReported(client);
+    askForConnections(client);
+    await tick();
+    expect([readings(), reports(), maps()]).toEqual([2, 1, 1]);
+    await tick(1000);
+    expect(reports()).toBe(2);
+    stop();
+    await tick(2000);
+    expect([reports(), maps()]).toEqual([2, 4]);
 });
 
 test('the connections are not read while the readings are held', async () => {
