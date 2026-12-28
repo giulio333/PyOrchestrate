@@ -392,9 +392,11 @@ class BaseAgent(BaseClass, ABC):
         args: dict[str, Any],
         *,
         timeout: float = 5.0,
-        allow_side_effects: bool = False,
     ) -> Any:
         """Invoke a capability by Service name and return its JSON-ready result.
+
+        An agent may call every capability, those declared with
+        ``side_effects=True`` too: that permission is for callers from outside.
 
         The call blocks its thread. Several threads of the agent can call at the
         same time, up to ``Orchestrator.Config.service_max_pending``.
@@ -410,13 +412,7 @@ class BaseAgent(BaseClass, ABC):
         client = self._service_client
         if client is None:
             raise CapabilityError("Service calls require a running managed agent", 503)
-        return client.call(
-            service,
-            capability,
-            args,
-            timeout=timeout,
-            allow_side_effects=allow_side_effects,
-        )
+        return client.call(service, capability, args, timeout=timeout)
 
     @final
     def run(self) -> None:

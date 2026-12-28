@@ -80,7 +80,6 @@ A call that timed out may already have taken effect.
 | Code | Meaning |
 | --- | --- |
 | 400 | Invalid arguments or request |
-| 403 | The capability requires `allow_side_effects=True` |
 | 404 | Unknown Service or capability |
 | 409 | No replica is ready when the call arrives |
 | 422 | An [expected error](/learn/agents/expected-errors) of the capability, as a `ServiceError` |
@@ -206,7 +205,7 @@ The decorator takes three settings — see the [API reference](/api/capabilities
 | Setting | Default | Meaning |
 |---|---|---|
 | `description` | required | What the capability does. It is all a client — and an AI model — knows about it, see [Writing Descriptions](#writing-descriptions) |
-| `side_effects` | `False` | Whether the call changes the world rather than only reading it. It decides which permission the call needs, see [Permissions](#permissions) |
+| `side_effects` | `False` | Whether the call changes the world rather than only reading it. It decides which permission a call from outside needs, see [Permissions](#permissions) |
 | `timeout` | `30.0` | Seconds the caller waits for the result once a replica has the call, see [Timeouts](#timeouts) |
 | `errors` | `()` | The [expected errors](/learn/agents/expected-errors) that a caller may receive, shown to whoever reads the capability |
 
@@ -323,6 +322,8 @@ Two commands and one permission, all set through [`allowed_commands`](/cli/confi
 | `invoke-control` | Calling capabilities declared with `side_effects=True` too. It is a permission, not a command: it only takes effect together with `invoke` |
 
 A call to a capability with side effects without `invoke-control` is refused with `403`.
+
+These permissions are for callers from outside. An agent that uses `call_service` may call every capability, so declare `side_effects=True` also on a capability that changes something only through another Service: nothing else tells the clients that it does.
 
 | `allowed_commands` | `capabilities` | `invoke` | `invoke-control` |
 |---|---|---|---|

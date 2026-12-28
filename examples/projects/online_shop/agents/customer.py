@@ -23,10 +23,7 @@ class Customer(PeriodicThreadAgent):
 
         try:
             amount = self.call_service(
-                "checkout",
-                "place_order",
-                {"quantity": quantity},
-                allow_side_effects=True,
+                "checkout", "place_order", {"quantity": quantity}
             )
 
         except ServiceError as error:

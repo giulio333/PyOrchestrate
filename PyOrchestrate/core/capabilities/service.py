@@ -89,21 +89,18 @@ class ServiceClient:
         args: dict[str, Any],
         *,
         timeout: float,
-        allow_side_effects: bool,
     ) -> Any:
         if not valid_name(service) or not valid_name(capability):
             raise CapabilityError("Service and capability names must be nonempty", 400)
-        if not valid_timeout(timeout) or type(allow_side_effects) is not bool:
-            raise CapabilityError("Invalid timeout or side-effect consent", 400)
+        if not valid_timeout(timeout):
+            raise CapabilityError("Invalid timeout", 400)
         if not isinstance(args, dict) or any(not isinstance(key, str) for key in args):
             raise CapabilityError("Expected capability arguments by name", 400)
         try:
             arguments = json.dumps(args, allow_nan=False)
         except (TypeError, ValueError, RecursionError) as error:
             raise CapabilityError("Arguments must be JSON serializable", 400) from error
-        return self._exchange(
-            service, capability, arguments, timeout, allow_side_effects
-        )
+        return self._exchange(service, capability, arguments, timeout)
 
     def _exchange(
         self,
@@ -111,7 +108,6 @@ class ServiceClient:
         capability: str,
         arguments: str,
         timeout: float,
-        consent: bool,
     ) -> Any:
         request_id = uuid4().hex
         deadline = time() + timeout
@@ -124,7 +120,6 @@ class ServiceClient:
             capability=capability,
             arguments=arguments,
             deadline=deadline,
-            allow_side_effects=consent,
         )
         reply = self._register(request_id)
         try:

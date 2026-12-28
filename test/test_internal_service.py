@@ -7,6 +7,7 @@ from queue import Empty, Queue
 import subprocess
 import sys
 from threading import Event
+from time import time
 
 import pytest
 
@@ -121,8 +122,17 @@ def test_service_lifecycle_and_admission(engine):
     deploy(engine, "workers", Reports)
     first = request().result(5)
     assert_error(404, request("missing"))
-    assert_error(403, request("generate", args={"title": "blocked"}))
-    assert_error(400, request("generate", args={"title": 42}, allow_side_effects=True))
+    assert_error(400, request("generate", args={"title": 42}))
+    # Only the callers from outside need a permission for the side effects.
+    with pytest.raises(CapabilityError) as refused:
+        engine.capability_broker.invoke_service(
+            "reports",
+            "generate",
+            {"title": "blocked"},
+            allow_side_effects=False,
+            deadline=time() + 5,
+        )
+    assert refused.value.code == 403
 
     engine.scale("workers", 0)
     wait_for(lambda: engine.memory.get_agent("workers") is None)
@@ -133,9 +143,7 @@ def test_service_lifecycle_and_admission(engine):
     assert replacement != first
 
     try:
-        pending = request(
-            "generate", args={"title": "once"}, timeout=1.5, allow_side_effects=True
-        )
+        pending = request("generate", args={"title": "once"}, timeout=1.5)
         assert entered.wait(5)
         assert heartbeat.wait(1), "router stopped processing events during the call"
         assert not pending.done()
@@ -275,7 +283,6 @@ def test_describe_service_checks_each_replica(engine):
 
 def test_broker_service_waiter_shares_execution_capacity(engine):
     from concurrent.futures import ThreadPoolExecutor
-    from time import time
 
     entered, release = Event(), Event()
     requests, replies = Queue(), Queue()
@@ -357,7 +364,6 @@ def test_broker_service_waiter_shares_execution_capacity(engine):
 
 
 def test_broker_service_expired_deadline_does_not_dispatch(engine):
-    from time import time
 
     executions = []
 
