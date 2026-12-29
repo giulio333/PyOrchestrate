@@ -295,7 +295,7 @@ def test_orchestrator_status_formats_zmq_address():
         },
     )
 
-    assert "ZeroMQ Address: tcp://*:5555" in output
+    assert "Address tcp://*:5555" in output
     assert "Socket Path" not in output
 
 

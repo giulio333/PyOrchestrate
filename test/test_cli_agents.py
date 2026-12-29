@@ -206,13 +206,12 @@ def test_agents_older_revision_and_class_without_description():
 
 
 def test_status_prints_the_settings(run):
-    lines = run("status").splitlines()
-    assert "Run Mode: daemon" in lines and "Commands: all" in lines
-    assert not [line for line in lines if line.startswith("Gateway")]
+    last = run("status").splitlines()[-1]
+    assert last.startswith("Run mode daemon · Commands all") and "Gateway" not in last
     data = {"run_mode": "daemon", "allowed": "production", "gateway": "127.0.0.1:8001"}
     told = OutputFormatter.format_response
     answer = {"status": "success", "data": data}
-    assert "Gateway: 127.0.0.1:8001" in told("status", answer)
+    assert "Gateway 127.0.0.1:8001" in told("status", answer)
     # An orchestrator of an earlier version does not tell them.
     answer = {"status": "success", "data": {"max_workers": 1}}
-    assert "Run Mode" not in told("status", answer)
+    assert "Run mode" not in told("status", answer)

@@ -17,6 +17,7 @@ from PyOrchestrate._cli_address import (
     show_unreachable,
 )
 from PyOrchestrate._cli_screen import plain_text, safe, show, show_failure
+from PyOrchestrate._cli_status import Refused, status_view
 from PyOrchestrate._cli_tables import renderable
 from PyOrchestrate.client import WORKLOAD_COMMANDS, OrchestratorUnavailable, request
 from PyOrchestrate.manifest.yaml_loader import DEFAULT_AGENTS, DEFAULT_MANIFEST
@@ -110,6 +111,9 @@ class OrchestratorCommand(BaseCommand):
             if args.command[0] == "invoke":
                 self._invoke(args, command_args)
                 return
+            if args.command[0] in {"status", "workload_status"}:
+                self._status(args, command_args)
+                return
             response = self.client.send_command(args.command[0], command_args)
 
             if response:
@@ -118,7 +122,37 @@ class OrchestratorCommand(BaseCommand):
                 self._print_unreachable()
 
         except RuntimeError as e:
-            print(f"Error: {e}")
+            show_failure(str(e))
+
+    def _ask(self, command: str, args: List[Any]) -> Dict[str, Any]:
+        """Send a command and return its answer.
+
+        Raises:
+            RuntimeError: No answer came, or the request could not be sent.
+        """
+        response = self.client.send_command(command, args)
+        if response is None:
+            raise RuntimeError(self._no_answer())
+        return response
+
+    def _status(self, args: argparse.Namespace, command_args: List[Any]) -> None:
+        """Run ``status`` and ``workload-status``.
+
+        In JSON the answer of the orchestrator does not change: ``status NAME`` is an
+        agent, and a workload only where there is no agent with that name.
+        """
+        if args.format == "json":
+            response = self._ask(args.command[0], command_args)
+            if response.get("code") == 404 and args.command[0] == "status":
+                workload = self._ask("workload_status", command_args)
+                if workload.get("status") == "success":
+                    response = workload
+            self._print_response(args, response)
+            return
+        try:
+            show(status_view(self._ask, command_args[0] if command_args else None))
+        except Refused as refused:
+            self._print_error(refused.response)
 
     def _invoke(self, args: argparse.Namespace, command_args: List[Any]) -> None:
         """Run ``invoke``, waiting as long as the call may take.
@@ -190,7 +224,10 @@ class OrchestratorCommand(BaseCommand):
 
     def _print_unreachable(self) -> None:
         """Report that something listens at the address, and did not answer."""
-        show_failure(
+        show_failure(self._no_answer())
+
+    def _no_answer(self) -> str:
+        return (
             f"No answer from {self.client.zmq_address} within "
             f"{CLIConstants.COMMAND_TIMEOUT:g} s"
         )

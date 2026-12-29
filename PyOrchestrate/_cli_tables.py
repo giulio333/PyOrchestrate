@@ -230,30 +230,32 @@ def _ps(data: Data) -> RenderableType:
     return Group(Text(head, TITLE), Text(), table(["AGENT", "WORKLOAD", "STATE"], rows))
 
 
+def settings(status: Data) -> Text:
+    """Return how the orchestrator runs, on one line."""
+    slots = f"{status.get('running_agents', 0)} of {status.get('max_workers', 0)}"
+    # An orchestrator older than the CLI does not tell all of them.
+    told = {
+        "Run mode": status.get("run_mode"),
+        "Commands": status.get("allowed"),
+        "": f"{slots} worker slots",
+        "Gateway": status.get("gateway"),
+        "Address": status.get("command_zmq_address"),
+    }
+    parts = [f"{name} {value}".strip() for name, value in told.items() if value]
+    return safe(" · ".join(parts), SOFT)
+
+
+def agents_running(status: Data) -> Text:
+    """Return the title of the orchestrator: ``3 agents running``."""
+    return Text(f"{_plural(status.get('running_agents', 0), 'agent')} running", TITLE)
+
+
 def _status(data: Data) -> RenderableType:
     if "name" in data:
-        return fields(
-            {
-                "Agent": data["name"],
-                "Alive": str(data.get("alive", False)),
-                "Started": str(data.get("started", False)),
-            }
+        return Text.assemble(
+            agent_mark(data), " ", safe(data["name"]), "  ", agent_state(data)
         )
-    lines = [
-        f"Total Agents: {data.get('total_agents', 0)}",
-        f"Running Agents: {data.get('running_agents', 0)}",
-        f"Max Workers: {data.get('max_workers', 0)}",
-        f"Waiting Agents: {data.get('waiting_agents', 0)}",
-    ]
-    for key, label in (
-        ("command_zmq_address", "ZeroMQ Address"),
-        ("run_mode", "Run Mode"),
-        ("allowed", "Commands"),
-        ("gateway", "Gateway"),
-    ):
-        if data.get(key):
-            lines.append(f"{label}: {data[key]}")
-    return safe("\n".join(lines))
+    return Group(agents_running(data), settings(data))
 
 
 def _commands(data: Data) -> RenderableType:
