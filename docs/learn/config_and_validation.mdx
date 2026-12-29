@@ -79,7 +79,8 @@ The orchestrator and each agent write a log file of their own, `<name>.log`.
   default), `INFO`, `SUCCESS`, `WARNING`, `ERROR` and `CRITICAL`: the file has the
   messages of that level and of the ones after it.
 - `LoggerFactory.set_defaults()` sets the directory, the rotation, the retention and
-  the compression of all the files.
+  the compression of all the files. With `to_file=False` there are none: see
+  [Without log files](#without-log-files).
 
 ```python
 from PyOrchestrate import JobSpec, Orchestrator
@@ -121,6 +122,24 @@ The same messages go to the console, with one level for the whole process: the l
 the first logger created there. For an agent in a thread it is the level of the
 orchestrator.
 
+### Without log files
+
+To write no log on disk, neither of the orchestrator nor of its agents, turn the files off
+before you create the orchestrator:
+
+```python
+from PyOrchestrate import Orchestrator
+from PyOrchestrate.config import LoggerFactory
+
+LoggerFactory.set_defaults(to_file=False)
+orchestrator = Orchestrator()
+```
+
+The `logs` directory is not created either. The messages still go to the console, and a
+client can still read them, as below, but no complete record is left. The
+[complete example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/orchestration/example_without_log_files.py)
+has an agent in a process and one in a thread.
+
 ### Read the logs from a client
 
 The orchestrator also collects in memory what its agents write with `self.logger`. Read it on
@@ -131,7 +150,8 @@ There is nothing to change in the agents.
 - It collects from `DEBUG` up. Set `logs_collect_level` in `Orchestrator.Config` for fewer lines; an
   agent whose own `level` is higher sends less.
 - It keeps the last 1000 lines of each agent, or `logs_lines_per_agent`, and its last 100
-  errors. They are lost when the orchestrator stops: the files are the complete record.
+  errors. They are lost when the orchestrator stops: the files, unless they
+  are off, are the complete record.
 - It does not collect `print()`, the `logging` module or messages written with the `logger` of
   loguru instead of `self.logger`.
 

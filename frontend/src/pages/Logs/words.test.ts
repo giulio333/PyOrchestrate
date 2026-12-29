@@ -29,13 +29,13 @@ test('what is missing, in words', () => {
 test('what is said after the lines, and nothing when there is nothing to say', () => {
     expect(endWords(state())).toEqual([]);
     const more = { ...state(), earlier: true };
-    expect(endWords(more)).toEqual(['Earlier lines are in the log files']);
+    expect(endWords(more)).toEqual(['Earlier lines are only in the log files, if they are on']);
     expect(endWords({ ...more, filters: { ...ANY, level: 'error' } })).toEqual([
-        'The last 100 errors of each agent are kept. The others are in the log files']);
-    const again = 'The orchestrator was started again. The lines from before are in the log files';
+        'The last 100 errors of each agent are kept. The others are only in the log files, if they are on']);
+    const again = 'The orchestrator was started again. The lines from before are only in the log files, if they are on';
     expect(endWords({ ...state(), restarted: true })).toEqual([again]);
     expect(endWords({ ...more, restarted: true }))
-        .toEqual(['Earlier lines are in the log files', again]);
+        .toEqual(['Earlier lines are only in the log files, if they are on', again]);
 });
 
 test('a day is named where it is not today, or not that of the line before', () => {
@@ -64,7 +64,7 @@ test('why there is no line', () => {
     }
     expect(emptyWords(nothing({ workload: 'collector', agent: 'gone-1' }), data)).toEqual({
         text: 'No lines of gone-1 are kept',
-        hint: 'Those of an agent that ended a while ago are only in its log file', clear: true,
+        hint: 'Those of an agent that ended a while ago are only in its log file, if it is on', clear: true,
     });
     expect(emptyWords(nothing({ level: 'error' }, { count: 9 }), data))
         .toEqual({ text: 'No lines match', clear: true });
@@ -82,7 +82,7 @@ test('a level has the look of its number, also one of the user', () => {
 
 test('what was shortened is in the log file only when it is the message', () => {
     expect(cutWords(line(1))).toBeNull();
-    expect(cutWords(line(1, { cut: true }))).toBe('Shortened. The log file has all of it');
+    expect(cutWords(line(1, { cut: true }))).toBe('Shortened. The log file, if it is on, has all of it');
     // The trace of a crash is not written there.
     expect(cutWords(line(1, { cut: true, trace: 'a.py:1 in f' }))).toBe('Shortened');
 });

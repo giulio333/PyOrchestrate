@@ -118,7 +118,7 @@ if __name__ == "__main__":
 
 Agents log to `logs/<AgentName>.log` in the working directory, one file per agent. To
 choose another directory, call `LoggerFactory.set_defaults(log_path=...)` before you
-create the orchestrator. See
+create the orchestrator; to write no log file at all, pass `to_file=False`. See
 [Logging](https://pyorchestrate.mintlify.app/learn/config_and_validation#logging).
 
 Two conventions are worth learning early:

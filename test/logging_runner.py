@@ -1,4 +1,4 @@
-"""Run agents that write logs, in a fresh spawn-only interpreter.
+"""Run agents that write logs, in a fresh interpreter that spawns, unless told to fork.
 
 See test_logging.py. The defaults are set by `main()` and not on import: a
 spawned process imports this module again, and would set them by itself.
@@ -88,6 +88,16 @@ def no_directory(logs: Path) -> None:
     )
 
 
+def no_files(logs: Path) -> None:
+    LoggerFactory.set_defaults(to_file=False)
+    run_jobs(
+        JobSpec("process", SpeakingProcess),
+        JobSpec("own-state", OwnState),
+        JobSpec("thread", SpeakingThread),
+        JobSpec("pool", Pool),
+    )
+
+
 def levels(logs: Path) -> None:
     LoggerFactory.set_defaults(log_path=logs)
     run_jobs(
@@ -105,9 +115,14 @@ def levels(logs: Path) -> None:
     )
 
 
-def main(case: str, logs: str) -> None:
-    multiprocessing.set_start_method("spawn")
-    cases = {"defaults": defaults, "no_directory": no_directory, "levels": levels}
+def main(case: str, logs: str, start_method: str = "spawn") -> None:
+    multiprocessing.set_start_method(start_method)
+    cases = {
+        "defaults": defaults,
+        "no_directory": no_directory,
+        "no_files": no_files,
+        "levels": levels,
+    }
     cases[case](Path(logs))
 
 
