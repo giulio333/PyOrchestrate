@@ -880,7 +880,8 @@ def a_fork_waits(sink: Callable[[], object] = do_nothing) -> Iterator[None]:
         for thread in threads:
             thread.join(30)
         logger.remove(number)
-    process.join(10)
+    # Not with join(): another thread that starts a process may collect the exit code.
+    wait_until(lambda: process.exitcode is not None)
     assert process.exitcode == 0
 
 
