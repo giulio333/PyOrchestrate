@@ -7,7 +7,6 @@ import re
 import pytest
 
 from PyOrchestrate import DeploymentSpec, Orchestrator
-from PyOrchestrate._cli_agents import format_class_list
 from PyOrchestrate.cli import CLIApplication, OutputFormatter
 from PyOrchestrate.core.agent import PeriodicProcessAgent, PeriodicThreadAgent
 from PyOrchestrate.core.capabilities import ServiceError, capability
@@ -182,7 +181,9 @@ def test_agents_of_the_same_name_are_told_by_their_id(run, engine):
 
 
 def test_agents_none():
-    assert format_class_list({"classes": []}) == "No agent class in use"
+    response = {"status": "success", "data": {"classes": []}}
+    told = OutputFormatter.format_response("agent_classes", response)
+    assert told == "No agent class in use"
 
 
 def test_agents_older_revision_and_class_without_description():
@@ -209,6 +210,9 @@ def test_status_prints_the_settings(run):
     assert "Run Mode: daemon" in lines and "Commands: all" in lines
     assert not [line for line in lines if line.startswith("Gateway")]
     data = {"run_mode": "daemon", "allowed": "production", "gateway": "127.0.0.1:8001"}
-    assert "Gateway: 127.0.0.1:8001" in OutputFormatter._format_status(data)
+    told = OutputFormatter.format_response
+    answer = {"status": "success", "data": data}
+    assert "Gateway: 127.0.0.1:8001" in told("status", answer)
     # An orchestrator of an earlier version does not tell them.
-    assert "Run Mode" not in OutputFormatter._format_status({"max_workers": 1})
+    answer = {"status": "success", "data": {"max_workers": 1}}
+    assert "Run Mode" not in told("status", answer)

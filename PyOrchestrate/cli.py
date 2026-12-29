@@ -10,11 +10,8 @@ from pathlib import Path
 from typing import Dict, List, Any, Optional
 
 from PyOrchestrate import __version__
-from PyOrchestrate._cli_agents import (
-    first_paragraph,
-    format_class_card,
-    format_class_list,
-)
+from PyOrchestrate._cli_screen import plain_text, safe, show, show_failure
+from PyOrchestrate._cli_tables import renderable
 from PyOrchestrate.client import WORKLOAD_COMMANDS, OrchestratorUnavailable, request
 from PyOrchestrate.manifest.yaml_loader import DEFAULT_AGENTS, DEFAULT_MANIFEST
 
@@ -165,7 +162,21 @@ class OrchestratorCommand(BaseCommand):
         command = args.command[0]
         if command == "agent_classes" and len(args.command) > 1:
             command = "agent_class"  # The answer has the same form.
-        print(self.formatter.format_response(command, response, output_format))
+        if output_format == "json":
+            print(self.formatter.format_response(command, response, output_format))
+        elif response.get("status") == "success":
+            show(renderable(command, response.get("data", {})))
+        else:
+            self._print_error(response)
+
+    @staticmethod
+    def _print_error(response: Dict[str, Any]) -> None:
+        """Print why the orchestrator refused, with the data of the error if any."""
+        show_failure(
+            response.get("error") or "Unknown error", reason=response.get("reason")
+        )
+        if (data := response.get("error_data")) is not None:
+            show(safe(json.dumps(data, indent=2, ensure_ascii=False)))
 
     def _print_unreachable(self) -> None:
         """Report that the orchestrator did not answer."""
@@ -718,7 +729,9 @@ class OutputFormatter:
             else:
                 return json.dumps(response_data, indent=2, ensure_ascii=False)
 
-        return OutputFormatter._format_table_output(command, response_data)
+        if response_data.get("status") != "success":
+            return OutputFormatter.format_error(response_data)
+        return plain_text(renderable(command, response_data.get("data", {})))
 
     @staticmethod
     def format_error(response_data: Dict[str, Any]) -> str:
@@ -748,367 +761,6 @@ class OutputFormatter:
         if data is None:
             return told
         return f"{told}\n{json.dumps(data, indent=2, ensure_ascii=False)}"
-
-    @staticmethod
-    def _format_table_output(command: str, response_data: Dict[str, Any]) -> str:
-        """Format response as human-readable table output."""
-        if response_data.get("status") != "success":
-            return OutputFormatter.format_error(response_data)
-
-        data = response_data.get("data", {})
-
-        if command in ["ps"]:
-            return OutputFormatter._format_agent_list(data)
-        elif command == "status":
-            return OutputFormatter._format_status(data)
-        elif command == "commands":
-            return OutputFormatter._format_allowed_commands(data)
-        elif command == "shutdown":
-            return OutputFormatter._format_operation(data)
-        elif command == "history":
-            return OutputFormatter._format_history(data)
-        elif command == "history-stats":
-            return OutputFormatter._format_history_stats(data)
-        elif command == "capabilities":
-            return OutputFormatter._format_capabilities(data)
-        elif command == "reported_state":
-            return OutputFormatter._format_reported_state(data)
-        elif command == "agent_classes":
-            return format_class_list(data)
-        elif command == "agent_class":
-            return format_class_card(data)
-        elif command == "invoke":
-            return json.dumps(data.get("result"), indent=2, ensure_ascii=False)
-        else:
-            return json.dumps(response_data, indent=2)
-
-    @staticmethod
-    def _aligned(rows: List[tuple[str, ...]]) -> str:
-        """Lay rows out in columns; the first one is the header."""
-        widths = [max(map(len, column)) for column in zip(*rows)]
-        return "\n".join(
-            "  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip()
-            for row in rows
-        )
-
-    @staticmethod
-    def _format_reported_state(data: Dict[str, Any]) -> str:
-        """Format the state of the agents, one table for each workload.
-
-        Replicas of different versions may have different fields: there is a column
-        for each of them, with ``-`` where a replica does not have it.
-        """
-
-        def cell(replica: Dict[str, Any], name: str) -> str:
-            if name not in replica["values"]:
-                return "-"
-            value = replica["values"][name]
-            # On one line, whatever it holds.
-            text = value if isinstance(value, str) else json.dumps(value)
-            return " ".join(text.split())
-
-        def reported(replica: Dict[str, Any]) -> str:
-            seconds = max(0, int(time.time() - replica["at"]))
-            for size, unit in ((86400, "d"), (3600, "h"), (60, "m"), (1, "s")):
-                if seconds >= size or size == 1:
-                    break
-            age = f"{seconds // size}{unit} ago"
-            return f"{age}, ended" if replica["ended"] else age
-
-        workloads: Dict[str, List[Dict[str, Any]]] = {}
-        for replica in data["replicas"]:
-            workloads.setdefault(replica["workload"], []).append(replica)
-        tables = []
-        for workload, replicas in workloads.items():
-            names = dict.fromkeys(
-                field["name"] for item in replicas for field in item["fields"]
-            )
-            rows: List[tuple[str, ...]] = [("AGENT", *names, "REPORTED")]
-            for item in replicas:
-                values = (cell(item, name) for name in names)
-                rows.append((item["agent"], *values, reported(item)))
-            tables.append(f"{workload}\n{OutputFormatter._aligned(rows)}")
-        return "\n\n".join(tables) or "No agent has reported a state"
-
-    @staticmethod
-    def _format_capabilities(data: Dict[str, Any]) -> str:
-        """Format the Services, one row per capability.
-
-        The answer about a single Service has no ``without_service``: its replicas
-        are shown too.
-        """
-        header = (
-            "SERVICE",
-            "WORKLOAD",
-            "READY",
-            "CAPABILITY",
-            "SIDE EFFECTS",
-            "DESCRIPTION",
-        )
-        rows = []
-        services = data.get("services", [])
-        for entry in services:
-            ready = sum(item["ready"] for item in entry["replicas"])
-            about = (
-                entry["name"],
-                entry["workload"],
-                f"{ready}/{len(entry['replicas'])}",
-            )
-            rows += [
-                (
-                    *about,
-                    spec["name"],
-                    "yes" if spec["side_effects"] else "no",
-                    spec["description"],
-                )
-                for spec in entry["capabilities"]
-            ] or [(*about, "-", "-", "-")]
-        parts = [OutputFormatter._aligned([header, *rows]) if rows else "No Services"]
-        if "without_service" not in data:
-            replicas = [
-                (
-                    item["name"],
-                    item["state"],
-                    "yes" if item["ready"] else "no",
-                    "yes" if item["busy"] else "no",
-                )
-                for entry in services
-                for item in entry["replicas"]
-            ]
-            if replicas:
-                titles = ("REPLICA", "STATE", "READY", "BUSY")
-                parts.append(OutputFormatter._aligned([titles, *replicas]))
-            errors = [
-                (spec["name"], error["reason"], first_paragraph(error["description"]))
-                for entry in services
-                for spec in entry["capabilities"]
-                for error in spec.get("errors", ())
-            ]
-            if errors:
-                heads = ("CAPABILITY", "EXPECTED ERROR", "MEANING")
-                told = [(*names, meaning or "-") for *names, meaning in errors]
-                parts.append(OutputFormatter._aligned([heads, *told]))
-        elif data["without_service"]:
-            names = ", ".join(data["without_service"])
-            parts.append(f"Without a Service, so they cannot be called: {names}")
-        return "\n\n".join(parts)
-
-    @staticmethod
-    def _format_operation(data: Dict[str, Any]) -> str:
-        """Format the outcome of start, stop and shutdown.
-
-        These commands answer with a message and, for ``start``, with how the
-        worker pool handled the request: an agent can be queued instead of
-        started right away, which the message alone does not say.
-        """
-        message = data.get("message", "Operation completed")
-        details = [
-            str(detail) for detail in (data.get("status"), data.get("reason")) if detail
-        ]
-
-        if details:
-            return f"{message} ({', '.join(details)})"
-
-        return message
-
-    @staticmethod
-    def _format_agent_list(data: Dict[str, Any]) -> str:
-        """Format agent list output."""
-        output = []
-        agents = data.get("agents", [])
-
-        # The denominator counts the registered agents, not the worker slots:
-        # "2/5" with two agents registered reads as three of them being down.
-        output.append(
-            f"Orchestrator Status: {data.get('running_count', 0)}/{len(agents)} "
-            f"agents running ({data.get('max_workers', 0)} worker slots)"
-        )
-
-        if data.get("waiting_count", 0) > 0:
-            output.append(f"Waiting in queue: {data.get('waiting_count', 0)}")
-
-        output.append("")
-
-        if agents:
-            output.append(f"{'Name':<20} {'Status':<10} {'Started':<8} {'In Queue':<8}")
-            output.append("-" * 50)
-            for agent in agents:
-                status = "ALIVE" if agent.get("alive") else "DEAD"
-                started = "YES" if agent.get("started") else "NO"
-                queued = "YES" if agent.get("in_queue") else "NO"
-                output.append(
-                    f"{agent['agent_name']:<20} {status:<10} {started:<8} {queued:<8}"
-                )
-        else:
-            output.append("No agents registered")
-
-        return "\n".join(output)
-
-    @staticmethod
-    def _format_status(data: Dict[str, Any]) -> str:
-        """Format status output."""
-        output = []
-
-        if "name" in data:  # Agent status
-            output.append(f"Agent: {data['name']}")
-            output.append(f"Alive: {data.get('alive', False)}")
-            output.append(f"Started: {data.get('started', False)}")
-            output.append(f"In Queue: {data.get('in_queue', False)}")
-        else:  # Orchestrator status
-            output.append(f"Total Agents: {data.get('total_agents', 0)}")
-            output.append(f"Running Agents: {data.get('running_agents', 0)}")
-            output.append(f"Max Workers: {data.get('max_workers', 0)}")
-            output.append(f"Waiting Agents: {data.get('waiting_agents', 0)}")
-            output.append(
-                f"Command Interface: {'Enabled' if data.get('command_interface_enabled') else 'Disabled'}"
-            )
-            if data.get("command_zmq_address"):
-                output.append(f"ZeroMQ Address: {data['command_zmq_address']}")
-            for key, label in (
-                ("run_mode", "Run Mode"),
-                ("allowed", "Commands"),
-                ("gateway", "Gateway"),
-            ):
-                if data.get(key):
-                    output.append(f"{label}: {data[key]}")
-
-        return "\n".join(output)
-
-    @staticmethod
-    def _format_allowed_commands(data: Dict[str, Any]) -> str:
-        """Format allowed commands output."""
-        output = []
-        allowed = data.get("allowed_commands", [])
-        total_available = data.get("total_available_commands", [])
-        restrictions_active = data.get("restrictions_active", False)
-        restricted = data.get("restricted_commands", [])
-
-        if restrictions_active:
-            output.append("🔒 COMMAND RESTRICTIONS ACTIVE")
-            output.append("")
-            output.append(f"Allowed commands ({len(allowed)}):")
-            for cmd in allowed:
-                output.append(f"  ✅ {cmd}")
-
-            if restricted:
-                output.append("")
-                output.append(f"Restricted commands ({len(restricted)}):")
-                for cmd in restricted:
-                    output.append(f"  ❌ {cmd}")
-        else:
-            output.append("🔓 ALL COMMANDS ALLOWED")
-            output.append("")
-            output.append(f"Available commands ({len(total_available)}):")
-            for cmd in total_available:
-                output.append(f"  ✅ {cmd}")
-
-        return "\n".join(output)
-
-    @staticmethod
-    def _default_store_usage(capacity_info: Dict[str, Any]) -> str:
-        """Render the default event store usage as ``<used>/<capacity> events``.
-
-        ``EventStore.get_capacity_info`` reports one entry per storage policy,
-        so the figures live under ``stores.__default__`` rather than at the top
-        level of the payload.
-        """
-        default_store = capacity_info.get("stores", {}).get("__default__", {})
-
-        return (
-            f"{default_store.get('current_size', 0)}/"
-            f"{default_store.get('capacity', 0)} events"
-        )
-
-    @staticmethod
-    def _format_history(data: Dict[str, Any]) -> str:
-        """Format history output."""
-        output = []
-        events = data.get("events", [])
-        count = data.get("count", 0)
-        filters = data.get("filters", {})
-        capacity_info = data.get("capacity_info", {})
-
-        output.append(f"=== Event History ({count} events) ===")
-
-        if filters:
-            filter_parts = []
-            if filters.get("agent"):
-                filter_parts.append(f"agent={filters['agent']}")
-            if filters.get("event_name"):
-                filter_parts.append(f"type={filters['event_name']}")
-            if filters.get("last"):
-                filter_parts.append(f"last={filters['last']}")
-            if filters.get("after_seq"):
-                filter_parts.append(f"after_seq={filters['after_seq']}")
-
-            if filters.get("calls") is False:
-                filter_parts.append("no calls")
-
-            if filter_parts:
-                output.append(f"Filters: {', '.join(filter_parts)}")
-
-        output.append(f"Buffer: {OutputFormatter._default_store_usage(capacity_info)}")
-        kept = capacity_info.get("stores", {}).get("CAPABILITY_INVOKED", {})
-        if kept.get("current_size"):
-            output.append(f"Calls: {kept['current_size']}/{kept.get('capacity', 0)}")
-        output.append("")
-
-        if events:
-            output.append(
-                f"{'SEQ':<6} {'TIME':<19} {'CATEGORY':<12} {'EVENT NAME':<20} {'AGENT':<15} {'SEV':<5}"
-            )
-            output.append("-" * 80)
-            for event in events:
-                timestamp = event.get("timestamp", "")[:19]
-                category = event.get("category", "")[:11]
-                event_type = event.get("event_name", "")[:19]
-                agent = (event.get("agent") or "")[:14]
-                severity = event.get("severity", "")[:4]
-                seq = event.get("seq", 0)
-
-                output.append(
-                    f"{seq:<6} {timestamp:<19} {category:<12} {event_type:<20} {agent:<15} {severity:<5}"
-                )
-        else:
-            output.append("No events found")
-
-        return "\n".join(output)
-
-    @staticmethod
-    def _format_history_stats(data: Dict[str, Any]) -> str:
-        """Format history stats output."""
-        output = []
-        statistics = data.get("statistics", {})
-        capacity_info = data.get("capacity_info", {})
-        agent_filter = data.get("agent_filter")
-        timestamp = data.get("timestamp", "")
-
-        output.append("=== Event Statistics ===")
-        output.append(f"Timestamp: {timestamp}")
-        if agent_filter:
-            output.append(f"Agent Filter: {agent_filter}")
-        # The two figures below measure different things and are expected to
-        # diverge: the buffers report what is still retained, the breakdown
-        # counts everything recorded since start. Label them accordingly.
-        output.append(
-            f"Default buffer: {OutputFormatter._default_store_usage(capacity_info)}"
-        )
-        output.append(
-            f"Retained in all buffers: "
-            f"{capacity_info.get('summary', {}).get('total_events_approx', 0)} events"
-        )
-        output.append("")
-
-        by_type = statistics.get("by_type", {})
-        if by_type:
-            output.append("Event Type Breakdown (recorded since start):")
-            sorted_events = sorted(by_type.items(), key=lambda x: x[1], reverse=True)
-            for event_type, count in sorted_events:
-                output.append(f"  {event_type:<25} {count:>6}")
-        else:
-            output.append("No event statistics available")
-
-        return "\n".join(output)
 
     @staticmethod
     def format_stats_output(data: Dict[str, Any]) -> str:

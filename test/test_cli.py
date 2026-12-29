@@ -99,6 +99,12 @@ def stats_command(orchestrator):
     return StatsCommand(StubClient(CommandHandler(orchestrator)), OutputFormatter())
 
 
+def told(command: str, data: dict) -> str:
+    """Return what the CLI prints of an answer that succeeded."""
+    response = {"status": "success", "data": data}
+    return OutputFormatter.format_response(command, response)
+
+
 def _run_cli(*args, cwd):
     return subprocess.run(
         [sys.executable, "-m", "PyOrchestrate.cli", *args],
@@ -143,47 +149,50 @@ def test_history_can_leave_out_the_calls():
 
 def test_history_table_tells_how_many_calls_are_kept():
     stores = {"CAPABILITY_INVOKED": {"current_size": 12, "capacity": 5000}}
-    output = OutputFormatter._format_history(
-        {"filters": {"calls": False}, "capacity_info": {"stores": stores}}
+    output = told(
+        "history", {"filters": {"calls": False}, "capacity_info": {"stores": stores}}
     )
     assert "Filters: no calls" in output
     assert "Calls: 12/5000" in output
 
 
 def test_history_table_formats_event_name_filter():
-    output = OutputFormatter._format_history(
+    output = told(
+        "history",
         {
             "events": [],
             "count": 0,
             "filters": {"event_name": "AGENT_STARTED"},
             "capacity_info": _capacity_info_with(0),
-        }
+        },
     )
 
     assert "Filters: type=AGENT_STARTED" in output
 
 
 def test_history_table_reports_default_store_usage():
-    output = OutputFormatter._format_history(
+    output = told(
+        "history",
         {
             "events": [],
             "count": 0,
             "filters": {},
             "capacity_info": _capacity_info_with(3),
-        }
+        },
     )
 
     assert "Buffer: 3/100 events" in output
 
 
 def test_history_stats_table_reports_stored_event_counts():
-    output = OutputFormatter._format_history_stats(
+    output = told(
+        "history-stats",
         {
             "statistics": {},
             "capacity_info": _capacity_info_with(3),
             "agent_filter": None,
             "timestamp": "2026-01-01T00:00:00",
-        }
+        },
     )
 
     assert "Default buffer: 3/100 events" in output
@@ -202,13 +211,14 @@ def test_history_stats_table_counts_events_kept_in_a_policy_store():
             category="agent", event_name="agent_heartbeat", agent=f"worker-{index % 2}"
         )
 
-    output = OutputFormatter._format_history_stats(
+    output = told(
+        "history-stats",
         {
             "statistics": store.stats(),
             "capacity_info": store.get_capacity_info(),
             "agent_filter": None,
             "timestamp": "2026-01-01T00:00:00",
-        }
+        },
     )
 
     # The default buffer holds only the 4 non-heartbeat events...
@@ -273,7 +283,8 @@ def test_stats_does_not_clear_redirected_output(stats_command, capfd):
 
 
 def test_orchestrator_status_formats_zmq_address():
-    output = OutputFormatter._format_status(
+    output = told(
+        "status",
         {
             "total_agents": 0,
             "running_agents": 0,
@@ -281,7 +292,7 @@ def test_orchestrator_status_formats_zmq_address():
             "waiting_agents": 0,
             "command_interface_enabled": True,
             "command_zmq_address": "tcp://*:5555",
-        }
+        },
     )
 
     assert "ZeroMQ Address: tcp://*:5555" in output
@@ -456,13 +467,11 @@ def test_capabilities_names_what_has_no_service():
     entry = {"name": "empty", "workload": "gone", "replicas": [], "capabilities": []}
     data = {"services": [entry], "without_service": ["valve", "pump"]}
 
-    lines = OutputFormatter._format_capabilities(data).splitlines()
+    lines = told("capabilities", data).splitlines()
 
     assert lines[1].split() == ["empty", "gone", "0/0", "-", "-", "-"]
     assert lines[-1] == "Without a Service, so they cannot be called: valve, pump"
-    nothing = OutputFormatter._format_capabilities(
-        {"services": [], "without_service": []}
-    )
+    nothing = told("capabilities", {"services": [], "without_service": []})
     assert nothing == "No Services"
 
 
