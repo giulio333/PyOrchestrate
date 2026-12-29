@@ -7,11 +7,13 @@ runner: ``python engine.py <zmq port> [--extra <name>]... [--empty] [--history <
 
 import argparse
 from collections.abc import Callable
+from dataclasses import dataclass
 import multiprocessing
 import os
 import queue
 import sys
 import time
+from typing import Annotated, Literal
 
 from PyOrchestrate import (
     AgentTemplate,
@@ -100,6 +102,32 @@ class Halfway(BaseThreadAgent):
         super().execute()
         self.report_progress(63)
         self.control_events.stop_event.wait()
+
+
+@dataclass(frozen=True)
+class QueueState:
+    pending: Annotated[int, "Messages waiting in the queue"]
+    processed: int
+    phase: Literal["idle", "busy"]
+    last_error: str | None = None
+
+
+class Reporter(BaseThreadAgent):
+    """Says how its queue is going, once."""
+
+    def execute(self):
+        super().execute()
+        self.report_state(QueueState(pending=42, processed=18204, phase="busy"))
+        self.control_events.stop_event.wait()
+
+
+class Audit(BaseThreadAgent):
+    """Says how far it got, then fails."""
+
+    def execute(self):
+        super().execute()
+        self.report_state(QueueState(7, 1200, "idle", "<b>disk full</b>"))
+        raise RuntimeError("disk full")
 
 
 class Lingering(BaseThreadAgent):
@@ -278,6 +306,10 @@ EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
     "export": lambda engine: engine.apply(JobSpec("export", AgentTemplate(Export))),
     "done": add_done_jobs,
     "halfway": lambda engine: engine.apply(JobSpec("backup", AgentTemplate(Halfway))),
+    "reporting": lambda engine: [
+        engine.apply(DeploymentSpec("queue", AgentTemplate(Reporter), 2)),
+        engine.apply(JobSpec("audit", AgentTemplate(Audit))),
+    ],
     "odd": lambda engine: engine.apply(
         DeploymentSpec("a/b <i>x</i>", AgentTemplate(Publisher), 1)
     ),

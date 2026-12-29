@@ -5,7 +5,8 @@ description: Un agent mostra come procede il suo lavoro, per esempio i messaggi 
 
 Un agent in esecuzione non sempre sta facendo il suo lavoro: tutte le repliche possono
 essere pronte mentre la coda davanti a loro cresce. Con `report_state()` un agent mostra
-pochi valori suoi, e tu li leggi dalla CLI, da Python, via HTTP o da un'applicazione AI.
+pochi valori suoi, e tu li leggi nella [console web](/it/cli/web-interface#pagina-di-un-workload),
+dalla CLI, da Python, via HTTP o da un'applicazione AI.
 
 ## Riportare uno stato
 
@@ -65,6 +66,10 @@ AGENT      pending  processed  phase  REPORTED
 processor  983      17         busy   0s ago
 ```
 
+La pagina del workload nella console web mostra la stessa tabella, e la tiene aggiornata.
+L'[esempio completo](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/agents/example_reported_state.py) ha
+tre repliche da guardare lì, e un Job che fallisce a metà.
+
 Un campo è un `int`, un `float`, un `bool`, una `str` o un `Literal`, ciascuno anche con
 `| None`. Il testo in `Annotated` è facoltativo: dice a chi legge lo stato che cosa significa
 il valore.
@@ -100,7 +105,7 @@ Ogni chiamata sostituisce tutto lo stato, quindi i valori che leggi insieme appa
 stesso momento. Puoi chiamarlo a ogni passo di un ciclo: non aspetta, e l'agent invia
 l'ultimo stato al massimo una volta al secondo.
 
-`REPORTED` è l'età dello stato. PyOrchestrate non può sapere ogni quanto il tuo debba
+`REPORTED`, o **Reported** nella console, è l'età dello stato. PyOrchestrate non può sapere ogni quanto il tuo debba
 cambiare, quindi non dice mai che uno stato è vecchio: un agent al lavoro con uno stato di
 dieci minuti fa è probabilmente bloccato.
 

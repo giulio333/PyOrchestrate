@@ -24,7 +24,7 @@ export function retryDelay(failures: number): number {
     return Math.min(INTERVAL_MS * 2 ** failures, LONGEST_MS);
 }
 
-type Optional = 'stats' | 'manifest' | 'connections';
+type Optional = 'stats' | 'manifest' | 'connections' | 'reported';
 
 /** What the one polling of a client has to remember between readings. */
 interface Polling {
@@ -47,7 +47,7 @@ function pollingOf(client: QueryClient): Polling {
     if (!polling) {
         polling = {
             failures: 0, held: null, error: null,
-            callers: { stats: 0, manifest: 0, connections: 0 },
+            callers: { stats: 0, manifest: 0, connections: 0, reported: 0 },
             logs: { failures: 0, error: null }, calls: { failures: 0, error: null },
         };
         pollings.set(client, polling);
@@ -71,6 +71,9 @@ function askNowFor(client: QueryClient, what: 'manifest' | 'connections'): () =>
 
 /** Have the statistics read until the returned function is called. */
 export const askForStats = (client: QueryClient) => askFor(client, 'stats');
+
+/** Have what the agents report read until the returned function is called. */
+export const askForReported = (client: QueryClient) => askFor(client, 'reported');
 
 /** Have the manifest read, at once if it was not, until the returned function is called. */
 export const askForManifest = (client: QueryClient) => askNowFor(client, 'manifest');
@@ -103,9 +106,10 @@ async function read(client: QueryClient, signal: AbortSignal): Promise<EngineSta
     signal.throwIfAborted();
     const previous = client.getQueryData<EngineState>(ENGINE_KEY) ?? null;
     try {
-        const { stats, manifest, connections } = polling.callers;
+        const { stats, manifest, connections, reported } = polling.callers;
         const state = await readState(previous, {
             stats: stats > 0, manifest: manifest > 0, connections: connections > 0,
+            reported: reported > 0,
         }, signal);
         const failed = polling.failures > 0;
         Object.assign(polling, { failures: 0, error: null });
@@ -194,12 +198,14 @@ export function changeToken(client: QueryClient, token: string | null): void {
 
 /** The one polling of the engine, however many components call this. */
 export function useEngine(
-    { stats = false, manifest = false, connections = false }:
-    { stats?: boolean; manifest?: boolean; connections?: boolean } = {},
+    { stats = false, manifest = false, connections = false, reported = false }:
+    { stats?: boolean; manifest?: boolean; connections?: boolean; reported?: boolean } = {},
 ) {
     const client = useQueryClient();
     // Declared before the query, so the first reading already knows.
     useEffect(() => (stats ? askForStats(client) : undefined), [client, stats]);
+    // Before those that read at once, which then read this too.
+    useEffect(() => (reported ? askForReported(client) : undefined), [client, reported]);
     useEffect(() => (manifest ? askForManifest(client) : undefined), [client, manifest]);
     useEffect(
         () => (connections ? askForConnections(client) : undefined), [client, connections]);

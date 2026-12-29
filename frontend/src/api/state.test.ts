@@ -6,6 +6,7 @@ import { arrange, buildRuns, visible } from '../timeline/runs';
 import { duration, time } from '../ui/format';
 import { event, type Fake, fakeFetch, events, EVENTS, history, INSTANCE, NOW } from './fake';
 import connections from './fixtures/connections.json';
+import reported from './fixtures/reported-state.json';
 import recordedNext from './fixtures/history-next.json';
 import workloads from './fixtures/workloads.json';
 import { type EngineState, engineNow, readState } from './state';
@@ -135,6 +136,24 @@ test.each([[401, 'locked'], [503, 'offline']])('fails whole when the connections
     fake.connections = { status, body: { detail: 'why' } };
     await expect(readState(null, { stats: false, connections: true }))
         .rejects.toMatchObject({ kind });
+});
+
+test('reads what the agents report after the rest, and only when asked', async () => {
+    expect((await read()).reported).toBeNull();
+    fake.calls.length = 0;
+    const state = await readState(null, { stats: false, reported: true });
+    expect(fake.paths()).toEqual(
+        ['/api/workloads', '/api/agents', '/api/history', '/api/reported-state']);
+    expect(state.reported).toEqual({ state: reported.body });
+});
+
+test.each([
+    [501, 'of an earlier version'], [403, 'not allowed'],
+])('reads the rest when the reported state is answered %i, and keeps what was said', async (status, detail) => {
+    fake.reported = { status, body: { detail } };
+    const state = await readState(null, { stats: false, reported: true });
+    expect(state.reported).toEqual({ refusal: detail });
+    expect(state.agents).toHaveLength(4);
 });
 
 test('keeps of an event what the console uses', async () => {

@@ -91,6 +91,55 @@
     }
 }
 
+.scroll table.state {
+    /* As many columns as the agent has fields, each as wide as it needs. */
+    width: auto;
+    min-width: 0;
+    table-layout: auto;
+}
+
+.state th,
+.state td {
+    vertical-align: top;
+}
+
+/* The name is cut in the middle, to leave the room to the fields. */
+.state .agent {
+    width: 160px;
+}
+
+.scroll .state thead th,
+.scroll .state td {
+    padding-right: var(--space-6);
+}
+
+/* A text goes on more lines; a figure is never broken. */
+.scroll .state td {
+    max-width: 280px;
+    white-space: normal;
+    overflow-wrap: break-word;
+}
+
+/* `20 min ago, ended` stays on one line. */
+.scroll .state thead th:last-child,
+.scroll .state td:last-child {
+    padding-right: 0;
+    white-space: nowrap;
+}
+
+.scroll .state thead th {
+    width: auto;
+}
+
+/* What a field means, under its name. */
+.meaning {
+    display: block;
+    width: max-content;
+    max-width: 140px;
+    font-weight: 500;
+    white-space: normal;
+}
+
 .agent {
     display: flex;
     flex-wrap: wrap;
