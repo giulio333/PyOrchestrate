@@ -8,7 +8,10 @@ through it, so the request and its error handling live in a single place.
 
 from typing import Any, Dict, List, Optional
 
-from PyOrchestrate.core.utilities.messaging import CommandClient, ServiceMessage
+from PyOrchestrate.core.utilities.messaging import CommandConnection, ServiceMessage
+
+# The module is public, the names it takes from `core` are not.
+__all__ = ["OrchestratorUnavailable", "request"]
 
 WORKLOAD_COMMANDS = {
     "workloads": "list_workloads",
@@ -69,12 +72,12 @@ def request(
     if timeout <= 0:
         raise ValueError(f"timeout must be positive, got {timeout}")
     try:
-        client = CommandClient(address)
+        connection = CommandConnection(address)
         try:
             msg = ServiceMessage.create_command(sender, command, args)
-            response = client.send_and_receive(msg, timeout)
+            response = connection.send_and_receive(msg, timeout)
         finally:
-            client.close()
+            connection.close()
     except Exception as e:
         raise OrchestratorUnavailable(
             f"Cannot reach orchestrator at {address}: {e}",

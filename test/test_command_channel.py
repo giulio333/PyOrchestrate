@@ -1,4 +1,4 @@
-"""The channel of the commands: `CommandServer` and `CommandClient`."""
+"""The channel of the commands: `CommandServer` and `CommandConnection`."""
 
 import gc
 import json
@@ -14,7 +14,7 @@ import pytest
 import zmq
 
 from PyOrchestrate.core.utilities.messaging import (
-    CommandClient,
+    CommandConnection,
     CommandServer,
     ServiceMessage,
 )
@@ -29,8 +29,8 @@ def server() -> Iterator[CommandServer]:
 
 
 @pytest.fixture
-def client(server: CommandServer) -> Iterator[CommandClient]:
-    client = CommandClient(server.address)
+def client(server: CommandServer) -> Iterator[CommandConnection]:
+    client = CommandConnection(server.address)
     yield client
     client.close()
 
@@ -64,7 +64,7 @@ class Asking:
         self._thread = in_thread(self._ask)
 
     def _ask(self) -> None:
-        client = CommandClient(self._address)
+        client = CommandConnection(self._address)
         self.answer = client.send_and_receive(self.request, timeout=10.0)
         client.close()
 
@@ -165,7 +165,7 @@ def raw_socket(kind: int, address: str | None = None) -> zmq.Socket:
 def test_an_answer_that_cannot_be_read_ends_the_wait():
     peer = raw_socket(zmq.ROUTER)
     address = f"tcp://127.0.0.1:{peer.bind_to_random_port('tcp://127.0.0.1')}"
-    client = CommandClient(address)
+    client = CommandConnection(address)
 
     def answer() -> None:
         identity, _ = peer.recv_multipart()
@@ -192,7 +192,7 @@ def test_the_bytes_of_a_request_and_of_an_answer(server):
 
     peer = raw_socket(zmq.ROUTER)
     port = peer.bind_to_random_port("tcp://127.0.0.1")
-    client = CommandClient(f"tcp://127.0.0.1:{port}")
+    client = CommandConnection(f"tcp://127.0.0.1:{port}")
     client.send_and_receive(ServiceMessage("cli", {"text": "è"}, at), timeout=0)
     _, *request = peer.recv_multipart()
     client.close()
@@ -353,7 +353,7 @@ def test_the_last_answer_leaves_before_the_server_closes(server):
     assert asking.text() == answer
 
 
-@pytest.mark.parametrize("kind", [CommandServer, CommandClient])
+@pytest.mark.parametrize("kind", [CommandServer, CommandConnection])
 def test_an_address_that_cannot_be_used_leaves_nothing_open(kind):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -369,7 +369,7 @@ def test_two_servers_cannot_share_an_address(server):
         CommandServer(server.address)
 
 
-def _close_the_copies(server: CommandServer, client: CommandClient) -> None:
+def _close_the_copies(server: CommandServer, client: CommandConnection) -> None:
     server.close()
     client.close()
 

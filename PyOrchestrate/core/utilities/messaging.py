@@ -125,7 +125,7 @@ class ServiceMessage:
             meta: Optional metadata
 
         Returns:
-            The command, to be sent with ``CommandClient.send_and_receive``.
+            The command, to be sent with ``CommandConnection.send_and_receive``.
         """
         return cls(
             sender=sender,
@@ -335,7 +335,7 @@ class CommandServer:
         self._context.term()
 
 
-class CommandClient:
+class CommandConnection:
     """The end of the command channel that a client holds, a ZeroMQ DEALER.
 
     It makes one request at a time, in the thread that has created it.

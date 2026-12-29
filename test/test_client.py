@@ -35,7 +35,7 @@ def tracked_channels(monkeypatch):
     opened = []
     closed = []
 
-    class TrackedChannel(client_module.CommandClient):
+    class TrackedChannel(client_module.CommandConnection):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             opened.append((self, threading.get_ident()))
@@ -44,7 +44,7 @@ def tracked_channels(monkeypatch):
             closed.append((self, threading.get_ident()))
             super().close()
 
-    monkeypatch.setattr(client_module, "CommandClient", TrackedChannel)
+    monkeypatch.setattr(client_module, "CommandConnection", TrackedChannel)
     return opened, closed
 
 

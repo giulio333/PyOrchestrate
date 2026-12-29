@@ -453,7 +453,7 @@ else:
 
 Ogni chiamata apre un proprio canale e lo chiude prima di ritornare. `OrchestratorUnavailable.timed_out` distingue una risposta mancante da un canale che non si è potuto aprire. Vedi il [riferimento API del client](/api/client).
 
-La CLI lo racchiude in un `CommandClient` tutto suo, che restituisce `None` quando l'orchestrator non risponde:
+La CLI lo racchiude in `CommandClient`, che restituisce `None` quando l'orchestrator non risponde:
 
 ```python
 from PyOrchestrate.cli import CommandClient

@@ -47,17 +47,17 @@ non sono messaggi.
 
 ## Il canale dei comandi
 
-La [command interface](/it/advanced/orchestrator-internals/command-interface) di un orchestrator tiene un `CommandServer`, un ROUTER ZeroMQ che serve molti client insieme. Ogni client tiene un `CommandClient`, un DEALER ZeroMQ.
+La [command interface](/it/advanced/orchestrator-internals/command-interface) di un orchestrator tiene un `CommandServer`, un ROUTER ZeroMQ che serve molti client insieme. Ogni client tiene una `CommandConnection`, un DEALER ZeroMQ.
 
 Una richiesta e la sua risposta sono entrambe un `ServiceMessage`:
 
 ```python
-from PyOrchestrate.core.utilities.messaging import CommandClient, ServiceMessage
+from PyOrchestrate.core.utilities.messaging import CommandConnection, ServiceMessage
 
-client = CommandClient("tcp://127.0.0.1:5555")
+connection = CommandConnection("tcp://127.0.0.1:5555")
 request = ServiceMessage.create_command(sender="my-client", command="status")
-answer = client.send_and_receive(request, timeout=5.0)
-client.close()
+answer = connection.send_and_receive(request, timeout=5.0)
+connection.close()
 ```
 
 `answer` è `None` quando l'orchestrator non risponde in tempo. Nel tuo codice preferisci [`PyOrchestrate.client.request`](/it/advanced/orchestrator-internals/command-interface#esempio-di-client), che fa lo stesso e distingue i tipi di errore.
@@ -90,12 +90,12 @@ Scritto come JSON, un `ServiceMessage` ha questi campi:
 ### Garanzie e limiti
 
 - **Un client può ricevere la risposta in qualsiasi momento.** Il server indica il client a cui risponde, quindi una `invoke` lenta non trattiene le richieste arrivate dopo.
-- **Una risposta non viene mai scambiata per quella di un'altra richiesta.** `PyOrchestrate.client.request` apre una connessione per ogni richiesta. Se ne invii diverse con lo stesso `CommandClient`, la risposta che arriva tardi, quando nessuno la attende più, viene scartata, perché il suo `request_id` è quello della richiesta precedente.
+- **Una risposta non viene mai scambiata per quella di un'altra richiesta.** `PyOrchestrate.client.request` apre una connessione per ogni richiesta. Se ne invii diverse con la stessa `CommandConnection`, la risposta che arriva tardi, quando nessuno la attende più, viene scartata, perché il suo `request_id` è quello della richiesta precedente.
 - **Il socket del server appartiene a un solo thread**, quello che riceve. L'unico metodo per gli altri thread è `wake()`: metti in una coda ciò che hai preparato, chiama `wake()`, e `receive()` termina subito, così il suo thread può inviarlo. Se non c'è una `receive()` in corso, termina la successiva.
 - **Un messaggio illeggibile non si perde in silenzio.** `receive()` restituisce `None`, ma prima chiama l'attributo `on_malformed` del server, se ne hai impostato uno, con l'identità del client e il motivo.
-- **La chiusura del server attende al massimo mezzo secondo** le risposte già inviate. Da quel momento `receive()` solleva `ValueError`, mentre `send_to()` e `wake()` non fanno nulla. La chiusura di un client non attende nulla.
+- **La chiusura del server attende al massimo mezzo secondo** le risposte già inviate. Da quel momento `receive()` solleva `ValueError`, mentre `send_to()` e `wake()` non fanno nulla. La chiusura di una `CommandConnection` non attende nulla.
 - **Non c'è un limite alla dimensione di un messaggio**, né autenticazione o cifratura: vedi [Sicurezza di rete](/it/advanced/orchestrator-internals/command-interface#sicurezza-di-rete).
 
 ## Riferimento API
 
-Per le firme generate, vedi [`AgentHub`, `AgentLink`, `CommandServer`, `CommandClient` e `ServiceMessage`](/api/utilities).
+Per le firme generate, vedi [`AgentHub`, `AgentLink`, `CommandServer`, `CommandConnection` e `ServiceMessage`](/api/utilities).

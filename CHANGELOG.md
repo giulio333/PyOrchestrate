@@ -249,10 +249,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     agent, without exceptions, and has lost `mark_agent_terminated()`,
     `is_agent_terminated()`, `get_terminated_agents()` and `reset_termination_state()`.
   - To send a command from your own code, use `PyOrchestrate.client.request`. Under it,
-    `CommandServer` and `CommandClient` take the place of `MessageChannel("zmq_router")` and
-    `MessageChannel("zmq_dealer")`, and `CommandInterface.handle_command()` takes the
-    identity of the client together with its request. Between two threads or processes of
-    your own, use `queue.Queue` or `multiprocessing.Queue` in place of the other two kinds.
+    `CommandServer` and `CommandConnection` take the place of
+    `MessageChannel("zmq_router")` and `MessageChannel("zmq_dealer")`, and
+    `CommandInterface.handle_command()` takes the identity of the client together with its
+    request. Between two threads or processes of your own, use `queue.Queue` or
+    `multiprocessing.Queue` in place of the other two kinds.
   - `ServiceMessage` is only for the commands, so it has no `type` and no `create_status()`
     any more. `to_dict()`, `to_bytes()` and `from_bytes()` are gone too: what travels is
     `to_json()`.

@@ -46,17 +46,17 @@ state/control events: `start_event` releases the startup wait and
 
 ## The channel of the commands
 
-The [command interface](/advanced/orchestrator-internals/command-interface) of an orchestrator holds a `CommandServer`, a ZeroMQ ROUTER that serves many clients at the same time. Every client holds a `CommandClient`, a ZeroMQ DEALER.
+The [command interface](/advanced/orchestrator-internals/command-interface) of an orchestrator holds a `CommandServer`, a ZeroMQ ROUTER that serves many clients at the same time. Every client holds a `CommandConnection`, a ZeroMQ DEALER.
 
 A request and its answer are both a `ServiceMessage`:
 
 ```python
-from PyOrchestrate.core.utilities.messaging import CommandClient, ServiceMessage
+from PyOrchestrate.core.utilities.messaging import CommandConnection, ServiceMessage
 
-client = CommandClient("tcp://127.0.0.1:5555")
+connection = CommandConnection("tcp://127.0.0.1:5555")
 request = ServiceMessage.create_command(sender="my-client", command="status")
-answer = client.send_and_receive(request, timeout=5.0)
-client.close()
+answer = connection.send_and_receive(request, timeout=5.0)
+connection.close()
 ```
 
 `answer` is `None` when the orchestrator does not answer in time. In your own code prefer [`PyOrchestrate.client.request`](/advanced/orchestrator-internals/command-interface#client-example), which does the same and tells the failures apart.
@@ -89,12 +89,12 @@ As JSON, a `ServiceMessage` has these fields:
 ### Guarantees and limits
 
 - **A client can be answered at any time.** The server names the client it answers, so a slow `invoke` does not hold up the requests that arrive after it.
-- **An answer is never taken for that of another request.** `PyOrchestrate.client.request` opens a connection for each request. When you send several with the same `CommandClient`, the answer that comes late, once nobody waits for it any more, is dropped, because its `request_id` is that of the earlier request.
+- **An answer is never taken for that of another request.** `PyOrchestrate.client.request` opens a connection for each request. When you send several with the same `CommandConnection`, the answer that comes late, once nobody waits for it any more, is dropped, because its `request_id` is that of the earlier request.
 - **One thread owns the socket of the server**, the one that receives. The only method for the other threads is `wake()`: put what you prepared in a queue, call `wake()`, and `receive()` returns at once, so that its thread can send it. A wake-up that finds no `receive()` in progress ends the next one.
 - **A message that cannot be read is not lost in silence.** `receive()` returns `None`, but first it calls the `on_malformed` attribute of the server, if you set one, with the identity of the client and the reason.
-- **Closing the server waits half a second at most** for the answers already sent. After that, `receive()` raises `ValueError`, while `send_to()` and `wake()` do nothing. Closing a client waits for nothing.
+- **Closing the server waits half a second at most** for the answers already sent. After that, `receive()` raises `ValueError`, while `send_to()` and `wake()` do nothing. Closing a `CommandConnection` waits for nothing.
 - **There is no limit on the size of a message**, and no authentication or encryption: see [Network security](/advanced/orchestrator-internals/command-interface#network-security).
 
 ## API reference
 
-See [`AgentHub`, `AgentLink`, `CommandServer`, `CommandClient` and `ServiceMessage`](/api/utilities) for the generated signatures.
+See [`AgentHub`, `AgentLink`, `CommandServer`, `CommandConnection` and `ServiceMessage`](/api/utilities) for the generated signatures.

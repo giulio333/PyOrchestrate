@@ -119,6 +119,12 @@ def test_a_public_name_is_the_one_in_core(module, name):
     assert getattr(importlib.import_module(module), name) is getattr(source, name)
 
 
+def test_the_client_module_does_not_offer_what_it_takes_from_core():
+    client = importlib.import_module("PyOrchestrate.client")
+
+    assert set(client.__all__) == {"OrchestratorUnavailable", "request"}
+
+
 @every_module
 def test_dir_lists_the_public_names(module):
     loaded = importlib.import_module(module)
