@@ -6,7 +6,6 @@ from collections import deque
 from collections.abc import Callable
 from contextlib import suppress
 import errno
-import multiprocessing
 import os
 import pickle
 from queue import SimpleQueue
@@ -16,6 +15,7 @@ import struct
 from threading import Event, Lock, Thread
 import time
 import traceback
+import weakref
 
 from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.messages import (
@@ -32,8 +32,6 @@ _TURN_SIZE = 65536
 """How much of a line is read or written before looking at the others."""
 _TURN_MESSAGES = 64
 """The same, in messages, for an agent that runs in a thread."""
-_ALIVE_CHECK = 0.2
-"""Seconds between two looks at the orchestrator, for an agent that waits for it."""
 _NO_MEMORY_WAIT = 0.01
 """Seconds before writing again, after the system had no memory for it (ENOBUFS)."""
 _FAILED_WAIT = 0.1
@@ -81,15 +79,33 @@ def _open_pair() -> tuple[socket.socket, socket.socket]:
     return ours, theirs
 
 
-def _orchestrator_is_gone() -> bool:
-    """Tell whether the process that started this one has ended."""
-    parent = multiprocessing.parent_process()
-    if parent is None:
-        return False
-    if multiprocessing.get_start_method() == "fork":
-        # The other agents hold copies of what would tell the end of the parent.
-        return os.getppid() != parent.pid
-    return not parent.is_alive()
+_our_ends: "weakref.WeakSet[socket.socket]" = weakref.WeakSet()
+"""The orchestrator's ends of the lines made in this process."""
+_our_ends_lock = Lock()
+"""Held while one is made or closed, so that no fork falls in the middle."""
+
+
+def _close_inherited_ends() -> None:
+    """Close, in a process just forked, its copies of the orchestrator's ends.
+
+    A line closes for its agent when nobody holds the other end. The agents would
+    hold it for each other, and for themselves, after the orchestrator has closed it
+    or has died.
+    """
+    try:
+        for end in list(_our_ends):
+            with suppress(OSError):
+                end.close()
+    finally:
+        _our_ends_lock.release()
+
+
+if hasattr(os, "register_at_fork"):  # Not on Windows, which has no fork.
+    os.register_at_fork(
+        before=_our_ends_lock.acquire,
+        after_in_parent=_our_ends_lock.release,
+        after_in_child=_close_inherited_ends,
+    )
 
 
 class AgentLink:
@@ -231,14 +247,14 @@ class ProcessLink(AgentLink):
     def close(self) -> None:
         """Refuse other messages and wait until the ones sent are written.
 
-        It does not wait for an orchestrator that is gone.
+        The wait also ends when the orchestrator closes the line, or dies.
         """
         with self._lock:
             super().close()
             writer = self._writer
             self._unwritten.put(None)
-        while writer is not None and writer.is_alive() and not _orchestrator_is_gone():
-            writer.join(_ALIVE_CHECK)
+        if writer is not None:
+            writer.join()
 
     def _write(self) -> None:
         while (frame := self._unwritten.get()) is not None:
@@ -286,7 +302,9 @@ class _Line:
         self.key = key
         # `theirs` stays open here too, so the line of a dead agent is empty and
         # not at its end.
-        self.ours, self.theirs = _open_pair()
+        with _our_ends_lock:
+            self.ours, self.theirs = _open_pair()
+            _our_ends.add(self.ours)
         self._lock = Lock()
         self._unwritten: deque[memoryview] = deque()
         self._frames = _Frames()
@@ -372,12 +390,10 @@ class _Line:
                 return
             self._closed = True
             self._unwritten.clear()
-            try:
-                # An agent still there sees it close, whoever else has a copy.
-                self.ours.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-            self.ours.close()
+            # No shutdown() first: what it does to an agent that is writing depends
+            # on the system. An agent sees the last copy of `ours` close on all.
+            with _our_ends_lock:
+                self.ours.close()
             self.theirs.close()
 
 
@@ -633,7 +649,7 @@ class AgentHub:
     def _close(self, line: _Line) -> None:
         """Close a line, after having stopped waiting on it.
 
-        The other way round, a copy inherited by another agent would keep it among
+        The other way round, a copy that a fork has just made would keep it among
         the ones that are ready.
         """
         if line.events():
