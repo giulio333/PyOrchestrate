@@ -42,7 +42,7 @@ jobs:
           # mypy is pinned to the version in the `dev` group of pyproject.toml:
           # a floating type checker fails the build on its own release day.
           # uv: without it the test that builds the wheel is skipped.
-          pip install flake8 pytest black pre-commit uv "mypy==2.3.1"
+          pip install flake8 pytest black uv "mypy==2.3.1"
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
 
       # `[web]`, `[mcp]` and `[manifest]` because fastapi/uvicorn/pydantic, the
