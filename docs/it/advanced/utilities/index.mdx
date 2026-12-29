@@ -9,7 +9,7 @@ Questi componenti di basso livello supportano l'orchestrator, gli agent, la CLI 
 |---|---|
 | [EventManager](/it/advanced/utilities/event-manager) | Chiamata asincrona di callback associate ai membri di un enum |
 | [PluginManager](/it/advanced/utilities/plugin-manager) | Individuazione dei plugin, assegnazione del proprietario, inizializzazione e finalizzazione |
-| [MessageChannel](/it/advanced/utilities/message-channel) | Trasporto dei `ServiceMessage` su code o ZeroMQ |
+| [Trasporto dei messaggi](/it/advanced/utilities/message-transport) | La linea di ogni agent e il canale ZeroMQ dei comandi |
 
 ## Come sono composte
 
@@ -19,7 +19,7 @@ flowchart TD
     O --> S["EventStore"]
     R["MessageRouter"] --> E
     R --> M["AgentHub"]
-    C["CommandInterface"] --> Z["MessageChannel (zmq_router)"]
+    C["CommandInterface"] --> Z["CommandServer"]
     A["BaseAgent"] --> P["PluginManager"]
     A <-->|"una linea per ogni agent"| M
 ```
@@ -54,7 +54,7 @@ orchestrator.command_interface
 ```python
 from PyOrchestrate.agent import BaseAgent
 from PyOrchestrate.core.utilities.event_manager import EventManager
-from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
+from PyOrchestrate.core.utilities.messaging import CommandConnection, ServiceMessage
 from PyOrchestrate.core.plugins.plugin_manager import PluginManager
 ```
 

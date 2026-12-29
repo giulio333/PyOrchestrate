@@ -8,7 +8,10 @@ through it, so the request and its error handling live in a single place.
 
 from typing import Any, Dict, List, Optional
 
-from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
+from PyOrchestrate.core.utilities.messaging import CommandConnection, ServiceMessage
+
+# The module is public, the names it takes from `core` are not.
+__all__ = ["OrchestratorUnavailable", "request"]
 
 WORKLOAD_COMMANDS = {
     "workloads": "list_workloads",
@@ -67,30 +70,20 @@ def request(
             channel could not be opened or used.
     """
     if timeout <= 0:
-        # A negative value reaches zmq as an infinite poll and never returns.
         raise ValueError(f"timeout must be positive, got {timeout}")
     try:
-        channel = MessageChannel("zmq_dealer", address)
+        connection = CommandConnection(address)
+        try:
+            msg = ServiceMessage.create_command(sender, command, args)
+            response = connection.send_and_receive(msg, timeout)
+        finally:
+            connection.close()
     except Exception as e:
         raise OrchestratorUnavailable(
             f"Cannot reach orchestrator at {address}: {e}",
             address=address,
             timed_out=False,
         ) from e
-
-    try:
-        msg = ServiceMessage.create_command(
-            sender=sender, command=command, args=args or []
-        )
-        response = channel.send_and_receive(msg, timeout=timeout)
-    except Exception as e:
-        raise OrchestratorUnavailable(
-            f"Cannot reach orchestrator at {address}: {e}",
-            address=address,
-            timed_out=False,
-        ) from e
-    finally:
-        channel.close()
 
     if response is None:
         raise OrchestratorUnavailable(

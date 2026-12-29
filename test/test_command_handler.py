@@ -177,9 +177,7 @@ def test_a_malformed_request_is_rejected_with_a_validation_error(
     used to fail deep in the handler and come back as a Python internal, such
     as ``'str' object has no attribute 'get'`` or ``unhashable type: 'list'``.
     """
-    request = ServiceMessage(
-        sender="client", type="COMMAND", payload=payload, timestamp=datetime.now()
-    )
+    request = ServiceMessage("client", payload, datetime.now())
 
     response = handler.execute_command_msg(request).payload
 

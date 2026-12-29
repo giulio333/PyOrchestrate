@@ -68,8 +68,8 @@ class RecordProcess(RecordAttempt, BaseProcessAgent):
     pass
 
 
-def wait_for(predicate):
-    deadline = time.monotonic() + 8
+def wait_for(predicate, timeout=8.0):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if result := predicate():
             return result

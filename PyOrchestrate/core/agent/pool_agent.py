@@ -141,7 +141,7 @@ class PoolAgent(PeriodicAgent):
             therefore left its agents running: for a `PoolThreadAgent` they are
             non-daemon threads in the same process, so they outlived the whole
             application, and the inner message router, event executor and
-            message queue were never released either.
+            sockets were never released either.
 
         Warnings:
             When overriding, call `super().on_close()` or the pool's agents are

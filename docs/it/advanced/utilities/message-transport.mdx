@@ -1,0 +1,105 @@
+---
+title: Trasporto dei messaggi
+description: Come viaggiano i messaggi tra un orchestrator, i suoi agent e i client che gli inviano comandi.
+---
+
+A un orchestrator arrivano due tipi di messaggi, ciascuno per la sua strada:
+
+| Tra l'orchestrator e | Che cosa viaggia | Come |
+|---|---|---|
+| I suoi agent | Le classi di `PyOrchestrate.core.messages` | [Una linea per ogni agent](#la-linea-di-un-agent), dentro la macchina |
+| La CLI, la console web e il server MCP | `ServiceMessage`, scritto come JSON | [Un solo socket ZeroMQ per tutti](#il-canale-dei-comandi) |
+
+Sono parti interne del framework. Gli agent che parlano tra loro usano i [plugin di comunicazione](/it/learn/agents/plugins/communication-plugins).
+
+## La linea di un agent
+
+Ogni tentativo di un agent ha una linea, che l'`AgentHub` in `Orchestrator.msg_channel` crea solo per lui e che porta messaggi nei due versi. Sono le dataclass frozen di `PyOrchestrate.core.messages`, una per ogni scopo:
+
+- **Dall'agent:** `AgentStarted`, `AgentReady`, `AgentClosing`, `Heartbeat`, `Progress` e `StateReport` dicono come sta andando. Una `call_service()` invia una `ServiceRequest`.
+- **Dall'orchestrator:** `ServiceReply` è la risposta a una `ServiceRequest`. `CapabilityCall` esegue una capability, e l'agent risponde con un `CapabilityResult`.
+
+Una chiamata fallita ha un `CallError` nella sua risposta, al posto del risultato. Nessun messaggio dice chi lo ha inviato: `AgentHub.receive()` lo restituisce con l'`AttemptKey` del tentativo a cui appartiene la linea. Cosa fa l'orchestrator di ciascuno è in [MessageRouter](/it/advanced/orchestrator-internals/message-router#corrispondenza-attuale).
+
+| Agent | La sua estremità della linea | Come viaggia un messaggio |
+|---|---|---|
+| Processo | Un `ProcessLink` | Una coppia di socket collegati, creata da `socket.socketpair()` |
+| Thread | Un `ThreadLink` | La memoria dell'orchestrator |
+| Creato senza un orchestrator | Un `AgentLink` | Non viaggia: ciò che l'agent invia viene scartato |
+
+L'agent riceve la sua estremità come argomento `link` del costruttore. Un solo thread dell'orchestrator, quello del [message router](/it/advanced/orchestrator-internals/message-router), legge tutte le linee.
+
+- **Un agent che muore danneggia solo se stesso.** Un processo può essere terminato in qualsiasi istante, anche mentre scrive. Le linee non condividono alcun lock, quindi non ne lascia nessuno occupato, e il lettore non attende mai il resto di un messaggio: uno rimasto a metà viene scartato con la sua linea.
+- **Un agent che non legge danneggia solo se stesso.** `AgentHub.tell()` scrive ciò che sta nella linea e termina. Il resto attende nella memoria dell'orchestrator, con i messaggi che lo seguono, e il thread che legge le linee lo invia man mano che si libera spazio.
+- **Un agent che invia senza sosta lascia spazio agli altri.** A ogni giro l'orchestrator legge una quantità limitata da ciascuna linea.
+- **I messaggi di un tentativo arrivano in ordine**, nei due versi, e quelli scritti da un processo prima di uscire vengono gestiti prima della pubblicazione della sua terminazione.
+- **`send_message()` non attende l'orchestrator.** Un thread dell'agent scrive nella linea. Un agent che termina normalmente attende prima che tutto ciò che ha inviato sia scritto, a meno che l'orchestrator non sia morto; uno terminato di forza perde ciò che non lo era.
+- **Ciò che un agent invia è una copia**, quindi deve essere serializzabile con pickle, anche per gli agent basati su thread. Altrimenti `send_message()` solleva un'eccezione. Ciò che l'orchestrator invia a un agent basato su thread non lo è: l'agent riceve gli stessi oggetti.
+
+Non è mai la linea a dire che un agent è finito. Con il metodo di avvio `fork` i processi hanno copie dei socket degli altri, quindi una linea può restare aperta dopo la fine del suo agent: il [runtime monitor](/it/advanced/orchestrator-internals/runtime-monitor) osserva invece il processo. Nemmeno l'esito finale di un tentativo viaggia sulla linea. Ha una pipe tutta sua, perché i messaggi di una linea si attendono l'un l'altro: lì, quelli che lo precedono potrebbero trattenerlo.
+
+Su Windows un programma può attendere su 512 socket alla volta, quindi un orchestrator ha al massimo 511 agent basati su processo nello stesso momento. Uno in più non si avvia, con un errore che lo dice, e gli altri proseguono.
+
+Su Linux e macOS il limite è quello dei file che un programma può tenere aperti, che `ulimit -n` mostra e alza. Ogni agent basato su processo ne occupa 6 nell'orchestrator: 2 per la sua linea, 1 per l'esito finale, 1 per i log e 2 per il processo stesso. Con 1024, il limite abituale su Linux, c'è posto per circa 150 agent.
+
+Su macOS ne occupa 12, perché lì un semaforo conta come un file aperto, e ognuno dei 6 eventi di stato e di controllo di un agent ne ha uno. Con 256, il limite abituale su macOS, c'è posto per circa 18 agent.
+
+La conferma dell'avvio e l'arresto cooperativo non viaggiano sulla linea. Usano eventi
+condivisi di stato e di controllo: `start_event`
+conclude l'attesa dell'avvio e `stop_event` richiede la terminazione dell'agent. Avvio e arresto
+non sono messaggi.
+
+## Il canale dei comandi
+
+La [command interface](/it/advanced/orchestrator-internals/command-interface) di un orchestrator tiene un `CommandServer`, un ROUTER ZeroMQ che serve molti client insieme. Ogni client tiene una `CommandConnection`, un DEALER ZeroMQ.
+
+Una richiesta e la sua risposta sono entrambe un `ServiceMessage`:
+
+```python
+from PyOrchestrate.core.utilities.messaging import CommandConnection, ServiceMessage
+
+connection = CommandConnection("tcp://127.0.0.1:5555")
+request = ServiceMessage.create_command(sender="my-client", command="status")
+answer = connection.send_and_receive(request, timeout=5.0)
+connection.close()
+```
+
+`answer` è `None` quando l'orchestrator non risponde in tempo. Nel tuo codice preferisci [`PyOrchestrate.client.request`](/it/advanced/orchestrator-internals/command-interface#esempio-di-client), che fa lo stesso e distingue i tipi di errore.
+
+Dall'altra parte, `receive()` restituisce l'identità del client insieme alla sua richiesta, e `send_to()` la usa per rispondere:
+
+```python
+from PyOrchestrate.core.utilities.messaging import CommandServer, ServiceMessage
+
+server = CommandServer("tcp://127.0.0.1:5555")
+received = server.receive(timeout=1.0)
+if received is not None:
+    identity, request = received
+    answer = ServiceMessage.create_command_response(
+        "my-server", "success", request_id=request.payload["request_id"]
+    )
+    server.send_to(identity, answer)
+server.close()
+```
+
+Scritto come JSON, un `ServiceMessage` ha questi campi:
+
+| Campo | Descrizione |
+|---|---|
+| `sender` | Chi lo ha inviato |
+| `event_name` | Sempre `COMMAND` |
+| `payload` | La [richiesta o la risposta](/it/advanced/orchestrator-internals/command-interface#protocollo-delle-richieste) |
+| `timestamp` | Quando è stato creato, in formato ISO |
+
+### Garanzie e limiti
+
+- **Un client può ricevere la risposta in qualsiasi momento.** Il server indica il client a cui risponde, quindi una `invoke` lenta non trattiene le richieste arrivate dopo.
+- **`PyOrchestrate.client.request` apre una connessione per ogni richiesta**, quindi la risposta a un'altra non può arrivarle. Se ne invii diverse con la stessa `CommandConnection`, la risposta che arriva tardi, quando nessuno la attende più, viene scartata, perché il suo `request_id` è quello della richiesta precedente. C'è un'eccezione: il `400` a una richiesta non valida può non avere un `request_id`, e se arriva tardi viene preso per la risposta alla richiesta successiva. Dopo un timeout, apri una nuova connessione.
+- **Il socket del server appartiene a un solo thread**, quello che riceve. L'unico metodo per gli altri thread è `wake()`: metti in una coda ciò che hai preparato, chiama `wake()`, e `receive()` termina subito, così il suo thread può inviarlo. Se non c'è una `receive()` in corso, termina la successiva.
+- **Un messaggio illeggibile non si perde in silenzio.** `receive()` restituisce `None`, ma prima chiama l'attributo `on_malformed` del server, se ne hai impostato uno, con l'identità del client e il motivo.
+- **La chiusura del server attende al massimo mezzo secondo** le risposte già inviate. Da quel momento `receive()` solleva `ValueError`, mentre `send_to()` e `wake()` non fanno nulla. La chiusura di una `CommandConnection` non attende nulla.
+- **Non c'è un limite alla dimensione di un messaggio**, né autenticazione o cifratura: vedi [Sicurezza di rete](/it/advanced/orchestrator-internals/command-interface#sicurezza-di-rete).
+
+## Riferimento API
+
+Per le firme generate, vedi [`AgentHub`, `AgentLink`, `CommandServer`, `CommandConnection` e `ServiceMessage`](/api/utilities).

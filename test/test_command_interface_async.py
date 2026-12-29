@@ -18,7 +18,7 @@ from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.orchestrator import command_interface
 from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
-from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
+from PyOrchestrate.core.utilities.messaging import CommandConnection, ServiceMessage
 from test.submitting import free_address
 
 # Tags of the `act` calls the agent executed, in order.
@@ -198,6 +198,28 @@ def test_concurrent_invokes_get_their_own_answers(orch):
     assert fast.finished_at < slow.finished_at
 
 
+@pytest.mark.parametrize(
+    "args, status",
+    [
+        (["sensors", "current", {}], "success"),
+        (["sensors", "no_such_capability", {}], "error"),
+        # Refused before a call starts.
+        (["sensors"], "error"),
+    ],
+)
+def test_the_answer_to_an_invoke_names_its_request(orch, args, status):
+    message = ServiceMessage.create_command("test", "invoke", args)
+    connection = CommandConnection(orch)
+    try:
+        answer = connection.send_and_receive(message, timeout=10.0)
+    finally:
+        connection.close()
+
+    assert answer is not None
+    assert answer.payload["status"] == status, answer.payload
+    assert answer.payload["request_id"] == message.payload["request_id"]
+
+
 def test_a_call_that_expires_in_line_never_starts():
     ACTED.clear()
     with serving() as (orchestrator, address):
@@ -373,74 +395,3 @@ def test_shutdown_with_an_invoke_in_flight_does_not_hang(tmp_path: Path):
         if process.poll() is None:
             process.kill()
             process.wait(timeout=10)
-
-
-def test_send_to_rejects_non_router_channel():
-    channel = MessageChannel("thread")
-    msg = ServiceMessage.create_command_response(sender="test", status="success")
-
-    with pytest.raises(ValueError):
-        channel.send_to(b"client", msg)
-    assert channel.last_identity is None
-
-
-@pytest.fixture
-def router() -> Iterator[MessageChannel]:
-    channel = MessageChannel("zmq_router", free_address())
-    yield channel
-    channel.close()
-
-
-def test_wake_ends_a_receive_in_progress(router):
-    returned = threading.Event()
-
-    def receive() -> None:
-        router.receive(timeout=30.0)
-        returned.set()
-
-    threading.Thread(target=receive, daemon=True).start()
-    time.sleep(0.2)
-    assert not returned.is_set()
-
-    router.wake()
-
-    assert returned.wait(timeout=5.0)
-
-
-def test_wakes_before_a_receive_are_not_lost_and_count_as_one(router):
-    # More than the buffer of a socket holds: wake() does not block either.
-    for _ in range(50_000):
-        router.wake()
-
-    started = time.monotonic()
-    assert router.receive(timeout=30.0) is None
-    assert time.monotonic() - started < 5.0
-
-    started = time.monotonic()
-    assert router.receive(timeout=0.3) is None
-    assert time.monotonic() - started >= 0.25
-
-
-def test_wake_does_not_lose_the_message_that_came_with_it(router):
-    client = MessageChannel("zmq_dealer", router.zmq_address)
-    try:
-        client.send("", ServiceMessage.create_command("client", "ps"))
-        time.sleep(0.2)
-        router.wake()
-
-        message = router.receive(timeout=5.0)
-
-        assert message is not None
-        assert message.payload["command"] == "ps"
-    finally:
-        client.close()
-
-
-def test_wake_of_a_closed_channel_does_nothing(router):
-    router.close()
-    router.wake()
-
-
-def test_wake_rejects_a_channel_that_is_not_a_router():
-    with pytest.raises(ValueError, match="zmq_router"):
-        MessageChannel("thread").wake()

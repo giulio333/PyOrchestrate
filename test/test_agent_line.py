@@ -369,10 +369,14 @@ def test_tell_does_not_wait_and_keeps_the_order_of_what_has_no_room(hub, receivi
     assert [msg.args["content"] for msg in arrived if msg] == contents
     assert took < 2
     # Nothing is left to write: waiting for room would only burn the processor.
-    deadline = time.monotonic() + 5
-    while hub._selector.get_key(hub._lines[key].ours).events != selectors.EVENT_READ:
-        assert time.monotonic() < deadline
-        time.sleep(0.01)
+    line = hub._lines[key].ours
+
+    def only_read() -> bool:
+        # On macOS a line is out of the selector for a moment while that changes.
+        watched = hub._selector.get_map().get(line)
+        return watched is not None and watched.events == selectors.EVENT_READ
+
+    wait_until(only_read)
 
 
 def test_what_has_no_room_wakes_up_who_receives(hub):
@@ -669,6 +673,22 @@ def test_finish_does_not_wait_for_a_reader_that_is_gone(hub):
     hub.finish(key, timeout=20)
 
     assert time.monotonic() - started < 5
+
+
+def test_what_an_agent_has_not_read_holds_up_neither_its_end_nor_the_close(
+    hub, receiving
+):
+    ended, running = new_key(), new_key()
+    links = hub.open(ended), hub.open(running)
+    for key in (ended, running) * 3:
+        hub.tell(key, call(bytes(BIG)))
+    started = time.monotonic()
+
+    hub.finish(ended, timeout=20)
+    hub.close()
+
+    assert time.monotonic() - started < 5
+    assert len(links) == 2
 
 
 @pytest.mark.parametrize("process", [True, False])

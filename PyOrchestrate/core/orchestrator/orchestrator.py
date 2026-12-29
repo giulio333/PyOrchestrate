@@ -527,7 +527,7 @@ class Orchestrator(BaseClass):
 
     def _setup_channel_handlers(self):
         """
-        Initialize and start message channel handlers.
+        Start reading what the agents and the clients send.
 
         Starts MessageRouter for agent messages and CommandInterface for
         external commands (if enabled).
@@ -1053,7 +1053,7 @@ class Orchestrator(BaseClass):
             agent that ignores the cooperative stop is force-terminated; a
             surviving thread or unfinished launch is quarantined or reported
             and retains its slot until it settles. A local monitor can finish
-            cleanup after the message channels close.
+            cleanup after the lines of the agents close.
 
             Repeated or concurrent calls report which agents are currently
             alive without running teardown again.
@@ -1142,7 +1142,7 @@ class Orchestrator(BaseClass):
         Release the threads and handles the orchestrator itself owns.
 
         Runs after the channel handlers are stopped. Quarantined threads may
-        still finish their own cleanup after the message channel closes.
+        still finish their own cleanup after the lines of the agents close.
         """
         try:
             self.event_bus.shutdown()
@@ -1152,7 +1152,7 @@ class Orchestrator(BaseClass):
         try:
             self.msg_channel.close()
         except Exception as error:
-            self.logger.error(f"Failed to close the agent message channel: {error}")
+            self.logger.error(f"Failed to close the lines of the agents: {error}")
 
     def _arm_auto_exit(self) -> None:
         if self.config.run_mode is RunMode.STOP_ON_EMPTY:

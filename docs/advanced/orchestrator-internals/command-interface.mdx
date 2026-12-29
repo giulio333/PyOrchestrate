@@ -10,7 +10,7 @@ title: CommandInterface
 
 | Responsibility | Implementation |
 |---|---|
-| Transport | `MessageChannel("zmq_router", address)` |
+| Transport | [`CommandServer`](/advanced/utilities/message-transport#the-channel-of-the-commands), a ZeroMQ ROUTER socket |
 | Request handling | `CommandHandler.execute_command_msg()`, in the socket thread; `CapabilityBroker` for `invoke` |
 | Permission checks | `CommandPermissions` and `allowed_commands` |
 | Response protocol | Structured `ServiceMessage` command responses |
@@ -87,7 +87,7 @@ Every command but `invoke` is executed and answered in the socket thread, in arr
 
 1. the socket thread hands the call to the orchestrator's `CapabilityBroker`, with the identity of the client as the place to answer, and goes back to receiving;
 2. the broker treats it like the `call_service` of an agent: it sends the call to a free replica, or keeps it in the same line until one is free;
-3. the broker records the outcome in the history, and the thread that has it queues it and wakes the socket thread, which sends it to that client at once — the socket is only ever used from its own thread. The wake-up is the [`wake()`](/advanced/utilities/message-channel#current-guarantees-and-limits) of the channel.
+3. the broker records the outcome in the history, and the thread that has it queues it and wakes the socket thread, which sends it to that client at once — the socket is only ever used from its own thread. The wake-up is the [`wake()`](/advanced/utilities/message-transport#guarantees-and-limits) of the server.
 
 ```mermaid
 sequenceDiagram
@@ -433,7 +433,7 @@ Successful responses have a payload shaped like:
 }
 ```
 
-The CLI's JSON formatter prints only the `data` object for successful responses. Direct `MessageChannel` consumers and the web interface receive the complete response payload.
+The CLI's JSON formatter prints only the `data` object for successful responses. The [client](#client-example) and the web interface give the complete response payload.
 
 ## Client Example
 
@@ -533,7 +533,7 @@ Common failure categories include:
 - transport timeout or unavailable endpoint.
 
 A client can be a ZeroMQ DEALER or REQ socket. A DEALER receives an empty frame
-before the answer, as `MessageChannel` expects; a REQ removes it by itself.
+before the answer, as the client of the framework expects; a REQ removes it by itself.
 
 ## Testing
 
@@ -550,4 +550,4 @@ pyorchestrate commands --socket tcp://127.0.0.1:5555
 
 - [CLI configuration](/cli/configuration)
 - [Runtime commands](/cli/runtime-commands)
-- [MessageChannel](/advanced/utilities/message-channel)
+- [Message transport](/advanced/utilities/message-transport)

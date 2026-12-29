@@ -186,8 +186,10 @@ def pool_maps(engine, path, now):
             **options,
         )
         engine.apply(JobSpec(name, AgentTemplate(SpawnPool, config)))
+        # Three processes start one after the other: slow on a busy computer.
         snapshot = wait_for(
-            lambda: engine.workload(name) if engine.workload(name).result else None
+            lambda: engine.workload(name) if engine.workload(name).result else None,
+            timeout=20,
         )
         assert snapshot.result is expected, snapshot
         assert closed.exists()

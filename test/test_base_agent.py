@@ -287,13 +287,11 @@ class TestServiceMessage(unittest.TestCase):
         timestamp = datetime.fromtimestamp(time.time())
         message = ServiceMessage(
             sender="test_agent",
-            type="COMMAND",
             payload={"command": "ps", "args": []},
             timestamp=timestamp,
         )
 
         self.assertEqual(message.sender, "test_agent")
-        self.assertEqual(message.type, "COMMAND")
         self.assertEqual(message.payload, {"command": "ps", "args": []})
         self.assertEqual(message.timestamp, timestamp)
 

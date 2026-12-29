@@ -4,7 +4,7 @@ title: MessageRouter
 
 # MessageRouter
 
-`MessageRouter` owns a background `ChannelHandler` that reads the messages of the agents from the orchestrator's `AgentHub`, and hands each one to the part of the orchestrator that needs it. Each agent has a line of its own, so one that dies while it writes, or that does not read, cannot stop the router or the other agents: see [The line of an agent](/advanced/utilities/message-channel#the-line-of-an-agent).
+`MessageRouter` owns a background `ChannelHandler` that reads the messages of the agents from the orchestrator's `AgentHub`, and hands each one to the part of the orchestrator that needs it. Each agent has a line of its own, so one that dies while it writes, or that does not read, cannot stop the router or the other agents: see [The line of an agent](/advanced/utilities/message-transport#the-line-of-an-agent).
 
 ## Current mapping
 
@@ -118,7 +118,7 @@ emits no event and is not in the history: only the last one of each replica is k
 memory.
 
 What an agent sends has no limit, and waits its turn on the
-[line of the agent](/advanced/utilities/message-channel#the-line-of-an-agent) with its
+[line of the agent](/advanced/utilities/message-transport#the-line-of-an-agent) with its
 readiness, its heartbeats and the answers of its capabilities. So `report_state()` never
 sends by itself. It leaves the state to a thread of the agent, started by the first call,
 which sends the last one at most once per second. The first goes at once, and what is left
@@ -171,7 +171,7 @@ class Consumer(LoopingProcessAgent):
 
 The classes for the opposite direction, `CapabilityCall` and `ServiceReply`, never reach
 the router: the orchestrator tells them with `AgentHub.tell()`. See
-[The line of an agent](/advanced/utilities/message-channel#the-line-of-an-agent).
+[The line of an agent](/advanced/utilities/message-transport#the-line-of-an-agent).
 
 ## Source reference
 

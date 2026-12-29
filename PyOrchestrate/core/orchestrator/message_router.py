@@ -15,15 +15,15 @@ from PyOrchestrate.core.messages import (
     ServiceRequest,
     StateReport,
 )
+from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
 from PyOrchestrate.core.utilities.event import OrchestratorEvent
-from PyOrchestrate.core.utilities.messaging import MessageReceiver
 
 if TYPE_CHECKING:
     from loguru import Logger
 
     from PyOrchestrate.core.orchestrator.capability_broker import CapabilityBroker
-    from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
     from PyOrchestrate.core.orchestrator.event_bus import OrchestratorEventBus
+    from PyOrchestrate.core.utilities.agent_line import AgentHub
 
 
 class MessageRouter:
@@ -35,7 +35,7 @@ class MessageRouter:
     def __init__(
         self,
         event_bus: "OrchestratorEventBus",
-        message_channel: MessageReceiver[tuple[AttemptKey, object]],
+        message_channel: "AgentHub",
         logger: "Logger",
     ):
         # The bus, not the bare EventManager: routed lifecycle events must
@@ -46,7 +46,7 @@ class MessageRouter:
         self._active: dict[AttemptKey, str] = {}
         """The attempts that count, one for each agent, with its name."""
         self._active_lock = threading.Lock()
-        self._channel_handler: Optional["ChannelHandler"] = None
+        self._channel_handler: Optional[ChannelHandler] = None
         self.capability_broker: Optional["CapabilityBroker"] = None
         """Receives readiness, terminations and capability answers, if set."""
 
@@ -55,8 +55,6 @@ class MessageRouter:
     on_state: Callable[[AttemptKey, StateReport], None] | None = None
 
     def start(self) -> None:
-        from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
-
         if self._channel_handler is not None:
             self.logger.warning("MessageRouter already started")
             return

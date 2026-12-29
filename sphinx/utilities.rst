@@ -26,6 +26,11 @@ PyOrchestrate.core.messages
 
 .. automodule:: PyOrchestrate.core.messages
 
+PyOrchestrate.core.utilities.waker
+----------------------------------
+
+.. automodule:: PyOrchestrate.core.utilities.waker
+
 PyOrchestrate.core.utilities.process_event
 ------------------------------------------
 
