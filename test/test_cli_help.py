@@ -2,6 +2,7 @@
 
 import argparse
 from pathlib import Path
+import re
 import shlex
 import socket
 import time
@@ -9,7 +10,7 @@ import time
 import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec
-from PyOrchestrate._cli_help import COMMANDS, overview
+from PyOrchestrate._cli_help import COMMANDS, overview, page_of
 from PyOrchestrate._cli_names import nearest
 from PyOrchestrate._cli_screen import plain_text
 from PyOrchestrate.cli import ArgumentParser, CLIApplication
@@ -77,10 +78,15 @@ def test_the_examples_are_commands_that_work(name, capsys):
         ArgumentParser.create_parser().parse_args(arguments)
 
 
+def anchors(page: str) -> set[str]:
+    titles = re.findall(r"^#+ (.+)$", (DOCS / f"{page}.mdx").read_text(), re.M)
+    return {re.sub(r"[^a-z0-9 -]", "", t.lower()).replace(" ", "-") for t in titles}
+
+
 @pytest.mark.parametrize("name", COMMANDS)
-def test_the_page_of_a_command_exists(name):
-    page = COMMANDS[name].page.partition("#")[0]
-    assert (DOCS / f"{page.lstrip('/')}.mdx").is_file()
+def test_the_help_links_to_a_section_that_exists(name):
+    page, _, anchor = page_of(name).lstrip("/").partition("#")
+    assert not anchor or anchor in anchors(page)
 
 
 @pytest.mark.parametrize("name, parser", parsers().items())
@@ -103,7 +109,7 @@ def test_the_help_of_a_command_starts_from_examples(run, ask):
     assert "--format table|json" in options and "--socket" not in options
     assert "(default: 50)" in options
     assert "--socket ADDRESS" in "\n".join(lines[places[2] :])
-    assert "https://pyorchestrate.mintlify.app/cli/runtime-commands" in lines[-1]
+    assert lines[-1].endswith("mintlify.app/cli/runtime-commands#logs")
 
 
 @pytest.mark.parametrize("ask", [[], ["--help"], ["-h"]])

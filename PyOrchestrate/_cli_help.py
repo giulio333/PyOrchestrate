@@ -39,14 +39,15 @@ class CommandHelp:
         group: Its purpose: a title of the list, or ``Also`` for the less used ones.
         summary: One sentence, without a full stop.
         examples: Commands that work, each with what it is for.
-        page: The page of the documentation, from its root.
+        page: The page of the documentation, from its root. Empty for the section of the
+            command in the runtime commands.
         note: What else is good to know. It may be empty.
     """
 
     group: str
     summary: str
     examples: tuple[tuple[str, str], ...]
-    page: str = _RUNTIME
+    page: str = ""
     note: str = ""
 
 
@@ -150,16 +151,19 @@ COMMANDS: dict[str, CommandHelp] = {
             ("pyorchestrate scale sensor 3", "run three"),
             ("pyorchestrate scale sensor 0", "stop them all"),
         ),
+        f"{_RUNTIME}#workload-commands",
     ),
     "run-job": CommandHelp(
         "Act",
         "Run a Job, for the first time or again",
         (("pyorchestrate run-job report", "start a run"),),
+        f"{_RUNTIME}#workload-commands",
     ),
     "cancel": CommandHelp(
         "Act",
         "Cancel a Job that is running or waiting",
         (("pyorchestrate cancel report", "stop it"),),
+        f"{_RUNTIME}#workload-commands",
     ),
     "invoke": CommandHelp(
         "Act",
@@ -189,11 +193,13 @@ COMMANDS: dict[str, CommandHelp] = {
         "Also",
         "List the Deployments and the Jobs, all of them",
         (("pyorchestrate workloads", "with their state"),),
+        f"{_RUNTIME}#workload-commands",
     ),
     "workload-status": CommandHelp(
         "Also",
         "Show one workload, as status does with its name",
         (("pyorchestrate workload-status sensor", "one workload"),),
+        f"{_RUNTIME}#workload-commands",
     ),
     "reported-state": CommandHelp(
         "Also",
@@ -225,6 +231,11 @@ COMMANDS: dict[str, CommandHelp] = {
         '  eval "$(pyorchestrate completion zsh)"',
     ),
 }
+
+
+def page_of(name: str) -> str:
+    """Return the page of the documentation about a command, from its root."""
+    return COMMANDS[name].page or f"{_RUNTIME}#{name}"
 
 
 class UsageError(SystemExit):
@@ -346,7 +357,7 @@ class HelpParser(argparse.ArgumentParser):
                     for name, found in sections.items()
                     if found
                 ),
-                Text(f"More: {_SITE}{about.page}", SOFT),
+                Text(f"More: {_SITE}{page_of(self.command)}", SOFT),
             ]
         )
 

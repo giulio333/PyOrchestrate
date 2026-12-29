@@ -33,20 +33,41 @@ Binding anything but loopback — `tcp://*:5555` covers every network interface 
 pyorchestrate <command> [arguments] [options]
 ```
 
+`pyorchestrate` alone lists the commands by purpose, and `pyorchestrate <command> --help`
+starts from examples.
+
 Most runtime commands accept:
 
-- `--socket ZMQ_ADDRESS`: ZeroMQ address used by the client. Default: `tcp://127.0.0.1:5555`
+- `--socket ZMQ_ADDRESS`: ZeroMQ address of the orchestrator. You seldom need it: see
+  [Which orchestrator](#which-orchestrator)
 - `--format {table,json}`: Output format. Default: `table`
 
 The option is named `--socket` for CLI compatibility, but its value is a ZeroMQ TCP address rather than a filesystem socket path.
 
+### Which Orchestrator
+
+The address is the first of these that is there:
+
+1. `--socket`
+2. the environment variable `PYORCHESTRATE_SOCKET`
+3. the port of `orchestrator.commands` in the `orchestrator.yaml` of the current directory;
+   for `apply`, in the file given with `-f`
+4. `tcp://127.0.0.1:5555`
+
+So in the directory of a project the commands find its orchestrator by themselves. A
+manifest that cannot be read, or without a `commands` section, is passed over.
+
 ## Output Formats
 
-Table output is designed for interactive use:
+Table output is designed for people:
 
 ```bash
 pyorchestrate ps
 ```
+
+On a terminal a color tells a state, as in the [web console](/cli/web-interface): green is
+ready, red failed, amber a warning. Set `NO_COLOR` to have none. In a pipe or a file the
+output is plain text, and nothing is cut to the width of the terminal.
 
 JSON output is useful for scripts:
 
@@ -87,10 +108,12 @@ data. `--format json` prints it unchanged:
 }
 ```
 
-Table output renders the same payload as a single line, `stats` included:
+Table output has the reason, after `Error:` in a pipe and after a red `✕` on a terminal.
+For a name that nobody has, the next line has the closest one, or those there are:
 
 ```text
-Error: Agent ghost not found
+Error: Unknown workload 'sensr'
+  Did you mean sensor?
 ```
 
 The reason is always carried by `error`, and `code` classifies it:
@@ -117,8 +140,9 @@ The reason is always carried by `error`, and `code` classifies it:
 
 | Command | Purpose |
 |---|---|
+| `status` | Show what is running, or one workload or agent in detail |
+| `logs` | Show what the agents write, also live |
 | `ps` | List admitted agent instances and their state |
-| `status` | Show orchestrator status or the status of one agent |
 | `workloads` | List Deployments and Jobs |
 | `workload-status` | Inspect one workload |
 | `scale` | Set a Deployment target |
@@ -139,10 +163,20 @@ The reason is always carried by `error`, and `code` classifies it:
 List admitted agent instances:
 
 ```bash
-pyorchestrate ps [--socket ZMQ_ADDRESS] [--format {table,json}]
+pyorchestrate ps [--watch] [--socket ZMQ_ADDRESS] [--format {table,json}]
 ```
 
-The table shows admitted instances. Use `workloads` for pending starts, since queued instances have no runtime yet.
+```text
+3 of 3 agents running (5 worker slots), 1 waiting
+
+AGENT                                         WORKLOAD   STATE
+● collector                                   collector  Running
+● collector-aeefd42ad17144fa87c651c97151e144  collector  Running
+● export                                      export     Running
+```
+
+The table shows admitted instances, with the whole name that the other commands take. Use `workloads` for pending starts, since queued instances have no runtime yet.
+`--watch` shows it again every 2 seconds, until `Ctrl+C`.
 
 Each entry in the JSON `agents` list also carries `lifecycle_state`, the
 parent-process state tracked for that entry: `registered`, `starting`,
@@ -162,19 +196,45 @@ The entries of `stats` carry the same two fields.
 
 ## `status`
 
-Show overall orchestrator status:
+Show what is going on:
 
 ```bash
-pyorchestrate status [--socket ZMQ_ADDRESS] [--format {table,json}]
+pyorchestrate status [--watch] [--socket ZMQ_ADDRESS] [--format {table,json}]
 ```
 
-Show one agent:
+```text
+5 agents running
+✕ cleanup failed at 14:43
+
+Deployments
+● collector       3/3                      Ready
+○ viewer          0/1                      Waiting for export
+
+Jobs
+● export          ██████░░░░  64%          Running
+✕ cleanup         RuntimeError: disk full  Failed
+✓ nightly-report  1 min 26 s               Done
+
+Run mode daemon · Commands development · 5 of 12 worker slots · Address tcp://127.0.0.1:5555
+```
+
+The second line is what matters most: a failure of the last hour that nothing has made up
+for, or else what a Deployment waits for. Of the Jobs that ended, the last five are listed.
+The times come from `history`: where `allowed_commands` leaves out `history` or
+`list_workloads`, what needs them is not shown.
+
+`--watch` shows it again every 2 seconds, until `Ctrl+C`.
+
+Show one workload, with its replicas and its latest events, or else the agent with that
+name:
 
 ```bash
-pyorchestrate status AGENT_NAME [--socket ZMQ_ADDRESS] [--format {table,json}]
+pyorchestrate status NAME [--watch] [--socket ZMQ_ADDRESS] [--format {table,json}]
 ```
 
-The agent form reports its live runtime and lifecycle state:
+In JSON `NAME` is an agent first, and a workload when no agent has that name: the answer is
+then the one of [`workload-status`](#workload-commands). The agent form reports its live
+runtime and lifecycle state:
 
 ```json
 {
@@ -223,7 +283,21 @@ pyorchestrate cancel report
 pyorchestrate run-job report
 ```
 
-Each operation accepts `--socket` and `--format`. A successful scale or
+`workloads` lists them all, ended Jobs included, and `--watch` shows the list again every 2
+seconds:
+
+```text
+WORKLOAD          TYPE        READY  STATE
+● collector       Deployment  3/3    Ready
+○ viewer          Deployment  0/1    Waiting for export
+● export          Job         -      Running, 64%
+✕ cleanup         Job         -      Failed, RuntimeError: disk full
+```
+
+`workload-status NAME` shows the same as `status NAME`. The others print one line, such as
+`collector scaled to 3 replicas`.
+
+Each operation accepts `--socket` and `--format`. In JSON a successful scale or
 cancel returns the same snapshot as status, with the accepted target or
 cancellation and the current attempt counts. Attempts can continue stopping
 after the response.
@@ -332,6 +406,37 @@ A name that is not of a Job gives `404`.
 
 The MCP server offers neither command.
 
+## `logs`
+
+Show what the agents write with `self.logger`, the newest last:
+
+```bash
+pyorchestrate logs [WORKLOAD] [-f] [--level LEVEL] [--last N] [--grep TEXT]
+                   [--socket ZMQ_ADDRESS] [--format {table,json}]
+```
+
+```text
+14:43:45  ERROR     cleanup              Lifecycle failed: disk full
+14:43:57  INFO      collector-…151e144a  Read 21.0 °C
+14:44:05  WARNING   export               The disk is 91% full
+```
+
+Options:
+
+- `WORKLOAD`: only the agents of this workload, or else the agent with this name
+- `-f`, `--follow`: go on with the new lines, until `Ctrl+C`. It goes on also when the
+  orchestrator is started again
+- `--level LEVEL`: the lowest level to show, such as `warning`
+- `--last N`: how many lines to start from, up to `1000`. Default: `50`
+- `--grep TEXT`: only the messages with this text, in any case
+
+The orchestrator keeps the latest lines of each agent, as set by
+[`logs_lines_per_agent`](/cli/configuration). When some are lost, or are too many to print,
+a line on stderr says how many. `--format json` prints one JSON object for each line.
+
+What agents write may be confidential, so among the presets only `development` allows
+`logs`. Elsewhere add it to `allowed_commands`.
+
 ## `reported-state`
 
 Show what the agents said last with [`report_state()`](/learn/agents/reported-state), for
@@ -387,7 +492,8 @@ Inspect the command permissions applied by `allowed_commands`:
 pyorchestrate commands [--socket ZMQ_ADDRESS] [--format {table,json}]
 ```
 
-The result includes allowed commands, restricted commands, and whether restrictions are active.
+The first line has how many are allowed. Then `✓` is before those that are, and `✕` before
+those that are refused.
 
 ## `capabilities`
 
@@ -744,11 +850,11 @@ The output separates two figures that measure different things:
 - **Default buffer** and **Retained in all buffers** count the events still held
   in memory. They shrink back as the ring buffers evict their oldest records,
   and they always cover the whole orchestrator, even with `--agent`.
-- **Event Type Breakdown** counts every event *recorded since the orchestrator
-  started*, per event name, and honours `--agent`. Its counters never decrease,
+- **Events recorded since start** counts every event since the orchestrator
+  started, per event name, and honours `--agent`. Its counters never decrease,
   so they exceed the retained figures on a long-running orchestrator.
 
-The breakdown covers every store, including the per-agent one the orchestrator
+The counts cover every store, including the per-agent one the orchestrator
 installs for `agent_heartbeat` — see
 [Event Bus](/advanced/orchestrator-internals/event-bus).
 
@@ -760,17 +866,30 @@ Continuously refresh resource statistics for admitted agent instances:
 pyorchestrate stats [--socket ZMQ_ADDRESS] [--interval SECONDS]
 ```
 
-The default refresh interval is `2.0` seconds. Press `Ctrl+C` to stop monitoring.
+```text
+3 agents running  14:43:57
+
+AGENT                  STATE    CPU              MEMORY  THREADS  UPTIME  PID
+● collector            Running  ██░░░░░░░░  21%  41 MB   4        2m 51s  99603
+● collector-…151e144a  Running  █░░░░░░░░░  12%  40 MB   4        2m 51s  99604
+● sensor               Running  -                -       -        -       -
+
+Thread agents share the process of the orchestrator, and its numbers
+```
+
+The default refresh interval is `2` seconds. Press `Ctrl+C` to stop monitoring. A terminal
+has the table redrawn in its place, a pipe or a file keeps every refresh.
 
 Unlike the other runtime commands, `stats` does not expose `--format`; it renders a continuously refreshed table.
 
 An agent with no live process of its own — a thread agent, or a process agent
-that has not started yet — shows `N/A` in the resource columns instead of a
+that has not started yet — shows `-` in the resource columns instead of a
 measurement.
 
-A refresh that fails prints the reason reported by the orchestrator, in the
-form described in [Error Responses](#error-responses), and the next refresh
-tries again. This is what a `stats` left out of `allowed_commands` looks like:
+When the orchestrator stops answering, `stats` says so and goes on trying. When it
+refuses, `stats` ends with the reason, in the form described in
+[Error Responses](#error-responses). This is what a `stats` left out of
+`allowed_commands` looks like:
 
 ```text
 Error: Command 'stats' is not allowed. Allowed commands: ps, status
@@ -817,10 +936,12 @@ config = Orchestrator.Config(
 pyorchestrate status --socket tcp://127.0.0.1:5555
 ```
 
-For a remote orchestrator, replace the client host with the server address:
+For a remote orchestrator, replace the client host with the server address. A variable
+saves writing it at every command:
 
 ```bash
-pyorchestrate status --socket tcp://192.0.2.10:5555
+export PYORCHESTRATE_SOCKET=tcp://192.0.2.10:5555
+pyorchestrate status
 ```
 
 Ensure the bind address, firewall, and command permissions match the intended exposure.
@@ -840,6 +961,17 @@ echo "Running agents: $RUNNING/$TOTAL"
 ## Troubleshooting
 
 ### Cannot connect
+
+When nothing listens at the address, the CLI says so in about a second, with
+[where the address came from](#which-orchestrator):
+
+```text
+Error: No orchestrator answers at tcp://127.0.0.1:5601 (from orchestrator.yaml)
+
+  Not started yet?      pyorchestrate run
+  On another port?      add --socket tcp://127.0.0.1:PORT, or set PYORCHESTRATE_SOCKET
+  Started from Python?  its Config needs enable_command_interface=True
+```
 
 Confirm that:
 

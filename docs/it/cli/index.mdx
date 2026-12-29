@@ -19,9 +19,10 @@ I comandi di base per creare e preparare un progetto:
 
 I comandi avanzati per controllare in tempo reale gli orchestrator in esecuzione:
 
-- **Monitoraggio degli agent**: `ps` mostra lo stato e le statistiche degli agent in esecuzione
-- **Ispezione del sistema**: `status` dà un resoconto dell'orchestrator, o di un singolo agent con `status AGENT_NAME`
-- **Workload**: `workloads` e `workload-status` mostrano lo stato desiderato e quello osservato, `scale` e `cancel` cambiano ciò che vuoi ottenere e `run-job` esegue un Job, per la prima volta o di nuovo
+- **Che cosa sta succedendo**: `status` mostra tutti i Deployment e i Job, o uno solo nel dettaglio con `status NAME`
+- **Log**: `logs` mostra [ciò che gli agent scrivono](/it/cli/runtime-commands#logs), anche dal vivo con `--follow`
+- **Controllo**: `scale` e `cancel` cambiano ciò che vuoi ottenere e `run-job` esegue un Job, per la prima volta o di nuovo
+- **Elenchi**: `ps` contiene gli agent con il nome intero, `workloads` tutti i Deployment e i Job
 - **Stato del lavoro**: `reported-state` mostra i valori che gli agent [riportano](/it/learn/agents/reported-state)
 - **Modifiche al manifest**: `apply` [applica un manifest YAML modificato](/it/cli/configuration#applicare-le-modifiche) senza riavvio
 - **Permessi dei comandi**: `commands` mostra quali comandi runtime sono consentiti
@@ -48,7 +49,7 @@ PyOrchestrate offre anche una console web per osservare l'orchestrator e cambiar
 
 I comandi runtime hanno due formati di output, tranne `stats`, che usa una tabella aggiornata di continuo:
 
-- **Tabella** (`--format table`): output leggibile, con tabelle formattate (predefinito)
+- **Tabella** (`--format table`): per le persone, a colori su un terminale e come testo semplice in una pipe (predefinito)
 - **JSON** (`--format json`): output per script e automazioni
 
 <Tip title="Controllo in tempo reale">
@@ -79,6 +80,32 @@ Verifica l'installazione:
 pyorchestrate --help
 ```
 
+Elenca i comandi per scopo, con il passo successivo per la cartella in cui sei. L'help di
+ogni comando comincia dagli esempi: `pyorchestrate logs --help`.
+
+### Completare con Tab
+
+La shell può completare i comandi, le loro opzioni e i nomi di ciò che è in esecuzione.
+Aggiungi la riga della tua shell al suo file di configurazione, poi apri un nuovo terminale:
+
+<CodeGroup>
+
+```bash ~/.zshrc
+eval "$(pyorchestrate completion zsh)"
+```
+
+```bash ~/.bashrc
+eval "$(pyorchestrate completion bash)"
+```
+
+```bash ~/.config/fish/config.fish
+pyorchestrate completion fish | source
+```
+
+</CodeGroup>
+
+In zsh la riga va dopo `compinit`.
+
 ## Primi passi
 
 ### Creare e avviare un progetto
@@ -99,9 +126,12 @@ In un altro terminale, ispeziona l'orchestrator e poi arrestalo:
 
 ```bash
 pyorchestrate status
-pyorchestrate ps
+pyorchestrate logs --follow
 pyorchestrate shutdown
 ```
+
+Trovano l'orchestrator dall'`orchestrator.yaml` della cartella: vedi
+[Quale orchestrator](/it/cli/runtime-commands#quale-orchestrator).
 
 Per controllare dalla CLI un progetto esistente, vedi [Configurazione della CLI](/it/cli/configuration#orchestrator-di-lunga-durata).
 

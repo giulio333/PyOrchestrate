@@ -36,10 +36,13 @@ orchestrator = Orchestrator(config=config)
 | `logs_collect_level` | `str` | `"DEBUG"` | Livello minimo raccolto di [ciò che gli agent scrivono](/it/learn/config_and_validation#leggere-i-log-da-un-client) con il loro logger |
 | `logs_lines_per_agent` | `int` | `1000` | Righe di log tenute in memoria per ogni agent |
 
-Il client della CLI si connette a `tcp://127.0.0.1:5555` per impostazione predefinita. La sua opzione `--socket` accetta un indirizzo ZeroMQ:
+Il client della CLI si connette a `tcp://127.0.0.1:5555` per impostazione predefinita.
+L'opzione `--socket` e la variabile `PYORCHESTRATE_SOCKET` gli danno un altro indirizzo, e
+nella cartella di un manifest legge la porta da lì: vedi
+[Quale orchestrator](/it/cli/runtime-commands#quale-orchestrator).
 
 ```bash
-pyorchestrate status --socket tcp://127.0.0.1:5555
+pyorchestrate status --socket tcp://127.0.0.1:5560
 ```
 
 ## Eseguire un manifest YAML
@@ -136,6 +139,7 @@ altri, passa `-f` e `--agents`: `pyorchestrate run -f prod.yaml --agents my_agen
 | `--agents MODULE:ATTRIBUTE` | Una mappa da nomi a classi di agent in quel modulo, per avere nomi che resistono a una rinomina della classe |
 | `--app-dir` | Cartella da cui importare `MODULE`. Il valore predefinito è quella corrente |
 | `--command-port` | Solo per `run`. Porta dell'interfaccia di comando, al posto di quella del manifest. Apre l'interfaccia anche quando il manifest non ha una sezione `commands` |
+| `--verbose` | Solo per `run`. Mostra anche i messaggi del framework, non solo quelli degli agent |
 
 Entrambi i comandi importano il modulo, che quindi non deve avviare l'applicazione
 durante l'importazione, ed eseguono i validatori di `Config` degli agent.
@@ -146,12 +150,34 @@ errato della riga di comando. Le porte libere e l'extra `web` vengono controllat
 da `run`.
 
 `run` fa gli stessi controlli, poi tiene un orchestrator in primo piano fino a Ctrl+C, a
-`SIGTERM` o a un comando `shutdown` consentito. `Manifest started` significa che le risorse
+`SIGTERM` o a un comando `shutdown` consentito. Su un terminale dice che cosa avvia, poi
+mostra ciò che gli agent scrivono e una riga per ogni workload che diventa pronto, termina o
+fallisce:
+
+```text
+PyOrchestrate  orchestrator.yaml
+
+  system-disk  Deployment  1 replica
+  temp-disk    Deployment  1 replica
+
+  Commands  tcp://127.0.0.1:5555 (development)
+  Gateway   http://127.0.0.1:8001
+  Ctrl+C to stop, --verbose for the internal messages
+
+14:43:45  WARNING   system-disk  Low space on /: 7.7% free
+14:43:49  ✓ Ready   system-disk
+14:43:49  ✓ Ready   temp-disk
+```
+
+I messaggi del framework sotto `WARNING` sono solo nei
+[file di log](/it/learn/config_and_validation#logging): `--verbose` li mostra anche qui.
+
+In una pipe o in un servizio, stdout contiene solo `Manifest started`. Significa che le risorse
 sono state ammesse: le repliche potrebbero essere ancora in avvio, e il gateway risponde
 `409` finché una non è pronta. Con una sezione `commands` puoi seguirle da un altro terminale:
 
 ```bash
-pyorchestrate workload-status system-disk
+pyorchestrate status --watch
 ```
 
 Le modifiche fatte con comandi come `scale` non vengono scritte nel file: durano fino al
@@ -240,7 +266,7 @@ fa le stesse modifiche da un modulo.
 | Opzione | Descrizione |
 |---|---|
 | `-f`, `--file` | Il manifest completo, non solo la parte modificata. Il valore predefinito è `orchestrator.yaml` |
-| `--socket` | Indirizzo dell'interfaccia di comando, `tcp://127.0.0.1:5555` per impostazione predefinita |
+| `--socket` | Indirizzo dell'interfaccia di comando. Senza, vale `PYORCHESTRATE_SOCKET` o la porta del manifest |
 | `--dry-run` | Mostra le modifiche senza applicarle |
 | `--prune` | Rimuove le risorse che non sono più nel file. Senza questa opzione, un file che rimuove qualcosa viene rifiutato e le risorse vengono elencate |
 | `--wait SECONDS` | Attende che ogni Deployment abbia tutte le repliche sulle impostazioni attuali, pronte da almeno 3 secondi. Allo scadere del tempo termina con `1` e non annulla nulla. Non attende i Job |

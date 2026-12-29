@@ -117,8 +117,8 @@ class RunConsole:
             word = f"{_TOLD[state.word]} {state.word:<7}"
             moment = time.strftime("%H:%M:%S", time.localtime(now))
             line = Text.assemble((moment, SOFT), "  ", (word, state.style), " ")
-            line.append_text(safe(name.ljust(self._width)))
-            show(line.append_text(safe(f"  {detail}" if detail else "")))
+            told = f"{name:<{self._width}}  {detail}" if detail else name
+            show(line.append_text(safe(told)))
 
     def stopping(self) -> None:
         """Tell that the agents were asked to stop: it can take some seconds."""
