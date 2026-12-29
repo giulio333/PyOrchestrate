@@ -10,11 +10,13 @@ Supported hints: ``str``, ``int``, ``float``, ``bool``, ``None``, ``list[T]``,
 "any JSON". ``bool`` is not accepted where ``int`` is expected, and ``int`` is
 accepted where ``float`` is expected. Subclasses of ``int`` and ``float``, such
 as ``IntEnum`` members or ``numpy.float64``, are accepted as their base type.
+NaN and the infinities are refused everywhere: JSON has no such numbers.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import math
 import types
 import typing
 from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
@@ -176,6 +178,7 @@ def _validate(value: Any, annotation: Any, path: str) -> None:
         _require(_is_number(value, int), value, annotation, path)
     elif annotation is float:
         _require(_is_number(value, (int, float)), value, annotation, path)
+        _require_finite(value, path)
     elif annotation is str:
         _require(isinstance(value, str), value, annotation, path)
     elif annotation is list or get_origin(annotation) is list:
@@ -205,6 +208,13 @@ def _require(ok: bool, value: Any, annotation: Any, path: str) -> None:
         )
 
 
+def _require_finite(value: Any, path: str) -> None:
+    """Refuse NaN and the infinities, which JSON has not."""
+    # Only a float: math.isfinite raises OverflowError for a huge int.
+    if isinstance(value, float) and not math.isfinite(value):
+        raise _Invalid(path, f"{value} is not a finite number")
+
+
 def _validate_list(value: Any, annotation: Any, path: str) -> None:
     _require(isinstance(value, list), value, annotation, path)
     args = get_args(annotation)
@@ -230,6 +240,7 @@ def _validate_dict(value: Any, annotation: Any, path: str) -> None:
 def _validate_any(value: Any, path: str) -> None:
     """Accept any JSON value (what a bare ``list`` / ``dict`` stands for)."""
     if value is None or type(value) in (bool, int, float, str):
+        _require_finite(value, path)
         return
     if isinstance(value, list):
         _validate_list(value, list, path)

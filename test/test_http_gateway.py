@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from http.client import HTTPConnection
 import json
+import math
 import multiprocessing
 import os
 from pathlib import Path
@@ -19,6 +20,7 @@ import uvicorn
 from PyOrchestrate import AgentTemplate, DeploymentSpec, ServiceSpec
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.capabilities import ServiceError, capability
+from PyOrchestrate.core.orchestrator.event_store import CAPABILITY_INVOKED
 from PyOrchestrate.web_interface.gateway import RouteSpec, create_gateway_app
 from test.test_internal_service import running_engine
 from test.test_workload_lifecycle import wait_for
@@ -499,6 +501,24 @@ def test_gateway_service_errors_and_replica_replacement(engine):
         assert status == 200 and replacement != first
         engine.capability_broker.close()
         error_response(invoke(port), 503, "service_unavailable")
+
+
+def test_a_result_that_is_not_finite_is_a_failed_call(engine):
+    class Stats(Worker):
+        @capability(description="Average response time")
+        def average(self) -> float:
+            return math.nan
+
+    engine.apply_service(ServiceSpec("reports", "worker"))
+    deploy(engine, "worker", Stats)
+    with serve(create_gateway_app(engine, [path_route("average")])) as port:
+        error_response(invoke(port, name="average"), 500, "invocation_failed")
+
+    # The caller is not told why: the history is.
+    store = engine.event_bus.event_store
+    (event,) = wait_for(lambda: store.last(10, event_name=CAPABILITY_INVOKED))
+    assert event.data["outcome"] == "500"
+    assert "at 'result': nan is not a finite number" in event.data["error"]
 
 
 def test_an_expected_error_that_cannot_be_written_keeps_the_form(engine):

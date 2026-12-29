@@ -67,6 +67,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written against `main`, remove the argument. See
   [Permissions](https://pyorchestrate.mintlify.app/learn/agents/capabilities#permissions).
 
+- **Breaking:** a capability that returns `NaN` or an infinity, alone or inside a list, a
+  dict or a dataclass, fails with a `500` that names the place, such as
+  `'result.mean': nan is not a finite number`: JSON has no such numbers. The call counted
+  as successful, then the web console answered `500` without a reason and
+  `pyorchestrate invoke --format json` printed text that is not JSON. An agent that calls it
+  with `call_service` received the number, and gets the error too. The HTTP gateway still
+  answers `invocation_failed`, and the history has the reason. When there is no value to
+  give, declare `float | None` and return `None`. The arguments of `pyorchestrate invoke`
+  are checked in the same way, with a `400`. See
+  [Supported types](https://pyorchestrate.mintlify.app/learn/agents/capabilities#supported-types).
+
 - Every public name has one import path, without `core`. `PyOrchestrate.agent` has the agent
   classes, `capability` and the errors, `PyOrchestrate.plugins` the plugins and
   `check_plugin`, `PyOrchestrate.config` the logger and validation settings.
