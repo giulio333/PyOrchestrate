@@ -67,6 +67,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cancelling Jobs and running them. The `stats` tool of the MCP server no longer says that
   it measures the orchestrator: it measures the agents.
 
+- **Breaking:** `AgentEntry.start_cancel_requested` is gone. Nothing read it: whether an
+  agent is being stopped is in its `state`.
+
 - A workload can wait for the ones it needs: `depends_on=["db", "migrate"]` in a
   `DeploymentSpec` or a `JobSpec`, `dependsOn` in a manifest. It starts when a Deployment
   has a ready replica and a Job has succeeded once, whatever the order they are applied in,

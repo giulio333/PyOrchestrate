@@ -529,11 +529,6 @@ class AgentEntry:
         instance.join(timeout=timeout)
         return True
 
-    @property
-    def start_cancel_requested(self) -> bool:
-        """Return whether startup cancellation was requested."""
-        return self._start_cancel_requested.is_set()
-
     def is_alive(self, attempt: AgentStartAttempt | None = None) -> bool:
         """
         Check if the agent instance is alive.
