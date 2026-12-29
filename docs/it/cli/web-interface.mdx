@@ -499,12 +499,13 @@ Ciò che manca viene segnalato nel punto in cui manca:
 |---|---|
 | `340 lines of sensors not received` | L'agent ha scritto più in fretta di quanto l'orchestrator potesse ricevere, e le ha scartate: non attende mai |
 | `340 lines skipped` | Sono arrivate più righe di quante la pagina potesse leggerne, mille alla volta, o mentre la sua scheda era nascosta |
-| `Earlier lines are in the log files` | L'orchestrator tiene le ultime 1000 righe di ogni agent, più i suoi ultimi 100 errori; la pagina ne contiene 5000 |
+| `Earlier lines are only in the log files, if they are on` | L'orchestrator tiene le ultime 1000 righe di ogni agent, più i suoi ultimi 100 errori; la pagina ne contiene 5000 |
 | `Added by the orchestrator` | L'agent non ha potuto dirlo da sé: perché è fallito, per esempio perché il suo processo è stato terminato, o che le sue ultime righe sono andate perse o potrebbero mancare |
 
 Le righe sono tenute in memoria e vanno perse quando l'orchestrator si arresta: dopo un nuovo avvio la
-pagina ricomincia da capo, e lo dice. I file di log contengono tutto ciò che gli agent hanno scritto,
-ma non il punto da cui è partito un crash né le righe aggiunte dall'orchestrator. Per sapere quanto a
+pagina ricomincia da capo, e lo dice. I file di log, se non li hai
+[disattivati](/it/learn/config_and_validation#senza-file-di-log), contengono tutto ciò che gli agent
+hanno scritto, ma non il punto da cui è partito un crash né le righe aggiunte dall'orchestrator. Per sapere quanto a
 lungo le righe vengono conservate, e cosa non viene raccolto, come `print()`, vedi
 [LogCollector](/it/advanced/orchestrator-internals/log-collector#cosa-viene-conservato).
 
