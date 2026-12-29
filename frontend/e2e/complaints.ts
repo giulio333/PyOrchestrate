@@ -10,20 +10,14 @@ export function complaints(page: Page): string[] {
     page.on('pageerror', error => found.push(String(error)));
     // Leaving a page aborts what it was still fetching: that is no complaint.
     let left = '';
-    // A reading may also date from before a move within the application.
-    let leaving = false;
     page.on('request', request => {
-        if (!request.isNavigationRequest()) return;
-        left = page.url();
-        leaving = true;
+        if (request.isNavigationRequest()) left = page.url();
     });
-    page.on('domcontentloaded', () => { leaving = false; });
     page.on('requestfailed', request => {
         const aborted = request.failure()?.errorText === 'net::ERR_ABORTED';
-        // The logs are given up with their page, and for those of other filters.
-        if (aborted && new URL(request.url()).pathname === '/api/logs') return;
+        // The console gives up a reading for a newer one, as when a page needs more of it.
+        if (aborted && new URL(request.url()).pathname.startsWith('/api/')) return;
         if (aborted && request.headers()['referer'] === left) return;
-        if (aborted && leaving && new URL(request.url()).pathname.startsWith('/api/')) return;
         found.push(`failed ${request.url()}`);
     });
     page.on('response', response => {

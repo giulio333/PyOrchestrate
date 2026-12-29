@@ -13,6 +13,7 @@ description: Come i messaggi degli agent diventano eventi, risposte alle capabil
 | `agent_ready` | `OrchestratorEvent.AGENT_READY` | `agent_name` |
 | `agent_close` | Ritira la readiness di un tentativo gestito | — |
 | `agent_heartbeat` | `OrchestratorEvent.AGENT_HEARTBEAT` | `agent_name` |
+| `agent_state` | Nessuno: conservato come [stato riportato](#stato-riportato) della replica | — |
 | `service_request` | Nessuno: passato al `CapabilityBroker` | — |
 | `capability_result` | Nessuno: passato al `CapabilityBroker` | — |
 | `agent_error` (o il vecchio `ERROR`) | `OrchestratorEvent.AGENT_ERROR` | `agent_name`, `error_message` |
@@ -103,6 +104,25 @@ L'attivazione di una nuova generazione rimuove i record di terminazione delle ge
 precedenti dello stesso nome di agent. Il router conserva quindi solo lo stato di terminazione
 attuale, senza accumulare una tupla a ogni riavvio.
 
+## Stato riportato
+
+Uno [stato](/it/learn/agents/reported-state) che un agent riporta arriva come `agent_state`. Non
+emette alcun evento e non è nello storico: di ogni replica viene conservato solo l'ultimo, in
+memoria.
+
+Ciò che un agent invia non ha un limite, e attende il suo turno sulla
+[linea dell'agent](/it/advanced/utilities/message-channel#la-linea-di-un-agent) con la sua
+readiness, i suoi heartbeat e le risposte delle sue capability. Per questo `report_state()`
+non invia mai da sé. Lascia lo stato a un thread dell'agent, avviato dalla prima chiamata, che
+invia l'ultimo al massimo una volta al secondo. Il primo parte subito, e ciò che resta parte
+dopo `on_close()`, prima di `agent_close`.
+
+L'orchestrator conserva gli stati per istanza, separati dagli snapshot dei workload: uno stato
+riportato non avvia una riconciliazione. L'avvio di un tentativo cancella lo stato dell'istanza,
+e la sua fine lo segna come concluso. Dopo ogni modifica il controller dice quali istanze contano
+ancora: quelle in esecuzione o che ripartiranno, e quella dell'ultima esecuzione di ogni Job, che
+altrimenti dimentica la sua istanza quando termina.
+
 ## Storico degli eventi
 
 Il costruttore accetta un `OrchestratorEventBus`, e ogni evento instradato passa da
@@ -146,5 +166,7 @@ per filtrare i messaggi di stato degli agent prima di smistarli.
 
 - `PyOrchestrate/core/orchestrator/message_router.py`
 - `PyOrchestrate/core/orchestrator/channel_handler.py`
+- `PyOrchestrate/core/orchestrator/reported_states.py`
+- `PyOrchestrate/core/agent/state_reports.py`
 - `PyOrchestrate/core/utilities/agent_line.py`
 - `PyOrchestrate/core/utilities/messaging.py`

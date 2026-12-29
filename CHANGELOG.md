@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   system. An agent that ends no longer waits, with the `fork` start method, for an
   orchestrator that is dead.
 
+- An agent can show how its work is going: `self.report_state(QueueState(pending=42))` takes
+  an instance of a dataclass with plain fields, and `Annotated[int, "text"]` describes one.
+  It can be called at every step of a loop: at most one state per second is sent, the last
+  one. The last state stays after a crash, marked as ended, until the replica starts again.
+  Read it with `Orchestrator.reported_state()`, `pyorchestrate reported-state`,
+  `GET /api/reported-state` or the `reported_state` tool of the MCP server. Every preset
+  allows the new `reported_state` command: add it to a set of `allowed_commands` of your own.
+  See [Reported state](https://pyorchestrate.mintlify.app/learn/agents/reported-state).
+
 - `invoke`, from the CLI, the web console or the MCP server, no longer waits up to 50
   ms after its capability has answered: a short call takes about 2 ms instead of 52.
   `MessageChannel` has `wake()`, which makes the `receive()` of a ROUTER return at once,

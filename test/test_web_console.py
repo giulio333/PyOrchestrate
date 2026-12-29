@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 import json
 from tempfile import TemporaryDirectory
 import time
@@ -16,6 +17,7 @@ from PyOrchestrate import (
     Orchestrator,
     __version__,
 )
+from PyOrchestrate.agent import BaseThreadAgent
 from PyOrchestrate.core.utilities import command_handler
 from PyOrchestrate.core.utilities.command_handler import (
     CommandException,
@@ -280,3 +282,64 @@ def test_connections_need_the_token():
 
     assert anonymous.status_code == 401
     assert known.status_code == 200, known.text
+
+
+@dataclass(frozen=True)
+class QueueState:
+    pending: int
+
+
+class Reporter(BaseThreadAgent):
+    def execute(self):
+        super().execute()
+        self.report_state(QueueState(3))
+        self.control_events.stop_event.wait(30)
+
+
+def test_the_reported_state_is_the_answer_of_the_command():
+    with running() as engine:
+        for name in ("one", "two"):
+            engine.apply(DeploymentSpec(name, AgentTemplate(Reporter), 1))
+        wait_for(lambda: len(engine.reported_state()) == 2)
+        with web(engine.config.command_zmq_address) as client:
+            every = client.get("/api/reported-state")
+            one = client.get("/api/reported-state", params={"workload": "one"})
+            other = client.get("/api/reported-state", params={"workload": "other"})
+        expected = send(engine, "reported_state")
+
+    assert every.status_code == 200, every.text
+    assert every.json() == expected
+    assert [item["workload"] for item in one.json()["replicas"]] == ["one"]
+    assert other.status_code == 404
+
+
+# Without `commands` it cannot tell a refusal from a command it does not have.
+@pytest.mark.parametrize("allowed", [{"commands", "ps"}, {"ps"}])
+def test_the_reported_state_not_allowed(allowed):
+    with running(allowed) as engine:
+        with web(engine.config.command_zmq_address) as client:
+            response = client.get("/api/reported-state")
+
+    assert response.status_code == 403
+    assert response.json() == {
+        "detail": "The orchestrator does not allow reported_state: add it to its "
+        "command permissions."
+    }
+
+
+def test_the_reported_state_of_an_earlier_orchestrator(monkeypatch):
+    earlier = CommandPermissions.ALL_COMMANDS - {"reported_state"}
+    monkeypatch.setattr(CommandPermissions, "ALL_COMMANDS", earlier)
+    with running() as engine:
+        with web(engine.config.command_zmq_address) as client:
+            response = client.get("/api/reported-state")
+
+    assert response.status_code == 501
+    assert "which has no reported_state command" in response.json()["detail"]
+
+
+def test_the_reported_state_needs_the_token():
+    with running() as engine:
+        address = engine.config.command_zmq_address
+        with web(address, enable_auth=True, auth_token="secret") as client:
+            assert client.get("/api/reported-state").status_code == 401

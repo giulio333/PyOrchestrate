@@ -161,6 +161,21 @@ test('a reading cut off by leaving for another document is no complaint', async 
     expect(found).toEqual([]);
 });
 
+test('a reading given up for a page that needs more is no complaint', async ({ page, console }) => {
+    const found = complaints(page);
+    await page.goto(console.url);
+    await expect(page.getByRole('region', { name: 'Runs over time' })).toBeVisible();
+    // Still unanswered when the Map asks for the connections too.
+    await page.route('**/api/workloads', () => {});
+    await page.waitForRequest('**/api/workloads');
+    const failed = page.waitForEvent('requestfailed');
+    await link(page, 'Map').click();
+    expect((await failed).url()).toBe(`${console.url}/api/workloads`);
+    await page.unroute('**/api/workloads');
+    await expect(page.getByRole('region', { name: 'Connections' })).toBeVisible();
+    expect(found).toEqual([]);
+});
+
 test('a workload is named by the address, slashes included', async ({ page, console }) => {
     await page.goto(`${console.url}/workloads/reports/night%20shift`);
     // There is none of that name, and the page says which was asked for.

@@ -7,7 +7,15 @@ import multiprocessing
 import signal
 import time
 from abc import ABC, abstractmethod
-from typing import final, Protocol, Literal, Optional, TypeAlias, Any
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Literal,
+    Optional,
+    Protocol,
+    TypeAlias,
+    final,
+)
 from enum import Enum
 from functools import partial
 from dataclasses import dataclass
@@ -17,6 +25,11 @@ from PyOrchestrate.core.attempt import (
     AttemptOutcome,
     OutcomeKind,
     OutcomeWriter,
+)
+from PyOrchestrate.core.agent.state_reports import (
+    StateReport,
+    StateReports,
+    read_state,
 )
 from PyOrchestrate.core.base.base import BaseClass
 from PyOrchestrate.core.utilities.event import AgentEvent
@@ -32,6 +45,9 @@ from PyOrchestrate.core.capabilities.errors import AgentStoppingError, Capabilit
 from PyOrchestrate.core.base.base import _logging_level
 from PyOrchestrate.core.logs.outlet import AgentLogs
 from PyOrchestrate.utilities.logguru import _LoggerDefaults
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 
 class AgentTerminationStatus(Enum):
@@ -279,6 +295,7 @@ class BaseAgent(BaseClass, ABC):
         self._pyorchestrate_logs: AgentLogs | None = None
         self._execution_completed = False
         self._pyorchestrate_progress = _ProgressReports()
+        self._pyorchestrate_state = StateReports()
 
         self.start_time = 0
         """Timestamp when the agent started running."""
@@ -385,6 +402,42 @@ class BaseAgent(BaseClass, ABC):
             message.payload["progress"] = whole
             self.send_message(message)
 
+    def report_state(self, state: "DataclassInstance") -> None:
+        """Show how the work is going, in the web console, the CLI, HTTP and MCP.
+
+        Every call replaces the whole state. It can be called at every step of a
+        loop: it does not wait, and at most one state per second is sent, the last
+        one. The last state of an agent that ends is always sent, and stays visible
+        until the replica starts again or is removed.
+
+        Without an orchestrator the state is checked and nothing is sent. The same
+        goes for a call made in ``__init__``, in ``on_stop()`` of a process agent
+        or in a process that the agent forks.
+
+        Args:
+            state: An instance of a dataclass. Its fields are ``int``, ``float``,
+                ``bool``, ``str`` or ``Literal``, each of them also with ``| None``;
+                ``Annotated[int, "Messages in the queue"]`` describes one. A string
+                longer than 500 characters is cut. Do not put secrets in it: every
+                permission preset lets a client read it.
+
+        Raises:
+            TypeError: If it is not an instance of a dataclass, or if a field has a
+                type that is not supported or a value of another type.
+            ValueError: If a value is NaN or infinite.
+        """
+        self._pyorchestrate_state.put(read_state(state))
+
+    def _send_state(self, report: StateReport) -> None:
+        message = ServiceMessage.create_status(
+            sender=self.name,
+            status="success",
+            event_name=AgentEvent.AGENT_STATE.value,
+            generation_id=self.generation_id,
+        )
+        message.payload["report"] = report
+        self.send_message(message)
+
     def call_service(
         self,
         service: str,
@@ -446,6 +499,8 @@ class BaseAgent(BaseClass, ABC):
                 level = _logging_level(self.config.logger_config.level)
                 self.logger = self._pyorchestrate_logs.attach(self.logger, level)
             self._handle_start()
+            if self._attempt_key is not None:
+                self._pyorchestrate_state.open(self._send_state)
             if self.state_events is not None:
                 self.state_events.start_event.set()
 
@@ -501,6 +556,7 @@ class BaseAgent(BaseClass, ABC):
         cleanup = (
             server.stop if server is not None else None,
             self.on_close,
+            self._pyorchestrate_state.close,
             client.close if client is not None else None,
             partial(self.plugin_manager.finalize_plugins, raise_errors=True),
             self._handle_stop,

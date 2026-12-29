@@ -37,6 +37,10 @@ from PyOrchestrate.core.workloads.spec import (
 )
 from PyOrchestrate.core.workloads.state import WorkloadSnapshot
 from PyOrchestrate.core.attempt import OutcomeKind
+from PyOrchestrate.core.orchestrator.reported_states import (
+    ReportedState,
+    ReportedStates,
+)
 from PyOrchestrate.core.orchestrator.resources import Resources
 from PyOrchestrate.core.orchestrator.runtime_monitor import TerminalAttempt
 from PyOrchestrate.core.orchestrator.memory import (
@@ -476,6 +480,9 @@ class Orchestrator(BaseClass):
             key, ready=ready
         )
         self.message_router.on_progress = self._controller.report_progress
+        self._reported_states = ReportedStates()
+        self.message_router.on_state = self._reported_states.report
+        self._controller.on_instances = self._reported_states.keep
         self.lifecycle_manager.on_stop_requested = self.capability_broker.stop_requested
 
         # Initialize plugin manager for centralized plugin management
@@ -563,6 +570,7 @@ class Orchestrator(BaseClass):
         entry._generation_id = key.generation - 1
         entry.log_target = self._log_target
         entry.log_pool = self._log_pool
+        self._reported_states.launched(key, workload.name, name)
         attempt = self.lifecycle_manager.prepare_start(name)
 
         def inputs():
@@ -589,6 +597,7 @@ class Orchestrator(BaseClass):
         # What it said last must be handled while the attempt still counts. The
         # monitor has done it already, except for an attempt that never started.
         self.msg_channel.finish(terminal.key)
+        self._reported_states.ended(terminal.key)
         entry = self.memory.get_agent(name)
         if entry is None:
             return
@@ -999,6 +1008,23 @@ class Orchestrator(BaseClass):
     def workload(self, name: str) -> WorkloadSnapshot:
         """Return the latest published status of a named workload."""
         return self._controller.inspect(name)
+
+    def reported_state(self, workload: str | None = None) -> tuple[ReportedState, ...]:
+        """Return what the agents said last with ``report_state()``.
+
+        There is one for each replica that reported something, in the order they
+        started. The one of an attempt that ended stays until the replica starts
+        again or is removed; of a Job, until it is run again.
+
+        Args:
+            workload: Only the replicas of this one.
+
+        Raises:
+            KeyError: If no workload has this name.
+        """
+        if workload is not None:
+            self._controller.inspect(workload)
+        return self._reported_states.read(workload)
 
     def _require_admissions(self) -> None:
         if self._monitor_thread is None or self._controller.closed.is_set():

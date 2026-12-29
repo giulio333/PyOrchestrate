@@ -368,6 +368,16 @@ def create_server(
         """Return a workload's desired state, execution status and template revisions."""
         return send("workload_status", [name])
 
+    @server.tool(name="reported_state", annotations=_READ_ONLY)
+    def reported_state(workload: Optional[str] = None) -> Dict[str, Any]:
+        """Return the application state that agents report about their own work.
+
+        It is what each replica claimed last, with the time ("at", in seconds since
+        the epoch) and the meaning of the fields. "ended" marks what is left of an
+        attempt that is over. A replica that never reported is not listed.
+        """
+        return send("reported_state", [workload] if workload else [])
+
     @server.tool(name="stats", annotations=_READ_ONLY)
     def stats() -> Dict[str, Any]:
         """Return CPU, memory, threads and uptime of the orchestrator and each agent."""

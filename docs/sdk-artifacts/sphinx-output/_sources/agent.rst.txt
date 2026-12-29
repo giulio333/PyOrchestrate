@@ -21,6 +21,11 @@ PyOrchestrate.core.agent.pool_agent
 
 .. automodule:: PyOrchestrate.core.agent.pool_agent
 
+PyOrchestrate.core.agent.state_reports
+--------------------------------------
+
+.. automodule:: PyOrchestrate.core.agent.state_reports
+
 PyOrchestrate.core.agent.description
 ------------------------------------
 
