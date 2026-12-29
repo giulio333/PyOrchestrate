@@ -5,93 +5,52 @@ from __future__ import annotations
 from queue import SimpleQueue
 import threading
 import time
-from datetime import datetime
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Optional
 
-from PyOrchestrate.core.capabilities.declaration import (
-    CapabilitySpec,
-    collect_capabilities,
-)
+from PyOrchestrate.core.capabilities.declaration import collect_capabilities
 from PyOrchestrate.core.capabilities.errors import (
     AgentStoppingError,
     CapabilityError,
     ServiceError,
-    fields_of,
+    checked_error,
 )
-from PyOrchestrate.core.utilities.event import AgentEvent
-from PyOrchestrate.core.utilities.messaging import ServiceMessage
+from PyOrchestrate.core.messages import CallError, CapabilityCall, CapabilityResult
 
 if TYPE_CHECKING:
     # base_agent imports this module: a runtime import here would be a cycle.
     from PyOrchestrate.core.agent.base_agent import BaseAgent
 
-__all__ = ["CapabilityServer", "capability_request"]
+__all__ = ["CapabilityServer"]
 
 # Seconds for a reply to be sent, beyond the deadline of its call.
 _REPLY_MARGIN = 0.5
 
 
-def capability_request(
-    request_id: str,
-    capability: str,
-    args: dict[str, Any],
-    deadline: float,
-    *,
-    acknowledge_expiry: bool = False,
-) -> ServiceMessage:
-    """Build the message that asks an agent to run one of its capabilities.
-
-    Args:
-        request_id: Identifier the reply carries back.
-        capability: Name of the capability (the method name).
-        args: Arguments by name, as decoded from JSON.
-        deadline: Absolute ``time.time()`` after which the request must not
-            be executed any more.
-        acknowledge_expiry: Report an expired queued request so the broker can
-            release its execution reservation.
-
-    Returns:
-        A ``COMMAND`` message from ``"orchestrator"``.
-    """
-    return ServiceMessage(
-        sender="orchestrator",
-        type="COMMAND",
-        payload={
-            "request_id": request_id,
-            "capability": capability,
-            "args": args,
-            "deadline": deadline,
-            "acknowledge_expiry": acknowledge_expiry,
-        },
-        timestamp=datetime.now(),
-    )
-
-
 class CapabilityServer:
-    """Daemon thread that runs the capability requests of one agent.
+    """Daemon thread that runs the capability calls of one agent.
 
-    Requests are taken from ``calls`` one at a time and answered through the
-    agent with a ``capability_result`` status message. A request whose deadline has
-    passed is dropped without calling the method. An exception in the method becomes
-    an error reply, with the ``reason`` and the data of a :class:`ServiceError`; the
-    thread keeps serving. It sleeps until there is a request.
+    Calls are taken from ``calls`` one at a time and answered through the agent with
+    a ``CapabilityResult``. A call whose deadline has passed is dropped without
+    running the method. An exception in the method becomes the error of the answer,
+    with the ``reason`` and the data of a :class:`ServiceError`; the thread keeps
+    serving. It sleeps until there is a call.
     """
 
     def __init__(
-        self, agent: BaseAgent, calls: SimpleQueue[ServiceMessage | None]
+        self, agent: BaseAgent, calls: SimpleQueue[CapabilityCall | None]
     ) -> None:
         """Prepare the server; nothing runs until :meth:`start`.
 
         Args:
             agent: The agent whose capabilities are served.
-            calls: Where the requests arrive, from the link of the agent. None ends
-                the serving.
+            calls: Where the calls arrive, from the link of the agent. None ends the
+                serving.
         """
         self._agent = agent
         self._calls = calls
         self._specs = collect_capabilities(type(agent))
-        # Taken by the worker between receiving a request and starting it, and
-        # by stop(): a request is either dropped or seen as in progress.
+        # Taken by the worker between receiving a call and starting it, and by
+        # stop(): a call is either dropped or seen as in progress.
         self._lock = threading.Lock()
         self._stopping = False
         self._busy_until: Optional[float] = None
@@ -100,14 +59,14 @@ class CapabilityServer:
         )
 
     def start(self) -> None:
-        """Start serving requests."""
+        """Start serving calls."""
         self._thread.start()
 
     def stop(self) -> None:
-        """Stop taking requests and wait for the call in progress, if any.
+        """Stop taking calls and wait for the one in progress, if any.
 
-        The wait lasts at most until the deadline of that call. Requests still
-        in the queue are not executed. A thread still alive after the wait is
+        The wait lasts at most until the deadline of that call. Calls still in the
+        queue are not executed. A thread still alive after the wait is
         left behind (it is a daemon) with a warning.
         """
         with self._lock:
@@ -129,84 +88,56 @@ class CapabilityServer:
             )
 
     def _serve(self) -> None:
-        while (msg := self._calls.get()) is not None:
+        while (call := self._calls.get()) is not None:
             with self._lock:
                 if self._stopping:
                     return
-                deadline = self._deadline_of(msg.payload)
-                if time.time() >= deadline:
+                if time.time() >= call.deadline:
                     self._agent.logger.debug(
-                        f"[{self._agent.name}] Dropped expired capability request "
-                        f"{msg.payload.get('request_id')}."
+                        f"[{self._agent.name}] Dropped expired capability call "
+                        f"{call.request_id}."
                     )
-                    if msg.payload.get("acknowledge_expiry"):
-                        self._reply(
-                            msg.payload.get("request_id"), ok=False, expired=True
-                        )
+                    # The orchestrator counts this agent as busy until it knows.
+                    self._agent.send_message(
+                        CapabilityResult(call.request_id, expired=True)
+                    )
                     continue
-                self._busy_until = deadline
+                self._busy_until = call.deadline
             try:
-                self._handle(msg.payload)
+                self._agent.send_message(self._run(call))
             except Exception:
                 self._agent.logger.exception(
-                    f"[{self._agent.name}] Could not answer a capability request."
+                    f"[{self._agent.name}] Could not answer a capability call."
                 )
             finally:
                 with self._lock:
                     self._busy_until = None
 
-    def _deadline_of(self, payload: dict[str, Any]) -> float:
-        deadline = payload.get("deadline")
-        if isinstance(deadline, (int, float)):
-            return float(deadline)
-        # No deadline given: allow the capability's own timeout from now.
-        spec = self._spec_of(payload)
-        return time.time() + (spec.timeout if spec is not None else _REPLY_MARGIN)
-
-    def _spec_of(self, payload: dict[str, Any]) -> Optional[CapabilitySpec]:
-        name = payload.get("capability")
-        return self._specs.get(name) if isinstance(name, str) else None
-
-    def _handle(self, payload: dict[str, Any]) -> None:
-        request_id = payload.get("request_id")
-        spec = self._spec_of(payload)
+    def _run(self, call: CapabilityCall) -> CapabilityResult:
         try:
+            spec = self._specs.get(call.capability)
             if spec is None:
-                name = payload.get("capability")
-                raise CapabilityError(f"Unknown capability '{name}'", 404)
-            arguments = spec.build_arguments(payload.get("args") or {})
+                raise CapabilityError(f"Unknown capability '{call.capability}'", 404)
+            arguments = spec.build_arguments(call.args)
             value = getattr(self._agent, spec.name)(**arguments)
-            result = spec.encode_result(value)
+            return CapabilityResult(call.request_id, spec.encode_result(value))
         except Exception as error:
-            self._reply(request_id, ok=False, **self._told(error))
-        else:
-            self._reply(request_id, ok=True, result=result)
+            return CapabilityResult(
+                call.request_id,
+                error=_told(error),
+                stopping=isinstance(error, AgentStoppingError),
+            )
 
-    @staticmethod
-    def _told(error: Exception) -> dict[str, Any]:
-        """Return the fields of the reply for what a capability raised."""
-        if isinstance(error, ServiceError):
-            try:
-                return {"error": str(error), **fields_of(error)}
-            except (TypeError, ValueError) as invalid:
-                error = invalid
-        told: dict[str, Any] = {
-            "error_type": type(error).__name__,
-            "error": str(error),
-        }
-        if isinstance(error, AgentStoppingError):
-            # Only the orchestrator knows whether it was asked to, or stops by itself.
-            told["stopping"] = True
-        elif isinstance(error, CapabilityError) and error.interrupted:
-            told["interrupted"] = True
-        return told
 
-    def _reply(self, request_id: Any, *, ok: bool, **fields: Any) -> None:
-        msg = ServiceMessage.create_status(
-            sender=self._agent.name,
-            status="success" if ok else "error",
-            event_name=AgentEvent.CAPABILITY_RESULT.value,
-            generation_id=self._agent.generation_id,
-        )
-        msg.payload.update(request_id=request_id, ok=ok, **fields)
-        self._agent.send_message(msg)
+def _told(error: Exception) -> CallError:
+    """Return what the caller is told of an exception of a capability.
+
+    Only an expected error reaches it as it is.
+    """
+    if isinstance(error, ServiceError):
+        try:
+            return checked_error(error)
+        except (TypeError, ValueError) as invalid:
+            error = invalid
+    interrupted = isinstance(error, CapabilityError) and error.interrupted
+    return CallError(500, f"{type(error).__name__}: {error}", interrupted=interrupted)

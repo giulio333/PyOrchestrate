@@ -17,7 +17,12 @@ title: Message Channel
 
 ## The line of an agent
 
-The messages between an agent and its orchestrator do not use `MessageChannel`. Each attempt has a line, made by the `AgentHub` in `Orchestrator.msg_channel` for it alone, which carries messages both ways: status messages, capability requests, their results and the answers to `call_service`.
+The messages between an agent and its orchestrator do not use `MessageChannel`. Each attempt has a line, made by the `AgentHub` in `Orchestrator.msg_channel` for it alone, which carries messages both ways. They are the frozen dataclasses of `PyOrchestrate.core.messages`, one for each purpose:
+
+- **From the agent:** `AgentStarted`, `AgentReady`, `AgentClosing`, `Heartbeat`, `Progress` and `StateReport` tell how it is doing. A `call_service()` sends a `ServiceRequest`.
+- **From the orchestrator:** `ServiceReply` is the answer to a `ServiceRequest`. `CapabilityCall` runs a capability, and the agent answers with a `CapabilityResult`.
+
+A call that failed has a `CallError` in its answer, in place of the result. No message names its sender: `AgentHub.receive()` returns it with the `AttemptKey` of the attempt that has the line. What the orchestrator does with each one is in [MessageRouter](/advanced/orchestrator-internals/message-router#current-mapping).
 
 | Agent | Its end of the line | How a message travels |
 |---|---|---|
@@ -32,22 +37,23 @@ The agent receives its end as the `link` argument of the constructor. One thread
 - **An agent that sends without pause leaves room for the others.** At every turn the orchestrator reads a limited amount from each line.
 - **The messages of an attempt arrive in order**, in both directions, and those that a process wrote before it exited are handled before its termination is published.
 - **`send_message()` does not wait for the orchestrator.** A thread of the agent writes to the line. An agent that ends normally first waits until everything it sent is written, unless the orchestrator is dead; one that is killed loses what was not.
-- **What an agent sends is a copy**, so the payload has to be picklable, for thread agents too. Otherwise `send_message()` raises.
+- **What an agent sends is a copy**, so it has to be picklable, for thread agents too. Otherwise `send_message()` raises. What the orchestrator sends to a thread agent is not: the agent gets the same objects.
 
 The end of an agent is never told by its line. With the `fork` start method the processes hold copies of each other's sockets, so a line can stay open after its agent is gone: the [runtime monitor](/advanced/orchestrator-internals/runtime-monitor) watches the process instead. The final outcome of an attempt does not travel on the line either. It has a pipe of its own, because the messages of a line wait for each other: there, the ones before it could hold it up.
 
 On Windows a program can wait on 512 sockets at once, so an orchestrator has at most 511 process agents at the same time. One more fails to start, with an error that says so, and the others go on.
 
+Startup acknowledgement and cooperative stop control do not travel on the line. They use shared
+state/control events: `start_event` releases the startup wait and
+`stop_event` requests agent termination. Start and stop are not messages.
+
 ## ServiceMessage
+
+The commands from outside, those of the CLI, of the web console and of the MCP server, and their
+answers travel in this envelope:
 
 ```python
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
-
-status = ServiceMessage.create_status(
-    sender="worker",
-    status="ready",
-    event_name="agent_ready",
-)
 
 command = ServiceMessage.create_command(
     sender="client",
@@ -56,21 +62,12 @@ command = ServiceMessage.create_command(
 )
 ```
 
-When a `STATUS` message is sent through `BaseAgent.send_message()`, the agent's
-current `AttemptKey` is added automatically for managed runtimes. The router
-checks it before accepting a status or capability result. The numeric
-`generation_id` also remains in normal lifecycle status messages.
-
-Startup acknowledgement and cooperative stop control do not travel on the line. They use shared
-state/control events: `start_event` releases the startup wait and
-`stop_event` requests agent termination. Start and stop are not messages.
-
-The serialized envelope contains:
+Once serialized, it contains:
 
 | Field | Description |
 |---|---|
 | `sender` | Sender identifier |
-| `event_name` | Serialized value of `ServiceMessage.type`: `COMMAND` or `STATUS` |
+| `event_name` | Serialized value of `ServiceMessage.type`: `COMMAND` |
 | `payload` | Message-specific dictionary |
 | `timestamp` | ISO-formatted creation time |
 
@@ -82,7 +79,7 @@ The serialized envelope contains:
 from PyOrchestrate.core.utilities.messaging import MessageChannel
 
 channel = MessageChannel("thread")
-channel.send("ignored-for-queues", status)
+channel.send("ignored-for-queues", command)
 received = channel.receive(timeout=1.0)
 channel.close()
 ```

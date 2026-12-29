@@ -6,9 +6,14 @@ from PyOrchestrate.core.orchestrator.orchestrator import (
     OrchestratorEvent,
     RunMode,
 )
-from PyOrchestrate.core.agent import BaseProcessAgent
-from PyOrchestrate.core.utilities.event import AgentEvent
-from PyOrchestrate.core.utilities.messaging import ServiceMessage
+from PyOrchestrate import AgentTemplate, JobSpec
+from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
+
+LIFECYCLE = [
+    OrchestratorEvent.AGENT_STARTED,
+    OrchestratorEvent.AGENT_READY,
+    OrchestratorEvent.AGENT_TERMINATED,
+]
 
 
 # Dummy agent to simulate an actual agent instance.
@@ -37,74 +42,53 @@ class TestOrchestrator(unittest.TestCase):
         )
         self.orch.memory.add_agent = MagicMock(side_effect=self.orch.memory.add_agent)
 
+    def run_job(self, agent) -> None:
+        self.orch.start()
+        self.orch.apply(JobSpec("agent1", AgentTemplate(agent)))
+        self.orch.join()
+
     def test_handle_agent_message_events(self):
-        """
-        Verify that the orchestrator delegates agent messages to the message router,
-        and that the correct events are emitted as a result.
-        """
-        event_map = {
-            AgentEvent.AGENT_CLOSE.value: OrchestratorEvent.AGENT_TERMINATED,
-            AgentEvent.AGENT_START.value: OrchestratorEvent.AGENT_STARTED,
-            AgentEvent.AGENT_READY.value: OrchestratorEvent.AGENT_READY,
-        }
+        """The messages of an agent call who registered for their events.
 
-        for payload, expected_event in event_map.items():
-            self.orch.event_bus.event_manager.emit.reset_mock()  # type: ignore
-            msg = ServiceMessage.create_status(
-                sender="agent1",
-                status="success",
-                event_name=payload,
+        In any order: the callbacks run on several threads. The history keeps it.
+        """
+        called = []
+        for event in LIFECYCLE:
+            self.orch.register_event(
+                event, lambda agent_name, event=event: called.append(event)
             )
 
-            self.orch.message_router.route_agent_message(msg)
-            self.orch.event_bus.event_manager.emit.assert_called_with(  # type: ignore
-                expected_event, agent_name="agent1"
-            )
+        self.run_job(DummyAgent)
+
+        self.assertCountEqual(called, LIFECYCLE)
 
     def test_routed_agent_events_reach_the_event_store(self):
         """
         Routed lifecycle events must be recorded in history, not only delivered
         to the registered callbacks.
         """
-        for payload in (
-            AgentEvent.AGENT_START.value,
-            AgentEvent.AGENT_READY.value,
-            AgentEvent.AGENT_CLOSE.value,
-        ):
-            msg = ServiceMessage.create_status(
-                sender="agent1",
-                status="success",
-                event_name=payload,
-            )
-            self.orch.message_router.route_agent_message(msg)
+        self.run_job(DummyAgent)
 
         recorded = [
             record.event_name
             for record in self.orch.event_bus.get_history(agent_name="agent1")
         ]
-        self.assertEqual(
-            recorded,
-            [
-                OrchestratorEvent.AGENT_STARTED.value,
-                OrchestratorEvent.AGENT_READY.value,
-                OrchestratorEvent.AGENT_TERMINATED.value,
-            ],
+        lifecycle = [event.value for event in LIFECYCLE]
+        self.assertEqual([name for name in recorded if name in lifecycle], lifecycle)
+
+    def test_agent_error_is_recorded_once_with_error_severity(self):
+        class Failing(BaseThreadAgent):
+            def execute(self):
+                super().execute()
+                raise RuntimeError("boom")
+
+        self.run_job(Failing)
+
+        (record,) = self.orch.event_bus.get_history(
+            agent_name="agent1", event_type=OrchestratorEvent.AGENT_ERROR.value
         )
-
-    def test_routed_agent_error_is_recorded_with_error_severity(self):
-        msg = ServiceMessage.create_status(
-            sender="agent1",
-            status="error",
-            event_name=AgentEvent.AGENT_ERROR.value,
-            error="boom",
-        )
-
-        self.orch.message_router.route_agent_message(msg)
-
-        record = self.orch.event_bus.get_history(agent_name="agent1")[-1]
-        self.assertEqual(record.event_name, OrchestratorEvent.AGENT_ERROR.value)
         self.assertEqual(record.severity, "ERROR")
-        self.assertEqual(record.data["error_message"], "boom")
+        self.assertIn("boom", record.data["error_message"])
 
     # def test_start_call(self):
     #     """

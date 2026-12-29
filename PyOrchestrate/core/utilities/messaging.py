@@ -7,7 +7,7 @@ import threading
 import uuid
 from datetime import datetime
 from dataclasses import dataclass
-from typing import Callable, Optional, Literal, Dict, Any, Protocol
+from typing import Callable, Optional, Literal, Dict, Any, Protocol, TypeVar
 import zmq
 
 # Constants
@@ -88,7 +88,7 @@ def generate_request_id() -> str:
 @dataclass
 class ServiceMessage:
     sender: str
-    type: Literal["COMMAND", "STATUS"]
+    type: Literal["COMMAND"]
     payload: Dict[str, Any]  # Always a dict for consistency
     timestamp: datetime
 
@@ -250,39 +250,6 @@ class ServiceMessage:
             timestamp=datetime.now(),
         )
 
-    @classmethod
-    def create_status(
-        cls,
-        sender: str,
-        status: str,
-        event_name: Optional[str] = None,
-        error: Optional[str] = None,
-        generation_id: Optional[int] = None,
-    ) -> "ServiceMessage":
-        """Create a STATUS type ServiceMessage.
-
-        Args:
-            sender: Message sender identifier
-            status: Status message content
-            data: Optional additional data to include in the status message
-
-        Returns:
-            ServiceMessage instance with type="STATUS"
-        """
-        payload: Dict[str, Any] = {
-            "status": status,
-            "error": error or "",
-            "event": event_name or "",
-        }
-        if generation_id:
-            payload["generation_id"] = generation_id
-        return cls(
-            sender=sender,
-            type="STATUS",
-            payload=payload,
-            timestamp=datetime.now(),
-        )
-
     def __str__(self) -> str:
         return f"ServiceMessage(sender={self.sender}, type={self.type})"
 
@@ -374,10 +341,13 @@ class _Waker:
             self._writer.close()
 
 
-class MessageReceiver(Protocol):
+_Received = TypeVar("_Received", covariant=True)
+
+
+class MessageReceiver(Protocol[_Received]):
     """What a ``ChannelHandler`` reads its messages from."""
 
-    def receive(self, timeout: Optional[float]) -> Optional[ServiceMessage]: ...
+    def receive(self, timeout: Optional[float]) -> Optional[_Received]: ...
 
 
 class MessageChannel:
@@ -399,13 +369,14 @@ class MessageChannel:
     Example:
         >>> # Server mode (orchestrator)
         >>> server = MessageChannel('zmq_router', 'tcp://127.0.0.1:5555')
-        >>> msg = ServiceMessage('agent1', 'STATUS', 'running', datetime.now())
-        >>> server.send('target', msg)
-        >>> received = server.receive(timeout=1.0)
+        >>> request = server.receive(timeout=1.0)
+        >>> response = ServiceMessage.create_command_response('orchestrator', 'success')
+        >>> server.send('client', response)
 
         >>> # Client mode (CLI/web service)
         >>> client = MessageChannel('zmq_dealer', 'tcp://127.0.0.1:5555')
-        >>> response = client.send_and_receive(msg, timeout=5.0)
+        >>> request = ServiceMessage.create_command('client', 'ps')
+        >>> response = client.send_and_receive(request, timeout=5.0)
         >>> client.close()
     """
 

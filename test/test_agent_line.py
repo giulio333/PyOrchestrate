@@ -18,10 +18,10 @@ from loguru import logger
 import pytest
 
 from PyOrchestrate.core.attempt import AttemptKey
+from PyOrchestrate.core.messages import CapabilityCall, CapabilityResult, ServiceReply
 from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
 from PyOrchestrate.core.utilities import agent_line
 from PyOrchestrate.core.utilities.agent_line import AgentHub, AgentLink
-from PyOrchestrate.core.utilities.messaging import ServiceMessage
 
 METHODS = [
     method
@@ -40,34 +40,39 @@ def _refuse():
     raise ValueError("not here")
 
 
-def message(sender: str, content: object = None) -> ServiceMessage:
-    msg = ServiceMessage.create_status(sender, "success")
-    msg.payload["content"] = content
-    return msg
+Received = tuple[AttemptKey, CapabilityResult]
+"""What the hub returns for a `message`."""
 
 
-def call(content: object) -> ServiceMessage:
-    msg = message("orchestrator", content)
-    msg.payload["capability"] = "any"
-    return msg
+def message(content: object = None) -> CapabilityResult:
+    return CapabilityResult("any", content)
+
+
+def call(content: object) -> CapabilityCall:
+    return CapabilityCall("any", "any", {"content": content}, 0.0)
+
+
+def contents_of(received: list[Received], key: AttemptKey | None = None) -> list:
+    """Return what was received, from anyone or from one attempt."""
+    return [msg.result for sender, msg in received if key in (None, sender)]
 
 
 def new_key() -> AttemptKey:
     return AttemptKey(uuid4(), 1)
 
 
-def write_numbers(link: AgentLink, sender: str, count: int) -> None:
+def write_numbers(link: AgentLink, count: int) -> None:
     for number in range(count):
-        link.send(message(sender, number))
+        link.send(message(number))
     link.close()
 
 
-def answer_calls(link: AgentLink, sender: str, count: int) -> None:
+def answer_calls(link: AgentLink, count: int) -> None:
     calls = link.calls()
     for _ in range(count):
         msg = calls.get()
         assert msg is not None
-        link.send(message(sender, msg.payload["content"]))
+        link.send(message(msg.args["content"]))
     link.close()
 
 
@@ -75,7 +80,7 @@ def write_until_closed(link: AgentLink) -> None:
     content = bytes(10_000)
     try:
         while True:
-            link.send(message("a", content))
+            link.send(message(content))
             time.sleep(0.001)
     except ValueError:
         assert link.closed
@@ -83,7 +88,7 @@ def write_until_closed(link: AgentLink) -> None:
 
 
 def write_and_close(link: AgentLink) -> None:
-    link.send(message("a", bytes(BIG)))
+    link.send(message(bytes(BIG)))
     link.close()
 
 
@@ -91,8 +96,8 @@ def wait_for_a_call(link: AgentLink) -> None:
     assert link.calls().get() is None  # The line closes, and no call comes.
 
 
-def receive_all(hub: AgentHub, count: int, seconds: float = 20) -> list[ServiceMessage]:
-    received: list[ServiceMessage] = []
+def receive_all(hub: AgentHub, count: int, seconds: float = 20) -> list[Received]:
+    received: list[Received] = []
     deadline = time.monotonic() + seconds
     while len(received) < count and time.monotonic() < deadline:
         msg = hub.receive(timeout=0.1)
@@ -154,7 +159,7 @@ def hub():
 @pytest.fixture
 def receiving(hub):
     """Have a thread receive all the time, as the message router does."""
-    received: list[ServiceMessage] = []
+    received: list[Received] = []
     handler = ChannelHandler(hub, received.append, "Test", poll_timeout=0.05)
     handler.start()
     yield received
@@ -167,19 +172,17 @@ def receiving(hub):
 @pytest.mark.parametrize("method", METHODS)
 def test_messages_of_each_process_arrive_whole_and_in_order(hub, method):
     context = multiprocessing.get_context(method)
-    senders = ["a", "b", "c"]
+    keys = [new_key() for _ in range(3)]
     processes = [
-        context.Process(target=write_numbers, args=(hub.open(new_key()), name, 500))
-        for name in senders
+        context.Process(target=write_numbers, args=(hub.open(key), 500)) for key in keys
     ]
     for process in processes:
         process.start()
 
     received = receive_all(hub, 1500)
 
-    for name in senders:
-        numbers = [msg.payload["content"] for msg in received if msg.sender == name]
-        assert numbers == list(range(500))
+    for key in keys:
+        assert contents_of(received, key) == list(range(500))
     for process in processes:
         process.join(10)
         assert process.exitcode == 0
@@ -189,16 +192,15 @@ def test_message_larger_than_the_line_arrives_whole(hub):
     content = os.urandom(3_000_000)
     link = hub.open(new_key())
 
-    link.send(message("a", content))  # Nobody reads yet.
+    link.send(message(content))  # Nobody reads yet.
 
-    (received,) = receive_all(hub, 1)
-    assert received.payload["content"] == content
+    assert contents_of(receive_all(hub, 1)) == [content]
 
 
 def test_half_a_message_does_not_hold_up_the_others(hub):
     key = new_key()
     cut_short, other = hub.open(key), hub.open(new_key())
-    cut_short.send(message("cut short", "whole"))
+    cut_short.send(message("cut short"))
     cut_short.close()
     cut_short._line.sendall(struct.pack("!Q", 1000) + b"half")
     other.send(message("other"))
@@ -206,7 +208,7 @@ def test_half_a_message_does_not_hold_up_the_others(hub):
 
     received = receive_all(hub, 3)
 
-    assert sorted(msg.sender for msg in received) == ["cut short", "other", "thread"]
+    assert sorted(contents_of(received)) == ["cut short", "other", "thread"]
     ending = Thread(target=hub.finish, args=(key, 20))
     ending.start()
     assert receive_all(hub, 1, seconds=0.5) == []
@@ -220,31 +222,32 @@ def test_half_a_message_does_not_hold_up_the_others(hub):
 def test_agent_that_sends_a_lot_leaves_room_for_the_others(
     hub, chatty_process, quiet_process
 ):
-    chatty = hub.open(new_key(), chatty_process)
-    quiet = hub.open(new_key(), quiet_process)
+    chatty_key, quiet_key = new_key(), new_key()
+    chatty = hub.open(chatty_key, chatty_process)
+    quiet = hub.open(quiet_key, quiet_process)
     padding = bytes(1000)
     one_turn = agent_line._TURN_MESSAGES
     if chatty_process:
-        shortest = len(agent_line._frame(message("chatty", (0, padding))))
+        shortest = len(agent_line._frame(message((0, padding))))
         one_turn = agent_line._TURN_SIZE // shortest + 1
     for number in range(2000):
-        chatty.send(message("chatty", (number, padding)))
-    quiet.send(message("quiet"))
+        chatty.send(message((number, padding)))
+    quiet.send(message())
     quiet.close()
     time.sleep(0.2)  # Let the line of a chatty process fill up.
 
     received = receive_all(hub, 2001)
 
     # Both had something to say from the first turn.
-    assert [msg.sender for msg in received].index("quiet") <= one_turn
-    contents = [msg.payload["content"] for msg in received if msg.sender == "chatty"]
-    assert [number for number, _ in contents] == list(range(2000))
+    assert [key for key, _ in received].index(quiet_key) <= one_turn
+    numbers = [number for number, _ in contents_of(received, chatty_key)]
+    assert numbers == list(range(2000))
 
 
 def test_what_a_thread_agent_said_does_not_wait_for_a_new_message(hub):
     link = hub.open(new_key(), process=False)
     for number in range(500):
-        link.send(message("a", number))
+        link.send(message(number))
     received = 0
     started = time.monotonic()
 
@@ -252,6 +255,19 @@ def test_what_a_thread_agent_said_does_not_wait_for_a_new_message(hub):
         received += hub.receive(timeout=5) is not None
 
     assert time.monotonic() - started < 4
+
+
+@pytest.mark.parametrize("process", [True, False])
+def test_message_comes_with_the_attempt_that_sent_it(hub, process):
+    keys = new_key(), new_key()
+    links = [hub.open(key, process) for key in keys]
+
+    links[1].send(message("second"))
+    second = receive_all(hub, 1)
+    links[0].send(message("first"))
+
+    assert second == [(keys[1], message("second"))]
+    assert receive_all(hub, 1) == [(keys[0], message("first"))]
 
 
 def test_unreadable_message_is_reported_and_the_next_one_arrives(hub):
@@ -266,10 +282,10 @@ def test_unreadable_message_is_reported_and_the_next_one_arrives(hub):
             return lambda text: None
 
     link = hub.open(new_key())
-    link.send(message("a", Unreadable()))
+    link.send(message(Unreadable()))
     link.send(message("b"))
     handler = ChannelHandler(
-        hub, lambda msg: received.append(msg.sender), "Test", Logger(), 0.05
+        hub, lambda item: received.append(item[1].result), "Test", Logger(), 0.05
     )
     handler.start()
     deadline = time.monotonic() + 10
@@ -286,12 +302,12 @@ def test_unreadable_message_is_reported_and_the_next_one_arrives(hub):
 def test_what_a_thread_agent_sends_is_a_copy(hub):
     link = hub.open(new_key(), process=False)
     content = [1]
-    link.send(message("a", content))
+    link.send(message(content))
     content.append(2)
 
     received = hub.receive(timeout=1)
 
-    assert received is not None and received.payload["content"] == [1]
+    assert received is not None and received[1].result == [1]
 
 
 @pytest.mark.parametrize("process", [True, False])
@@ -299,10 +315,10 @@ def test_what_cannot_be_pickled_is_refused_where_it_is_sent(hub, process):
     link = hub.open(new_key(), process=process)
 
     with pytest.raises(Exception, match="pickle"):
-        link.send(message("a", lambda: None))
+        link.send(message(lambda: None))
     link.send(message("b"))
 
-    assert [msg.sender for msg in receive_all(hub, 1)] == ["b"]
+    assert contents_of(receive_all(hub, 1)) == ["b"]
 
 
 def test_link_of_a_thread_agent_cannot_reach_another_process(hub):
@@ -318,8 +334,8 @@ def test_each_process_gets_its_own_messages_whole_and_in_order(hub, method):
     context = multiprocessing.get_context(method)
     keys = {name: new_key() for name in ("a", "b", "c")}
     processes = [
-        context.Process(target=answer_calls, args=(hub.open(key), name, 500))
-        for name, key in keys.items()
+        context.Process(target=answer_calls, args=(hub.open(key), 500))
+        for key in keys.values()
     ]
     for process in processes:
         process.start()
@@ -329,9 +345,9 @@ def test_each_process_gets_its_own_messages_whole_and_in_order(hub, method):
 
     received = receive_all(hub, 1500)
 
-    for name in keys:
-        contents = [msg.payload["content"] for msg in received if msg.sender == name]
-        assert contents == [f"{name}{number}" for number in range(500)]
+    for name, key in keys.items():
+        told = [f"{name}{number}" for number in range(500)]
+        assert contents_of(received, key) == told
     for process in processes:
         process.join(10)
         assert process.exitcode == 0
@@ -350,7 +366,7 @@ def test_tell_does_not_wait_and_keeps_the_order_of_what_has_no_room(hub, receivi
     calls = link.calls()  # Only now somebody reads.
     arrived = [calls.get(timeout=20) for _ in contents]
 
-    assert [msg.payload["content"] for msg in arrived if msg] == contents
+    assert [msg.args["content"] for msg in arrived if msg] == contents
     assert took < 2
     # Nothing is left to write: waiting for room would only burn the processor.
     deadline = time.monotonic() + 5
@@ -370,7 +386,7 @@ def test_what_has_no_room_wakes_up_who_receives(hub):
     hub.tell(key, call(bytes(BIG)))
 
     msg = link.calls().get(timeout=10)
-    assert msg is not None and len(msg.payload["content"]) == BIG
+    assert msg is not None and len(msg.args["content"]) == BIG
     hub.close()
     handler.stop()
 
@@ -385,7 +401,7 @@ def test_send_that_fails_for_a_moment_loses_nothing(hub, receiving, code, times)
         hub.tell(key, call(number))
 
     arrived = [calls.get(timeout=5) for _ in range(5)]
-    assert [msg.payload["content"] for msg in arrived if msg] == list(range(5))
+    assert [msg.args["content"] for msg in arrived if msg] == list(range(5))
     wait_until(lambda: not hub._lines[key]._unwritten)
 
 
@@ -400,11 +416,11 @@ def test_system_without_memory_for_a_line_does_not_burn_the_processor(hub):
 
     assert 2 < failing.tried < 250 and turns < 250
     msg = others.get(timeout=5)
-    assert msg is not None and msg.payload["content"] == "in time"
+    assert msg is not None and msg.args["content"] == "in time"
     failing.times = 0
     turns_in(hub, seconds=0.2)
     msg = calls.get(timeout=5)
-    assert msg is not None and msg.payload["content"] == "late"
+    assert msg is not None and msg.args["content"] == "late"
     assert turns_in(hub, seconds=0.5) <= 6  # It sleeps again.
 
 
@@ -420,7 +436,7 @@ def test_line_that_cannot_be_written_any_more_is_closed(hub, receiving):
         hub.tell(key, call("too late"))
     hub.tell(other, call("in time"))
     msg = others.get(timeout=5)
-    assert msg is not None and msg.payload["content"] == "in time"
+    assert msg is not None and msg.args["content"] == "in time"
 
 
 def test_agent_waits_when_the_system_has_no_memory_for_its_line(hub):
@@ -429,10 +445,10 @@ def test_agent_waits_when_the_system_has_no_memory_for_its_line(hub):
         link._line, errno.ENOBUFS, times=3  # type: ignore[attr-defined]
     )
 
-    link.send(message("a", bytes(BIG)))
+    link.send(message(bytes(BIG)))
     link.send(message("b"))
 
-    assert [msg.sender for msg in receive_all(hub, 2)] == ["a", "b"]
+    assert contents_of(receive_all(hub, 2)) == [bytes(BIG), "b"]
 
 
 def test_many_threads_can_speak_to_the_same_agent(hub, receiving):
@@ -449,7 +465,7 @@ def test_many_threads_can_speak_to_the_same_agent(hub, receiving):
     calls = link.calls()
     arrived = [calls.get(timeout=20) for _ in range(200)]
 
-    told = [msg.payload["content"] for msg in arrived if msg]
+    told = [msg.args["content"] for msg in arrived if msg]
     for sender in range(4):
         numbers = [number for who, number, _ in told if who == sender]
         assert numbers == list(range(50))
@@ -466,15 +482,15 @@ def test_agent_that_does_not_read_holds_up_only_itself(hub, receiving):
     started = time.monotonic()
     for number in range(200):
         hub.tell(free, call(number))
-        links[1].send(message("free", number))
+        links[1].send(message(number))
         answer = calls.get(timeout=5)
-        assert answer is not None and answer.payload["content"] == number
+        assert answer is not None and answer.args["content"] == number
     assert time.monotonic() - started < 5
 
     deadline = time.monotonic() + 5
     while len(receiving) < 200 and time.monotonic() < deadline:
         time.sleep(0.01)
-    assert [msg.payload["content"] for msg in receiving] == list(range(200))
+    assert contents_of(receiving) == list(range(200))
 
 
 def test_requests_and_answers_go_to_who_waits_for_them(hub):
@@ -483,13 +499,13 @@ def test_requests_and_answers_go_to_who_waits_for_them(hub):
         link = hub.open(key, process=process)
         answers: list[object] = []
         calls = link.calls()
-        link.on_reply(lambda msg: answers.append(msg and msg.payload["content"]))
+        link.on_reply(lambda reply: answers.append(reply and reply.result))
 
-        hub.tell(key, message("orchestrator", "answer"))
+        hub.tell(key, ServiceReply("any", "answer"))
         hub.tell(key, call("request"))
 
         request = calls.get(timeout=5)  # Behind the answer.
-        assert request is not None and request.payload["content"] == "request"
+        assert request is not None and request.args["content"] == "request"
         assert answers == ["answer"]
 
 
@@ -499,7 +515,7 @@ def test_answer_to_a_thread_agent_needs_no_thread_to_carry_it(hub):
     carriers: list[Thread] = []
     link.on_reply(lambda msg: carriers.append(current_thread()))
 
-    hub.tell(key, message("orchestrator"))
+    hub.tell(key, ServiceReply("any"))
 
     assert carriers == [current_thread()]
 
@@ -513,7 +529,7 @@ def test_unreadable_message_does_not_end_the_reading_of_the_agent(hub, capfd):
     hub.tell(key, call("next"))
 
     msg = calls.get(timeout=5)
-    assert msg is not None and msg.payload["content"] == "next"
+    assert msg is not None and msg.args["content"] == "next"
     assert "not here" in capfd.readouterr().err
 
 
@@ -530,7 +546,7 @@ def test_default_timeout_of_the_sockets_does_not_close_a_line(hub):
     hub.tell(key, call("late"))
 
     msg = calls.get(timeout=5)
-    assert msg is not None and msg.payload["content"] == "late"
+    assert msg is not None and msg.args["content"] == "late"
 
 
 def test_line_made_of_tcp_works_too(monkeypatch):
@@ -544,7 +560,7 @@ def test_line_made_of_tcp_works_too(monkeypatch):
 
     monkeypatch.setattr(socket, "socketpair", tcp_pair)
     hub = AgentHub()
-    handler = ChannelHandler(hub, lambda msg: None, "Test", poll_timeout=0.05)
+    handler = ChannelHandler(hub, lambda received: None, "Test", poll_timeout=0.05)
     handler.start()
     try:
         key = new_key()
@@ -554,7 +570,7 @@ def test_line_made_of_tcp_works_too(monkeypatch):
         for content in (bytes(BIG), "small"):
             hub.tell(key, call(content))
             msg = calls.get(timeout=20)
-            assert msg is not None and msg.payload["content"] == content
+            assert msg is not None and msg.args["content"] == content
         assert nodelay
     finally:
         handler.stop()
@@ -568,15 +584,15 @@ def test_line_made_of_tcp_works_too(monkeypatch):
 def test_finish_waits_until_the_last_messages_are_handled(hub, process):
     handled: list[int] = []
 
-    def handle(msg: ServiceMessage) -> None:
+    def handle(received: Received) -> None:
         time.sleep(0.02)
-        handled.append(msg.payload["content"][0])
+        handled.append(received[1].result[0])
 
     key = new_key()
     link = hub.open(key, process=process)
     for number in range(10):
         # Together, more than what is read from a line at once.
-        link.send(message("a", (number, bytes(20_000))))
+        link.send(message((number, bytes(20_000))))
     handler = ChannelHandler(hub, handle, "Test", poll_timeout=0.05)
     handler.start()
     link.close()
@@ -592,14 +608,14 @@ def test_finish_waits_until_the_last_messages_are_handled(hub, process):
 def test_finish_waits_again_after_its_time_ran_out(hub, process):
     handled: list[int] = []
 
-    def handle(msg: ServiceMessage) -> None:
+    def handle(received: Received) -> None:
         time.sleep(0.2)
-        handled.append(msg.payload["content"])
+        handled.append(received[1].result)
 
     key = new_key()
     link = hub.open(key, process=process)
     for number in range(5):
-        link.send(message("a", number))
+        link.send(message(number))
     link.close()
     handler = ChannelHandler(hub, handle, "Test", poll_timeout=0.05)
     handler.start()
@@ -620,7 +636,7 @@ def test_nothing_is_kept_for_an_attempt_that_has_ended(hub, process):
     link.close()
 
     hub.finish(key, timeout=0)  # Nobody receives yet.
-    assert [msg.sender for msg in receive_all(hub, 1)] == ["a"]
+    assert contents_of(receive_all(hub, 1)) == ["a"]
     assert receive_all(hub, 1, seconds=0.3) == []
 
     kept = hub._lines, hub._threads, hub._local, hub._ending, hub._changed
@@ -668,7 +684,7 @@ def test_nothing_reaches_an_attempt_that_has_ended(hub, receiving, process):
     hub.tell(next_one, call("for the next one"))
 
     msg = calls.get(timeout=5)
-    assert msg is not None and msg.payload["content"] == "for the next one"
+    assert msg is not None and msg.args["content"] == "for the next one"
     assert calls.empty()
     assert link is not None
 
@@ -859,7 +875,7 @@ def test_log_sink_can_speak_while_one_agent_is_forked_and_another_opens(hub):
     spoke = []
 
     def speak() -> None:
-        spoke.append(ends_soon(lambda: talker.send(message("talker", "from a sink"))))
+        spoke.append(ends_soon(lambda: talker.send(message("from a sink"))))
 
     opening = Thread(target=hub.open, args=(new_key(),))
     with a_fork_waits(speak):
@@ -880,7 +896,7 @@ def test_fork_that_waits_stops_neither_the_receiver_nor_who_sends(hub, receiving
 
     with a_fork_waits():
         assert ends_soon(lambda: hub.finish(ended, timeout=60))
-        assert ends_soon(lambda: talker.send(message("talker")))
+        assert ends_soon(lambda: talker.send(message()))
         wait_until(lambda: receiving)
         assert ends_soon(hub.close)
 
@@ -892,7 +908,7 @@ def test_broken_line_stops_nobody_else(hub):
     broken._line.close()
     other.send(message("other"))
 
-    assert [msg.sender for msg in receive_all(hub, 1)] == ["other"]
+    assert contents_of(receive_all(hub, 1)) == ["other"]
     with pytest.raises(ValueError):
         hub.tell(key, call("anyone there?"))
     started = time.monotonic()
@@ -918,7 +934,7 @@ def test_link_without_an_orchestrator_drops_what_is_sent():
 @pytest.mark.parametrize("process", [True, False])
 def test_who_waits_is_told_that_the_line_has_closed(hub, process):
     link = hub.open(new_key(), process)
-    replies: SimpleQueue[ServiceMessage | None] = SimpleQueue()
+    replies: SimpleQueue[ServiceReply | None] = SimpleQueue()
     calls = link.calls()
     link.on_reply(replies.put)
 
@@ -948,7 +964,7 @@ def test_agents_beyond_what_the_system_can_watch_are_refused(monkeypatch):
     hub.finish(keys[0], timeout=0)
     receive_all(hub, 1, seconds=0.3)
     hub.open(new_key()).send(message("next"))
-    assert [msg.sender for msg in receive_all(hub, 1)] == ["next"]
+    assert contents_of(receive_all(hub, 1)) == ["next"]
     hub.close()
 
 
@@ -1020,7 +1036,7 @@ def test_wait_that_fails_does_not_end_the_reading(hub, monkeypatch):
 
     monkeypatch.setattr(hub._selector, "select", select_or_fail)
     handler = ChannelHandler(
-        hub, lambda msg: received.append(msg.sender), "Test", Logger(), 0.05
+        hub, lambda item: received.append(item[1].result), "Test", Logger(), 0.05
     )
     handler.start()
     failing.set()

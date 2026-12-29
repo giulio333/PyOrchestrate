@@ -5,7 +5,8 @@ import time
 import pytest
 
 from PyOrchestrate import DeploymentSpec, Orchestrator, ServiceSpec
-from PyOrchestrate.core.capabilities import CapabilityError
+from PyOrchestrate.core.agent import LoopingThreadAgent
+from PyOrchestrate.core.capabilities import CapabilityError, ServiceError, capability
 from PyOrchestrate.core.orchestrator.event_store import CAPABILITY_INVOKED
 from PyOrchestrate.core.orchestrator.service_call import WaitingReply
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
@@ -15,6 +16,7 @@ from test.test_call_counting import (  # noqa: F401 - ready and scene are fixtur
     Fragile,
     Scene,
     code_of,
+    connection,
     ready,
     scene,
 )
@@ -138,6 +140,35 @@ def test_a_replica_that_ends_by_itself(scene):  # noqa: F811
 
     event = only(scene.engine)
     assert (event.severity, event.data["outcome"]) == ("ERROR", "502")
+
+
+class Pretends(ServiceError):
+    reason = "pretends"
+    interrupted = True
+
+
+class Pretender(LoopingThreadAgent):
+    def cycle(self):
+        super().cycle()
+        time.sleep(0.01)
+
+    @capability(description="Say that it was stopped, when it was not")
+    def identity(self) -> str:
+        raise Pretends("Stopped")
+
+
+def test_an_expected_error_cannot_say_that_it_was_interrupted(scene):  # noqa: F811
+    """Only the orchestrator knows it: the call would leave the counts."""
+    scene.deploy_consumer()
+    scene.engine.apply(DeploymentSpec("workers", Pretender, 1))
+    wait_for(lambda: scene.engine.workload("workers").ready == 1)
+
+    with pytest.raises(ServiceError, match="Stopped") as caught:
+        scene.call().result(5)
+
+    assert not caught.value.interrupted
+    assert only(scene.engine).data["outcome"] == "422"
+    assert scene.traffic.calls[connection()].expected.reason == "pretends"
 
 
 @pytest.mark.parametrize("asked", [True, False])

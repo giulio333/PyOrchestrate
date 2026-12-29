@@ -21,6 +21,7 @@ from PyOrchestrate.core.agent.state_reports import (
     StateReports,
     read_state,
 )
+from PyOrchestrate.core.messages import AgentClosing, AgentReady, AgentStarted
 
 
 @dataclass(frozen=True)
@@ -294,6 +295,6 @@ def test_without_an_orchestrator_the_state_is_checked_and_not_sent():
     agent.start()
     agent.join(5)
 
-    assert not [item for item in messages if "report" in item.payload]  # type: ignore
+    assert messages == [AgentStarted(), AgentReady(), AgentClosing()]
     with pytest.raises(TypeError, match="must be an instance of a dataclass"):
         agent.report_state({"pending": 1})  # type: ignore[arg-type]

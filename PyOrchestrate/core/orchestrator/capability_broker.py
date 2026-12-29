@@ -12,16 +12,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from PyOrchestrate.core.attempt import AttemptKey
-from PyOrchestrate.core.capabilities import (
-    CapabilityError,
-    CapabilitySpec,
-    capability_request,
-)
+from PyOrchestrate.core.capabilities import CapabilityError, CapabilitySpec
 from PyOrchestrate.core.capabilities.errors import received_error
-from PyOrchestrate.core.capabilities.service import (
-    ServiceSpec,
-    valid_name,
-    MAX_SERVICE_TIMEOUT,
+from PyOrchestrate.core.capabilities.service import ServiceSpec, valid_name
+from PyOrchestrate.core.messages import (
+    CapabilityCall,
+    CapabilityResult,
+    ServiceRequest,
 )
 from PyOrchestrate.core.orchestrator.call_ledger import (
     Caller,
@@ -199,9 +196,9 @@ class CapabilityBroker:
             )
             return Traffic(self._ledger.calls(), dict(running), self._ledger.refusals())
 
-    def _refuse_unlocked(self, caller: Caller | None, service: Any, code: int) -> None:
+    def _refuse_unlocked(self, caller: Caller | None, service: str, code: int) -> None:
         """Count a Service call that will not reach a replica."""
-        if caller is not None and valid_name(service) and not self._closed:
+        if caller is not None and not self._closed:
             self._ledger.refused(caller, service, code, time.time())
 
     def _record(self, call: ServiceCall, outcome: Outcome) -> None:
@@ -283,92 +280,44 @@ class CapabilityBroker:
         return any(declared) if declared else None
 
     def route_service(
-        self, sender: str, key: AttemptKey, payload: dict[str, Any]
+        self, agent_name: str, key: AttemptKey, request: ServiceRequest
     ) -> None:
-        """Send an agent request to a replica or put it in line, without blocking."""
+        """Send an agent request to a replica or put it in line, without blocking.
+
+        An agent may call capabilities with side effects: it is the user's own code,
+        and the permissions are for callers from outside.
+
+        Raises:
+            ValueError: If a name is not one: nothing is counted or answered.
+                ``call_service()`` checks them, so the request was written by hand.
+        """
+        if not (valid_name(request.service) and valid_name(request.capability)):
+            raise ValueError("the Service and the capability must be names")
         with self._lock:
-            entry = self.memory.get_agent(sender)
+            entry = self.memory.get_agent(agent_name)
             if entry is None or entry.current_attempt_key != key:
                 return
-            request_id = payload.get("request_id")
-            if not isinstance(request_id, str) or not request_id:
-                return
-            deadline = payload.get("deadline")
-            now = time.time()
-            if (
-                not isinstance(deadline, (int, float))
-                or isinstance(deadline, bool)
-                or not deadline <= now + MAX_SERVICE_TIMEOUT
-            ):
-                error = CapabilityError("Invalid Service deadline", 400)
-                AgentReply(self.hub, key, request_id, now + 1).send(
-                    Outcome(error=error)
-                )
-                return
-            workload = entry.workload_name
-            caller = None if workload is None else Caller("workload", workload)
-            reply = AgentReply(self.hub, key, request_id, deadline)
+            invalid = None
             try:
-                call = self._agent_call(payload, reply, caller, key)
-            except CapabilityError as error:
-                self._refuse_malformed_unlocked(payload, reply, caller, error)
-                return
-            self._submit_unlocked(call)
-
-    def _refuse_malformed_unlocked(
-        self,
-        payload: dict[str, Any],
-        reply: AgentReply,
-        caller: Caller | None,
-        error: CapabilityError,
-    ) -> None:
-        """Count, record and answer a request that is not a call; it may have no names."""
-        service, capability = payload.get("service"), payload.get("capability")
-        if valid_name(service) and valid_name(capability):
+                args = json.loads(request.arguments)
+            except (ValueError, RecursionError):
+                args, invalid = {}, CapabilityError("Invalid Service arguments", 400)
+            workload = entry.workload_name
             call = ServiceCall(
-                service, capability, {}, False, reply, caller=caller, source="agent"
+                request.service,
+                request.capability,
+                args,
+                allow_side_effects=True,
+                reply=AgentReply(self.hub, key, request.request_id, request.deadline),
+                deadline=request.deadline,
+                caller=None if workload is None else Caller("workload", workload),
+                owner=key,
+                source="agent",
             )
-            self._reject_unlocked(call, error)
-        else:
-            self._refuse_unlocked(caller, service, error.code)
-            self._answer(reply, Outcome(error=error))
-
-    @staticmethod
-    def _agent_call(
-        payload: dict[str, Any],
-        reply: AgentReply,
-        caller: Caller | None,
-        key: AttemptKey,
-    ) -> ServiceCall:
-        """Read the request of an agent, which may call capabilities with side effects.
-
-        The agents are the user's own code: permissions are for callers from outside.
-        """
-        service, capability = payload.get("service"), payload.get("capability")
-        arguments = payload.get("arguments")
-        if not (
-            valid_name(service)
-            and valid_name(capability)
-            and isinstance(arguments, str)
-        ):
-            raise CapabilityError("Invalid Service request", 400)
-        try:
-            args = json.loads(arguments)
-        except (ValueError, RecursionError) as error:
-            raise CapabilityError("Invalid Service arguments", 400) from error
-        if not isinstance(args, dict):
-            raise CapabilityError("Expected capability arguments by name", 400)
-        return ServiceCall(
-            service,
-            capability,
-            args,
-            True,
-            reply,
-            deadline=reply.deadline,
-            caller=caller,
-            owner=key,
-            source="agent",
-        )
+            if invalid is None:
+                self._submit_unlocked(call)
+            else:
+                self._reject_unlocked(call, invalid)
 
     def submit(self, call: ServiceCall) -> None:
         """Take a Service call, whoever makes it, without blocking.
@@ -793,39 +742,33 @@ class CapabilityBroker:
                 waiting for waiting in self._queued if waiting.call.owner != key
             ]
 
-    def resolve(self, agent_name: str, payload: dict[str, Any]) -> None:
+    def resolve(self, key: AttemptKey, answer: CapabilityResult) -> None:
         """Hand an agent's answer to the call waiting for it.
 
         An answer for an unknown or expired call is dropped.
 
         Args:
-            agent_name: Name of the agent that answered.
-            payload: The ``capability_result`` payload.
+            key: The attempt that answered.
+            answer: What it says.
         """
-        request_id = str(payload.get("request_id"))
-        key = payload.get("attempt_key")
+        request_id = answer.request_id
         with self._lock:
-            if key is not None and self._executing.get(request_id) == key:
+            if self._executing.get(request_id) == key:
                 del self._executing[request_id]
             call = self._pending.get(request_id)
-            if call is None or call.agent_name != agent_name or call.key != key:
+            if call is None or call.key != key:
                 return
             del self._pending[request_id]
-            if payload.get("expired") or time.time() >= call.deadline:
+            if answer.expired or time.time() >= call.deadline:
                 self._finish(
                     call, error=self._lost(call, "Capability call timed out", 504)
                 )
-            elif payload.get("ok") is True:
-                self._finish(call, result=payload.get("result"))
-            elif (reason := payload.get("reason")) is not None:
-                text, data = str(payload.get("error")), payload.get("error_data")
-                self._finish(call, error=received_error(text, 422, reason, data))
+            elif answer.error is None:
+                self._finish(call, result=answer.result)
             else:
-                message = f"{payload.get('error_type')}: {payload.get('error')}"
-                error = CapabilityError(message, 500)
-                error.interrupted = payload.get("interrupted") is True or (
-                    payload.get("stopping") is True and key in self._asked_to_stop
-                )
+                error = received_error(answer.error)
+                if answer.stopping:
+                    error.interrupted = key in self._asked_to_stop
                 self._finish(call, error=error)
 
     def close(self) -> None:
@@ -896,12 +839,7 @@ class CapabilityBroker:
         deadline: float,
     ) -> None:
         try:
-            self.hub.tell(
-                key,
-                capability_request(
-                    request_id, spec.name, args, deadline, acknowledge_expiry=True
-                ),
-            )
+            self.hub.tell(key, CapabilityCall(request_id, spec.name, args, deadline))
         except Exception as error:
             self._executing.pop(request_id, None)
             self._fail_unlocked([request_id], f"agent line closed: {error}", 502)

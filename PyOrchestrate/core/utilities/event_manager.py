@@ -117,16 +117,14 @@ class EventManager:
         Exceptions raised by one callback do not prevent others from executing.
 
         The listeners are keyed by the enum member itself, so members sharing a
-        name across different enums stay independent: a callback registered for
-        `AgentEvent.AGENT_ERROR` is not invoked when
-        `OrchestratorEvent.AGENT_ERROR` is emitted.
+        name across different enums stay independent.
 
         Args:
             event (Enum): The Enum member identifying the event.
             callback (Callable): The function to be invoked when the event is emitted.
 
         Example:
-            >>> event_manager.register_event(AgentEvent.AGENT_START, on_agent_started)
+            >>> event_manager.register_event(OrchestratorEvent.AGENT_STARTED, on_agent_started)
         """
         # register the event if it doesn't exist
         if event not in self._listeners:
@@ -152,7 +150,7 @@ class EventManager:
             **kwargs: Keyword arguments passed to the callbacks.
 
         Example:
-            >>> event_manager.emit(AgentEvent.AGENT_START, agent_name="Agent_1")
+            >>> event_manager.emit(OrchestratorEvent.AGENT_STARTED, agent_name="Agent_1")
         """
         if self._shutdown:
             logger.warning(

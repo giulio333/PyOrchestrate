@@ -45,10 +45,6 @@ available. See [Event Bus](/advanced/orchestrator-internals/event-bus).
 - callbacks for the same event are submitted in registration order, but completion order is not guaranteed;
 - listeners are keyed by the enum member itself, so members that happen to share a name in different enums stay independent.
 
-<Note>
-`AgentEvent` and `OrchestratorEvent` overlap on `AGENT_READY`, `AGENT_TERMINATED`, `AGENT_ERROR` and `AGENT_HEARTBEAT`. A callback registered for `AgentEvent.AGENT_ERROR` is never invoked when the orchestrator emits `OrchestratorEvent.AGENT_ERROR`: register the member of the enum the source actually emits.
-</Note>
-
 ## Direct use
 
 ```python

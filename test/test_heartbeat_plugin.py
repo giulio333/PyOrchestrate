@@ -1,17 +1,22 @@
 from PyOrchestrate import AgentTemplate, DeploymentSpec
+from test.test_internal_service import running_engine
 from test.test_workload_lifecycle import wait_for
 
 """Unit tests for OrchestratorHeartbeatPlugin timeout detection."""
 
+import time
 import unittest
 
-from PyOrchestrate.core.agent import PeriodicThreadAgent
+import pytest
+
+from PyOrchestrate.core.agent import LoopingProcessAgent, PeriodicThreadAgent
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator
 from PyOrchestrate.core.plugins.heartbeat import (
     AgentHeartbeatTimerPlugin,
     OrchestratorHeartbeatPlugin,
 )
 from PyOrchestrate.core.plugins.plugin_protocols import PluginProtocol
+from PyOrchestrate.core.utilities.event import OrchestratorEvent
 
 
 class TestHeartbeatTimeoutReporting(unittest.TestCase):
@@ -157,6 +162,30 @@ class TestHeartbeatInjectionKeepsAgentPlugins(unittest.TestCase):
         instance = self._apply("own_heartbeat", PluggedAgent.Plugin(heartbeat=own))
         self.assertIsNot(instance.plugin.heartbeat, own)
         self.assertEqual(instance.plugin.heartbeat.send_every, own.send_every)
+
+
+class BeatingProcess(LoopingProcessAgent):
+    def cycle(self):
+        super().cycle()
+        time.sleep(0.01)
+
+
+@pytest.mark.parametrize("agent", [BeatingProcess, PluggedAgent])
+def test_the_heartbeats_of_the_plugin_reach_the_orchestrator(agent):
+    beat = AgentHeartbeatTimerPlugin(send_every=0.05, jitter=0)
+    template = AgentTemplate(agent, plugin=agent.Plugin(heartbeat=beat))
+    beats: list[str] = []
+    with running_engine() as engine:
+        engine.register_event(
+            OrchestratorEvent.AGENT_HEARTBEAT,
+            lambda agent_name: beats.append(agent_name),
+        )
+        engine.apply(DeploymentSpec("worker", template, 1))
+
+        # More than one: it goes on until the agent stops.
+        wait_for(lambda: len(beats) > 2)
+
+    assert set(beats) == {"worker"}
 
 
 if __name__ == "__main__":

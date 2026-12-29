@@ -1,15 +1,20 @@
 import unittest
-from unittest.mock import MagicMock, patch, call, ANY
+from unittest.mock import MagicMock, patch
 from datetime import datetime
 import time
 
 import pytest
 
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
-from PyOrchestrate.core.agent.base_agent import (
-    BaseAgent,
-    ServiceMessage,
+from PyOrchestrate.core.agent.base_agent import BaseAgent
+from PyOrchestrate.core.attempt import OutcomeKind
+from PyOrchestrate.core.messages import (
+    AgentClosing,
+    AgentReady,
+    AgentStarted,
+    Heartbeat,
 )
+from PyOrchestrate.core.utilities.messaging import ServiceMessage
 from PyOrchestrate.core.utilities.validation import (
     ConfigValidationError,
     ValidationPolicy,
@@ -17,7 +22,6 @@ from PyOrchestrate.core.utilities.validation import (
 )
 
 from PyOrchestrate.core.base.utilities import LoggerConfig
-from PyOrchestrate.core.utilities.event import AgentEvent  # nuovo import
 
 
 class TestBaseAgentConfig(unittest.TestCase):
@@ -196,21 +200,18 @@ class TestBaseAgent(unittest.TestCase):
         self.state_events.close_event.set.assert_called_once()
 
     def test_run_with_exception(self):
-        """Test run method with exception"""
+        """A failure is the outcome of the attempt, told once and not as a message."""
         self.agent.execute = MagicMock(side_effect=Exception("Test error"))
+        writer = self.agent._outcome_writer = MagicMock()
+
         self.agent.run()
+
         self.state_events.close_event.set.assert_called_once()
-        error_messages = [
-            call_args.args[0]
-            for call_args in self.link.send.call_args_list
-            if call_args.args[0].payload["status"] == "error"
-        ]
-        self.assertEqual(len(error_messages), 1)
-        self.assertEqual(
-            error_messages[0].payload["event"],
-            AgentEvent.AGENT_ERROR.value,
-        )
-        self.assertEqual(error_messages[0].payload["error"], "Test error")
+        writer.publish.assert_called_once()
+        (outcome,) = writer.publish.call_args.args
+        self.assertEqual(outcome.kind, OutcomeKind.FAILED)
+        self.assertIn("Test error", outcome.reason)
+        self.assertEqual(self.sent(), [AgentStarted(), AgentReady(), AgentClosing()])
 
     def test_on_stop_is_called(self):
         """Test on_stop method is called during stop."""
@@ -262,72 +263,20 @@ class TestBaseAgent(unittest.TestCase):
         self.agent.logger = MagicMock()
         self.agent.run()
 
-        # Verify that messages were sent to the orchestrator
-        expected_calls = [
-            call(ANY),  # AGENT_START
-            call(ANY),  # AGENT_READY
-            call(ANY),  # AGENT_CLOSE
-        ]
+        self.assertEqual(self.sent(), [AgentStarted(), AgentReady(), AgentClosing()])
 
-        self.link.send.assert_has_calls(expected_calls, any_order=False)
-
-        # Verify the content of the messages
-        calls = self.link.send.call_args_list
-        self.assertEqual(len(calls), 3)
-
-        # Check AGENT_START message
-        start_msg = calls[0].args[0]
-        self.assertEqual(start_msg.sender, "test_base_agent")
-        self.assertEqual(start_msg.type, "STATUS")
-        self.assertEqual(
-            start_msg.payload,
-            {"status": "success", "error": "", "event": AgentEvent.AGENT_START.value},
-        )
-
-        # Check AGENT_READY message
-        ready_msg = calls[1].args[0]
-        self.assertEqual(ready_msg.sender, "test_base_agent")
-        self.assertEqual(ready_msg.type, "STATUS")
-        self.assertEqual(
-            ready_msg.payload,
-            {"status": "success", "error": "", "event": AgentEvent.AGENT_READY.value},
-        )
-
-        # Check AGENT_CLOSE message
-        close_msg = calls[2].args[0]
-        self.assertEqual(close_msg.sender, "test_base_agent")
-        self.assertEqual(close_msg.type, "STATUS")
-        self.assertEqual(
-            close_msg.payload,
-            {"status": "success", "error": "", "event": AgentEvent.AGENT_CLOSE.value},
-        )
-
-    def test_send_message_adds_current_generation_to_application_status(self):
+    def test_send_message_leaves_the_message_as_it_is(self):
+        """Who sends it, the line knows: nothing is added."""
         self.agent.generation_id = 7
-        message = ServiceMessage.create_status(
-            sender=self.agent.name,
-            status="ready",
-            event_name=AgentEvent.AGENT_READY.value,
-        )
+        message = Heartbeat()
 
         self.agent.send_message(message)
 
-        sent_message = self.link.send.call_args.args[0]
-        self.assertEqual(sent_message.payload["generation_id"], 7)
+        self.link.send.assert_called_once_with(message)
+        self.assertEqual(vars(message), {})
 
-    def test_send_message_preserves_explicit_status_generation(self):
-        self.agent.generation_id = 7
-        message = ServiceMessage.create_status(
-            sender=self.agent.name,
-            status="ready",
-            event_name=AgentEvent.AGENT_READY.value,
-            generation_id=6,
-        )
-
-        self.agent.send_message(message)
-
-        sent_message = self.link.send.call_args.args[0]
-        self.assertEqual(sent_message.payload["generation_id"], 6)
+    def sent(self) -> list[object]:
+        return [sent.args[0] for sent in self.link.send.call_args_list]
 
 
 class TestServiceMessage(unittest.TestCase):
@@ -338,16 +287,14 @@ class TestServiceMessage(unittest.TestCase):
         timestamp = datetime.fromtimestamp(time.time())
         message = ServiceMessage(
             sender="test_agent",
-            type="STATUS",
-            payload={"event": "test_event", "message": "test message"},
+            type="COMMAND",
+            payload={"command": "ps", "args": []},
             timestamp=timestamp,
         )
 
         self.assertEqual(message.sender, "test_agent")
-        self.assertEqual(message.type, "STATUS")
-        self.assertEqual(
-            message.payload, {"event": "test_event", "message": "test message"}
-        )
+        self.assertEqual(message.type, "COMMAND")
+        self.assertEqual(message.payload, {"command": "ps", "args": []})
         self.assertEqual(message.timestamp, timestamp)
 
 
@@ -365,11 +312,11 @@ def test_channel_in_place_of_the_link_is_refused(flavour, replaced):
         WithItsOwnInit(name="old")
 
 
-class TestBaseAgentWithServiceMessage(unittest.TestCase):
-    """Test cases for BaseAgent with ServiceMessage functionality."""
+class TestAgentWithItsOwnSendMessage(unittest.TestCase):
+    """An agent can look at what it sends."""
 
     class TestAgent(BaseAgent):
-        """Test agent class with ServiceMessage support."""
+        """Keeps its messages."""
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
@@ -407,26 +354,16 @@ class TestBaseAgentWithServiceMessage(unittest.TestCase):
         )
         self.agent.logger = MagicMock()
 
-    def test_send_service_message(self):
-        """Test sending a ServiceMessage from the agent."""
-        timestamp = datetime.fromtimestamp(time.time())
-        message = ServiceMessage(
-            sender=self.agent.name,
-            type="STATUS",
-            payload={"event": "test_event", "message": "test message"},
-            timestamp=timestamp,
-        )
+    def test_every_message_goes_through_send_message(self):
+        self.agent.execute = lambda: self.agent.send_message(Heartbeat())
 
-        self.agent.send_message(message)
+        self.agent.run()
 
-        self.assertEqual(len(self.agent.sent_messages), 1)
-        sent_message = self.agent.sent_messages[0]
-        self.assertEqual(sent_message.sender, "test_service_agent")
-        self.assertEqual(sent_message.type, "STATUS")
         self.assertEqual(
-            sent_message.payload, {"event": "test_event", "message": "test message"}
+            self.agent.sent_messages,
+            [AgentStarted(), AgentReady(), Heartbeat(), AgentClosing()],
         )
-        self.assertEqual(sent_message.timestamp, timestamp)
+        self.link.send.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -18,7 +18,13 @@ import traceback
 import weakref
 
 from PyOrchestrate.core.attempt import AttemptKey
-from PyOrchestrate.core.utilities.messaging import ServiceMessage, _Waker
+from PyOrchestrate.core.messages import (
+    AgentMessage,
+    CapabilityCall,
+    OrchestratorMessage,
+    ServiceReply,
+)
+from PyOrchestrate.core.utilities.messaging import _Waker
 
 _HEADER = struct.Struct("!Q")
 """Before each message, its length."""
@@ -34,7 +40,7 @@ _SELECT_LIMIT = 512
 """How many sockets Windows can wait on at once."""
 
 
-def _frame(msg: ServiceMessage) -> bytes:
+def _frame(msg: AgentMessage | OrchestratorMessage) -> bytes:
     data = pickle.dumps(msg)
     return _HEADER.pack(len(data)) + data
 
@@ -120,8 +126,8 @@ class AgentLink:
 
     def __init__(self) -> None:
         self._closed = False
-        self._calls: SimpleQueue[ServiceMessage | None] = SimpleQueue()
-        self._on_reply: Callable[[ServiceMessage | None], None] | None = None
+        self._calls: SimpleQueue[CapabilityCall | None] = SimpleQueue()
+        self._on_reply: Callable[[ServiceReply | None], None] | None = None
 
     def __reduce__(self):
         return AgentLink, ()
@@ -131,24 +137,24 @@ class AgentLink:
         """Whether nothing else can be sent."""
         return self._closed
 
-    def send(self, msg: ServiceMessage) -> None:
+    def send(self, msg: AgentMessage) -> None:
         """Send a message to the orchestrator, from any thread, without waiting.
 
         Args:
-            msg: The message. It is copied, so its payload has to be picklable.
+            msg: The message. It is copied, so it has to be picklable.
 
         Raises:
             ValueError: If the link is closed.
         """
 
-    def calls(self) -> SimpleQueue[ServiceMessage | None]:
+    def calls(self) -> SimpleQueue[CapabilityCall | None]:
         """Return where the capability calls for this agent arrive.
 
         None is there once the line has closed: no others will come.
         """
         return self._calls
 
-    def on_reply(self, handler: Callable[[ServiceMessage | None], None]) -> None:
+    def on_reply(self, handler: Callable[[ServiceReply | None], None]) -> None:
         """Choose who gets the answers to the Service calls of this agent.
 
         Args:
@@ -162,9 +168,9 @@ class AgentLink:
         self._closed = True
         self._on_reply = None
 
-    def deliver(self, msg: ServiceMessage) -> None:
+    def deliver(self, msg: OrchestratorMessage) -> None:
         """Hand a message of the orchestrator to who waits for it."""
-        if "capability" in msg.payload:
+        if isinstance(msg, CapabilityCall):
             self._calls.put(msg)
         elif (handler := self._on_reply) is not None:
             handler(msg)
@@ -195,7 +201,7 @@ class ThreadLink(AgentLink):
         """Whether nothing else can be sent."""
         return self._closed or self._hub.closed
 
-    def send(self, msg: ServiceMessage) -> None:
+    def send(self, msg: AgentMessage) -> None:
         if self._closed:
             raise ValueError("The link of this agent is closed")
         self._hub._take(self, pickle.dumps(msg))
@@ -224,7 +230,7 @@ class ProcessLink(AgentLink):
     def __reduce__(self):
         return ProcessLink, (self._line,)
 
-    def send(self, msg: ServiceMessage) -> None:
+    def send(self, msg: AgentMessage) -> None:
         frame = _frame(msg)
         with self._lock:
             if self._closed:
@@ -235,11 +241,11 @@ class ProcessLink(AgentLink):
                 self._writer = writer
             self._unwritten.put(frame)
 
-    def calls(self) -> SimpleQueue[ServiceMessage | None]:
+    def calls(self) -> SimpleQueue[CapabilityCall | None]:
         self._start_reading()
         return super().calls()
 
-    def on_reply(self, handler: Callable[[ServiceMessage | None], None]) -> None:
+    def on_reply(self, handler: Callable[[ServiceReply | None], None]) -> None:
         super().on_reply(handler)
         self._start_reading()
 
@@ -432,7 +438,7 @@ class AgentHub:
         self._waker = _Waker()
         self._selector.register(self._waker.reader, selectors.EVENT_READ)
         # Used only by the thread that receives.
-        self._batch: deque[bytes | Event] = deque()
+        self._batch: deque[tuple[AttemptKey, bytes] | Event] = deque()
         self._no_memory: list[_Line] = []
         """Lines to write on again after a while."""
 
@@ -481,7 +487,7 @@ class AgentHub:
         self._waker.set()
         return link
 
-    def tell(self, key: AttemptKey, msg: ServiceMessage) -> None:
+    def tell(self, key: AttemptKey, msg: OrchestratorMessage) -> None:
         """Send a message to an agent, from any thread, without waiting for it.
 
         What does not fit in the line now is written by the thread that receives, as
@@ -489,7 +495,8 @@ class AgentHub:
 
         Args:
             key: The attempt to speak to.
-            msg: The message. Its payload has to be picklable.
+            msg: The message. It has to be picklable. An agent that runs in a thread
+                gets this very object, not a copy.
 
         Raises:
             ValueError: If the attempt has no line, or no longer.
@@ -505,8 +512,12 @@ class AgentHub:
                 self._changed.append(line)
             self._waker.set()
 
-    def receive(self, timeout: float | None) -> ServiceMessage | None:
+    def receive(self, timeout: float | None) -> tuple[AttemptKey, object] | None:
         """Return the next message of an agent, or None if there is none.
+
+        It comes with the attempt whose line carried it: an agent cannot pass for
+        another one. It is whatever the agent sent, even something else than an
+        ``AgentMessage``.
 
         Call it from one thread only, once done with the message before.
 
@@ -532,8 +543,9 @@ class AgentHub:
             if isinstance(item, Event):
                 item.set()
                 continue
+            key, data = item
             try:
-                return pickle.loads(item)
+                return key, pickle.loads(data)
             except Exception as error:
                 raise RuntimeError(
                     f"Unreadable message of an agent: {error}"
@@ -587,9 +599,9 @@ class AgentHub:
             self._local.setdefault(link, deque()).append(data)
         self._waker.set()
 
-    def _collect(self, timeout: float | None) -> list[bytes | Event]:
+    def _collect(self, timeout: float | None) -> list[tuple[AttemptKey, bytes] | Event]:
         """Take a little from everyone, so that nobody holds up the others."""
-        items: list[bytes | Event] = []
+        items: list[tuple[AttemptKey, bytes] | Event] = []
         with self._turn:
             with self._lock:
                 self._refuse_if_closed()
@@ -618,7 +630,7 @@ class AgentHub:
                         self._watch(line)
                     if events & selectors.EVENT_READ:
                         ending.pop(line, None)
-                        items += line.read()
+                        items += [(line.key, data) for data in line.read()]
                 except (EOFError, OSError):
                     # Only this line is broken. Its agent ends when its process does.
                     self._close(line)
@@ -626,7 +638,7 @@ class AgentHub:
                 for link, said in list(self._local.items()):
                     ending.pop(link, None)
                     for _ in range(min(len(said), _TURN_MESSAGES)):
-                        items.append(said.popleft())
+                        items.append((link.key, said.popleft()))
                     if not said:
                         del self._local[link]
             for ended, finished in ending.items():

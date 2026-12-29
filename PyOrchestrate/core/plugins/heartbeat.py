@@ -10,9 +10,9 @@ import threading
 import time
 from typing import Optional, TYPE_CHECKING, Set, Dict
 
+from PyOrchestrate.core.messages import Heartbeat
 from PyOrchestrate.core.plugins.plugin_protocols import PluginProtocol
-from PyOrchestrate.core.utilities.event import AgentEvent, OrchestratorEvent
-from PyOrchestrate.core.utilities.messaging import ServiceMessage
+from PyOrchestrate.core.utilities.event import OrchestratorEvent
 
 if TYPE_CHECKING:
     from PyOrchestrate.core.agent.base_agent import BaseAgent
@@ -339,8 +339,8 @@ class AgentHeartbeatTimerPlugin(PluginProtocol):
     Plugin that sends periodic heartbeat messages to the orchestrator.
 
     This plugin is designed to be used as an attribute in an agent's Plugin class.
-    It automatically starts a background timer thread that sends AGENT_HEARTBEAT
-    messages at regular intervals.
+    It automatically starts a background timer thread that sends a ``Heartbeat``
+    at regular intervals.
 
     Example:
         ```python
@@ -457,17 +457,7 @@ class AgentHeartbeatTimerPlugin(PluginProtocol):
         assert self._agent is not None
 
         try:
-            # Create heartbeat service message
-            heartbeat_message = ServiceMessage.create_status(
-                sender=self._agent.name,
-                status="success",
-                event_name=AgentEvent.AGENT_HEARTBEAT.value,
-                generation_id=self._agent.generation_id,
-            )
-
-            # Send through agent's send_message method
-            self._agent.send_message(heartbeat_message)
-
+            self._agent.send_message(Heartbeat())
         except Exception as e:
             # Log error but don't crash the heartbeat thread
             if hasattr(self._agent, "logger"):

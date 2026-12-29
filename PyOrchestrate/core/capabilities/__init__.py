@@ -8,11 +8,10 @@ from PyOrchestrate.core.capabilities.declaration import (
     collect_capabilities,
 )
 from PyOrchestrate.core.capabilities.errors import ServiceError
-from PyOrchestrate.core.capabilities.server import CapabilityServer, capability_request
+from PyOrchestrate.core.capabilities.server import CapabilityServer
 
 __all__ = [
     "capability",
-    "capability_request",
     "CapabilityError",
     "CapabilityServer",
     "CapabilitySpec",

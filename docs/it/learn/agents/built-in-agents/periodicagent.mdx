@@ -79,7 +79,7 @@ sequenceDiagram
     participant Orchestrator as Orchestrator
     participant Timer as PeriodicTimer
 
-    Agent->>Line: send(AGENT_START)
+    Agent->>Line: send(AgentStarted)
     Line->>Orchestrator: forward message
     Agent->>Config: validate_config()
     Agent->>ControlEvents: setup_event.wait()
@@ -88,7 +88,7 @@ sequenceDiagram
     deactivate ControlEvents
     Agent->>Agent: setup()
     Agent->>Timer: initialize PeriodicTimer
-    Agent->>Line: send(AGENT_READY)
+    Agent->>Line: send(AgentReady)
     Line->>Orchestrator: forward message
     Agent->>StateEvents: ready_event.set()
     Agent->>ControlEvents: execute_event.wait()
@@ -103,7 +103,7 @@ sequenceDiagram
         Timer-->>Agent: interval elapsed or stop requested
     end
     Agent->>Agent: on_close()
-    Agent->>Line: send(AGENT_CLOSE)
+    Agent->>Line: send(AgentClosing)
     Line->>Orchestrator: forward message
     Agent->>StateEvents: close_event.set()
 ```

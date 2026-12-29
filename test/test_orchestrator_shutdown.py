@@ -15,8 +15,8 @@ from PyOrchestrate.core.agent import (
 from PyOrchestrate.core.orchestrator.memory import AgentLifecycleState
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.utilities.command_handler import CommandHandler
-from PyOrchestrate.core.utilities.event import AgentEvent, OrchestratorEvent
-from PyOrchestrate.core.utilities.messaging import ServiceMessage
+from PyOrchestrate.core.messages import AgentClosing
+from PyOrchestrate.core.utilities.event import OrchestratorEvent
 
 
 class CooperativeWorker(LoopingThreadAgent):
@@ -316,14 +316,9 @@ def test_terminal_event_and_slot_release_are_once_per_key(orchestrator):
     entry = deploy(orchestrator, BlockingThreadWorker, "worker")
     try:
         entry.instance._handle_stop()
-        close_message = ServiceMessage.create_status(
-            sender="worker",
-            status="success",
-            event_name=AgentEvent.AGENT_CLOSE.value,
-            generation_id=entry.generation_id,
+        orchestrator.message_router.route_agent_message(
+            (entry.current_attempt_key, AgentClosing())
         )
-        close_message.payload["attempt_key"] = entry.current_attempt_key
-        orchestrator.message_router.route_agent_message(close_message)
         assert orchestrator.worker_pool.occupied_count == 1
         assert not orchestrator.event_bus.get_history(
             agent_name="worker", event_type=OrchestratorEvent.AGENT_TERMINATED.value

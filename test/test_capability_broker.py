@@ -11,10 +11,15 @@ import pytest
 from PyOrchestrate import AgentTemplate, DeploymentSpec, ServiceSpec
 from PyOrchestrate.core.agent import LoopingProcessAgent, LoopingThreadAgent
 from PyOrchestrate.core.capabilities import CapabilityError, capability
+from PyOrchestrate.core.messages import (
+    AgentClosing,
+    AgentReady,
+    CapabilityResult,
+    ServiceRequest,
+)
+from PyOrchestrate.core.orchestrator.call_ledger import Caller
 from PyOrchestrate.core.orchestrator.memory import AgentLifecycleState
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
-from PyOrchestrate.core.utilities.event import AgentEvent
-from PyOrchestrate.core.utilities.messaging import ServiceMessage
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
 from test.submitting import invoke
 
@@ -306,6 +311,68 @@ def test_call_past_its_deadline_on_arrival_is_504_and_never_sent(orch):
     assert not Slow.started.is_set()
 
 
+class ClockAhead(Sensors):
+    """Finds every call past its deadline, before the orchestrator does."""
+
+    def send_message(self, msg) -> None:
+        if isinstance(msg, CapabilityResult):
+            msg = CapabilityResult(msg.request_id, expired=True)
+        super().send_message(msg)
+
+
+def test_call_that_the_agent_found_expired_is_504():
+    with running({"sensors": ClockAhead}) as orch:
+        assert code_of(lambda: invoke(orch, "sensors", "current")) == 504
+        assert pending(orch) == 0
+
+
+def test_only_the_replica_that_runs_a_call_can_answer_it(orch):
+    """The line tells who answers: the number of the call is not enough."""
+    call = Call(orch, "slow", "wait", {"seconds": 0.5})
+    wait_for(Slow.started.is_set)
+    (request_id,) = orch.capability_broker._pending
+    other = orch.memory.get_agent("sensors").instance
+
+    other.send_message(CapabilityResult(request_id, "of another agent"))
+    # Its answer comes after that message, on the same line.
+    assert invoke(orch, "sensors", "current") == {"A": 41.0, "B": 18.0}
+
+    # The replica still counts as busy.
+    assert len(orch.capability_broker._executing) == 1
+    assert call.join().result == "done"
+
+
+@pytest.mark.parametrize("arguments", ["{", "[" * 100_000], ids=["cut", "deep"])
+def test_arguments_that_cannot_be_read_are_400(orch, arguments):
+    agent = orch.memory.get_agent("slow").instance
+    deadline = time.time() + 5
+
+    agent.send_message(ServiceRequest("r1", "valve", "open", arguments, deadline))
+    wait_for(lambda: orch.capability_broker.traffic().refusals)
+
+    refusals = orch.capability_broker.traffic().refusals
+    refused = refusals[Caller("workload", "slow"), "valve"]
+    assert (refused.count, refused.code) == (1, 400)
+    # The router goes on.
+    assert agent.call_service("valve", "open", {"zone": "A"}) == "open A"
+
+
+@pytest.mark.parametrize("service", [["valve"], 3, None], ids=repr)
+def test_request_without_a_name_is_logged_and_not_counted(orch, service):
+    """`call_service` checks the names: it takes a request written by hand."""
+    logs: list[str] = []
+    orch.logger.add(lambda line: logs.append(str(line)), level="ERROR")
+    agent = orch.memory.get_agent("slow").instance
+
+    agent.send_message(ServiceRequest("r1", service, "open", "{}", time.time() + 5))
+    # The answer to this one comes after that request, on the same line.
+    assert agent.call_service("valve", "open", {"zone": "A"}) == "open A"
+
+    (line,) = logs
+    assert "'slow'" in line and "ServiceRequest" in line
+    assert orch.capability_broker.traffic().refusals == {}
+
+
 def test_agent_dying_during_a_call_is_502_before_timeout(proc_orch):
     started = time.monotonic()
 
@@ -394,15 +461,17 @@ def test_shutdown_during_a_call_longer_than_agent_stop_timeout():
         assert code == 503
 
 
-def test_capability_result_is_not_an_unknown_event(orch):
+def test_capability_result_is_not_an_unknown_message(orch):
     warnings: list[str] = []
-    sink = orch.logger.add(lambda message: warnings.append(str(message)))
+    sink = orch.logger.add(
+        lambda message: warnings.append(str(message)), level="WARNING"
+    )
     try:
         invoke(orch, "sensors", "current", {}, allow_side_effects=False)
     finally:
         orch.logger.remove(sink)
 
-    assert not [line for line in warnings if "Unknown agent event" in line]
+    assert warnings == []
 
 
 def test_config_rejects_a_non_positive_limit():
@@ -432,12 +501,10 @@ def test_logical_close_withdraws_readiness_and_preserves_pending_reply():
         call = Call(orchestrator, "sensor", "held", {})
         try:
             assert entered.wait(1)
-            for event in (AgentEvent.AGENT_CLOSE, AgentEvent.AGENT_READY):
-                message = ServiceMessage.create_status(
-                    sender="sensor", status="success", event_name=event.value
+            for message in (AgentClosing(), AgentReady()):
+                orchestrator.message_router.route_agent_message(
+                    (entry.current_attempt_key, message)
                 )
-                message.payload["attempt_key"] = entry.current_attempt_key
-                orchestrator.message_router.route_agent_message(message)
 
             assert entry.is_alive()
             assert not broker.is_ready("sensor")

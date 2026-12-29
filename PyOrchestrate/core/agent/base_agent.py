@@ -27,16 +27,20 @@ from PyOrchestrate.core.attempt import (
     OutcomeWriter,
 )
 from PyOrchestrate.core.agent.state_reports import (
-    StateReport,
     StateReports,
     read_state,
 )
 from PyOrchestrate.core.base.base import BaseClass
-from PyOrchestrate.core.utilities.event import AgentEvent
+from PyOrchestrate.core.messages import (
+    AgentClosing,
+    AgentMessage,
+    AgentReady,
+    AgentStarted,
+    Progress,
+)
 from PyOrchestrate.core.plugins.plugin_manager import PluginManager
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
 from PyOrchestrate.core.utilities.agent_line import AgentLink
-from PyOrchestrate.core.utilities.messaging import ServiceMessage
 from PyOrchestrate.core.utilities.process_event import ProcessEvent
 from PyOrchestrate.core.capabilities.declaration import collect_capabilities
 from PyOrchestrate.core.capabilities.server import CapabilityServer
@@ -393,14 +397,7 @@ class BaseAgent(BaseClass, ABC):
             if whole == reports.sent:
                 return
             reports.sent = whole
-            message = ServiceMessage.create_status(
-                sender=self.name,
-                status="success",
-                event_name=AgentEvent.AGENT_PROGRESS.value,
-                generation_id=self.generation_id,
-            )
-            message.payload["progress"] = whole
-            self.send_message(message)
+            self.send_message(Progress(whole))
 
     def report_state(self, state: "DataclassInstance") -> None:
         """Show how the work is going, in the web console, the CLI, HTTP and MCP.
@@ -427,16 +424,6 @@ class BaseAgent(BaseClass, ABC):
             ValueError: If a value is NaN or infinite.
         """
         self._pyorchestrate_state.put(read_state(state))
-
-    def _send_state(self, report: StateReport) -> None:
-        message = ServiceMessage.create_status(
-            sender=self.name,
-            status="success",
-            event_name=AgentEvent.AGENT_STATE.value,
-            generation_id=self.generation_id,
-        )
-        message.payload["report"] = report
-        self.send_message(message)
 
     def call_service(
         self,
@@ -500,7 +487,7 @@ class BaseAgent(BaseClass, ABC):
                 self.logger = self._pyorchestrate_logs.attach(self.logger, level)
             self._handle_start()
             if self._attempt_key is not None:
-                self._pyorchestrate_state.open(self._send_state)
+                self._pyorchestrate_state.open(self.send_message)
             if self.state_events is not None:
                 self.state_events.start_event.set()
 
@@ -591,18 +578,6 @@ class BaseAgent(BaseClass, ABC):
                 log = logs.with_crash(log, error)
             kind = type(error).__name__
             log.error(f"[{self.name}] Lifecycle failed: {kind}: {error}")
-        # For managed attempts the monitor publishes this failure once, after
-        # physical exit. The others still report through their link.
-        if self._outcome_writer is None:
-            self.send_message(
-                ServiceMessage.create_status(
-                    sender=self.name,
-                    status="error",
-                    event_name=AgentEvent.AGENT_ERROR.value,
-                    error=str(error),
-                    generation_id=self.generation_id,
-                )
-            )
 
     def _start_capability_server(self) -> Optional[CapabilityServer]:
         """
@@ -629,13 +604,7 @@ class BaseAgent(BaseClass, ABC):
 
             Events are sent to the orchestrator for centralized event handling.
         """
-        msg = ServiceMessage.create_status(
-            sender=self.name,
-            status="success",
-            event_name=AgentEvent.AGENT_START.value,
-            generation_id=self.generation_id,
-        )
-        self.send_message(msg)
+        self.send_message(AgentStarted())
 
     def _handle_stop(self):
         """
@@ -643,13 +612,7 @@ class BaseAgent(BaseClass, ABC):
 
         Events are sent to the orchestrator for centralized event handling.
         """
-        msg = ServiceMessage.create_status(
-            sender=self.name,
-            status="success",
-            event_name=AgentEvent.AGENT_CLOSE.value,
-            generation_id=self.generation_id,
-        )
-        self.send_message(msg)
+        self.send_message(AgentClosing())
 
     def _handle_ready(self):
         """
@@ -657,13 +620,7 @@ class BaseAgent(BaseClass, ABC):
 
         Events are sent to the orchestrator for centralized event handling.
         """
-        msg = ServiceMessage.create_status(
-            sender=self.name,
-            status="success",
-            event_name=AgentEvent.AGENT_READY.value,
-            generation_id=self.generation_id,
-        )
-        self.send_message(msg)
+        self.send_message(AgentReady())
 
     def setup(self):
         """
@@ -757,36 +714,22 @@ class BaseAgent(BaseClass, ABC):
                 "Invalid agent type. Ensure the agent class has a valid 'a_type' attribute set to 'process' or 'thread'."
             )
 
-    def send_message(self, msg: ServiceMessage) -> None:
+    def send_message(self, msg: AgentMessage) -> None:
         """
-        Sends a message to the orchestrator.
+        Sends a message to the orchestrator, without waiting for it.
 
         Args:
-            msg (ServiceMessage): The message to send.
+            msg: One of the messages of an agent in `PyOrchestrate.core.messages`,
+                for instance `Heartbeat()`. It is copied, so it has to be picklable.
+                The orchestrator logs a warning for an object of any other class,
+                and ignores it.
         """
-        if (
-            msg.type == "STATUS"
-            and self.generation_id
-            and "generation_id" not in msg.payload
-        ):
-            msg.payload["generation_id"] = self.generation_id
-        if self._attempt_key is not None and msg.type == "STATUS":
-            msg.payload["attempt_key"] = self._attempt_key
         try:
             self._pyorchestrate_link.send(msg)
         except ValueError:
             # A quarantined thread can finish after its orchestrator shuts down.
             if not self._pyorchestrate_link.closed:
                 raise
-
-    def on_message(self, msg: ServiceMessage) -> None:
-        """
-        React to orchestrator commands.
-
-        Args:
-            msg (ServiceMessage): The received message.
-        """
-        pass
 
 
 class BaseProcessAgent(BaseAgent, multiprocessing.Process, ABC):

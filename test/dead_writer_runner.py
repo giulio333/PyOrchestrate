@@ -22,8 +22,8 @@ from PyOrchestrate import (
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.attempt import OutcomeKind
 from PyOrchestrate.core.capabilities import capability
-from PyOrchestrate.core.utilities.event import AgentEvent, OrchestratorEvent
-from PyOrchestrate.core.utilities.messaging import ServiceMessage
+from PyOrchestrate.core.messages import CapabilityResult
+from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from submitting import invoke  # this file runs as a script
 
 PATIENCE = 8
@@ -55,11 +55,7 @@ class DiesWriting(BaseProcessAgent):
     def execute(self):
         super().execute()
         for _ in range(200):
-            message = ServiceMessage.create_status(
-                self.name, "success", AgentEvent.AGENT_HEARTBEAT.value
-            )
-            message.payload["padding"] = bytes(4_000_000)
-            self.send_message(message)
+            self.send_message(CapabilityResult("no such call", bytes(4_000_000)))
         time.sleep(0.05)
         os._exit(7)
 

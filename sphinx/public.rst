@@ -23,7 +23,7 @@ PyOrchestrate
 - :class:`~PyOrchestrate.web_interface.gateway_routes.RouteSpec`
 - :class:`~PyOrchestrate.core.orchestrator.orchestrator.RunMode`
 - :class:`~PyOrchestrate.core.capabilities.service.ServiceSpec`
-- :class:`~PyOrchestrate.core.agent.state_reports.StateField`
+- :class:`~PyOrchestrate.core.messages.StateField`
 - :class:`~PyOrchestrate.core.workloads.state.UnmetDependency`
 - :class:`~PyOrchestrate.core.workloads.state.WorkloadSnapshot`
 - ``WorkloadSpec``: a ``JobSpec`` or a ``DeploymentSpec``, for type hints

@@ -14,8 +14,7 @@ from PyOrchestrate.core.capabilities.errors import (
     CapabilityError,
     received_error,
 )
-from PyOrchestrate.core.utilities.event import AgentEvent
-from PyOrchestrate.core.utilities.messaging import ServiceMessage
+from PyOrchestrate.core.messages import ServiceReply, ServiceRequest
 
 if TYPE_CHECKING:
     from PyOrchestrate.core.agent.base_agent import BaseAgent
@@ -107,19 +106,11 @@ class ServiceClient:
     ) -> Any:
         request_id = uuid4().hex
         deadline = time() + timeout
-        msg = ServiceMessage.create_status(
-            self._agent.name, "request", AgentEvent.SERVICE_REQUEST.value
-        )
-        msg.payload.update(
-            request_id=request_id,
-            service=service,
-            capability=capability,
-            arguments=arguments,
-            deadline=deadline,
-        )
         reply = self._register(request_id)
         try:
-            self._agent.send_message(msg)
+            self._agent.send_message(
+                ServiceRequest(request_id, service, capability, arguments, deadline)
+            )
             while True:
                 left = max(0.0, deadline - time())
                 try:
@@ -164,27 +155,19 @@ class ServiceClient:
         with self._lock:
             return self._waiting.pop(request_id, None) is not None
 
-    def _receive(self, msg: ServiceMessage | None) -> None:
+    def _receive(self, reply: ServiceReply | None) -> None:
         """Hand a reply to the call that waits for it; None means no others come."""
-        if msg is None:
+        if reply is None:
             self._refuse_calls(AgentStoppingError if self._stopping else _line_closed)
             return
-        payload = msg.payload
         with self._lock:
-            reply = self._waiting.pop(str(payload.get("request_id")), None)
-        if reply is None:
+            waiting = self._waiting.pop(reply.request_id, None)
+        if waiting is None:
             return
-        if payload["code"]:
-            error = received_error(
-                payload["error"],
-                payload["code"],
-                payload["reason"],
-                payload["error_data"],
-            )
-            error.interrupted = payload.get("interrupted", False)
-            reply.set_exception(error)
+        if reply.error is None:
+            waiting.set_result(reply.result)
         else:
-            reply.set_result(payload["data"]["result"])
+            waiting.set_exception(received_error(reply.error))
 
     def _refuse_calls(self, reason: Callable[[], CapabilityError]) -> None:
         """Fail the waiting calls and refuse the next ones."""

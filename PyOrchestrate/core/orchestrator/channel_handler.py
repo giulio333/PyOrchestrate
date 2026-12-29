@@ -10,11 +10,13 @@ import os
 import sys
 import threading
 import weakref
-from typing import Callable, Optional
+from typing import Callable, Generic, Optional, TypeVar
 
 import zmq
 
-from PyOrchestrate.core.utilities.messaging import MessageReceiver, ServiceMessage
+from PyOrchestrate.core.utilities.messaging import MessageReceiver
+
+_Message = TypeVar("_Message")
 
 # Time each orphaned handler is given to leave its loop during the atexit
 # backstop. Handlers are signalled first and joined afterwards, so the waits
@@ -78,7 +80,7 @@ def _stop_live_handlers() -> None:
 atexit.register(_stop_live_handlers)
 
 
-class ChannelHandler:
+class ChannelHandler(Generic[_Message]):
     """
     Handles message channel communication in a separate thread.
 
@@ -119,8 +121,8 @@ class ChannelHandler:
 
     def __init__(
         self,
-        channel: MessageReceiver,
-        message_handler: Callable[[ServiceMessage], None],
+        channel: MessageReceiver[_Message],
+        message_handler: Callable[[_Message], None],
         name: str = "ChannelHandler",
         logger=None,
         poll_timeout: float = 1.0,
@@ -132,7 +134,7 @@ class ChannelHandler:
         Args:
             channel (MessageReceiver): Where the messages are read from.
             message_handler (Callable): Callback function to process received messages.
-                                       Must accept a ServiceMessage as argument.
+                                       Must accept what the channel returns.
             name (str): Thread name for identification. Defaults to "ChannelHandler".
             logger: Logger instance for logging (optional). Should have debug, trace,
                    warning, and error methods.
@@ -283,7 +285,7 @@ class ChannelHandler:
                 self._log("error", f"Error in {self.name}: {e}")
                 msg = None
 
-            if msg:
+            if msg is not None:
                 try:
                     self.message_handler(msg)
                 except Exception as e:

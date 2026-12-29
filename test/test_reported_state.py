@@ -26,9 +26,8 @@ from PyOrchestrate.agent import (
 )
 from PyOrchestrate.cli import OutputFormatter
 from PyOrchestrate.core.attempt import OutcomeKind
+from PyOrchestrate.core.messages import CapabilityResult
 from PyOrchestrate.core.utilities.command_handler import CommandPermissions
-from PyOrchestrate.core.utilities.event import AgentEvent
-from PyOrchestrate.core.utilities.messaging import ServiceMessage
 from test.submitting import free_address, invoke
 from test.test_agent_classes_command import refusal, send
 from test.test_template_revisions import run_spawn_scenario
@@ -182,12 +181,7 @@ class SaysALot:
         super().execute()  # type: ignore[misc]
         self.report_state(QueueState(self.messages))  # type: ignore[attr-defined]
         for _ in range(self.messages):
-            message = ServiceMessage.create_status(
-                self.name,  # type: ignore[attr-defined]
-                "success",
-                AgentEvent.AGENT_HEARTBEAT.value,
-            )
-            message.payload["padding"] = "x" * 500
+            message = CapabilityResult("no such call", "x" * 500)
             self.send_message(message)  # type: ignore[attr-defined]
 
     def on_close(self):

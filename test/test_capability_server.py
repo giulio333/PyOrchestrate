@@ -3,7 +3,7 @@
 import threading
 import time
 from datetime import datetime
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, TypeVar
 from uuid import uuid4
 
 import pytest
@@ -11,7 +11,14 @@ import pytest
 from PyOrchestrate import AgentTemplate, DeploymentSpec
 from PyOrchestrate.core.agent import LoopingProcessAgent, LoopingThreadAgent
 from PyOrchestrate.core.attempt import AttemptKey
-from PyOrchestrate.core.capabilities import capability, capability_request
+from PyOrchestrate.core.capabilities import capability
+from PyOrchestrate.core.messages import (
+    AgentClosing,
+    AgentReady,
+    CallError,
+    CapabilityCall,
+    CapabilityResult,
+)
 from PyOrchestrate.core.orchestrator.memory import AgentEntry
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.utilities.agent_line import (
@@ -19,10 +26,9 @@ from PyOrchestrate.core.utilities.agent_line import (
     ProcessLink,
     ThreadLink,
 )
-from PyOrchestrate.core.utilities.event import AgentEvent
 from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
 
-RESULT = AgentEvent.CAPABILITY_RESULT.value
+Message = TypeVar("Message")
 
 
 class Line:
@@ -33,11 +39,12 @@ class Line:
         self.key = AttemptKey(uuid4(), 1)
         self.link = self.hub.open(self.key, process)
 
-    def tell(self, msg: ServiceMessage) -> None:
-        self.hub.tell(self.key, msg)
+    def tell(self, call: CapabilityCall) -> None:
+        self.hub.tell(self.key, call)
 
-    def receive(self, timeout: float) -> Optional[ServiceMessage]:
-        return self.hub.receive(timeout)
+    def receive(self, timeout: float) -> object:
+        received = self.hub.receive(timeout)
+        return None if received is None else received[1]
 
 
 class Echo(LoopingThreadAgent):
@@ -135,21 +142,12 @@ class ExplicitInit(LoopingThreadAgent):
 
 
 def request(capability: str, args: dict, request_id: str = "r1", ttl: float = 5.0):
-    return capability_request(request_id, capability, args, time.time() + ttl)
+    return CapabilityCall(request_id, capability, args, time.time() + ttl)
 
 
-def wait_for(
-    line: Line,
-    predicate: Callable[[ServiceMessage], bool],
-    timeout: float = 5.0,
-) -> Optional[ServiceMessage]:
-    """Return the first message matching ``predicate``, or None at the timeout."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        msg = line.receive(timeout=0.05)
-        if msg is not None and predicate(msg):
-            return msg
-    return None
+def wait_for(line: Line, kind: type[Message], timeout: float = 5.0) -> Message:
+    """Return the first message of a class."""
+    return collect(line, kind, timeout)[-1]
 
 
 def wait_until(condition: Callable[[], object], timeout: float = 10.0) -> None:
@@ -159,22 +157,18 @@ def wait_until(condition: Callable[[], object], timeout: float = 10.0) -> None:
         time.sleep(0.01)
 
 
-def is_result(msg: ServiceMessage) -> bool:
-    return msg.payload.get("event") == RESULT
-
-
-def collect(line: Line, until_event: str, timeout: float = 5.0):
-    """Collect every message up to and including the one with ``until_event``."""
-    seen: list[ServiceMessage] = []
+def collect(line: Line, until: type, timeout: float = 5.0) -> list[Any]:
+    """Collect every message up to and including the first one of a class."""
+    seen: list[object] = []
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         msg = line.receive(timeout=0.05)
         if msg is None:
             continue
         seen.append(msg)
-        if msg.payload.get("event") == until_event:
+        if type(msg) is until:
             return seen
-    raise AssertionError(f"no '{until_event}' within {timeout} s: {seen}")
+    raise AssertionError(f"no {until.__name__} within {timeout} s: {seen}")
 
 
 @pytest.fixture
@@ -206,15 +200,7 @@ def test_answers_a_request_with_the_encoded_result(make_agent):
     agent = started(make_agent())
     agent.line.tell(request("echo", {"zone": "B", "times": 2}))
 
-    reply = wait_for(agent.line, is_result)
-
-    assert reply is not None
-    assert reply.type == "STATUS"
-    assert reply.sender == "echo"
-    assert reply.payload["status"] == "success"
-    assert reply.payload["request_id"] == "r1"
-    assert reply.payload["ok"] is True
-    assert reply.payload["result"] == ["B", "B"]
+    assert wait_for(agent.line, CapabilityResult) == CapabilityResult("r1", ["B", "B"])
 
 
 def test_method_exception_becomes_error_and_agent_keeps_serving(make_agent):
@@ -222,47 +208,33 @@ def test_method_exception_becomes_error_and_agent_keeps_serving(make_agent):
     agent.line.tell(request("explode", {}, "r1"))
     agent.line.tell(request("echo", {"zone": "A"}, "r2"))
 
-    failed = wait_for(agent.line, is_result)
-    served = wait_for(agent.line, is_result)
+    failed = wait_for(agent.line, CapabilityResult)
+    served = wait_for(agent.line, CapabilityResult)
 
-    assert failed is not None and served is not None
-    assert failed.payload["request_id"] == "r1"
-    assert failed.payload["status"] == "error"
-    assert failed.payload["ok"] is False
-    assert failed.payload["error_type"] == "ValueError"
-    assert failed.payload["error"] == "boom"
-    assert served.payload["request_id"] == "r2"
-    assert served.payload["ok"] is True
-    assert served.payload["result"] == ["A"]
+    error = CallError(500, "ValueError: boom")
+    assert failed == CapabilityResult("r1", error=error)
+    assert served == CapabilityResult("r2", ["A"])
     assert agent.is_alive()
 
 
-@pytest.mark.parametrize("with_deadline", [True, False])
-def test_unknown_capability_is_an_error(make_agent, with_deadline):
+def test_unknown_capability_is_an_error(make_agent):
     agent = started(make_agent())
-    unknown = request("missing", {})
-    if not with_deadline:
-        del unknown.payload["deadline"]
-    agent.line.tell(unknown)
+    agent.line.tell(request("missing", {}))
 
-    reply = wait_for(agent.line, is_result)
+    reply = wait_for(agent.line, CapabilityResult)
 
-    assert reply is not None
-    assert reply.payload["ok"] is False
-    assert reply.payload["error_type"] == "CapabilityError"
-    assert "missing" in reply.payload["error"]
+    error = CallError(500, "CapabilityError: Unknown capability 'missing'")
+    assert reply == CapabilityResult("r1", error=error)
 
 
 def test_non_json_result_is_an_error_naming_the_type(make_agent):
     agent = started(make_agent())
     agent.line.tell(request("stamp", {}))
 
-    reply = wait_for(agent.line, is_result)
+    error = wait_for(agent.line, CapabilityResult).error
 
-    assert reply is not None
-    assert reply.payload["ok"] is False
-    assert reply.payload["error_type"] == "CapabilityError"
-    assert "datetime" in reply.payload["error"]
+    assert error is not None
+    assert error.text.startswith("CapabilityError: ") and "datetime" in error.text
 
 
 def test_expired_request_is_not_executed(make_agent):
@@ -270,9 +242,9 @@ def test_expired_request_is_not_executed(make_agent):
     agent = started(make_agent())
     agent.line.tell(request("bump", {}, ttl=-1))
 
-    reply = wait_for(agent.line, is_result, timeout=0.5)
+    reply = wait_for(agent.line, CapabilityResult)
 
-    assert reply is None
+    assert reply == CapabilityResult("r1", expired=True)
     assert Echo.calls == 0
 
 
@@ -285,11 +257,9 @@ def test_stop_waits_for_the_call_in_progress(make_agent):
     agent.stop()
     agent.join(timeout=5)
 
-    seen = collect(agent.line, AgentEvent.AGENT_CLOSE.value)
-    results = [msg for msg in seen if is_result(msg)]
-    assert len(results) == 1
-    assert results[0].payload["ok"] is True
-    assert results[0].payload["result"] == "done"
+    seen = collect(agent.line, AgentClosing)
+    results = [msg for msg in seen if isinstance(msg, CapabilityResult)]
+    assert results == [CapabilityResult("r1", "done")]
 
 
 def test_requests_still_queued_at_stop_are_not_executed(make_agent):
@@ -304,9 +274,9 @@ def test_requests_still_queued_at_stop_are_not_executed(make_agent):
     agent.stop()
     agent.join(timeout=5)
 
-    seen = collect(agent.line, AgentEvent.AGENT_CLOSE.value)
-    answered = [msg.payload["request_id"] for msg in seen if is_result(msg)]
-    assert answered == ["r1"]
+    seen = collect(agent.line, AgentClosing)
+    results = [msg for msg in seen if isinstance(msg, CapabilityResult)]
+    assert [answer.request_id for answer in results] == ["r1"]
     assert Echo.calls == 0
 
 
@@ -315,23 +285,15 @@ def test_server_starts_after_setup(make_agent):
     agent.start()
     agent.line.tell(request("ready", {}))
 
-    reply = wait_for(agent.line, is_result)
-
-    assert reply is not None
-    assert reply.payload["ok"] is True
-    assert reply.payload["result"] == "ready"
+    assert wait_for(agent.line, CapabilityResult).result == "ready"
 
 
 def test_server_is_listening_when_ready_is_sent(make_agent):
     agent = make_agent()
     agent.start()
 
-    ready = wait_for(
-        agent.line,
-        lambda msg: msg.payload.get("event") == AgentEvent.AGENT_READY.value,
-    )
+    wait_for(agent.line, AgentReady)
 
-    assert ready is not None
     names = {thread.name for thread in threading.enumerate()}
     assert "echo-capabilities" in names
 
@@ -480,11 +442,9 @@ def test_process_agent_serves_a_capability():
     try:
         line.tell(request("echo", {"zone": "P", "times": 3}))
 
-        reply = wait_for(line, is_result, timeout=15)
+        reply = wait_for(line, CapabilityResult, timeout=15)
 
-        assert reply is not None
-        assert reply.payload["ok"] is True
-        assert reply.payload["result"] == ["P", "P", "P"]
+        assert reply == CapabilityResult("r1", ["P", "P", "P"])
     finally:
         agent.stop()
         agent.join(timeout=10)
@@ -497,7 +457,8 @@ def test_process_agent_serves_a_capability():
 def test_discard_does_not_block_on_unread_requests():
     channel = MessageChannel("process")
     for index in range(50):
-        channel.send("", request("echo", {"zone": "x" * 2000}, str(index)))
+        request_id, text = str(index), "x" * 2000
+        channel.send("", ServiceMessage.create_command("a", "b", [text], request_id))
 
     channel.discard()
     channel.discard()

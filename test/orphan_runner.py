@@ -14,8 +14,7 @@ from PyOrchestrate import (
     RunMode,
 )
 from PyOrchestrate.core.agent import BaseProcessAgent, PoolProcessAgent
-from PyOrchestrate.core.utilities.event import AgentEvent
-from PyOrchestrate.core.utilities.messaging import ServiceMessage
+from PyOrchestrate.core.messages import CapabilityResult
 
 NAMES = ("first", "second")
 
@@ -25,11 +24,7 @@ def tell_pid(folder: Path, name: str) -> None:
 
 
 def send_more_than_the_line_holds(agent) -> None:
-    message = ServiceMessage.create_status(
-        agent.name, "success", AgentEvent.AGENT_HEARTBEAT.value
-    )
-    message.payload["padding"] = bytes(5_000_000)
-    agent.send_message(message)
+    agent.send_message(CapabilityResult("no such call", bytes(5_000_000)))
 
 
 class Orphan(BaseProcessAgent):
