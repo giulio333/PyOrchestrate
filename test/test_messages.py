@@ -3,10 +3,11 @@
 from dataclasses import FrozenInstanceError
 import multiprocessing
 import pickle
+from typing import get_args, get_type_hints
 
 import pytest
 
-from PyOrchestrate.core.agent.state_reports import StateField, StateReport
+from PyOrchestrate.core.agent import BaseProcessAgent
 from PyOrchestrate.core.capabilities.errors import (
     CapabilityError,
     ServiceError,
@@ -24,6 +25,8 @@ from PyOrchestrate.core.messages import (
     Progress,
     ServiceReply,
     ServiceRequest,
+    StateField,
+    StateReport,
 )
 
 ERROR = CallError(422, "Only 2 left", "out_of_stock", {"left": 2}, True)
@@ -76,6 +79,12 @@ def test_a_message_is_the_same_on_the_other_side(method):
 def test_a_message_cannot_be_changed(message):
     with pytest.raises(FrozenInstanceError):
         message.request_id = "another"
+
+
+def test_what_an_agent_may_send_can_be_read_from_its_annotation():
+    kinds = get_args(get_type_hints(BaseProcessAgent.send_message)["msg"])
+
+    assert {Heartbeat, StateReport} < set(kinds)
 
 
 def test_a_message_is_small():

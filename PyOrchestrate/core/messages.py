@@ -1,17 +1,13 @@
 """What an orchestrator and its agents say to each other: a class for each thing.
 
 They travel on the line of an agent, which tells whose they are, so none of them
-names its sender. ``BaseAgent.report_state`` sends a ``StateReport``, which is defined
-with the code that reads a state, in ``PyOrchestrate.core.agent.state_reports``.
+names its sender.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, TypeAlias, Union
-
-if TYPE_CHECKING:
-    from PyOrchestrate.core.agent.state_reports import StateReport
+from typing import Any, TypeAlias
 
 # No slots: with them pickle goes through Python code, and takes half as long again.
 
@@ -63,6 +59,31 @@ class Progress:
 
 
 @dataclass(frozen=True)
+class StateField:
+    """A field of the state an agent reports.
+
+    Attributes:
+        name: Its name in the dataclass.
+        schema: The JSON Schema of its value.
+        description: The text in ``Annotated``, or None.
+    """
+
+    name: str
+    schema: dict[str, Any]
+    description: str | None
+
+
+@dataclass(frozen=True)
+class StateReport:
+    """What the agent says of its state with ``BaseAgent.report_state``."""
+
+    fields: tuple[StateField, ...]
+    values: dict[str, Any]
+    at: float
+    """When it was reported, in seconds since the epoch."""
+
+
+@dataclass(frozen=True)
 class ServiceRequest:
     """The agent calls a Service."""
 
@@ -95,16 +116,16 @@ class CapabilityResult:
     """
 
 
-AgentMessage: TypeAlias = Union[
-    AgentStarted,
-    AgentReady,
-    AgentClosing,
-    Heartbeat,
-    Progress,
-    "StateReport",
-    ServiceRequest,
-    CapabilityResult,
-]
+AgentMessage: TypeAlias = (
+    AgentStarted
+    | AgentReady
+    | AgentClosing
+    | Heartbeat
+    | Progress
+    | StateReport
+    | ServiceRequest
+    | CapabilityResult
+)
 """What an agent sends."""
 
 

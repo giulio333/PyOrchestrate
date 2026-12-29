@@ -47,7 +47,7 @@ PUBLIC: dict[str, dict[str, str]] = {
         "RouteSpec": _GATEWAY,
         "RunMode": _ORCHESTRATOR,
         "ServiceSpec": "PyOrchestrate.core.capabilities.service",
-        "StateField": "PyOrchestrate.core.agent.state_reports",
+        "StateField": "PyOrchestrate.core.messages",
         "WorkloadSnapshot": _STATE,
         "WorkloadSpec": _SPEC,
     },

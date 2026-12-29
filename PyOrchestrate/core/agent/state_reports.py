@@ -1,7 +1,7 @@
 """What ``BaseAgent.report_state`` does: read a dataclass, and send the last one."""
 
 from collections.abc import Callable
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import fields, is_dataclass
 import math
 import os
 from threading import Condition, Thread
@@ -10,36 +10,12 @@ from typing import Annotated, Any, Literal, get_args, get_origin, get_type_hints
 import weakref
 
 from PyOrchestrate.core.capabilities.schema import mismatch, schema_for
+from PyOrchestrate.core.messages import StateField, StateReport
 
 INTERVAL = 1.0
 """Seconds between two states sent, as many as between two readings of the console."""
 LONGEST_TEXT = 500
 """Characters of a string; the rest is cut."""
-
-
-@dataclass(frozen=True)
-class StateField:
-    """A field of the state an agent reports.
-
-    Attributes:
-        name: Its name in the dataclass.
-        schema: The JSON Schema of its value.
-        description: The text in ``Annotated``, or None.
-    """
-
-    name: str
-    schema: dict[str, Any]
-    description: str | None
-
-
-@dataclass(frozen=True)
-class StateReport:
-    """A state, as it travels from the agent to the orchestrator."""
-
-    fields: tuple[StateField, ...]
-    values: dict[str, Any]
-    at: float
-    """When it was reported, in seconds since the epoch."""
 
 
 _Shape = tuple[tuple[StateField, ...], dict[str, Any]]

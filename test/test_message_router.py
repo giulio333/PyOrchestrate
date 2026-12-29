@@ -9,7 +9,6 @@ import pytest
 
 from PyOrchestrate import AgentTemplate, JobSpec
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
-from PyOrchestrate.core.agent.state_reports import StateReport
 from PyOrchestrate.core.attempt import AttemptKey, OutcomeKind
 from PyOrchestrate.core.messages import (
     AgentClosing,
@@ -20,6 +19,7 @@ from PyOrchestrate.core.messages import (
     Progress,
     ServiceReply,
     ServiceRequest,
+    StateReport,
 )
 from PyOrchestrate.core.orchestrator.event_bus import OrchestratorEventBus
 from PyOrchestrate.core.orchestrator.event_store import EventStore

@@ -4,7 +4,6 @@ from collections.abc import Callable
 import threading
 from typing import TYPE_CHECKING, Optional
 
-from PyOrchestrate.core.agent.state_reports import StateReport
 from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.messages import (
     AgentClosing,
@@ -14,6 +13,7 @@ from PyOrchestrate.core.messages import (
     Heartbeat,
     Progress,
     ServiceRequest,
+    StateReport,
 )
 from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from PyOrchestrate.core.utilities.messaging import MessageReceiver
