@@ -8,6 +8,7 @@ configured, and how the entries of ``agents_entry`` are registered on it.
 import threading
 import time
 import unittest
+import pytest
 
 from PyOrchestrate.core.agent.looping_agent import LoopingThreadAgent
 from PyOrchestrate.core.agent.pool_agent import PoolThreadAgent
@@ -243,6 +244,7 @@ def test_a_child_that_nobody_runs_does_not_keep_the_pool_open():
         pool.control_events.stop_event.set()
 
 
+@pytest.mark.slow
 def test_pool_preloads_local_maps_before_child_specs(tmp_path):
     from test.test_template_revisions import run_spawn_scenario
 

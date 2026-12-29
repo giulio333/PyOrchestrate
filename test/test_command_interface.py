@@ -416,16 +416,13 @@ if __name__ == "__main__":
     unittest.main()
 
 
-MALFORMED_ADDRESS = "tcp://127.0.0.1:5712"
-
-
 @pytest.fixture
-def listening_orchestrator():
+def listening_orchestrator(address):
     result = Orchestrator(
         config=Orchestrator.Config(
             run_mode=RunMode.DAEMON,
             enable_command_interface=True,
-            command_zmq_address=MALFORMED_ADDRESS,
+            command_zmq_address=address,
         ),
         name="malformed_request_orchestrator",
     )
@@ -435,11 +432,13 @@ def listening_orchestrator():
     result.shutdown()
 
 
-def _exchange(*frames: bytes, socket_type: int = zmq.DEALER) -> dict:
+def _exchange(
+    orchestrator: Orchestrator, *frames: bytes, socket_type: int = zmq.DEALER
+) -> dict:
     """Send the frames as they are over a real socket and return the reply payload."""
     socket = zmq.Context.instance().socket(socket_type)
     socket.setsockopt(zmq.LINGER, 0)
-    socket.connect(MALFORMED_ADDRESS)
+    socket.connect(orchestrator.config.command_zmq_address)
     try:
         socket.send_multipart(frames)
         assert socket.poll(5000), "the orchestrator did not answer"
@@ -454,9 +453,9 @@ def _envelope(payload, **fields) -> bytes:
     return json.dumps({**envelope, **fields}).encode()
 
 
-def _send_raw(payload) -> dict:
+def _send_raw(orchestrator: Orchestrator, payload) -> dict:
     """Send one request over a real DEALER socket and return the reply payload."""
-    return _exchange(_envelope(payload))
+    return _exchange(orchestrator, _envelope(payload))
 
 
 PS = {"command": "ps", "args": []}
@@ -470,14 +469,17 @@ def test_a_request_whose_payload_is_not_an_object_gets_a_validation_error(
     The payload used to be read with ``.get()`` unchecked, so a string, a null
     or a list came back as ``'str' object has no attribute 'get'``.
     """
-    response = _send_raw(payload)
+    response = _send_raw(listening_orchestrator, payload)
 
     assert response["status"] == "error"
     assert response["code"] == 400
     assert "payload must be an object" in response["error"]
 
     # The endpoint keeps serving well-formed requests afterwards.
-    assert _send_raw({"command": "ps", "args": []})["status"] == "success"
+    assert (
+        _send_raw(listening_orchestrator, {"command": "ps", "args": []})["status"]
+        == "success"
+    )
 
 
 @pytest.mark.parametrize(
@@ -507,7 +509,7 @@ def test_a_message_that_is_not_a_request_gets_a_validation_error(
     listening_orchestrator, frames, reason
 ):
     """It used to be dropped, and its sender waited for the whole timeout."""
-    response = _exchange(*frames)
+    response = _exchange(listening_orchestrator, *frames)
 
     assert response["status"] == "error"
     assert response["code"] == 400
@@ -515,11 +517,11 @@ def test_a_message_that_is_not_a_request_gets_a_validation_error(
     recorded = listening_orchestrator.event_bus.event_store.last(event_name="CLI_ERROR")
     assert any(reason in record.data["error"] for record in recorded)
 
-    assert _send_raw(PS)["status"] == "success"
+    assert _send_raw(listening_orchestrator, PS)["status"] == "success"
 
 
 def test_a_request_without_a_command_gets_a_validation_error(listening_orchestrator):
-    response = _send_raw({"args": []})
+    response = _send_raw(listening_orchestrator, {"args": []})
 
     assert response["code"] == 400
     assert response["error"] == "Command is required"
@@ -527,8 +529,13 @@ def test_a_request_without_a_command_gets_a_validation_error(listening_orchestra
 
 def test_a_req_client_is_answered(listening_orchestrator):
     """REQ puts an empty frame before the message, which was taken for the message."""
-    assert _exchange(_envelope(PS), socket_type=zmq.REQ)["status"] == "success"
-    assert _exchange(b"hello", socket_type=zmq.REQ)["code"] == 400
+    assert (
+        _exchange(listening_orchestrator, _envelope(PS), socket_type=zmq.REQ)["status"]
+        == "success"
+    )
+    assert (
+        _exchange(listening_orchestrator, b"hello", socket_type=zmq.REQ)["code"] == 400
+    )
 
 
 DROPPED_INTERFACE_SCRIPT = """

@@ -242,7 +242,7 @@ class TestCustomSocketPluginExample(unittest.TestCase):
 
                 self._initialized = True
 
-        plugin = ZeroMQXPubXSub("tcp://127.0.0.1:5701")
+        plugin = ZeroMQXPubXSub("tcp://127.0.0.1:*")
         plugin.initialize()
 
         # Inherited, and never declared by the subclass.
