@@ -449,3 +449,84 @@ def test_daemon_launcher_does_not_make_agent_daemon(orchestrator):
         assert not entry.instance.daemon
     finally:
         release.set()
+
+
+def test_a_longer_check_interval_notices_the_end_of_an_agent_later(orchestrator):
+    orchestrator.config.check_interval = 30
+    release = BlockingThreadWorker.release_worker
+    release.clear()
+    orchestrator.start()
+    orchestrator.apply(JobSpec("quick", BlockingThreadWorker))
+    entry = orchestrator.memory.get_agent("quick")
+    wait_until(lambda: orchestrator.workload("quick").active == 1)
+    release.set()
+    entry.instance.join(timeout=3)
+    assert not entry.is_alive()
+
+    time.sleep(0.5)  # Ten times the default interval.
+
+    assert orchestrator.workload("quick").result is None
+    assert orchestrator.worker_pool.occupied_count == 1
+
+
+def ends_soon(call) -> None:
+    """Run a call that must not wait for a check interval of 30 seconds."""
+    thread = threading.Thread(target=call, daemon=True)
+    thread.start()
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+
+
+@pytest.mark.parametrize("check_interval", [30, float("inf")])
+def test_shutdown_does_not_wait_for_the_check_interval(orchestrator, check_interval):
+    orchestrator.config.check_interval = check_interval
+    deploy(orchestrator, CooperativeWorker, "cooperative")
+
+    ends_soon(orchestrator.shutdown)
+
+    assert orchestrator.worker_pool.occupied_count == 0
+    history = orchestrator.event_bus.get_history(
+        agent_name="cooperative", event_type=OrchestratorEvent.AGENT_TERMINATED.value
+    )
+    assert len(history) == 1
+    ends_soon(orchestrator._monitor_thread.join)
+
+
+@pytest.mark.parametrize("run_mode", RunMode)
+def test_stop_ends_join_without_waiting_for_the_check_interval(orchestrator, run_mode):
+    orchestrator.config.check_interval = 30
+    orchestrator.config.run_mode = run_mode
+    entry = deploy(orchestrator, CooperativeWorker, "cooperative")
+
+    orchestrator.stop()
+    ends_soon(orchestrator.join)
+
+    assert entry.state is AgentLifecycleState.TERMINATED
+    ends_soon(orchestrator._monitor_thread.join)
+
+
+def test_an_empty_join_does_not_wait_for_the_check_interval(orchestrator):
+    orchestrator.config.check_interval = 30
+    orchestrator.config.run_mode = RunMode.STOP_ON_EMPTY
+
+    ends_soon(orchestrator.join)
+
+    ends_soon(orchestrator._monitor_thread.join)
+
+
+def test_the_monitor_does_not_spin_while_an_agent_outlives_the_shutdown(orchestrator):
+    orchestrator.config.check_interval = 30
+    release = BlockingThreadWorker.release_worker
+    release.clear()
+    entry = deploy(orchestrator, BlockingThreadWorker, "blocked")
+    try:
+        assert orchestrator.shutdown(timeout=0.05) == ["blocked"]
+        monitor = orchestrator.lifecycle_manager.monitor
+        scan, scans = monitor.scan, []
+        monitor.scan = lambda: scans.append(1) or scan()
+        time.sleep(0.5)
+        assert len(scans) < 100
+    finally:
+        release.set()
+        entry.instance.join(timeout=3)
+    wait_until(lambda: orchestrator.worker_pool.occupied_count == 0)

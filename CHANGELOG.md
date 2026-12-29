@@ -42,6 +42,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer `0`. A client may use a ZeroMQ REQ socket, whose requests were dropped as well.
   See [Error handling](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/command-interface#error-handling).
 
+- **Breaking:** `Orchestrator.Config.check_interval` works above 0.05 seconds. A higher
+  value was ignored, and the agents were checked every 0.05 seconds. The default is now
+  `0.05`, no longer `1`, so nothing changes for code that does not set it. Code that sets
+  a higher value sees its agents end later, and with that the release of their worker
+  slots, retries, rollouts, the workloads that depend on them and `join()`: remove the
+  setting to keep the timing you had. `shutdown()` does not wait for the interval. See
+  [The interval between checks](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/runtime-monitor#the-interval-between-checks).
+
 - `ZeroMQPushPull` ignored the `hwm` of a PUSH socket, which kept the default of 1000
   messages. A producer that passes `hwm` now stops at that limit: `send()` blocks, or
   raises `zmq.error.Again` with `blocking=False`. See

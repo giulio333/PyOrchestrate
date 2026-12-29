@@ -152,7 +152,6 @@ def capability_orchestrator():
             run_mode=RunMode.DAEMON,
             enable_command_interface=True,
             command_zmq_address=CAPABILITY_ADDRESS,
-            check_interval=0.1,
         ),
         name="mcp_stdio_capability_orchestrator",
     )

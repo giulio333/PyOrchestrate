@@ -98,7 +98,6 @@ def serving(allowed_commands: Any = None) -> Iterator[tuple[Orchestrator, str]]:
             enable_command_interface=True,
             command_zmq_address=address,
             allowed_commands=allowed_commands,
-            check_interval=0.1,
         ),
         name="commands_orchestrator",
     )

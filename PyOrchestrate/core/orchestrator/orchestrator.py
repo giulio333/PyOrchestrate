@@ -6,7 +6,7 @@ import json
 import math
 import sys
 import time
-from threading import Event, Lock, RLock, Thread
+from threading import TIMEOUT_MAX, Event, Lock, RLock, Thread
 from typing import TYPE_CHECKING, List, Optional, TypeAlias
 from enum import Enum
 from uuid import uuid4
@@ -81,6 +81,10 @@ if TYPE_CHECKING:
     from PyOrchestrate.web_interface.gateway_server import GatewayServer
 
 
+_SHUTDOWN_CHECK_INTERVAL = 0.05
+"""Seconds between two checks of the agents, at most, once admissions are closed."""
+
+
 class RunMode(Enum):
     """
     Execution mode for the Orchestrator main loop.
@@ -112,7 +116,7 @@ class OrchestratorConfig(BaseClass.Config):
     Orchestrator configuration class.
 
     Attributes:
-        check_interval (float): The interval to check the agents. Defaults to 1.
+        check_interval (float): Seconds between two checks for agents that have ended. Defaults to 0.05.
         max_workers (int): The maximum number of workers that can run concurrently. Defaults to 5.
         agent_start_timeout (float): Startup budget in seconds, including construction and acknowledgement. Defaults to 30.0.
         agent_stop_timeout (float): Maximum time in seconds to wait for agents to terminate during shutdown. Defaults to 10.0.
@@ -135,8 +139,13 @@ class OrchestratorConfig(BaseClass.Config):
         logs_lines_per_agent (int): Lines kept in memory of each agent. Defaults to 1000.
     """
 
-    check_interval: float = 1
-    """The interval to check the agents."""
+    check_interval: float = 0.05
+    """Seconds between two checks for agents that have ended.
+
+    What follows the end of an agent waits for the next check: its worker slot, a
+    retry, the next step of a rollout, the workloads that depend on it, and ``join()``.
+    ``shutdown()`` does not wait for it.
+    """
     max_workers: int = 5
     """The maximum number of workers that can run concurrently."""
     agent_start_timeout: float = 30.0
@@ -208,7 +217,8 @@ class OrchestratorConfig(BaseClass.Config):
         Initialize the OrchestratorConfig.
 
         Args:
-            check_interval (float | None, optional): The interval to check the agents. Defaults to None.
+            check_interval (float | None, optional): Seconds between two checks for agents that have ended.
+                Defaults to None, which keeps 0.05.
             max_workers (int | None, optional): The maximum number of workers that can run concurrently. Defaults to None.
             agent_start_timeout (float | None, optional): Maximum time in seconds to wait for an agent to start. Defaults to None.
             agent_stop_timeout (float | None, optional): Maximum time in seconds to wait for agents to terminate during shutdown. Defaults to None.
@@ -1218,7 +1228,14 @@ class Orchestrator(BaseClass):
                 self._controller.terminal(terminal)
             if self._monitor_closing.is_set() and self.worker_pool.occupied_count == 0:
                 return
-            time.sleep(min(self.config.check_interval, 0.05))
+            self._wait_for_next_check()
+
+    def _wait_for_next_check(self) -> None:
+        interval = self.config.check_interval
+        # A wait above TIMEOUT_MAX, such as an infinite one, raises OverflowError.
+        if self._controller.closed.wait(min(interval, TIMEOUT_MAX)):
+            # shutdown() waits for the monitor to see the agents end.
+            time.sleep(min(interval, _SHUTDOWN_CHECK_INTERVAL))
 
     def _end_logs(self, entry: AgentEntry, terminal: TerminalAttempt) -> None:
         """Let the logs say why an agent failed, if it did not itself."""

@@ -342,7 +342,6 @@ def make_capability_orchestrator(
             run_mode=RunMode.DAEMON,
             enable_command_interface=True,
             command_zmq_address=address,
-            check_interval=0.1,
             **config,
         ),
         name="mcp_capability_orchestrator",

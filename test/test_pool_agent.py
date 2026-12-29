@@ -108,9 +108,7 @@ class TestPoolAgentSetup(unittest.TestCase):
         self.assertIsNone(pool.orchestrator.command_interface)
 
     def test_inner_orchestrator_uses_the_configured_config(self):
-        inner_config = OrchestratorConfig(
-            max_workers=3, enable_command_interface=False, check_interval=0.5
-        )
+        inner_config = OrchestratorConfig(max_workers=3, enable_command_interface=False)
         pool = self.make_pool("pool", orchestrator_config=inner_config)
         pool.setup()
 
