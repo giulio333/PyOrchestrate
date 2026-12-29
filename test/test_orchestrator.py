@@ -48,7 +48,10 @@ class TestOrchestrator(unittest.TestCase):
         self.orch.join()
 
     def test_handle_agent_message_events(self):
-        """The messages of an agent call who registered for their events."""
+        """The messages of an agent call who registered for their events.
+
+        In any order: the callbacks run on several threads. The history keeps it.
+        """
         called = []
         for event in LIFECYCLE:
             self.orch.register_event(
@@ -57,7 +60,7 @@ class TestOrchestrator(unittest.TestCase):
 
         self.run_job(DummyAgent)
 
-        self.assertEqual(called, LIFECYCLE)
+        self.assertCountEqual(called, LIFECYCLE)
 
     def test_routed_agent_events_reach_the_event_store(self):
         """
