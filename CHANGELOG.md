@@ -21,10 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an instance of a dataclass with plain fields, and `Annotated[int, "text"]` describes one.
   It can be called at every step of a loop: at most one state per second is sent, the last
   one. The last state stays after a crash, marked as ended, until the replica starts again.
-  Read it with `Orchestrator.reported_state()`, `pyorchestrate reported-state`,
+  See it in the web console, on the page of the workload, or read it with
+  `Orchestrator.reported_state()`, `pyorchestrate reported-state`,
   `GET /api/reported-state` or the `reported_state` tool of the MCP server. Every preset
   allows the new `reported_state` command: add it to a set of `allowed_commands` of your own.
-  See [Reported state](https://pyorchestrate.mintlify.app/learn/agents/reported-state).
+  See [Reported state](https://pyorchestrate.mintlify.app/learn/agents/reported-state) and
+  `examples/single_file/agents/example_reported_state.py`.
 
 - The command interface answers `400`, with the reason, to a message it cannot read: one
   that is not JSON, or has no `sender`, `event_name` or `payload`. It dropped it, and the

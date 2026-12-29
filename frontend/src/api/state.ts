@@ -1,7 +1,8 @@
 // Read the whole state of the engine, adding to the history already held.
 import { ApiError, request } from './client';
 import type {
-    Agent, AgentStats, Connections, HistoryEvent, ManifestState, Workload,
+    Agent, AgentStats, Connections, HistoryEvent, ManifestState, ReportedAnswer,
+    Workload,
 } from './types';
 
 const MAX_EVENTS = 20_000;
@@ -22,6 +23,8 @@ export type ManifestReading = {
 } & Reading<ManifestState>;
 
 export type ConnectionsReading = Reading<Connections>;
+
+export type ReportedReading = Reading<ReportedAnswer>;
 
 export interface EngineState {
     workloads: Workload[];
@@ -44,6 +47,8 @@ export interface EngineState {
     manifest: ManifestReading | null;
     /** The same. */
     connections: ConnectionsReading | null;
+    /** What the agents report of their work, the same. */
+    reported: ReportedReading | null;
     /** The highest seq read, also once its event has been forgotten. */
     lastSeq: number;
     /** How many calls to the Services the orchestrator keeps, apart from `events`. */
@@ -191,7 +196,9 @@ async function readConnections(
 
 export async function readState(
     previous: EngineState | null,
-    options: { stats: boolean; manifest?: boolean; connections?: boolean },
+    options: {
+        stats: boolean; manifest?: boolean; connections?: boolean; reported?: boolean;
+    },
     signal?: AbortSignal,
 ): Promise<EngineState> {
     const get = <T>(path: string) => request<T>(path, undefined, signal);
@@ -211,10 +218,12 @@ export async function readState(
     const manifest = options.manifest ? await readManifest(signal) : null;
     const { instance } = answer;
     const connections = options.connections ? await readConnections(instance, signal) : null;
+    const reported = options.reported
+        ? await readOrRefusal<ReportedAnswer>('/api/reported-state', signal) : null;
     const endedSeen = endsSeen(previous, workloads, clock.engine);
     return {
         workloads, agents, slots, stats, statsRefused, manifest, connections,
-        instance, clock, endedSeen,
+        reported, instance, clock, endedSeen,
         callsKept: answer.capacity_info.stores[CALL].current_size,
         ...remember(previous, answer),
     };

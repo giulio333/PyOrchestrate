@@ -156,12 +156,12 @@ if there is one. `Nothing ran in the last 15 minutes` (or `hour`, `6 hours`,
 
 <img
   src="/images/console-workload-light.png"
-  alt="The page of a Deployment: its runs, its replicas, the Scale control and its settings"
+  alt="The page of a Deployment: its runs, its replicas, the state they report, the Scale control and its settings"
   className="block dark:hidden"
 />
 <img
   src="/images/console-workload-dark.png"
-  alt="The page of a Deployment: its runs, its replicas, the Scale control and its settings"
+  alt="The page of a Deployment: its runs, its replicas, the state they report, the Scale control and its settings"
   className="hidden dark:block"
 />
 
@@ -176,7 +176,13 @@ See [Dependencies](/learn/orchestrator/dependencies).
 **Logs**, beside the time range, leads to [what its agents write](#logs), and the
 name of a replica to what that one writes.
 
-**Capabilities**, under the replicas, are what others can call on the workload, on its Service:
+**Reported state**, under the replicas, is what the agents say about their own work with
+[`report_state()`](/learn/agents/reported-state): a row for each replica and a column for each
+field, named as in the code, with its description under the name. **Reported** is how old it is. The last
+state of an agent that ended stays, marked as `ended`. Where nothing was reported there is no
+such section.
+
+**Capabilities**, below, are what others can call on the workload, on its Service:
 each with its arguments, the shape of its result, whether it has side effects, its timeout, the
 HTTP Routes that open it and when it was last called. An argument with `?` can be left out.
 Under the description are the [expected errors](/learn/agents/expected-errors) that it declares.
@@ -540,6 +546,7 @@ console as to any client:
 | `get_manifest` | The Settings of a workload and the Manifest page |
 | `agent_classes` | The Agents pages, and the link from a workload to its class. Without it the pages say what to allow |
 | `connections` | The Map page. Without it the page says what to allow |
+| `reported_state` | The Reported state of a workload. Without it the section says what to allow |
 | `status` | The settings of the orchestrator on the Agents page. Without it only the worker slots are there |
 | `logs` | The Logs page. Without it nothing is collected, and the page says what to allow |
 | `scale_workload` | Scale |
