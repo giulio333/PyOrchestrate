@@ -239,8 +239,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `BaseAgent.msg_channel` is gone: use `send_message()`. An agent that you create
     without an orchestrator drops what it sends, where it used to make a channel that you
     could read. `Orchestrator.msg_channel` is an `AgentHub`, which has no `send()`.
-  - `AgentEvent` and `ServiceMessage.create_status()` are gone. `OrchestratorEvent`, the
-    one for `register_event()`, stays as it is.
+  - `AgentEvent` is gone. `OrchestratorEvent`, the one for `register_event()`, stays as it
+    is.
   - `BaseAgent.on_message()` is gone. Nothing called it, so an override did nothing.
   - An agent can no longer send an `agent_error` by itself. Raise an exception to end the
     attempt, which publishes `AGENT_ERROR` as before, or write the problem with
@@ -253,6 +253,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `MessageChannel("zmq_dealer")`, and `CommandInterface.handle_command()` takes the
     identity of the client together with its request. Between two threads or processes of
     your own, use `queue.Queue` or `multiprocessing.Queue` in place of the other two kinds.
+  - `ServiceMessage` is only for the commands, so it has no `type` and no `create_status()`
+    any more. `to_dict()`, `to_bytes()` and `from_bytes()` are gone too: what travels is
+    `to_json()`.
 
   See [Message transport](https://pyorchestrate.mintlify.app/advanced/utilities/message-transport)
   and [MessageRouter](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/message-router).

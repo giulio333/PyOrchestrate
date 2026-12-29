@@ -13,6 +13,8 @@ import zmq
 from PyOrchestrate.core.utilities.waker import Waker
 
 PROTOCOL_VERSION = "1.0"
+_EVENT_NAME = "COMMAND"
+"""Every message carries it. It has to be there, but nobody looks at its value."""
 
 # Hosts a `tcp://` endpoint can name that mean "every interface on this
 # machine". ZeroMQ accepts `*` as the wildcard; the two addresses are what the
@@ -87,79 +89,21 @@ def generate_request_id() -> str:
 
 @dataclass
 class ServiceMessage:
+    """A command for an orchestrator, or the answer to one."""
+
     sender: str
-    type: Literal["COMMAND"]
     payload: Dict[str, Any]  # Always a dict for consistency
     timestamp: datetime
 
-    def to_dict(self) -> Dict[str, object]:
-        timestamp = (
-            self.timestamp.isoformat()
-            if isinstance(self.timestamp, datetime)
-            else self.timestamp
-        )
-        return {
-            "sender": self.sender,
-            "event_name": self.type,
-            "payload": self.payload,
-            "timestamp": timestamp,
-        }
-
-    def to_json(self, **json_kwargs) -> str:
-        """Return a JSON string representation of the event.
-
-        Passes json_kwargs to json.dumps (e.g. indent=2, ensure_ascii=False).
-        """
+    def to_json(self) -> str:
+        """Return the message as it travels."""
         return json.dumps(
-            self.to_dict(),
-            **json_kwargs,
-        )
-
-    def to_bytes(self) -> bytes:
-        """Convert ServiceMessage to bytes for transmission.
-
-        Returns:
-            Encoded message bytes with newline terminator
-        """
-        envelope = {
-            "sender": self.sender,
-            "event_name": self.type,
-            "payload": self.payload,
-            "timestamp": (
-                self.timestamp.isoformat()
-                if isinstance(self.timestamp, datetime)
-                else self.timestamp
-            ),
-        }
-        return (json.dumps(envelope, ensure_ascii=False) + "\n").encode()
-
-    @classmethod
-    def from_bytes(cls, raw_bytes: bytes) -> "ServiceMessage":
-        """Create ServiceMessage from bytes received from transmission.
-
-        Args:
-            raw_bytes: Raw message bytes
-
-        Returns:
-            ServiceMessage instance
-
-        Raises:
-            json.JSONDecodeError: If the bytes cannot be decoded as JSON
-            KeyError: If required fields are missing from the envelope
-            ValueError: If timestamp cannot be parsed
-        """
-        envelope = json.loads(raw_bytes.decode().strip())
-
-        # Parse timestamp back to datetime if it's a string
-        timestamp = envelope["timestamp"]
-        if isinstance(timestamp, str):
-            timestamp = datetime.fromisoformat(timestamp)
-
-        return cls(
-            sender=envelope["sender"],
-            type=envelope["event_name"],
-            payload=envelope["payload"],
-            timestamp=timestamp,
+            {
+                "sender": self.sender,
+                "event_name": _EVENT_NAME,
+                "payload": self.payload,
+                "timestamp": self.timestamp.isoformat(),
+            }
         )
 
     @classmethod
@@ -171,7 +115,7 @@ class ServiceMessage:
         request_id: Optional[str] = None,
         meta: Optional[dict] = None,
     ) -> "ServiceMessage":
-        """Create a COMMAND type ServiceMessage.
+        """Create a command.
 
         Args:
             sender: Message sender identifier
@@ -181,11 +125,10 @@ class ServiceMessage:
             meta: Optional metadata
 
         Returns:
-            ServiceMessage instance with type="COMMAND"
+            The command, to be sent with ``CommandClient.send_and_receive``.
         """
         return cls(
             sender=sender,
-            type="COMMAND",
             payload={
                 "command": command,
                 "args": args or [],
@@ -208,7 +151,7 @@ class ServiceMessage:
         reason: Optional[str] = None,
         error_data: Any = None,
     ) -> "ServiceMessage":
-        """Create a COMMAND type ServiceMessage representing a response.
+        """Create the answer to a command.
 
         The payload follows a standard shape used by the CLI command interface:
         - status: "success" or "error"
@@ -231,11 +174,10 @@ class ServiceMessage:
             error_data: The ``data`` of a ``ServiceError``.
 
         Returns:
-            ServiceMessage instance with type="COMMAND" and a standardized payload.
+            The answer, to be sent with ``CommandServer.send_to``.
         """
         return cls(
             sender=sender,
-            type="COMMAND",
             payload={
                 "status": status,
                 "error": error,
@@ -249,9 +191,6 @@ class ServiceMessage:
             },
             timestamp=datetime.now(),
         )
-
-    def __str__(self) -> str:
-        return f"ServiceMessage(sender={self.sender}, type={self.type})"
 
 
 _SERVER_LINGER_MS = 500
@@ -293,12 +232,7 @@ def _parse_transmission(frames: list[bytes]) -> ServiceMessage:
     timestamp: Any = envelope.get("timestamp")
     if isinstance(timestamp, str):
         timestamp = datetime.fromisoformat(timestamp)
-    return ServiceMessage(
-        sender=envelope["sender"],
-        type=envelope["event_name"],
-        payload=envelope["payload"],
-        timestamp=timestamp,
-    )
+    return ServiceMessage(envelope["sender"], envelope["payload"], timestamp)
 
 
 class CommandServer:

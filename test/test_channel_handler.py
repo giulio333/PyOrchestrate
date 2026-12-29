@@ -98,7 +98,6 @@ class TestChannelHandler(unittest.TestCase):
         """Test that messages are correctly processed."""
         test_msg = ServiceMessage(
             sender="test_agent",
-            type="COMMAND",
             payload={"command": "test"},
             timestamp=datetime.now(),
         )
@@ -123,7 +122,7 @@ class TestChannelHandler(unittest.TestCase):
         self.mock_handler.assert_called()
         call_args = self.mock_handler.call_args[0]
         self.assertEqual(call_args[0].sender, "test_agent")
-        self.assertEqual(call_args[0].type, "COMMAND")
+        self.assertEqual(call_args[0].payload, {"command": "test"})
 
         handler.stop(timeout=1.0)
 
@@ -174,7 +173,6 @@ class TestChannelHandler(unittest.TestCase):
         self.mock_channel.receive.side_effect = [
             ServiceMessage(
                 sender="test",
-                type="COMMAND",
                 payload={},
                 timestamp=datetime.now(),
             ),
@@ -205,7 +203,6 @@ class TestChannelHandler(unittest.TestCase):
         messages = [
             ServiceMessage(
                 sender=f"agent_{i}",
-                type="COMMAND",
                 payload={"count": i},
                 timestamp=datetime.now(),
             )

@@ -193,9 +193,7 @@ def test_the_bytes_of_a_request_and_of_an_answer(server):
     peer = raw_socket(zmq.ROUTER)
     port = peer.bind_to_random_port("tcp://127.0.0.1")
     client = CommandClient(f"tcp://127.0.0.1:{port}")
-    client.send_and_receive(
-        ServiceMessage("cli", "COMMAND", {"text": "è"}, at), timeout=0
-    )
+    client.send_and_receive(ServiceMessage("cli", {"text": "è"}, at), timeout=0)
     _, *request = peer.recv_multipart()
     client.close()
     peer.close()
@@ -203,7 +201,7 @@ def test_the_bytes_of_a_request_and_of_an_answer(server):
     peer = raw_socket(zmq.DEALER, server.address)
     peer.send_multipart(request)
     identity, message = server.receive(timeout=5.0)
-    server.send_to(identity, ServiceMessage("orch", "COMMAND", message.payload, at))
+    server.send_to(identity, ServiceMessage("orch", message.payload, at))
     answer = peer.recv_multipart()
     peer.close()
 
