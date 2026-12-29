@@ -1,6 +1,7 @@
 """The lines between the agents and the orchestrator."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 import errno
 import multiprocessing
 import os
@@ -13,6 +14,7 @@ from threading import Event, Thread, current_thread
 import time
 from uuid import uuid4
 
+from loguru import logger
 import pytest
 
 from PyOrchestrate.core.attempt import AttemptKey
@@ -768,6 +770,9 @@ class SlowlyClosed:
         self._line = line
         self._pause = pause
 
+    def fileno(self) -> int:
+        return self._line.fileno()
+
     def close(self) -> None:
         file = self._line.detach()
         self._pause()
@@ -816,6 +821,83 @@ def test_process_forked_at_any_moment_keeps_no_line_open(monkeypatch, moment):
     finally:
         process.kill()
         process.join()
+
+
+def do_nothing() -> None:
+    pass
+
+
+def ends_soon(action: Callable[[], object]) -> bool:
+    """Do something in a thread of its own, and tell whether it does not get stuck."""
+    thread = Thread(target=action, daemon=True)
+    thread.start()
+    thread.join(5)
+    return not thread.is_alive()
+
+
+@contextmanager
+def a_fork_waits(sink: Callable[[], object] = do_nothing) -> Iterator[None]:
+    """Have a thread wait to fork, as loguru makes it do, until a log sink is done.
+
+    Args:
+        sink: What the sink does before that, at the end of the context.
+    """
+    writing, end = Event(), Event()
+
+    def write(line: str) -> None:
+        writing.set()
+        end.wait(60)
+        sink()
+
+    number = logger.add(write, filter=lambda record: "slow sink" in record["extra"])
+    slow = logger.bind(**{"slow sink": True})
+    process = multiprocessing.get_context("fork").Process(target=do_nothing)
+    threads = [Thread(target=slow.info, args=("A line",)), Thread(target=process.start)]
+    try:
+        threads[0].start()
+        assert writing.wait(10)
+        threads[1].start()
+        wait_until(agent_line._our_ends_lock.locked)
+        yield
+    finally:
+        end.set()
+        for thread in threads:
+            thread.join(30)
+        logger.remove(number)
+    process.join(10)
+    assert process.exitcode == 0
+
+
+@pytest.mark.skipif("fork" not in METHODS, reason="it takes a fork")
+def test_log_sink_can_speak_while_one_agent_is_forked_and_another_opens(hub):
+    talker = hub.open(new_key(), process=False)
+    spoke = []
+
+    def speak() -> None:
+        spoke.append(ends_soon(lambda: talker.send(message("from a sink"))))
+
+    opening = Thread(target=hub.open, args=(new_key(),))
+    with a_fork_waits(speak):
+        opening.start()
+        time.sleep(0.2)  # Now it waits for the fork.
+
+    opening.join(10)
+    assert not opening.is_alive()
+    assert spoke == [True]
+    assert len(receive_all(hub, 1)) == 1
+
+
+@pytest.mark.skipif("fork" not in METHODS, reason="it takes a fork")
+def test_fork_that_waits_stops_neither_the_receiver_nor_who_sends(hub, receiving):
+    ended = new_key()
+    hub.open(ended)
+    talker = hub.open(new_key(), process=False)
+
+    with a_fork_waits():
+        assert ends_soon(lambda: hub.finish(ended, timeout=60))
+        assert ends_soon(lambda: talker.send(message()))
+        wait_until(lambda: receiving)
+        assert ends_soon(hub.close)
 
 
 def test_broken_line_stops_nobody_else(hub):
