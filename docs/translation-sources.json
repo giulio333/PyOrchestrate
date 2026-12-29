@@ -38,7 +38,7 @@
   "cli/web-interface.mdx": "0ba1a3fdf451ca249e6e736d2d78f9bc5147fc0ee6f6054ec4e2c5002220935f",
   "cli/mcp-server.mdx": "405486626297f8f908e606bb191f76bf4e73ea8f72ee48b458de50923f44344d",
   "cli/examples.mdx": "c1edea399477b7038f6d4696490d2ae464a1165c708875f8535c51cff1511e09",
-  "examples/index.mdx": "09e29be9eb2d822e8fc21bd9618f351d42ff37a6fdb946446cea5343855d3a01",
+  "examples/index.mdx": "85f1e2c5b2da1f5000c8caf8afbdfcdc89712af80a84654d752562a940808d0a",
   "examples/basic/project-initialization.mdx": "40343a1020cdcffcbe8313990a3d964517b96e91d538d7c0121f1b14e3c429c2",
   "examples/advanced/heartbeat-plugin.mdx": "bc9f119982f9bb4bbe7e9adbe794f620056e7556baa72c7359b3674e118b5dfc",
   "examples/advanced/multiple-agents.mdx": "c05d8ba69e598b4363949b7e87edf9882f4db4dfb9e1260e4c68e960da0bff43",
@@ -62,5 +62,5 @@
   "advanced/built-in-agents/index.mdx": "5b35fa7dc0af80cb97ee4fbbd07ab6a82f30555e19fa976feccbe17ac7048bc2",
   "learn/agents/expected-errors.mdx": "ccc55483b30eaca5efa47eba3f1932220ce1cb6a33ff51d98fb276a78e02968f",
   "learn/orchestrator/dependencies.mdx": "1572a4cda7b7e7912295af798ff5f582bb75400a68cf188d5b11f88b461e7aeb",
-  "learn/agents/reported-state.mdx": "b832ab58c15bf83c60311b8c5d99a149fd798ff93144b77ff47e857f6a1f4d4b"
+  "learn/agents/reported-state.mdx": "8a74d2b05d88841318e94cd2be4c93a91c3a22c198337e66ae39b3bbf7599f51"
 }
