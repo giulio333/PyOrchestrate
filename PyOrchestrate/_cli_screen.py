@@ -5,13 +5,15 @@ color only tells a state. The colors are named, never exact: the CLI does not kn
 background, and the terminal has a shade of each that can be read on it.
 """
 
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from datetime import datetime
 import io
 import re
 import sys
+import time
 
 from rich.console import Console, RenderableType
+from rich.live import Live
 from rich.table import Table
 from rich.text import Text
 
@@ -24,6 +26,8 @@ TITLE = "bold"
 
 _WIDE = 10_000
 """Columns of a pipe: no line is wrapped, and nothing is cut."""
+
+_BAR = 10
 
 # All but the tab and the new line. A lone escape character is enough to disarm a
 # sequence: what is left of it is plain text.
@@ -71,6 +75,12 @@ def duration(seconds: float) -> str:
         if count:
             parts.append(f"{count} {unit}")
     return " ".join(parts)
+
+
+def bar(percent: float) -> Text:
+    """Return ten blocks, as many of them full as ``percent`` says."""
+    full = min(_BAR, max(0, round(percent * _BAR / 100)))
+    return Text.assemble("█" * full, ("░" * (_BAR - full), SOFT))
 
 
 def table(
@@ -145,3 +155,27 @@ def show_failure(text: str, *, reason: str | None = None, error: bool = False) -
     else:
         code = f" [{reason}]" if reason else ""
         show(safe(f"Error{code}: {text}"), error=error)
+
+
+def repeat(draw: Callable[[], RenderableType], interval: float) -> None:
+    """Draw the same thing again and again, until Ctrl+C.
+
+    A terminal has it redrawn in its place, and keeps what was there before. A pipe or a
+    file keeps every one of them.
+
+    Args:
+        draw: Makes what to show. What it raises ends the repetition.
+        interval: Seconds between two of them.
+    """
+    try:
+        if not sys.stdout.isatty():
+            while True:
+                show(draw())
+                time.sleep(interval)
+        console = Console(markup=False, highlight=False, emoji=False)
+        with Live(draw(), console=console, auto_refresh=False) as live:
+            while True:
+                time.sleep(interval)
+                live.update(draw(), refresh=True)
+    except KeyboardInterrupt:
+        pass

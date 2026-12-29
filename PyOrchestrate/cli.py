@@ -3,12 +3,12 @@ from functools import partial
 import math
 import os
 import json
-import time
-import signal
 import sys
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Dict, List, Any, Optional
+
+from rich.console import RenderableType
 
 from PyOrchestrate import __version__
 from PyOrchestrate._cli_address import (
@@ -18,7 +18,14 @@ from PyOrchestrate._cli_address import (
     show_unreachable,
 )
 from PyOrchestrate._cli_logs import run_logs
-from PyOrchestrate._cli_screen import plain_text, safe, show, show_failure
+from PyOrchestrate._cli_screen import (
+    BAD,
+    plain_text,
+    repeat,
+    safe,
+    show,
+    show_failure,
+)
 from PyOrchestrate._cli_status import Refused, status_view
 from PyOrchestrate._cli_tables import renderable
 from PyOrchestrate.client import WORKLOAD_COMMANDS, OrchestratorUnavailable, request
@@ -107,6 +114,15 @@ class BaseCommand(ABC):
         pass
 
 
+def print_refusal(response: Dict[str, Any]) -> None:
+    """Print why the orchestrator refused, with the data of the error if any."""
+    show_failure(
+        response.get("error") or "Unknown error", reason=response.get("reason")
+    )
+    if (data := response.get("error_data")) is not None:
+        show(safe(json.dumps(data, indent=2, ensure_ascii=False)))
+
+
 class OrchestratorCommand(BaseCommand):
     """Handles orchestrator management commands."""
 
@@ -119,6 +135,9 @@ class OrchestratorCommand(BaseCommand):
                 return
             if args.command[0] == "logs":
                 self._logs(args)
+                return
+            if getattr(args, "watch", False):
+                self._watch(args.command[0], command_args)
                 return
             if args.command[0] in {"status", "workload_status"}:
                 self._status(args, command_args)
@@ -149,6 +168,34 @@ class OrchestratorCommand(BaseCommand):
             raise RuntimeError(self._no_answer(timeout))
         return response
 
+    def _view(self, command: str, args: List[Any]) -> RenderableType:
+        """Ask what a command shows, and lay it out.
+
+        Raises:
+            Refused: If the orchestrator refuses.
+            RuntimeError: If it does not answer.
+        """
+        if command in {"status", "workload_status"}:
+            return status_view(self._ask, args[0] if args else None)
+        response = self._ask(command, args)
+        if response.get("status") != "success":
+            raise Refused(response)
+        return renderable(command, response.get("data", {}))
+
+    def _watch(self, command: str, args: List[Any]) -> None:
+        """Show a command again and again, until Ctrl+C."""
+
+        def draw() -> RenderableType:
+            try:
+                return self._view(command, args)
+            except RuntimeError as e:
+                return safe(e, BAD)  # It may come back.
+
+        try:
+            repeat(draw, CLIConstants.DEFAULT_STATS_INTERVAL)
+        except Refused as refused:
+            print_refusal(refused.response)
+
     def _logs(self, args: argparse.Namespace) -> None:
         """Run ``logs``."""
         try:
@@ -162,7 +209,7 @@ class OrchestratorCommand(BaseCommand):
                 as_json=args.format == "json",
             )
         except Refused as refused:
-            self._print_error(refused.response)
+            print_refusal(refused.response)
 
     def _status(self, args: argparse.Namespace, command_args: List[Any]) -> None:
         """Run ``status`` and ``workload-status``.
@@ -179,9 +226,9 @@ class OrchestratorCommand(BaseCommand):
             self._print_response(args, response)
             return
         try:
-            show(status_view(self._ask, command_args[0] if command_args else None))
+            show(self._view(args.command[0], command_args))
         except Refused as refused:
-            self._print_error(refused.response)
+            print_refusal(refused.response)
 
     def _invoke(self, args: argparse.Namespace, command_args: List[Any]) -> None:
         """Run ``invoke``, waiting as long as the call may take.
@@ -240,16 +287,7 @@ class OrchestratorCommand(BaseCommand):
         elif response.get("status") == "success":
             show(renderable(command, response.get("data", {})))
         else:
-            self._print_error(response)
-
-    @staticmethod
-    def _print_error(response: Dict[str, Any]) -> None:
-        """Print why the orchestrator refused, with the data of the error if any."""
-        show_failure(
-            response.get("error") or "Unknown error", reason=response.get("reason")
-        )
-        if (data := response.get("error_data")) is not None:
-            show(safe(json.dumps(data, indent=2, ensure_ascii=False)))
+            print_refusal(response)
 
     def _print_unreachable(self) -> None:
         """Report that something listens at the address, and did not answer."""
@@ -262,67 +300,31 @@ class OrchestratorCommand(BaseCommand):
 class StatsCommand(BaseCommand):
     """Handles real-time stats monitoring."""
 
-    def __init__(
-        self,
-        client: CommandClient,
-        formatter: "OutputFormatter",
-        interval: float = CLIConstants.DEFAULT_STATS_INTERVAL,
-    ):
-        super().__init__(client, formatter)
-        self.interval = interval
-
     def execute(self, args: argparse.Namespace) -> None:
-        """Display real-time stats of all agents."""
-        self.interval = getattr(args, "interval", CLIConstants.DEFAULT_STATS_INTERVAL)
-
-        def signal_handler(sig, frame):
-            """Handle Ctrl+C gracefully."""
-            print("\n\nMonitoring stopped.")
-            sys.exit(0)
-
-        # Set up signal handler for graceful exit
-        signal.signal(signal.SIGINT, signal_handler)
-
+        """Display the stats of all agents until Ctrl+C."""
         try:
-            while True:
-                self._display_stats_iteration()
-                time.sleep(self.interval)
-        except KeyboardInterrupt:
-            print("\n\nMonitoring stopped.")
+            repeat(self._draw, args.interval)
+        except Refused as refused:
+            print_refusal(refused.response)
 
-    def _display_stats_iteration(self) -> None:
-        """Display one iteration of stats.
+    def _draw(self) -> RenderableType:
+        """Ask for the stats once and lay them out.
 
-        Redirected output keeps every refresh instead of overwriting it:
-        clearing a pipe or a file would only write escape sequences into it.
+        An orchestrator that does not answer may come back: it is told in the place of
+        the stats.
+
+        Raises:
+            Refused: If the orchestrator refuses, which it would do again.
         """
-        if sys.stdout.isatty():
-            os.system("clear" if os.name == "posix" else "cls")
-
-        print("AGENT STATS - Press Ctrl+C to stop")
-        print("=" * 80)
-
         try:
             response = self.client.send_command("stats")
-
-            if response:
-                if response.get("status") == "success":
-                    output = self.formatter.format_stats_output(
-                        response.get("data", {})
-                    )
-                    print(output)
-                else:
-                    print(self.formatter.format_error(response))
-            else:
-                print(f"Error: Cannot connect to ZMQ address {self.client.zmq_address}")
-                print("Is the orchestrator running with command interface enabled?")
-
-        except Exception as e:
-            print(f"Error: {e}")
-
-        # Output to a pipe is block-buffered: without this the refreshes only
-        # surface when the buffer fills up, or never if the command is killed.
-        sys.stdout.flush()
+        except RuntimeError as e:
+            return safe(e, BAD)
+        if response is None:
+            return safe(f"No answer from {self.client.zmq_address}", BAD)
+        if response.get("status") != "success":
+            raise Refused(response)
+        return renderable("stats", response.get("data", {}))
 
 
 class CommandRouter:
@@ -524,6 +526,13 @@ class ArgumentParser:
                         help="Leave out the calls to the Services",
                     )
 
+            if cmd_name in {"status", "ps", "workloads"}:
+                cmd_parser.add_argument(
+                    "-w",
+                    "--watch",
+                    action="store_true",
+                    help="Show it again every 2 seconds, until Ctrl+C",
+                )
             cmd_parser.add_argument(
                 "--format",
                 choices=["table", "json"],
@@ -628,7 +637,7 @@ class ArgumentParser:
         )
         stats_parser.add_argument(
             "--interval",
-            type=float,
+            type=ArgumentParser._positive_seconds,
             default=CLIConstants.DEFAULT_STATS_INTERVAL,
             help=f"Refresh interval in seconds (default: {CLIConstants.DEFAULT_STATS_INTERVAL})",
         )
@@ -786,6 +795,9 @@ class CLIApplication:
             self.parser.print_help()
             return
 
+        if getattr(args, "watch", False) and args.format == "json":
+            self.parser.error("--watch does not go with --format json")
+
         if args.command == "create":
             from PyOrchestrate.scaffold.command import execute_create
 
@@ -872,48 +884,6 @@ class OutputFormatter:
         if data is None:
             return told
         return f"{told}\n{json.dumps(data, indent=2, ensure_ascii=False)}"
-
-    @staticmethod
-    def format_stats_output(data: Dict[str, Any]) -> str:
-        """Format stats output for real-time monitoring."""
-        output = []
-
-        # Orchestrator info
-        orch_data = data.get("orchestrator", {})
-        timestamp = data.get("timestamp", "")
-
-        output.append(f"Timestamp: {timestamp}")
-        output.append(
-            f"Running: {orch_data.get('running_agents', 0)}/{orch_data.get('max_workers', 0)} agents"
-        )
-        output.append(f"Waiting: {orch_data.get('waiting_agents', 0)} agents")
-        output.append("")
-
-        # Agent stats table
-        agents = data.get("agents", [])
-        if agents:
-            output.append(
-                f"{'NAME':<20} {'STATUS':<8} {'PID':<8} {'CPU %':<8} {'MEM MB':<10} {'MEM %':<8} {'THREADS':<8} {'UPTIME':<12}"
-            )
-            output.append("-" * 90)
-
-            for agent in agents:
-                name = agent.get("name", "")[:19]
-                status = "ALIVE" if agent.get("alive") else "DEAD"
-                pid = str(agent.get("pid", "N/A"))[:7]
-                cpu = str(agent.get("cpu_percent", "N/A"))[:7]
-                mem_mb = str(agent.get("memory_mb", "N/A"))[:9]
-                mem_pct = str(agent.get("memory_percent", "N/A"))[:7]
-                threads = str(agent.get("threads", "N/A"))[:7]
-                uptime = str(agent.get("uptime", "N/A"))[:11]
-
-                output.append(
-                    f"{name:<20} {status:<8} {pid:<8} {cpu:<8} {mem_mb:<10} {mem_pct:<8} {threads:<8} {uptime:<12}"
-                )
-        else:
-            output.append("No agents registered")
-
-        return "\n".join(output)
 
 
 def main() -> None:

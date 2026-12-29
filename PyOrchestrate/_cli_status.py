@@ -15,6 +15,7 @@ from PyOrchestrate._cli_screen import (
     GOOD,
     SOFT,
     TITLE,
+    bar,
     clock,
     duration,
     safe,
@@ -43,7 +44,6 @@ _LATEST = 8
 """Events in the card of a workload."""
 _EVENTS = 500
 """Events of each kind asked for, to tell when the Jobs ran."""
-_BAR = 10
 
 
 class Refused(Exception):
@@ -143,9 +143,7 @@ def _detail(item: Data, last: Attempt | None, now: float) -> Text:
         return Text(f"{item['ready']}/{item['desired_replicas']}", SOFT)
     state = workload_state(item)
     if state.word == "Running" and (progress := item.get("progress")) is not None:
-        full = round(progress * _BAR / 100)
-        bar, rest = "█" * full, "░" * (_BAR - full)
-        return Text.assemble(bar, (rest, SOFT), (f"  {progress}%", SOFT))
+        return Text.assemble(bar(progress), (f"  {progress}%", SOFT))
     if state.detail:
         return safe(state.detail, SOFT)
     if last is None or last.started is None:

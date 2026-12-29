@@ -11,7 +11,17 @@ from rich.padding import Padding
 from rich.text import Text
 
 from PyOrchestrate._cli_agents import class_card, class_list, first_paragraph
-from PyOrchestrate._cli_screen import BAD, GOOD, SOFT, TITLE, WARN, safe, table
+from PyOrchestrate._cli_screen import (
+    BAD,
+    GOOD,
+    SOFT,
+    TITLE,
+    WARN,
+    bar,
+    safe,
+    short_agent,
+    table,
+)
 
 Data = dict[str, Any]
 
@@ -466,6 +476,48 @@ def _reported_state(data: Data) -> RenderableType:
     return apart(parts) if parts else Text("No agent has reported a state")
 
 
+def _stats(data: Data) -> RenderableType:
+    moment = data.get("timestamp", "")[11:19]
+    head = Text.assemble(
+        agents_running(data.get("orchestrator", {})), "  ", (moment, SOFT)
+    )
+    if waiting := data.get("orchestrator", {}).get("waiting_agents", 0):
+        head.append(f"  {waiting} waiting", SOFT)
+
+    def number(agent: Data, name: str, unit: str = "") -> str:
+        value = agent.get(name)
+        if isinstance(value, (int, float)):
+            return f"{value:.0f}{unit}"
+        return "-" if value in (None, "N/A") else str(value)
+
+    rows = []
+    for agent in data.get("agents", []):
+        cpu = agent.get("cpu_percent")
+        used = Text("-", SOFT)
+        if isinstance(cpu, (int, float)):
+            used = Text.assemble(bar(cpu), f"  {cpu:.0f}%")
+        name = safe(short_agent(agent.get("name", "")))
+        rows.append(
+            (
+                Text.assemble(agent_mark(agent), " ", name),
+                agent_state(agent),
+                used,
+                number(agent, "memory_mb", " MB"),
+                number(agent, "threads"),
+                number(agent, "uptime"),
+                number(agent, "pid"),
+            )
+        )
+    if not rows:
+        return head
+    titles = ["AGENT", "STATE", "CPU", "MEMORY", "THREADS", "UPTIME", "PID"]
+    parts: list[RenderableType] = [head, Text(), table(titles, rows)]
+    if any(agent.get("pid") is None for agent in data["agents"]):
+        why = "Thread agents share the process of the orchestrator, and its numbers"
+        parts += [Text(), Text(why, SOFT)]
+    return Group(*parts)
+
+
 def _result(data: Data) -> RenderableType:
     return safe(json.dumps(data.get("result"), indent=2, ensure_ascii=False))
 
@@ -475,6 +527,7 @@ _VIEWS: dict[str, Callable[[Data], RenderableType]] = {
     "status": _status,
     "commands": _commands,
     "shutdown": _operation,
+    "stats": _stats,
     "history": _history,
     "history-stats": _history_stats,
     "capabilities": _capabilities,

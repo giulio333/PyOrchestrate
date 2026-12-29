@@ -1,3 +1,4 @@
+import argparse
 import json
 import subprocess
 import sys
@@ -30,23 +31,11 @@ class Worker(BaseThreadAgent):
         self.control_events.stop_event.wait()
 
 
-class StubClient:
-    """Answers `stats` with a payload built by a real command handler."""
-
-    zmq_address = "tcp://127.0.0.1:5555"
-
-    def __init__(self, handler: CommandHandler):
-        self._handler = handler
-
-    def send_command(self, command: str, args=None) -> dict:
-        return {"status": "success", "data": self._handler.execute_command(command, [])}
-
-
 class ProtocolClient:
     """Answers with the payload the orchestrator really puts on the wire.
 
-    Unlike `StubClient` it goes through `execute_command_msg`, so a rejected
-    command comes back as the structured error response instead of raising.
+    It goes through `execute_command_msg`, so a rejected command comes back as the
+    structured error response instead of raising.
     """
 
     zmq_address = "tcp://127.0.0.1:5555"
@@ -92,11 +81,6 @@ def cli_response(orchestrator):
         return handler.execute_command_msg(request).payload
 
     return run
-
-
-@pytest.fixture
-def stats_command(orchestrator):
-    return StatsCommand(StubClient(CommandHandler(orchestrator)), OutputFormatter())
 
 
 def told(command: str, data: dict) -> str:
@@ -264,22 +248,12 @@ def test_stats_reports_why_the_orchestrator_refused_the_command(orchestrator, ca
     handler = CommandHandler(orchestrator, allowed_commands={"ps"})
     command = StatsCommand(ProtocolClient(handler), OutputFormatter())
 
-    command._display_stats_iteration()
+    command.execute(argparse.Namespace(interval=1.0))
 
     assert (
         "Error: Command 'stats' is not allowed. Allowed commands: ps"
         in capfd.readouterr().out
     )
-
-
-def test_stats_does_not_clear_redirected_output(stats_command, capfd):
-    stats_command._display_stats_iteration()
-
-    output = capfd.readouterr().out
-
-    assert "\x1b[" not in output  # no clear-screen escapes in a pipe
-    assert "AGENT STATS" in output
-    assert "worker" in output
 
 
 def test_orchestrator_status_formats_zmq_address():
