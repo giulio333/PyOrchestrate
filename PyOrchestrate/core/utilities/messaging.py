@@ -2,13 +2,13 @@ import ipaddress
 import queue
 import multiprocessing
 import json
-import socket
-import threading
 import uuid
 from datetime import datetime
 from dataclasses import dataclass
 from typing import Callable, Optional, Literal, Dict, Any, Protocol, TypeVar
 import zmq
+
+from PyOrchestrate.core.utilities.waker import Waker
 
 # Constants
 DEFAULT_ZMQ_ADDRESS = "tcp://127.0.0.1:5555"
@@ -301,46 +301,6 @@ def _parse_transmission(frames: list[bytes]) -> ServiceMessage:
     )
 
 
-class _Waker:
-    """Interrupts, from any thread, a thread that waits on sockets.
-
-    What it waits on, ZeroMQ sockets or the lines of the agents, belongs to that
-    thread alone. So it also waits on a plain socket, which the others may write to.
-    """
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._pending = False
-        # Not a pipe: on Windows only sockets can be polled.
-        self._reader, self._writer = socket.socketpair()
-
-    @property
-    def reader(self) -> socket.socket:
-        """The socket to poll: it is readable from `set` to `clear`."""
-        return self._reader
-
-    def set(self) -> None:
-        """End the wait; does nothing once closed."""
-        with self._lock:
-            if self._pending or self._writer.fileno() == -1:
-                return
-            self._writer.send(b"\0")
-            self._pending = True
-
-    def clear(self) -> None:
-        """Forget the wake-ups so far."""
-        with self._lock:
-            if self._pending:
-                self._reader.recv(1)
-                self._pending = False
-
-    def close(self) -> None:
-        with self._lock:
-            self._pending = False
-            self._reader.close()
-            self._writer.close()
-
-
 _Received = TypeVar("_Received", covariant=True)
 
 
@@ -393,7 +353,7 @@ class MessageChannel:
         self._closed = False
         # Identity of the client a ROUTER channel last received from.
         self._last_identity: Optional[bytes] = None
-        self._waker: Optional[_Waker] = None  # For a ROUTER only.
+        self._waker: Optional[Waker] = None  # For a ROUTER only.
         # Declared once for the two queue flavours -- a `queue.Queue` for a
         # thread, a `multiprocessing.Queue` for a process. The two ZeroMQ
         # flavours never assign it: they talk through `_zmq_socket`.
@@ -595,7 +555,7 @@ class MessageChannel:
         # The last answers leave before the socket does, if their clients read them.
         self._zmq_socket.setsockopt(zmq.LINGER, _ROUTER_LINGER_MS)
         self._zmq_socket.bind(self.zmq_address)
-        self._waker = _Waker()
+        self._waker = Waker()
 
     def _setup_zmq_dealer(self):
         """Setup ZMQ DEALER socket (client mode for CLI/web)."""
