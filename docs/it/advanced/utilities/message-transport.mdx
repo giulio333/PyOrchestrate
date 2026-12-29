@@ -40,6 +40,8 @@ Non è mai la linea a dire che un agent è finito. Con il metodo di avvio `fork`
 
 Su Windows un programma può attendere su 512 socket alla volta, quindi un orchestrator ha al massimo 511 agent basati su processo nello stesso momento. Uno in più non si avvia, con un errore che lo dice, e gli altri proseguono.
 
+Su Linux e macOS il limite è quello dei file che un programma può tenere aperti, che `ulimit -n` mostra e alza. Ogni agent basato su processo ne occupa 6 nell'orchestrator: 2 per la sua linea, 1 per l'esito finale, 1 per i log e 2 per il processo stesso. Con 1024, il limite abituale su Linux, c'è posto per circa 150 agent; con 256, quello abituale su macOS, per circa 35.
+
 La conferma dell'avvio e l'arresto cooperativo non viaggiano sulla linea. Usano eventi
 condivisi di stato e di controllo: `start_event`
 conclude l'attesa dell'avvio e `stop_event` richiede la terminazione dell'agent. Avvio e arresto
@@ -90,7 +92,7 @@ Scritto come JSON, un `ServiceMessage` ha questi campi:
 ### Garanzie e limiti
 
 - **Un client può ricevere la risposta in qualsiasi momento.** Il server indica il client a cui risponde, quindi una `invoke` lenta non trattiene le richieste arrivate dopo.
-- **Una risposta non viene mai scambiata per quella di un'altra richiesta.** `PyOrchestrate.client.request` apre una connessione per ogni richiesta. Se ne invii diverse con la stessa `CommandConnection`, la risposta che arriva tardi, quando nessuno la attende più, viene scartata, perché il suo `request_id` è quello della richiesta precedente.
+- **`PyOrchestrate.client.request` apre una connessione per ogni richiesta**, quindi la risposta a un'altra non può arrivarle. Se ne invii diverse con la stessa `CommandConnection`, la risposta che arriva tardi, quando nessuno la attende più, viene scartata, perché il suo `request_id` è quello della richiesta precedente. C'è un'eccezione: il `400` a una richiesta non valida può non avere un `request_id`, e se arriva tardi viene preso per la risposta alla richiesta successiva. Dopo un timeout, apri una nuova connessione.
 - **Il socket del server appartiene a un solo thread**, quello che riceve. L'unico metodo per gli altri thread è `wake()`: metti in una coda ciò che hai preparato, chiama `wake()`, e `receive()` termina subito, così il suo thread può inviarlo. Se non c'è una `receive()` in corso, termina la successiva.
 - **Un messaggio illeggibile non si perde in silenzio.** `receive()` restituisce `None`, ma prima chiama l'attributo `on_malformed` del server, se ne hai impostato uno, con l'identità del client e il motivo.
 - **La chiusura del server attende al massimo mezzo secondo** le risposte già inviate. Da quel momento `receive()` solleva `ValueError`, mentre `send_to()` e `wake()` non fanno nulla. La chiusura di una `CommandConnection` non attende nulla.

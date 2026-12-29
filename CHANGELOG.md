@@ -7,12 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Calls to a Service made by process agents are faster: in the same test on Linux the
-  orchestrator serves about 2.5 times as many each second, and a single caller waits
-  about a quarter less. A process agent takes 5 open files in the orchestrator instead
-  of 7, or of 9 if it declares capabilities, so more of them fit in the limit of the
-  system. An agent that ends no longer waits, with the `fork` start method, for an
-  orchestrator that is dead.
+- A process agent takes 6 open files in the orchestrator, where it took 2: its messages,
+  its final outcome and its logs have a way of their own each, so an agent that is
+  killed while it writes stops nobody. With 1024 files, the usual limit on Linux, there
+  is room for about 150 process agents, and with 256, the usual one on macOS, for about
+  35. One more fails to start with `Too many open files`: raise the limit with
+  `ulimit -n`. It is 5 files with `enable_command_interface=False`, which does not
+  collect the logs. See
+  [The line of an agent](https://pyorchestrate.mintlify.app/advanced/utilities/message-transport#the-line-of-an-agent).
 
 - An agent can show how its work is going: `self.report_state(QueueState(pending=42))` takes
   an instance of a dataclass with plain fields, and `Annotated[int, "text"]` describes one.
@@ -252,11 +254,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `CommandServer` and `CommandConnection` take the place of
     `MessageChannel("zmq_router")` and `MessageChannel("zmq_dealer")`, and
     `CommandInterface.handle_command()` takes the identity of the client together with its
-    request. Between two threads or processes of your own, use `queue.Queue` or
-    `multiprocessing.Queue` in place of the other two kinds.
+    request. `messaging.DEFAULT_ZMQ_ADDRESS`, the default address of `MessageChannel`, is
+    gone: both classes need an address. Between two threads or processes of your own, use
+    `queue.Queue` or `multiprocessing.Queue` in place of the other two kinds.
   - `ServiceMessage` is only for the commands, so it has no `type` and no `create_status()`
     any more. `to_dict()`, `to_bytes()` and `from_bytes()` are gone too: what travels is
-    `to_json()`.
+    `to_json()`, which takes no arguments any more.
 
   See [Message transport](https://pyorchestrate.mintlify.app/advanced/utilities/message-transport)
   and [MessageRouter](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/message-router).
@@ -690,7 +693,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one queue, and the dead one left its lock taken or half a message in it. Each
   agent now has a line of its own, and a message cut short is dropped.
   What a process wrote before it exited is handled before its termination is
-  published. See
+  published. The process of an agent whose orchestrator had been killed never ended if
+  it had more to send than the queue had room for: now it does. See
   [The line of an agent](https://pyorchestrate.mintlify.app/advanced/utilities/message-transport#the-line-of-an-agent).
 - `cli.CommandClient.send_command()` never closed its ZeroMQ channel, so every
   command left a context and a socket open for the life of the process. It

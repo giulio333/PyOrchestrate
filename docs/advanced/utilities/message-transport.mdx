@@ -40,6 +40,8 @@ The end of an agent is never told by its line. With the `fork` start method the 
 
 On Windows a program can wait on 512 sockets at once, so an orchestrator has at most 511 process agents at the same time. One more fails to start, with an error that says so, and the others go on.
 
+On Linux and macOS the limit is that of the files a program can have open, which `ulimit -n` shows and raises. Each process agent takes 6 of them in the orchestrator: 2 for its line, 1 for its final outcome, 1 for its logs and 2 for the process itself. With 1024, the usual limit on Linux, there is room for about 150 agents; with 256, the usual one on macOS, for about 35.
+
 Startup acknowledgement and cooperative stop control do not travel on the line. They use shared
 state/control events: `start_event` releases the startup wait and
 `stop_event` requests agent termination. Start and stop are not messages.
@@ -89,7 +91,7 @@ As JSON, a `ServiceMessage` has these fields:
 ### Guarantees and limits
 
 - **A client can be answered at any time.** The server names the client it answers, so a slow `invoke` does not hold up the requests that arrive after it.
-- **An answer is never taken for that of another request.** `PyOrchestrate.client.request` opens a connection for each request. When you send several with the same `CommandConnection`, the answer that comes late, once nobody waits for it any more, is dropped, because its `request_id` is that of the earlier request.
+- **`PyOrchestrate.client.request` opens a connection for each request**, so the answer to another one cannot reach it. When you send several with the same `CommandConnection`, the answer that comes late, once nobody waits for it any more, is dropped, because its `request_id` is that of the earlier request. There is one exception: the `400` to a request that is not valid may have no `request_id`, and if it comes late it is taken for the answer to the next request. After a timeout, open a new connection.
 - **One thread owns the socket of the server**, the one that receives. The only method for the other threads is `wake()`: put what you prepared in a queue, call `wake()`, and `receive()` returns at once, so that its thread can send it. A wake-up that finds no `receive()` in progress ends the next one.
 - **A message that cannot be read is not lost in silence.** `receive()` returns `None`, but first it calls the `on_malformed` attribute of the server, if you set one, with the identity of the client and the reason.
 - **Closing the server waits half a second at most** for the answers already sent. After that, `receive()` raises `ValueError`, while `send_to()` and `wake()` do nothing. Closing a `CommandConnection` waits for nothing.

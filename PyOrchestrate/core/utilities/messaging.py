@@ -365,7 +365,9 @@ class CommandConnection:
         """Send a request and wait for its answer.
 
         The late answer to an earlier request, which has the ``request_id`` of that one,
-        is dropped.
+        is dropped. An answer may have none, such as the 400 to a request that is not
+        valid, and is then taken for the one to this request: after a timeout, open
+        another connection.
 
         Args:
             msg: The request, made with ``ServiceMessage.create_command``.
