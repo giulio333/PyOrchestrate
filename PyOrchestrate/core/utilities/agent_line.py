@@ -76,7 +76,12 @@ def _open_pair() -> tuple[socket.socket, socket.socket]:
 _our_ends: "weakref.WeakSet[socket.socket]" = weakref.WeakSet()
 """The orchestrator's ends of the lines made in this process."""
 _our_ends_lock = Lock()
-"""Held while one is made or closed, so that no fork falls in the middle."""
+"""Held while one is made, so that no fork falls in the middle.
+
+A thread that forks holds it for as long as the other modules make it wait, and they
+may wait for any thread: loguru waits for every sink. So nobody asks for it while
+holding another lock, nor in a thread that others wait for.
+"""
 
 
 def _close_inherited_ends() -> None:
@@ -384,10 +389,14 @@ class _Line:
                 return
             self._closed = True
             self._unwritten.clear()
-            # No shutdown() first: what it does to an agent that is writing depends
+            # Not with shutdown(): what it does to an agent that is writing depends
             # on the system. An agent sees the last copy of `ours` close on all.
-            with _our_ends_lock:
-                self.ours.close()
+            if os.name == "posix":
+                # A process forked in the middle of close() has a copy that it cannot
+                # find. This leaves it one of `theirs`, which does no harm.
+                with suppress(OSError):
+                    os.dup2(self.theirs.fileno(), self.ours.fileno(), False)
+            self.ours.close()
             self.theirs.close()
 
 
@@ -435,6 +444,8 @@ class AgentHub:
     def open(self, key: AttemptKey, process: bool = True) -> AgentLink:
         """Make the line of an attempt and return the end for its agent.
 
+        It waits while another thread forks: do not call it with a lock held.
+
         Args:
             key: The attempt.
             process: Whether the agent runs in a process of its own, and not in a
@@ -444,18 +455,27 @@ class AgentHub:
             ValueError: If the hub is closed.
             OSError: If the system allows no other line.
         """
-        with self._lock:
-            self._refuse_if_closed()
-            if not process:
+        if not process:
+            with self._lock:
+                self._refuse_if_closed()
                 link = self._threads[key] = ThreadLink(self, key)
                 return link
-            if (
-                isinstance(self._selector, selectors.SelectSelector)
-                and len(self._lines) + 1 >= _SELECT_LIMIT  # One is the waker.
-            ):
-                raise OSError(errno.EMFILE, "Too many process agents for this system")
-            line = self._lines[key] = _Line(key)
-            self._changed.append(line)
+        line = _Line(key)
+        try:
+            with self._lock:
+                self._refuse_if_closed()
+                if (
+                    isinstance(self._selector, selectors.SelectSelector)
+                    and len(self._lines) + 1 >= _SELECT_LIMIT  # One is the waker.
+                ):
+                    raise OSError(
+                        errno.EMFILE, "Too many process agents for this system"
+                    )
+                self._lines[key] = line
+                self._changed.append(line)
+        except (OSError, ValueError):
+            line.close()
+            raise
         self._waker.set()
         return ProcessLink(line.theirs)
 

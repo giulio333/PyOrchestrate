@@ -15,12 +15,15 @@ import psutil
 import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, ServiceSpec
+from PyOrchestrate.config import LoggerConfig
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.attempt import OutcomeKind
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.utilities.event import AgentEvent, OrchestratorEvent
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
+from PyOrchestrate.utilities.logguru import LoggerFactory
 from test.submitting import invoke
+from test.test_agent_line import a_fork_waits, ends_soon
 from test.test_internal_service import running_engine
 
 RUNNER = Path(__file__).with_name("orphan_runner.py")
@@ -156,6 +159,33 @@ def test_line_takes_the_same_files_for_every_agent_and_gives_them_back():
             wait_until(lambda: len(engine.memory.agents) == 1)
             wait_until(lambda: process.num_fds() <= before)
         assert taken[0] == taken[1]
+
+
+@pytest.fixture
+def few_log_lines():
+    """The configuration of an engine that writes only what goes wrong."""
+    LoggerFactory.close_all()  # The console keeps the level of the first logger.
+    yield LoggerConfig(level="WARNING")
+    LoggerFactory.close_all()
+
+
+@pytest.mark.skipif("fork" not in METHODS, reason="it takes a fork")
+def test_log_sink_can_apply_a_workload_while_a_process_is_forked(few_log_lines):
+    names = ("before", "from the sink")
+    applied = []
+
+    def apply(name: str) -> None:
+        job = JobSpec(name, AgentTemplate(ProcessTalker))
+        applied.append(ends_soon(lambda: engine.apply(job)))
+
+    # Few, because a fork that waits for a sink stops who writes to any other.
+    with running_engine(logger_config=few_log_lines) as engine:
+        with a_fork_waits(lambda: apply("from the sink")):
+            apply("before")
+
+        assert applied == [True, True]
+        for name in names:
+            wait_until(lambda: engine.workload(name).result is OutcomeKind.SUCCEEDED)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="kills with a signal")

@@ -562,7 +562,6 @@ class Orchestrator(BaseClass):
         entry = self.lifecycle_manager.register_agent(
             agent_class,
             name,
-            link=self.msg_channel.open(key, process=not _runs_in_a_thread(agent_class)),
             workload_ref=workload,
             workload_revision=revision.number,
         )
@@ -578,6 +577,10 @@ class Orchestrator(BaseClass):
             heartbeat = self.plugin_manager.get_plugin("heartbeat")
             if isinstance(heartbeat, OrchestratorHeartbeatPlugin):
                 plugin = heartbeat.inject_agent_heartbeat_plugin(plugin, agent_class)
+            # Not before, in the thread that every workload waits for: it may wait.
+            entry.kwargs["link"] = self.msg_channel.open(
+                key, process=not _runs_in_a_thread(agent_class)
+            )
             return config, plugin
 
         try:
