@@ -1,4 +1,5 @@
 import argparse
+from functools import partial
 import math
 import os
 import json
@@ -16,6 +17,7 @@ from PyOrchestrate._cli_address import (
     find_address,
     show_unreachable,
 )
+from PyOrchestrate._cli_logs import run_logs
 from PyOrchestrate._cli_screen import plain_text, safe, show, show_failure
 from PyOrchestrate._cli_status import Refused, status_view
 from PyOrchestrate._cli_tables import renderable
@@ -38,6 +40,10 @@ class CLIConstants:
     DEFAULT_STATS_INTERVAL = 2.0
     #: Seconds the CLI waits for the orchestrator to answer a command.
     COMMAND_TIMEOUT = 10.0
+    #: Seconds ``logs`` waits: short, to tell soon that the orchestrator stopped.
+    LOGS_TIMEOUT = 3.0
+    #: Lines ``logs`` starts from.
+    LOGS_LAST = 50
     #: Seconds ``invoke`` waits beyond the call's own limit (the capability's
     #: timeout, or ``--timeout``), so the orchestrator's 504 arrives first.
     INVOKE_MARGIN = 5.0
@@ -111,6 +117,9 @@ class OrchestratorCommand(BaseCommand):
             if args.command[0] == "invoke":
                 self._invoke(args, command_args)
                 return
+            if args.command[0] == "logs":
+                self._logs(args)
+                return
             if args.command[0] in {"status", "workload_status"}:
                 self._status(args, command_args)
                 return
@@ -124,16 +133,36 @@ class OrchestratorCommand(BaseCommand):
         except RuntimeError as e:
             show_failure(str(e))
 
-    def _ask(self, command: str, args: List[Any]) -> Dict[str, Any]:
+    def _ask(
+        self,
+        command: str,
+        args: List[Any],
+        timeout: float = CLIConstants.COMMAND_TIMEOUT,
+    ) -> Dict[str, Any]:
         """Send a command and return its answer.
 
         Raises:
             RuntimeError: No answer came, or the request could not be sent.
         """
-        response = self.client.send_command(command, args)
+        response = self.client.send_command(command, args, timeout=timeout)
         if response is None:
-            raise RuntimeError(self._no_answer())
+            raise RuntimeError(self._no_answer(timeout))
         return response
+
+    def _logs(self, args: argparse.Namespace) -> None:
+        """Run ``logs``."""
+        try:
+            run_logs(
+                partial(self._ask, timeout=CLIConstants.LOGS_TIMEOUT),
+                args.name,
+                level=args.level,
+                text=args.grep,
+                last=args.last,
+                follow=args.follow,
+                as_json=args.format == "json",
+            )
+        except Refused as refused:
+            self._print_error(refused.response)
 
     def _status(self, args: argparse.Namespace, command_args: List[Any]) -> None:
         """Run ``status`` and ``workload-status``.
@@ -226,11 +255,8 @@ class OrchestratorCommand(BaseCommand):
         """Report that something listens at the address, and did not answer."""
         show_failure(self._no_answer())
 
-    def _no_answer(self) -> str:
-        return (
-            f"No answer from {self.client.zmq_address} within "
-            f"{CLIConstants.COMMAND_TIMEOUT:g} s"
-        )
+    def _no_answer(self, timeout: float = CLIConstants.COMMAND_TIMEOUT) -> str:
+        return f"No answer from {self.client.zmq_address} within {timeout:g} s"
 
 
 class StatsCommand(BaseCommand):
@@ -431,6 +457,7 @@ class ArgumentParser:
         orchestrator_commands = [
             ("ps", "List all agents and their status"),
             ("status", "Get orchestrator or agent status"),
+            ("logs", "Show what the agents write"),
             ("workloads", "List workloads"),
             ("workload-status", "Inspect workload status and template revisions"),
             ("scale", "Set a Deployment replica target"),
@@ -462,6 +489,8 @@ class ArgumentParser:
                 )
             elif cmd_name == "status":
                 cmd_parser.add_argument("agent_name", nargs="?", help="Agent name")
+            elif cmd_name == "logs":
+                ArgumentParser._add_logs_arguments(cmd_parser)
             elif cmd_name == "capabilities":
                 cmd_parser.add_argument("service", nargs="?", help="Service name")
             elif cmd_name == "agents":
@@ -501,6 +530,42 @@ class ArgumentParser:
                 default="table",
                 help="Output format",
             )
+
+    @staticmethod
+    def _add_logs_arguments(parser: argparse.ArgumentParser) -> None:
+        """Add the arguments of ``logs``."""
+        parser.add_argument(
+            "name",
+            nargs="?",
+            metavar="WORKLOAD",
+            help="Only this workload, or this agent (default: all of them)",
+        )
+        parser.add_argument(
+            "-f",
+            "--follow",
+            action="store_true",
+            help="Go on with the new lines, until Ctrl+C",
+        )
+        parser.add_argument(
+            "--level", help="Lowest level to show, such as info, warning or error"
+        )
+        parser.add_argument(
+            "--last",
+            type=ArgumentParser._line_count,
+            default=CLIConstants.LOGS_LAST,
+            metavar="N",
+            help="Lines to start from, up to 1000 (default: %(default)s)",
+        )
+        parser.add_argument(
+            "--grep", metavar="TEXT", help="Only the messages with this text"
+        )
+
+    @staticmethod
+    def _line_count(text: str) -> int:
+        """Parse ``--last`` of ``logs``: the orchestrator gives 1000 lines at most."""
+        if not (text.isascii() and text.isdecimal() and 1 <= int(text) <= 1000):
+            raise argparse.ArgumentTypeError("must be a number from 1 to 1000")
+        return int(text)
 
     @staticmethod
     def _json_object(text: str) -> Dict[str, Any]:
@@ -752,8 +817,10 @@ class CLIApplication:
             router = CommandRouter(client, self.formatter)
             router.route_command(args)
 
+        except BrokenPipeError:
+            raise
         except Exception as e:
-            print(f"Error: {e}")
+            show_failure(str(e))
             sys.exit(1)
 
 
@@ -852,7 +919,14 @@ class OutputFormatter:
 def main() -> None:
     """Entry point for the CLI application."""
     app = CLIApplication()
-    app.run()
+    try:
+        app.run()
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # Who was reading is gone, as in `logs | head`. What is left in the buffer has
+        # nowhere to go, and the interpreter would complain when it exits.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(1)
 
 
 if __name__ == "__main__":
