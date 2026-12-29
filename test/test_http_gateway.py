@@ -663,6 +663,29 @@ def test_orchestrator_owns_gateway_listener():
         orchestrator.shutdown()
 
 
+def test_missing_web_extra_names_the_install_command():
+    code = (
+        "import sys; sys.modules['fastapi'] = None\n"
+        "from PyOrchestrate import GatewayConfig, Orchestrator, RouteSpec\n"
+        "route = RouteSpec('reports', path='/reports', capabilities=['identity'])\n"
+        "gateway = GatewayConfig(routes=(route,), port=0)\n"
+        "orchestrator = Orchestrator(Orchestrator.Config(\n"
+        "    enable_command_interface=False, gateway=gateway))\n"
+        "try: orchestrator.start()\n"
+        "except RuntimeError as error: print(error)\n"
+        "finally: orchestrator.shutdown()\n"
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=30
+    )
+
+    assert (
+        'pip install "PyOrchestrate[web] @ '
+        'git+https://github.com/giulio333/PyOrchestrate.git"'
+    ) in result.stdout, result.stderr
+
+
 def test_gateway_bind_failure_can_retry_start():
     from PyOrchestrate import GatewayConfig, Orchestrator
 
