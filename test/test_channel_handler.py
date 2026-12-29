@@ -1,5 +1,6 @@
 """Tests for ChannelHandler."""
 
+import errno
 import subprocess
 import sys
 import unittest
@@ -7,9 +8,13 @@ import time
 from unittest.mock import MagicMock, patch
 from datetime import datetime
 
+import zmq
+
 from PyOrchestrate.core.orchestrator import channel_handler as channel_handler_module
 from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
-from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
+from PyOrchestrate.core.utilities.agent_line import AgentHub
+from PyOrchestrate.core.utilities.messaging import CommandServer, ServiceMessage
+from test.submitting import free_address
 
 
 class TestChannelHandler(unittest.TestCase):
@@ -17,7 +22,7 @@ class TestChannelHandler(unittest.TestCase):
 
     def setUp(self):
         """Set up test fixtures."""
-        self.mock_channel = MagicMock(spec=MessageChannel)
+        self.mock_channel = MagicMock(spec=CommandServer)
         self.mock_handler = MagicMock()
         self.mock_logger = MagicMock()
 
@@ -273,9 +278,9 @@ import time
 from loguru import logger
 
 from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
-from PyOrchestrate.core.utilities.messaging import MessageChannel
+from PyOrchestrate.core.utilities.agent_line import AgentHub
 
-channel = MessageChannel("process")
+channel = AgentHub()
 handler = ChannelHandler(
     channel=channel,
     message_handler=lambda msg: None,
@@ -289,17 +294,16 @@ time.sleep(0.2)
 print("end of script")
 """
 
-# Closing the reader is what the interpreter does to the queue while it
-# finalizes; doing it on purpose reproduces the failure without the race.
-CLOSE_THE_CHANNEL = "channel._queue._reader.close()\ntime.sleep(0.3)"
+CLOSE_THE_CHANNEL = "channel.close()\ntime.sleep(0.3)"
 
 
 class TestChannelHandlerShutdown(unittest.TestCase):
     """A handler nobody stopped must not take the interpreter down with it."""
 
-    def _start_handler(self, logger, poll_timeout=0.05):
-        """Start a handler on a real process channel and return both."""
-        channel = MessageChannel("process")
+    def _start_handler(self, logger, channel=None, poll_timeout=0.05):
+        """Start a handler on a real channel and return both."""
+        channel = AgentHub() if channel is None else channel
+        self.addCleanup(channel.close)
         handler = ChannelHandler(
             channel=channel,
             message_handler=MagicMock(),
@@ -321,19 +325,48 @@ class TestChannelHandlerShutdown(unittest.TestCase):
             timeout=30,
         )
 
-    def test_closed_channel_ends_the_loop_without_logging_an_error(self):
-        """A channel closed underneath the poll is a stop condition."""
-        logger = MagicMock()
-        channel, handler = self._start_handler(logger)
-
-        channel._queue._reader.close()
-
+    def _assert_it_ends_by_itself(self, handler, logger):
         deadline = time.monotonic() + 5.0
         while handler.is_running() and time.monotonic() < deadline:
             time.sleep(0.05)
 
         self.assertFalse(handler.is_running())
         logger.error.assert_not_called()
+
+    def test_closed_channel_ends_the_loop_without_logging_an_error(self):
+        """A channel closed underneath the poll is a stop condition."""
+        logger = MagicMock()
+        channel, handler = self._start_handler(logger)
+
+        channel.close()
+
+        self._assert_it_ends_by_itself(handler, logger)
+
+    def test_closed_command_server_ends_the_loop_without_logging_an_error(self):
+        """It must not make the loop spin, nor log an error at every turn."""
+        logger = MagicMock()
+        server = CommandServer(free_address())
+        server.close()
+
+        _, handler = self._start_handler(logger, server)
+
+        self._assert_it_ends_by_itself(handler, logger)
+
+    def test_error_of_a_channel_closed_during_the_poll_ends_the_loop(self):
+        """What the poll raises then depends on what it was waiting on."""
+        for error in (
+            OSError(errno.EBADF, "Bad file descriptor"),
+            zmq.ZMQError(zmq.ENOTSOCK),
+            zmq.ContextTerminated(),
+        ):
+            with self.subTest(error=error):
+                logger = MagicMock()
+                channel = MagicMock(spec=CommandServer)
+                channel.receive.side_effect = error
+
+                _, handler = self._start_handler(logger, channel)
+
+                self._assert_it_ends_by_itself(handler, logger)
 
     def test_a_running_handler_is_registered_for_the_atexit_backstop(self):
         """start() enlists the handler, stop() takes it off the list."""
@@ -349,7 +382,7 @@ class TestChannelHandlerShutdown(unittest.TestCase):
         """Writing to stderr during finalization is what aborts the process."""
         logger = MagicMock()
         handler = ChannelHandler(
-            channel=MagicMock(spec=MessageChannel),
+            channel=MagicMock(spec=CommandServer),
             message_handler=MagicMock(),
             name="TestHandler",
             logger=logger,

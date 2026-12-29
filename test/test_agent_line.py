@@ -669,6 +669,22 @@ def test_finish_does_not_wait_for_a_reader_that_is_gone(hub):
     assert time.monotonic() - started < 5
 
 
+def test_what_an_agent_has_not_read_holds_up_neither_its_end_nor_the_close(
+    hub, receiving
+):
+    ended, running = new_key(), new_key()
+    links = hub.open(ended), hub.open(running)
+    for key in (ended, running) * 3:
+        hub.tell(key, call(bytes(BIG)))
+    started = time.monotonic()
+
+    hub.finish(ended, timeout=20)
+    hub.close()
+
+    assert time.monotonic() - started < 5
+    assert len(links) == 2
+
+
 @pytest.mark.parametrize("process", [True, False])
 def test_nothing_reaches_an_attempt_that_has_ended(hub, receiving, process):
     ended, next_one = new_key(), new_key()

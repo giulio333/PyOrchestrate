@@ -10,13 +10,11 @@ import os
 import sys
 import threading
 import weakref
-from typing import Callable, Generic, Optional, TypeVar
+from typing import Callable, Generic, Optional, Protocol, TypeVar
 
 import zmq
 
-from PyOrchestrate.core.utilities.messaging import MessageReceiver
-
-_Message = TypeVar("_Message")
+_Message = TypeVar("_Message", covariant=True)
 
 # Time each orphaned handler is given to leave its loop during the atexit
 # backstop. Handlers are signalled first and joined afterwards, so the waits
@@ -44,10 +42,10 @@ def _channel_is_gone(error: BaseException) -> bool:
     """
     Tell a dead channel from a failed poll.
 
-    A closed queue raises ``OSError`` ("handle is closed") or ``ValueError``,
-    an exhausted pipe raises ``EOFError``, and a closed ZeroMQ socket or a
-    terminated context raises ``zmq.ZMQError`` with ``ENOTSOCK`` or ``ETERM``.
-    None of them can be recovered from by polling again.
+    A channel that is closed raises ``ValueError``. One that is closed during the
+    poll may raise the error of what it waits on: ``OSError`` for a socket,
+    ``zmq.ZMQError`` with ``ENOTSOCK`` or ``ETERM`` for one of ZeroMQ. None of them
+    can be recovered from by polling again.
 
     Args:
         error (BaseException): Exception raised by ``MessageReceiver.receive()``.
@@ -55,7 +53,7 @@ def _channel_is_gone(error: BaseException) -> bool:
     Returns:
         bool: True if the channel can no longer produce messages.
     """
-    if isinstance(error, (OSError, ValueError, EOFError)):
+    if isinstance(error, (OSError, ValueError)):
         return True
     return isinstance(error, zmq.ZMQError) and error.errno in _TERMINAL_ZMQ_ERRNOS
 
@@ -80,13 +78,19 @@ def _stop_live_handlers() -> None:
 atexit.register(_stop_live_handlers)
 
 
+class MessageReceiver(Protocol[_Message]):
+    """What a ``ChannelHandler`` reads: the ``AgentHub`` or the ``CommandServer``."""
+
+    def receive(self, timeout: float) -> Optional[_Message]: ...
+
+
 class ChannelHandler(Generic[_Message]):
     """
     Handles message channel communication in a separate thread.
 
     Encapsulates thread lifecycle management for message processing,
     providing a clean interface for starting, stopping, and handling
-    messages from a MessageReceiver: a MessageChannel or the AgentHub.
+    messages from a MessageReceiver: the AgentHub or the CommandServer.
 
     This class follows the Single Responsibility Principle by managing
     only the thread lifecycle and message polling, delegating message

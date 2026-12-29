@@ -6,6 +6,8 @@ command handling, error handling, and event tracking.
 """
 
 import json
+import subprocess
+import sys
 import unittest
 from unittest.mock import MagicMock
 import time
@@ -14,9 +16,13 @@ from PyOrchestrate.core.orchestrator.command_interface import CommandInterface
 from PyOrchestrate.core.orchestrator.event_store import EventStore
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.utilities.messaging import ServiceMessage, is_local_only
+from test.submitting import free_address
 from loguru import logger
 import pytest
 import zmq
+
+CLIENT = b"client"
+"""The identity a request comes from, and its answer goes to."""
 
 
 class TestCommandInterface(unittest.TestCase):
@@ -113,7 +119,7 @@ class TestCommandInterface(unittest.TestCase):
         )
 
         # Handle command
-        self.cmd_interface.handle_command(request_msg)
+        self.cmd_interface.handle_command((CLIENT, request_msg))
 
         # Verify command handler was called
         self.cmd_interface.command_handler.execute_command_msg.assert_called_once_with(
@@ -121,8 +127,8 @@ class TestCommandInterface(unittest.TestCase):
         )
 
         # Verify response was sent
-        self.cmd_interface.command_channel.send.assert_called_once_with(
-            "cli", success_response
+        self.cmd_interface.command_channel.send_to.assert_called_once_with(
+            CLIENT, success_response
         )
 
     def test_handle_command_execution_error(self):
@@ -144,7 +150,7 @@ class TestCommandInterface(unittest.TestCase):
         )
 
         # Handle command
-        self.cmd_interface.handle_command(request_msg)
+        self.cmd_interface.handle_command((CLIENT, request_msg))
 
         # Verify error was tracked to event store
         events = self.event_store.last(n=10)
@@ -153,8 +159,8 @@ class TestCommandInterface(unittest.TestCase):
         self.assertEqual(events[0].severity, "ERROR")
 
         # Verify error response was sent
-        call_args = self.cmd_interface.command_channel.send.call_args
-        self.assertEqual(call_args[0][0], "cli")
+        call_args = self.cmd_interface.command_channel.send_to.call_args
+        self.assertEqual(call_args[0][0], CLIENT)
         response_msg = call_args[0][1]
         self.assertEqual(response_msg.payload["status"], "error")
         self.assertIn("Command execution failed", response_msg.payload["error"])
@@ -173,7 +179,7 @@ class TestCommandInterface(unittest.TestCase):
         )
 
         # Handle command
-        self.cmd_interface.handle_command(request_msg)
+        self.cmd_interface.handle_command((CLIENT, request_msg))
 
         # Verify error was tracked to event store
         events = self.event_store.last(n=10)
@@ -181,7 +187,7 @@ class TestCommandInterface(unittest.TestCase):
         self.assertEqual(events[0].event_name, "CLI_ERROR")
 
         # Verify error response was sent
-        call_args = self.cmd_interface.command_channel.send.call_args
+        call_args = self.cmd_interface.command_channel.send_to.call_args
         response_msg = call_args[0][1]
         self.assertEqual(response_msg.payload["status"], "error")
         self.assertIn("Command is required", response_msg.payload["error"])
@@ -211,10 +217,10 @@ class TestCommandInterface(unittest.TestCase):
         )
 
         # Handle command
-        self.cmd_interface.handle_command(request_msg)
+        self.cmd_interface.handle_command((CLIENT, request_msg))
 
         # Verify response has correct request_id
-        call_args = self.cmd_interface.command_channel.send.call_args
+        call_args = self.cmd_interface.command_channel.send_to.call_args
         response_msg = call_args[0][1]
         self.assertEqual(response_msg.payload["request_id"], "unique_request_id")
 
@@ -249,7 +255,7 @@ class TestCommandInterface(unittest.TestCase):
         )
 
         # Handle command
-        self.cmd_interface.handle_command(request_msg)
+        self.cmd_interface.handle_command((CLIENT, request_msg))
 
         # Check event store
         events = self.event_store.last(n=10)
@@ -278,13 +284,13 @@ class TestCommandInterface(unittest.TestCase):
             request_msg = ServiceMessage.create_command(
                 sender="cli", command=f"cmd_{i}", args=[], request_id=f"req_{i}"
             )
-            self.cmd_interface.handle_command(request_msg)
+            self.cmd_interface.handle_command((CLIENT, request_msg))
 
         # Verify all commands were processed
         self.assertEqual(
             self.cmd_interface.command_handler.execute_command_msg.call_count, 3
         )
-        self.assertEqual(self.cmd_interface.command_channel.send.call_count, 3)
+        self.assertEqual(self.cmd_interface.command_channel.send_to.call_count, 3)
 
     def test_allowed_commands_parameter(self):
         """Test that allowed_commands is passed to CommandHandler."""
@@ -521,3 +527,21 @@ def test_a_req_client_is_answered(listening_orchestrator):
     """REQ puts an empty frame before the message, which was taken for the message."""
     assert _exchange(_envelope(PS), socket_type=zmq.REQ)["status"] == "success"
     assert _exchange(b"hello", socket_type=zmq.REQ)["code"] == 400
+
+
+DROPPED_INTERFACE_SCRIPT = """
+import gc
+from unittest.mock import MagicMock
+from PyOrchestrate.core.orchestrator.command_interface import CommandInterface
+
+interface = CommandInterface(MagicMock(), "{address}", None, MagicMock(), MagicMock())
+del interface
+gc.collect()
+"""
+
+
+def test_an_interface_that_was_never_started_can_be_dropped():
+    """A reference cycle around its open socket makes the garbage collector hang."""
+    script = DROPPED_INTERFACE_SCRIPT.replace("{address}", free_address())
+
+    subprocess.run([sys.executable, "-c", script], check=True, timeout=30)

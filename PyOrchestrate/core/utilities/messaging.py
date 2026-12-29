@@ -1,17 +1,17 @@
+"""The commands that reach an orchestrator from outside, and the channel they take."""
+
 import ipaddress
-import queue
-import multiprocessing
 import json
+import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 from dataclasses import dataclass
-from typing import Callable, Optional, Literal, Dict, Any, Protocol, TypeVar
+from typing import Optional, Literal, Dict, Any
 import zmq
 
 from PyOrchestrate.core.utilities.waker import Waker
 
-# Constants
-DEFAULT_ZMQ_ADDRESS = "tcp://127.0.0.1:5555"
 PROTOCOL_VERSION = "1.0"
 
 # Hosts a `tcp://` endpoint can name that mean "every interface on this
@@ -254,8 +254,8 @@ class ServiceMessage:
         return f"ServiceMessage(sender={self.sender}, type={self.type})"
 
 
-# How long closing a ROUTER may wait for the messages already sent.
-_ROUTER_LINGER_MS = 500
+_SERVER_LINGER_MS = 500
+"""How long closing a server may wait for the answers already sent."""
 
 
 def _parse_transmission(frames: list[bytes]) -> ServiceMessage:
@@ -301,335 +301,158 @@ def _parse_transmission(frames: list[bytes]) -> ServiceMessage:
     )
 
 
-_Received = TypeVar("_Received", covariant=True)
+class CommandServer:
+    """The end of the command channel that an orchestrator holds, a ZeroMQ ROUTER.
 
-
-class MessageReceiver(Protocol[_Received]):
-    """What a ``ChannelHandler`` reads its messages from."""
-
-    def receive(self, timeout: Optional[float]) -> Optional[_Received]: ...
-
-
-class MessageChannel:
-    """Carries messages between the orchestrator and the clients of its commands.
-
-    Provides a unified interface for sending and receiving messages across different
-    communication protocols including thread queues, process queues, and ZeroMQ sockets.
-    The channel automatically handles the underlying communication mechanism based on the
-    specified type. The agents do not use it: see ``AgentHub``.
-
-    Attributes:
-        a_type: The type of communication channel ('thread', 'process', 'zmq_router', or 'zmq_dealer').
-        zmq_address: ZeroMQ address (only used for ZMQ types, e.g., 'tcp://127.0.0.1:5555').
-        on_malformed: For a ROUTER only, `None` at first. `receive` calls it, in its thread,
-            for a transmission that is not a message, with the identity of the client and
-            what is wrong, so that the owner can answer with `send_to`. `receive` returns
-            `None` in any case.
-
-    Example:
-        >>> # Server mode (orchestrator)
-        >>> server = MessageChannel('zmq_router', 'tcp://127.0.0.1:5555')
-        >>> request = server.receive(timeout=1.0)
-        >>> response = ServiceMessage.create_command_response('orchestrator', 'success')
-        >>> server.send('client', response)
-
-        >>> # Client mode (CLI/web service)
-        >>> client = MessageChannel('zmq_dealer', 'tcp://127.0.0.1:5555')
-        >>> request = ServiceMessage.create_command('client', 'ps')
-        >>> response = client.send_and_receive(request, timeout=5.0)
-        >>> client.close()
+    It serves many clients, and tells them apart by an identity: `receive` returns it
+    with the message, and `send_to` takes it, so that a client can be answered after
+    other requests have arrived. The socket belongs to the thread that receives, which
+    is also the one that answers. Any other thread may only call `wake`.
     """
 
-    def __init__(
-        self,
-        a_type: Literal["thread", "process", "zmq_router", "zmq_dealer"],
-        zmq_address: str = DEFAULT_ZMQ_ADDRESS,
-    ):
-        self.a_type = a_type
-        self.zmq_address = zmq_address
-        self.on_malformed: Optional[Callable[[bytes, str], None]] = None
-        self._zmq_context: Optional[zmq.Context] = None
-        self._zmq_socket: Optional[zmq.Socket] = None
-        self._closed = False
-        # Identity of the client a ROUTER channel last received from.
-        self._last_identity: Optional[bytes] = None
-        self._waker: Optional[Waker] = None  # For a ROUTER only.
-        # Declared once for the two queue flavours -- a `queue.Queue` for a
-        # thread, a `multiprocessing.Queue` for a process. The two ZeroMQ
-        # flavours never assign it: they talk through `_zmq_socket`.
-        self._queue: queue.Queue | multiprocessing.queues.Queue
+    def __init__(self, address: str) -> None:
+        """Start listening.
 
-        if a_type == "thread":
-            self._queue = queue.Queue()
-        elif a_type == "process":
-            self._queue = multiprocessing.Queue()
-        elif a_type == "zmq_router":
-            self._setup_zmq_router()
-        elif a_type == "zmq_dealer":
-            self._setup_zmq_dealer()
-        else:
-            raise ValueError(
-                "Invalid a_type. Must be 'thread', 'process', 'zmq_router', or 'zmq_dealer'."
-            )
+        Args:
+            address: Where the clients connect, such as ``tcp://127.0.0.1:5555``.
 
-    @property
-    def closed(self) -> bool:
-        """Whether the process queue has been closed."""
-        return self._closed
-
-    @property
-    def last_identity(self) -> Optional[bytes]:
-        """Identity of the client the last message was received from.
-
-        Only a ROUTER channel tracks it: read it right after ``receive`` to
-        answer that client later with :meth:`send_to`. ``None`` for every other
-        channel type, and for a ROUTER that has received nothing yet.
+        Raises:
+            zmq.ZMQError: If the address is not valid, or something else uses it.
         """
-        if self.a_type != "zmq_router":
+        self.address = address
+        self.on_malformed: Callable[[bytes, str], None] | None = None
+        """What `receive` calls, in its thread, for a transmission that is not a
+        message, with the identity of the client and what is wrong.
+
+        If its owner refers to the server too, set it when the server starts being used
+        and always `close` that server: the garbage collector hangs on a cycle with an
+        open ZeroMQ socket inside.
+        """
+        self._waker = Waker()
+        self._context = zmq.Context()
+        self._socket = self._context.socket(zmq.ROUTER)
+        self._socket.setsockopt(zmq.LINGER, _SERVER_LINGER_MS)
+        self._poller = zmq.Poller()
+        self._poller.register(self._socket, zmq.POLLIN)
+        self._poller.register(self._waker.reader, zmq.POLLIN)
+        try:
+            self._socket.bind(address)
+        except Exception:
+            self.close()
+            raise
+
+    def receive(self, timeout: float) -> tuple[bytes, ServiceMessage] | None:
+        """Return the next message, with the identity of the client that sent it.
+
+        Args:
+            timeout: Seconds to wait at most.
+
+        Returns:
+            None if nothing came in time, if `wake` was called, or if what came was not
+            a message, which `on_malformed` is told.
+
+        Raises:
+            ValueError: If the server is closed.
+        """
+        if self._socket.closed:
+            raise ValueError("The command server is closed")
+        ready = dict(self._poller.poll(int(timeout * 1000)))
+        self._waker.clear()
+        if self._socket not in ready:
             return None
-        return self._last_identity
+        identity, *frames = self._socket.recv_multipart(zmq.NOBLOCK)
+        try:
+            return identity, _parse_transmission(frames)
+        except ValueError as error:
+            if self.on_malformed is not None:
+                self.on_malformed(identity, str(error))
+            return None
 
     def send_to(self, identity: bytes, msg: ServiceMessage) -> None:
-        """Send a message to one client of a ROUTER channel.
+        """Send a message to one client.
 
-        Unlike :meth:`send`, which answers the client received from last, the
-        recipient is named, so a reply can be sent after other requests were
-        received in between. A client that is no longer connected is dropped
-        silently by ZeroMQ. Like every use of the socket, call it from the
-        thread that receives on the channel.
+        ZeroMQ drops it if that client is gone. Nothing happens on a closed server.
 
         Args:
-            identity: Client identity, as returned by :attr:`last_identity`.
-            msg: The ServiceMessage to send.
-
-        Raises:
-            ValueError: The channel is not a ROUTER.
+            identity: The client, as `receive` returned it.
+            msg: The message.
         """
-        if self.a_type != "zmq_router":
-            raise ValueError("send_to is only available for zmq_router mode")
-        if not self._zmq_socket:
-            return
-        try:
-            self._zmq_socket.send_multipart([identity, b"", msg.to_json().encode()])
-        except zmq.Again:
-            # Would block, skip this message, as send() does.
-            pass
+        if not self._socket.closed:
+            self._socket.send_multipart([identity, b"", msg.to_json().encode()])
 
     def wake(self) -> None:
-        """Make :meth:`receive` of a ROUTER channel return at once.
+        """Make `receive` return at once. The one method for any thread.
 
-        The one method to call from any thread: it lets a thread that prepared
-        something for the socket hand it to the thread that owns the socket, without
-        waiting for its timeout. A wake-up that finds no ``receive`` in progress ends
-        the next one, and several before it count as one. Nothing happens on a closed
-        channel.
+        It lets a thread that has prepared an answer hand it to the one that owns the
+        socket, without waiting for its timeout. A wake-up that finds no `receive` in
+        progress ends the next one, and several before it count as one. Nothing happens
+        on a closed server.
+        """
+        self._waker.set()
+
+    def close(self) -> None:
+        """Stop listening, once the answers already sent have left.
+
+        It waits half a second at most for the clients that do not read theirs. Calling
+        this more than once is safe.
+        """
+        self._socket.close()
+        self._waker.close()
+        self._context.term()
+
+
+class CommandClient:
+    """The end of the command channel that a client holds, a ZeroMQ DEALER.
+
+    It makes one request at a time, in the thread that has created it.
+    """
+
+    def __init__(self, address: str) -> None:
+        """Connect to an orchestrator, which does not have to be there yet.
+
+        Args:
+            address: Where the orchestrator listens, such as ``tcp://127.0.0.1:5555``.
 
         Raises:
-            ValueError: The channel is not a ROUTER.
+            zmq.ZMQError: If the address is not valid.
         """
-        if self.a_type != "zmq_router":
-            raise ValueError("wake is only available for zmq_router mode")
-        if self._waker:
-            self._waker.set()
-
-    def send(self, target: str, msg: ServiceMessage) -> None:
-        """Send a message through the communication channel.
-
-        Sends a ServiceMessage through the appropriate communication mechanism based on
-        the channel type. For thread/process queues, the message is queued directly.
-        For ZMQ sockets, the message is sent as JSON frames.
-
-        Args:
-            target: The intended recipient identifier. For ZMQ ROUTER, this is used
-                   for routing. For queues, it's ignored.
-            msg: The ServiceMessage instance to send containing sender, type, payload,
-                and timestamp information.
-        """
-        if self.a_type in ["thread", "process"]:
-            self._queue.put(msg)
-        elif self.a_type in ["zmq_router", "zmq_dealer"]:
-            self._send_zmq(target, msg)
-
-    def receive(self, timeout: Optional[float]) -> Optional[ServiceMessage]:
-        """Receive a message from the communication channel.
-
-        Args:
-            timeout: Maximum time in seconds to wait for a message. If None, the
-                     call may block indefinitely for queue-based channels or use the
-                     default blocking behaviour for ZMQ sockets.
-
-        Returns:
-            A ServiceMessage if one was received, None if no message is available,
-            timeout was reached or :meth:`wake` was called.
-        """
-        if self.a_type in ["thread", "process"]:
-            try:
-                msg = self._queue.get(timeout=timeout)
-                return msg
-            except queue.Empty:
-                return None
-        elif self.a_type in ["zmq_router", "zmq_dealer"]:
-            return self._receive_zmq(timeout)
-        return None
+        self._context = zmq.Context()
+        self._socket = self._context.socket(zmq.DEALER)
+        self._socket.setsockopt(zmq.LINGER, 0)
+        try:
+            self._socket.connect(address)
+        except Exception:
+            self.close()
+            raise
 
     def send_and_receive(
-        self, msg: ServiceMessage, timeout: float = 5.0, auto_close: bool = False
-    ) -> Optional[ServiceMessage]:
-        """Send a message and wait for response (dealer mode only).
+        self, msg: ServiceMessage, timeout: float
+    ) -> ServiceMessage | None:
+        """Send a request and wait for its answer.
+
+        The late answer to an earlier request, which has the ``request_id`` of that one,
+        is dropped.
 
         Args:
-            msg: ServiceMessage to send.
-            timeout: Maximum time to wait for response in seconds.
-            auto_close: Whether to close the connection after receiving response.
+            msg: The request, made with ``ServiceMessage.create_command``.
+            timeout: Seconds to wait at most.
 
         Returns:
-            ServiceMessage response if successful, None otherwise.
+            The answer, or None if none came in time or it cannot be read.
         """
-        if self.a_type != "zmq_dealer":
-            raise ValueError("send_and_receive is only available for zmq_dealer mode")
-
-        self.send("", msg)  # Empty target for dealer
-        response = self.receive(timeout)
-
-        if auto_close:
-            self.close()
-
-        return response
-
-    def close(self):
-        """Close the message channel and cleanup resources.
-
-        For ZMQ channels, closes the socket and terminates the context. For a
-        process channel, closes the `multiprocessing.Queue` and joins its feeder
-        thread: leaving it open kept a thread and a pipe alive for the life of
-        the process. A thread channel holds a plain `queue.Queue`, which owns
-        nothing to release.
-
-        Calling this more than once is safe.
-        """
-        if self.a_type in ["zmq_router", "zmq_dealer"]:
-            if self._zmq_socket:
-                self._zmq_socket.close()
-                self._zmq_socket = None
-            if self._waker:
-                self._waker.close()
-            if self._zmq_context:
-                self._zmq_context.term()
-                self._zmq_context = None
-        elif self.a_type == "process" and not self._closed:
-            self._closed = True
-            # Only a process channel holds a `multiprocessing.Queue`.
-            assert isinstance(self._queue, multiprocessing.queues.Queue)
-            self._queue.close()
-            # The queue object is kept: sending or receiving on it now raises
-            # ValueError, which ChannelHandler already reads as "this channel is
-            # gone".
-            self._queue.join_thread()
-
-    def discard(self) -> None:
-        """Close the channel without waiting for what this process queued.
-
-        For a process channel this process wrote to, `close()` would join the
-        feeder thread, which blocks while the reader is gone and the pipe still
-        holds unread messages. Here the feeder is cancelled first, so the call returns at
-        once and the unread messages are dropped. Other channel types are
-        closed as `close()` does.
-
-        Calling this more than once is safe.
-        """
-        if self.a_type != "process":
-            self.close()
-            return
-        if self._closed:
-            return
-        self._closed = True
-        assert isinstance(self._queue, multiprocessing.queues.Queue)
-        self._queue.cancel_join_thread()
-        self._queue.close()
-
-    def _setup_zmq_router(self):
-        """Setup ZMQ ROUTER socket (server mode for orchestrator)."""
-        self._zmq_context = zmq.Context()
-        self._zmq_socket = self._zmq_context.socket(zmq.ROUTER)
-        assert self._zmq_socket is not None
-        # The last answers leave before the socket does, if their clients read them.
-        self._zmq_socket.setsockopt(zmq.LINGER, _ROUTER_LINGER_MS)
-        self._zmq_socket.bind(self.zmq_address)
-        self._waker = Waker()
-
-    def _setup_zmq_dealer(self):
-        """Setup ZMQ DEALER socket (client mode for CLI/web)."""
-        self._zmq_context = zmq.Context()
-        self._zmq_socket = self._zmq_context.socket(zmq.DEALER)
-        assert self._zmq_socket is not None
-        self._zmq_socket.setsockopt(zmq.LINGER, 0)
-        self._zmq_socket.connect(self.zmq_address)
-
-    def _send_zmq(self, target: str, msg: ServiceMessage) -> None:
-        """Send message via ZMQ socket.
-
-        For ROUTER: sends with client identity (must be set by _receive_zmq).
-        For DEALER: sends without identity frame.
-        """
-        if not self._zmq_socket:
-            return
-
-        msg_json = msg.to_json()
-
-        try:
-            if self.a_type == "zmq_router":
-                # ROUTER: Reply to last client (identity set by _receive_zmq)
-                if not self._last_identity:
-                    raise RuntimeError(
-                        "ROUTER: no client identity for reply. Must receive before send."
-                    )
-
-                self._zmq_socket.send_multipart(
-                    [self._last_identity, b"", msg_json.encode()]
-                )
-            else:  # zmq_dealer
-                self._zmq_socket.send_string(msg_json)
-        except zmq.Again:
-            # Would block, skip this message
-            pass
-
-    def _receive_zmq(self, timeout: Optional[float]) -> Optional[ServiceMessage]:
-        """Receive message via ZMQ socket.
-
-        For ROUTER: receives with client identity as first frame, stores it.
-        For DEALER: receives without identity frame.
-
-        Returns the ServiceMessage or None if timeout.
-        """
-        zmq_socket = self._zmq_socket
-        if not zmq_socket:
-            return None
-
-        try:
-            if not self._wait_zmq(zmq_socket, timeout):
+        deadline = time.monotonic() + timeout
+        self._socket.send_string(msg.to_json())
+        while self._socket.poll(max(0, int((deadline - time.monotonic()) * 1000))):
+            try:
+                answer = _parse_transmission(self._socket.recv_multipart(zmq.NOBLOCK))
+            except ValueError:
                 return None
-            frames = zmq_socket.recv_multipart(zmq.NOBLOCK)
-        except zmq.Again:
-            return None
+            # The answer to a message the server could not read names no request.
+            if answer.payload.get("request_id") in (msg.payload["request_id"], None):
+                return answer
+        return None
 
-        if self.a_type == "zmq_router":
-            self._last_identity = frames.pop(0)  # Store for reply
-        try:
-            return _parse_transmission(frames)
-        except ValueError as error:
-            if self._last_identity is not None and self.on_malformed:
-                self.on_malformed(self._last_identity, str(error))
-            return None
-
-    def _wait_zmq(self, zmq_socket: zmq.Socket, timeout: Optional[float]) -> bool:
-        """Wait for a transmission or a wake-up; tell whether a transmission is there."""
-        timeout_ms = int(timeout * 1000) if timeout is not None else -1
-        if self._waker is None:
-            return bool(zmq_socket.poll(timeout_ms, zmq.POLLIN))
-
-        poller = zmq.Poller()
-        poller.register(zmq_socket, zmq.POLLIN)
-        poller.register(self._waker.reader, zmq.POLLIN)
-        ready = dict(poller.poll(timeout_ms))
-        self._waker.clear()
-        return zmq_socket in ready
+    def close(self) -> None:
+        """Close the connection. Calling this more than once is safe."""
+        self._socket.close()
+        self._context.term()

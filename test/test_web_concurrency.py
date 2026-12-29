@@ -76,7 +76,7 @@ def tracked_channels(monkeypatch):
     channels = []
     closed = []
 
-    class TrackedChannel(client_module.MessageChannel):
+    class TrackedChannel(client_module.CommandClient):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             channels.append((self, threading.get_ident()))
@@ -85,7 +85,7 @@ def tracked_channels(monkeypatch):
             closed.append((self, threading.get_ident()))
             super().close()
 
-    monkeypatch.setattr(client_module, "MessageChannel", TrackedChannel)
+    monkeypatch.setattr(client_module, "CommandClient", TrackedChannel)
     try:
         yield channels, closed
     finally:

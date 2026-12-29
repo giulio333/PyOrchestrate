@@ -26,7 +26,6 @@ from PyOrchestrate.core.utilities.agent_line import (
     ProcessLink,
     ThreadLink,
 )
-from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
 
 Message = TypeVar("Message")
 
@@ -452,15 +451,3 @@ def test_process_agent_serves_a_capability():
             agent.terminate()
             agent.join(timeout=5)
         line.hub.close()
-
-
-def test_discard_does_not_block_on_unread_requests():
-    channel = MessageChannel("process")
-    for index in range(50):
-        request_id, text = str(index), "x" * 2000
-        channel.send("", ServiceMessage.create_command("a", "b", [text], request_id))
-
-    channel.discard()
-    channel.discard()
-
-    assert channel.closed

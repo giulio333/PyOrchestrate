@@ -25,8 +25,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `invoke`, from the CLI, the web console or the MCP server, no longer waits up to 50
   ms after its capability has answered: a short call takes about 2 ms instead of 52.
-  `MessageChannel` has `wake()`, which makes the `receive()` of a ROUTER return at once,
-  from any thread.
 
 - The command interface answers `400`, with the reason, to a message it cannot read: one
   that is not JSON, or has no `sender`, `event_name` or `payload`. It dropped it, and the
@@ -227,27 +225,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Use `workloads`, `workload-status`, `scale`, and `cancel` to operate workloads.
   `PoolAgent.Config.workloads` declares the inner engine's Jobs and Deployments.
 
-- **Breaking:** an agent has one line with its orchestrator, for the messages of both
-  directions, in place of a shared `MessageChannel`.
-  - The constructor of an agent takes `link` instead of `msg_channel`. An agent class
-    that writes its own `__init__` and names `msg_channel` has to rename it, or to accept
-    `**kwargs` and pass them on.
-  - An agent that is given `msg_channel` or `capability_channel` raises a `TypeError`.
+- **Breaking:** each agent speaks with its orchestrator on a line of its own, with a small
+  class for each message. `MessageChannel`, which all the agents shared and which carried
+  the commands of the clients too, is gone. The protocol of those commands does not change.
+  Only code that uses these internals has to change:
+  - `send_message()` takes one of the classes of `PyOrchestrate.core.messages`. A heartbeat
+    written by hand becomes `self.send_message(Heartbeat())`. Anything else, a
+    `ServiceMessage` included, is logged with a warning and ignored. What cannot be pickled
+    raises: it used to print a traceback, lose the message and go on.
+  - The constructor of an agent takes `link` instead of `msg_channel`, which now raises a
+    `TypeError`. An agent class that writes its own `__init__` and names `msg_channel` has to
+    rename it, or to accept `**kwargs` and pass them on.
   - `BaseAgent.msg_channel` is gone: use `send_message()`. An agent that you create
     without an orchestrator drops what it sends, where it used to make a channel that you
-    could read.
-  - `Orchestrator.msg_channel` is an `AgentHub`, which has no `send()`.
-  - `send_message()` raises if the message cannot be pickled: it used to print a
-    traceback, lose the message and go on.
-
-  See [The line of an agent](https://pyorchestrate.mintlify.app/advanced/utilities/message-channel#the-line-of-an-agent).
-
-- **Breaking:** the messages between an agent and its orchestrator are small classes, one
-  for each purpose, in `PyOrchestrate.core.messages`. `ServiceMessage` is only for the
-  commands of the clients, whose protocol does not change.
-  - `send_message()` takes one of those classes. A heartbeat written by hand becomes
-    `self.send_message(Heartbeat())`. Anything else, a `ServiceMessage` included, is logged
-    with a warning and ignored.
+    could read. `Orchestrator.msg_channel` is an `AgentHub`, which has no `send()`.
   - `AgentEvent` and `ServiceMessage.create_status()` are gone. `OrchestratorEvent`, the
     one for `register_event()`, stays as it is.
   - `BaseAgent.on_message()` is gone. Nothing called it, so an override did nothing.
@@ -257,11 +248,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `MessageRouter` refuses the messages of an attempt that is not the active one of its
     agent, without exceptions, and has lost `mark_agent_terminated()`,
     `is_agent_terminated()`, `get_terminated_agents()` and `reset_termination_state()`.
-  - `capability_request()` is gone from `PyOrchestrate.core.capabilities`,
-    `MessageRouter.retire_generation()` takes only the `AttemptKey`, and
-    `notify_agent_terminated()` requires that key and the `history_data`.
+  - To send a command from your own code, use `PyOrchestrate.client.request`. Under it,
+    `CommandServer` and `CommandClient` take the place of `MessageChannel("zmq_router")` and
+    `MessageChannel("zmq_dealer")`, and `CommandInterface.handle_command()` takes the
+    identity of the client together with its request. Between two threads or processes of
+    your own, use `queue.Queue` or `multiprocessing.Queue` in place of the other two kinds.
 
-  See [MessageRouter](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/message-router).
+  See [Message transport](https://pyorchestrate.mintlify.app/advanced/utilities/message-transport)
+  and [MessageRouter](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/message-router).
 
 - **Breaking:** every `/api` endpoint of `pyorchestrate-web` answers JSON only.
   The HTML views of agents, status, statistics and history are gone, so opening
@@ -570,19 +564,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   release's `py.typed` marker asks for: the annotations are shipped, so a wrong
   one is a user's error, and nothing was watching them. `check_untyped_defs`
   is on, so the gate also reads the bodies of the functions that carry no
-  annotations yet; the four findings it added are fixed: `PoolAgent._orchestrator`
-  is declared `Orchestrator | None` instead of being inferred as `None`, the
-  key set in `PluginManager` says it holds `str`, and `MessageChannel.close()`
-  narrows its queue to the `multiprocessing.Queue` a process channel holds
-  before calling `close()` and `join_thread()`, which `queue.Queue` lacks.
+  annotations yet; the findings it added are fixed: `PoolAgent._orchestrator`
+  is declared `Orchestrator | None` instead of being inferred as `None`, and the
+  key set in `PluginManager` says it holds `str`.
 - The remaining thirteen type errors in the package are gone, so `mypy` is
   clean: `payload`, `params`, `agent_stat` and `info` say they hold JSON rather
   than being inferred from their first key; `AgentEntry._instance` and
-  `ConfigValidationWarning.errors` state what they hold; `MessageChannel._queue`
-  is declared once for its two queue flavours; `MessageChannel.receive()` ends
-  in an explicit `return None`; and `EventStore.get_capacity_info()` no longer
-  claims a third level of nesting that its `summary` key never had. None of
-  these changes what the code does at runtime.
+  `ConfigValidationWarning.errors` state what they hold; and
+  `EventStore.get_capacity_info()` no longer claims a third level of nesting
+  that its `summary` key never had. None of these changes what the code does at
+  runtime.
 - The `production` and `read_only` permission presets also allow the new
   `capabilities` and `invoke` commands — calls to capabilities without side
   effects only — and `monitoring` allows `capabilities`. `development` and
@@ -696,7 +687,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   agent now has a line of its own, and a message cut short is dropped.
   What a process wrote before it exited is handled before its termination is
   published. See
-  [Message Channel](https://pyorchestrate.mintlify.app/advanced/utilities/message-channel#the-line-of-an-agent).
+  [The line of an agent](https://pyorchestrate.mintlify.app/advanced/utilities/message-transport#the-line-of-an-agent).
 - `cli.CommandClient.send_command()` never closed its ZeroMQ channel, so every
   command left a context and a socket open for the life of the process. It
   now closes it before returning.

@@ -35,7 +35,7 @@ def tracked_channels(monkeypatch):
     opened = []
     closed = []
 
-    class TrackedChannel(client_module.MessageChannel):
+    class TrackedChannel(client_module.CommandClient):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             opened.append((self, threading.get_ident()))
@@ -44,7 +44,7 @@ def tracked_channels(monkeypatch):
             closed.append((self, threading.get_ident()))
             super().close()
 
-    monkeypatch.setattr(client_module, "MessageChannel", TrackedChannel)
+    monkeypatch.setattr(client_module, "CommandClient", TrackedChannel)
     return opened, closed
 
 
@@ -72,21 +72,7 @@ def test_request_raises_unavailable_when_nobody_listens():
     assert time.monotonic() - started < 3
 
 
-class BrokenChannel:
-    """A channel that cannot be opened at all, as for a malformed address.
-
-    A real malformed address cannot be used here: `MessageChannel` leaves its
-    ZeroMQ context open when `connect` fails, and the test process then hangs
-    on exit. That is a bug of the core channel, tracked separately.
-    """
-
-    def __init__(self, a_type, zmq_address):
-        raise ValueError(f"Invalid argument: {zmq_address}")
-
-
-def test_request_raises_unavailable_when_the_channel_cannot_open(monkeypatch):
-    monkeypatch.setattr(client_module, "MessageChannel", BrokenChannel)
-
+def test_request_raises_unavailable_when_the_channel_cannot_open():
     with pytest.raises(OrchestratorUnavailable, match="Invalid argument") as error:
         request("not-a-zmq-address", "ps", sender="test", timeout=0.5)
 
@@ -124,9 +110,7 @@ def test_cli_client_returns_none_when_nobody_listens(monkeypatch):
     assert CommandClient(NOBODY).send_command("ps") is None
 
 
-def test_cli_client_reports_transport_failure_as_runtime_error(monkeypatch):
-    monkeypatch.setattr(client_module, "MessageChannel", BrokenChannel)
-
+def test_cli_client_reports_transport_failure_as_runtime_error():
     with pytest.raises(RuntimeError, match="Communication error"):
         CommandClient("not-a-zmq-address").send_command("ps")
 

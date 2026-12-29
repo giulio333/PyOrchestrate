@@ -39,7 +39,7 @@ class CLIConstants:
 
 
 class CommandClient:
-    """Handles communication with the orchestrator via MessageChannel."""
+    """Sends the commands of the CLI to an orchestrator."""
 
     def __init__(self, zmq_address: str = CLIConstants.DEFAULT_ZMQ_ADDRESS):
         self.zmq_address = zmq_address

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional, TYPE_CHECKING
 
 from PyOrchestrate.core.utilities.messaging import (
-    MessageChannel,
+    CommandServer,
     ServiceMessage,
     is_local_only,
 )
@@ -57,7 +57,7 @@ class CommandInterface:
 
     The CommandInterface encapsulates all logic for handling external commands
     from CLI clients. It manages:
-    - ZeroMQ ROUTER socket for command communication
+    - CommandServer, the ZeroMQ socket that the clients connect to
     - CommandHandler for executing commands
     - ChannelHandler for async message processing
     - Event tracking for command execution
@@ -127,8 +127,7 @@ class CommandInterface:
         By `client_name`, which goes by what the client says it is.
         """
 
-        # Create command channel (ZeroMQ ROUTER socket)
-        self.command_channel = MessageChannel("zmq_router", zmq_address)
+        self.command_channel = CommandServer(zmq_address)
 
         # Create command handler
         self.command_handler = CommandHandler(orchestrator, allowed_commands)
@@ -169,7 +168,7 @@ class CommandInterface:
         if self._channel_handler is not None:
             raise RuntimeError("Command interface is already started")
 
-        # Not in __init__: the two would refer to each other, and a channel that only
+        # Not in __init__: the two would refer to each other, and a server that only
         # the garbage collector frees hangs while it terminates its ZeroMQ context.
         self.command_channel.on_malformed = self._reject_malformed
         self._channel_handler = ChannelHandler(
@@ -201,12 +200,10 @@ class CommandInterface:
             self._channel_handler.stop(timeout=timeout)
             self._channel_handler = None
 
-        if self.command_channel:
-            self.command_channel.close()
-
+        self.command_channel.close()
         self.logger.debug("Command interface stopped")
 
-    def handle_command(self, request_msg: ServiceMessage) -> None:
+    def handle_command(self, received: tuple[bytes, ServiceMessage]) -> None:
         """
         Process external command from CLI client.
 
@@ -217,13 +214,15 @@ class CommandInterface:
         An ``invoke`` is only started here, and answered once its outcome is known.
 
         Args:
-            request_msg: ServiceMessage containing command request
+            received: What ``CommandServer.receive`` returned: the identity of the
+                client, and its request.
 
         Error Handling:
             - Validation errors are tracked to event store and returned as error responses
             - Command execution errors are caught, logged, tracked, and returned as error responses
             - All errors result in structured ServiceMessage error responses sent back to client
         """
+        identity, request_msg = received
         request_id = None
 
         try:
@@ -238,33 +237,29 @@ class CommandInterface:
                 raise CommandException("Command is required", 400)
 
             if command == "invoke":
-                self._start_invoke(request_msg, request_id)
+                self._start_invoke(identity, request_msg, request_id)
                 return
 
-            response_msg = self._execute(request_msg, request_id)
-
-            # Send response back through command channel
-            assert self.command_channel, "Command channel not initialized"
-            self.command_channel.send("cli", response_msg)
+            self.command_channel.send_to(
+                identity, self._execute(request_msg, request_id)
+            )
 
         except Exception as e:
             # Outer exception handler for validation and unexpected errors
             self.logger.error(f"Error processing external command: {e}")
             self._record_error(e)
 
-            # Send error response if channel is available
-            if self.command_channel:
-                self.command_channel.send(
-                    "cli",
-                    ServiceMessage.create_command_response(
-                        sender="orchestrator",
-                        status="error",
-                        error=str(e),
-                        # A rejected request carries its own code (400).
-                        code=getattr(e, "code", 0),
-                        request_id=request_id,
-                    ),
-                )
+            self.command_channel.send_to(
+                identity,
+                ServiceMessage.create_command_response(
+                    sender="orchestrator",
+                    status="error",
+                    error=str(e),
+                    # A rejected request carries its own code (400).
+                    code=getattr(e, "code", 0),
+                    request_id=request_id,
+                ),
+            )
 
     def _execute(self, request_msg: ServiceMessage, request_id: Any) -> ServiceMessage:
         """
@@ -290,17 +285,17 @@ class CommandInterface:
                 request_id=request_id,
             )
 
-    def _start_invoke(self, request_msg: ServiceMessage, request_id: Any) -> None:
+    def _start_invoke(
+        self, identity: bytes, request_msg: ServiceMessage, request_id: Any
+    ) -> None:
         """
         Hand an ``invoke`` to the broker, to be answered when its outcome is known.
 
         Args:
+            identity: The client.
             request_msg: The validated ``invoke`` request.
             request_id: Identifier of the request.
         """
-        identity = self.command_channel.last_identity
-        if identity is None:
-            raise RuntimeError("no client identity to answer the invoke to")
         args = request_msg.payload.get("args", [])
         reply = _ClientReply(
             self._queue_answer,
