@@ -745,6 +745,63 @@ def test_line_nobody_reads_any_more_does_not_hold_the_agent(method):
             process.kill()
 
 
+class SlowlyClosed:
+    """A socket that takes a while to close, as if its thread lost its turn there."""
+
+    def __init__(self, line: socket.socket, pause: Callable[[], None]) -> None:
+        self._line = line
+        self._pause = pause
+
+    def close(self) -> None:
+        file = self._line.detach()
+        self._pause()
+        os.close(file)
+
+
+@pytest.mark.skipif("fork" not in METHODS, reason="it takes a fork")
+@pytest.mark.parametrize("moment", ["while it opens", "while open", "while it closes"])
+def test_process_forked_at_any_moment_keeps_no_line_open(monkeypatch, moment):
+    now = Event()
+    agent_ends: SimpleQueue[socket.socket] = SimpleQueue()
+    make_pair = socket.socketpair
+
+    def pause() -> None:
+        now.set()
+        time.sleep(0.3)
+
+    def make_pair_slowly():
+        pair = make_pair()
+        pause()
+        return pair
+
+    def open_and_close() -> None:
+        line = agent_line._Line(new_key())
+        agent_ends.put(line.theirs.dup())
+        if moment == "while open":
+            pause()
+        elif moment == "while it closes":
+            line.ours = SlowlyClosed(line.ours, pause)  # type: ignore[assignment]
+        line.close()
+
+    if moment == "while it opens":
+        monkeypatch.setattr(socket, "socketpair", make_pair_slowly)
+    thread = Thread(target=open_and_close)
+    # Another agent, or anything else that the program forks.
+    process = multiprocessing.get_context("fork").Process(target=time.sleep, args=(60,))
+    thread.start()
+    assert now.wait(10)
+    process.start()
+    try:
+        thread.join(10)
+        with agent_ends.get(timeout=10) as agent_end:
+            agent_end.settimeout(5)
+            assert agent_end.recv(1) == b""
+        assert process.is_alive()
+    finally:
+        process.kill()
+        process.join()
+
+
 def test_broken_line_stops_nobody_else(hub):
     key = new_key()
     broken, other = hub.open(key), hub.open(new_key())

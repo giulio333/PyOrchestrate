@@ -1,5 +1,6 @@
 """The lines between the agents and a running orchestrator."""
 
+import contextlib
 import gc
 import multiprocessing
 import os
@@ -158,15 +159,19 @@ def test_line_takes_the_same_files_for_every_agent_and_gives_them_back():
 
 
 @pytest.mark.skipif(os.name != "posix", reason="kills with a signal")
+@pytest.mark.parametrize("case", ["agents", "pool", "in a pool"])
 @pytest.mark.parametrize("method", METHODS)
-def test_agent_does_not_wait_for_an_orchestrator_that_is_dead(method, tmp_path):
+def test_agent_does_not_wait_for_an_orchestrator_that_is_dead(method, case, tmp_path):
     runner = subprocess.Popen(
-        [sys.executable, str(RUNNER), method, str(tmp_path)],
+        [sys.executable, str(RUNNER), method, str(tmp_path), case],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    agents: list[psutil.Process] = []
+
+    def process(name: str) -> psutil.Process:
+        wait_until(lambda: list(tmp_path.glob(f"{name}.*")), 60)
+        return psutil.Process(int(next(tmp_path.glob(f"{name}.*")).suffix[1:]))
 
     def ended(agent: psutil.Process) -> bool:
         # Nobody may be there to collect its exit code.
@@ -176,19 +181,23 @@ def test_agent_does_not_wait_for_an_orchestrator_that_is_dead(method, tmp_path):
             return True
 
     try:
-        for name in ("first", "second"):
-            wait_until(lambda: list(tmp_path.glob(f"{name}.*")), 60)
-            pid = int(next(tmp_path.glob(f"{name}.*")).suffix[1:])
-            agents.append(psutil.Process(pid))
-        runner.kill()
-        runner.wait(10)
+        first, second = process("first"), process("second")
+        others = {"agents": ["helper"], "pool": ["helper", "task"], "in a pool": []}
+        for name in others[case]:
+            process(name)
+        if case == "in a pool":
+            process("pool").kill()
+        else:
+            runner.kill()
+            runner.wait(10)
 
         (tmp_path / "end first").touch()
+        (tmp_path / "end task").touch()
 
-        wait_until(lambda: ended(agents[0]), 10)
-        assert not ended(agents[1])
+        wait_until(lambda: ended(first), 10)
+        assert not ended(second)
     finally:
         runner.kill()
-        for agent in agents:
-            if not ended(agent):
-                agent.kill()
+        for file in tmp_path.glob("*.*"):
+            with contextlib.suppress(psutil.NoSuchProcess):
+                psutil.Process(int(file.suffix[1:])).kill()
