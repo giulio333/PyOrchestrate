@@ -3,10 +3,23 @@ import { Link } from 'react-router';
 import type { EngineState } from '../api/state';
 import type { ReportedReplica, Workload } from '../api/types';
 import { AgentName } from '../ui/AgentName';
+import { Explained } from '../ui/Explained';
 import { logsHref } from './Logs/filters';
 import pages from './Overview.module.css';
 import { cellOf, type Column, columnsOf, saidAt } from './reported';
 import styles from './Workload.module.css';
+
+// A longer one goes on more lines: a figure, or a word or two, never does.
+const LINE = 24;
+// With no more fields than this the columns are those of the replicas, above.
+const ALIGNED = 3;
+
+function Cell({ replica, name }: { replica: ReportedReplica; name: string }) {
+    const text = cellOf(replica, name);
+    const style = replica.values[name] === null ? styles.soft
+        : text.length > LINE ? styles.long : undefined;
+    return <td className={style}>{text}</td>;
+}
 
 function Said({ replica, columns, now }: {
     replica: ReportedReplica; columns: Column[]; now: number;
@@ -18,12 +31,12 @@ function Said({ replica, columns, now }: {
             <th scope="row" aria-label={agent}>
                 <span className={styles.agent}>
                     <Link to={logsHref({ agent })} aria-label={`Logs of ${agent}`}>
-                        <AgentName name={agent} />
+                        <AgentName name={agent} short />
                     </Link>
                 </span>
             </th>
-            {columns.map(({ name }) => <td key={name}>{cellOf(replica, name)}</td>)}
-            <td>{saidAt(replica, now)}</td>
+            {columns.map(({ name }) => <Cell key={name} replica={replica} name={name} />)}
+            <td className={styles.soft}>{saidAt(replica, now)}</td>
         </tr>
     );
 }
@@ -42,16 +55,16 @@ export function ReportedState({ workload, data }: { workload: Workload; data: En
             <h2 id="reported-state" className={pages.heading}>Reported state</h2>
             {refusal !== null ? <p className={styles.why}>{refusal}</p> : (
                 <div className={styles.scroll}>
-                    <table className={styles.state} aria-labelledby="reported-state">
+                    <table aria-labelledby="reported-state" className={columns.length > ALIGNED
+                        ? styles.state : `${styles.state} ${styles.aligned}`}>
                         <thead>
                             <tr>
                                 <th scope="col">Name</th>
                                 {columns.map(({ name, description }) => (
                                     <th key={name} scope="col">
-                                        {name}
-                                        {description && (
-                                            <span className={styles.meaning}>{description}</span>
-                                        )}
+                                        {description
+                                            ? <Explained meaning={description}>{name}</Explained>
+                                            : name}
                                     </th>
                                 ))}
                                 <th scope="col">Reported</th>

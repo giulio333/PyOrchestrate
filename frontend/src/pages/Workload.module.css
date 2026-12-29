@@ -93,7 +93,6 @@
 
 .scroll table.state {
     /* As many columns as the agent has fields, each as wide as it needs. */
-    width: auto;
     min-width: 0;
     table-layout: auto;
 }
@@ -103,27 +102,9 @@
     vertical-align: top;
 }
 
-/* The name is cut in the middle, to leave the room to the fields. */
-.state .agent {
-    width: 160px;
-}
-
-.scroll .state thead th,
+.scroll .state th,
 .scroll .state td {
-    padding-right: var(--space-6);
-}
-
-/* A text goes on more lines; a figure is never broken. */
-.scroll .state td {
-    max-width: 280px;
-    white-space: normal;
-    overflow-wrap: break-word;
-}
-
-/* `20 min ago, ended` stays on one line. */
-.scroll .state thead th:last-child,
-.scroll .state td:last-child {
-    padding-right: 0;
+    padding-right: 18px;
     white-space: nowrap;
 }
 
@@ -131,13 +112,48 @@
     width: auto;
 }
 
-/* What a field means, under its name. */
-.meaning {
-    display: block;
-    width: max-content;
-    max-width: 140px;
-    font-weight: 500;
+/* The name has the rest, as in the table of the replicas. */
+.scroll .state thead th:first-child {
+    width: 100%;
+}
+
+.state .agent {
+    max-width: 220px;
+}
+
+/* A text goes on more lines. */
+.scroll .state td.long {
+    min-width: 200px;
+    max-width: 280px;
     white-space: normal;
+    overflow-wrap: break-word;
+}
+
+.state td.soft {
+    color: var(--ink-soft);
+}
+
+.scroll .aligned th,
+.scroll .aligned td {
+    padding-right: var(--space-3);
+}
+
+.scroll .state th:last-child,
+.scroll .state td:last-child {
+    padding-right: 0;
+}
+
+/* The widths of the replicas, from the last column back. */
+.aligned thead th:nth-last-child(-n + 2) {
+    min-width: 110px;
+}
+
+.aligned thead th:nth-last-child(3) {
+    min-width: 100px;
+}
+
+.aligned thead th:nth-last-child(4) {
+    min-width: 72px;
 }
 
 .agent {
