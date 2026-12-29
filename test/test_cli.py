@@ -465,7 +465,10 @@ def test_capabilities_of_an_unknown_service_is_reported_as_an_error(
 ):
     output = _cli("capabilities", "ghost", "--socket", CAPABILITY_ADDRESS, capfd=capfd)
 
-    assert output.strip() == "Error: Unknown Service 'ghost'"
+    assert output.splitlines() == [
+        "Error: Unknown Service 'ghost'",
+        "  Services: readings",
+    ]
 
 
 def test_invoke_an_exact_replica(serving_sensors, sent, capfd):
@@ -480,7 +483,10 @@ def test_invoke_an_exact_replica(serving_sensors, sent, capfd):
         "invoke", "readings", "current", "--replica", "ghost",
         "--socket", CAPABILITY_ADDRESS, capfd=capfd,
     )  # fmt: skip
-    assert refused.strip() == "Error: Service 'readings' has no replica 'ghost'"
+    assert refused.splitlines() == [
+        "Error: Service 'readings' has no replica 'ghost'",
+        "  Replicas: sensors",
+    ]
 
 
 def test_invoke_prints_the_result_as_indented_json(serving_sensors, capfd):
@@ -597,3 +603,11 @@ def test_run_job_takes_the_options_of_cancel():
     options = ["report", "--socket", "tcp://127.0.0.1:1", "--format", "json"]
     run, cancel = (vars(parse([name, *options])) for name in ("run-job", "cancel"))
     assert {**run, "command": None} == {**cancel, "command": None}
+
+
+def test_a_misspelled_capability(serving_sensors, capfd):
+    output = _cli(
+        "invoke", "readings", "curent", "--socket", CAPABILITY_ADDRESS, capfd=capfd
+    )
+
+    assert output.splitlines()[1] == "  Did you mean current?"

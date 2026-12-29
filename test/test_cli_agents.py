@@ -169,7 +169,9 @@ def test_agents_json(run, engine):
 
 
 def test_agents_unknown(run):
-    assert run("agents", "Ghost") == "Error: No agent class in use is called 'Ghost'\n"
+    refusal, hint = run("agents", "Ghost").splitlines()
+    assert refusal == "Error: No agent class in use is called 'Ghost'"
+    assert hint == "  Classes: DiskMonitor, Sampler"
 
 
 def test_agents_of_the_same_name_are_told_by_their_id(run, engine):

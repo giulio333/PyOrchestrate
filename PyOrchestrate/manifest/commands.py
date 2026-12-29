@@ -153,9 +153,12 @@ def _admit(
     manifest: CompiledManifest,
     agents: Mapping[str, type[AgentProtocol]],
     stopping: Callable[[], bool],
-    console: RunConsole,
-) -> None:
-    """Start the engine and hand it every resource, unless a stop arrives."""
+) -> bool:
+    """Start the engine and hand it every resource, unless a stop arrives.
+
+    Returns:
+        Whether the engine has them all.
+    """
     orchestrator.manifest_runtime = ManifestRuntime(orchestrator, manifest, agents)
     maps = {spec.name: prepare_config_map(spec) for spec in manifest.config_maps}
     workloads = []
@@ -164,7 +167,7 @@ def _admit(
     specs: tuple[WorkloadSpec, ...] = (*manifest.deployments, *manifest.jobs)
     for spec in specs:
         if stopping():
-            return
+            return False
         prepared = prepare_spec(spec, config_maps=maps)
         declared = manifest.declared_jobs.get(spec.name, prepared.declaration)
         workloads.append(replace(prepared, declaration=declared))
@@ -177,9 +180,9 @@ def _admit(
             orchestrator.apply_config_map(config_map)
         for prepared in workloads:
             if stopping():
-                return
+                return False
             orchestrator._accept(prepared, managed=True)
-    console.started(orchestrator.gateway_address)
+    return True
 
 
 def _warn_of_stranded_jobs(
@@ -248,7 +251,8 @@ def run_manifest(
             )
         )
         try:
-            _admit(orchestrator, manifest, agents, stopping, console)
+            if _admit(orchestrator, manifest, agents, stopping):
+                console.started(orchestrator.gateway_address)
             # The signal sets a flag, not an Event: that can deadlock with the
             # wait it interrupts. The engine closes on a remote shutdown.
             closed = orchestrator._controller.closed

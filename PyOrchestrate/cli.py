@@ -6,7 +6,7 @@ import json
 import sys
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, NoReturn, Optional
 
 from rich.console import RenderableType
 
@@ -17,7 +17,16 @@ from PyOrchestrate._cli_address import (
     find_address,
     show_unreachable,
 )
+from PyOrchestrate._cli_help import (
+    COMMANDS,
+    PROGRAM,
+    HelpParser,
+    UsageError,
+    overview,
+    show_hint,
+)
 from PyOrchestrate._cli_logs import run_logs
+from PyOrchestrate._cli_names import hint, names_for, nearest, quick_ask
 from PyOrchestrate._cli_screen import (
     BAD,
     plain_text,
@@ -137,7 +146,7 @@ class OrchestratorCommand(BaseCommand):
                 self._logs(args)
                 return
             if getattr(args, "watch", False):
-                self._watch(args.command[0], command_args)
+                self._watch(args, command_args)
                 return
             if args.command[0] in {"status", "workload_status"}:
                 self._status(args, command_args)
@@ -182,19 +191,19 @@ class OrchestratorCommand(BaseCommand):
             raise Refused(response)
         return renderable(command, response.get("data", {}))
 
-    def _watch(self, command: str, args: List[Any]) -> None:
+    def _watch(self, args: argparse.Namespace, command_args: List[Any]) -> None:
         """Show a command again and again, until Ctrl+C."""
 
         def draw() -> RenderableType:
             try:
-                return self._view(command, args)
+                return self._view(args.command[0], command_args)
             except RuntimeError as e:
                 return safe(e, BAD)  # It may come back.
 
         try:
             repeat(draw, CLIConstants.DEFAULT_STATS_INTERVAL)
         except Refused as refused:
-            print_refusal(refused.response)
+            self._refused(args, refused.response)
 
     def _logs(self, args: argparse.Namespace) -> None:
         """Run ``logs``."""
@@ -209,7 +218,7 @@ class OrchestratorCommand(BaseCommand):
                 as_json=args.format == "json",
             )
         except Refused as refused:
-            print_refusal(refused.response)
+            self._refused(args, refused.response)
 
     def _status(self, args: argparse.Namespace, command_args: List[Any]) -> None:
         """Run ``status`` and ``workload-status``.
@@ -228,7 +237,7 @@ class OrchestratorCommand(BaseCommand):
         try:
             show(self._view(args.command[0], command_args))
         except Refused as refused:
-            print_refusal(refused.response)
+            self._refused(args, refused.response)
 
     def _invoke(self, args: argparse.Namespace, command_args: List[Any]) -> None:
         """Run ``invoke``, waiting as long as the call may take.
@@ -287,7 +296,24 @@ class OrchestratorCommand(BaseCommand):
         elif response.get("status") == "success":
             show(renderable(command, response.get("data", {})))
         else:
-            print_refusal(response)
+            self._refused(args, response)
+
+    def _refused(self, args: argparse.Namespace, response: Dict[str, Any]) -> None:
+        """Print a refusal and, for a name that nobody has, those that there are."""
+        print_refusal(response)
+        if response.get("code") != 404 or getattr(args, "format", "") == "json":
+            return
+        ask = quick_ask(self.client.zmq_address)
+        if args.typed == "invoke":
+            names = names_for("invoke", ask, args.service, args.capability)
+            kinds = {"Services": "service", "Capabilities": "capability"}
+            field = kinds.get(names.kind, "replica") if names else "service"
+            show_hint(hint(names, getattr(args, field)))
+            return
+        names = names_for(args.typed, ask)
+        fields = ("workload_name", "agent_name", "name", "class_name", "service")
+        typed = next((v for key in fields if (v := getattr(args, key, None))), None)
+        show_hint(hint(names, typed))
 
     def _print_unreachable(self) -> None:
         """Report that something listens at the address, and did not answer."""
@@ -355,17 +381,27 @@ class CommandRouter:
             return "orchestrator"
 
 
+_NAMED = {
+    "workload-status": ("WORKLOAD", "The Deployment or the Job to show"),
+    "scale": ("DEPLOYMENT", "The Deployment to change"),
+    "cancel": ("JOB", "The Job to cancel"),
+    "run-job": ("JOB", "The Job to run"),
+}
+"""The commands that need the name of a workload, and how it is called there."""
+
+
 class ArgumentParser:
     """Handles CLI argument parsing."""
 
     @staticmethod
     def create_parser() -> argparse.ArgumentParser:
         """Create and configure the argument parser."""
-        parser = argparse.ArgumentParser(description="PyOrchestrate CLI")
+        parser = HelpParser(prog=PROGRAM)
         parser.add_argument(
             "--version",
             "-v",
             action="version",
+            help="Show the version and exit",
             version=f"PyOrchestrate version {CLIConstants.VERSION}",
         )
 
@@ -391,15 +427,11 @@ class ArgumentParser:
         """Add the create command parser."""
         parser = subparsers.add_parser(
             "create",
-            help="Create a new project, asking what it needs",
-            description=(
-                "Create a new project that runs at once. On a terminal it asks for "
-                "each choice that is not given here; elsewhere it takes the defaults."
-            ),
         )
         parser.add_argument(
             "name",
             nargs="?",
+            metavar="NAME",
             type=ArgumentParser._directory_name,
             help="Directory of the project, . for the current one",
         )
@@ -456,66 +488,76 @@ class ArgumentParser:
     @staticmethod
     def _add_orchestrator_commands(subparsers) -> None:
         """Add orchestrator management command parsers."""
-        orchestrator_commands = [
-            ("ps", "List all agents and their status"),
-            ("status", "Get orchestrator or agent status"),
-            ("logs", "Show what the agents write"),
-            ("workloads", "List workloads"),
-            ("workload-status", "Inspect workload status and template revisions"),
-            ("scale", "Set a Deployment replica target"),
-            ("cancel", "Cancel a Job"),
-            ("run-job", "Run a Job, for the first time or again"),
-            ("reported-state", "Show the state that the agents report"),
-            ("commands", "List allowed commands for this orchestrator"),
-            ("shutdown", "Shutdown the orchestrator gracefully"),
-            ("history", "Get event history with optional filtering"),
-            ("history-stats", "Get aggregated event statistics"),
-            ("capabilities", "List the Services and their capabilities"),
-            ("invoke", "Call a capability of a Service and print its result"),
-            ("agents", "Show how the agent classes in use are made"),
-        ]
-
-        for cmd_name, cmd_help in orchestrator_commands:
-            cmd_parser = subparsers.add_parser(cmd_name, help=cmd_help)
+        local = {"create", "validate", "run", "apply", "stats"}
+        for cmd_name in COMMANDS:
+            if cmd_name in local:
+                continue
+            cmd_parser = subparsers.add_parser(cmd_name)
             cmd_parser.add_argument(
                 "--socket", metavar="ADDRESS", help=CLIConstants.SOCKET_HELP
             )
 
-            if cmd_name in {"workload-status", "scale", "cancel", "run-job"}:
-                cmd_parser.add_argument("workload_name")
+            if cmd_name in _NAMED:
+                metavar, about = _NAMED[cmd_name]
+                cmd_parser.add_argument("workload_name", metavar=metavar, help=about)
                 if cmd_name == "scale":
-                    cmd_parser.add_argument("replicas", type=int)
+                    cmd_parser.add_argument(
+                        "replicas",
+                        type=int,
+                        metavar="REPLICAS",
+                        help="How many it must have, 0 for none",
+                    )
             elif cmd_name == "reported-state":
                 cmd_parser.add_argument(
-                    "workload_name", nargs="?", help="Workload name"
+                    "workload_name",
+                    nargs="?",
+                    metavar="WORKLOAD",
+                    help="Only this workload (default: all of them)",
                 )
             elif cmd_name == "status":
-                cmd_parser.add_argument("agent_name", nargs="?", help="Agent name")
+                cmd_parser.add_argument(
+                    "agent_name",
+                    nargs="?",
+                    metavar="NAME",
+                    help="A workload, or else an agent (default: everything)",
+                )
             elif cmd_name == "logs":
                 ArgumentParser._add_logs_arguments(cmd_parser)
             elif cmd_name == "capabilities":
-                cmd_parser.add_argument("service", nargs="?", help="Service name")
+                cmd_parser.add_argument(
+                    "service",
+                    nargs="?",
+                    metavar="SERVICE",
+                    help="Only this Service, with its replicas",
+                )
             elif cmd_name == "agents":
                 cmd_parser.add_argument(
-                    "class_name", nargs="?", help="Name or identifier of one class"
+                    "class_name",
+                    nargs="?",
+                    metavar="CLASS",
+                    help="Only this class, in detail, by its name or identifier",
                 )
             elif cmd_name == "invoke":
                 ArgumentParser._add_invoke_arguments(cmd_parser)
             elif cmd_name in ["history", "history-stats"]:
                 cmd_parser.add_argument(
-                    "--last", type=int, help="Number of last events"
+                    "--last", type=int, metavar="N", help="Only the latest N events"
                 )
                 cmd_parser.add_argument(
-                    "--agent", type=str, help="Filter by agent name"
+                    "--agent", type=str, metavar="NAME", help="Only of this agent"
                 )
                 cmd_parser.add_argument(
                     "--type",
                     dest="event_name",
                     type=str,
-                    help="Filter by event type",
+                    metavar="EVENT",
+                    help="Only this event, such as agent_ready or agent_error",
                 )
                 cmd_parser.add_argument(
-                    "--after-seq", type=int, help="Filter by sequence number"
+                    "--after-seq",
+                    type=int,
+                    metavar="SEQ",
+                    help="Only what comes after this sequence number",
                 )
                 if cmd_name == "history":
                     cmd_parser.add_argument(
@@ -537,7 +579,7 @@ class ArgumentParser:
                 "--format",
                 choices=["table", "json"],
                 default="table",
-                help="Output format",
+                help="For people, or for a script (default: table)",
             )
 
     @staticmethod
@@ -601,10 +643,15 @@ class ArgumentParser:
     @staticmethod
     def _add_invoke_arguments(invoke_parser: argparse.ArgumentParser) -> None:
         """Add the arguments of ``invoke``."""
-        invoke_parser.add_argument("service", help="Service name")
-        invoke_parser.add_argument("capability", help="Capability name")
+        invoke_parser.add_argument(
+            "service", metavar="SERVICE", help="The Service to call"
+        )
+        invoke_parser.add_argument(
+            "capability", metavar="CAPABILITY", help="Which of its capabilities"
+        )
         invoke_parser.add_argument(
             "--replica",
+            metavar="NAME",
             help="The only replica that may answer, by its full name, as shown by "
             "'capabilities SERVICE' (default: a free one)",
         )
@@ -612,12 +659,14 @@ class ArgumentParser:
             "--args",
             type=ArgumentParser._json_object,
             default={},
+            metavar="JSON",
             help="Capability arguments as a JSON object (default: {})",
         )
         invoke_parser.add_argument(
             "--timeout",
             type=ArgumentParser._positive_seconds,
             default=None,
+            metavar="SECONDS",
             help=(
                 "Seconds the call may take, counted from when the orchestrator "
                 "receives it; capped by the capability's own timeout, which "
@@ -629,9 +678,7 @@ class ArgumentParser:
     @staticmethod
     def _add_stats_command(subparsers) -> None:
         """Add the stats command parser."""
-        stats_parser = subparsers.add_parser(
-            "stats", help="Display real-time stats of all agents (like docker stats)"
-        )
+        stats_parser = subparsers.add_parser("stats")
         stats_parser.add_argument(
             "--socket", metavar="ADDRESS", help=CLIConstants.SOCKET_HELP
         )
@@ -639,7 +686,8 @@ class ArgumentParser:
             "--interval",
             type=ArgumentParser._positive_seconds,
             default=CLIConstants.DEFAULT_STATS_INTERVAL,
-            help=f"Refresh interval in seconds (default: {CLIConstants.DEFAULT_STATS_INTERVAL})",
+            metavar="SECONDS",
+            help="Time between two refreshes (default: %(default)g)",
         )
 
     @staticmethod
@@ -652,11 +700,8 @@ class ArgumentParser:
     @staticmethod
     def _add_manifest_commands(subparsers) -> None:
         """Add ``validate`` and ``run``, which act on a local YAML manifest."""
-        for name, summary in (
-            ("validate", "Check a YAML manifest without starting anything"),
-            ("run", "Run the orchestrator a YAML manifest describes"),
-        ):
-            parser = subparsers.add_parser(name, help=summary)
+        for name in ("validate", "run"):
+            parser = subparsers.add_parser(name)
             parser.add_argument(
                 "-f",
                 "--file",
@@ -705,9 +750,7 @@ class ArgumentParser:
     @staticmethod
     def _add_apply_command(subparsers) -> None:
         """Add ``apply``, which sends a manifest to the process of ``run``."""
-        parser = subparsers.add_parser(
-            "apply", help="Apply a changed YAML manifest to the running orchestrator"
-        )
+        parser = subparsers.add_parser("apply")
         parser.add_argument(
             "-f",
             "--file",
@@ -739,7 +782,10 @@ class ArgumentParser:
             help="Wait until every Deployment is ready; exit 1 when the time is over",
         )
         parser.add_argument(
-            "--format", choices=["table", "json"], default="table", help="Output format"
+            "--format",
+            choices=["table", "json"],
+            default="table",
+            help="For people, or for a script (default: table)",
         )
 
     @staticmethod
@@ -785,6 +831,16 @@ class ArgumentParser:
                 args.command = [command_name]
 
 
+def _given_socket(argv: List[str]) -> Optional[str]:
+    """Return the value of ``--socket`` in a command line that cannot be parsed."""
+    for index, word in enumerate(argv):
+        if word == "--socket" and index + 1 < len(argv):
+            return argv[index + 1]
+        if word.startswith("--socket="):
+            return word.partition("=")[2]
+    return None
+
+
 class CLIApplication:
     """Main CLI application class."""
 
@@ -794,10 +850,17 @@ class CLIApplication:
 
     def run(self, argv: Optional[List[str]] = None) -> None:
         """Run the CLI application."""
-        args = self.parser.parse_args(argv)
+        argv = sys.argv[1:] if argv is None else argv
+        if argv and not argv[0].startswith("-") and argv[0] not in COMMANDS:
+            self._refuse(argv[0])
+        try:
+            args = self.parser.parse_args(argv)
+        except UsageError:
+            self._show_names(argv)
+            raise
 
-        if not hasattr(args, "command") or args.command is None:
-            self.parser.print_help()
+        if args.command is None:
+            show(overview(Path()))
             return
 
         if getattr(args, "watch", False) and args.format == "json":
@@ -821,6 +884,7 @@ class CLIApplication:
 
         try:
             # Prepare command arguments
+            args.typed = args.command
             ArgumentParser.prepare_command_from_args(args)
 
             # Create client with the requested ZeroMQ address
@@ -839,6 +903,25 @@ class CLIApplication:
         except Exception as e:
             show_failure(str(e))
             sys.exit(1)
+
+    @staticmethod
+    def _refuse(command: str) -> NoReturn:
+        """Say that a command does not exist, and which one was probably meant."""
+        show_failure(f"Unknown command: {command}", error=True)
+        meant = nearest(command, COMMANDS)
+        told = f"Did you mean {meant}?" if meant else f"See them all: {PROGRAM}"
+        show_hint(told, error=True)
+        sys.exit(2)
+
+    @staticmethod
+    def _show_names(argv: List[str]) -> None:
+        """Under an error for a missing name, tell those that there are."""
+        command, *rest = argv
+        typed = [word for word in rest if not word.startswith("-")]
+        socket = _given_socket(rest)
+        if command in _NAMED and not [word for word in typed if word != socket]:
+            ask = quick_ask(find_address(socket).url)
+            show_hint(hint(names_for(command, ask)), error=True)
 
 
 class OutputFormatter:
