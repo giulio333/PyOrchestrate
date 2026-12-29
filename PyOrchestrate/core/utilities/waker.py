@@ -19,7 +19,7 @@ class Waker:
 
     @property
     def reader(self) -> socket.socket:
-        """The socket to wait on: it is readable from `set` to `clear`."""
+        """The socket to wait on, readable from `set` to `clear`."""
         return self._reader
 
     def set(self) -> None:
