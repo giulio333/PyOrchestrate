@@ -63,6 +63,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the orchestrator raises `ConfigValidationError`. With `1` or `2` nothing was cut. See
   [EventStore Configuration](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/event-bus#eventstore-configuration).
 
+- The help of `pyorchestrate-mcp --allow-control` names what it allows: scaling Deployments,
+  cancelling Jobs and running them. The `stats` tool of the MCP server no longer says that
+  it measures the orchestrator: it measures the agents.
+
 - A workload can wait for the ones it needs: `depends_on=["db", "migrate"]` in a
   `DeploymentSpec` or a `JobSpec`, `dependsOn` in a manifest. It starts when a Deployment
   has a ready replica and a Job has succeeded once, whatever the order they are applied in,

@@ -36,8 +36,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--allow-control",
         action="store_true",
         help=(
-            "Also expose the tools that start and stop agents, and the "
-            "capabilities declared with side effects"
+            "Also expose the tools that scale Deployments, cancel Jobs and run "
+            "them, and the capabilities declared with side effects"
         ),
     )
     parser.add_argument(

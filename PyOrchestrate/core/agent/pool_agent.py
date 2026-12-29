@@ -77,7 +77,7 @@ class PoolAgent(PeriodicAgent):
     """
     Pool agent class.
 
-    This agent is an orchestrator of BaseThreadAgent instances.
+    This agent supervises the workloads of its config through an orchestrator of its own.
     """
 
     Config: TypeAlias = PoolAgentConfig
