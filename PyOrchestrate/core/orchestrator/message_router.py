@@ -119,6 +119,15 @@ class MessageRouter:
             self.logger.debug(f"Ignoring {kind} from an attempt that is over: {key}")
             return
         self.logger.debug(f"Received {kind} from agent '{agent_name}'")
+        try:
+            self._handle(agent_name, key, message)
+        except Exception as error:
+            self.logger.error(
+                f"Cannot handle a message from agent '{agent_name}': {kind}: "
+                f"{type(error).__name__}: {error}"
+            )
+
+    def _handle(self, agent_name: str, key: AttemptKey, message: object) -> None:
         broker = self.capability_broker
         match message:
             case CapabilityResult():
@@ -158,8 +167,9 @@ class MessageRouter:
                     self.on_readiness(key, False)
             case _:
                 self.logger.warning(
-                    f"Ignoring a message from agent '{agent_name}': {kind} is not a "
-                    "class of PyOrchestrate.core.messages"
+                    f"Ignoring a message from agent '{agent_name}': "
+                    f"{type(message).__name__} is not a class of "
+                    "PyOrchestrate.core.messages"
                 )
 
     def notify_agent_terminated(

@@ -22,7 +22,10 @@ The router chooses by the class of the message:
 | `CapabilityResult` | None | Handed to the `CapabilityBroker` |
 
 The callbacks of an event receive `agent_name`. An object of any other class, which an
-agent of yours may pass to `send_message()`, is logged with a warning and ignored.
+agent of yours may pass to `send_message()`, is logged with a warning and ignored. A message
+that cannot be handled, such as a `ServiceRequest` written by hand without the name of a
+Service, is logged as an error with the name of the agent. The router goes on with the next
+one.
 
 The router also feeds the orchestrator's `CapabilityBroker`, which serves the
 [capability](/learn/agents/capabilities) calls: `AgentReady` tells it that the

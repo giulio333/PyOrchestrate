@@ -357,6 +357,22 @@ def test_arguments_that_cannot_be_read_are_400(orch, arguments):
     assert agent.call_service("valve", "open", {"zone": "A"}) == "open A"
 
 
+@pytest.mark.parametrize("service", [["valve"], 3, None], ids=repr)
+def test_request_without_a_name_is_logged_and_not_counted(orch, service):
+    """`call_service` checks the names: it takes a request written by hand."""
+    logs: list[str] = []
+    orch.logger.add(lambda line: logs.append(str(line)), level="ERROR")
+    agent = orch.memory.get_agent("slow").instance
+
+    agent.send_message(ServiceRequest("r1", service, "open", "{}", time.time() + 5))
+    # The answer to this one comes after that request, on the same line.
+    assert agent.call_service("valve", "open", {"zone": "A"}) == "open A"
+
+    (line,) = logs
+    assert "'slow'" in line and "ServiceRequest" in line
+    assert orch.capability_broker.traffic().refusals == {}
+
+
 def test_agent_dying_during_a_call_is_502_before_timeout(proc_orch):
     started = time.monotonic()
 

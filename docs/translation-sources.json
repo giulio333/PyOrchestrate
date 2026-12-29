@@ -51,7 +51,7 @@
   "advanced/orchestrator-internals/worker-pool.mdx": "9a7c411505dd1005f900d40782d67776279f303c85bf586cf480ee410801ccc8",
   "advanced/orchestrator-internals/runtime-monitor.mdx": "793c43fecc925ef5a3c031c0dd925a0c6d3f1b0e7cd1ca9dfa19172964de067e",
   "advanced/orchestrator-internals/event-bus.mdx": "a64111526f791e433baad33528b63bd48a254e9c7207b49b12f035047b29953a",
-  "advanced/orchestrator-internals/message-router.mdx": "4f5a1b16c43991434b4a773e9932d5d148efcd8a4c4813844f25448069e7fad9",
+  "advanced/orchestrator-internals/message-router.mdx": "c14e59eb2b22355411ef434857c654342a6888e5edd978e556d558dde5d9da5f",
   "advanced/orchestrator-internals/log-collector.mdx": "47e972b10ed48c5160aa3c1e742c29ead37ec7b5e44cb5da9707595a93dc3c53",
   "advanced/orchestrator-internals/command-interface.mdx": "1fc4b1145cfd3c7bd5594d6471e2010ec59fba548a44124527ad3accad53dbec",
   "advanced/utilities/index.mdx": "78269188e9c715a57c4b100b3b1f07943f0f8c87fd0dc1b9f0f5065fb12fde65",

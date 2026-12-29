@@ -21,7 +21,10 @@ Il router sceglie in base alla classe del messaggio:
 | `CapabilityResult` | Nessuno | Passato al `CapabilityBroker` |
 
 Le callback di un evento ricevono `agent_name`. Un oggetto di qualsiasi altra classe, che un
-tuo agent può passare a `send_message()`, viene scritto nel log con un avviso e ignorato.
+tuo agent può passare a `send_message()`, viene scritto nel log con un avviso e ignorato. Un
+messaggio che non si può gestire, come una `ServiceRequest` scritta a mano senza il nome di un
+Service, viene scritto nel log come errore con il nome dell'agent. Il router prosegue con il
+messaggio successivo.
 
 Il router alimenta anche il `CapabilityBroker` dell'orchestrator, che serve le chiamate alle
 [capability](/it/learn/agents/capabilities): `AgentReady` gli dice che la generazione

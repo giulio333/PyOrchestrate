@@ -286,7 +286,13 @@ class CapabilityBroker:
 
         An agent may call capabilities with side effects: it is the user's own code,
         and the permissions are for callers from outside.
+
+        Raises:
+            ValueError: If a name is not one: nothing is counted or answered.
+                ``call_service()`` checks them, so the request was written by hand.
         """
+        if not (valid_name(request.service) and valid_name(request.capability)):
+            raise ValueError("the Service and the capability must be names")
         with self._lock:
             entry = self.memory.get_agent(agent_name)
             if entry is None or entry.current_attempt_key != key:
