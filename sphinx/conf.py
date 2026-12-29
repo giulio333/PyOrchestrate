@@ -33,10 +33,11 @@ autodoc_default_options = {
     "member-order": "bysource",
 }
 autodoc_typehints = "description"
-# Keep the recursive ConfigValue alias by name: expanding it in every
-# signature produces multi-kilobyte type expressions that break the
-# Mintlify build (RangeError: Invalid string length).
+# Keep the long aliases by name. ConfigValue is recursive, and AgentMessage is a
+# union of many classes of the page it is shown on: expanding them in every
+# signature breaks the Mintlify build (RangeError: Invalid string length).
 autodoc_type_aliases = {
+    "AgentMessage": "PyOrchestrate.core.messages.AgentMessage",
     "ConfigValue": "PyOrchestrate.core.workloads.config_map.ConfigValue",
 }
 napoleon_google_docstring = True
