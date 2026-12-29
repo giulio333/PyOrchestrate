@@ -28,6 +28,41 @@ test.describe('agents that report a state', () => {
         expect(found).toEqual([]);
     });
 
+    test('say what a field means only when asked', async ({ page, console }) => {
+        const found = complaints(page);
+        await page.goto(`${console.url}/workloads/queue`);
+        const word = table(page).getByRole('button', { name: 'pending' });
+        const meaning = page.getByRole('tooltip');
+        await expect(word).toHaveAccessibleDescription('Messages waiting in the queue');
+        await expect(table(page).getByRole('button')).toHaveCount(1);
+        await expect(meaning).toHaveCount(0);
+
+        await word.hover();
+        await expect(meaning).toHaveText('Messages waiting in the queue');
+        // On the way to the text, and on it, it stays.
+        const box = (await meaning.boundingBox())!;
+        await page.mouse.move(box.x + 20, box.y + box.height + 4);
+        await page.mouse.move(box.x + 20, box.y + 10);
+        await expect(meaning).toBeVisible();
+        await page.mouse.move(0, 0);
+        await expect(meaning).toHaveCount(0);
+
+        await word.focus();
+        await expect(meaning).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(meaning).toHaveCount(0);
+        expect(found).toEqual([]);
+    });
+
+    test('have the columns of the replicas, above', async ({ page, console }) => {
+        await page.goto(`${console.url}/workloads/lone`);
+        await expect(rows(page)).toHaveCount(1);
+        const lefts = (name: string) => page.getByRole('table', { name })
+            .locator('thead th').evaluateAll(cells =>
+                cells.map(cell => Math.round(cell.getBoundingClientRect().left)));
+        expect(await lefts('Reported state')).toEqual(await lefts('Replicas'));
+    });
+
     test('fit the page, without a figure on two lines', async ({ page, console }) => {
         await page.goto(`${console.url}/workloads/queue`);
         await expect(rows(page)).toHaveCount(2);
@@ -53,6 +88,22 @@ test.describe('agents that report a state', () => {
         await page.goto(`${console.url}/workloads/queue`);
         await expect(rows(page)).toHaveCount(2);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    });
+
+    test.describe('on a touch screen', () => {
+        test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+        test('say what a field means at a tap, inside the window', async ({ page, console }) => {
+            await page.goto(`${console.url}/workloads/queue`);
+            await table(page).getByRole('button', { name: 'pending' }).tap();
+            const meaning = page.getByRole('tooltip');
+            await expect(meaning).toBeVisible();
+            const { x, width } = (await meaning.boundingBox())!;
+            expect(x).toBeGreaterThanOrEqual(0);
+            expect(x + width).toBeLessThanOrEqual(390);
+            await page.getByRole('heading', { name: 'Replicas' }).tap();
+            await expect(meaning).toHaveCount(0);
+        });
     });
 
     test('a workload that reports nothing has no such section', async ({ page, console }) => {

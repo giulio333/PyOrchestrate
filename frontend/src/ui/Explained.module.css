@@ -1,0 +1,49 @@
+.word {
+    position: relative;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: help;
+    text-decoration: underline dotted;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 4px;
+}
+
+/* It answers over a field of height. */
+.word::before {
+    content: '';
+    position: absolute;
+    inset: -12px -6px;
+}
+
+.explained:hover .word,
+.word:focus-visible {
+    color: var(--ink);
+}
+
+.meaning {
+    position: fixed;
+    inset: auto;
+    width: max-content;
+    max-width: min(260px, 100vw - 2 * var(--space-4));
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    overflow: visible;
+    border: 0;
+    border-radius: var(--radius-choice);
+    background: var(--ink);
+    color: var(--page);
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 600;
+    white-space: normal;
+    overflow-wrap: break-word;
+}
+
+/* The pointer crosses the gap without leaving. */
+.meaning::after {
+    content: '';
+    position: absolute;
+    inset: 100% 0 auto;
+    height: var(--space-2);
+}
