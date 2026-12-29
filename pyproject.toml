@@ -122,8 +122,9 @@ package = true
 [tool.pytest.ini_options]
 testpaths = ["test"]
 # With `-n`, the tests of a file stay in one process: some share a fixture that starts
-# an orchestrator. It changes nothing without `-n`, so one file alone starts at once.
-addopts = "--dist loadfile --strict-markers"
+# an orchestrator. A process that a hung test ended is not started again: the next one
+# would hang on the same test. Neither changes anything without `-n`.
+addopts = "--dist loadfile --max-worker-restart 0 --strict-markers"
 markers = [
     "slow: starts programs or waits for real time; left out with -m 'not slow'",
 ]
@@ -132,8 +133,7 @@ filterwarnings = [
     "ignore:This process .* is multi-threaded, use of fork:DeprecationWarning",
 ]
 # A test still running after this many seconds is hung: print the stack of
-# every thread and end the run, so the CI log names the blocking call. With `-n` only
-# the process of that test ends: the test fails, and the others go on.
+# every thread and end the run, so the CI log names the blocking call.
 faulthandler_timeout = 180
 faulthandler_exit_on_timeout = true
 
