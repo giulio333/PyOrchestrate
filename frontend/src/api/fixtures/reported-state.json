@@ -1,0 +1,166 @@
+{
+  "status": 200,
+  "body": {
+    "replicas": [
+      {
+        "workload": "queue",
+        "agent": "queue",
+        "attempt": 1,
+        "ended": false,
+        "at": 1798500552.1151817,
+        "fields": [
+          {
+            "name": "pending",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Messages waiting in the queue"
+          },
+          {
+            "name": "processed",
+            "schema": {
+              "type": "integer"
+            },
+            "description": null
+          },
+          {
+            "name": "phase",
+            "schema": {
+              "enum": [
+                "idle",
+                "busy"
+              ]
+            },
+            "description": null
+          },
+          {
+            "name": "last_error",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": null
+          }
+        ],
+        "values": {
+          "pending": 42,
+          "processed": 18204,
+          "phase": "busy",
+          "last_error": null
+        }
+      },
+      {
+        "workload": "queue",
+        "agent": "queue-c31e71dd57d143b0bdaa681edcfd33b9",
+        "attempt": 1,
+        "ended": false,
+        "at": 1798500552.115262,
+        "fields": [
+          {
+            "name": "pending",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Messages waiting in the queue"
+          },
+          {
+            "name": "processed",
+            "schema": {
+              "type": "integer"
+            },
+            "description": null
+          },
+          {
+            "name": "phase",
+            "schema": {
+              "enum": [
+                "idle",
+                "busy"
+              ]
+            },
+            "description": null
+          },
+          {
+            "name": "last_error",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": null
+          }
+        ],
+        "values": {
+          "pending": 42,
+          "processed": 18204,
+          "phase": "busy",
+          "last_error": null
+        }
+      },
+      {
+        "workload": "audit",
+        "agent": "audit",
+        "attempt": 1,
+        "ended": true,
+        "at": 1798500552.1157234,
+        "fields": [
+          {
+            "name": "pending",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Messages waiting in the queue"
+          },
+          {
+            "name": "processed",
+            "schema": {
+              "type": "integer"
+            },
+            "description": null
+          },
+          {
+            "name": "phase",
+            "schema": {
+              "enum": [
+                "idle",
+                "busy"
+              ]
+            },
+            "description": null
+          },
+          {
+            "name": "last_error",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": null
+          }
+        ],
+        "values": {
+          "pending": 7,
+          "processed": 1200,
+          "phase": "idle",
+          "last_error": "<b>disk full</b>"
+        }
+      }
+    ]
+  }
+}

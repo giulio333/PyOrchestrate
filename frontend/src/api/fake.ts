@@ -5,6 +5,7 @@ import agents from './fixtures/agents.json';
 import connections from './fixtures/connections.json';
 import consoleInfo from './fixtures/console.json';
 import recorded from './fixtures/history.json';
+import reported from './fixtures/reported-state.json';
 import recordedLogs from './fixtures/logs.json';
 import stats from './fixtures/stats.json';
 import status from './fixtures/status.json';
@@ -98,6 +99,7 @@ export interface Fake {
     /** The manifest with the definition of one Job, by its name. */
     jobs: Record<string, Answer>;
     connections: Answer;
+    reported: Answer;
 }
 
 const USUAL: Record<string, Reply> = {
@@ -127,6 +129,7 @@ export function fakeFetch(): Fake {
         jobs: {},
         // Recorded from another orchestrator than the history.
         connections: { ...connections, body: { ...connections.body, instance: INSTANCE } },
+        reported,
     };
     const next = (path: string, method?: string): Answer => {
         if (fake.every) return fake.every;
@@ -144,6 +147,7 @@ export function fakeFetch(): Fake {
                 ?? { status: 404, body: { detail: 'Unknown Job' } };
         }
         if (path === '/api/connections') return fake.connections;
+        if (path === '/api/reported-state') return fake.reported;
         return USUAL[path] ?? { status: 404, body: { detail: 'Not Found' } };
     };
     vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {

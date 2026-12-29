@@ -334,6 +334,29 @@ export interface LogsAnswer {
     now: number;
 }
 
+/** A field of the state an agent reports. */
+export interface ReportedField {
+    name: string;
+    schema: Schema;
+    description: string | null;
+}
+
+/** What an attempt of a replica said last of its work. */
+export interface ReportedReplica {
+    workload: string;
+    agent: string;
+    attempt: number;
+    /** The attempt is over: this is the last it said. */
+    ended: boolean;
+    /** When it said it, on the clock of the agent. */
+    at: number;
+    fields: ReportedField[];
+    values: Record<string, string | number | boolean | null>;
+}
+
+/** What the agents said last of their work. One that said nothing is not here. */
+export interface ReportedAnswer { replicas: ReportedReplica[] }
+
 /** What the console reads of `GET /api/orchestrator/status`. */
 export interface EngineStatus {
     run_mode?: string;
