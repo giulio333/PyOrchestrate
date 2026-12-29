@@ -3,6 +3,7 @@
 import errno
 import subprocess
 import sys
+import threading
 import unittest
 import time
 from unittest.mock import MagicMock, patch
@@ -364,6 +365,31 @@ class TestChannelHandlerShutdown(unittest.TestCase):
                 _, handler = self._start_handler(logger, channel)
 
                 self._assert_it_ends_by_itself(handler, logger)
+
+    def test_what_was_prepared_at_the_last_turn_is_sent_before_the_end(self):
+        """An answer may be ready after the last look, and before the stop."""
+        channel = MagicMock(spec=CommandServer)
+        channel.receive.return_value = None
+        prepared, sent = [], []
+        looking = threading.Event()
+
+        def send():
+            sent.extend(prepared)
+            prepared.clear()
+            if not looking.is_set():
+                looking.set()
+                while handler.is_running():
+                    time.sleep(0.01)
+
+        handler = ChannelHandler(
+            channel=channel, message_handler=MagicMock(), after_poll=send
+        )
+        handler.start()
+        self.assertTrue(looking.wait(timeout=5.0))
+        prepared.append("answer")
+        handler.stop(timeout=5.0)
+
+        self.assertEqual(sent, ["answer"])
 
     def test_a_running_handler_is_registered_for_the_atexit_backstop(self):
         """start() enlists the handler, stop() takes it off the list."""
