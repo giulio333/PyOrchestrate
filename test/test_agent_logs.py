@@ -367,6 +367,17 @@ def test_the_terminal_and_the_files_do_not_change():
 
 
 @both(SpeakingProcess, SpeakingThread)
+def test_lines_are_collected_without_log_files(tmp_path, monkeypatch, agent):
+    monkeypatch.setattr(LoggerFactory, "log_path_default", tmp_path)
+    monkeypatch.setattr(LoggerFactory, "to_file_default", False)
+    with running() as engine:
+        run_job(engine, "without-files", agent)
+        wait_for(lambda: "a problem" in messages(engine))
+
+    assert list(tmp_path.iterdir()) == []
+
+
+@both(SpeakingProcess, SpeakingThread)
 def test_debug_is_collected(engine, agent):
     run_job(engine, "speaking", agent)
 
