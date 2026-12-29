@@ -4,28 +4,31 @@ title: MessageRouter
 
 # MessageRouter
 
-`MessageRouter` owns a background `ChannelHandler` that reads agent `STATUS` messages from the orchestrator's `AgentHub` and emits corresponding callbacks through an `EventManager`. Each agent has a line of its own, so one that dies while it writes, or that does not read, cannot stop the router or the other agents: see [The line of an agent](/advanced/utilities/message-channel#the-line-of-an-agent).
+`MessageRouter` owns a background `ChannelHandler` that reads the messages of the agents from the orchestrator's `AgentHub`, and hands each one to the part of the orchestrator that needs it. Each agent has a line of its own, so one that dies while it writes, or that does not read, cannot stop the router or the other agents: see [The line of an agent](/advanced/utilities/message-channel#the-line-of-an-agent).
 
 ## Current mapping
 
-| `ServiceMessage.payload["event"]` | Emitted event | Callback data |
-|---|---|---|
-| `agent_started` | `OrchestratorEvent.AGENT_STARTED` | `agent_name` |
-| `agent_ready` | `OrchestratorEvent.AGENT_READY` | `agent_name` |
-| `agent_close` | Withdraw readiness for a managed attempt | — |
-| `agent_heartbeat` | `OrchestratorEvent.AGENT_HEARTBEAT` | `agent_name` |
-| `agent_state` | None: kept as the [reported state](#reported-state) of the replica | — |
-| `service_request` | None: handed to the `CapabilityBroker` | — |
-| `capability_result` | None: handed to the `CapabilityBroker` | — |
-| `agent_error` (or legacy `ERROR`) | `OrchestratorEvent.AGENT_ERROR` | `agent_name`, `error_message` |
+The router chooses by the class of the message:
 
-Messages whose top-level type is not `STATUS`, and unknown event values, are logged and ignored.
+| Message | Emitted event | What else happens |
+|---|---|---|
+| `AgentStarted` | `OrchestratorEvent.AGENT_STARTED` | — |
+| `AgentReady` | `OrchestratorEvent.AGENT_READY` | The replica is ready, and its capabilities can be called |
+| `AgentClosing` | None | The readiness is withdrawn |
+| `Heartbeat` | `OrchestratorEvent.AGENT_HEARTBEAT` | — |
+| `Progress` | None | The percentage is kept with the attempt of the Job |
+| `StateReport` | None | Kept as the [reported state](#reported-state) of the replica |
+| `ServiceRequest` | None | Handed to the `CapabilityBroker` |
+| `CapabilityResult` | None | Handed to the `CapabilityBroker` |
+
+The callbacks of an event receive `agent_name`. An object of any other class, which an
+agent of yours may pass to `send_message()`, is logged with a warning and ignored.
 
 The router also feeds the orchestrator's `CapabilityBroker`, which serves the
-[capability](/learn/agents/capabilities) calls: `agent_ready` tells it that the
+[capability](/learn/agents/capabilities) calls: `AgentReady` tells it that the
 agent's generation is serving its capabilities, a terminated generation fails
-the call it was running with `502`, and `capability_result` — the answer
-to one call — is handed to whoever made it. `service_request` is a
+the call it was running with `502`, and `CapabilityResult` — the answer
+to one call — is handed to whoever made it. `ServiceRequest` is a
 `call_service` made by an agent: the broker picks a replica, keeps
 the call waiting for one, or answers with an error. The calls of the CLI, of the
 MCP server and of the Routes reach the broker by other ways, and from there on are
@@ -34,11 +37,11 @@ served in the same manner. None of these emits an event: the broker counts the c
 tells them. See
 [How a Service call travels](/advanced/architecture/index#how-a-service-call-travels).
 
-`agent_close` withdraws a managed attempt from capability admission. Late
+`AgentClosing` withdraws an attempt from capability admission. Late
 readiness for that key stays withdrawn, and admitted calls can still reply.
-The orchestrator publishes `AGENT_TERMINATED` and any managed attempt failure
-from the [runtime monitor](/advanced/orchestrator-internals/runtime-monitor)'s terminal observation. A legacy close from an unmanaged
-producer can still be routed as a termination notification.
+The messages of an agent never say that it has ended, or that it has failed: the
+orchestrator publishes `AGENT_TERMINATED` and `AGENT_ERROR` from the
+[runtime monitor](/advanced/orchestrator-internals/runtime-monitor)'s terminal observation.
 
 ## Construction and lifecycle
 
@@ -91,26 +94,23 @@ instead of ending it.
 
 ## Generation filtering
 
-Each managed status message carries the `AttemptKey` for its sender.
-The lifecycle manager activates that key when preparing the launch. The key
-combines instance ID and generation, so late status messages and capability
-replies from older attempts cannot affect the current one.
+No message names its sender. Each attempt has a line of its own, so `AgentHub.receive()`
+returns every message with the `AttemptKey` of the line it came from. The lifecycle manager
+activates that key when preparing the launch. The key combines instance ID and generation,
+so late messages from older attempts cannot affect the current one: a thread agent that
+outlives its stop can go on sending them.
 
 When an attempt has exited, the orchestrator waits until the router has handled
 the messages it left, for one second at most, and then retires its key. Its last
 messages, such as readiness or the result of a capability, are not taken for late
 ones.
 
-Legacy messages without a generation are accepted only when no active
-generation has been registered for that name.
-
-Activating a new generation removes termination records for older generations
-of the same agent name. The router therefore retains only current termination
-state rather than accumulating one tuple for every restart.
+The router keeps only the active key of each agent. The end of the attempt, or the launch of
+the next one, takes it away, so `AGENT_TERMINATED` is published once for each attempt.
 
 ## Reported state
 
-A [state](/learn/agents/reported-state) that an agent reports arrives as `agent_state`. It
+A [state](/learn/agents/reported-state) that an agent reports arrives as a `StateReport`. It
 emits no event and is not in the history: only the last one of each replica is kept, in
 memory.
 
@@ -119,7 +119,7 @@ What an agent sends has no limit, and waits its turn on the
 readiness, its heartbeats and the answers of its capabilities. So `report_state()` never
 sends by itself. It leaves the state to a thread of the agent, started by the first call,
 which sends the last one at most once per second. The first goes at once, and what is left
-goes after `on_close()`, before `agent_close`.
+goes after `on_close()`, before `AgentClosing`.
 
 The orchestrator keeps the states by instance, apart from the workload snapshots: a report
 does not start a reconciliation. The launch of an attempt clears the state of the instance,
@@ -131,13 +131,13 @@ forgets its instance when it ends.
 
 The constructor accepts an `OrchestratorEventBus`, and every routed event goes
 through `OrchestratorEventBus.emit()`. Each one therefore reaches both the
-registered callbacks and `EventStore`. Managed attempt errors and termination
+registered callbacks and `EventStore`. The errors of the attempts and their termination
 reach the same history through the terminal observation.
 
 `agent_error` is recorded with severity `ERROR` and carries the message
 under `data.error_message`. When the orchestrator observes an unexpected
 nonzero process exit, the record also contains `data.exit_code`. Negative
-exit codes identify the signal that ended the process. For managed attempts the orchestrator records the instance ID, generation,
+exit codes identify the signal that ended the process. The orchestrator also records the instance ID, generation,
 outcome, optional reason and exit code when available. The outcomes are
 `succeeded`, `failed`, `cancelled` and `unconfirmed`. Refer to the
 [Event Bus](/advanced/orchestrator-internals/event-bus) for the history keys.
@@ -150,21 +150,25 @@ outcome, optional reason and exit code when available. The outcomes are
 
 ## Message shape
 
-Agents normally create messages with:
+The messages are the frozen dataclasses of `PyOrchestrate.core.messages`, one for each
+purpose. The framework sends them for you. An agent that watches over its own work can send
+a heartbeat by itself, when a [heartbeat plugin](/examples/advanced/heartbeat-plugin) on a
+timer would say too little:
 
 ```python
-from PyOrchestrate.core.utilities.messaging import ServiceMessage
+from PyOrchestrate.agent import LoopingProcessAgent
+from PyOrchestrate.core.messages import Heartbeat
 
-message = ServiceMessage.create_status(
-    sender="worker",
-    status="ready",
-    event_name="agent_ready",
-    generation_id=2,
-)
+class Consumer(LoopingProcessAgent):
+    def cycle(self):
+        super().cycle()
+        # ... handle one item ...
+        self.send_message(Heartbeat())
 ```
 
-`BaseAgent.send_message()` attaches the managed attempt key. The router uses
-that key to filter agent status messages before dispatch.
+The classes for the opposite direction, `CapabilityCall` and `ServiceReply`, never reach
+the router: the orchestrator tells them with `AgentHub.tell()`. See
+[The line of an agent](/advanced/utilities/message-channel#the-line-of-an-agent).
 
 ## Source reference
 
@@ -172,5 +176,5 @@ that key to filter agent status messages before dispatch.
 - `PyOrchestrate/core/orchestrator/channel_handler.py`
 - `PyOrchestrate/core/orchestrator/reported_states.py`
 - `PyOrchestrate/core/agent/state_reports.py`
+- `PyOrchestrate/core/messages.py`
 - `PyOrchestrate/core/utilities/agent_line.py`
-- `PyOrchestrate/core/utilities/messaging.py`

@@ -77,7 +77,7 @@ sequenceDiagram
     participant Line as Linea
     participant Orchestrator as Orchestrator
 
-    Agent->>Line: send(AGENT_START)
+    Agent->>Line: send(AgentStarted)
     Line->>Orchestrator: forward message
     Agent->>Config: validate_config()
     Agent->>ControlEvents: setup_event.wait()
@@ -85,7 +85,7 @@ sequenceDiagram
     ControlEvents-->>Agent: control event triggered
     deactivate ControlEvents
     Agent->>Agent: setup()
-    Agent->>Line: send(AGENT_READY)
+    Agent->>Line: send(AgentReady)
     Line->>Orchestrator: forward message
     Agent->>StateEvents: ready_event.set()
     Agent->>ControlEvents: execute_event.wait()
@@ -97,7 +97,7 @@ sequenceDiagram
         Agent-->Agent: cycle()
     end
     Agent->>Agent: on_close()
-    Agent->>Line: send(AGENT_CLOSE)
+    Agent->>Line: send(AgentClosing)
     Line->>Orchestrator: forward message
     Agent->>StateEvents: close_event.set()
 ```

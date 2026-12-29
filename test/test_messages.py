@@ -7,6 +7,12 @@ import pickle
 import pytest
 
 from PyOrchestrate.core.agent.state_reports import StateField, StateReport
+from PyOrchestrate.core.capabilities.errors import (
+    CapabilityError,
+    ServiceError,
+    received_error,
+    sent_error,
+)
 from PyOrchestrate.core.messages import (
     AgentClosing,
     AgentReady,
@@ -76,3 +82,23 @@ def test_a_message_is_small():
     result = CapabilityResult("0123456789abcdef" * 2, "a" * 100)
 
     assert len(pickle.dumps(result)) < 275
+
+
+def test_an_expected_error_is_the_same_on_the_other_side():
+    class OutOfStock(ServiceError):
+        reason = "out_of_stock"
+
+    error = received_error(sent_error(OutOfStock("Only 2 left", data={"left": 2})))
+
+    assert type(error) is ServiceError  # The caller may not have the subclass.
+    assert (str(error), error.code) == ("Only 2 left", 422)
+    assert (error.reason, error.data) == ("out_of_stock", {"left": 2})
+    assert not error.interrupted
+
+
+def test_another_error_is_the_same_on_the_other_side():
+    error = received_error(CallError(503, "Stopping", interrupted=True))
+
+    assert type(error) is CapabilityError
+    assert (str(error), error.code, error.interrupted) == ("Stopping", 503, True)
+    assert (error.reason, error.data) == (None, None)

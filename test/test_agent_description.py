@@ -412,7 +412,6 @@ def test_table_matches_the_templates(agent):
     template = template_of(agent)
     hooks = {hook.name for hook in template.hooks}
     not_hooks = {
-        "on_message",
         "send_message",
         "call_service",
         "report_progress",

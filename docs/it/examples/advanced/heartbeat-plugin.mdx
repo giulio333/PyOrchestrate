@@ -3,8 +3,8 @@ title: Plugin di heartbeat dell'orchestrator
 description: Invia heartbeat periodici dagli agent e raccogline le statistiche.
 ---
 
-Questo esempio mostra come usare il plugin di heartbeat dell'orchestrator per inviare messaggi
-STATUS periodici di heartbeat e raccogliere semplici statistiche.
+Questo esempio mostra come usare il plugin di heartbeat dell'orchestrator per inviare
+heartbeat periodici e raccogliere semplici statistiche.
 
 ## Panoramica
 
@@ -15,7 +15,7 @@ questa cartella:
 1. Implementa un agent che svolge un lavoro ed espone gli hook del ciclo di vita (qui: `CriticalAgent`).
 2. Aggiungi il plugin di heartbeat all'orchestrator tramite la sottoclasse `Plugin`.
 3. Registra l'agent presso l'orchestrator e avvia l'orchestrator.
-4. Il plugin di heartbeat emette messaggi STATUS periodici e offre una piccola API per raccogliere
+4. Il plugin di heartbeat invia heartbeat periodici e offre una piccola API per raccogliere
    statistiche durante l'esecuzione (usata in `on_close` nell'esempio).
 
 ## Inserimento automatico e plugin personali

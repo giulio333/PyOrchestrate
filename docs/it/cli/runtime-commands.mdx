@@ -694,10 +694,10 @@ l'orologio del client.
 
 I nomi degli eventi del ciclo di vita sono conservati come valori enum in minuscolo, per esempio `agent_registered` e `agent_started`; gli eventi che l'orchestrator registra direttamente, come `CAPABILITY_INVOKED`, `CLI_ERROR` e `SHUTDOWN`, sono in maiuscolo.
 
-Lo storico copre gli eventi di registrazione, quelli del ciclo di vita ricevuti dagli agent
+Lo storico copre gli eventi di registrazione, quelli del ciclo di vita degli agent
 (`agent_started`, `agent_ready`, `agent_heartbeat`, `agent_error`, `agent_terminated`) e le
 chiamate esplicite a `orchestrator.event_bus.emit(...)`.
-`agent_error` viene conservato con gravità `ERROR` e contiene il messaggio riportato in
+`agent_error` viene conservato con gravità `ERROR` e contiene il motivo del fallimento in
 `data.error_message`.
 
 L'evento `agent_registered` di un'istanza avviata per un workload dice quale nel suo `data`:
@@ -705,8 +705,7 @@ L'evento `agent_registered` di un'istanza avviata per un workload dice quale nel
 valori sono stringhe, `revision` compresa: `"2"`. L'evento `agent_terminated` dell'istanza, e
 l'`agent_error` pubblicato insieme quando l'esecuzione è fallita, contengono gli stessi
 quattro campi, così la fine di un'esecuzione indica il suo workload anche quando il suo
-evento `agent_registered` non è più nello storico. Un `agent_error` riportato da un messaggio
-di un agent in esecuzione non li contiene. Come ogni valore in `data`, sono troncati a
+evento `agent_registered` non è più nello storico. Come ogni valore in `data`, sono troncati a
 `history_payload_bytes` caratteri: sotto 36, la lunghezza di un identificatore,
 `workload_id` finisce con `...`.
 

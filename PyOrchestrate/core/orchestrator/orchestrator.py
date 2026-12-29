@@ -610,7 +610,7 @@ class Orchestrator(BaseClass):
         except Exception as error:
             self.logger.error(f"Failed to record termination for '{name}': {error}")
         finally:
-            self.message_router.retire_generation(name, terminal.key)
+            self.message_router.retire_generation(terminal.key)
             self.memory.remove_agent(name)
 
     def register_event(self, event_type, callback):

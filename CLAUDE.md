@@ -57,8 +57,8 @@ each running in its own process or thread. Its internals live in
 | `AgentLifecycleManager` | start, stop and restart of the individual agent |
 | `WorkerPoolScheduler` | exact-key worker slot reservations |
 | `OrchestratorEventBus` + `EventStore` | emission and history of the events |
-| `AgentHub` (`PyOrchestrate/core/utilities/agent_line.py`) | the line with each agent, for the messages of both directions; an agent holds its end as an `AgentLink` |
-| `MessageRouter` | inbound agent messages routed onto the bus |
+| `AgentHub` (`PyOrchestrate/core/utilities/agent_line.py`) | the line with each agent, for the messages of both directions, the classes in `PyOrchestrate/core/messages.py`; an agent holds its end as an `AgentLink` |
+| `MessageRouter` | inbound agent messages, routed by their class to the bus, the broker or the workload state |
 | `LogCollector` (`PyOrchestrate/core/logs/`) | what agents write with `self.logger`, over a channel of its own |
 | `CommandInterface` | the ZeroMQ endpoint the CLI and the web interface talk to |
 | `PluginManager` | orchestrator-level plugins |

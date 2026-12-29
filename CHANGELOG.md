@@ -237,10 +237,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     without an orchestrator drops what it sends, where it used to make a channel that you
     could read.
   - `Orchestrator.msg_channel` is an `AgentHub`, which has no `send()`.
-  - `send_message()` raises if the payload cannot be pickled: it used to print a
+  - `send_message()` raises if the message cannot be pickled: it used to print a
     traceback, lose the message and go on.
 
   See [The line of an agent](https://pyorchestrate.mintlify.app/advanced/utilities/message-channel#the-line-of-an-agent).
+
+- **Breaking:** the messages between an agent and its orchestrator are small classes, one
+  for each purpose, in `PyOrchestrate.core.messages`. `ServiceMessage` is only for the
+  commands of the clients, whose protocol does not change.
+  - `send_message()` takes one of those classes. A heartbeat written by hand becomes
+    `self.send_message(Heartbeat())`. Anything else, a `ServiceMessage` included, is logged
+    with a warning and ignored.
+  - `AgentEvent` and `ServiceMessage.create_status()` are gone. `OrchestratorEvent`, the
+    one for `register_event()`, stays as it is.
+  - `BaseAgent.on_message()` is gone. Nothing called it, so an override did nothing.
+  - An agent can no longer send an `agent_error` by itself. Raise an exception to end the
+    attempt, which publishes `AGENT_ERROR` as before, or write the problem with
+    `self.logger.error()` and go on.
+  - `MessageRouter` refuses the messages of an attempt that is not the active one of its
+    agent, without exceptions, and has lost `mark_agent_terminated()`,
+    `is_agent_terminated()`, `get_terminated_agents()` and `reset_termination_state()`.
+
+  See [MessageRouter](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/message-router).
 
 - **Breaking:** every `/api` endpoint of `pyorchestrate-web` answers JSON only.
   The HTML views of agents, status, statistics and history are gone, so opening

@@ -8,8 +8,7 @@ import time
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, Orchestrator, RunMode
 from PyOrchestrate.core.agent import BaseProcessAgent
-from PyOrchestrate.core.utilities.event import AgentEvent
-from PyOrchestrate.core.utilities.messaging import ServiceMessage
+from PyOrchestrate.core.messages import CapabilityResult
 
 
 class Orphan(BaseProcessAgent):
@@ -25,11 +24,7 @@ class Orphan(BaseProcessAgent):
         (self.config.folder / f"{self.name}.{os.getpid()}").touch()
         while not (self.config.folder / f"end {self.name}").exists():
             time.sleep(0.02)
-        message = ServiceMessage.create_status(
-            self.name, "success", AgentEvent.AGENT_HEARTBEAT.value
-        )
-        message.payload["padding"] = bytes(5_000_000)
-        self.send_message(message)
+        self.send_message(CapabilityResult("no such call", bytes(5_000_000)))
 
 
 def main(method: str, folder: str) -> None:

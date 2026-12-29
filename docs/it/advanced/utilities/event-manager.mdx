@@ -44,10 +44,6 @@ processo. Vedi [Event Bus](/it/advanced/orchestrator-internals/event-bus).
 - le callback di uno stesso evento vengono inviate in ordine di registrazione, ma l'ordine di completamento non è garantito;
 - i listener sono associati al membro stesso dell'enum, quindi membri di enum diversi che hanno lo stesso nome restano indipendenti.
 
-<Note>
-`AgentEvent` e `OrchestratorEvent` hanno in comune `AGENT_READY`, `AGENT_TERMINATED`, `AGENT_ERROR` e `AGENT_HEARTBEAT`. Una callback registrata per `AgentEvent.AGENT_ERROR` non viene mai chiamata quando l'orchestrator emette `OrchestratorEvent.AGENT_ERROR`: registra il membro dell'enum che la sorgente emette davvero.
-</Note>
-
 ## Uso diretto
 
 ```python

@@ -125,8 +125,8 @@ Lo storico contiene quindi:
 
 - l'ammissione, che emette `AGENT_REGISTERED` e conserva `workload`, `workload_id`,
   `workload_type` e `revision` come metadati dello storico;
-- gli eventi di avvio, readiness, heartbeat ed errore applicativo ricavati dai messaggi degli agent;
-- i risultati finali e gli errori dei tentativi gestiti, pubblicati dall'orchestrator dopo che il
+- gli eventi di avvio, readiness e heartbeat, ricavati dai messaggi degli agent;
+- i risultati finali e gli errori dei tentativi, pubblicati dall'orchestrator dopo che il
   monitor osserva un'uscita effettiva o un avvio abbandonato e definito, che conservano gli stessi
   quattro campi del workload di `AGENT_REGISTERED`;
 - i record dell'orchestrator come `INIT` e `SHUTDOWN`, le emissioni esplicite sull'event bus e i

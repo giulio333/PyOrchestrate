@@ -11,10 +11,9 @@ import pytest
 from PyOrchestrate import AgentTemplate, DeploymentSpec, ServiceSpec
 from PyOrchestrate.core.agent import LoopingProcessAgent, LoopingThreadAgent
 from PyOrchestrate.core.capabilities import CapabilityError, capability
+from PyOrchestrate.core.messages import AgentClosing, AgentReady
 from PyOrchestrate.core.orchestrator.memory import AgentLifecycleState
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
-from PyOrchestrate.core.utilities.event import AgentEvent
-from PyOrchestrate.core.utilities.messaging import ServiceMessage
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
 from test.submitting import invoke
 
@@ -394,15 +393,17 @@ def test_shutdown_during_a_call_longer_than_agent_stop_timeout():
         assert code == 503
 
 
-def test_capability_result_is_not_an_unknown_event(orch):
+def test_capability_result_is_not_an_unknown_message(orch):
     warnings: list[str] = []
-    sink = orch.logger.add(lambda message: warnings.append(str(message)))
+    sink = orch.logger.add(
+        lambda message: warnings.append(str(message)), level="WARNING"
+    )
     try:
         invoke(orch, "sensors", "current", {}, allow_side_effects=False)
     finally:
         orch.logger.remove(sink)
 
-    assert not [line for line in warnings if "Unknown agent event" in line]
+    assert warnings == []
 
 
 def test_config_rejects_a_non_positive_limit():
@@ -432,12 +433,10 @@ def test_logical_close_withdraws_readiness_and_preserves_pending_reply():
         call = Call(orchestrator, "sensor", "held", {})
         try:
             assert entered.wait(1)
-            for event in (AgentEvent.AGENT_CLOSE, AgentEvent.AGENT_READY):
-                message = ServiceMessage.create_status(
-                    sender="sensor", status="success", event_name=event.value
+            for message in (AgentClosing(), AgentReady()):
+                orchestrator.message_router.route_agent_message(
+                    (entry.current_attempt_key, message)
                 )
-                message.payload["attempt_key"] = entry.current_attempt_key
-                orchestrator.message_router.route_agent_message(message)
 
             assert entry.is_alive()
             assert not broker.is_ready("sensor")

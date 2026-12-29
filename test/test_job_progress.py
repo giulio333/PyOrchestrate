@@ -172,7 +172,7 @@ def sent_by(*values) -> list[int]:
             super().execute()
 
         def send_message(self, msg):
-            sent.append(msg.payload["progress"])
+            sent.append(msg.percent)
 
     agent = Spy()
     agent._attempt_key = object()  # type: ignore[assignment]
@@ -212,10 +212,10 @@ def test_the_reports_of_several_threads_are_sent_in_the_order_they_count():
             super().execute()
 
         def send_message(self, msg):
-            if msg.payload["progress"] == 99:
+            if msg.percent == 99:
                 sending.set()
                 time.sleep(0.2)  # Room for the next report to go past it.
-            sent.append(msg.payload["progress"])
+            sent.append(msg.percent)
 
     agent = Slow()
     agent._attempt_key = object()  # type: ignore[assignment]

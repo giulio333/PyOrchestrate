@@ -6,6 +6,8 @@ import json
 import re
 from typing import Any
 
+from PyOrchestrate.core.messages import CallError
+
 __all__ = ["CapabilityError", "ServiceError"]
 
 _REASON = re.compile(r"[a-z][a-z0-9_]{0,63}")
@@ -91,8 +93,8 @@ def _json_data(data: Any) -> Any:
         ) from error
 
 
-def fields_of(error: ServiceError) -> dict[str, Any]:
-    """Return what an expected error tells, as it travels in a message.
+def sent_error(error: ServiceError) -> CallError:
+    """Return an expected error as it travels in a message.
 
     Both attributes can be set after the error is made, so they are checked again:
     a message that cannot be sent would leave the caller without an answer.
@@ -102,25 +104,20 @@ def fields_of(error: ServiceError) -> dict[str, Any]:
         TypeError: If the ``data`` is not JSON serializable.
     """
     _check_reason(error.reason, type(error).__name__)
-    return {"reason": error.reason, "error_data": _json_data(error.data)}
+    data = _json_data(error.data)
+    return CallError(error.code, str(error), error.reason, data, error.interrupted)
 
 
-def received_error(
-    message: str, code: int, reason: str | None = None, data: Any = None
-) -> CapabilityError:
-    """Make again an error that arrived in a message.
-
-    Args:
-        message: Its text.
-        code: Its code, for one that is not expected.
-        reason: The one of an expected error, or None.
-        data: The one of an expected error.
-    """
-    if reason is None:
-        return CapabilityError(message, code)
-    error = ServiceError(message)
-    # Checked by the sender: nothing may fail here, where a call waits for it.
-    error.reason, error.data = reason, data
+def received_error(told: CallError) -> CapabilityError:
+    """Make again an error that arrived in a message."""
+    error: CapabilityError
+    if told.reason is None:
+        error = CapabilityError(told.text, told.code)
+    else:
+        error = ServiceError(told.text)
+        # Checked by the sender: nothing may fail here, where a call waits for it.
+        error.reason, error.data = told.reason, told.data
+    error.interrupted = told.interrupted
     return error
 
 

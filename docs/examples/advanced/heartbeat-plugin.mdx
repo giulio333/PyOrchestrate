@@ -5,7 +5,7 @@ title: Orchestrator Heartbeat Plugin
 # Orchestrator Heartbeat Plugin
 
 This example demonstrates how the orchestrator heartbeat plugin can be used to send periodic
-heartbeat STATUS messages and collect simple stats.
+heartbeats and collect simple stats.
 
 ## Overview
 
@@ -16,7 +16,7 @@ directory:
 1. Implement an agent that performs work and exposes lifecycle hooks (here: `CriticalAgent`).
 2. Add the heartbeat plugin to the orchestrator via the `Plugin` subclass.
 3. Register the agent with the orchestrator and start the orchestrator.
-4. The heartbeat plugin emits periodic STATUS messages and provides a small API for collecting
+4. The heartbeat plugin sends a heartbeat periodically and provides a small API for collecting
 	 runtime statistics (used in `on_close` in the example).
 
 ## Auto-injection and your own plugins

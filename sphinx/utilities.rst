@@ -21,6 +21,11 @@ PyOrchestrate.core.utilities.agent_line
 
 .. automodule:: PyOrchestrate.core.utilities.agent_line
 
+PyOrchestrate.core.messages
+---------------------------
+
+.. automodule:: PyOrchestrate.core.messages
+
 PyOrchestrate.core.utilities.process_event
 ------------------------------------------
 

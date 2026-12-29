@@ -15,10 +15,10 @@ import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, ServiceSpec
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
-from PyOrchestrate.core.attempt import OutcomeKind
+from PyOrchestrate.core.attempt import AttemptKey, OutcomeKind
 from PyOrchestrate.core.capabilities import capability
-from PyOrchestrate.core.utilities.event import AgentEvent, OrchestratorEvent
-from PyOrchestrate.core.utilities.messaging import ServiceMessage
+from PyOrchestrate.core.messages import Heartbeat
+from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from test.submitting import invoke
 from test.test_internal_service import running_engine
 
@@ -46,11 +46,7 @@ class SaysFiveThings:
     def execute(self):
         super().execute()
         for _ in range(5):
-            self.send_message(
-                ServiceMessage.create_status(
-                    self.name, "success", AgentEvent.AGENT_HEARTBEAT.value
-                )
-            )
+            self.send_message(Heartbeat())
 
 
 class ProcessTalker(SaysFiveThings, BaseProcessAgent):
@@ -123,10 +119,10 @@ def test_last_words_count_while_the_orchestrator_waits_for_them(talker, monkeypa
         assert router is not None
         handle = router.message_handler
 
-        def handle_slowly(msg: ServiceMessage) -> None:
-            if msg.payload["event"] == AgentEvent.AGENT_HEARTBEAT.value:
+        def handle_slowly(received: tuple[AttemptKey, object]) -> None:
+            if isinstance(received[1], Heartbeat):
                 time.sleep(0.3)  # Five take longer than one wait, less than two.
-            handle(msg)
+            handle(received)
 
         monkeypatch.setattr(router, "message_handler", handle_slowly)
 

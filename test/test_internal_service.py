@@ -25,8 +25,8 @@ from PyOrchestrate.core.capabilities import (
     capability,
     collect_capabilities,
 )
-from PyOrchestrate.core.utilities.event import AgentEvent, OrchestratorEvent
-from PyOrchestrate.core.utilities.messaging import ServiceMessage
+from PyOrchestrate.core.messages import Heartbeat
+from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from test.test_workload_lifecycle import wait_for
 
 
@@ -93,11 +93,7 @@ def test_service_lifecycle_and_admission(engine):
         @capability(description="Generate a report", side_effects=True, timeout=5)
         def generate(self, title: str) -> str:
             executions.append(title)
-            self.send_message(
-                ServiceMessage.create_status(
-                    self.name, "success", AgentEvent.AGENT_HEARTBEAT.value
-                )
-            )
+            self.send_message(Heartbeat())
             entered.set()
             assert release.wait(5)
             return title

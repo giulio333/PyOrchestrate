@@ -579,11 +579,11 @@ def test_reply_at_the_deadline_is_returned(pool):
     link = hub.open(AttemptKey(uuid4(), 1), process=False)
     client = ServiceClient(Caller("caller", link=link), link)
     call = pool.submit(client.call, "reports", "hold", {}, timeout=0.3)
-    request = hub.receive(timeout=5)
+    _, request = hub.receive(timeout=5)
     with client._lock:
         # The reply takes the slot while the caller is giving up.
         time.sleep(0.5)
-        client._waiting.pop(request.payload["request_id"]).set_result("in time")
+        client._waiting.pop(request.request_id).set_result("in time")
     assert call.result(5) == "in time"
     client.close()
 
