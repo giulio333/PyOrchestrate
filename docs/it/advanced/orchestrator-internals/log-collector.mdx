@@ -3,7 +3,8 @@ title: LogCollector
 description: Come ciò che gli agent scrivono con il loro logger arriva all'orchestrator, e cosa ne viene conservato.
 ---
 
-Un agent scrive con `self.logger` sulla console e nel proprio file. L'orchestrator raccoglie
+Un agent scrive con `self.logger` sulla console e nel proprio file, a meno che i
+[file siano disattivati](/it/learn/config_and_validation#senza-file-di-log). L'orchestrator raccoglie
 inoltre quelle righe in memoria, per la [pagina Logs](/it/cli/web-interface#logs) della console web
 e per qualsiasi client che invii il
 [comando `logs`](/it/advanced/orchestrator-internals/command-interface#leggere-i-log-degli-agent).
@@ -76,8 +77,8 @@ Tutto questo va comunque dove scrive quel logger.
 | Un messaggio, e un trace | 8192 caratteri ciascuno; `cut` dice che c'era altro |
 
 Ogni agent ha uno spazio proprio, quindi uno che scrive molto non toglie nulla agli altri, né ai
-propri errori. Tutto va perso quando l'orchestrator si arresta: i file contengono tutto ciò che gli
-agent hanno scritto, ma non il `trace` di un crash né le righe aggiunte dall'orchestrator.
+propri errori. Tutto va perso quando l'orchestrator si arresta: i file, se non sono
+disattivati, contengono tutto ciò che gli agent hanno scritto, ma non il `trace` di un crash né le righe aggiunte dall'orchestrator.
 
 ## Eccezioni
 

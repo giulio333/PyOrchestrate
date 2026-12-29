@@ -38,6 +38,7 @@ class LoggerFactory:
         compression_default (str): Default compression type for log files.
         log_path_default (Path | str | None): Default directory for log files.
             None is `logs` in the working directory.
+        to_file_default (bool): Whether the loggers write a log file.
     """
 
     _sinks: Dict[str, int] = {}
@@ -64,6 +65,7 @@ class LoggerFactory:
     retention_default: str = "7 days"
     compression_default: str = "zip"
     log_path_default: Path | str | None = None
+    to_file_default: bool = True
 
     @classmethod
     def set_defaults(
@@ -72,9 +74,11 @@ class LoggerFactory:
         retention: str | None = None,
         compression: str | None = None,
         log_path: str | Path | None = None,
+        to_file: bool | None = None,
     ):
         """
-        Sets the default values for rotation, retention, compression and log_path.
+        Sets the default values for rotation, retention, compression and log_path,
+        and whether there are log files at all.
         A value that is not given stays as it is.
 
         They apply to the loggers created from now on, by the orchestrator and by
@@ -87,6 +91,9 @@ class LoggerFactory:
             retention (str): Retention period for log files.
             compression (str): Compression type for log files.
             log_path (str | Path): Directory where log files are written.
+            to_file (bool): False to write no log file and create no directory:
+                the messages go only to the console, and to the clients that read
+                the logs from the orchestrator.
         """
         if rotation is not None:
             cls.rotation_default = rotation
@@ -96,6 +103,8 @@ class LoggerFactory:
             cls.compression_default = compression
         if log_path is not None:
             cls.log_path_default = log_path
+        if to_file is not None:
+            cls.to_file_default = to_file
 
     @classmethod
     def create_logger(
@@ -109,7 +118,8 @@ class LoggerFactory:
         log_path: str | Path | None = None,
     ):
         """
-        Creates a new `logger`, or returns an existing one.
+        Creates a new `logger`, or returns an existing one. It has a file of its
+        own, unless `set_defaults(to_file=False)` was called.
 
         Args:
             log_identifier (str): Unique identifier for the logger (for example
@@ -142,7 +152,7 @@ class LoggerFactory:
                 )
                 cls._initialized = True
 
-            if log_identifier in cls._sinks:
+            if log_identifier in cls._sinks or not cls.to_file_default:
                 return logger.bind(file=log_identifier, name=logger_name)
 
             if log_path:
@@ -200,6 +210,7 @@ class _LoggerDefaults:
         "retention_default",
         "compression_default",
         "log_path_default",
+        "to_file_default",
     )
 
     def __getstate__(self) -> dict[str, Any]:
