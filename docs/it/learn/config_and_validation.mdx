@@ -58,6 +58,14 @@ copia installata del pacchetto, non solo all'interno del repository.
 
 Il framework li tratta allo stesso modo, quindi puoi combinarli liberamente.  
 
+Dichiara un attributo nella classe prima di passarlo al costruttore, con un valore
+predefinito o solo con il suo tipo, come `url: str`. Il costruttore rifiuta ogni altro nome:
+
+```python
+MyAgent.Config(limt=10)
+# TypeError: unknown setting 'limt', did you mean 'limit'?
+```
+
 <Tip>
 Gli **attributi integrati** sono documentati. Per esempio, consulta la [configurazione di LoopingAgent](/it/learn/agents/built-in-agents/loopingagent#configurazione):
 </Tip>

@@ -1,3 +1,4 @@
+import difflib
 import inspect
 import logging
 from collections.abc import Callable
@@ -112,6 +113,34 @@ def _as_serializable(value: Any, depth: int = 0) -> Any:
     return str(value)
 
 
+def _refuse_undeclared(config_type: type, name: str) -> None:
+    """
+    Check that a Config class, or one of its bases, declares a setting.
+
+    Args:
+        config_type: The Config class.
+        name: The setting, as an attribute or only as an annotation.
+
+    Raises:
+        TypeError: If no class declares it, with the closest name if there is one.
+    """
+    settings: list[str] = []
+    for cls in config_type.__mro__:
+        annotations = inspect.get_annotations(cls)
+        if name in vars(cls) or name in annotations:
+            return
+        settings += annotations
+        settings += [key for key, value in vars(cls).items() if _is_setting(value)]
+
+    public = [key for key in settings if not key.startswith("_")]
+    close = difflib.get_close_matches(name, public, n=1)
+    if close:
+        raise TypeError(f"unknown setting {name!r}, did you mean {close[0]!r}?")
+    raise TypeError(
+        f"unknown setting {name!r}: {config_type.__qualname__} does not declare it"
+    )
+
+
 class BaseClassConfig:
     """
     Base class for configuration settings.
@@ -124,7 +153,10 @@ class BaseClassConfig:
         Default configuration values are stored as class attributes. These defaults can be:
         - Overridden in derived classes
         - Modified through constructor arguments
-        - Extended with additional user-defined attributes
+        - Extended with user-defined attributes, which a derived class declares
+
+        The constructor raises `TypeError` for an argument that neither the class
+        nor its bases declare, as an attribute or as an annotation.
 
     Examples:
         Create a custom configuration by subclassing BaseClass.Config:
@@ -185,6 +217,7 @@ class BaseClassConfig:
             self.validation_policy = validation_policy
 
         for name, value in kwargs.items():
+            _refuse_undeclared(type(self), name)
             setattr(self, name, value)
 
     def _validate(self) -> list[_ValidationResult]:

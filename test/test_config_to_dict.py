@@ -15,10 +15,12 @@ from PyOrchestrate.core.utilities.validation import ValidationPolicy, check
 
 
 class DeepConfig(PeriodicThreadAgent.Config):
-    """Overrides one inherited default and adds one of its own."""
+    """Overrides one inherited default and adds three fields of its own."""
 
     execution_interval = 2.0
     retries = 3
+    endpoint: str
+    timeout: float
 
     @check("retries", "must be nonnegative")
     def retries_in_range(self) -> bool:
@@ -55,7 +57,7 @@ class TestConfigToDict(unittest.TestCase):
         self.assertEqual(result["limit"], 7)
 
     def test_user_defined_attributes_are_reported(self):
-        """What the constructor takes by any name is a setting like the others."""
+        """A field without a default is a setting like the others."""
         config = DeepConfig(endpoint="https://example.test", timeout=2.5)
 
         result = config.to_dict()
@@ -107,7 +109,10 @@ class TestConfigToDict(unittest.TestCase):
             def __repr__(self):
                 return "<opaque>"
 
-        config = BaseClassConfig(handle=Opaque())
+        class Holder(BaseClassConfig):
+            handle: object
+
+        config = Holder(handle=Opaque())
 
         encoded = json.loads(json.dumps(config.to_dict()))
 

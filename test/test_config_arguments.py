@@ -5,9 +5,15 @@ from pathlib import Path
 import pytest
 
 from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
-from PyOrchestrate.agent import BaseProcessAgent, BaseThreadAgent
+from PyOrchestrate.agent import (
+    BaseProcessAgent,
+    BaseThreadAgent,
+    PeriodicThreadAgent,
+    PoolThreadAgent,
+)
 from PyOrchestrate.core.plugins.plugin_manager import PluginManager
 from PyOrchestrate.core.workloads.spec import prepare_spec
+from test.submitting import free_address
 from test.test_internal_service import running_engine
 from test.test_plugin_instantiation import MockPlugin
 
@@ -121,3 +127,81 @@ def test_an_argument_goes_to_the_property_of_its_name():
     assert Config(url="A").url == "a"
     with pytest.raises(AttributeError):
         Config(host="a")
+
+
+class Reader(PeriodicThreadAgent):
+    class Config(PeriodicThreadAgent.Config):
+        url: str = "default"
+        folder: str
+        parse = len
+        kind = dict
+
+
+class DeepReader(Reader):
+    class Config(Reader.Config):
+        pass
+
+
+@pytest.mark.parametrize("config", [Reader.Config, DeepReader.Config])
+@pytest.mark.parametrize(
+    "field, value",
+    [("url", "a"), ("folder", "/x"), ("parse", str), ("kind", list), ("limit", 3)],
+)
+def test_a_declared_field_is_an_argument(config, field, value):
+    assert getattr(config(**{field: value}), field) == value
+
+
+@pytest.mark.parametrize(
+    "config, field, closest",
+    [
+        (Orchestrator.Config, "max_worker", "max_workers"),
+        (Orchestrator.Config, "logger_confg", "logger_config"),
+        (PoolThreadAgent.Config, "workload", "workloads"),
+        (Reader.Config, "ulr", "url"),
+        (Reader.Config, "foldr", "folder"),
+        (Reader.Config, "limits", "limit"),
+        (DeepReader.Config, "ulr", "url"),
+    ],
+)
+def test_a_misspelled_setting_is_refused_with_the_closest_name(config, field, closest):
+    with pytest.raises(TypeError) as refused:
+        config(**{field: "a"})
+
+    assert str(refused.value) == f"unknown setting '{field}', did you mean '{closest}'?"
+
+
+@pytest.mark.parametrize("field", ["token", "to_dct", "validate", "mro"])
+def test_an_unknown_setting_like_no_other_names_the_class(field):
+    with pytest.raises(TypeError) as refused:
+        Reader.Config(**{field: "a"})
+
+    expected = f"unknown setting '{field}': Reader.Config does not declare it"
+    assert str(refused.value) == expected
+
+
+def test_unknown_commands_are_refused_before_anything_is_open():
+    address = free_address()
+    plugins = Orchestrator.Plugin(store=MockPlugin())
+
+    def create(*commands: str) -> Orchestrator:
+        return Orchestrator(
+            Orchestrator.Config(
+                command_zmq_address=address, allowed_commands=set(commands)
+            ),
+            plugins,
+        )
+
+    with pytest.raises(ValueError) as refused:
+        create("ps", "shutdwon", "histroy")
+
+    assert str(refused.value) == (
+        "unknown commands in allowed_commands: 'histroy', 'shutdwon'"
+    )
+    assert not getattr(plugins, "store")._initialized
+    orchestrator = create("ps", "shutdown")
+    try:
+        assert orchestrator.command_interface is not None
+        handler = orchestrator.command_interface.command_handler
+        assert handler.allowed_commands == {"ps", "shutdown"}
+    finally:
+        orchestrator.shutdown()

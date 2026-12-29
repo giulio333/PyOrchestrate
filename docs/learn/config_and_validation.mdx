@@ -58,6 +58,14 @@ the repository.
 
 Both are treated the same way by the framework, which means you can freely mix them.  
 
+Declare an attribute in the class before you pass it to the constructor, with a default
+value or only with its type, such as `url: str`. The constructor refuses any other name:
+
+```python
+MyAgent.Config(limt=10)
+# TypeError: unknown setting 'limt', did you mean 'limit'?
+```
+
 <Tip>
 All **built-in attribute** are well documented. For example, see [LoopingAgent Configuration](/learn/agents/built-in-agents/loopingagent#configuration):
 </Tip>

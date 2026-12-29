@@ -32,11 +32,13 @@ class TestBaseAgentConfig(unittest.TestCase):
 
     def test_custom_values(self):
         """Test custom configuration values"""
+
+        class Config(BaseAgent.Config):
+            custom_value: str = "default"
+
         custom_logger_config = LoggerConfig(level="DEBUG")
         custom_value = "custom_value"
-        config = BaseAgent.Config(
-            logger_config=custom_logger_config, custom_value=custom_value
-        )
+        config = Config(logger_config=custom_logger_config, custom_value=custom_value)
         self.assertEqual(config.logger_config, custom_logger_config)
         self.assertEqual(config.custom_value, custom_value)
 

@@ -49,6 +49,8 @@ class Sample(Waiting):
         secret: str = "default-secret"
         path: Path = Path("/x")
         loose = 3
+        handler: object = None
+        workloads: list[DeploymentSpec] = []
 
         @check("limit", "could not check limit")
         def check_limit(self) -> bool:
@@ -88,6 +90,7 @@ class Required(Waiting):
     class Config(BaseThreadAgent.Config):
         host: str
         token: str
+        limit: int = 1
 
         def __init__(self, host, token="default-secret", **kwargs):
             super().__init__(**kwargs)
