@@ -25,9 +25,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   allows the new `reported_state` command: add it to a set of `allowed_commands` of your own.
   See [Reported state](https://pyorchestrate.mintlify.app/learn/agents/reported-state).
 
-- `invoke`, from the CLI, the web console or the MCP server, no longer waits up to 50
-  ms after its capability has answered: a short call takes about 2 ms instead of 52.
-
 - The command interface answers `400`, with the reason, to a message it cannot read: one
   that is not JSON, or has no `sender`, `event_name` or `payload`. It dropped it, and the
   client waited for its whole timeout. A request without a `command` gets `400` too, no
