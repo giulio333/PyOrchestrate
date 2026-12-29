@@ -17,6 +17,7 @@ compression, filters and custom formatting.
   different components of an application.
 """
 
+from collections import Counter
 from loguru import logger
 import os
 import sys
@@ -42,6 +43,7 @@ class LoggerFactory:
     """
 
     _sinks: Dict[str, int] = {}
+    _users: Counter[int] = Counter()
     _initialized: bool = False
     _lock = threading.Lock()
 
@@ -136,7 +138,29 @@ class LoggerFactory:
         Returns:
             The configured logger.
         """
+        # A logger handed to the caller owns its file until close_all().
+        log, _ = cls._acquire(
+            log_identifier,
+            logger_name,
+            level,
+            rotation,
+            retention,
+            compression,
+            log_path,
+        )
+        return log
 
+    @classmethod
+    def _acquire(
+        cls,
+        log_identifier: str,
+        logger_name: str,
+        level: str | int,
+        rotation: str | None = None,
+        retention: str | None = None,
+        compression: str | None = None,
+        log_path: str | Path | None = None,
+    ):
         with cls._lock:
             if not cls._initialized:
                 # Drop the default logger
@@ -152,8 +176,13 @@ class LoggerFactory:
                 )
                 cls._initialized = True
 
-            if log_identifier in cls._sinks or not cls.to_file_default:
-                return logger.bind(file=log_identifier, name=logger_name)
+            log = logger.bind(file=log_identifier, name=logger_name)
+            if log_identifier in cls._sinks:
+                sink_id = cls._sinks[log_identifier]
+                cls._users[sink_id] += 1
+                return log, (log_identifier, sink_id)
+            if not cls.to_file_default:
+                return log, None
 
             if log_path:
                 file_name = Path(log_path) / f"{log_identifier}.log"
@@ -178,12 +207,24 @@ class LoggerFactory:
                 logger.error(f"Failed to add sink for {log_identifier}: {e}")
                 raise
 
-            return logger.bind(
-                file=log_identifier,
-                name=logger_name,
-                backtrace=True,
-                diagnose=True,
-            )
+            cls._users[sink_id] = 1
+            return log.bind(backtrace=True, diagnose=True), (log_identifier, sink_id)
+
+    @classmethod
+    def _release(cls, log_identifier: str, sink_id: int) -> None:
+        with cls._lock:
+            # close_all() may have run and another file opened under the same name.
+            if cls._sinks.get(log_identifier) != sink_id:
+                return
+            cls._users[sink_id] -= 1
+            if cls._users[sink_id]:
+                return
+            del cls._users[sink_id]
+            del cls._sinks[log_identifier]
+            try:
+                logger.remove(sink_id)
+            except ValueError:
+                pass  # The application already called logger.remove().
 
     @classmethod
     def close_all(cls) -> None:
@@ -193,6 +234,7 @@ class LoggerFactory:
         with cls._lock:
             logger.remove()
             cls._sinks.clear()
+            cls._users.clear()
             cls._initialized = False
 
 

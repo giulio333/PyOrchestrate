@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- A thread agent releases its log file after `on_close()`, even if it finishes
+  after the stop timeout. Agents that share a file keep it open until the last
+  one finishes.
+
 - Calls to a Service made by process agents are faster: in the same test on Linux the
   orchestrator serves about 2.5 times as many each second, and a single caller waits
   about a quarter less. A process agent takes 5 open files in the orchestrator instead
