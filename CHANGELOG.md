@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which does not collect the logs. See
   [The line of an agent](https://pyorchestrate.mintlify.app/advanced/utilities/message-transport#the-line-of-an-agent).
 
+- The process agents of an orchestrator that dies stop by themselves, where they went on
+  working with nobody to stop them. It happened when the orchestrator was ended by
+  `SIGKILL`, or by a `SIGTERM` or `SIGHUP` that the program does not handle. Each agent
+  notices within about a second and stops: `on_close()` runs and its plugins are
+  finalized, while `on_stop()` does not run. One that has not stopped after
+  `agent_stop_timeout` is ended. The same goes for the agents of a `PoolProcessAgent` that
+  dies. An agent started without an orchestrator goes on as before. See
+  [When the orchestrator dies](https://pyorchestrate.mintlify.app/cli/configuration#when-the-orchestrator-dies).
+
 - `LoggerFactory.set_defaults(to_file=False)`, called before the orchestrator is created, turns
   the log files off, for the orchestrator and for all its agents: nothing is written on disk
   and no `logs` directory is created. The messages still go to the console and to the Logs
