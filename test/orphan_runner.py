@@ -6,9 +6,25 @@ from pathlib import Path
 import sys
 import time
 
-from PyOrchestrate import AgentTemplate, DeploymentSpec, Orchestrator, RunMode
-from PyOrchestrate.core.agent import BaseProcessAgent
+from PyOrchestrate import (
+    AgentTemplate,
+    DeploymentSpec,
+    JobSpec,
+    Orchestrator,
+    RunMode,
+)
+from PyOrchestrate.core.agent import BaseProcessAgent, PoolProcessAgent
 from PyOrchestrate.core.messages import CapabilityResult
+
+NAMES = ("first", "second")
+
+
+def tell_pid(folder: Path, name: str) -> None:
+    (folder / f"{name}.{os.getpid()}").touch()
+
+
+def send_more_than_the_line_holds(agent) -> None:
+    agent.send_message(CapabilityResult("no such call", bytes(5_000_000)))
 
 
 class Orphan(BaseProcessAgent):
@@ -21,24 +37,59 @@ class Orphan(BaseProcessAgent):
 
     def execute(self):
         super().execute()
-        (self.config.folder / f"{self.name}.{os.getpid()}").touch()
+        tell_pid(self.config.folder, self.name)
         while not (self.config.folder / f"end {self.name}").exists():
             time.sleep(0.02)
-        self.send_message(CapabilityResult("no such call", bytes(5_000_000)))
+        send_more_than_the_line_holds(self)
 
 
-def main(method: str, folder: str) -> None:
+class OrphanPool(PoolProcessAgent):
+    """Does the same when its Jobs are done."""
+
+    class Config(PoolProcessAgent.Config):
+        folder: Path = Path()
+
+    config: Config
+
+    def setup(self):
+        super().setup()
+        tell_pid(self.config.folder, self.name)
+
+    def on_close(self):
+        super().on_close()
+        send_more_than_the_line_holds(self)
+
+
+def helper(folder: Path) -> None:
+    """What a program may fork next to its orchestrator."""
+    tell_pid(folder, "helper")
+    time.sleep(120)
+
+
+def main(method: str, path: str, case: str) -> None:
     multiprocessing.set_start_method(method)
+    folder = Path(path)
+    orphan = AgentTemplate(Orphan, Orphan.Config(folder=folder))
+
+    def pool(*workloads) -> AgentTemplate:
+        config = OrphanPool.Config(folder=folder, workloads=list(workloads))
+        return AgentTemplate(OrphanPool, config)
+
     engine = Orchestrator(
         Orchestrator.Config(enable_command_interface=False, run_mode=RunMode.DAEMON)
     )
     engine.start()
-    # The second one inherits, with a fork, copies of what the first one uses.
-    for name in ("first", "second"):
-        template = AgentTemplate(Orphan, Orphan.Config(folder=Path(folder)))
-        engine.apply(DeploymentSpec(name, template, 1))
-        while engine.workload(name).ready != 1:
-            time.sleep(0.01)
+    if case == "in a pool":
+        first, second = (DeploymentSpec(name, orphan, 1) for name in NAMES)
+        engine.apply(JobSpec("pool", pool(first, second)))
+    else:
+        # The second one inherits, with a fork, copies of what the first one uses.
+        first = pool(JobSpec("task", orphan)) if case == "pool" else orphan
+        for name, template in zip(NAMES, (first, orphan)):
+            engine.apply(DeploymentSpec(name, template, 1))
+            while engine.workload(name).ready != 1:
+                time.sleep(0.01)
+        multiprocessing.Process(target=helper, args=(folder,)).start()
     time.sleep(120)
 
 

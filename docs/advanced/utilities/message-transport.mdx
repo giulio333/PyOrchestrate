@@ -40,7 +40,9 @@ The end of an agent is never told by its line. With the `fork` start method the 
 
 On Windows a program can wait on 512 sockets at once, so an orchestrator has at most 511 process agents at the same time. One more fails to start, with an error that says so, and the others go on.
 
-On Linux and macOS the limit is that of the files a program can have open, which `ulimit -n` shows and raises. Each process agent takes 6 of them in the orchestrator: 2 for its line, 1 for its final outcome, 1 for its logs and 2 for the process itself. With 1024, the usual limit on Linux, there is room for about 150 agents; with 256, the usual one on macOS, for about 35.
+On Linux and macOS the limit is that of the files a program can have open, which `ulimit -n` shows and raises. Each process agent takes 6 of them in the orchestrator: 2 for its line, 1 for its final outcome, 1 for its logs and 2 for the process itself. With 1024, the usual limit on Linux, there is room for about 150 agents.
+
+On macOS it takes 12, because a semaphore counts as an open file there, and each of the 6 state and control events of an agent has one. With 256, the usual limit on macOS, there is room for about 18 agents.
 
 Startup acknowledgement and cooperative stop control do not travel on the line. They use shared
 state/control events: `start_event` releases the startup wait and

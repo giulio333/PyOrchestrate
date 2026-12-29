@@ -7,13 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- A process agent takes 6 open files in the orchestrator, where it took 2: its messages,
-  its final outcome and its logs have a way of their own each, so an agent that is
-  killed while it writes stops nobody. With 1024 files, the usual limit on Linux, there
-  is room for about 150 process agents, and with 256, the usual one on macOS, for about
-  35. One more fails to start with `Too many open files`: raise the limit with
-  `ulimit -n`. It is 5 files with `enable_command_interface=False`, which does not
-  collect the logs. See
+- On Linux a process agent takes 6 open files in the orchestrator, where it took 2: its
+  messages, its final outcome and its logs have a way of their own each, so an agent that
+  is killed while it writes stops nobody. With 1024 files, the usual limit there, there
+  is room for about 150 process agents. On macOS an agent takes 12, because the
+  semaphores of its 6 events count as open files too: with 256, the usual limit there,
+  there is room for about 18. One more fails to start with `Too many open files`: raise
+  the limit with `ulimit -n`. It is one file less with `enable_command_interface=False`,
+  which does not collect the logs. See
   [The line of an agent](https://pyorchestrate.mintlify.app/advanced/utilities/message-transport#the-line-of-an-agent).
 
 - An agent can show how its work is going: `self.report_state(QueueState(pending=42))` takes
