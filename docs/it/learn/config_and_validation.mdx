@@ -80,7 +80,8 @@ L'orchestrator e ogni agent scrivono un proprio file di log, `<nome>.log`.
   predefinito), `INFO`, `SUCCESS`, `WARNING`, `ERROR` e `CRITICAL`: il file contiene i
   messaggi di quel livello e di quelli successivi.
 - `LoggerFactory.set_defaults()` imposta la directory, la rotazione, la conservazione e
-  la compressione di tutti i file.
+  la compressione di tutti i file. Con `to_file=False` non ce n'è nessuno: vedi
+  [Senza file di log](#senza-file-di-log).
 
 ```python
 from PyOrchestrate import JobSpec, Orchestrator
@@ -122,6 +123,24 @@ Gli stessi messaggi vanno anche sulla console, con un solo livello per tutto il 
 quello del primo logger creato. Per un agent in un thread è il livello
 dell'orchestrator.
 
+### Senza file di log
+
+Per non scrivere alcun log su disco, né dell'orchestrator né dei suoi agent, disattiva i
+file prima di creare l'orchestrator:
+
+```python
+from PyOrchestrate import Orchestrator
+from PyOrchestrate.config import LoggerFactory
+
+LoggerFactory.set_defaults(to_file=False)
+orchestrator = Orchestrator()
+```
+
+Non viene creata nemmeno la directory `logs`. I messaggi vanno comunque sulla console, e un
+client può comunque leggerli, come descritto sotto, ma non resta una registrazione completa.
+L'[esempio completo](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/orchestration/example_without_log_files.py)
+ha un agent in un processo e uno in un thread.
+
 ### Leggere i log da un client
 
 L'orchestrator raccoglie anche in memoria ciò che i suoi agent scrivono con `self.logger`.
@@ -132,7 +151,8 @@ Negli agent non c'è nulla da cambiare.
 - Raccoglie da `DEBUG` in su. Imposta `logs_collect_level` in `Orchestrator.Config` per avere meno
   righe; un agent con un proprio `level` più alto ne invia meno.
 - Conserva le ultime 1000 righe di ogni agent, o `logs_lines_per_agent`, e i suoi ultimi 100
-  errori. Si perdono quando l'orchestrator si ferma: la registrazione completa sono i file.
+  errori. Si perdono quando l'orchestrator si ferma: la registrazione completa sono i file,
+  se non li hai disattivati.
 - Non raccoglie `print()`, il modulo `logging` e i messaggi scritti con il `logger` di loguru
   invece che con `self.logger`.
 

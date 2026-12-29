@@ -516,12 +516,13 @@ What is missing is told where it is missing:
 |---|---|
 | `340 lines of sensors not received` | The agent wrote faster than the orchestrator could receive, and dropped them: it never waits |
 | `340 lines skipped` | More lines came than the page could read, a thousand at a time, or while its tab was hidden |
-| `Earlier lines are in the log files` | The orchestrator keeps the last 1000 lines of each agent, and its last 100 errors besides; the page holds 5000 |
+| `Earlier lines are only in the log files, if they are on` | The orchestrator keeps the last 1000 lines of each agent, and its last 100 errors besides; the page holds 5000 |
 | `Added by the orchestrator` | The agent could not say it itself: why it failed, for instance because its process was killed, or that its last lines were lost or may be missing |
 
 The lines are kept in memory, and lost when the orchestrator stops: after a new start the
-page begins again, and says so. The log files have all that the agents wrote, but neither
-where a crash came from nor the lines added by the orchestrator. For how long the lines are
+page begins again, and says so. The log files, unless you
+[turned them off](/learn/config_and_validation#without-log-files), have all that the agents
+wrote, but neither where a crash came from nor the lines added by the orchestrator. For how long the lines are
 kept, and for what is not collected, such as `print()`, see
 [LogCollector](/advanced/orchestrator-internals/log-collector#what-is-kept).
 

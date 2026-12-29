@@ -418,7 +418,7 @@ test.describe('with an agent that writes', () => {
         await expect(line(page, '<img src=x onerror=alert(1)>')).toHaveCount(1);
         await expect(box(page).locator('img')).toHaveCount(0);
         console.tell('long 9000');
-        await expect(line(page, 'Shortened. The log file has all of it')).toHaveCount(1);
+        await expect(line(page, 'Shortened. The log file, if it is on, has all of it')).toHaveCount(1);
         console.tell('say INFO the last one');
         await expect(line(page, 'the last one').locator('p')).toBeInViewport({ ratio: 1 });
         // The lines go sideways, and not the page.
@@ -494,7 +494,7 @@ test.describe('with an agent that writes', () => {
         await expect(line(page, 'from before')).toHaveCount(1);
         await level(page, 'All').click();
         await console.startEngine();
-        const again = 'The orchestrator was started again. The lines from before are in the log files';
+        const again = 'The orchestrator was started again. The lines from before are only in the log files, if they are on';
         await expect(line(page, 'from before')).toHaveCount(0, { timeout: 20_000 });
         await expect(line(page, 'Lifecycle failed')).toHaveCount(1);
         await console.startEngine();
@@ -544,7 +544,7 @@ test.describe('without workloads', () => {
 test('an agent whose lines are not kept', async ({ page, console }) => {
     await open(page, console, '/logs?agent=collector-gone');
     await expect(page.getByText('No lines of collector-gone are kept')).toBeVisible();
-    await expect(page.getByText('Those of an agent that ended a while ago are only in its log file'))
+    await expect(page.getByText('Those of an agent that ended a while ago are only in its log file, if it is on'))
         .toBeVisible();
     await expect(choice(page, 'Agent')).toHaveValue('collector-gone');
     // The control goes with its filter, and leaves the focus to the title.

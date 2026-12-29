@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `LoggerFactory.set_defaults(to_file=False)`, called before the orchestrator is created, turns
+  the log files off, for the orchestrator and for all its agents: nothing is written on disk
+  and no `logs` directory is created. The messages still go to the console and to the Logs
+  page of the web console. See
+  [Without log files](https://pyorchestrate.mintlify.app/learn/config_and_validation#without-log-files)
+  and `examples/single_file/orchestration/example_without_log_files.py`.
+
 - An agent can show how its work is going: `self.report_state(QueueState(pending=42))` takes
   an instance of a dataclass with plain fields, and `Annotated[int, "text"]` describes one.
   It can be called at every step of a loop: at most one state per second is sent, the last

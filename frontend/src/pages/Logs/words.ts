@@ -31,11 +31,11 @@ export function endWords({ restarted, earlier, filters }: LogsState): string[] {
     const words = [];
     if (earlier) {
         words.push(filters.level === 'error'
-            ? 'The last 100 errors of each agent are kept. The others are in the log files'
-            : 'Earlier lines are in the log files');
+            ? 'The last 100 errors of each agent are kept. The others are only in the log files, if they are on'
+            : 'Earlier lines are only in the log files, if they are on');
     }
     if (restarted) {
-        words.push('The orchestrator was started again. The lines from before are in the log files');
+        words.push('The orchestrator was started again. The lines from before are only in the log files, if they are on');
     }
     return words;
 }
@@ -69,7 +69,7 @@ export const stamp = (t: number) =>
 /** What to say of a line longer than what is kept; the trace of a crash is in no file. */
 export function cutWords({ cut, trace }: LogLine): string | null {
     if (!cut) return null;
-    return trace === null ? 'Shortened. The log file has all of it' : 'Shortened';
+    return trace === null ? 'Shortened. The log file, if it is on, has all of it' : 'Shortened';
 }
 
 /** A row as text: on the page it is in pieces, and the name of its agent is cut. */
@@ -99,7 +99,7 @@ export function emptyWords({ last, filters }: LogsState, { agents }: EngineState
     if (runs) return { text: `No lines of ${chosen} yet`, hint: collected, clear: false };
     return {
         text: `No lines of ${chosen} are kept`,
-        hint: 'Those of an agent that ended a while ago are only in its log file',
+        hint: 'Those of an agent that ended a while ago are only in its log file, if it is on',
         clear: true,
     };
 }
