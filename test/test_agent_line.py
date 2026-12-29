@@ -984,6 +984,32 @@ def test_agents_beyond_what_the_system_can_watch_are_refused(monkeypatch):
     hub.close()
 
 
+def test_line_can_close_before_open_returns(hub, monkeypatch):
+    key = new_key()
+    monkeypatch.setattr(hub._waker, "set", lambda: hub._lines[key].close())
+
+    link = hub.open(key)
+
+    assert link.calls().get(timeout=5) is None
+
+
+def test_line_that_the_hub_refuses_leaves_no_file_open(hub, monkeypatch):
+    made: list[socket.socket] = []
+    open_pair = agent_line._open_pair
+
+    def remember():
+        made.extend(pair := open_pair())
+        return pair
+
+    monkeypatch.setattr(agent_line, "_open_pair", remember)
+    hub.close()
+
+    with pytest.raises(ValueError):
+        hub.open(new_key())
+
+    assert [end.fileno() for end in made] == [-1, -1]
+
+
 def test_line_that_cannot_be_watched_stops_nobody_else(hub, receiving, monkeypatch):
     good, bad = hub.open(new_key()), new_key()
     good.send(message("before"))
