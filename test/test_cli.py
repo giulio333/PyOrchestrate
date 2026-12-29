@@ -109,6 +109,18 @@ def _run_cli(*args, cwd):
     )
 
 
+def test_the_table_of_ps_has_a_line_for_each_agent():
+    agent = {"agent_name": "worker", "alive": True, "started": True}
+    output = OutputFormatter._format_agent_list(
+        {"agents": [agent], "running_count": 1, "max_workers": 5, "waiting_count": 2}
+    )
+
+    lines = [line.split() for line in output.splitlines()]
+    assert lines[1] == ["Waiting", "in", "queue:", "2"]
+    assert lines[3] == ["Name", "Status", "Started"]
+    assert lines[5:] == [["worker", "ALIVE", "YES"]]
+
+
 def test_history_type_option_is_forwarded_as_event_name():
     parser = ArgumentParser.create_parser()
     args = parser.parse_args(["history", "--type", "AGENT_STARTED", "--last", "5"])

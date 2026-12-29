@@ -25,8 +25,7 @@
           },
           "alive": true,
           "lifecycle_state": "running",
-          "started": true,
-          "in_queue": false
+          "started": true
         },
         {
           "agent_name": "collector-d3fe365dfcb34e90bd5493ad1373b1c3",
@@ -47,8 +46,7 @@
           },
           "alive": true,
           "lifecycle_state": "running",
-          "started": true,
-          "in_queue": false
+          "started": true
         },
         {
           "agent_name": "collector-63b5e7804e534d6a8e6ec9490112c5c8",
@@ -69,8 +67,7 @@
           },
           "alive": true,
           "lifecycle_state": "running",
-          "started": true,
-          "in_queue": false
+          "started": true
         },
         {
           "agent_name": "publisher",
@@ -89,8 +86,7 @@
           },
           "alive": true,
           "lifecycle_state": "running",
-          "started": true,
-          "in_queue": false
+          "started": true
         }
       ],
       "running_count": 4,

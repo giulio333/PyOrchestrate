@@ -47,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   raises `zmq.error.Again` with `blocking=False`. See
   [Backpressure](https://pyorchestrate.mintlify.app/learn/agents/plugins/zeromqpushpull/zeromqpushpull#backpressure).
 
+- **Breaking:** the answers of `ps`, `status NAME` and `stats` have no `in_queue` field any
+  more, nor the table of `ps` an `In Queue` column: it was always false. How many replicas of
+  a workload wait for a slot is `queued`, in `pyorchestrate workloads`. The same field is gone
+  from `GET /api/agents`, `GET /api/agents/{name}` and `GET /api/orchestrator/stats`, and
+  from the `list_agents`, `agent_status` and `stats` tools of the MCP server.
+
 - A workload can wait for the ones it needs: `depends_on=["db", "migrate"]` in a
   `DeploymentSpec` or a `JobSpec`, `dependsOn` in a manifest. It starts when a Deployment
   has a ready replica and a Job has succeeded once, whatever the order they are applied in,

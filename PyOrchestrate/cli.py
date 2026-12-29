@@ -930,15 +930,12 @@ class OutputFormatter:
         output.append("")
 
         if agents:
-            output.append(f"{'Name':<20} {'Status':<10} {'Started':<8} {'In Queue':<8}")
-            output.append("-" * 50)
+            output.append(f"{'Name':<20} {'Status':<10} {'Started':<8}")
+            output.append("-" * 40)
             for agent in agents:
                 status = "ALIVE" if agent.get("alive") else "DEAD"
                 started = "YES" if agent.get("started") else "NO"
-                queued = "YES" if agent.get("in_queue") else "NO"
-                output.append(
-                    f"{agent['agent_name']:<20} {status:<10} {started:<8} {queued:<8}"
-                )
+                output.append(f"{agent['agent_name']:<20} {status:<10} {started:<8}")
         else:
             output.append("No agents registered")
 
@@ -953,7 +950,6 @@ class OutputFormatter:
             output.append(f"Agent: {data['name']}")
             output.append(f"Alive: {data.get('alive', False)}")
             output.append(f"Started: {data.get('started', False)}")
-            output.append(f"In Queue: {data.get('in_queue', False)}")
         else:  # Orchestrator status
             output.append(f"Total Agents: {data.get('total_agents', 0)}")
             output.append(f"Running Agents: {data.get('running_agents', 0)}")

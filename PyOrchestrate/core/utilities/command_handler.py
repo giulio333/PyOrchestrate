@@ -405,7 +405,6 @@ class CommandHandler:
                         "alive": agent.is_alive(),
                         "lifecycle_state": agent.state.value,
                         "started": agent.state is AgentLifecycleState.RUNNING,
-                        "in_queue": False,
                     }
                 )
 
@@ -539,7 +538,6 @@ class CommandHandler:
                 "alive": agent.is_alive(),
                 "lifecycle_state": agent.state.value,
                 "started": agent.state is AgentLifecycleState.RUNNING,
-                "in_queue": False,
             }
 
         except CommandException:
@@ -620,7 +618,6 @@ class CommandHandler:
                     "alive": agent.is_alive(),
                     "lifecycle_state": agent.state.value,
                     "started": agent.state is AgentLifecycleState.RUNNING,
-                    "in_queue": False,
                     "pid": pid,
                     "uptime": self._uptime_of(pid),
                 }
