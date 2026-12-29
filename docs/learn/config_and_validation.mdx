@@ -22,7 +22,8 @@ A `Config` class is always defined inside its parent (Agent or Orchestrator).
 
 - **Defaults:** class attributes define default values.  
 - **Override in class:** you can subclass and redefine defaults.  
-- **Override at runtime:** you can pass values directly to the constructor.  
+- **Override at runtime:** you can pass values to the constructor, or assign them before you
+  apply the workload. The last value set is the one the agent runs with.
 
 ```python
 class MyAgent(PeriodicProcessAgent):

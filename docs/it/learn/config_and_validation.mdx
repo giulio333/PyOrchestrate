@@ -22,7 +22,8 @@ Una classe `Config` è sempre definita all'interno del proprio agent o orchestra
 
 - **Valori predefiniti:** gli attributi di classe definiscono i valori iniziali.
 - **Sostituzione nella classe:** puoi creare una sottoclasse e ridefinire i valori predefiniti.
-- **Sostituzione a runtime:** puoi passare i valori direttamente al costruttore.  
+- **Sostituzione a runtime:** puoi passare i valori al costruttore, o assegnarli prima di
+  applicare il workload. L'agent usa l'ultimo valore impostato.
 
 ```python
 class MyAgent(PeriodicProcessAgent):

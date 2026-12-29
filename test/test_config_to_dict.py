@@ -55,7 +55,7 @@ class TestConfigToDict(unittest.TestCase):
         self.assertEqual(result["limit"], 7)
 
     def test_user_defined_attributes_are_reported(self):
-        """_custom_attr holds them, and __getattribute__ resolves them."""
+        """What the constructor takes by any name is a setting like the others."""
         config = DeepConfig(endpoint="https://example.test", timeout=2.5)
 
         result = config.to_dict()

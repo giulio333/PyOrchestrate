@@ -44,9 +44,7 @@ class PluginManager:
         for klass in reversed(type(plugins).__mro__):
             keys.update(dict.fromkeys(vars(klass)))
         keys.update(dict.fromkeys(vars(plugins)))
-        keys.update(dict.fromkeys(getattr(plugins, "_custom_attr", ())))
 
-        # Use getattr to resolve each attribute (respects __getattribute__ priority)
         for key in keys:
             if key.startswith("_"):
                 continue

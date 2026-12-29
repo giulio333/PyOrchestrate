@@ -3,7 +3,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import asdict, is_dataclass
 from enum import Enum
-from typing import Any, ClassVar, TypeAlias, final
+from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias, final
 
 from loguru import logger
 
@@ -184,8 +184,8 @@ class BaseClassConfig:
         if validation_policy is not None:
             self.validation_policy = validation_policy
 
-        # store user-defined attributes
-        self._custom_attr: dict[str, Any] = kwargs
+        for name, value in kwargs.items():
+            setattr(self, name, value)
 
     def _validate(self) -> list[_ValidationResult]:
         """Run the declared rules and apply the configured validation policy."""
@@ -213,14 +213,12 @@ class BaseClassConfig:
         Notes:
             The result is built in the order attributes actually resolve:
             inherited class defaults first, then the ones the leaf class
-            overrides, then instance attributes, then the user-defined values
-            passed to the constructor.
+            overrides, then the values set on the instance, by the constructor
+            or later.
 
-            Reading only `self.__class__.__dict__` left out every inherited
-            default, and skipping every underscore key left out the contents of
-            `_custom_attr` — the user-defined settings `__getattribute__` goes
-            out of its way to expose. `pyorchestrate ps` and `GET /api/agents`
-            print this, and reported neither.
+            Reading only `self.__class__.__dict__` would leave out every
+            inherited default, which `pyorchestrate ps` and `GET /api/agents`
+            print.
 
             Values are rendered JSON-encodable, because that is what both
             consumers do with them.
@@ -240,22 +238,15 @@ class BaseClassConfig:
             if not key.startswith("_"):
                 result[key] = value
 
-        # Constructor kwargs win over everything, as they do on attribute access.
-        result.update(self._custom_attr)
-
         return {key: _as_serializable(value) for key, value in result.items()}
-
-    def __getattribute__(self, key: str) -> Any:
-        try:
-            custom_attr = object.__getattribute__(self, "_custom_attr")
-        except AttributeError:
-            custom_attr = {}
-        if key in custom_attr:
-            return custom_attr[key]
-        return object.__getattribute__(self, key)
 
     def __str__(self):
         return f"<{self.__class__.__name__} {self.__dict__}>"
+
+    if TYPE_CHECKING:
+        # An agent that does not declare `config: Config` reads its own fields
+        # through this class, where a type checker would not find them.
+        def __getattr__(self, name: str) -> Any: ...
 
 
 class BaseClassPlugin:
@@ -287,21 +278,16 @@ class BaseClassPlugin:
         self,
         **kwargs,
     ):
-        # Store user-defined attributes passed via constructor
-        # These will override class-level default values
-        self._custom_attr: dict[str, Any] = kwargs
-
-    def __getattribute__(self, key: str) -> Any:
-        try:
-            custom_attr = object.__getattribute__(self, "_custom_attr")
-        except AttributeError:
-            custom_attr = {}
-        if key in custom_attr:
-            return custom_attr[key]
-        return object.__getattribute__(self, key)
+        # An instance attribute hides the default of the class.
+        for name, value in kwargs.items():
+            setattr(self, name, value)
 
     def __str__(self):
         return f"<{self.__class__.__name__} {self.__dict__}>"
+
+    if TYPE_CHECKING:
+        # As in `BaseClassConfig`, for the plugins of an agent.
+        def __getattr__(self, name: str) -> Any: ...
 
 
 class BaseClass:

@@ -201,8 +201,7 @@ def _settings(value, excluded: frozenset[str] = frozenset()):
         for key, default in vars(cls).items()
         if not key.startswith("_") and _is_setting(default)
     }
-    keys.update(k for k in vars(value) if k != "_custom_attr")
-    keys.update(value._custom_attr)
+    keys.update(vars(value))
     return {key: getattr(value, key) for key in keys if key not in excluded}
 
 
@@ -264,9 +263,8 @@ def _materialize_defaults(
     seen.add(id(value))
     if isinstance(value, (BaseClass.Config, BaseClass.Plugin)):
         attributes = vars(value)
-        overrides = value._custom_attr
         for key, setting in _settings(value, excluded).items():
-            if key not in attributes and key not in overrides:
+            if key not in attributes:
                 setting = deepcopy(setting)
                 attributes[key] = setting
             _materialize_defaults(setting, seen)
@@ -432,7 +430,6 @@ def config_from_values(
 
 
 def _assign(config: BaseClass.Config, name: str, value: Any) -> None:
-    config._custom_attr.pop(name, None)  # It would hide the attribute.
     setattr(config, name, deepcopy(value))
 
 
@@ -449,8 +446,7 @@ def with_settings(
 
 
 def _own_settings(config: BaseClass.Config) -> dict[str, Any]:
-    own = {key: value for key, value in vars(config).items() if key != "_custom_attr"}
-    return {**own, **config._custom_attr}
+    return dict(vars(config))
 
 
 def _same_setting(one: Any, other: Any) -> bool:

@@ -390,24 +390,10 @@ class Conditional(Waiting):
 
 class Doubling(Waiting):
     class Config(BaseThreadAgent.Config):
-        _level = 1
+        level: int = 1
 
-        @property
-        def level(self):
-            return self._level
-
-        @level.setter
-        def level(self, value):
-            self._level = value * 2
-
-
-class Address(Waiting):
-    class Config(BaseThreadAgent.Config):
-        host: str = "localhost"
-
-        @property
-        def url(self):
-            return f"http://{self.host}"
+        def __setattr__(self, name, value):
+            super().__setattr__(name, value * 2 if name == "level" else value)
 
 
 class Frozen(Waiting):
@@ -443,7 +429,6 @@ UNUSUAL = [
     AgentTemplate(Sample, Special(limit=8)),
     AgentTemplate(Conditional, Conditional.Config("unix")),
     AgentTemplate(Doubling, Doubling.Config(level=4)),
-    AgentTemplate(Address, Address.Config(url="http://override")),
     AgentTemplate(Frozen, Frozen.Config("somewhere", tls="on")),
     AgentTemplate(Frozen, Frozen.Config("somewhere")),
 ]
