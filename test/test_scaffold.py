@@ -315,3 +315,12 @@ def test_package_ships_every_template():
     templates = {p for p in (package / "scaffold/templates").iterdir() if p.is_file()}
 
     assert templates and templates <= shipped
+
+
+@pytest.mark.parametrize("template", ["manifest", "python"])
+def test_the_address_is_passed_only_when_the_commands_cannot_find_it(template):
+    readme = render(ProjectOptions(template=template, port=5599))["README.md"]
+
+    # The CLI reads the port of orchestrator.yaml by itself, and not that of a script.
+    assert ("ps --socket tcp://127.0.0.1:5599" in readme) is (template == "python")
+    assert ("--socket" in readme) is (template == "python")

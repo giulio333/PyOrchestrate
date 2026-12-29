@@ -1,0 +1,140 @@
+"""Which orchestrator the CLI talks to, and what it says when there is none."""
+
+import socket
+import subprocess
+import sys
+from threading import Timer
+import time
+
+import pytest
+
+from PyOrchestrate._cli_address import Address, answers, find_address
+from test.test_agent_classes_command import running
+
+MANIFEST = "version: 1\norchestrator:\n  commands: {port: 5777}\n"
+DEFAULT = Address("tcp://127.0.0.1:5555", "the default")
+
+
+@pytest.fixture(autouse=True)
+def here(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PYORCHESTRATE_SOCKET", raising=False)
+    return tmp_path
+
+
+@pytest.fixture
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def test_the_option_comes_first_then_the_variable_then_the_manifest(here, monkeypatch):
+    (here / "orchestrator.yaml").write_text(MANIFEST)
+    assert find_address(None) == Address("tcp://127.0.0.1:5777", "orchestrator.yaml")
+
+    monkeypatch.setenv("PYORCHESTRATE_SOCKET", "tcp://127.0.0.1:5888")
+    assert find_address(None) == Address("tcp://127.0.0.1:5888", "PYORCHESTRATE_SOCKET")
+
+    given = Address("tcp://127.0.0.1:5999", "--socket")
+    assert find_address("tcp://127.0.0.1:5999") == given
+
+
+def test_without_any_of_them_it_is_the_default():
+    assert find_address(None) == DEFAULT
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "version: 1\n",
+        "version: 1\norchestrator: {maxWorkers: 2}\n",
+        "orchestrator: [not, a, mapping]\n",
+        "orchestrator: {commands: {port: many}}\n",
+        "orchestrator: {commands: {port: true}}\n",
+        "a: b: c: broken\n",
+        "\x00",
+    ],
+)
+def test_a_manifest_that_does_not_tell_is_passed_over(here, text, capsys):
+    (here / "orchestrator.yaml").write_text(text)
+
+    assert find_address(None) == DEFAULT
+    assert capsys.readouterr() == ("", "")
+
+
+def test_commands_without_a_port_have_the_one_of_the_manifest(here):
+    (here / "orchestrator.yaml").write_text("orchestrator: {commands: {}}\n")
+
+    assert find_address(None) == Address(DEFAULT.url, "orchestrator.yaml")
+
+
+def test_without_pyyaml_the_manifest_is_passed_over(here, monkeypatch):
+    (here / "orchestrator.yaml").write_text(MANIFEST)
+    monkeypatch.setitem(sys.modules, "yaml", None)
+    monkeypatch.delitem(
+        sys.modules, "PyOrchestrate.manifest.strict_yaml", raising=False
+    )
+
+    assert find_address(None) == DEFAULT
+
+
+def test_nobody_answers_on_a_free_port(free_port):
+    start = time.monotonic()
+
+    assert not answers(f"tcp://127.0.0.1:{free_port}", 0.3)
+    assert time.monotonic() - start < 1
+
+
+def test_an_orchestrator_that_is_starting_is_waited_for(free_port):
+    with socket.socket() as server:
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server.bind(("127.0.0.1", free_port))
+        opening = Timer(0.3, server.listen)
+        opening.start()
+        try:
+            assert answers(f"tcp://127.0.0.1:{free_port}")
+        finally:
+            opening.join()
+
+
+def test_an_address_that_cannot_be_probed_is_left_to_zeromq():
+    assert answers("ipc:///tmp/none", 0.1)
+    assert answers("tcp://nowhere", 0.1)
+
+
+def cli(*args: str, cwd) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "PyOrchestrate.cli", *args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+
+@pytest.mark.parametrize("command", [["status"], ["invoke", "a", "b"]])
+def test_no_orchestrator_is_told_soon_with_what_to_do(here, free_port, command):
+    manifest = MANIFEST.replace("5777", str(free_port))
+    (here / "orchestrator.yaml").write_text(manifest)
+    start = time.monotonic()
+
+    output = cli(*command, cwd=here).stdout
+
+    assert time.monotonic() - start < 4
+    assert output.splitlines()[0] == (
+        f"Error: No orchestrator answers at tcp://127.0.0.1:{free_port} "
+        "(from orchestrator.yaml)"
+    )
+    assert "pyorchestrate run" in output
+    assert "--socket" in output and "PYORCHESTRATE_SOCKET" in output
+    assert "enable_command_interface=True" in output
+
+
+def test_a_command_finds_the_orchestrator_of_the_manifest(here, free_port):
+    manifest = MANIFEST.replace("5777", str(free_port))
+    (here / "orchestrator.yaml").write_text(manifest)
+    address = f"tcp://127.0.0.1:{free_port}"
+
+    with running(command_zmq_address=address):
+        assert "0 of 0 agents running" in cli("ps", cwd=here).stdout

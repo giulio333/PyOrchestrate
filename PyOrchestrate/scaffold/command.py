@@ -134,12 +134,9 @@ def _report(directory: Path, options: ProjectOptions, kept: list[str]) -> None:
             print(f'or with uv:\n  uv pip install "{options.requirement}"')
     print(f"\nStart it, and stop it with Ctrl+C:\n  {options.start}")
     print("\nWhile it runs, look at it from another terminal:")
-    socket = ""
-    if options.port != ProjectOptions.port:
-        socket = f" --socket tcp://127.0.0.1:{options.port}"
     # A Job has soon ended, and `ps` lists only what is running.
     command = "workloads" if options.agent == "base" else "ps"
-    print(f"  pyorchestrate {command}{socket}")
+    print(f"  pyorchestrate {command}{options.socket}")
 
 
 def execute_create(args: argparse.Namespace) -> int:

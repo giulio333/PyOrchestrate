@@ -10,6 +10,12 @@ from pathlib import Path
 from typing import Dict, List, Any, Optional
 
 from PyOrchestrate import __version__
+from PyOrchestrate._cli_address import (
+    VARIABLE,
+    answers,
+    find_address,
+    show_unreachable,
+)
 from PyOrchestrate._cli_screen import plain_text, safe, show, show_failure
 from PyOrchestrate._cli_tables import renderable
 from PyOrchestrate.client import WORKLOAD_COMMANDS, OrchestratorUnavailable, request
@@ -24,6 +30,10 @@ class CLIConstants:
     #: attribute so existing readers of ``CLIConstants.VERSION`` keep working.
     VERSION = __version__
     DEFAULT_ZMQ_ADDRESS = "tcp://127.0.0.1:5555"
+    SOCKET_HELP = (
+        f"ZeroMQ address of the orchestrator (default: {VARIABLE}, then the port in "
+        f"{DEFAULT_MANIFEST}, then {DEFAULT_ZMQ_ADDRESS})"
+    )
     DEFAULT_STATS_INTERVAL = 2.0
     #: Seconds the CLI waits for the orchestrator to answer a command.
     COMMAND_TIMEOUT = 10.0
@@ -179,10 +189,10 @@ class OrchestratorCommand(BaseCommand):
             show(safe(json.dumps(data, indent=2, ensure_ascii=False)))
 
     def _print_unreachable(self) -> None:
-        """Report that the orchestrator did not answer."""
-        print(
-            f"Error: Cannot connect to ZMQ address {self.client.zmq_address}. "
-            "Is the orchestrator running with command interface enabled?"
+        """Report that something listens at the address, and did not answer."""
+        show_failure(
+            f"No answer from {self.client.zmq_address} within "
+            f"{CLIConstants.COMMAND_TIMEOUT:g} s"
         )
 
 
@@ -402,9 +412,7 @@ class ArgumentParser:
         for cmd_name, cmd_help in orchestrator_commands:
             cmd_parser = subparsers.add_parser(cmd_name, help=cmd_help)
             cmd_parser.add_argument(
-                "--socket",
-                default=CLIConstants.DEFAULT_ZMQ_ADDRESS,
-                help=f"ZeroMQ address (default: {CLIConstants.DEFAULT_ZMQ_ADDRESS})",
+                "--socket", metavar="ADDRESS", help=CLIConstants.SOCKET_HELP
             )
 
             if cmd_name in {"workload-status", "scale", "cancel", "run-job"}:
@@ -514,9 +522,7 @@ class ArgumentParser:
             "stats", help="Display real-time stats of all agents (like docker stats)"
         )
         stats_parser.add_argument(
-            "--socket",
-            default=CLIConstants.DEFAULT_ZMQ_ADDRESS,
-            help=f"ZeroMQ address (default: {CLIConstants.DEFAULT_ZMQ_ADDRESS})",
+            "--socket", metavar="ADDRESS", help=CLIConstants.SOCKET_HELP
         )
         stats_parser.add_argument(
             "--interval",
@@ -594,9 +600,7 @@ class ArgumentParser:
             help=f"Manifest to read (default: {DEFAULT_MANIFEST})",
         )
         parser.add_argument(
-            "--socket",
-            default=CLIConstants.DEFAULT_ZMQ_ADDRESS,
-            help=f"ZeroMQ address (default: {CLIConstants.DEFAULT_ZMQ_ADDRESS})",
+            "--socket", metavar="ADDRESS", help=CLIConstants.SOCKET_HELP
         )
         parser.add_argument(
             "--dry-run", action="store_true", help="Show the changes without applying"
@@ -701,8 +705,11 @@ class CLIApplication:
             ArgumentParser.prepare_command_from_args(args)
 
             # Create client with the requested ZeroMQ address
-            zmq_address = getattr(args, "socket", CLIConstants.DEFAULT_ZMQ_ADDRESS)
-            client = CommandClient(zmq_address)
+            address = find_address(args.socket)
+            if not answers(address.url):
+                show_unreachable(address)
+                return
+            client = CommandClient(address.url)
 
             # Route and execute command
             router = CommandRouter(client, self.formatter)

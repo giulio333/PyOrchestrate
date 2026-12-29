@@ -592,7 +592,7 @@ def test_invoke_without_an_orchestrator_cannot_connect(monkeypatch, capfd):
         "invoke", "readings", "current", "--socket", UNREACHABLE_ADDRESS, capfd=capfd
     )
 
-    assert output.startswith("Error: Cannot connect to ZMQ address")
+    assert output.startswith("Error: No orchestrator answers at")
 
 
 def test_scale_cli_updates_workload(cli_response, orchestrator):
