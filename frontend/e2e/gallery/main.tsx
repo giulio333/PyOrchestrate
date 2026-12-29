@@ -15,6 +15,7 @@ import { Chip } from '../../src/ui/Chip';
 import { Choice } from '../../src/ui/Choice';
 import { Digits } from '../../src/ui/Digits';
 import { EventList } from '../../src/ui/EventList';
+import { Explained } from '../../src/ui/Explained';
 import { Fact } from '../../src/ui/Fact';
 import { Field } from '../../src/ui/Field';
 import { Header } from '../../src/ui/Header';
@@ -99,6 +100,7 @@ function Rows() {
                 <JobMark state="done" /> <JobMark state="running" /> <JobMark state="failed" />
             </Shown>
             <Shown name="Chip"><Chip>×3</Chip> <Chip>14:09</Chip> <Chip>{LONG}</Chip></Shown>
+            <Shown name="Explained"><Explained meaning="Messages waiting">pending</Explained></Shown>
         </>
     );
 }

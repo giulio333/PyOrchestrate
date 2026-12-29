@@ -6,7 +6,7 @@ import { createServer, type ViteDevServer } from 'vite';
 const FRONTEND = fileURLToPath(new URL('..', import.meta.url));
 const NAMES = ['Timeline', 'Header', 'Headline', 'Notice', 'WorkloadRow', 'ReplicaRing',
     'JobMark', 'Chip', 'Digits', 'Slots', 'Stepper', 'EventList', 'Choice', 'Button',
-    'Field', 'Select', 'Check', 'Fact', 'ChangeRow', 'TimelineExtremes', 'Folding'];
+    'Field', 'Select', 'Check', 'Explained', 'Fact', 'ChangeRow', 'TimelineExtremes', 'Folding'];
 
 const test = base.extend<object, { gallery: string }>({
     // Playwright wants the fixtures named by a pattern, also when there are none.

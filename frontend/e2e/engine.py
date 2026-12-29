@@ -121,6 +121,22 @@ class Reporter(BaseThreadAgent):
         self.control_events.stop_event.wait()
 
 
+@dataclass(frozen=True)
+class ShortState:
+    pending: Annotated[int, "Messages waiting in the queue"]
+    processed: int
+    phase: Literal["idle", "busy"]
+
+
+class Lone(BaseThreadAgent):
+    """Reports three fields, as many as line up with the table of the replicas."""
+
+    def execute(self):
+        super().execute()
+        self.report_state(ShortState(42, 18204, "busy"))
+        self.control_events.stop_event.wait()
+
+
 class Audit(BaseThreadAgent):
     """Says how far it got, then fails."""
 
@@ -308,6 +324,7 @@ EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
     "halfway": lambda engine: engine.apply(JobSpec("backup", AgentTemplate(Halfway))),
     "reporting": lambda engine: [
         engine.apply(DeploymentSpec("queue", AgentTemplate(Reporter), 2)),
+        engine.apply(DeploymentSpec("lone", AgentTemplate(Lone), 1)),
         engine.apply(JobSpec("audit", AgentTemplate(Audit))),
     ],
     "odd": lambda engine: engine.apply(
