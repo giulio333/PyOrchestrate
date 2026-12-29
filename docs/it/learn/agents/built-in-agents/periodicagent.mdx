@@ -223,7 +223,7 @@ Per aggiungere logica personalizzata alla richiesta di arresto, ridefinisci [on_
 Questo metodo viene chiamato quando viene richiesto l’arresto dell’agent. Può essere ridefinito per aggiungere logica personalizzata.
 
 <Warning title="Non viene eseguito all’interno dell’agent">
-`on_stop()` viene chiamato da chi invoca `stop()`; nel percorso gestito è l’orchestrator, quindi un **thread** diverso per un agent basato su thread e un **processo** diverso per un agent basato su processo. Nel secondo caso opera su una copia: chiudere una risorsa o impostare un attributo su `self` non ha effetto sull’agent effettivamente in esecuzione.
+`on_stop()` viene chiamato da chi invoca `stop()`; nel percorso gestito è l’orchestrator, quindi un **thread** diverso per un agent basato su thread e un **processo** diverso per un agent basato su processo. Nel secondo caso opera su una copia: chiudere una risorsa o impostare un attributo su `self` non ha effetto sull’agent effettivamente in esecuzione, e ciò che invia con `report_progress()` o `send_message()` viene scartato, con un avviso sulla console. Invialo da `on_close()`.
 
 Inserisci la pulizia che deve avvenire nell’agent in [on_close](#on_close), eseguito nel contesto dell’agent alla fine del suo ciclo di vita, oppure fai reagire l’agent a `control_events.stop_event`.
 </Warning>

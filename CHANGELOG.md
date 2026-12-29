@@ -36,6 +36,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   See [Reported state](https://pyorchestrate.mintlify.app/learn/agents/reported-state) and
   `examples/single_file/agents/example_reported_state.py`.
 
+- **Breaking:** what a process agent sends from `on_stop()` with `report_progress()` or
+  `send_message()` no longer arrives when the orchestrator stops the agent: send it from
+  `on_close()`. A warning on the console says so, the first time for each attempt.
+  `on_stop()` runs there on a copy of the agent, in the process of the orchestrator, and
+  its message could land in the middle of a large answer of a capability: the orchestrator
+  logged `Unreadable message of an agent`, and the caller got
+  `CapabilityError: agent terminated during the call`. Thread agents can still send from
+  `on_stop()`. See
+  [on_stop](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/baseagent#on_stop).
+
 - The command interface answers `400`, with the reason, to a message it cannot read: one
   that is not JSON, or has no `sender`, `event_name` or `payload`. It dropped it, and the
   client waited for its whole timeout. A request without a `command` gets `400` too, no

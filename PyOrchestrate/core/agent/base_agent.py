@@ -4,6 +4,8 @@ BaseAgent module.
 
 import threading
 import multiprocessing
+from multiprocessing.process import BaseProcess
+import os
 import signal
 import time
 from abc import ABC, abstractmethod
@@ -19,6 +21,8 @@ from typing import (
 from enum import Enum
 from functools import partial
 from dataclasses import dataclass
+
+from loguru import logger
 
 from PyOrchestrate.core.attempt import (
     AttemptKey,
@@ -375,7 +379,8 @@ class BaseAgent(BaseClass, ABC):
         wait. Every attempt starts without a value.
 
         It is kept for a Job only: the report of a Deployment replica is ignored,
-        and without an orchestrator nothing is sent.
+        and without an orchestrator nothing is sent. Nor is it from ``on_stop()``
+        when the orchestrator stops a process agent: call it in ``on_close()``.
 
         Args:
             percent: How much of the whole Job is done, from 0 to 100. A value
@@ -678,6 +683,11 @@ class BaseAgent(BaseClass, ABC):
             orchestrator's process, which does not have what `setup()` opened.
             Release resources in `on_close()`, which runs in the agent at the end
             of every attempt.
+
+            What that copy sends is dropped, with a warning on the console the
+            first time: use `report_progress()` and `send_message()` in
+            `on_close()`. `call_service()` raises `CapabilityError` there. A thread
+            agent can send from here.
         """
         pass
 
@@ -718,12 +728,27 @@ class BaseAgent(BaseClass, ABC):
         """
         Sends a message to the orchestrator, without waiting for it.
 
+        Once a process agent has started, only its own process can send. When the
+        orchestrator stops the agent, `on_stop()` runs outside of it: what is sent
+        there is dropped, with a warning on the console the first time. Send it
+        from `on_close()` instead.
+
         Args:
             msg: One of the messages of an agent in `PyOrchestrate.core.messages`,
                 for instance `Heartbeat()`. It is copied, so it has to be picklable.
                 The orchestrator logs a warning for an object of any other class,
                 and ignores it.
         """
+        # The pid is None before the start, when the line has no other user yet.
+        pid = self.pid if isinstance(self, BaseProcess) else None
+        if pid not in (None, os.getpid()) and self._pyorchestrate_link.connected:
+            # A copy: the agent may be writing on the line, from its own process.
+            self._pyorchestrate_link = AgentLink()  # Leads nowhere: one warning only.
+            logger.bind(name=self.name).warning(
+                f"{type(msg).__name__} not sent: on_stop() of a process agent runs "
+                "outside the agent. Send from on_close() instead. The next messages "
+                "sent from here are dropped without a warning."
+            )
         try:
             self._pyorchestrate_link.send(msg)
         except ValueError:
