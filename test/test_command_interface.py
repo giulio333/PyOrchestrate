@@ -31,7 +31,7 @@ class TestCommandInterface(unittest.TestCase):
     def setUp(self):
         """Set up test fixtures."""
         self.orchestrator = MagicMock()
-        self.zmq_address = "tcp://127.0.0.1:5555"
+        self.zmq_address = free_address()
         self.event_store = EventStore(capacity=100)
         self.logger = logger
 
@@ -299,7 +299,7 @@ class TestCommandInterface(unittest.TestCase):
         # Create interface with specific allowed commands
         cmd_interface = CommandInterface(
             orchestrator=self.orchestrator,
-            zmq_address="tcp://127.0.0.1:5556",
+            zmq_address=free_address(),
             allowed_commands={"ps", "status", "shutdown"},
             event_store=self.event_store,
             logger=self.logger,
@@ -314,7 +314,7 @@ class TestCommandInterface(unittest.TestCase):
         # Create interface with None allowed_commands
         cmd_interface = CommandInterface(
             orchestrator=self.orchestrator,
-            zmq_address="tcp://127.0.0.1:5557",
+            zmq_address=free_address(),
             allowed_commands=None,
             event_store=self.event_store,
             logger=self.logger,
@@ -387,15 +387,16 @@ class TestBindExposureWarning(unittest.TestCase):
 
     def test_warns_when_bound_beyond_this_machine(self):
         """The default used to be this address, unauthenticated and silent."""
-        self._build("tcp://*:5558")
+        address = free_address().replace("127.0.0.1", "*")
+        self._build(address)
 
         warnings = [text for text in self.messages if "no authentication" in text]
         self.assertEqual(len(warnings), 1)
-        self.assertIn("tcp://*:5558", warnings[0])
+        self.assertIn(address, warnings[0])
 
     def test_quiet_when_bound_to_loopback(self):
         """The default binding is local-only and has nothing to warn about."""
-        self._build("tcp://127.0.0.1:5559")
+        self._build(free_address())
 
         self.assertEqual(
             [text for text in self.messages if "no authentication" in text], []
