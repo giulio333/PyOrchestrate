@@ -12,7 +12,7 @@ from PyOrchestrate.core.capabilities.errors import (
     AgentStoppingError,
     CapabilityError,
     ServiceError,
-    sent_error,
+    checked_error,
 )
 from PyOrchestrate.core.messages import CallError, CapabilityCall, CapabilityResult
 
@@ -136,7 +136,7 @@ def _told(error: Exception) -> CallError:
     """
     if isinstance(error, ServiceError):
         try:
-            return sent_error(error)
+            return checked_error(error)
         except (TypeError, ValueError) as invalid:
             error = invalid
     interrupted = isinstance(error, CapabilityError) and error.interrupted

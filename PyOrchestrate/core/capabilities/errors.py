@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import re
 from typing import Any
@@ -93,8 +94,18 @@ def _json_data(data: Any) -> Any:
         ) from error
 
 
-def sent_error(error: ServiceError) -> CallError:
-    """Return an expected error as it travels in a message.
+def sent_error(error: CapabilityError) -> CallError:
+    """Return an error as it travels in a message.
+
+    An expected one never says that the call was interrupted: the code of the user
+    makes it, and only the framework knows who was stopped.
+    """
+    interrupted = error.interrupted and error.reason is None
+    return CallError(error.code, str(error), error.reason, error.data, interrupted)
+
+
+def checked_error(error: ServiceError) -> CallError:
+    """Return an expected error as it travels in a message, if it can.
 
     Both attributes can be set after the error is made, so they are checked again:
     a message that cannot be sent would leave the caller without an answer.
@@ -104,8 +115,7 @@ def sent_error(error: ServiceError) -> CallError:
         TypeError: If the ``data`` is not JSON serializable.
     """
     _check_reason(error.reason, type(error).__name__)
-    data = _json_data(error.data)
-    return CallError(error.code, str(error), error.reason, data, error.interrupted)
+    return replace(sent_error(error), data=_json_data(error.data))
 
 
 def received_error(told: CallError) -> CapabilityError:

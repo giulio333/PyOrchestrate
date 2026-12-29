@@ -9,7 +9,8 @@ import time
 from typing import TYPE_CHECKING, Any, Protocol
 
 from PyOrchestrate.core.capabilities import CapabilityError
-from PyOrchestrate.core.messages import CallError, ServiceReply
+from PyOrchestrate.core.capabilities.errors import sent_error
+from PyOrchestrate.core.messages import ServiceReply
 from PyOrchestrate.core.orchestrator.event_store import CAPABILITY_INVOKED
 
 if TYPE_CHECKING:
@@ -94,13 +95,11 @@ class AgentReply:
         if time.time() >= self.deadline:
             # The agent keeps the time by itself, and has given up already.
             return
-        told = None
-        if (error := outcome.error) is not None:
-            told = CallError(
-                error.code, str(error), error.reason, error.data, error.interrupted
-            )
+        error = None if outcome.error is None else sent_error(outcome.error)
         try:
-            self.hub.tell(self.key, ServiceReply(self.request_id, outcome.result, told))
+            self.hub.tell(
+                self.key, ServiceReply(self.request_id, outcome.result, error)
+            )
         except Exception:
             # The attempt that called has already ended, or its line is broken:
             # nobody to tell, and the calls of the others must go on.
