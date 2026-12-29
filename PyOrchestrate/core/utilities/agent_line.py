@@ -24,7 +24,7 @@ from PyOrchestrate.core.messages import (
     OrchestratorMessage,
     ServiceReply,
 )
-from PyOrchestrate.core.utilities.messaging import _Waker
+from PyOrchestrate.core.utilities.waker import Waker
 
 _HEADER = struct.Struct("!Q")
 """Before each message, its length."""
@@ -435,7 +435,7 @@ class AgentHub:
         # waiting on is closed meanwhile.
         self._turn = Lock()
         self._selector = selectors.DefaultSelector()
-        self._waker = _Waker()
+        self._waker = Waker()
         self._selector.register(self._waker.reader, selectors.EVENT_READ)
         # Used only by the thread that receives.
         self._batch: deque[tuple[AttemptKey, bytes] | Event] = deque()

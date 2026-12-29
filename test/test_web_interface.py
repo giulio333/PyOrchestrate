@@ -36,21 +36,14 @@ class SilentChannel:
     only reason this is not driven over a socket.
     """
 
-    def __init__(self, a_type, zmq_address):
-        self.zmq_address = zmq_address
+    def __init__(self, address):
+        pass
 
-    def send_and_receive(self, msg, timeout=5.0):
+    def send_and_receive(self, msg, timeout):
         return None
 
     def close(self):
         pass
-
-
-class BrokenChannel:
-    """A channel that cannot be opened at all, as for a malformed address."""
-
-    def __init__(self, a_type, zmq_address):
-        raise ValueError(f"Invalid argument: {zmq_address}")
 
 
 def test_web_server_defaults_to_cli_zmq_address():
@@ -78,7 +71,7 @@ def test_the_client_returns_the_payload_of_a_running_orchestrator(orchestrator):
 
 def test_an_unreachable_orchestrator_is_reported_as_unavailable(monkeypatch):
     """The 503 was raised inside the try that answers 500, and lost to it."""
-    monkeypatch.setattr(client_module, "MessageChannel", SilentChannel)
+    monkeypatch.setattr(client_module, "CommandConnection", SilentChannel)
 
     with pytest.raises(HTTPException) as error:
         OrchestratorClient("tcp://127.0.0.1:5999").send_command("ps")
@@ -89,9 +82,7 @@ def test_an_unreachable_orchestrator_is_reported_as_unavailable(monkeypatch):
     )
 
 
-def test_a_transport_failure_is_still_reported_as_a_server_error(monkeypatch):
-    monkeypatch.setattr(client_module, "MessageChannel", BrokenChannel)
-
+def test_a_transport_failure_is_still_reported_as_a_server_error():
     with pytest.raises(HTTPException) as error:
         OrchestratorClient("not-a-zmq-address").send_command("ps")
 

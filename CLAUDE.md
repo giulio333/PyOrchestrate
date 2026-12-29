@@ -60,7 +60,7 @@ each running in its own process or thread. Its internals live in
 | `AgentHub` (`PyOrchestrate/core/utilities/agent_line.py`) | the line with each agent, for the messages of both directions, the classes in `PyOrchestrate/core/messages.py`; an agent holds its end as an `AgentLink` |
 | `MessageRouter` | inbound agent messages, routed by their class to the bus, the broker or the workload state |
 | `LogCollector` (`PyOrchestrate/core/logs/`) | what agents write with `self.logger`, over a channel of its own |
-| `CommandInterface` | the ZeroMQ endpoint the CLI and the web interface talk to |
+| `CommandInterface` | the ZeroMQ endpoint the CLI and the web interface talk to: a `CommandServer`, which `client.py` reaches with a `CommandConnection` (`PyOrchestrate/core/utilities/messaging.py`) |
 | `PluginManager` | orchestrator-level plugins |
 | `OMemory` | runtime entries and their lifecycle state |
 

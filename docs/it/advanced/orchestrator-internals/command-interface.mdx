@@ -9,7 +9,7 @@ description: Come i client esterni raggiungono l'orchestrator, comando per coman
 
 | Responsabilità | Implementazione |
 |---|---|
-| Trasporto | `MessageChannel("zmq_router", address)` |
+| Trasporto | [`CommandServer`](/it/advanced/utilities/message-transport#il-canale-dei-comandi), un socket ZeroMQ ROUTER |
 | Gestione delle richieste | `CommandHandler.execute_command_msg()`, nel thread del socket; `CapabilityBroker` per `invoke` |
 | Controllo dei permessi | `CommandPermissions` e `allowed_commands` |
 | Protocollo delle risposte | Risposte strutturate ai comandi come `ServiceMessage` |
@@ -86,7 +86,7 @@ Ogni comando tranne `invoke` viene eseguito e riceve risposta nel thread del soc
 
 1. il thread del socket passa la chiamata al `CapabilityBroker` dell'orchestrator, con l'identità del client come destinazione della risposta, e torna a ricevere;
 2. il broker la tratta come la `call_service` di un agent: la invia a una replica libera, o la tiene nella stessa fila finché una non si libera;
-3. il broker registra l'esito nello storico, e il thread che lo ha lo mette in coda e sveglia il thread del socket, che lo invia subito a quel client: il socket viene usato solo dal proprio thread. A svegliarlo è il metodo [`wake()`](/it/advanced/utilities/message-channel#garanzie-e-limiti-attuali) del canale.
+3. il broker registra l'esito nello storico, e il thread che lo ha lo mette in coda e sveglia il thread del socket, che lo invia subito a quel client: il socket viene usato solo dal proprio thread. A svegliarlo è il metodo [`wake()`](/it/advanced/utilities/message-transport#garanzie-e-limiti) del server.
 
 ```mermaid
 sequenceDiagram
@@ -434,7 +434,7 @@ Le risposte riuscite hanno un payload di questa forma:
 }
 ```
 
-Per le risposte riuscite, il formato JSON della CLI stampa solo l'oggetto `data`. Chi usa direttamente `MessageChannel` e l'interfaccia web riceve il payload completo.
+Per le risposte riuscite, il formato JSON della CLI stampa solo l'oggetto `data`. Il [client](#esempio-di-client) e l'interfaccia web danno il payload completo.
 
 ## Esempio di client
 
@@ -534,7 +534,7 @@ I tipi di errore più comuni comprendono:
 - timeout del trasporto o indirizzo non disponibile.
 
 Un client può essere un socket ZeroMQ DEALER o REQ. Un DEALER riceve un frame vuoto prima
-della risposta, come si aspetta `MessageChannel`; un REQ lo toglie da solo.
+della risposta, come si aspetta il client del framework; un REQ lo toglie da solo.
 
 ## Test
 
@@ -551,4 +551,4 @@ pyorchestrate commands --socket tcp://127.0.0.1:5555
 
 - [Configurazione della CLI](/it/cli/configuration)
 - [Comandi runtime](/it/cli/runtime-commands)
-- [MessageChannel](/it/advanced/utilities/message-channel)
+- [Trasporto dei messaggi](/it/advanced/utilities/message-transport)

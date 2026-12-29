@@ -1,22 +1,15 @@
-"""
-Channel Handler Module
-
-This module provides the ChannelHandler class for managing message channel
-communication in separate threads, encapsulating thread lifecycle management.
-"""
+"""The thread that reads what reaches the orchestrator, from its agents or its clients."""
 
 import atexit
 import os
 import sys
 import threading
 import weakref
-from typing import Callable, Generic, Optional, TypeVar
+from typing import Callable, Generic, Optional, Protocol, TypeVar
 
 import zmq
 
-from PyOrchestrate.core.utilities.messaging import MessageReceiver
-
-_Message = TypeVar("_Message")
+_Message = TypeVar("_Message", covariant=True)
 
 # Time each orphaned handler is given to leave its loop during the atexit
 # backstop. Handlers are signalled first and joined afterwards, so the waits
@@ -44,10 +37,10 @@ def _channel_is_gone(error: BaseException) -> bool:
     """
     Tell a dead channel from a failed poll.
 
-    A closed queue raises ``OSError`` ("handle is closed") or ``ValueError``,
-    an exhausted pipe raises ``EOFError``, and a closed ZeroMQ socket or a
-    terminated context raises ``zmq.ZMQError`` with ``ENOTSOCK`` or ``ETERM``.
-    None of them can be recovered from by polling again.
+    A channel that is closed raises ``ValueError``. One that is closed during the
+    poll may raise the error of what it waits on: ``OSError`` for a socket,
+    ``zmq.ZMQError`` with ``ENOTSOCK`` or ``ETERM`` for one of ZeroMQ. None of them
+    can be recovered from by polling again.
 
     Args:
         error (BaseException): Exception raised by ``MessageReceiver.receive()``.
@@ -55,7 +48,7 @@ def _channel_is_gone(error: BaseException) -> bool:
     Returns:
         bool: True if the channel can no longer produce messages.
     """
-    if isinstance(error, (OSError, ValueError, EOFError)):
+    if isinstance(error, (OSError, ValueError)):
         return True
     return isinstance(error, zmq.ZMQError) and error.errno in _TERMINAL_ZMQ_ERRNOS
 
@@ -80,17 +73,18 @@ def _stop_live_handlers() -> None:
 atexit.register(_stop_live_handlers)
 
 
+class MessageReceiver(Protocol[_Message]):
+    """What a ``ChannelHandler`` reads: the ``AgentHub`` or the ``CommandServer``."""
+
+    def receive(self, timeout: float) -> Optional[_Message]: ...
+
+
 class ChannelHandler(Generic[_Message]):
     """
-    Handles message channel communication in a separate thread.
+    Reads a channel in a thread of its own and hands each message to a function.
 
-    Encapsulates thread lifecycle management for message processing,
-    providing a clean interface for starting, stopping, and handling
-    messages from a MessageReceiver: a MessageChannel or the AgentHub.
-
-    This class follows the Single Responsibility Principle by managing
-    only the thread lifecycle and message polling, delegating message
-    processing to a provided callback function.
+    An orchestrator has one for its ``AgentHub``, and one for its ``CommandServer`` if
+    it has one.
 
     The polling thread is a daemon, so it never keeps the interpreter alive.
     Two guarantees keep it from aborting the process on the way out: a channel
@@ -99,20 +93,18 @@ class ChannelHandler(Generic[_Message]):
     when the interpreter starts exiting.
 
     Attributes:
-        channel (MessageReceiver): The message channel to monitor.
+        channel (MessageReceiver): Where the messages are read from.
         message_handler (Callable): Callback function to process received messages.
         name (str): Thread name for identification and logging.
         logger: Logger instance for debugging and error tracking.
         poll_timeout (float): Timeout for channel polling in seconds.
 
     Example:
-        >>> # Create a handler for agent messages
         >>> handler = ChannelHandler(
-        ...     channel=msg_channel,
-        ...     message_handler=orchestrator.handle_agent_message,
+        ...     channel=orchestrator.msg_channel,
+        ...     message_handler=orchestrator.message_router.route_agent_message,
         ...     name="AgentMessageHandler",
         ...     logger=orchestrator.logger,
-        ...     poll_timeout=1.0
         ... )
         >>> handler.start()
         >>> # ... do work ...
@@ -144,8 +136,8 @@ class ChannelHandler(Generic[_Message]):
                 every receive attempt, whether a message arrived or not, and
                 after that message was handled, and once more when the loop ends.
                 It lets the owner of the channel do socket work that must stay in
-                this thread, such as sending replies prepared elsewhere. An exception it raises is logged
-                and the loop goes on.
+                this thread, such as sending replies prepared elsewhere. An exception
+                it raises is logged and the loop goes on.
         """
         self.channel = channel
         self.message_handler = message_handler
@@ -161,7 +153,7 @@ class ChannelHandler(Generic[_Message]):
         """
         Start the message handling thread.
 
-        Creates and starts a daemon thread that continuously polls the message channel
+        Creates and starts a daemon thread that continuously polls the channel
         and invokes the message handler callback for each received message.
 
         Notes:
@@ -261,7 +253,7 @@ class ChannelHandler(Generic[_Message]):
         Internal thread loop for processing messages.
 
         This method runs in a separate daemon thread and continuously polls
-        the message channel for incoming messages. When a message is received,
+        the channel for incoming messages. When a message is received,
         it invokes the configured message handler callback.
 
         The loop continues until the _running flag is set to False by the stop()

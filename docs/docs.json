@@ -187,7 +187,7 @@
                   "advanced/utilities/index",
                   "advanced/utilities/event-manager",
                   "advanced/utilities/plugin-manager",
-                  "advanced/utilities/message-channel"
+                  "advanced/utilities/message-transport"
                 ]
               },
               {
@@ -359,7 +359,7 @@
                   "it/advanced/utilities/index",
                   "it/advanced/utilities/event-manager",
                   "it/advanced/utilities/plugin-manager",
-                  "it/advanced/utilities/message-channel"
+                  "it/advanced/utilities/message-transport"
                 ]
               },
               {
@@ -388,7 +388,15 @@
   "redirects": [
     {
       "source": "/advanced/architecture/message-channel",
-      "destination": "/advanced/utilities/message-channel"
+      "destination": "/advanced/utilities/message-transport"
+    },
+    {
+      "source": "/advanced/utilities/message-channel",
+      "destination": "/advanced/utilities/message-transport"
+    },
+    {
+      "source": "/it/advanced/utilities/message-channel",
+      "destination": "/it/advanced/utilities/message-transport"
     },
     {
       "source": "/advanced/built-in-agents/baseagent",
