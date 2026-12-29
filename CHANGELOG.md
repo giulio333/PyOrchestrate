@@ -70,6 +70,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `AgentEntry.start_cancel_requested` is gone. Nothing read it: whether an
   agent is being stopped is in its `state`.
 
+- Without `--enable-auth`, the schema of the web API and its `/docs` page no longer show an
+  optional `token` in the query of twelve endpoints. Nothing read it: a token goes in the
+  `Authorization` header.
+
 - A workload can wait for the ones it needs: `depends_on=["db", "migrate"]` in a
   `DeploymentSpec` or a `JobSpec`, `dependsOn` in a manifest. It starts when a Deployment
   has a ready replica and a Job has succeeded once, whatever the order they are applied in,
