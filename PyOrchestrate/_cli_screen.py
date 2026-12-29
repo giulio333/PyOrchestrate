@@ -33,10 +33,6 @@ _BAR = 10
 # sequence: what is left of it is plain text.
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
-# What a replica has after the name of its workload: 32 digits, of which the last eight
-# are kept, as in the web console.
-_MIDDLE = re.compile(r"[0-9a-f]{24}(?=[0-9a-f]{8}$)")
-
 _UNITS = (("d", 86_400), ("h", 3600), ("min", 60), ("s", 1))
 
 
@@ -48,11 +44,6 @@ def safe(text: object, style: str = "") -> Text:
         style: One of the styles of this module.
     """
     return Text(_CONTROL.sub("", str(text)), style)
-
-
-def short_agent(name: str) -> str:
-    """Return the name of a replica without the middle of its long identifier."""
-    return _MIDDLE.sub("…", name)
 
 
 def clock(t: float, now: float) -> str:

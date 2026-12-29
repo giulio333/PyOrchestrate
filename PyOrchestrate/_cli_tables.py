@@ -19,9 +19,9 @@ from PyOrchestrate._cli_screen import (
     WARN,
     bar,
     safe,
-    short_agent,
     table,
 )
+from PyOrchestrate.utilities.names import short_agent
 
 Data = dict[str, Any]
 

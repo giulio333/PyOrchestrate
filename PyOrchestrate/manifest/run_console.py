@@ -1,0 +1,126 @@
+"""What ``pyorchestrate run`` tells of itself on stdout."""
+
+from pathlib import Path
+import sys
+import time
+
+from rich.text import Text
+
+from PyOrchestrate._cli_screen import SOFT, TITLE, duration, safe, show, table
+from PyOrchestrate._cli_tables import workload_state
+from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator
+from PyOrchestrate.core.utilities.command_handler import CommandHandler
+from PyOrchestrate.manifest.compiler import CommandsConfig, CompiledManifest
+
+_TOLD = {"Ready": "✓", "Done": "✓", "Failed": "✕", "Stopped": "○", "Unconfirmed": "○"}
+"""The states worth a line when a workload gets there, each with its sign."""
+
+
+_WIDEST = 30
+
+
+def name_width(manifest: CompiledManifest) -> int:
+    """Return the columns the names of the agents take, as they are shown."""
+    names = [job.name for job in manifest.jobs]
+    for deployment in manifest.deployments:
+        # The other replicas have an identifier too, shortened.
+        more = "-…12345678" if deployment.replicas > 1 else ""
+        names.append(deployment.name + more)
+    return min(_WIDEST, max(map(len, names), default=0))
+
+
+class RunConsole:
+    """Tells what was started and how it goes, if someone is watching.
+
+    In a pipe there is only ``Manifest started``, the line that programs wait for.
+    """
+
+    def __init__(
+        self, path: Path, manifest: CompiledManifest, commands: CommandsConfig | None
+    ) -> None:
+        """
+        Args:
+            path: The file of the manifest.
+            manifest: What it describes.
+            commands: The command interface in use, None if it is off.
+        """
+        self._path = path
+        self._manifest = manifest
+        self._commands = commands
+        self._watched = sys.stdout.isatty()
+        self._width = name_width(manifest)
+        self._states: dict[str, str] = {}
+        self._since: dict[str, float] = {}
+
+    def opening(self) -> None:
+        """Tell what is going to run, before any agent writes."""
+        if not self._watched:
+            return
+        show(Text.assemble(("PyOrchestrate", TITLE), "  ", safe(self._path, SOFT)))
+        rows = [
+            (f"  {name}", kind, about) for name, kind, about in self._descriptions()
+        ]
+        about = "off: no client can connect"
+        if self._commands is not None:
+            about = f"tcp://127.0.0.1:{self._commands.port} ({self._commands.allow})"
+        grid = table(["", " ", "  "], rows, wraps=["  "])
+        grid.show_header = False
+        for part in (Text(), grid, Text()):
+            show(part)
+        show(Text.assemble(("  Commands  ", SOFT), safe(about)))
+
+    def _descriptions(self) -> list[tuple[str, str, str]]:
+        found = []
+        for deployment in self._manifest.deployments:
+            count = deployment.replicas
+            text = f"{count} replica{'' if count == 1 else 's'}"
+            if deployment.depends_on:
+                text += f", after {', '.join(deployment.depends_on)}"
+            found.append((deployment.name, "Deployment", text))
+        for job in self._manifest.jobs:
+            parts = ["when it is run"] if job.start == "manual" else []
+            if job.depends_on:
+                parts.append(f"after {', '.join(job.depends_on)}")
+            found.append((job.name, "Job", ", ".join(parts)))
+        return found
+
+    def started(self, gateway: tuple[str, int] | None) -> None:
+        """Tell that every resource was admitted, which is not that it is ready."""
+        url = f"http://{gateway[0]}:{gateway[1]}" if gateway else ""
+        if not self._watched:
+            suffix = f" (gateway: {url})" if url else ""
+            print(f"Manifest started{suffix}", flush=True)
+            return
+        if url:
+            show(Text.assemble(("  Gateway   ", SOFT), safe(url)))
+        hint = "  Ctrl+C to stop, --verbose for the internal messages\n"
+        show(Text(hint, SOFT))
+
+    def follow(self, orchestrator: Orchestrator) -> None:
+        """Tell each workload that got ready, ended or failed since the last time."""
+        if not self._watched:
+            return
+        now = time.time()
+        for snapshot in orchestrator.workloads():
+            state = workload_state(CommandHandler._workload_data(snapshot))
+            name = snapshot.name
+            if state.word == self._states.get(name):
+                continue
+            self._states[name] = state.word
+            if state.word == "Running":
+                self._since[name] = now
+            if state.word not in _TOLD:
+                continue
+            detail = state.detail
+            if state.word == "Done" and name in self._since:
+                detail = duration(now - self._since[name])
+            word = f"{_TOLD[state.word]} {state.word:<7}"
+            moment = time.strftime("%H:%M:%S", time.localtime(now))
+            line = Text.assemble((moment, SOFT), "  ", (word, state.style), " ")
+            line.append_text(safe(name.ljust(self._width)))
+            show(line.append_text(safe(f"  {detail}" if detail else "")))
+
+    def stopping(self) -> None:
+        """Tell that the agents were asked to stop: it can take some seconds."""
+        if self._watched:
+            show(Text("\nStopping the agents", SOFT))

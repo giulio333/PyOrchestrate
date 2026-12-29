@@ -689,6 +689,11 @@ class ArgumentParser:
                         "orchestrator (default: what the manifest says)"
                     ),
                 )
+                parser.add_argument(
+                    "--verbose",
+                    action="store_true",
+                    help="Show the internal messages of the framework too",
+                )
 
     @staticmethod
     def _generation(text: str) -> int:

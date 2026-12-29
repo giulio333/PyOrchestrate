@@ -16,6 +16,7 @@ from threading import Thread
 from types import ModuleType
 from typing import NoReturn
 
+from PyOrchestrate._cli_screen import show_failure
 from PyOrchestrate.core.agent.base_agent import AgentProtocol, BaseAgent
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.utilities.command_handler import CommandPermissions
@@ -27,7 +28,13 @@ from PyOrchestrate.manifest.compiler import (
     compile_manifest,
 )
 from PyOrchestrate.manifest.runtime import ManifestRuntime
-from PyOrchestrate.manifest.yaml_loader import ManifestError, load_manifest
+from PyOrchestrate.manifest.run_console import RunConsole, name_width
+from PyOrchestrate.manifest.yaml_loader import (
+    DEFAULT_MANIFEST,
+    ManifestError,
+    load_manifest,
+)
+from PyOrchestrate.utilities.logguru import LoggerFactory
 
 _STOP_POLL = 0.2
 
@@ -146,6 +153,7 @@ def _admit(
     manifest: CompiledManifest,
     agents: Mapping[str, type[AgentProtocol]],
     stopping: Callable[[], bool],
+    console: RunConsole,
 ) -> None:
     """Start the engine and hand it every resource, unless a stop arrives."""
     orchestrator.manifest_runtime = ManifestRuntime(orchestrator, manifest, agents)
@@ -171,9 +179,7 @@ def _admit(
             if stopping():
                 return
             orchestrator._accept(prepared, managed=True)
-    address = orchestrator.gateway_address
-    suffix = f" (gateway: http://{address[0]}:{address[1]})" if address else ""
-    print(f"Manifest started{suffix}", flush=True)
+    console.started(orchestrator.gateway_address)
 
 
 def _warn_of_stranded_jobs(
@@ -200,12 +206,14 @@ def run_manifest(
     agents: Mapping[str, type[AgentProtocol]],
     *,
     command_port: int | None = None,
+    path: Path = Path(DEFAULT_MANIFEST),
 ) -> None:
     """Run a manifest until a signal or a ``shutdown`` command, then stop the agents.
 
     Call it from the main thread, the only one that can handle signals.
     ``Manifest started`` on stdout means the resources were admitted, not that
-    the replicas are ready. Jobs run as they would in any orchestrator, and it stays
+    the replicas are ready. A terminal has in its place what was started, and a line
+    for each workload that gets ready, ends or fails. Jobs run as they would in any orchestrator, and it stays
     up when they have ended. The ``manual`` ones that no client is allowed to run are
     named on stderr.
 
@@ -215,6 +223,7 @@ def run_manifest(
         command_port: Port on ``127.0.0.1`` for the command interface, in place
             of the manifest's. None keeps what the manifest says: without a
             ``commands`` section the interface is disabled.
+        path: The file of the manifest, to name it.
 
     Raises:
         SurvivingAgentsError: If agents are still alive after the shutdown.
@@ -222,6 +231,8 @@ def run_manifest(
     commands = manifest.commands
     if command_port is not None:
         commands = replace(commands or CommandsConfig(), port=command_port)
+    console = RunConsole(path, manifest, commands)
+    console.opening()
     _warn_of_stranded_jobs(manifest, commands)
     with _stop_signals() as stopping:
         orchestrator = Orchestrator(
@@ -237,12 +248,13 @@ def run_manifest(
             )
         )
         try:
-            _admit(orchestrator, manifest, agents, stopping)
+            _admit(orchestrator, manifest, agents, stopping, console)
             # The signal sets a flag, not an Event: that can deadlock with the
             # wait it interrupts. The engine closes on a remote shutdown.
             closed = orchestrator._controller.closed
             while not stopping() and not closed.wait(_STOP_POLL):
-                pass
+                console.follow(orchestrator)
+            console.stopping()
         finally:
             survivors = orchestrator.shutdown()
         if survivors:
@@ -276,11 +288,16 @@ def execute(args: argparse.Namespace) -> int:
         if args.command == "validate":
             print("Manifest valid")
         else:
-            run_manifest(manifest, agents, command_port=args.command_port)
+            # Before the orchestrator, whose logger is the first.
+            LoggerFactory._console = "full" if args.verbose else "agents"
+            LoggerFactory._console_width = name_width(manifest)
+            run_manifest(
+                manifest, agents, command_port=args.command_port, path=args.file
+            )
     except SurvivingAgentsError as error:
-        print(f"Error: {error}", file=sys.stderr)
+        show_failure(str(error), error=True)
         _abandon_agents()
     except Exception as error:
-        print(f"Error: {error}", file=sys.stderr)
+        show_failure(str(error), error=True)
         return 1
     return 0

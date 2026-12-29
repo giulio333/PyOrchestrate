@@ -1,0 +1,183 @@
+"""What `pyorchestrate run` writes on the terminal it was started from."""
+
+from collections.abc import Callable
+import os
+from pathlib import Path
+import pty
+import re
+import select
+import signal
+import subprocess
+import sys
+import time
+
+import pytest
+
+from test.test_manifest_cli import cli, environment, first_line, running
+
+AGENTS = """
+from PyOrchestrate.agent import BaseProcessAgent, BaseThreadAgent
+
+
+class InThread(BaseThreadAgent):
+    def execute(self):
+        super().execute()
+        self.logger.info("hello from a thread")
+        self.logger.debug("detail of a thread")
+        self.control_events.stop_event.wait()
+
+
+class InProcess(BaseProcessAgent):
+    def execute(self):
+        super().execute()
+        self.logger.info("hello from a process")
+        self.control_events.stop_event.wait()
+
+
+class Breaks(BaseThreadAgent):
+    def execute(self):
+        super().execute()
+        raise RuntimeError("disk full")
+"""
+
+MANIFEST = """
+version: 1
+deployments:
+  sensor: {agent: InThread, replicas: 1}
+  collector: {agent: InProcess, replicas: 2}
+  viewer: {agent: InThread, replicas: 1, dependsOn: [cleanup]}
+jobs:
+  cleanup: {agent: Breaks}
+"""
+
+INTERNAL = ("Config: ", "PluginManager", "Received Agent", "started successfully")
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    (tmp_path / "agents.py").write_text(AGENTS)
+    (tmp_path / "orchestrator.yaml").write_text(MANIFEST)
+    return tmp_path
+
+
+def wait_for_text(read: Callable[[], str], *texts: str) -> str:
+    deadline = time.monotonic() + 20
+    while not all(text in (found := read()) for text in texts):
+        assert time.monotonic() < deadline, found
+        time.sleep(0.05)
+    return found
+
+
+def errors_of(project: Path, *args: str) -> str:
+    """Return the stderr of ``run`` once every agent has written."""
+    errors = project / "errors.txt"
+    with running(*args, cwd=project, errors=errors) as process:
+        assert first_line(process) == "Manifest started"
+        return wait_for_text(
+            errors.read_text,
+            "hello from a thread",
+            "hello from a process",
+            "Lifecycle failed",
+        )
+
+
+def test_only_the_agents_and_what_goes_wrong_are_shown(project):
+    text = errors_of(project)
+
+    assert not [line for line in text.splitlines() if any(i in line for i in INTERNAL)]
+    assert "detail of a thread" in text, "a message of the agent, at any level"
+    assert re.search(r"^\d\d:\d\d:\d\d  INFO      sensor +hello from a t", text, re.M)
+    assert "\x1b" not in text
+    # A replica in a process of its own has the same rules.
+    assert re.search(r"  collector(-…[0-9a-f]{8})? +hello from a process$", text, re.M)
+    # What they say is in one column, whoever says it.
+    lines = [line for line in text.splitlines() if "hello from" in line]
+    assert len({line.index("hello") for line in lines}) == 1
+
+
+def test_the_log_files_still_have_everything(project):
+    errors_of(project)
+
+    for name in ("sensor", "collector", "Orchestrator"):
+        assert "Config: " in (project / "logs" / f"{name}.log").read_text()
+
+
+def test_verbose_shows_everything(project):
+    text = errors_of(project, "--verbose")
+
+    assert all(internal in text for internal in INTERNAL)
+
+
+def test_a_program_of_its_own_writes_as_before(project):
+    script = (
+        "from PyOrchestrate import Orchestrator, RunMode\n"
+        "config = Orchestrator.Config(\n"
+        "    run_mode=RunMode.STOP_ON_EMPTY, enable_command_interface=False\n"
+        ")\n"
+        "Orchestrator(config=config)\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=project,
+        env=environment(),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert " | DEBUG    | " in re.sub(r"\x1b\[\d+m", "", result.stderr)
+    assert "Config: check_interval" in result.stderr
+
+
+def test_a_terminal_sees_what_was_started_and_how_it_goes(project):
+    terminal, theirs = pty.openpty()
+    process = subprocess.Popen(
+        cli("run", "--command-port", "5788"),
+        cwd=project,
+        env={**environment(), "TERM": "xterm-256color", "COLUMNS": "100"},
+        stdin=theirs,
+        stdout=theirs,
+        stderr=theirs,
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+    )
+    os.close(theirs)
+    output = b""
+
+    def read() -> str:
+        nonlocal output
+        while select.select([terminal], [], [], 0)[0]:
+            try:
+                chunk = os.read(terminal, 4096)
+            except OSError:  # Linux: the other side is closed
+                break
+            if not chunk:
+                break
+            output += chunk
+        text = output.decode(errors="ignore").replace("\r", "")
+        return re.sub(r"\x1b\[[\d;]*m", "", text)
+
+    try:
+        text = wait_for_text(read, "✓ Ready   sensor", "✓ Ready   collector")
+        head, _, rest = text.partition("Ctrl+C")
+        assert "orchestrator.yaml" in head.splitlines()[0]
+        assert re.search(r"^  sensor +Deployment +1 replica *$", head, re.M)
+        assert re.search(r"^  collector +Deployment +2 replicas *$", head, re.M)
+        assert re.search(
+            r"^  viewer +Deployment +1 replica, after cleanup *$", head, re.M
+        )
+        assert re.search(r"^  cleanup +Job *$", head, re.M)
+        assert "tcp://127.0.0.1:5788" in head
+        # Admitted is not ready.
+        assert "✓" not in head and "Manifest started" not in text
+        assert re.search(r"✕ Failed  cleanup +RuntimeError: disk full", rest)
+        assert "Ready   viewer" not in rest
+
+        process.send_signal(signal.SIGINT)
+        wait_for_text(read, "Stopping the agents")
+        assert process.wait(20) == 0
+        _, stopping, ending = read().partition("Stopping the agents")
+        assert (stopping, ending.strip()) == ("Stopping the agents", "")
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        os.close(terminal)

@@ -12,11 +12,11 @@ from PyOrchestrate._cli_screen import (
     duration,
     plain_text,
     safe,
-    short_agent,
     show,
     show_failure,
     table,
 )
+from PyOrchestrate.utilities.names import short_agent
 
 NOW = datetime(2026, 12, 30, 15, 0).timestamp()
 

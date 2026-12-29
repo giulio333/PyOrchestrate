@@ -15,12 +15,12 @@ from PyOrchestrate._cli_screen import (
     SOFT,
     WARN,
     safe,
-    short_agent,
     show,
     show_failure,
     table,
 )
 from PyOrchestrate._cli_status import Ask, Data, Refused
+from PyOrchestrate.utilities.names import short_agent
 
 PAUSE = 0.5
 """Seconds between two readings of ``--follow``."""
@@ -69,7 +69,7 @@ def log_line(line: Data, width: int = 0) -> Text:
         (_moment(line["t"]), SOFT),
         "  ",
         (line["level"].ljust(_LEVEL), _tone(level_no)),
-        " ",
+        "  ",
         safe(agent, SOFT),
         "  ",
     )

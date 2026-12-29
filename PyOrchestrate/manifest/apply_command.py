@@ -3,11 +3,11 @@
 import argparse
 from collections.abc import Mapping
 import json
-import sys
 from time import monotonic, sleep
 from typing import Any
 
 from PyOrchestrate._cli_address import answers, find_address, show_unreachable
+from PyOrchestrate._cli_screen import show_failure
 from PyOrchestrate.client import OrchestratorUnavailable, request
 from PyOrchestrate.manifest.yaml_loader import load_manifest
 
@@ -115,6 +115,6 @@ def execute_apply(args: argparse.Namespace) -> int:
             if table and deployments:
                 print("Every Deployment is ready")
     except Exception as error:
-        print(f"Error: {error}", file=sys.stderr)
+        show_failure(str(error), error=True)
         return 1
     return 0

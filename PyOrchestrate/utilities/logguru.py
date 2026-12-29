@@ -20,9 +20,41 @@ compression, filters and custom formatting.
 from loguru import logger
 import os
 import sys
-from typing import Any, Dict
+from typing import TYPE_CHECKING, Any, Dict, Literal
 import threading
 from pathlib import Path
+
+from PyOrchestrate.utilities.names import short_agent
+
+if TYPE_CHECKING:
+    from loguru import Record
+
+
+def _from_an_agent(record: "Record") -> bool:
+    """Whether a message is for who runs the agents: theirs, or something wrong.
+
+    The module that wrote it tells, not the name of the logger: the framework writes
+    with the logger of the agent too.
+    """
+    internal = (record["name"] or "").startswith("PyOrchestrate.")
+    return not internal or record["level"].no >= logger.level("WARNING").no
+
+
+def _agent_format(record: "Record") -> str:
+    """Return the format of one message: time, level, agent, as ``logs`` shows them."""
+    number = record["level"].no
+    tones = ((40, "red"), (30, "yellow"), (20, "blue"), (0, "dim"))
+    tone = next((name for least, name in tones if number >= least), "dim")
+    # A program may write with loguru itself, which has no name of an agent.
+    name = short_agent(str(record["extra"].get("name") or record["name"]))
+    name = name.ljust(LoggerFactory._console_width)
+    for sign, escaped in (("{", "{{"), ("}", "}}"), ("<", r"\<")):
+        name = name.replace(sign, escaped)
+    message = "{message}" if number >= 20 else "<dim>{message}</dim>"
+    return (
+        f"<dim>{{time:HH:mm:ss}}</dim>  <{tone}>{{level: <8}}</{tone}>  "
+        f"<dim>{name}</dim>  {message}\n{{exception}}"
+    )
 
 
 class LoggerFactory:
@@ -39,6 +71,9 @@ class LoggerFactory:
         log_path_default (Path | str | None): Default directory for log files.
             None is `logs` in the working directory.
         to_file_default (bool): Whether the loggers write a log file.
+        _console (str): What the console shows: `full`, or `agents` for what
+            `pyorchestrate run` shows, without the messages of the framework.
+        _console_width (int): Columns for the names of the agents, with `agents`.
     """
 
     _sinks: Dict[str, int] = {}
@@ -66,6 +101,8 @@ class LoggerFactory:
     compression_default: str = "zip"
     log_path_default: Path | str | None = None
     to_file_default: bool = True
+    _console: Literal["full", "agents"] = "full"
+    _console_width: int = 0
 
     @classmethod
     def set_defaults(
@@ -142,11 +179,14 @@ class LoggerFactory:
                 # Drop the default logger
                 logger.remove()
                 # Add a console sink
+                agents = cls._console == "agents"
                 logger.add(
                     sys.stderr,
-                    format=cls.dev_format,
+                    format=_agent_format if agents else cls.dev_format,
+                    filter=_from_an_agent if agents else None,
                     level=level,
-                    colorize=True,
+                    # None is only on a terminal.
+                    colorize=None if agents else True,
                     backtrace=True,
                     diagnose=True,
                 )
@@ -211,6 +251,8 @@ class _LoggerDefaults:
         "compression_default",
         "log_path_default",
         "to_file_default",
+        "_console",
+        "_console_width",
     )
 
     def __getstate__(self) -> dict[str, Any]:
