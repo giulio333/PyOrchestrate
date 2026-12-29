@@ -1,5 +1,6 @@
 import argparse
 from functools import partial
+import io
 import math
 import os
 import json
@@ -17,6 +18,7 @@ from PyOrchestrate._cli_address import (
     find_address,
     show_unreachable,
 )
+from PyOrchestrate._cli_complete import HIDDEN, SHELLS, print_candidates, script
 from PyOrchestrate._cli_help import (
     COMMANDS,
     PROGRAM,
@@ -420,6 +422,12 @@ class ArgumentParser:
         ArgumentParser._add_manifest_commands(subparsers)
         ArgumentParser._add_apply_command(subparsers)
 
+        subparsers.add_parser("completion").add_argument(
+            "shell",
+            choices=SHELLS,
+            metavar="SHELL",
+            help="The one you use: bash, zsh or fish",
+        )
         return parser
 
     @staticmethod
@@ -488,7 +496,7 @@ class ArgumentParser:
     @staticmethod
     def _add_orchestrator_commands(subparsers) -> None:
         """Add orchestrator management command parsers."""
-        local = {"create", "validate", "run", "apply", "stats"}
+        local = {"create", "validate", "run", "apply", "stats", "completion"}
         for cmd_name in COMMANDS:
             if cmd_name in local:
                 continue
@@ -851,6 +859,9 @@ class CLIApplication:
     def run(self, argv: Optional[List[str]] = None) -> None:
         """Run the CLI application."""
         argv = sys.argv[1:] if argv is None else argv
+        if argv and argv[0] == HIDDEN:
+            print_candidates(argv[1:], self.parser)
+            return
         if argv and not argv[0].startswith("-") and argv[0] not in COMMANDS:
             self._refuse(argv[0])
         try:
@@ -865,6 +876,10 @@ class CLIApplication:
 
         if getattr(args, "watch", False) and args.format == "json":
             self.parser.error("--watch does not go with --format json")
+
+        if args.command == "completion":
+            print(script(args.shell), end="")
+            return
 
         if args.command == "create":
             from PyOrchestrate.scaffold.command import execute_create
@@ -976,6 +991,10 @@ class OutputFormatter:
 
 def main() -> None:
     """Entry point for the CLI application."""
+    for stream in (sys.stdout, sys.stderr):
+        # A sign that the terminal cannot write must not cost the answer.
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="replace")
     app = CLIApplication()
     try:
         app.run()

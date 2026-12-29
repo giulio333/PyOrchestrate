@@ -1,7 +1,10 @@
 """`pyorchestrate status`, with the answers of a real orchestrator."""
 
 import json
+import os
 import re
+import subprocess
+import sys
 
 import pytest
 
@@ -188,3 +191,16 @@ def test_an_empty_orchestrator():
     with running() as orchestrator:
         lines = view(orchestrator).splitlines()
     assert lines[:2] == ["0 agents running", "No workloads yet"]
+
+
+def test_a_terminal_without_these_signs_still_gets_the_answer(engine):
+    address = engine.config.command_zmq_address
+    result = subprocess.run(
+        [sys.executable, "-m", "PyOrchestrate.cli", "status", "--socket", address],
+        env={**os.environ, "PYTHONIOENCODING": "ascii"},
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert "sensor" in result.stdout and "Ready" in result.stdout
+    assert result.stderr == ""

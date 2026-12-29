@@ -40,12 +40,14 @@ class CommandHelp:
         summary: One sentence, without a full stop.
         examples: Commands that work, each with what it is for.
         page: The page of the documentation, from its root.
+        note: What else is good to know. It may be empty.
     """
 
     group: str
     summary: str
     examples: tuple[tuple[str, str], ...]
     page: str = _RUNTIME
+    note: str = ""
 
 
 COMMANDS: dict[str, CommandHelp] = {
@@ -58,6 +60,8 @@ COMMANDS: dict[str, CommandHelp] = {
             ("pyorchestrate create demo --template python", "from a Python script"),
         ),
         "/learn/introduction/project-structure",
+        "On a terminal it asks for each choice that is not given; elsewhere it takes the "
+        "defaults.",
     ),
     "validate": CommandHelp(
         "Project",
@@ -209,6 +213,17 @@ COMMANDS: dict[str, CommandHelp] = {
         "Show which commands this orchestrator allows",
         (("pyorchestrate commands", "allowed and refused"),),
     ),
+    "completion": CommandHelp(
+        "Also",
+        "Complete commands, options and names with Tab",
+        (
+            ("pyorchestrate completion zsh", "print what zsh has to load"),
+            ("pyorchestrate completion bash", "the same for bash"),
+        ),
+        "/cli/index#complete-with-tab",
+        "To have it in every terminal, add this line to ~/.zshrc or ~/.bashrc:\n"
+        '  eval "$(pyorchestrate completion zsh)"',
+    ),
 }
 
 
@@ -325,6 +340,7 @@ class HelpParser(argparse.ArgumentParser):
                 Text(about.summary),
                 Text.assemble(("Usage:  ", SOFT), self.usage_line()),
                 Group(Text("Examples", TITLE), examples),
+                *([Text(about.note)] if about.note else []),
                 *(
                     self._section(name, found)
                     for name, found in sections.items()
