@@ -132,7 +132,8 @@ filterwarnings = [
     "ignore:This process .* is multi-threaded, use of fork:DeprecationWarning",
 ]
 # A test still running after this many seconds is hung: print the stack of
-# every thread and end the run, so the CI log names the blocking call.
+# every thread and end the run, so the CI log names the blocking call. With `-n` only
+# the process of that test ends: the test fails, and the others go on.
 faulthandler_timeout = 180
 faulthandler_exit_on_timeout = true
 

@@ -133,6 +133,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
+      # A failure in one half must not hide those of the other.
+      fail-fast: false
       matrix:
         half: [1, 2]
 
