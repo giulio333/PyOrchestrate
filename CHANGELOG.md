@@ -57,6 +57,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which it took without using them: its counters are totals since the start. `--agent` stays,
   and `history` keeps them all.
 
+- **Breaking:** `history_payload_bytes` counts bytes, as its name says, and no longer
+  characters: a value with accented letters is cut earlier, between two characters. The
+  least is `7`, room for one character and the `...` that ends a cut value: with less,
+  the orchestrator raises `ConfigValidationError`. With `1` or `2` nothing was cut. See
+  [EventStore Configuration](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/event-bus#eventstore-configuration).
+
 - A workload can wait for the ones it needs: `depends_on=["db", "migrate"]` in a
   `DeploymentSpec` or a `JobSpec`, `dependsOn` in a manifest. It starts when a Deployment
   has a ready replica and a Job has succeeded once, whatever the order they are applied in,

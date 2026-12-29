@@ -14,6 +14,7 @@ from PyOrchestrate.core.orchestrator.event_store import (
     RingBufferStore,
 )
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
+from PyOrchestrate.core.utilities.validation import ConfigValidationError
 
 
 class TestEventStore(unittest.TestCase):
@@ -73,6 +74,51 @@ class TestEventStore(unittest.TestCase):
         self.assertIsNotNone(event.data)
         self.assertEqual(len(event.data["long"]), 10)
         self.assertTrue(event.data["long"].endswith("..."))
+
+    def test_a_value_is_cut_by_bytes_without_splitting_a_character(self):
+        """`é` takes 2 bytes, `€` 3 and `😀` 4; the dots at the end take 3."""
+        for limit, text, kept in (
+            (10, "é" * 5, "é" * 5),
+            (10, "é" * 6, "é" * 3 + "..."),
+            (10, "a" * 10, "a" * 10),
+            (10, "a" * 11, "a" * 7 + "..."),
+            (10, "€" * 4, "€" * 2 + "..."),
+            (7, "😀" * 2, "😀..."),
+            (7, "a" * 1000, "aaaa..."),
+            (256, "é" * 256, "é" * 126 + "..."),
+        ):
+            with self.subTest(limit=limit, text=text[:12]):
+                store = EventStore(payload_max_bytes=limit)
+                store.record(category="test", event_name="E", data={"text": text})
+
+                data = store.last(1)[0].data
+                assert data is not None
+                self.assertEqual(data["text"], kept)
+                self.assertLessEqual(len(data["text"].encode()), limit)
+
+    def test_a_value_that_is_no_valid_utf8_is_recorded(self):
+        """A file name read from the disk may hold a surrogate, which str keeps."""
+        broken = b"caf\xe9".decode("utf-8", "surrogateescape")
+        store = EventStore(payload_max_bytes=10)
+
+        store.record(
+            category="test",
+            event_name="E",
+            data={"short": broken, "long": broken * 5},
+        )
+
+        data = store.last(1)[0].data
+        assert data is not None
+        self.assertEqual(data["short"], broken)
+        self.assertEqual(data["long"], f"{broken}c...")
+
+    def test_a_limit_smaller_than_the_dots_still_cuts(self):
+        """`Orchestrator.Config` refuses it, a store made by hand does not."""
+        for limit in (1, 2, 3):
+            store = EventStore(payload_max_bytes=limit)
+            store.record(category="test", event_name="E", data={"text": "a" * 1000})
+
+            self.assertEqual(store.last(1)[0].data, {"text": "..."})
 
     def test_eventrecord_to_dict_and_json(self):
         """Verify EventRecord.to_dict() and to_json() shapes and values."""
@@ -495,12 +541,26 @@ class TestOrchestratorEventIntegration(unittest.TestCase):
             )
             config._validate()
 
-        # Test invalid history_payload_bytes
-        with self.assertRaises(Exception):  # Should raise validation error
-            config = Orchestrator.Config(
-                run_mode=RunMode.STOP_ON_EMPTY, history_payload_bytes=-1  # Invalid
+    def test_history_payload_bytes_leaves_room_for_a_character_and_the_dots(self):
+        """The longest character in UTF-8 takes 4 bytes, the dots 3."""
+
+        def orchestrator(limit: int) -> Orchestrator:
+            return Orchestrator(
+                config=Orchestrator.Config(
+                    enable_command_interface=False, history_payload_bytes=limit
+                )
             )
-            config._validate()
+
+        for limit in (-1, 0, 2, 6):
+            with self.subTest(limit=limit):
+                with self.assertRaisesRegex(
+                    ConfigValidationError, "history_payload_bytes must be at least 7"
+                ):
+                    orchestrator(limit)
+
+        store = orchestrator(7).event_bus.event_store
+        store.record(category="test", event_name="E", data={"text": "😀" * 2})
+        self.assertEqual(store.last(1)[0].data, {"text": "😀..."})
 
 
 if __name__ == "__main__":
