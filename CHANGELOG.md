@@ -257,6 +257,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `MessageRouter` refuses the messages of an attempt that is not the active one of its
     agent, without exceptions, and has lost `mark_agent_terminated()`,
     `is_agent_terminated()`, `get_terminated_agents()` and `reset_termination_state()`.
+  - `capability_request()` is gone from `PyOrchestrate.core.capabilities`,
+    `MessageRouter.retire_generation()` takes only the `AttemptKey`, and
+    `notify_agent_terminated()` requires that key and the `history_data`.
 
   See [MessageRouter](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/message-router).
 
