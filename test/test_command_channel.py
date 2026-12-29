@@ -152,10 +152,11 @@ def test_an_answer_that_names_no_request_is_taken(server, client):
     assert answer.payload["code"] == 400
 
 
-def raw_socket(kind: int, address: str | None = None) -> zmq.Socket:
+def raw_socket(kind: int, address: str | None = None, hwm: int = 1000) -> zmq.Socket:
     """A socket that writes and reads the frames as they are."""
     socket = zmq.Context.instance().socket(kind)
     socket.setsockopt(zmq.LINGER, 0)
+    socket.setsockopt(zmq.RCVHWM, hwm)
     socket.setsockopt(zmq.RCVTIMEO, 5000)
     if address is not None:
         socket.connect(address)
@@ -351,6 +352,24 @@ def test_the_last_answer_leaves_before_the_server_closes(server):
     server.close()
 
     assert asking.text() == answer
+
+
+def test_a_client_that_does_not_read_delays_the_close_by_half_a_second(server):
+    peer = raw_socket(zmq.DEALER, server.address, hwm=1)
+    peer.send_string(command("ps").to_json())
+    identity, request = server.receive(timeout=5.0)
+    # More than the buffers of a connection hold, for a client that takes one or two.
+    for _ in range(30):
+        server.send_to(identity, answer_to(request, "x" * 1_000_000))
+
+    started = time.monotonic()
+    closing = in_thread(server.close)
+    closing.join(5)
+    elapsed = time.monotonic() - started
+    peer.close()  # Whatever the server is waiting for, it ends here.
+    closing.join(5)
+
+    assert 0.4 <= elapsed < 4
 
 
 @pytest.mark.parametrize("kind", [CommandServer, CommandConnection])

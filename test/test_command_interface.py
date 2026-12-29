@@ -164,6 +164,7 @@ class TestCommandInterface(unittest.TestCase):
         response_msg = call_args[0][1]
         self.assertEqual(response_msg.payload["status"], "error")
         self.assertIn("Command execution failed", response_msg.payload["error"])
+        self.assertEqual(response_msg.payload["request_id"], "test_456")
 
     def test_handle_command_validation_error(self):
         """Test command handling with validation error (empty command)."""
@@ -191,6 +192,7 @@ class TestCommandInterface(unittest.TestCase):
         response_msg = call_args[0][1]
         self.assertEqual(response_msg.payload["status"], "error")
         self.assertIn("Command is required", response_msg.payload["error"])
+        self.assertEqual(response_msg.payload["request_id"], "test_789")
 
     def test_handle_command_with_request_id(self):
         """Test that request_id is preserved in responses."""

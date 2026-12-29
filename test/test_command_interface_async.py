@@ -18,6 +18,7 @@ from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.orchestrator import command_interface
 from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
+from PyOrchestrate.core.utilities.messaging import CommandConnection, ServiceMessage
 from test.submitting import free_address
 
 # Tags of the `act` calls the agent executed, in order.
@@ -195,6 +196,28 @@ def test_concurrent_invokes_get_their_own_answers(orch):
     }
     assert fast.finished_at is not None and slow.finished_at is not None
     assert fast.finished_at < slow.finished_at
+
+
+@pytest.mark.parametrize(
+    "args, status",
+    [
+        (["sensors", "current", {}], "success"),
+        (["sensors", "no_such_capability", {}], "error"),
+        # Refused before a call starts.
+        (["sensors"], "error"),
+    ],
+)
+def test_the_answer_to_an_invoke_names_its_request(orch, args, status):
+    message = ServiceMessage.create_command("test", "invoke", args)
+    connection = CommandConnection(orch)
+    try:
+        answer = connection.send_and_receive(message, timeout=10.0)
+    finally:
+        connection.close()
+
+    assert answer is not None
+    assert answer.payload["status"] == status, answer.payload
+    assert answer.payload["request_id"] == message.payload["request_id"]
 
 
 def test_a_call_that_expires_in_line_never_starts():
