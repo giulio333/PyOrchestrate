@@ -153,6 +153,30 @@ def test_history_can_leave_out_the_calls():
     assert args.command == ["history"]
 
 
+@pytest.mark.parametrize(
+    "option", [("--last", "5"), ("--type", "agent_ready"), ("--after-seq", "3")]
+)
+def test_history_stats_refuses_the_options_that_choose_events(option, capsys):
+    """It counts everything since the start, and took them without using them."""
+    parser = ArgumentParser.create_parser()
+
+    parser.parse_args(["history", *option])
+    with pytest.raises(SystemExit) as refused:
+        parser.parse_args(["history-stats", *option])
+
+    assert refused.value.code == 2
+    assert f"unrecognized arguments: {' '.join(option)}" in capsys.readouterr().err
+
+
+def test_history_stats_can_count_the_events_of_one_agent():
+    args = ArgumentParser.create_parser().parse_args(
+        ["history-stats", "--agent", "worker"]
+    )
+    ArgumentParser.prepare_command_from_args(args)
+
+    assert args.command == ["history-stats", json.dumps({"agent": "worker"})]
+
+
 def test_history_table_tells_how_many_calls_are_kept():
     stores = {"CAPABILITY_INVOKED": {"current_size": 12, "capacity": 5000}}
     output = OutputFormatter._format_history(

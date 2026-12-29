@@ -414,7 +414,7 @@ class ArgumentParser:
                 )
             elif cmd_name == "invoke":
                 ArgumentParser._add_invoke_arguments(cmd_parser)
-            elif cmd_name in ["history", "history-stats"]:
+            elif cmd_name == "history":
                 cmd_parser.add_argument(
                     "--last", type=int, help="Number of last events"
                 )
@@ -430,14 +430,18 @@ class ArgumentParser:
                 cmd_parser.add_argument(
                     "--after-seq", type=int, help="Filter by sequence number"
                 )
-                if cmd_name == "history":
-                    cmd_parser.add_argument(
-                        "--no-calls",
-                        dest="calls",
-                        action="store_const",
-                        const=False,
-                        help="Leave out the calls to the Services",
-                    )
+                cmd_parser.add_argument(
+                    "--no-calls",
+                    dest="calls",
+                    action="store_const",
+                    const=False,
+                    help="Leave out the calls to the Services",
+                )
+            elif cmd_name == "history-stats":
+                # Its counters are totals since the start: no events to choose from.
+                cmd_parser.add_argument(
+                    "--agent", type=str, help="Filter by agent name"
+                )
 
             cmd_parser.add_argument(
                 "--format",

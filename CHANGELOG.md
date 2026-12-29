@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from `GET /api/agents`, `GET /api/agents/{name}` and `GET /api/orchestrator/stats`, and
   from the `list_agents`, `agent_status` and `stats` tools of the MCP server.
 
+- **Breaking:** `pyorchestrate history-stats` refuses `--last`, `--type` and `--after-seq`,
+  which it took without using them: its counters are totals since the start. `--agent` stays,
+  and `history` keeps them all.
+
 - A workload can wait for the ones it needs: `depends_on=["db", "migrate"]` in a
   `DeploymentSpec` or a `JobSpec`, `dependsOn` in a manifest. It starts when a Deployment
   has a ready replica and a Job has succeeded once, whatever the order they are applied in,
