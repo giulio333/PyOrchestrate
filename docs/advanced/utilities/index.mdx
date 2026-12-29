@@ -19,10 +19,10 @@ flowchart TD
     O["OrchestratorEventBus"] --> E["EventManager"]
     O --> S["EventStore"]
     R["MessageRouter"] --> E
-    R --> M["AgentInbox"]
+    R --> M["AgentHub"]
     C["CommandInterface"] --> Z["MessageChannel (zmq_router)"]
     A["BaseAgent"] --> P["PluginManager"]
-    A -->|"a pipe for each process"| M
+    A <-->|"a line for each agent"| M
 ```
 
 `MessageRouter` receives the `OrchestratorEventBus`, so its lifecycle events pass through both the callback dispatch and the event-store recording path.
@@ -39,7 +39,7 @@ orchestrator.register_event(
 )
 ```
 
-Agent instances expose `plugin_manager` and `msg_channel`. The attribute is named `msg_channel`, not `message_channel`.
+Agent instances expose `plugin_manager`. An agent talks to its orchestrator through `send_message()` and `call_service()`.
 
 Use direct utility access primarily when extending or testing the framework:
 

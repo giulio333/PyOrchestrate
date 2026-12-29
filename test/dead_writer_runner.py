@@ -30,11 +30,11 @@ PATIENCE = 8
 
 
 class HoldsTheLock(BaseProcessAgent):
-    """Dies with the lock of its channel taken."""
+    """Dies with the lock of its link taken."""
 
     def execute(self):
         super().execute()
-        self.msg_channel._lock.acquire()
+        self._pyorchestrate_link._lock.acquire()
         os._exit(7)
 
 
@@ -44,15 +44,13 @@ class LeavesHalfAMessage(BaseProcessAgent):
     def execute(self):
         super().execute()
         time.sleep(0.3)  # Let the thread that writes finish what it has.
-        os.write(
-            self.msg_channel._connection.fileno(),
-            struct.pack("!Q", 1_000_000) + b"half",
-        )
+        line = self._pyorchestrate_link._line
+        line.sendall(struct.pack("!Q", 1_000_000) + b"half")
         os._exit(7)
 
 
 class DiesWriting(BaseProcessAgent):
-    """Dies for real in the middle of a message larger than the pipe."""
+    """Dies for real in the middle of a message larger than the line."""
 
     def execute(self):
         super().execute()

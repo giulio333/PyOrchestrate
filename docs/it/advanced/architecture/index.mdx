@@ -91,73 +91,55 @@ sequenceDiagram
     Note over T: prosegue con<br/>il risultato
 ```
 
-Ogni freccia qui sopra passa da un canale. Da qui in poi i diagrammi mostrano agent basati su
-processo. Quelli basati su thread seguono lo stesso percorso, ma consegnano i loro messaggi
-direttamente all'orchestrator, senza una pipe. Questo è lo stesso viaggio con i canali disegnati:
+Ogni freccia qui sopra viaggia su una linea. L'orchestrator ne ha una con ogni agent, e porta
+messaggi nei due versi. Questo è lo stesso viaggio con le linee disegnate:
 
 ```mermaid
 flowchart TB
     T["<b>till</b><br/>chiama il Service"]
     B["<b>barista</b><br/>una replica libera, esegue brew()"]
-    ST[("<b>PIPE</b><br/>di till")]
-    SB[("<b>PIPE</b><br/>di questo barista")]
+    LT[("<b>LINEA</b><br/>di till")]
+    LB[("<b>LINEA</b><br/>di questo barista")]
     O["<b>Orchestrator</b><br/>sceglie la replica"]
-    P[("<b>CODA RISPOSTE</b><br/>di till")]
-    R[("<b>CODA RICHIESTE</b><br/>di questo barista")]
 
-    T -->|"1. richiesta: un caffè"| ST
-    B -->|"3. risultato: caffè pronto"| SB
-    ST --> O
-    SB --> O
-    O -->|"2. richiesta: un caffè"| R
-    O -->|"4. risultato: caffè pronto"| P
-    R --> B
-    P --> T
+    T <--> LT <--> O <--> LB <--> B
 
-    classDef pipe fill:#fde68a,stroke:#b45309,color:#1f2937
-    classDef request fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
-    classDef reply fill:#bbf7d0,stroke:#15803d,color:#1f2937
-    class ST,SB pipe
-    class R request
-    class P reply
+    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
+    class LT,LB line
 ```
 
-1. `till` scrive la richiesta nella sua pipe, poi attende sulla sua coda delle risposte.
-2. L'orchestrator sceglie una replica pronta e libera e passa la richiesta alla sua coda delle richieste.
-3. La replica esegue `brew()` e scrive il risultato nella propria pipe.
-4. L'orchestrator scrive il risultato nella coda delle risposte di `till`, che prosegue.
+1. `till` scrive la richiesta sulla sua linea, poi attende lì la risposta.
+2. L'orchestrator sceglie una replica pronta e libera e scrive la richiesta sulla sua linea.
+3. La replica esegue `brew()` e scrive il risultato sulla stessa linea.
+4. L'orchestrator scrive il risultato sulla linea di `till`, che prosegue.
 
-Questi messaggi viaggiano su tre tipi di canale:
+Per un agent basato su processo la linea è una coppia di socket collegati tra loro, per uno basato
+su thread solo un oggetto nella memoria dell'orchestrator. Una cassa e tre baristi hanno quattro
+linee, e ogni nuovo barista ne aggiunge una.
 
-| Canale | Chi scrive | Chi legge | Quanti |
-|---|---|---|---|
-| Pipe | Un agent basato su processo | L'orchestrator | Una per agent basato su processo |
-| Coda delle richieste | L'orchestrator | Un agent | Una per agent che dichiara capability |
-| Coda delle risposte | L'orchestrator | Un agent | Una per agent di un workload |
+Una linea appartiene a un solo agent, quindi ciò che le succede non riguarda gli altri:
 
-Per esempio, una cassa e tre baristi basati su processo usano quattro pipe e quattro code delle
-risposte (una per agent) e tre code delle richieste (una per barista). Ogni nuovo barista ne
-aggiunge una di ciascun tipo. La cassa non ha una coda delle richieste perché non dichiara
-capability.
+- un processo che muore mentre scrive, anche terminato dal sistema, rende inutilizzabile solo la
+  propria linea;
+- un processo che non legge rallenta solo se stesso. L'orchestrator scrive quello che ci sta e tiene
+  il resto finché non c'è spazio, senza attendere.
 
-Ogni canale appartiene a un solo agent. Un processo che muore mentre scrive, anche terminato dal
-sistema, rende inutilizzabile solo la propria pipe: gli altri proseguono. Gli agent basati su
-thread non hanno bisogno di una pipe: consegnano direttamente i loro messaggi, nella memoria
-dell'orchestrator.
-
-La pipe trasporta anche gli altri messaggi dell'agent, come la readiness. Il
-[message router](/it/advanced/orchestrator-internals/message-router) legge tutte le pipe e
+La linea trasporta anche gli altri messaggi dell'agent, come la readiness. Il
+[message router](/it/advanced/orchestrator-internals/message-router) legge tutte le linee e
 consegna richieste e risultati al broker delle capability. Il broker ricorda chi attende ogni
-risultato e quali repliche sono occupate.
+risultato e quali repliche sono occupate. Solo l'[esito
+finale](/it/advanced/orchestrator-internals/runtime-monitor) di un tentativo passa da un'altra
+strada, così nulla può trattenerlo.
 
 ### Più chiamate da un solo chiamante
 
 `call_service` blocca il thread che la chiama finché non arriva il risultato. Per avere più
 chiamate in corso, un agent le fa da più thread.
 
-Tutte le risposte tornano sulla stessa coda delle risposte. Un thread dell'agent, avviato dalla
-prima chiamata, è l'unico a leggerla, e consegna ogni risposta alla chiamata che la attende, in
-qualunque ordine arrivino. La risposta a una chiamata già scaduta viene scartata.
+Tutte le risposte tornano sulla linea dell'agent, e ognuna va alla chiamata che la attende, in
+qualunque ordine arrivino. In un agent basato su processo un thread legge la linea e le consegna; a
+un agent basato su thread le consegna direttamente l'orchestrator. La risposta a una chiamata già
+scaduta viene scartata.
 
 Un agent può avere insieme `service_max_pending` chiamate in corso o in attesa di una replica, 16
 se non [lo cambi](/it/cli/configuration). Una in più viene rifiutata subito con `429`. Quando
@@ -174,15 +156,13 @@ attenderebbe il primo caffè prima di chiedere il secondo, e il barista 2 rester
 
 ```mermaid
 flowchart LR
-    T1["<b>cassa</b><br/>due thread"] -->|"due richieste"| S[("<b>PIPE</b><br/>della cassa")]
+    T1["<b>cassa</b><br/>due thread"] -->|"due richieste"| S[("<b>LINEA</b><br/>della cassa")]
     S --> O["<b>Orchestrator</b>"]
-    O --> R1[("<b>RICHIESTA</b><br/>del barista 1")] --> B1["<b>barista 1</b><br/>al lavoro"]
-    O --> R2[("<b>RICHIESTA</b><br/>del barista 2")] --> B2["<b>barista 2</b><br/>al lavoro"]
+    O --> R1[("<b>LINEA</b><br/>del barista 1")] --> B1["<b>barista 1</b><br/>al lavoro"]
+    O --> R2[("<b>LINEA</b><br/>del barista 2")] --> B2["<b>barista 2</b><br/>al lavoro"]
 
-    classDef pipe fill:#fde68a,stroke:#b45309,color:#1f2937
-    classDef request fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
-    class S pipe
-    class R1,R2 request
+    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
+    class S,R1,R2 line
 ```
 
 #### Due casse, un barista
@@ -193,17 +173,15 @@ attende nell'orchestrator, dietro quelle arrivate prima. Il barista la riceve ap
 
 ```mermaid
 flowchart LR
-    T1["<b>cassa 1</b>"] --> S1[("<b>PIPE</b><br/>della cassa 1")] --> O["<b>Orchestrator</b>"]
-    T2["<b>cassa 2</b>"] --> S2[("<b>PIPE</b><br/>della cassa 2")] --> O
-    O --> R1[("<b>RICHIESTA</b><br/>del barista")] --> B1["<b>barista</b><br/>al lavoro per la cassa 1"]
+    T1["<b>cassa 1</b>"] --> S1[("<b>LINEA</b><br/>della cassa 1")] --> O["<b>Orchestrator</b>"]
+    T2["<b>cassa 2</b>"] --> S2[("<b>LINEA</b><br/>della cassa 2")] --> O
+    O --> R1[("<b>LINEA</b><br/>del barista")] --> B1["<b>barista</b><br/>al lavoro per la cassa 1"]
     O --> L[("<b>IN ATTESA</b><br/>richiesta della cassa 2")]
     L -.->|"quando il barista è libero"| R1
 
-    classDef pipe fill:#fde68a,stroke:#b45309,color:#1f2937
-    classDef request fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
+    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
     classDef waiting fill:#e5e7eb,stroke:#4b5563,color:#1f2937
-    class S1,S2 pipe
-    class R1 request
+    class S1,S2,R1 line
     class L waiting
 ```
 
@@ -218,43 +196,39 @@ Con un barista libero per ogni cassa, tutte le chiamate vengono eseguite insieme
 
 ```mermaid
 flowchart LR
-    T1["<b>cassa 1</b>"] --> S1[("<b>PIPE</b><br/>della cassa 1")] --> O["<b>Orchestrator</b>"]
-    T2["<b>cassa 2</b>"] --> S2[("<b>PIPE</b><br/>della cassa 2")] --> O
-    TN["<b>cassa N</b>"] --> SN[("<b>PIPE</b><br/>della cassa N")] --> O
-    O --> R1[("<b>RICHIESTA</b><br/>del barista 1")] --> B1["<b>barista 1</b><br/>al lavoro"]
-    O --> R2[("<b>RICHIESTA</b><br/>del barista 2")] --> B2["<b>barista 2</b><br/>al lavoro"]
-    O --> RN[("<b>RICHIESTA</b><br/>del barista N")] --> BN["<b>barista N</b><br/>al lavoro"]
+    T1["<b>cassa 1</b>"] --> S1[("<b>LINEA</b><br/>della cassa 1")] --> O["<b>Orchestrator</b>"]
+    T2["<b>cassa 2</b>"] --> S2[("<b>LINEA</b><br/>della cassa 2")] --> O
+    TN["<b>cassa N</b>"] --> SN[("<b>LINEA</b><br/>della cassa N")] --> O
+    O --> R1[("<b>LINEA</b><br/>del barista 1")] --> B1["<b>barista 1</b><br/>al lavoro"]
+    O --> R2[("<b>LINEA</b><br/>del barista 2")] --> B2["<b>barista 2</b><br/>al lavoro"]
+    O --> RN[("<b>LINEA</b><br/>del barista N")] --> BN["<b>barista N</b><br/>al lavoro"]
 
-    classDef pipe fill:#fde68a,stroke:#b45309,color:#1f2937
-    classDef request fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
-    class S1,S2,SN pipe
-    class R1,R2,RN request
+    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
+    class S1,S2,SN,R1,R2,RN line
 ```
 
-I risultati tornano attraverso le pipe dei baristi, e ogni cassa legge solo la propria coda delle
-risposte. Nessuna risposta può finire alla cassa sbagliata:
+I risultati tornano sulle linee dei baristi, e ogni cassa riceve il suo sulla propria linea.
+Nessuna risposta può finire alla cassa sbagliata:
 
 ```mermaid
 flowchart LR
-    B1["<b>barista 1</b>"] --> S1[("<b>PIPE</b><br/>del barista 1")] --> O["<b>Orchestrator</b>"]
-    B2["<b>barista 2</b>"] --> S2[("<b>PIPE</b><br/>del barista 2")] --> O
-    BN["<b>barista N</b>"] --> SN[("<b>PIPE</b><br/>del barista N")] --> O
-    O --> P1[("<b>RISPOSTA</b><br/>della cassa 1")] --> T1["<b>cassa 1</b>"]
-    O --> P2[("<b>RISPOSTA</b><br/>della cassa 2")] --> T2["<b>cassa 2</b>"]
-    O --> PN[("<b>RISPOSTA</b><br/>della cassa N")] --> TN["<b>cassa N</b>"]
+    B1["<b>barista 1</b>"] --> S1[("<b>LINEA</b><br/>del barista 1")] --> O["<b>Orchestrator</b>"]
+    B2["<b>barista 2</b>"] --> S2[("<b>LINEA</b><br/>del barista 2")] --> O
+    BN["<b>barista N</b>"] --> SN[("<b>LINEA</b><br/>del barista N")] --> O
+    O --> P1[("<b>LINEA</b><br/>della cassa 1")] --> T1["<b>cassa 1</b>"]
+    O --> P2[("<b>LINEA</b><br/>della cassa 2")] --> T2["<b>cassa 2</b>"]
+    O --> PN[("<b>LINEA</b><br/>della cassa N")] --> TN["<b>cassa N</b>"]
 
-    classDef pipe fill:#fde68a,stroke:#b45309,color:#1f2937
-    classDef reply fill:#bbf7d0,stroke:#15803d,color:#1f2937
-    class S1,S2,SN pipe
-    class P1,P2,PN reply
+    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
+    class S1,S2,SN,P1,P2,PN line
 ```
 
 Le chiamate eseguite insieme sono quindi al massimo quante i thread che chiamano o quante le repliche
 libere, il minore dei due, e le altre attendono. Aggiungere repliche non accelera un agent che
 chiama il Service in un ciclo da un solo thread. Il
-[gateway HTTP](/it/learn/agents/gateway) non usa una coda delle risposte, e
-`service_max_pending` non lo riguarda. Nemmeno le sue richieste attendono una replica occupata:
-vengono rifiutate subito con `429`.
+[gateway HTTP](/it/learn/agents/gateway) non è un agent, quindi `service_max_pending` non lo
+riguarda. Nemmeno le sue richieste attendono una replica occupata: vengono rifiutate subito con
+`429`.
 
 ## Continuare a esplorare
 

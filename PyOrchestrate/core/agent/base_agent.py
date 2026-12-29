@@ -35,12 +35,8 @@ from PyOrchestrate.core.base.base import BaseClass
 from PyOrchestrate.core.utilities.event import AgentEvent
 from PyOrchestrate.core.plugins.plugin_manager import PluginManager
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
-from PyOrchestrate.core.utilities.agent_inbox import AgentPipe
-from PyOrchestrate.core.utilities.messaging import (
-    MessageChannel,
-    MessageSender,
-    ServiceMessage,
-)
+from PyOrchestrate.core.utilities.agent_line import AgentLink
+from PyOrchestrate.core.utilities.messaging import ServiceMessage
 from PyOrchestrate.core.utilities.process_event import ProcessEvent
 from PyOrchestrate.core.capabilities.declaration import collect_capabilities
 from PyOrchestrate.core.capabilities.server import CapabilityServer
@@ -177,9 +173,9 @@ class BaseAgent(BaseClass, ABC):
     - state_events: For managing the agent's internal state
     - control_events: For handling external commands
 
-    Events are communicated to the orchestrator via message channel, allowing
-    centralized event management and coordination. The orchestrator handles
-    all event processing and callback execution.
+    Events are communicated to the orchestrator through the link of the agent,
+    allowing centralized event management and coordination. The orchestrator
+    handles all event processing and callback execution.
 
     Warnings:
         When overriding methods, always call the parent implementation using super().
@@ -240,9 +236,8 @@ class BaseAgent(BaseClass, ABC):
         a_type: Literal["process", "thread"] = "process",
         control_events: Optional[ControlEvents] = None,
         state_events: Optional[StateEvents] = None,
-        msg_channel: Optional[MessageSender] = None,
+        link: AgentLink | None = None,
         generation_id: int = 0,
-        capability_channel: Optional[MessageChannel] = None,
         outcome_writer: OutcomeWriter | None = None,
         **kwargs,
     ):
@@ -257,7 +252,7 @@ class BaseAgent(BaseClass, ABC):
         - State events track the agent's internal state transitions
         - Control events handle external commands and execution flow
 
-        Events are communicated to the orchestrator via message channel,
+        Events are communicated to the orchestrator through the link,
         allowing centralized event management and coordination.
 
         Additional keyword arguments are automatically stored as instance
@@ -270,14 +265,23 @@ class BaseAgent(BaseClass, ABC):
             a_type (Literal["process", "thread"]): The agent type.
             control_events (ControlEvents, optional): Events for external command handling.
             state_events (StateEvents, optional): Events for internal state management.
-            msg_channel (MessageSender, optional): Where the messages of the agent go.
+            link (AgentLink, optional): The end of the line with the orchestrator,
+                which carries the messages of the agent and those for it. Without
+                it what the agent sends is dropped, and no capability is served.
             generation_id (int): Lifecycle generation assigned by the orchestrator.
-            capability_channel (MessageChannel, optional): Queue of capability
-                requests for this generation. Only passed for a class that
-                declares capabilities; without it none is served.
             outcome_writer: Internal sink for the final logical attempt outcome.
             **kwargs: Additional keyword arguments for agent configuration.
+
+        Raises:
+            TypeError: If it is given a channel, which `link` has replaced.
         """
+        for replaced in ("msg_channel", "capability_channel"):
+            if replaced in kwargs:
+                # As an attribute it would be ignored, and every message lost.
+                raise TypeError(
+                    f"{type(self).__name__} got '{replaced}', which no longer exists: "
+                    "an agent takes 'link', the end of its line with the orchestrator"
+                )
         super().__init__(**kwargs)
 
         self.config = config if config else self.Config()
@@ -286,7 +290,8 @@ class BaseAgent(BaseClass, ABC):
         self.generation_id = generation_id
         self._attempt_key: AttemptKey | None = None
         self._outcome_writer = outcome_writer
-        # A name that an agent would not choose for an attribute of its own.
+        # Names that an agent would not choose for attributes of its own.
+        self._pyorchestrate_link = AgentLink() if link is None else link
         self._pyorchestrate_logs: AgentLogs | None = None
         self._execution_completed = False
         self._pyorchestrate_progress = _ProgressReports()
@@ -348,12 +353,7 @@ class BaseAgent(BaseClass, ABC):
 
         self.plugin_manager = PluginManager(self.plugin)
         """Plugin manager for managing plugins."""
-        self.msg_channel: MessageSender = msg_channel or MessageChannel(self.a_type)
-        """Message channel for service communication."""
-        self._service_replies: MessageChannel | None = None
         self._service_client: ServiceClient | None = None
-        self.capability_channel = capability_channel
-        """Queue of capability requests for this generation, if any."""
         # Pickled with the agent when it starts in a spawned process.
         self._logger_defaults = _LoggerDefaults()
 
@@ -492,8 +492,8 @@ class BaseAgent(BaseClass, ABC):
         capability_server: CapabilityServer | None = None
         outcome = AttemptOutcome(OutcomeKind.SUCCEEDED)
         try:
-            if self._service_replies is not None:
-                self._service_client = ServiceClient(self, self._service_replies)
+            if self._pyorchestrate_link.connected:
+                self._service_client = ServiceClient(self, self._pyorchestrate_link)
             self.setup_logger()
             if self._pyorchestrate_logs is not None:
                 level = _logging_level(self.config.logger_config.level)
@@ -560,8 +560,7 @@ class BaseAgent(BaseClass, ABC):
             client.close if client is not None else None,
             partial(self.plugin_manager.finalize_plugins, raise_errors=True),
             self._handle_stop,
-            # Its own: any other channel may be in use by someone else.
-            self.msg_channel.close if isinstance(self.msg_channel, AgentPipe) else None,
+            self._pyorchestrate_link.close,
         )
         fatal_error: BaseException | None = None
         for action in cleanup:
@@ -593,7 +592,7 @@ class BaseAgent(BaseClass, ABC):
             kind = type(error).__name__
             log.error(f"[{self.name}] Lifecycle failed: {kind}: {error}")
         # For managed attempts the monitor publishes this failure once, after
-        # physical exit. Standalone agents still report through their channel.
+        # physical exit. The others still report through their link.
         if self._outcome_writer is None:
             self.send_message(
                 ServiceMessage.create_status(
@@ -610,12 +609,13 @@ class BaseAgent(BaseClass, ABC):
         Start serving capability requests, if there is anything to serve.
 
         Returns:
-            The running server, or None when the agent has no request queue or
-            its class declares no capability.
+            The running server, or None when no orchestrator can ask for anything
+            or the class declares no capability.
         """
-        if self.capability_channel is None or not collect_capabilities(type(self)):
+        link = self._pyorchestrate_link
+        if not link.connected or not collect_capabilities(type(self)):
             return None
-        server = CapabilityServer(self, self.capability_channel)
+        server = CapabilityServer(self, link.calls())
         server.start()
         return server
 
@@ -627,8 +627,7 @@ class BaseAgent(BaseClass, ABC):
             Override this method to implement custom initialization logic
             that should execute when the agent starts.
 
-            Events are sent to the orchestrator via message channel
-            for centralized event handling.
+            Events are sent to the orchestrator for centralized event handling.
         """
         msg = ServiceMessage.create_status(
             sender=self.name,
@@ -642,8 +641,7 @@ class BaseAgent(BaseClass, ABC):
         """
         Handles cleanup when the agent is stopped.
 
-        Events are sent to the orchestrator via message channel
-        for centralized event handling.
+        Events are sent to the orchestrator for centralized event handling.
         """
         msg = ServiceMessage.create_status(
             sender=self.name,
@@ -657,8 +655,7 @@ class BaseAgent(BaseClass, ABC):
         """
         Handles the agent's readiness state.
 
-        Events are sent to the orchestrator via message channel
-        for centralized event handling.
+        Events are sent to the orchestrator for centralized event handling.
         """
         msg = ServiceMessage.create_status(
             sender=self.name,
@@ -776,10 +773,10 @@ class BaseAgent(BaseClass, ABC):
         if self._attempt_key is not None and msg.type == "STATUS":
             msg.payload["attempt_key"] = self._attempt_key
         try:
-            self.msg_channel.send("orchestrator", msg)
+            self._pyorchestrate_link.send(msg)
         except ValueError:
             # A quarantined thread can finish after its orchestrator shuts down.
-            if not self.msg_channel.closed:
+            if not self._pyorchestrate_link.closed:
                 raise
 
     def on_message(self, msg: ServiceMessage) -> None:

@@ -175,7 +175,7 @@ Errors return a stable code in `{"error":{"code":"..."}}`.
 | 422 | `capability_error` | An [expected error](/learn/agents/expected-errors) of the capability, see below |
 | 429 | `replicas_busy` | Compatible replicas have no free capacity; unlike `call_service`, a request does not wait for one |
 | 500 | `invocation_failed` | Capability failed or returned an invalid result |
-| 502 | `replica_lost` | The selected replica exited or its queue closed |
+| 502 | `replica_lost` | The selected replica exited or could not be reached |
 | 503 | `service_unavailable` | The broker has closed |
 | 504 | `deadline_exceeded` | The request ran out of time |
 

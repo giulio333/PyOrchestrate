@@ -1,7 +1,8 @@
-"""Serving an agent's capabilities from its request queue."""
+"""Serving the capability calls of an agent."""
 
 from __future__ import annotations
 
+from queue import SimpleQueue
 import threading
 import time
 from datetime import datetime
@@ -18,7 +19,7 @@ from PyOrchestrate.core.capabilities.errors import (
     fields_of,
 )
 from PyOrchestrate.core.utilities.event import AgentEvent
-from PyOrchestrate.core.utilities.messaging import MessageChannel, ServiceMessage
+from PyOrchestrate.core.utilities.messaging import ServiceMessage
 
 if TYPE_CHECKING:
     # base_agent imports this module: a runtime import here would be a cycle.
@@ -26,9 +27,8 @@ if TYPE_CHECKING:
 
 __all__ = ["CapabilityServer", "capability_request"]
 
-_POLL_INTERVAL = 0.1
-# Margin over the deadline for the reply to be sent; covers one idle poll.
-_IDLE_JOIN = 0.5
+# Seconds for a reply to be sent, beyond the deadline of its call.
+_REPLY_MARGIN = 0.5
 
 
 def capability_request(
@@ -70,22 +70,25 @@ def capability_request(
 class CapabilityServer:
     """Daemon thread that runs the capability requests of one agent.
 
-    Requests are taken from ``channel`` one at a time and answered on the
-    agent's message channel with a ``capability_result`` status message. A
-    request whose deadline has passed is dropped without calling the method.
-    An exception in the method becomes an error reply, with the ``reason`` and the
-    data of a :class:`ServiceError`; the thread keeps serving.
+    Requests are taken from ``calls`` one at a time and answered through the
+    agent with a ``capability_result`` status message. A request whose deadline has
+    passed is dropped without calling the method. An exception in the method becomes
+    an error reply, with the ``reason`` and the data of a :class:`ServiceError`; the
+    thread keeps serving. It sleeps until there is a request.
     """
 
-    def __init__(self, agent: BaseAgent, channel: MessageChannel) -> None:
+    def __init__(
+        self, agent: BaseAgent, calls: SimpleQueue[ServiceMessage | None]
+    ) -> None:
         """Prepare the server; nothing runs until :meth:`start`.
 
         Args:
             agent: The agent whose capabilities are served.
-            channel: The request queue of the agent's current generation.
+            calls: Where the requests arrive, from the link of the agent. None ends
+                the serving.
         """
         self._agent = agent
-        self._channel = channel
+        self._calls = calls
         self._specs = collect_capabilities(type(agent))
         # Taken by the worker between receiving a request and starting it, and
         # by stop(): a request is either dropped or seen as in progress.
@@ -110,11 +113,12 @@ class CapabilityServer:
         with self._lock:
             self._stopping = True
             busy_until = self._busy_until
+        self._calls.put(None)
         if self._thread.ident is None:
             return
         # Once the flag is set the worker starts nothing new, so the only wait
         # is for the call already running, bounded by its deadline.
-        wait = _IDLE_JOIN
+        wait = _REPLY_MARGIN
         if busy_until is not None:
             wait += max(0.0, busy_until - time.time())
         self._thread.join(timeout=wait)
@@ -125,19 +129,7 @@ class CapabilityServer:
             )
 
     def _serve(self) -> None:
-        while True:
-            with self._lock:
-                if self._stopping:
-                    return
-            try:
-                msg = self._channel.receive(timeout=_POLL_INTERVAL)
-            except (OSError, EOFError, ValueError):
-                self._agent.logger.debug(
-                    f"[{self._agent.name}] Capability queue closed; serving ended."
-                )
-                return
-            if msg is None:
-                continue
+        while (msg := self._calls.get()) is not None:
             with self._lock:
                 if self._stopping:
                     return
@@ -169,7 +161,7 @@ class CapabilityServer:
             return float(deadline)
         # No deadline given: allow the capability's own timeout from now.
         spec = self._spec_of(payload)
-        return time.time() + (spec.timeout if spec is not None else _IDLE_JOIN)
+        return time.time() + (spec.timeout if spec is not None else _REPLY_MARGIN)
 
     def _spec_of(self, payload: dict[str, Any]) -> Optional[CapabilitySpec]:
         name = payload.get("capability")

@@ -2,7 +2,7 @@
 Test agent instantiation flow verification.
 
 This test validates that the agent instantiation process is coherent
-and that all variables (config, plugin, control_events, state_events, msg_channel)
+and that all variables (config, plugin, control_events, state_events, link)
 are correctly passed through all layers:
 
 1. Orchestrator.register_agent()
@@ -17,6 +17,7 @@ import unittest
 import multiprocessing
 import threading
 from unittest.mock import patch
+from uuid import uuid4
 
 from PyOrchestrate import AgentTemplate, JobSpec
 from PyOrchestrate.core.agent.base_agent import (
@@ -24,9 +25,10 @@ from PyOrchestrate.core.agent.base_agent import (
     BaseProcessAgent,
     BaseThreadAgent,
 )
+from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.orchestrator.memory import OMemory, AgentEntry
-from PyOrchestrate.core.utilities.messaging import MessageChannel
+from PyOrchestrate.core.utilities.agent_line import AgentLink
 
 
 class TestAgentInstantiationFlow(unittest.TestCase):
@@ -37,7 +39,7 @@ class TestAgentInstantiationFlow(unittest.TestCase):
     1. Config is correctly passed from registration to agent instance
     2. Plugin is correctly passed from registration to agent instance
     3. Events (control_events, state_events) are correctly created and passed
-    4. MessageChannel is correctly passed or created
+    4. The link with the orchestrator is correctly passed or created
     5. Additional kwargs are correctly passed
     """
 
@@ -158,7 +160,7 @@ class TestAgentInstantiationFlow(unittest.TestCase):
 
         # Case 1: No custom control events (will be None until agent initialization)
         agent_entry1 = orchestrator.lifecycle_manager.register_agent(
-            self.SimpleTestAgent, "test_agent1", msg_channel=orchestrator.msg_channel
+            self.SimpleTestAgent, "test_agent1"
         )
 
         # Control events are None in AgentEntry until initialization
@@ -202,7 +204,7 @@ class TestAgentInstantiationFlow(unittest.TestCase):
 
         # Case 1: No custom state events (will be None until agent initialization)
         agent_entry1 = orchestrator.lifecycle_manager.register_agent(
-            self.SimpleTestAgent, "test_agent1", msg_channel=orchestrator.msg_channel
+            self.SimpleTestAgent, "test_agent1"
         )
 
         # State events are None in AgentEntry until initialization
@@ -236,38 +238,35 @@ class TestAgentInstantiationFlow(unittest.TestCase):
         # Verify custom state events are passed to agent
         self.assertIs(agent_entry2.instance.state_events, custom_state_events)
 
-    def test_message_channel_propagation(self):
+    def test_link_propagation(self):
         """
-        Test that msg_channel is correctly passed or created.
+        Test that the link is correctly passed or created.
         """
         orchestrator = Orchestrator(
             config=Orchestrator.Config(enable_command_interface=False)
         )
 
-        # Case 1: No custom msg_channel (orchestrator's channel should be used)
+        # Case 1: the end of a line of the orchestrator
+        link = orchestrator.msg_channel.open(AttemptKey(uuid4(), 1))
+
         agent_entry1 = orchestrator.lifecycle_manager.register_agent(
-            self.SimpleTestAgent, "test_agent1", msg_channel=orchestrator.msg_channel
+            self.SimpleTestAgent, "test_agent1", link=link
         )
 
         agent_entry1._initialize_instance()
 
-        # Verify msg_channel exists
-        self.assertIsNotNone(agent_entry1.instance.msg_channel)
+        self.assertIs(agent_entry1.instance._pyorchestrate_link, link)
+        self.assertTrue(link.connected)
 
-        # Should be the orchestrator's msg_channel
-        self.assertIs(agent_entry1.instance.msg_channel, orchestrator.msg_channel)
-
-        # Case 2: Custom msg_channel
-        custom_msg_channel = MessageChannel("process")
-
+        # Case 2: No link, so the agent makes one that leads nowhere
         agent_entry2 = orchestrator.lifecycle_manager.register_agent(
-            self.SimpleTestAgent, "test_agent2", msg_channel=custom_msg_channel
+            self.SimpleTestAgent, "test_agent2"
         )
 
         agent_entry2._initialize_instance()
 
-        # Verify custom msg_channel is used
-        self.assertIs(agent_entry2.instance.msg_channel, custom_msg_channel)
+        self.assertIsInstance(agent_entry2.instance._pyorchestrate_link, AgentLink)
+        self.assertFalse(agent_entry2.instance._pyorchestrate_link.connected)
 
     def test_additional_kwargs_propagation(self):
         """
@@ -396,8 +395,7 @@ class TestAgentInstantiationFlow(unittest.TestCase):
             close_event=multiprocessing.Event(),
         )
 
-        # Create custom msg_channel
-        custom_msg_channel = MessageChannel("process")
+        custom_link = AgentLink()
 
         # Create orchestrator
         orchestrator = Orchestrator(
@@ -412,7 +410,7 @@ class TestAgentInstantiationFlow(unittest.TestCase):
             custom_plugin=custom_plugin,
             control_events=custom_control_events,
             state_events=custom_state_events,
-            msg_channel=custom_msg_channel,
+            link=custom_link,
             extra_param="extra_value",
         )
 
@@ -422,7 +420,7 @@ class TestAgentInstantiationFlow(unittest.TestCase):
         self.assertIs(agent_entry.plugin, custom_plugin)
         self.assertIs(agent_entry.control_events, custom_control_events)
         self.assertIs(agent_entry.state_events, custom_state_events)
-        self.assertEqual(agent_entry.kwargs["msg_channel"], custom_msg_channel)
+        self.assertEqual(agent_entry.kwargs["link"], custom_link)
         self.assertEqual(agent_entry.kwargs["extra_param"], "extra_value")
 
         # Initialize agent
@@ -434,7 +432,7 @@ class TestAgentInstantiationFlow(unittest.TestCase):
         self.assertIs(agent_entry.instance.plugin, custom_plugin)
         self.assertIs(agent_entry.instance.control_events, custom_control_events)
         self.assertIs(agent_entry.instance.state_events, custom_state_events)
-        self.assertIs(agent_entry.instance.msg_channel, custom_msg_channel)
+        self.assertIs(agent_entry.instance._pyorchestrate_link, custom_link)
         self.assertEqual(agent_entry.instance.extra_param, "extra_value")
 
         # Verify config values are accessible

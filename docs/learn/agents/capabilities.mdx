@@ -85,7 +85,7 @@ A call that timed out may already have taken effect.
 | 422 | An [expected error](/learn/agents/expected-errors) of the capability, as a `ServiceError` |
 | 429 | The caller already has `service_max_pending` calls in progress or waiting |
 | 500 | The capability failed |
-| 502 | The selected replica exited or its queue closed |
+| 502 | The selected replica exited or could not be reached |
 | 503 | The orchestrator is shutting down, the caller is stopping or the caller is unmanaged |
 | 504 | The caller or capability deadline elapsed, or no replica was free before the caller's |
 
@@ -214,7 +214,7 @@ The rest follows from the method:
 - the capability's name is the method name, and its arguments are passed by name;
 - the decorator returns the method unchanged, so the agent's own code can still call it like any other method;
 - capabilities are inherited: a subclass that redeclares one replaces it, and a subclass that overrides it without `@capability` removes it;
-- an agent class without capabilities gets no request queue and no extra thread.
+- an agent class without capabilities gets no extra thread.
 
 The declaration is checked by `apply()`, which raises a `ValueError` naming the class, the method and the reason when a capability:
 
@@ -397,7 +397,7 @@ An exception raised by the method does not stop the agent or its capability thre
 
 ## Large Data
 
-Everything a capability takes and returns travels as JSON through the command interface and the agent's queue, and the arguments that a client gives are copied into the event history. Do not pass images, recordings or large files through it: pass **local paths** instead. The MCP server, the orchestrator and the agents run on the same machine, so a path one of them writes is a path the others can read.
+Everything a capability takes and returns travels as JSON through the command interface and the line between the orchestrator and the agent, and the arguments that a client gives are copied into the event history. Do not pass images, recordings or large files through it: pass **local paths** instead. The MCP server, the orchestrator and the agents run on the same machine, so a path one of them writes is a path the others can read.
 
 ## Writing Descriptions
 

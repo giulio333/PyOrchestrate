@@ -13,8 +13,9 @@ from PyOrchestrate.core.orchestrator.event_store import CAPABILITY_INVOKED
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
 
 if TYPE_CHECKING:
+    from PyOrchestrate.core.attempt import AttemptKey
     from PyOrchestrate.core.orchestrator.call_ledger import Caller
-    from PyOrchestrate.core.utilities.messaging import MessageChannel
+    from PyOrchestrate.core.utilities.agent_line import AgentHub
 
 
 @dataclass(frozen=True)
@@ -81,9 +82,11 @@ class Reply(Protocol):
 
 @dataclass(frozen=True)
 class AgentReply:
-    """Answer an agent on the queue of its Service replies."""
+    """Answer an agent on its line."""
 
-    channel: MessageChannel
+    hub: AgentHub
+    key: AttemptKey
+    """The attempt that called."""
     request_id: str
     deadline: float
 
@@ -106,9 +109,9 @@ class AgentReply:
             # For the agent to pass on, if it lets the error through.
             response.payload["interrupted"] = True
         try:
-            self.channel.send("", response)
+            self.hub.tell(self.key, response)
         except Exception:
-            # The caller generation has already retired, or its queue is broken:
+            # The attempt that called has already ended, or its line is broken:
             # nobody to tell, and the calls of the others must go on.
             pass
 

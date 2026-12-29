@@ -287,15 +287,6 @@ class ServiceMessage:
         return f"ServiceMessage(sender={self.sender}, type={self.type})"
 
 
-class MessageSender(Protocol):
-    """What an agent needs to send its messages."""
-
-    @property
-    def closed(self) -> bool: ...
-
-    def send(self, target: str, msg: ServiceMessage) -> None: ...
-
-
 # How long closing a ROUTER may wait for the messages already sent.
 _ROUTER_LINGER_MS = 500
 
@@ -344,10 +335,10 @@ def _parse_transmission(frames: list[bytes]) -> ServiceMessage:
 
 
 class _Waker:
-    """Interrupts a ZeroMQ poll from another thread.
+    """Interrupts, from any thread, a thread that waits on sockets.
 
-    A ZeroMQ socket belongs to one thread, so the poll also watches a plain socket
-    that any thread may write to.
+    What it waits on, ZeroMQ sockets or the lines of the agents, belongs to that
+    thread alone. So it also waits on a plain socket, which the others may write to.
     """
 
     def __init__(self) -> None:
@@ -362,7 +353,7 @@ class _Waker:
         return self._reader
 
     def set(self) -> None:
-        """Make the poll return; does nothing once closed."""
+        """End the wait; does nothing once closed."""
         with self._lock:
             if self._pending or self._writer.fileno() == -1:
                 return
@@ -390,12 +381,12 @@ class MessageReceiver(Protocol):
 
 
 class MessageChannel:
-    """A message channel for communication between agents and orchestrators.
+    """Carries messages between the orchestrator and the clients of its commands.
 
     Provides a unified interface for sending and receiving messages across different
     communication protocols including thread queues, process queues, and ZeroMQ sockets.
     The channel automatically handles the underlying communication mechanism based on the
-    specified type, allowing seamless communication between system components.
+    specified type. The agents do not use it: see ``AgentHub``.
 
     Attributes:
         a_type: The type of communication channel ('thread', 'process', 'zmq_router', or 'zmq_dealer').
@@ -607,10 +598,9 @@ class MessageChannel:
     def discard(self) -> None:
         """Close the channel without waiting for what this process queued.
 
-        For a process channel this process wrote to -- the orchestrator side of
-        a capability request queue -- `close()` would join the feeder thread,
-        which blocks while the reader is gone and the pipe still holds unread
-        messages. Here the feeder is cancelled first, so the call returns at
+        For a process channel this process wrote to, `close()` would join the
+        feeder thread, which blocks while the reader is gone and the pipe still
+        holds unread messages. Here the feeder is cancelled first, so the call returns at
         once and the unread messages are dropped. Other channel types are
         closed as `close()` does.
 

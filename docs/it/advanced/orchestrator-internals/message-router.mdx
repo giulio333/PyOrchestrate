@@ -3,7 +3,7 @@ title: MessageRouter
 description: Come i messaggi degli agent diventano eventi, risposte alle capability e voci dello storico.
 ---
 
-`MessageRouter` ha un `ChannelHandler` in background che legge i messaggi `STATUS` degli agent dall'`AgentInbox` dell'orchestrator ed emette le callback corrispondenti tramite un `EventManager`. Ogni agent basato su processo scrive in una propria pipe, quindi uno che muore mentre scrive non può fermare il router o gli altri agent: vedi [I messaggi degli agent](/it/advanced/utilities/message-channel#i-messaggi-degli-agent).
+`MessageRouter` ha un `ChannelHandler` in background che legge i messaggi `STATUS` degli agent dall'`AgentHub` dell'orchestrator ed emette le callback corrispondenti tramite un `EventManager`. Ogni agent ha una propria linea, quindi uno che muore mentre scrive, o che non legge, non può fermare il router o gli altri agent: vedi [La linea di un agent](/it/advanced/utilities/message-channel#la-linea-di-un-agent).
 
 ## Corrispondenza attuale
 
@@ -68,8 +68,8 @@ regole evitano che quel thread trasformi un'uscita normale in un crash. Valgono 
 compreso quello che appartiene a
 [CommandInterface](/it/advanced/orchestrator-internals/command-interface):
 
-- **Un canale chiuso conclude il ciclo.** Quando `receive()` solleva un'eccezione perché la inbox,
-  l'handle della coda o il socket ZeroMQ non esiste più, l'handler esce dal ciclo e scrive nel log
+- **Un canale chiuso conclude il ciclo.** Quando `receive()` solleva un'eccezione perché l'hub
+  è chiuso o il socket ZeroMQ non esiste più, l'handler esce dal ciclo e scrive nel log
   una sola riga `debug`. Non segnala un errore per poi riprovare, perché ripeterebbe lo stesso
   fallimento a ogni polling.
 - **`atexit` ferma ciò che è rimasto.** Un handler ancora in esecuzione quando l'interprete
@@ -110,11 +110,12 @@ Uno [stato](/it/learn/agents/reported-state) che un agent riporta arriva come `a
 emette alcun evento e non è nello storico: di ogni replica viene conservato solo l'ultimo, in
 memoria.
 
-Il canale su cui scrive un agent non ha un limite, e vi passano anche la sua readiness, i suoi
-heartbeat e le risposte delle sue capability. Per questo `report_state()` non invia mai da sé.
-Lascia lo stato a un thread dell'agent, avviato dalla prima chiamata, che invia l'ultimo al
-massimo una volta al secondo. Il primo parte subito, e ciò che resta parte dopo `on_close()`,
-prima di `agent_close`.
+Ciò che un agent invia non ha un limite, e attende il suo turno sulla
+[linea dell'agent](/it/advanced/utilities/message-channel#la-linea-di-un-agent) con la sua
+readiness, i suoi heartbeat e le risposte delle sue capability. Per questo `report_state()`
+non invia mai da sé. Lascia lo stato a un thread dell'agent, avviato dalla prima chiamata, che
+invia l'ultimo al massimo una volta al secondo. Il primo parte subito, e ciò che resta parte
+dopo `on_close()`, prima di `agent_close`.
 
 L'orchestrator conserva gli stati per istanza, separati dagli snapshot dei workload: uno stato
 riportato non avvia una riconciliazione. L'avvio di un tentativo cancella lo stato dell'istanza,
@@ -167,5 +168,5 @@ per filtrare i messaggi di stato degli agent prima di smistarli.
 - `PyOrchestrate/core/orchestrator/channel_handler.py`
 - `PyOrchestrate/core/orchestrator/reported_states.py`
 - `PyOrchestrate/core/agent/state_reports.py`
-- `PyOrchestrate/core/utilities/agent_inbox.py`
+- `PyOrchestrate/core/utilities/agent_line.py`
 - `PyOrchestrate/core/utilities/messaging.py`

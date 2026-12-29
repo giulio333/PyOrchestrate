@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from multiprocessing import resource_tracker
 from uuid import UUID, uuid4
 from enum import Enum
-from typing import TYPE_CHECKING, Dict, Literal, Optional, Type, Any
+from typing import TYPE_CHECKING, Dict, Optional, Type, Any
 
 from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.orchestrator.runtime_monitor import RuntimeAttempt
@@ -19,7 +19,6 @@ from PyOrchestrate.core.base import BaseClass
 from PyOrchestrate.core.capabilities import CapabilitySpec, collect_capabilities
 from PyOrchestrate.core.logs.line import LogSource
 from PyOrchestrate.core.logs.outlet import LogTarget, logs_for
-from PyOrchestrate.core.utilities.messaging import MessageChannel
 from PyOrchestrate.core.utilities.process_event import ProcessEvent
 
 if TYPE_CHECKING:
@@ -146,23 +145,18 @@ def _check_run_flavour(agent_class: Type[AgentProtocol]) -> None:
     )
 
 
-def _queue_flavour(agent_class: Type[AgentProtocol]) -> Literal["process", "thread"]:
+def _runs_in_a_thread(agent_class: Type[AgentProtocol]) -> bool:
     """
-    Tell which kind of queue can reach an instance of the class.
+    Tell whether an instance of the class shares the memory of the orchestrator.
 
     The Looping, Periodic and Pool flavours set `a_type` per instance, not on
-    the class, so the base class is what tells them apart. A process queue
-    also works between threads, so it is the fallback for anything else.
+    the class, so the base class is what tells them apart. What is made for a
+    process also works between threads, so it is the fallback for anything else.
 
     Args:
         agent_class: The registered agent class.
-
-    Returns:
-        `"thread"` for a `threading.Thread` subclass, `"process"` otherwise.
     """
-    if isinstance(agent_class, type) and issubclass(agent_class, threading.Thread):
-        return "thread"
-    return "process"
+    return isinstance(agent_class, type) and issubclass(agent_class, threading.Thread)
 
 
 class AgentLifecycleState(Enum):
@@ -248,8 +242,6 @@ class AgentEntry:
         # Raises TypeError on an invalid declaration, so a bad class is
         # refused at registration rather than at its first call.
         self.capabilities: dict[str, CapabilitySpec] = collect_capabilities(agent_class)
-        self._capability_channel: MessageChannel | None = None
-        self.service_replies: MessageChannel | None = None
         self._workload_ref = workload_ref
         self.workload_name = None if workload_ref is None else workload_ref.name
         self.workload_revision = workload_revision
@@ -399,16 +391,6 @@ class AgentEntry:
         """Return the generation assigned to the current instance."""
         with self._state_lock:
             return self._generation_id
-
-    @property
-    def capability_channel(self) -> MessageChannel | None:
-        """Capability request queue of the current generation.
-
-        None until a generation is created, and always for a class that
-        declares no capability.
-        """
-        with self._state_lock:
-            return self._capability_channel
 
     @property
     def stop_requested(self) -> bool:
@@ -654,7 +636,7 @@ class AgentEntry:
                 if self.control_events is not None:
                     event_type = (
                         threading.Event
-                        if _queue_flavour(self.agent_class) == "thread"
+                        if _runs_in_a_thread(self.agent_class)
                         else ProcessEvent
                     )
                     # Setup and execute gates may be shared by design. Stop
@@ -668,23 +650,6 @@ class AgentEntry:
             # Lifecycle identity is owned by the entry and cannot be
             # overridden through registration kwargs.
             params["generation_id"] = attempt.generation_id
-
-            # One request queue per generation, so requests left for a dead
-            # generation never reach the next one. The key is only passed to
-            # a class with capabilities: a user __init__ without **kwargs
-            # would reject it.
-            previous_channel = self._capability_channel
-            self._capability_channel = None
-            if self.capabilities:
-                self._capability_channel = MessageChannel(
-                    _queue_flavour(self.agent_class)
-                )
-                params["capability_channel"] = self._capability_channel
-
-        if previous_channel is not None:
-            # The orchestrator writes to this queue: discard() does not wait
-            # on requests the dead generation never read.
-            previous_channel.discard()
 
         # Agent constructors may perform user-defined, blocking work. Keep that
         # work outside the entry lock so a concurrent stop can cancel startup.
@@ -702,11 +667,6 @@ class AgentEntry:
                         self.log_source(attempt.key),
                         process=instance.a_type == "process",
                     )
-                if self.workload_name is not None:
-                    self.service_replies = MessageChannel(
-                        _queue_flavour(self.agent_class)
-                    )
-                    instance._service_replies = self.service_replies
 
         with self._state_lock:
             self._validate_attempt_unlocked(attempt)
@@ -782,7 +742,7 @@ class OMemory:
             set to ready. If no custom events are provided, the default events will be created.
 
             Events from agents are handled centrally by the orchestrator's event manager.
-            Agents communicate with the orchestrator via message channel.
+            Agents communicate with the orchestrator through their link.
 
         Args:
             agent_class (Type[BaseAgent]): The class of the agent to store.

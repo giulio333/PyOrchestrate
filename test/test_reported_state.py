@@ -25,7 +25,10 @@ from PyOrchestrate.agent import (
     capability,
 )
 from PyOrchestrate.cli import OutputFormatter
+from PyOrchestrate.core.attempt import OutcomeKind
 from PyOrchestrate.core.utilities.command_handler import CommandPermissions
+from PyOrchestrate.core.utilities.event import AgentEvent
+from PyOrchestrate.core.utilities.messaging import ServiceMessage
 from test.submitting import free_address, invoke
 from test.test_agent_classes_command import refusal, send
 from test.test_template_revisions import run_spawn_scenario
@@ -170,6 +173,73 @@ def test_a_killed_agent_leaves_the_last_state_it_sent(engine):
     assert (state.ended, state.values["pending"]) == (True, 7)
 
 
+class SaysALot:
+    """Sends more than a line holds, until it is stopped or has said it all."""
+
+    messages = 2000
+
+    def execute(self):
+        super().execute()  # type: ignore[misc]
+        self.report_state(QueueState(self.messages))  # type: ignore[attr-defined]
+        for _ in range(self.messages):
+            message = ServiceMessage.create_status(
+                self.name,  # type: ignore[attr-defined]
+                "success",
+                AgentEvent.AGENT_HEARTBEAT.value,
+            )
+            message.payload["padding"] = "x" * 500
+            self.send_message(message)  # type: ignore[attr-defined]
+
+    def on_close(self):
+        super().on_close()  # type: ignore[misc]
+        self.report_state(QueueState(0))  # type: ignore[attr-defined]
+
+
+class ProcessSaysALot(SaysALot, BaseProcessAgent):
+    pass
+
+
+class ThreadSaysALot(SaysALot, BaseThreadAgent):
+    pass
+
+
+class ProcessStopped(ProcessSaysALot):
+    def execute(self):
+        super().execute()
+        self.control_events.stop_event.wait(30)
+
+
+class ThreadStopped(ThreadSaysALot):
+    def execute(self):
+        super().execute()
+        self.control_events.stop_event.wait(30)
+
+
+@pytest.mark.parametrize("agent", [ProcessSaysALot, ThreadSaysALot])
+def test_the_last_state_arrives_behind_many_messages(engine, agent):
+    engine.apply(JobSpec("queue", AgentTemplate(agent)))
+    wait_for(lambda: engine.workload("queue").result is not None)
+    wait_for(lambda: not engine.memory.agents)
+
+    assert engine.workload("queue").result is OutcomeKind.SUCCEEDED
+    (state,) = engine.reported_state()
+    assert (state.ended, state.values["pending"]) == (True, 0)
+
+
+@pytest.mark.parametrize("agent", [ProcessStopped, ThreadStopped])
+def test_a_stopped_agent_leaves_its_last_state(engine, agent):
+    engine.apply(JobSpec("queue", AgentTemplate(agent)))
+    states(engine)
+
+    engine.cancel("queue")
+    wait_for(lambda: engine.workload("queue").result is not None)
+    wait_for(lambda: not engine.memory.agents)
+
+    assert engine.workload("queue").result is OutcomeKind.CANCELLED
+    (state,) = engine.reported_state()
+    assert (state.ended, state.values["pending"]) == (True, 0)
+
+
 def test_the_state_of_a_job_stays_until_it_runs_again(engine):
     release = Event()
     gate = [False]
@@ -241,7 +311,8 @@ class Flooding(LoopingProcessAgent):
 
     @capability(description="Return the states reported and the messages waiting.")
     def look(self) -> list[int]:
-        return [self.done, self.msg_channel._unwritten.qsize()]  # type: ignore
+        link: Any = self._pyorchestrate_link
+        return [self.done, link._unwritten.qsize()]
 
 
 def test_an_agent_that_never_stops_reporting_does_not_flood(engine, monkeypatch):

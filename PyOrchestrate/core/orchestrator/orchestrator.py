@@ -46,7 +46,7 @@ from PyOrchestrate.core.orchestrator.runtime_monitor import TerminalAttempt
 from PyOrchestrate.core.orchestrator.memory import (
     AgentEntry,
     OMemory,
-    _queue_flavour,
+    _runs_in_a_thread,
 )
 from PyOrchestrate.core.orchestrator.lifecycle_manager import AgentLifecycleManager
 from PyOrchestrate.core.orchestrator.worker_pool import WorkerPoolScheduler
@@ -64,7 +64,7 @@ from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from PyOrchestrate.core.utilities.validation import check
 
 from PyOrchestrate.core.base.base import BaseClass
-from PyOrchestrate.core.utilities.agent_inbox import AgentInbox
+from PyOrchestrate.core.utilities.agent_line import AgentHub
 from PyOrchestrate.core.plugins.plugin_manager import PluginManager
 from PyOrchestrate.core.plugins.heartbeat import (
     OrchestratorHeartbeatPlugin,
@@ -379,7 +379,7 @@ class Orchestrator(BaseClass):
     Orchestrator class to manages the agents.
 
     The Orchestrator provides centralized event management and coordination for all agents.
-    Agents communicate with the orchestrator via message channels, and the orchestrator
+    Each agent communicates with the orchestrator through a line of its own, and the orchestrator
     handles all event processing and callback execution through its own event manager.
 
     This centralized approach eliminates event duplication and provides a single point
@@ -416,8 +416,8 @@ class Orchestrator(BaseClass):
         self.validate_config()
 
         self.memory = OMemory()
-        self.msg_channel = AgentInbox()
-        """What the agents send; each process agent has a pipe of its own."""
+        self.msg_channel = AgentHub()
+        """The lines with the agents, one for each attempt."""
 
         # Event store for history tracking
         event_store = EventStore(
@@ -469,6 +469,7 @@ class Orchestrator(BaseClass):
 
         self.capability_broker = CapabilityBroker(
             self.memory,
+            self.msg_channel,
             self.logger,
             service_max_pending=self.config.service_max_pending,
             history=event_store if self.config.history_max_calls else None,
@@ -561,11 +562,6 @@ class Orchestrator(BaseClass):
         entry = self.lifecycle_manager.register_agent(
             agent_class,
             name,
-            msg_channel=(
-                self.msg_channel
-                if _queue_flavour(agent_class) == "thread"
-                else self.msg_channel.open(key)
-            ),
             workload_ref=workload,
             workload_revision=revision.number,
         )
@@ -581,6 +577,10 @@ class Orchestrator(BaseClass):
             heartbeat = self.plugin_manager.get_plugin("heartbeat")
             if isinstance(heartbeat, OrchestratorHeartbeatPlugin):
                 plugin = heartbeat.inject_agent_heartbeat_plugin(plugin, agent_class)
+            # Not before, in the thread that every workload waits for: it may wait.
+            entry.kwargs["link"] = self.msg_channel.open(
+                key, process=not _runs_in_a_thread(agent_class)
+            )
             return config, plugin
 
         try:
@@ -613,14 +613,6 @@ class Orchestrator(BaseClass):
         except Exception as error:
             self.logger.error(f"Failed to record termination for '{name}': {error}")
         finally:
-            for channel in (entry.capability_channel, entry.service_replies):
-                if channel is not None:
-                    try:
-                        channel.discard()
-                    except Exception as error:
-                        self.logger.error(
-                            f"Failed to close a queue for '{name}': {error}"
-                        )
             self.message_router.retire_generation(name, terminal.key)
             self.memory.remove_agent(name)
 
