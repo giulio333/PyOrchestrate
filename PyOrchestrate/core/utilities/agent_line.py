@@ -458,9 +458,11 @@ class AgentHub:
         if not process:
             with self._lock:
                 self._refuse_if_closed()
-                link = self._threads[key] = ThreadLink(self, key)
-                return link
+                thread_link = self._threads[key] = ThreadLink(self, key)
+                return thread_link
         line = _Line(key)
+        # Made now: once the hub has the line, another thread may close it.
+        link = ProcessLink(line.theirs)
         try:
             with self._lock:
                 self._refuse_if_closed()
@@ -477,7 +479,7 @@ class AgentHub:
             line.close()
             raise
         self._waker.set()
-        return ProcessLink(line.theirs)
+        return link
 
     def tell(self, key: AttemptKey, msg: ServiceMessage) -> None:
         """Send a message to an agent, from any thread, without waiting for it.
