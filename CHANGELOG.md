@@ -88,6 +88,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Expected errors](https://pyorchestrate.mintlify.app/learn/agents/expected-errors), a
   new page.
 
+- The hooks of an agent do not have to call `super()` any more. The timer of a
+  `PeriodicAgent` and the inner orchestrator of a `PoolAgent` are made by
+  `super().setup()` or, without it, right after `setup()`, and the children of a pool are
+  stopped even if its `on_close()` fails. Agents that call `super()` work as before,
+  wherever the call is. `pyorchestrate agents` and the web console no longer report
+  `super-not-called`. See
+  [Lifecycle hooks](https://pyorchestrate.mintlify.app/learn/agents/lifecycle#lifecycle-hooks).
+
+- An agent has two names for its stop: `self.stopping` tells whether it was asked to stop,
+  and `self.wait_for_stop(timeout)` waits for that. They take the place of
+  `self.control_events.stop_event`, which still works. **Breaking** for an agent with an
+  attribute called `stopping`: assigning to it raises `AttributeError`, so rename it.
+
 - The history records every call to a Service, made by an agent, a Route, the CLI, an AI
   client or the console: who called what, how it ended and how long it took. The arguments of
   agents and Routes are not kept. The calls have a space of their own, the new setting

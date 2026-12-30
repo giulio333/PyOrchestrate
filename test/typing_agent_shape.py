@@ -7,8 +7,8 @@ project, including where the framework takes an agent class: `AgentEntry`,
 `OMemory.add_agent` and the lifecycle manager all expect
 `type[AgentProtocol]`.
 
-Every hook calls `super()` first, as the conventions require: an abstract hook
-whose body is trivial makes that call a `safe-super` error in annotated code.
+Every hook calls `super()`, as many agents do: an abstract hook whose body is
+trivial makes that call a `safe-super` error in annotated code.
 """
 
 from typing import TYPE_CHECKING

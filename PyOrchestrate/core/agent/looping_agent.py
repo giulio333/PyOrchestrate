@@ -95,9 +95,6 @@ class LoopingAgent(BaseAgent):
     - state_events: For managing the agent's internal state
     - control_events: For handling external commands
 
-    Warnings:
-        When overriding methods, always call the parent implementation using super().
-
     Notes:
         Derived classes must implement the `cycle` method to define their core logic.
         The `setup` method can be optionally overridden to perform initialization
@@ -179,8 +176,7 @@ class LoopingAgent(BaseAgent):
 
         Notes:
             This method must be implemented in derived classes. The base
-            implementation does nothing, so calling `super().cycle()` first, as
-            every lifecycle hook does, is safe.
+            implementation does nothing, so calling `super().cycle()` is safe.
 
         Returns:
             None

@@ -1,0 +1,313 @@
+"""The hooks of an agent work whether or not they call `super()`, and wherever."""
+
+from pathlib import Path
+from time import monotonic
+
+import pytest
+
+from PyOrchestrate import AgentTemplate, JobSpec, OutcomeKind
+from PyOrchestrate.agent import (
+    BaseProcessAgent,
+    BaseThreadAgent,
+    LoopingProcessAgent,
+    LoopingThreadAgent,
+    PeriodicProcessAgent,
+    PeriodicThreadAgent,
+    PoolProcessAgent,
+    PoolThreadAgent,
+)
+from test.test_internal_service import running_engine
+from test.test_workload_lifecycle import wait_for
+
+
+class Writes:
+    """Writes what happens in a file, which a process can do too."""
+
+    config: "BaseThreadAgent.Config"
+
+    def say(self, text: str) -> None:
+        with Path(getattr(self.config, "path")).open("a") as file:
+            file.write(f"{text}\n")
+
+    def setup(self) -> None:
+        self.say("setup")
+
+    def on_close(self) -> None:
+        self.say("on_close")
+
+
+class BaseWork(Writes):
+    def execute(self) -> None:
+        self.say("work")
+
+
+class LoopingWork(Writes):
+    def cycle(self) -> None:
+        self.say("work")
+
+
+class PeriodicWork(Writes):
+    def runner(self) -> None:
+        self.say("work")
+
+
+class PoolWork(Writes):
+    def pre_runner(self) -> None:
+        pass
+
+
+def silent(work: type, template: type) -> type:
+    """An agent whose hooks never call the template."""
+    name = f"Silent{template.__name__}"
+    settings = {"__annotations__": {"path": str}, "path": "", "__module__": __name__}
+    config = type("Config", (getattr(template, "Config"),), settings)
+    config.__qualname__ = f"{name}.Config"
+    members = {"Config": config, "__module__": __name__}
+    globals()[name] = made = type(name, (work, template), members)
+    return made
+
+
+SILENT = [
+    silent(BaseWork, BaseThreadAgent),
+    silent(BaseWork, BaseProcessAgent),
+    silent(LoopingWork, LoopingThreadAgent),
+    silent(LoopingWork, LoopingProcessAgent),
+    silent(PeriodicWork, PeriodicThreadAgent),
+    silent(PeriodicWork, PeriodicProcessAgent),
+]
+
+
+def run(agent: type, **settings: object):
+    with running_engine() as engine:
+        config = getattr(agent, "Config")(**settings)
+        engine.apply(JobSpec("job", AgentTemplate(agent, config)))
+        engine.join()
+        return engine.workload("job")
+
+
+@pytest.mark.parametrize("agent", SILENT, ids=lambda cls: cls.__name__)
+def test_an_agent_works_without_super(agent, tmp_path):
+    repeats = issubclass(agent, (LoopingThreadAgent, LoopingProcessAgent)) or (
+        issubclass(agent, (PeriodicThreadAgent, PeriodicProcessAgent))
+    )
+    limit = {"limit": 2} if repeats else {}
+    if issubclass(agent, (PeriodicThreadAgent, PeriodicProcessAgent)):
+        limit["execution_interval"] = 0.01
+    file = tmp_path / "said"
+
+    job = run(agent, path=str(file), **limit)
+
+    assert (job.result, job.reason) == (OutcomeKind.SUCCEEDED, None)
+    work = ["work"] * limit.get("limit", 1)
+    assert file.read_text().split() == ["setup", *work, "on_close"]
+
+
+# What the thread agents below did, in order: each test clears it.
+DONE: list[object] = []
+
+
+@pytest.fixture(autouse=True)
+def _clear_done():
+    DONE.clear()
+
+
+class Child(BaseThreadAgent):
+    def execute(self) -> None:
+        DONE.append("child")
+
+
+class Endless(BaseThreadAgent):
+    def execute(self) -> None:
+        self.wait_for_stop()
+
+
+class Fast(PoolThreadAgent.Config):
+    execution_interval = 0.02
+
+
+def alive(pool: PoolThreadAgent) -> int:
+    return sum(agent.is_alive() for agent in pool.orchestrator.memory.agents)
+
+
+class SilentPool(PoolThreadAgent):
+    class Config(Fast):
+        workloads = [JobSpec("child", Child)]
+
+    def setup(self) -> None:
+        DONE.append("setup")
+
+    def on_close(self) -> None:
+        DONE.append("on_close")
+
+
+def test_a_pool_works_without_super():
+    assert run(SilentPool).result is OutcomeKind.SUCCEEDED
+    assert DONE == ["setup", "child", "on_close"]
+
+
+class SilentProcessPool(PoolProcessAgent):
+    class Config(PoolProcessAgent.Config):
+        execution_interval = 0.02
+        workloads = [JobSpec("child", Child)]
+
+    def setup(self) -> None:
+        pass
+
+    def on_close(self) -> None:
+        pass
+
+
+def test_a_pool_in_a_process_works_without_super():
+    assert run(SilentProcessPool).result is OutcomeKind.SUCCEEDED
+
+
+class UsesTheOrchestrator(PoolThreadAgent):
+    class Config(Fast):
+        workloads = [JobSpec("child", Child)]
+
+    def setup(self) -> None:
+        DONE.append(self.orchestrator.workload("child").name)
+
+
+def test_a_pool_uses_its_orchestrator_in_setup_without_super():
+    assert run(UsesTheOrchestrator).result is OutcomeKind.SUCCEEDED
+    assert DONE == ["child", "child"]
+
+
+class PreparesFirst(PoolThreadAgent):
+    Config = Fast
+
+    def setup(self) -> None:
+        self.config.workloads = [JobSpec("child", Child)]
+        super().setup()
+
+
+def test_what_comes_before_super_in_setup_counts():
+    assert run(PreparesFirst).result is OutcomeKind.SUCCEEDED
+    assert DONE == ["child"]
+
+
+class SetsTheInterval(PeriodicThreadAgent):
+    class Config(PeriodicThreadAgent.Config):
+        execution_interval = 30
+        limit = 2
+
+    def setup(self) -> None:
+        self.interval = 0.01
+        super().setup()
+
+    def runner(self) -> None:
+        pass
+
+
+def test_an_interval_set_before_super_counts():
+    started = monotonic()
+    assert run(SetsTheInterval).result is OutcomeKind.SUCCEEDED
+    assert monotonic() - started < 15
+
+
+class ClosesLast(PoolThreadAgent):
+    class Config(Fast):
+        workloads = [JobSpec("endless", Endless)]
+        limit = 2
+
+    def on_close(self) -> None:
+        DONE.append(alive(self))
+        super().on_close()
+        DONE.append(alive(self))
+
+
+def test_the_children_live_until_super_in_on_close():
+    assert run(ClosesLast).result is OutcomeKind.SUCCEEDED
+    assert DONE == [1, 0]
+
+
+class FailsToClose(PoolThreadAgent):
+    class Config(Fast):
+        workloads = [JobSpec("endless", Endless)]
+        limit = 2
+
+    def on_close(self) -> None:
+        DONE.extend(self.orchestrator.memory.agents)
+        raise RuntimeError("cannot close")
+
+
+def test_the_children_stop_even_if_on_close_fails():
+    job = run(FailsToClose)
+
+    assert (job.result, job.reason) == (
+        OutcomeKind.FAILED,
+        "RuntimeError: cannot close",
+    )
+    (child,) = DONE
+    assert not getattr(child, "is_alive")()
+
+
+class FailsInSetup(PoolThreadAgent):
+    Config = Fast
+
+    def setup(self) -> None:
+        raise RuntimeError("no setup")
+
+    def on_close(self) -> None:
+        try:
+            DONE.append(self.orchestrator)
+        except RuntimeError as error:
+            DONE.append(str(error))
+
+
+def test_a_pool_that_failed_in_setup_opens_nothing_while_closing():
+    assert run(FailsInSetup).reason == "RuntimeError: no setup"
+    assert DONE == ["Orchestrator is not initialized"]
+
+
+class Waits(BaseThreadAgent):
+    def execute(self) -> None:
+        DONE.append((self.stopping, self.wait_for_stop(0.01)))
+        DONE.append((self.wait_for_stop(), self.stopping))
+
+
+class WaitsInAProcess(BaseProcessAgent):
+    def execute(self) -> None:
+        assert not self.stopping
+        assert self.wait_for_stop() and self.stopping
+
+
+def test_an_agent_waits_for_its_stop():
+    with running_engine() as engine:
+        engine.apply(JobSpec("thread", Waits))
+        engine.apply(JobSpec("process", WaitsInAProcess))
+        wait_for(lambda: len(DONE) == 1 and engine.workload("process").ready)
+        engine.cancel("thread")
+        engine.cancel("process")
+        wait_for(lambda: all(job.result is not None for job in engine.workloads()))
+        results = {job.result for job in engine.workloads()}
+
+    assert DONE == [(False, False), (True, True)]
+    assert results == {OutcomeKind.CANCELLED}
+
+
+@pytest.mark.parametrize(
+    ("gate", "before"),
+    [("setup_event", []), ("execute_event", ["setup"])],
+)
+def test_the_gates_of_an_agent_hold_it_without_super(gate, before):
+    class Gated(BaseThreadAgent):
+        def setup(self) -> None:
+            DONE.append("setup")
+
+        def execute(self) -> None:
+            DONE.append("execute")
+
+    agent = Gated("gated")
+    held = getattr(agent.control_events, gate)
+    held.clear()
+    agent.start()
+    try:
+        wait_for(lambda: DONE == before)
+        agent.join(0.2)
+        assert agent.is_alive() and DONE == before
+    finally:
+        held.set()
+    agent.join(10)
+    assert DONE == ["setup", "execute"]

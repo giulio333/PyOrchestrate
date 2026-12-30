@@ -575,7 +575,7 @@ Used by
   temp-disk
 
 Methods PyOrchestrate calls
-  setup()     from the template  Called once, before the work starts. Override it to initialize what the agent needs, calling super().setup() first.
+  setup()     from the template  Called once, before the work starts. Override it to initialize what the agent needs.
   runner()    agents.py:27       No docstring.
   on_stop()   from the template  Called when the agent is asked to stop, by whoever stops it.
   on_close()  from the template  Called last, in the agent itself. Override it to release what setup() opened.
@@ -614,7 +614,6 @@ riceve `404`.
 | `code` | Livello | Segnalato quando |
 |---|---|---|
 | `final-overridden` | `mistake`, o `warning` se chiama `super()` | È ridefinito un metodo con cui il template esegue l'agent, come `cycle()` in un PeriodicAgent: `runner()` non verrebbe mai chiamato |
-| `super-not-called` | `mistake` | Un metodo non chiama quello del template, che lì svolge la sua parte: `setup()` di ogni agent, `execute()` di un BaseAgent e `on_close()` di un PoolAgent |
 | `config-settings-missing` | `mistake` | `Config` non estende quella del template e le mancano alcune impostazioni |
 | `config-not-extended` | `warning` | Le ha tutte, ma non la loro validazione |
 | `docstrings-missing` | `tip` | La classe, il suo metodo obbligatorio o un suo metodo pubblico non ha una docstring |
@@ -622,8 +621,7 @@ riceve `404`.
 | `error-not-listed` | `tip` | Una capability solleva un [errore previsto](/it/learn/agents/expected-errors) che `errors` non elenca. Uno che arriva da un altro Service, o da una funzione esterna alla classe, non viene trovato |
 
 Viene controllato solo l'uso del template, e nel dubbio non viene segnalato nulla: una classe
-senza nulla da correggere può comunque essere sbagliata. Chiamare `super()` per primo in ogni
-hook resta la regola, anche dove il template non fa ancora nulla e questo comando tace.
+senza nulla da correggere può comunque essere sbagliata.
 
 ### Cosa non viene mostrato
 
@@ -792,8 +790,8 @@ l'interfaccia di comando e i plugin.
 <Warning>
   Un agent basato su thread non può essere terminato in modo forzato. Se ignora il suo
   `stop_event` sopravvive al timeout, viene messo in quarantena e registrato nel log come
-  `CRITICAL`; poiché non è un thread daemon, tiene attivo anche l'interprete. Rispetta sempre
-  `control_events.stop_event` negli agent basati su thread di lunga durata.
+  `CRITICAL`; poiché non è un thread daemon, tiene attivo anche l'interprete. Controlla sempre
+  `self.stopping` negli agent basati su thread di lunga durata.
 </Warning>
 
 ## Connettersi a un altro indirizzo

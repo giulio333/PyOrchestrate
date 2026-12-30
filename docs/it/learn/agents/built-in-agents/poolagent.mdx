@@ -28,12 +28,12 @@ Imposta `config_maps=(ConfigMapSpec("defaults", {"batch": 4}),)` per inizializza
 
 I figli possono [dipendere l'uno dall'altro](/it/learn/orchestrator/dependencies) con `depends_on`, in qualsiasi ordine. I nomi sono quelli del pool: uno che non è in `workloads`, o un ciclo, è un errore di configurazione.
 
-Il controller interno abilita l'uscita automatica dopo l'applicazione di tutte le specifiche figlie. Con un solo slot interno, il secondo Job attende la terminazione del primo tentativo. In modalità `DAEMON` il motore interno rimane aperto fino alla chiusura del pool. Ridefinisci `pre_runner()` o `post_runner()` per eseguire lavoro insieme alla supervisione. Quando ridefinisci setup o pulizia, chiama gli hook della classe genitore.
+Il controller interno abilita l'uscita automatica dopo l'applicazione di tutte le specifiche figlie. Con un solo slot interno, il secondo Job attende la terminazione del primo tentativo. In modalità `DAEMON` il motore interno rimane aperto fino alla chiusura del pool. Ridefinisci `pre_runner()` o `post_runner()` per eseguire lavoro insieme alla supervisione. In un tuo `setup()`, `self.orchestrator` è l'orchestrator interno. I figli vengono fermati subito dopo `on_close()`, oppure da `super().on_close()` se lo chiami.
 
 Consulta l'[API Agent](/api/agent) e la [guida al ciclo di vita dei workload](/it/learn/orchestrator/index).
 
 ## Controlla il tuo agent
 
 Mentre è in esecuzione, `pyorchestrate agents` mostra quali di questi metodi usa una
-classe e cosa correggere, per esempio un `super()` mancante. Consulta
+classe e cosa correggere. Consulta
 [`agents`](/it/cli/runtime-commands#agents).
