@@ -88,8 +88,10 @@ sequenceDiagram
     loop
         Agent->>Agent: cycle()
         Agent->>Agent: runner()
-        Agent->>Timer: wait(stop_event)
-        Timer-->>Agent: interval elapsed or stop requested
+        opt another cycle follows
+            Agent->>Timer: wait(stop_event)
+            Timer-->>Agent: interval elapsed or stop requested
+        end
     end
     Agent->>Agent: on_close()
     Agent->>Line: send(AgentClosing)
@@ -97,10 +99,11 @@ sequenceDiagram
     Agent->>StateEvents: close_event.set()
 ```
 
-A finite limit counts iterations. An exception that leaves `runner()` fails the
-attempt at once, without waiting for `execution_interval`: catch in `runner()` what
-the agent should survive, see [Errors and exceptions](/learn/agents/errors). A
-cooperative stop before the limit records cancellation. See the
+A finite limit counts iterations, and the agent ends right after the last one. An
+exception that leaves `runner()` fails the attempt at once, without waiting for
+`execution_interval`: catch in `runner()` what the agent should survive, see
+[Errors and exceptions](/learn/agents/errors). A cooperative stop before the limit
+records cancellation. See the
 [runtime monitor](/advanced/orchestrator-internals/runtime-monitor).
 
 ## Configuration
@@ -167,7 +170,7 @@ Marked as `@final` to prevent overriding in derived class. Implement the [runner
 @final
 ```
 
-This method defines the agent's work to be done in each iteration of the loop. It calls the `runner()` method and manages timing through `PeriodicTimer`.
+This method defines the agent's work to be done in each iteration of the loop. It calls the `runner()` method. If another iteration follows, the loop then waits for it through `PeriodicTimer`.
 
 <Warning title="Do not override">
 Marked as `@final` to prevent overriding in derived class. Implement the [runner](#runner) method instead.
@@ -212,7 +215,7 @@ To implement custom logic during the agent's shutdown, override the [on_stop](#o
 This method is called when the agent is stopped. It can be overridden to implement custom logic during the agent's shutdown.
 
 <Warning title="It does not run inside the agent">
-`on_stop()` is called by whoever calls `stop()`, which on the orchestrator path is the orchestrator itself — a different **thread** for a thread agent, and a different **process** for a process agent. In the process case it runs against a copy: closing a handle or setting an attribute on `self` there has no effect on the agent that is actually running.
+`on_stop()` is called by whoever calls `stop()`, which on the orchestrator path is the orchestrator itself — a different **thread** for a thread agent, and a different **process** for a process agent. In the process case it runs against a copy: closing a handle or setting an attribute on `self` there has no effect on the agent that is actually running, and what it sends with `report_progress()` or `send_message()` is dropped, with a warning on the console. Send it from `on_close()`.
 
 Put cleanup that must happen inside the agent in [on_close](#on_close), which runs in the agent's own context at the end of its lifecycle, or have the agent look at `self.stopping`.
 </Warning>

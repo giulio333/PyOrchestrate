@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING, Any
 
+from PyOrchestrate._install import install_command
 from PyOrchestrate.core.plugins.plugin_protocols import PluginProtocol
 
 if TYPE_CHECKING:
@@ -93,7 +94,8 @@ class PostgreSQLPlugin(PluginProtocol):
             import psycopg
         except ImportError:
             raise RuntimeError(
-                "Install PyOrchestrate[postgresql] to use PostgreSQL"
+                "PostgreSQLPlugin requires the 'postgresql' extra: "
+                f"{install_command('postgresql')}"
             ) from None
 
         try:

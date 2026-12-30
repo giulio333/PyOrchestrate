@@ -1,6 +1,5 @@
 """`required=` and `available` on the plugins that open an external resource."""
 
-import socket
 import subprocess
 import sys
 
@@ -19,6 +18,7 @@ from PyOrchestrate.core.plugins import (
     ZeroMQReqRep,
     ZeroMQRouterDealer,
 )
+from test.submitting import free_address
 
 # ZeroMQ has no such transport, so initialize() fails.
 _REFUSED = "nope://x"
@@ -77,12 +77,6 @@ def run_job(plugin) -> OutcomeKind:
     finally:
         engine.shutdown()
     return engine.workload("j").result
-
-
-def free_address() -> str:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return f"tcp://127.0.0.1:{probe.getsockname()[1]}"
 
 
 @pytest.mark.parametrize("name", _PLUGINS)

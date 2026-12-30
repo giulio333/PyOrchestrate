@@ -111,6 +111,8 @@ if TYPE_CHECKING:
         JobSpec("template", AgentTemplate(Sensor, Sensor.Config(threshold=5)), 2),
         DeploymentSpec("class", ThreadSensor, replicas=2),
         DeploymentSpec(name="template", template=AgentTemplate(Pool), replicas=1),
+        JobSpec("inputs", Job, config=Job.Config(), plugin=Job.Plugin()),
+        DeploymentSpec("inputs", Sensor, config=Sensor.Config(threshold=5)),
     ]
     # A spec made from a class still reads as a template.
     template: AgentTemplate = JobSpec("class", Sensor).template

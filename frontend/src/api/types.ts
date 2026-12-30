@@ -37,7 +37,6 @@ interface AgentState {
     alive: boolean;
     lifecycle_state: string;
     started: boolean;
-    in_queue: boolean;
 }
 
 export interface Agent extends AgentState {

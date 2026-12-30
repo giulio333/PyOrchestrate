@@ -132,7 +132,7 @@ must never depend on state or traffic, which `layout.test.ts` checks.
 
 ```bash
 uv sync --extra web      # dependencies, web extra and dev group into .venv
-uv run pytest
+uv run pytest -n auto
 ```
 
 Before pushing, run what CI runs — the four of them, in this order:
@@ -141,7 +141,7 @@ Before pushing, run what CI runs — the four of them, in this order:
 uv run black --check --diff .    # CI verifies formatting, it does not fix it
 uv run flake8 . --count --select=E9,F63,F7,F82,F401,F811,F841 --show-source --statistics
 uv run mypy                      # reads [tool.mypy]: the package must stay clean
-uv run pytest
+uv run pytest -n auto
 ```
 
 `black --check` fails the build; the style is pinned in `[tool.black]` (line
@@ -161,6 +161,11 @@ host: `uv run` does it by itself in the project venv.
 
 Prefer integration tests over mocks: start a real orchestrator with real agents
 and assert on the observable outcome.
+
+While working, run only the files of what you touched; `-n auto -m "not slow"` is the
+quick group, and the whole suite runs once, before pushing. Tests run in parallel: no
+fixed port (use the `address` fixture), no `sleep` that is only usually enough. The
+rules, and when to mark a test `slow`, are in "Tests" of `CONTRIBUTING.md`.
 
 ## Web console
 
@@ -227,7 +232,7 @@ at zero warnings.
   `pip install -e ".[web,mcp,manifest]"`.
 - **Extra `manifest`**: `pyyaml`, used solely by `PyOrchestrate/manifest/` and
   imported only when YAML is read or written, by the CLI or by the `/manifest` page.
-- **Group `dev`** (`[dependency-groups]`, PEP 735): pytest, black, flake8,
+- **Group `dev`** (`[dependency-groups]`, PEP 735): pytest, pytest-xdist, black, flake8,
   mypy, pylint, coverage, sphinx. `uv` installs it by default, so `uv run pytest`
   needs no flags. It replaced `requirements-dev.txt`.
 - `requirements.txt` is **generated**, never hand-edited. Regenerate it after

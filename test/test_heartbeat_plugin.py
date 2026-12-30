@@ -155,6 +155,12 @@ class TestHeartbeatInjectionKeepsAgentPlugins(unittest.TestCase):
         self.assertIn("marker", names)
         self.assertIn("heartbeat", names)
 
+    def test_injection_replaces_a_heartbeat_passed_as_none(self):
+        """Test None in the constructor does not hide the injected heartbeat."""
+        instance = self._apply("no_heartbeat", PluggedAgent.Plugin(heartbeat=None))
+
+        self.assertIn("heartbeat", self._plugin_names(instance))
+
     def test_agent_declared_heartbeat_is_not_overwritten(self):
         """Test an agent configuring its own heartbeat keeps that instance."""
         own = AgentHeartbeatTimerPlugin(enabled=True, send_every=1.5)

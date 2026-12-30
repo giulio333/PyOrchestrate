@@ -239,6 +239,8 @@ class Probe(LoopingThreadAgent):
 
 Anche il risultato viene controllato rispetto al tipo restituito dichiarato: un valore che non corrisponde al tipo, o che non è affatto JSON, viene restituito al chiamante come errore `500`.
 
+Un numero deve essere finito, perché JSON non ha `NaN` né gli infiniti. Se uno di questi è in un risultato, anche dentro una lista o una dataclass, il chiamante riceve un `500` che ne indica la posizione, per esempio `result.mean`; in un argomento è un `400`. Una capability che può non avere un valore da dare, come la media di nessuna lettura, dichiara `float | None` e restituisce `None`.
+
 Qualsiasi altro tipo, come `Any`, una union diversa da `T | None`, un `dict` con chiavi diverse da `str`, una `tuple`, un `set` o un tipo ricorsivo, viene rifiutato alla registrazione.
 
 ## Quando le capability sono disponibili

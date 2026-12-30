@@ -7,7 +7,8 @@ import re
 from string import Template
 import unicodedata
 
-REPOSITORY = "git+https://github.com/giulio333/PyOrchestrate.git"
+from PyOrchestrate._install import requirement
+
 DEFAULT_COMMAND_PORT = 5555
 GATEWAY_PORT = 8001
 
@@ -79,8 +80,7 @@ class ProjectOptions:
     @property
     def requirement(self) -> str:
         """PyOrchestrate with these extras, as an installer takes it."""
-        extras = f"[{','.join(self.extras)}]" if self.extras else ""
-        return f"PyOrchestrate{extras} @ {REPOSITORY}"
+        return requirement(*self.extras)
 
 
 class ProjectConflictError(Exception):

@@ -150,8 +150,8 @@ class TestPluginInstantiation(unittest.TestCase):
         plugin_with_value = MyPlugin(optional_plugin=override)
         self.assertEqual(plugin_with_value.optional_plugin.value, "provided")
 
-    def test_custom_attr_compatibility(self):
-        """Test that _custom_attr mechanism still works."""
+    def test_arguments_the_class_does_not_declare(self):
+        """Test that a container accepts any argument, declared or not."""
 
         class MyPlugin(BaseClassPlugin):
             default_plugin = MockPlugin("default")

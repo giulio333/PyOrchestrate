@@ -22,8 +22,8 @@ class PeriodicAgentConfig(LoopingAgentConfig):
         Class attributes store default values for the configuration parameters. If you want to change the default
         values, you can override them in the derived class or pass them as arguments to the constructor.
 
-        User-defined attributes follow the same pattern. They can be passed as arguments to the constructor or
-        overridden in the derived class.
+        User-defined attributes follow the same pattern: a derived class declares them, then constructor
+        arguments can override them.
 
     Examples:
         Creating a custom configuration for a PeriodicAgent:
@@ -123,7 +123,8 @@ class PeriodicAgent(LoopingAgent):
         """
         @final
 
-        Call `runner` once, then wait for the next execution or for a stop.
+        Call `runner` once. The loop then waits for the next execution or for a
+        stop, unless this was the last one of `limit`.
 
         Notes:
             An exception raised by `runner` ends the loop, without waiting, and
@@ -133,7 +134,11 @@ class PeriodicAgent(LoopingAgent):
             Do not override this method.
         """
         self.runner()
+
+    def _wait_next_cycle(self, started: float) -> None:
+        """Wait for the next execution, or for a stop."""
         self.timer.wait(self.control_events.stop_event)
+        super()._wait_next_cycle(started)
 
     @abstractmethod
     def runner(self) -> None:

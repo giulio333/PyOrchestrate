@@ -2,7 +2,6 @@
 
 import itertools
 import os
-import socket
 import threading
 import time
 from datetime import timedelta
@@ -23,6 +22,7 @@ from PyOrchestrate.core.plugins import (
 )
 from PyOrchestrate.core.plugins import testing
 from PyOrchestrate.core.plugins.testing import check_plugin
+from test.submitting import free_address
 
 _REFUSED = "nope://x"
 _COUNTER = itertools.count()
@@ -232,12 +232,6 @@ def test_the_pickle_is_only_for_process_agents():
     with pytest.raises(AssertionError, match="must support spawn"):
         check_plugin(Local)
     check_plugin(Local, process=False)
-
-
-def free_address() -> str:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return f"tcp://127.0.0.1:{probe.getsockname()[1]}"
 
 
 _ZEROMQ = {

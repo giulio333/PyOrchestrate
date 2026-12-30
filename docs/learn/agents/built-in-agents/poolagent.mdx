@@ -43,6 +43,11 @@ Override `pre_runner()` or `post_runner()` for work alongside supervision.
 In a `setup()` of yours, `self.orchestrator` is the inner orchestrator. The children
 are stopped right after `on_close()`, or by `super().on_close()` if you call it.
 
+The pool checks its inner engine every `execution_interval` seconds, and `limit` counts
+the checks. Right after the last one the pool closes and stops the children still
+running: with `limit=1`, as soon as it has applied them. Leave `limit` at `-1`, the
+default, to let them finish.
+
 See the [Agent API](/api/agent) and the [workload lifecycle guide](/learn/orchestrator/index).
 
 ## Check your agent

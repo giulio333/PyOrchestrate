@@ -8,11 +8,11 @@ PROJECT = Path(__file__).parent.parent / "examples" / "projects" / "online_shop"
 
 # A process of its own: the agents are imported as the `agents` package.
 DRIVER = """
-import threading, time
+import sys, threading, time
 from starter import build_shop
 from PyOrchestrate.client import request
 
-ADDRESS = "tcp://127.0.0.1:5751"
+ADDRESS = sys.argv[1]
 
 def send(command, args=None):
     return request(ADDRESS, command, args, sender="test", timeout=15.0)
@@ -25,6 +25,13 @@ def wait_for(condition):
     while not condition():
         assert time.monotonic() < deadline, "condition not met in time"
         time.sleep(0.2)
+
+def empty_warehouse():
+    # In one go: a piece at a time took 20 seconds.
+    left = invoke("warehouse", "add_stock", quantity=0)["data"]["result"]
+    if left:
+        invoke("warehouse", "take_stock", quantity=left)
+    return not left
 
 def order():
     return invoke("checkout", "place_order", quantity=1)
@@ -48,10 +55,7 @@ if __name__ == "__main__":
         wait_for(lambda: order()["status"] == "success")
         print("RESTOCKS AT START", shop.workload("restock-warehouse").attempts_started)
         shop.scale("customer", 0)
-        wait_for(
-            lambda: invoke("warehouse", "take_stock", quantity=1)["reason"]
-            == "out_of_stock"
-        )
+        wait_for(empty_warehouse)
         failed = order()
         print("FAILURE", failed["reason"], failed["error_data"])
         shop.run_job("restock-warehouse")
@@ -62,11 +66,11 @@ if __name__ == "__main__":
 """
 
 
-def test_the_shop_reports_a_failed_order_and_sells_again(tmp_path):
+def test_the_shop_reports_a_failed_order_and_sells_again(tmp_path, address):
     driver = tmp_path / "driver.py"
     driver.write_text(DRIVER)
     result = subprocess.run(
-        [sys.executable, str(driver)],
+        [sys.executable, str(driver), address],
         cwd=tmp_path,
         env={"PYTHONPATH": str(PROJECT)},
         capture_output=True,
