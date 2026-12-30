@@ -42,14 +42,17 @@ def _from_an_agent(record: "Record") -> bool:
     return not internal or record["level"].no >= logger.level("WARNING").no
 
 
-# What loguru would read as a color, as in its own documentation.
-_MARKUP = re.compile(r"\\?</?((?:[fb]g\s)?[^<>\s]*)>")
+# What loguru would read as a color, as in its own documentation. A backslash before it
+# makes it plain text, and another one before that takes it back.
+_MARKUP = re.compile(r"(\\*)(</?(?:[fb]g\s)?[^<>\s{}]*>)")
 
 
 def _literal(text: str) -> str:
     """Return a text to put in a format of loguru, to be shown as it is."""
-    plain = without_controls(text).replace("{", "{{").replace("}", "}}")
-    return _MARKUP.sub(lambda found: f"\\{found[0]}", plain)
+    plain = _MARKUP.sub(
+        lambda found: f"{found[1] * 2}\\{found[2]}", without_controls(text)
+    )
+    return plain.replace("{", "{{").replace("}", "}}")
 
 
 def _agent_format(record: "Record") -> str:

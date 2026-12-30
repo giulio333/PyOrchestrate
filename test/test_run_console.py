@@ -11,8 +11,10 @@ import subprocess
 import sys
 import time
 
+from loguru import logger
 import pytest
 
+from PyOrchestrate.utilities.logguru import _agent_format
 from test.test_manifest_cli import cli, environment, first_line, running
 
 AGENTS = """
@@ -98,6 +100,40 @@ def test_only_the_agents_and_what_goes_wrong_are_shown(project):
 
 def test_a_message_is_shown_as_it_is(project):
     assert "[red] <red> {braces} a < b [2Jcleared" in errors_of(project)
+
+
+@pytest.mark.parametrize("colors", [True, False])
+@pytest.mark.parametrize(
+    "text",
+    [
+        r"path C:\<name>\x",
+        r"grep '\<word\>'",
+        "<{name}>",
+        r"\<{name}>",
+        r"\\<red>",
+        r"\\\</red>",
+        r"\<fg #ff0000>",
+        "\\<b> <red> </> {<red>} <level>{message}</level> <\\red> \\",
+    ],
+)
+def test_what_loguru_would_read_as_a_color_is_text(text, colors):
+    written: list[str] = []
+    sink = logger.add(
+        written.append,
+        format=_agent_format,
+        filter=lambda record: record["extra"].get("name") == "odd-text",
+        colorize=colors,
+        catch=False,
+    )
+    try:
+        logger.bind(name="odd-text").opt(exception=ValueError(text)).error(text)
+    finally:
+        logger.remove(sink)
+
+    (line,) = written
+    plain = re.sub(r"\x1b\[\d+m", "", line)
+    margin = " " * plain.index(text)
+    assert plain.endswith(f"  {text}\n{margin}ValueError: {text}\n")
 
 
 @pytest.mark.parametrize("args", [[], ["--verbose"]])
