@@ -249,6 +249,8 @@ class AgentEntry:
         """Where what the agent writes goes. None when it is not collected."""
         self.log_pool: LogSource | None = None
         """The pool this agent is a child of."""
+        self.stop_timeout: float | None = None
+        """Seconds a process agent has to stop, once the orchestrator has died."""
 
         self.control_events = control_events
         self.state_events = state_events
@@ -529,11 +531,6 @@ class AgentEntry:
         instance.join(timeout=timeout)
         return True
 
-    @property
-    def start_cancel_requested(self) -> bool:
-        """Return whether startup cancellation was requested."""
-        return self._start_cancel_requested.is_set()
-
     def is_alive(self, attempt: AgentStartAttempt | None = None) -> bool:
         """
         Check if the agent instance is alive.
@@ -661,6 +658,8 @@ class AgentEntry:
                     process=instance.a_type == "process"
                 )
                 instance._attempt_key = attempt.key
+                if instance.a_type == "process":
+                    instance._pyorchestrate_stop_timeout = self.stop_timeout
                 if self.log_target is not None:
                     instance._pyorchestrate_logs = logs_for(
                         self.log_target,

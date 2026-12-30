@@ -580,22 +580,6 @@ test.describe('the page of a class in a process', () => {
     }
 });
 
-test.describe('the page of a class that forgets a call to its template', () => {
-    test.use({ options: { extras: ['hasty'] } });
-
-    test('says so beside the method, and among the checks', async ({ page, console }) => {
-        await page.emulateMedia({ colorScheme: 'light' });
-        await open(page, console, '/agents/__main__.Hasty');
-        const words = step(page, 'setup').getByText('super() not called', { exact: true });
-        await expect(words).toBeVisible();
-        await expect(words).toHaveCSS('color', 'rgb(217, 45, 32)');
-        await expect(step(page, 'cycle')).not.toContainText('not called');
-        const check = box(page, 'Checks').getByRole('listitem');
-        await expect(check).toContainText('Mistake');
-        await expect(check).toContainText('setup() does not call super().setup()');
-    });
-});
-
 test.describe('the page of a pool', () => {
     test.use({ options: { extras: ['crew'] } });
 

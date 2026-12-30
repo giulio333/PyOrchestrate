@@ -1,7 +1,5 @@
 """Expose a Service on localhost. Run with uv run --extra web python."""
 
-from time import monotonic, sleep
-
 from PyOrchestrate import (
     DeploymentSpec,
     GatewayConfig,
@@ -24,33 +22,22 @@ class ReportWorker(BaseThreadAgent):
 
 
 def main() -> None:
-    orchestrator = Orchestrator(
-        Orchestrator.Config(
-            enable_command_interface=False,
-            max_workers=1,
-            run_mode=RunMode.DAEMON,
-            gateway=GatewayConfig(
-                routes=[
-                    RouteSpec("reports", path="/reports", capabilities=["summarize"]),
-                ],
-            ),
-        )
+    config = Orchestrator.Config(
+        enable_command_interface=False,
+        max_workers=1,
+        run_mode=RunMode.DAEMON,
+        gateway=GatewayConfig(
+            routes=[
+                RouteSpec("reports", path="/reports", capabilities=["summarize"]),
+            ],
+        ),
     )
-    orchestrator.apply_service(ServiceSpec("reports", "report-workers"))
-    try:
-        orchestrator.start()
+    with Orchestrator(config) as orchestrator:
+        orchestrator.apply_service(ServiceSpec("reports", "report-workers"))
         orchestrator.apply(DeploymentSpec("report-workers", ReportWorker, 1))
-        deadline = monotonic() + 10
-        while not orchestrator.workload("report-workers").ready:
-            if monotonic() >= deadline:
-                raise TimeoutError("Report worker did not become ready")
-            sleep(0.01)
+        orchestrator.wait("report-workers", timeout=10)
+        # The block goes on until Ctrl+C.
         print("Reports Service ready at http://127.0.0.1:8001/reports", flush=True)
-        orchestrator.join()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        orchestrator.shutdown()
 
 
 if __name__ == "__main__":

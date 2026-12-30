@@ -180,7 +180,9 @@ config = Orchestrator.Config(
 `history_max_calls` è la capacità di un secondo ring buffer, solo per le chiamate ai Service
 (`CAPABILITY_INVOKED`): sono molte, e spingerebbero fuori gli eventi degli agent. Con `0` non
 vengono registrate. `EventStore.last(calls=False)` legge lo storico senza di loro.
-`history_payload_bytes` limita ogni valore conservato del payload.
+`history_payload_bytes` limita ogni valore conservato del payload, in byte di UTF-8. Un valore
+più lungo viene troncato fra due caratteri e finisce con `...`, puntini compresi nel limite. Il
+minimo è `7`, il carattere più lungo e i puntini: con meno, l'orchestrator non parte.
 
 L'archivio predefinito dell'orchestrator usa anche una policy per singolo agent per gli heartbeat:
 

@@ -18,22 +18,19 @@ class ReportAgent(BaseThreadAgent):
         super().execute()
         self.logger.info("Generating report")
 
-orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-orchestrator.start()
-orchestrator.apply(JobSpec("report", ReportAgent))
-orchestrator.join()
+with Orchestrator(Orchestrator.Config(enable_command_interface=False)) as orchestrator:
+    orchestrator.apply(JobSpec("report", ReportAgent))
+
 print(orchestrator.workload("report").result)
 ```
 
-`JobSpec` names the Job, says which agent to use and describes its execution. `start()` starts the orchestrator and `apply()` submits the Job. With the default configuration, `join()` waits for the work to finish and shuts down the orchestrator. Finally, `workload("report").result` shows the Job result.
+`JobSpec` names the Job, says which agent to use and describes its execution. The orchestrator starts when the `with` block begins, and `apply()` submits the Job. When the block ends, with the default configuration, it waits for the work to finish and shuts down. Finally, `workload("report").result` shows the Job result.
 
 ## Configure the agent
 
-An agent class passed on its own runs with its default settings. To change them, or to give the agent plugins or [ConfigMap](/learn/orchestrator/config-maps) values, wrap the class in an `AgentTemplate`:
+An agent class passed on its own runs with its default settings. To change them, pass a `config`:
 
 ```python
-from PyOrchestrate import AgentTemplate
-
 class TitledReport(BaseThreadAgent):
     class Config(BaseThreadAgent.Config):
         title: str = "Report"
@@ -45,7 +42,17 @@ class TitledReport(BaseThreadAgent):
         self.logger.info(f"Generating {self.config.title}")
 
 config = TitledReport.Config(title="Sales")
-orchestrator.apply(JobSpec("sales", AgentTemplate(TitledReport, config)))
+orchestrator.apply(JobSpec("sales", TitledReport, config=config))
+```
+
+A `plugin` and the [ConfigMap](/learn/orchestrator/config-maps) values, with `config_refs`, go in the same place, and all three work in a `DeploymentSpec` too. When several workloads share them, put them once in an [`AgentTemplate`](/api/orchestrator) and pass it in place of the class:
+
+```python
+from PyOrchestrate import AgentTemplate
+
+template = AgentTemplate(TitledReport, config)
+orchestrator.apply(JobSpec("first", template))
+orchestrator.apply(JobSpec("second", template))
 ```
 
 ## Manage workloads
@@ -55,10 +62,16 @@ Read the state of one workload with `workload(name)`, or retrieve all workloads 
 ```python
 orchestrator.cancel("report")       # Request cancellation of the Job
 orchestrator.run_job("report")      # Run it again, once it has ended
-orchestrator.scale("workers", 2)   # Request two Deployment replicas
+orchestrator.scale("workers", 2)    # Request two Deployment replicas
+orchestrator.wait("workers", 30)    # Wait for them, 30 seconds at most
 ```
 
-These calls refer to workloads already applied to a running orchestrator. An accepted request does not mean the operation has finished: agents start and stop asynchronously. Use `workload(name)` to check the latest state.
+These calls refer to workloads already applied to a running orchestrator. An accepted request does not mean the operation has finished: agents start and stop asynchronously. Use `workload(name)` to check the latest state, or wait for it with `wait(name, timeout)`:
+
+- for a Job, until its run has ended. The snapshot it returns has the `result`: a failure is not an exception;
+- for a Deployment, until all the replicas it wants are ready. It does not follow a [rollout](/learn/orchestrator/deployments#roll-out-a-revision).
+
+When the time is over it raises `TimeoutError`, with the reason if it is known.
 
 To start a workload only when others are ready or done, use [`depends_on`](/learn/orchestrator/dependencies).
 
@@ -69,6 +82,16 @@ To share non-sensitive configuration values between agents, use a [ConfigMap](/l
 Each attempt receives independent configuration and plugin copies. Agents running in separate processes require importable classes and inputs that support spawn; in scripts, start the orchestrator inside an `if __name__ == "__main__":` guard.
 
 Once assigned to a Job or Deployment, a name retains that type, and its state remains available, until you [remove the workload](/learn/orchestrator/deployments#remove-a-workload).
+
+## Start and stop
+
+A `with` block calls `start()` when it begins and `join()` when it ends. If an exception
+leaves the block, the agents are stopped and the exception goes on. A Deployment
+has no end, so the block of a program that has one ends with Ctrl+C, or when the program
+calls `shutdown()` inside it.
+
+You can also call `start()`, `join()` and `shutdown()` yourself, for example when they
+belong to different parts of a program.
 
 ## Capacity and shutdown
 
@@ -89,7 +112,7 @@ stop budget and returns the names of surviving threads or unfinished launches.
 Those attempts hold their slots until they settle.
 
 Ctrl+C makes `join()` stop the agents and return, without raising
-`KeyboardInterrupt`. A program that waits somewhere else has to call `shutdown()`:
-see [Ctrl+C](/cli/configuration#interrupting-from-the-terminal).
+`KeyboardInterrupt`. A program that waits somewhere else has to work in a `with` block,
+or to call `shutdown()`: see [Ctrl+C](/cli/configuration#interrupting-from-the-terminal).
 
 See the [Python API](/api/orchestrator) and [runtime commands](/cli/runtime-commands).

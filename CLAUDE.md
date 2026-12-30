@@ -88,12 +88,12 @@ Conventions that silently break things when ignored:
 
 - **A plugin follows `docs/learn/agents/plugins/writing-a-plugin.mdx`**; one shipped in
   `PyOrchestrate/core/plugins/` also the requirements in `CONTRIBUTING.md`.
-- **Call `super()` first in every lifecycle hook.** `BaseAgent.setup` and
-  `BaseAgent.execute` wait on the control events the orchestrator uses to
-  gate an agent, `PeriodicAgent.setup` creates the timer (without it the agent
-  dies on its first cycle) and `PoolAgent.setup` builds the inner
-  orchestrator; skipping the call, or making it last, breaks them. The abstract
-  `runner` and `cycle` do nothing in the base, but are called the same way.
+- **A hook works with or without `super()`, wherever the call is.** What a template
+  does in `setup` and `on_close`, such as the timer of `PeriodicAgent` and the inner
+  orchestrator of `PoolAgent`, goes in `_pyorchestrate_open` and
+  `_pyorchestrate_close`: they run once, called by the hook of the base class or,
+  after the hook, by `run()`. Never put it in the hook itself.
+  `test/test_hooks_without_super.py` checks both forms.
 - **Configuration goes in the inner `Config` class, plugins in the inner
   `Plugin` class**, both re-declared with their type annotation
   (`config: Config`, `plugin: Plugin`). This is the framework's public shape,

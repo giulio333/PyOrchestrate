@@ -33,7 +33,7 @@ Le stesse impostazioni si possono passare direttamente a `Orchestrator(...)`, se
 | `run_mode` | `RunMode` | `RunMode.STOP_ON_EMPTY` | Decide se l'orchestrator termina quando non resta lavoro |
 | `history_max_events` | `int` | `5000` | Capacità dello storico degli eventi |
 | `history_max_calls` | `int` | `5000` | Quante [chiamate ai Service](/it/learn/agents/capabilities#storico) conserva lo storico, a parte dagli altri eventi; con `0` non vengono registrate |
-| `history_payload_bytes` | `int` | `256` | Dimensione massima del payload conservato per ogni evento |
+| `history_payload_bytes` | `int` | `256` | Byte massimi di ogni valore nel `data` di un evento, almeno `7`; un valore più lungo viene troncato e finisce con `...` |
 | `service_max_pending` | `int` | `16` | [Chiamate a Service](/it/learn/agents/capabilities#chiamare-un-service-da-un-agent) che un agent può avere insieme in corso o in attesa di una replica; una in più viene rifiutata con `429`. Per `invoke` conta le chiamate di un tipo di client a un Service |
 | `logs_collect_level` | `str` | `"DEBUG"` | Livello minimo raccolto di [ciò che gli agent scrivono](/it/learn/config_and_validation#leggere-i-log-da-un-client) con il loro logger |
 | `logs_lines_per_agent` | `int` | `1000` | Righe di log tenute in memoria per ogni agent |
@@ -274,8 +274,8 @@ precedente. Un errore che arriva più tardi non viene rilevato dal rollout.
 
 Un agent basato su processo, sostituito o rimosso, che ignora l'arresto viene terminato
 dopo 10 secondi. Per un agent basato su thread non è possibile: finché non termina mantiene
-il suo slot worker e blocca il rollout, quindi fai in modo che rispetti
-`control_events.stop_event`.
+il suo slot worker e blocca il rollout, quindi fai in modo che controlli
+`self.stopping`.
 
 Se le risorse cambiano mentre il file viene controllato, il file viene rifiutato e non
 viene applicato nulla. Se l'orchestrator rifiuta una modifica a metà, per esempio perché si
@@ -506,7 +506,8 @@ Il segnale non interrompe il codice degli agent. Viene chiesto loro di fermarsi,
 programmi avviati da un agent, per esempio con `subprocess`.
 
 Un programma che attende altrove, e non in `join()`, riceve direttamente il
-`KeyboardInterrupt`. Chiama `shutdown()` in un `finally`:
+`KeyboardInterrupt`. Lavora in un [blocco `with`](/it/learn/orchestrator/index#avvio-e-arresto),
+che ferma gli agent e lascia proseguire l'eccezione, oppure chiama `shutdown()` in un `finally`:
 
 ```python
 import time
@@ -558,6 +559,21 @@ survivors = orchestrator.shutdown()
   Entrambi sono definitivi. Il pool di worker smette di accettare avvii, quindi un
   orchestrator arrestato non può essere riavviato: creane uno nuovo.
 </Warning>
+
+### Quando l'orchestrator muore
+
+`SIGKILL`, oppure un `SIGTERM` o un `SIGHUP` che il programma non gestisce, termina
+l'orchestrator prima che possa fermare i suoi agent. Gli agent basati su thread terminano con
+lui. Ogni agent basato su processo se ne accorge entro circa un secondo e si ferma da solo:
+`on_close()` viene eseguito e i suoi plugin vengono finalizzati. `on_stop()` non viene
+eseguito, perché appartiene al processo che non c'è più, e ciò che l'agent invia ancora
+all'orchestrator va perso.
+
+Un agent che non si è fermato dopo `agent_stop_timeout` viene terminato, senza `on_close()`. I
+programmi che ha avviato, per esempio con `subprocess`, no.
+
+Un `SIGTERM` o un `SIGHUP` che raggiunge anche gli agent, come quando si chiude un terminale,
+li termina subito, senza `on_close()`.
 
 ## Validazione
 

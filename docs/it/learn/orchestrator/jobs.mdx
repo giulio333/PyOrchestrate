@@ -51,7 +51,7 @@ class Import(BaseProcessAgent):
             self.report_progress(done)
 ```
 
-`progress` nello snapshot contiene l'ultimo valore. Ogni tentativo parte senza, e in un [PoolAgent](/it/learn/agents/built-in-agents/poolagent) conta solo ciò che riporta il pool stesso. Vedi [`BaseAgent`](/api/agent). Per mostrare altri valori, come le righe saltate, [riporta uno stato](/it/learn/agents/reported-state).
+`progress` nello snapshot contiene l'ultimo valore. Ogni tentativo parte senza, e in un [PoolAgent](/it/learn/agents/built-in-agents/poolagent) conta solo ciò che riporta il pool stesso. Per un ultimo valore quando il Job viene annullato, chiamalo in `on_close()`: l'[`on_stop()`](/it/learn/agents/built-in-agents/baseagent#on_stop) di un agent basato su processo non può inviare. Vedi [`BaseAgent`](/api/agent). Per mostrare altri valori, come le righe saltate, [riporta uno stato](/it/learn/agents/reported-state).
 
 ## Scegliere quando parte
 
@@ -71,8 +71,6 @@ Applica un Job con lo stesso nome per cambiarne l'agent, la configurazione o il 
 Qui la prima esecuzione fallisce per un URL sbagliato e la seconda riesce:
 
 ```python
-import time
-
 from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator, OutcomeKind
 from PyOrchestrate.agent import BaseThreadAgent
 
@@ -98,12 +96,7 @@ def download(url: str) -> JobSpec:
 orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
 orchestrator.start()
 orchestrator.apply(download("https://example.com/wrong"))
-
-deadline = time.monotonic() + 10
-while orchestrator.workload("download").result is None:
-    assert time.monotonic() < deadline, "the first run did not end"
-    time.sleep(0.1)
-failed = orchestrator.workload("download")
+failed = orchestrator.wait("download", timeout=10)
 assert failed.result is OutcomeKind.FAILED
 print(failed.reason)  # RuntimeError: 404 https://example.com/wrong
 
@@ -136,7 +129,7 @@ La [console web](/it/cli/web-interface#correggere-un-job) corregge un Job senza 
 
 L'esecuzione parte dall'inizio e conta i suoi tentativi da zero. I valori collegati a una [ConfigMap](/it/learn/orchestrator/config-maps) sono quelli pubblicati ora.
 
-Ogni esecuzione ha un proprio `workload_id` e prende il posto della precedente in `workload("report")`. La [cronologia degli eventi](/it/advanced/orchestrator-internals/event-bus) conserva gli eventi di tutte. Un programma che attende il risultato di una specifica esecuzione dovrebbe confrontare il `workload_id` con quello restituito da `apply()` o `run_job()`.
+Ogni esecuzione ha un proprio `workload_id` e prende il posto della precedente in `workload("report")`. La [cronologia degli eventi](/it/advanced/orchestrator-internals/event-bus) conserva gli eventi di tutte. `wait("report")` ritorna quando l'esecuzione aperta è terminata, anche se qualcuno ne avvia subito un'altra. Un programma che controlla da sé il risultato di una specifica esecuzione dovrebbe confrontare il `workload_id` con quello restituito da `apply()` o `run_job()`.
 
 `run_job` solleva un `ValueError`, e l'ultimo risultato viene conservato, quando:
 

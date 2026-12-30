@@ -29,7 +29,6 @@ from PyOrchestrate.core.agent import (
     BaseProcessAgent,
     BaseThreadAgent,
     LoopingProcessAgent,
-    LoopingThreadAgent,
     PeriodicThreadAgent,
     PoolThreadAgent,
 )
@@ -225,18 +224,6 @@ def newer_ticker() -> type[PeriodicThreadAgent]:
     return NewerTicker
 
 
-class Hasty(LoopingThreadAgent):
-    """Starts without waiting for the orchestrator."""
-
-    def setup(self):
-        """Forget the call to the template, which is the mistake to show."""
-
-    def cycle(self):
-        """Wait a little."""
-        super().cycle()
-        self.control_events.stop_event.wait(0.2)
-
-
 # What the writer is to write next: a level and a message.
 SAID: queue.SimpleQueue[tuple[str, str]] = queue.SimpleQueue()
 
@@ -334,9 +321,6 @@ EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
     "twins": lambda engine: [
         engine.apply(JobSpec(name, AgentTemplate(Report))) for name in ("Twin", "twin")
     ],
-    "hasty": lambda engine: engine.apply(
-        DeploymentSpec("hasty", AgentTemplate(Hasty), 1)
-    ),
     "markup": lambda engine: engine.apply(JobSpec("markup", AgentTemplate(Markup))),
     "manual": lambda engine: engine.apply(
         JobSpec("on-demand", AgentTemplate(Report), start="manual")

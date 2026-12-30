@@ -8,6 +8,13 @@ limits occupied thread and process attempts. `agent_start_timeout` covers
 construction and startup acknowledgement, and `agent_stop_timeout` sets the
 cooperative wait for shutdown.
 
+`check_interval` is how often the engine looks for agents that have ended: every `0.05`
+seconds, unless you change it. A longer interval saves a little CPU, but everything that
+follows the end of an agent comes later: the release of its worker slot, a retry, a
+rollout, the workloads that depend on it and the return of `join()`. `shutdown()` does
+not wait for it. See
+[The interval between checks](/advanced/orchestrator-internals/runtime-monitor#the-interval-between-checks).
+
 With `RunMode.STOP_ON_EMPTY`, calling `join()` arms automatic exit after all
 accepted workload work has settled. Use `RunMode.DAEMON` for a service that
 should continue accepting workloads while idle.

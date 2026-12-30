@@ -48,6 +48,11 @@ from PyOrchestrate.core.workloads.state import (
     WorkloadSnapshot,
     WorkloadState,
 )
+from PyOrchestrate.core.workloads.waits import (
+    WorkloadWaits,
+    describe_delay,
+    has_arrived,
+)
 
 logger = getLogger(__name__)
 _Result = TypeVar("_Result")
@@ -94,6 +99,7 @@ class WorkloadController:
         self.drained = Event()
         self.drained.set()
         self.snapshots: tuple[WorkloadSnapshot, ...] = ()
+        self._waits = WorkloadWaits(self._end_of_wait)
         self.config_maps: Mapping[str, AcceptedConfigMap] = MappingProxyType({})
         self.deployments: Mapping[str, AcceptedDeployment] = MappingProxyType({})
         """Published with the snapshots, without the ones being removed."""
@@ -195,6 +201,26 @@ class WorkloadController:
             if snapshot.name == name:
                 return snapshot
         raise KeyError(name)
+
+    def wait(self, name: str, timeout: float | None = None) -> WorkloadSnapshot:
+        """Block until a Job has ended or a Deployment is ready; see `Orchestrator`."""
+        snapshot = self._waits.wait(name, timeout)
+        if snapshot is None:
+            assert timeout is not None
+            raise TimeoutError(describe_delay(self.inspect(name), timeout))
+        return snapshot
+
+    def _end_of_wait(self, name: str) -> WorkloadSnapshot | None:
+        snapshot = self.inspect(name)
+        if has_arrived(snapshot):
+            return snapshot
+        if snapshot.runs_started == 0:
+            raise ValueError(f"Job {name!r} has never been run")
+        is_job = snapshot.desired_replicas is None
+        # The open run of a Job ends with the engine: it has a result to give.
+        if self.closed.is_set() and (not is_job or self.drained.is_set()):
+            raise RuntimeError("The orchestrator is shutting down")
+        return None
 
     def apply(
         self,
@@ -550,6 +576,7 @@ class WorkloadController:
                 self.closed.set()
         if not self._attempts:
             self.drained.set()
+        self._waits.published()
 
     def _instances_that_count(self) -> frozenset[UUID]:
         states = self._states.values()

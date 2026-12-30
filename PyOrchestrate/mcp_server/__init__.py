@@ -8,7 +8,8 @@ command sent to the orchestrator's command interface, the same one the CLI and
 the web interface use, and the orchestrator's ``allowed_commands`` decide what
 is permitted.
 
-Requires the ``mcp`` extra: ``pip install "PyOrchestrate[mcp]"``.
+Requires the ``mcp`` extra:
+``pip install "PyOrchestrate[mcp] @ git+https://github.com/giulio333/PyOrchestrate.git"``.
 """
 
 from PyOrchestrate.mcp_server.server import create_server

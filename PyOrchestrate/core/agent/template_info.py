@@ -4,13 +4,11 @@ The sentences are written for a person looking at an agent class; the docstrings
 of the templates are for whoever writes one.
 """
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from multiprocessing.process import BaseProcess
 import os
 from pathlib import Path
 import sys
-from types import FunctionType
 from typing import Generic, Protocol
 
 _FRAMEWORK = "PyOrchestrate"
@@ -43,7 +41,7 @@ _RELEASE = "Override it to release what setup() opened"
 _SETUP = Hook(
     "setup",
     "Called once, before the work starts. Override it to initialize what the agent "
-    "needs, calling super().setup() first.",
+    "needs.",
 )
 _ON_CLOSE = Hook("on_close", f"Called last, in the agent itself. {_RELEASE}.")
 _ON_STOP = {
@@ -97,7 +95,8 @@ _WORK = {
 _CLOSES = {
     "pool": Hook(
         "on_close",
-        f"Stops the inner orchestrator. {_RELEASE}, calling super().on_close().",
+        f"Called last, in the agent itself. {_RELEASE}: the inner orchestrator is "
+        "stopped after it.",
     )
 }
 _MANAGED = ("run", "stop", "execute", "cycle", "runner")
@@ -175,16 +174,3 @@ def user_classes(cls: type) -> tuple[type, ...]:
         and base not in (Generic, Protocol)
         and not _is_standard(base)
     )
-
-
-def framework_method(cls: type, name: str) -> tuple[type, Callable] | None:
-    """Return the method of the framework a class inherits, and where it is.
-
-    Args:
-        cls: The agent class.
-        name: The method, whether or not the user overrides it.
-    """
-    for base in cls.__mro__:
-        if is_framework(base) and isinstance(vars(base).get(name), FunctionType):
-            return base, vars(base)[name]
-    return None

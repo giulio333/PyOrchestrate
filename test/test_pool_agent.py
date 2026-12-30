@@ -109,9 +109,7 @@ class TestPoolAgentSetup(unittest.TestCase):
         self.assertIsNone(pool.orchestrator.command_interface)
 
     def test_inner_orchestrator_uses_the_configured_config(self):
-        inner_config = OrchestratorConfig(
-            max_workers=3, enable_command_interface=False, check_interval=0.5
-        )
+        inner_config = OrchestratorConfig(max_workers=3, enable_command_interface=False)
         pool = self.make_pool("pool", orchestrator_config=inner_config)
         pool.setup()
 
@@ -153,14 +151,16 @@ class LongLivedChild(LoopingThreadAgent):
 class TestPoolAgentTeardown(unittest.TestCase):
     """Covers what happens to the inner orchestrator when the pool closes."""
 
-    def make_pool(self, names: list[str], limit: int) -> PoolThreadAgent:
+    def make_pool(
+        self, names: list[str], limit: int, interval: float = 0.05
+    ) -> PoolThreadAgent:
         entries = [
             DeploymentSpec(name, AgentTemplate(LongLivedChild), 1) for name in names
         ]
 
         class Pool(PoolThreadAgent):
             class Config(PoolThreadAgent.Config):
-                execution_interval = 0.05
+                execution_interval = interval
                 workloads = entries
 
             config: Config
@@ -184,6 +184,19 @@ class TestPoolAgentTeardown(unittest.TestCase):
         pool.join(timeout=10)
 
         self.assertFalse(pool.orchestrator.message_router.is_running())
+
+    def test_a_pool_ends_with_its_last_run(self):
+        """Test a pool at its limit does not wait for another interval."""
+        pool = self.make_pool(["a"], limit=1, interval=60)
+        pool.start()
+        pool.join(timeout=10)
+        ended = not pool.is_alive()
+        pool.stop()
+        pool.join(timeout=10)
+
+        self.assertTrue(ended)
+        for entry in pool.orchestrator.memory.agents:
+            self.assertFalse(entry.is_alive(), f"{entry.name} outlived the pool")
 
     def test_on_close_without_setup_is_harmless(self):
         """Test closing a pool whose setup never ran does not raise."""

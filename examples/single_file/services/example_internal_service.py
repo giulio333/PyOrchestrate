@@ -3,8 +3,6 @@
 Run with: uv run python examples/single_file/services/example_internal_service.py
 """
 
-from time import monotonic, sleep
-
 from PyOrchestrate import (
     DeploymentSpec,
     JobSpec,
@@ -34,29 +32,18 @@ class ReportClient(BaseThreadAgent):
 
 
 def main():
-    orchestrator = Orchestrator(
-        Orchestrator.Config(enable_command_interface=False, max_workers=2)
-    )
-    # Publish a stable name that resolves to the workload's ready replica.
-    orchestrator.apply_service(ServiceSpec(name="reports", workload="report-workers"))
-    orchestrator.start()
-    try:
+    config = Orchestrator.Config(enable_command_interface=False, max_workers=2)
+    with Orchestrator(config) as orchestrator:
+        # Publish a stable name that resolves to the workload's ready replica.
+        orchestrator.apply_service(ServiceSpec("reports", workload="report-workers"))
         orchestrator.apply(DeploymentSpec("report-workers", ReportWorker, 1))
-        deadline = monotonic() + 10
-        while not orchestrator.workload("report-workers").ready:
-            if monotonic() >= deadline:
-                raise TimeoutError("Report worker did not become ready")
-            sleep(0.01)
+        orchestrator.wait("report-workers", timeout=10)
 
         orchestrator.apply(JobSpec("report-client", ReportClient))
-        deadline = monotonic() + 10
-        while (result := orchestrator.workload("report-client").result) is None:
-            if monotonic() >= deadline:
-                raise TimeoutError("Report client did not finish")
-            sleep(0.01)
-        if result is not OutcomeKind.SUCCEEDED:
-            raise RuntimeError(f"Report client ended with {result.value}")
-    finally:
+        client = orchestrator.wait("report-client", timeout=10)
+        if client.result is not OutcomeKind.SUCCEEDED:
+            raise RuntimeError(f"Report client failed: {client.reason}")
+        # The worker has no end of its own: without this the block would wait for it.
         orchestrator.shutdown()
 
 

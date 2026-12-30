@@ -110,6 +110,18 @@ def _run_cli(*args, cwd):
     )
 
 
+def test_the_table_of_ps_has_a_line_for_each_agent():
+    agent = {"agent_name": "worker", "alive": True, "started": True}
+    output = OutputFormatter._format_agent_list(
+        {"agents": [agent], "running_count": 1, "max_workers": 5, "waiting_count": 2}
+    )
+
+    lines = [line.split() for line in output.splitlines()]
+    assert lines[1] == ["Waiting", "in", "queue:", "2"]
+    assert lines[3] == ["Name", "Status", "Started"]
+    assert lines[5:] == [["worker", "ALIVE", "YES"]]
+
+
 def test_history_type_option_is_forwarded_as_event_name():
     parser = ArgumentParser.create_parser()
     args = parser.parse_args(["history", "--type", "AGENT_STARTED", "--last", "5"])
@@ -140,6 +152,30 @@ def test_history_can_leave_out_the_calls():
     args = parser.parse_args(["history"])
     ArgumentParser.prepare_command_from_args(args)
     assert args.command == ["history"]
+
+
+@pytest.mark.parametrize(
+    "option", [("--last", "5"), ("--type", "agent_ready"), ("--after-seq", "3")]
+)
+def test_history_stats_refuses_the_options_that_choose_events(option, capsys):
+    """It counts everything since the start, and took them without using them."""
+    parser = ArgumentParser.create_parser()
+
+    parser.parse_args(["history", *option])
+    with pytest.raises(SystemExit) as refused:
+        parser.parse_args(["history-stats", *option])
+
+    assert refused.value.code == 2
+    assert f"unrecognized arguments: {' '.join(option)}" in capsys.readouterr().err
+
+
+def test_history_stats_can_count_the_events_of_one_agent():
+    args = ArgumentParser.create_parser().parse_args(
+        ["history-stats", "--agent", "worker"]
+    )
+    ArgumentParser.prepare_command_from_args(args)
+
+    assert args.command == ["history-stats", json.dumps({"agent": "worker"})]
 
 
 def test_history_table_tells_how_many_calls_are_kept():
@@ -322,7 +358,6 @@ def _serve_sensors(agent_class=Sensors, **config):
             run_mode=RunMode.DAEMON,
             enable_command_interface=True,
             command_zmq_address=address,
-            check_interval=0.1,
             **config,
         ),
         name="cli_capabilities",

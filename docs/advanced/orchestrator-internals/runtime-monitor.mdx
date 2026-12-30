@@ -26,6 +26,32 @@ its reservation. A running system advances without a caller waiting on it.
 During shutdown, a survivor can keep its slot and finish local accounting
 after the router and event listeners close.
 
+## The interval between checks
+
+The monitor checks the attempts every `Orchestrator.Config.check_interval` seconds, `0.05`
+by default. Until the next check, an agent that has ended keeps its slot and its workload
+counts it as active. A longer interval saves a little CPU, and delays by up to its length:
+
+- the release of the worker slot, and the start of an agent that waits for one;
+- the retry of a Job, the replacement of a replica and each step of a rollout;
+- the end of a `cancel()`, of a `remove()` and of a `scale()` to fewer replicas;
+- the workloads that depend on the one that ended;
+- the return of `join()` with `RunMode.STOP_ON_EMPTY`, and of `wait()` on a Job;
+- the `AGENT_TERMINATED` and `AGENT_ERROR` events, in the callbacks and in the history;
+- the `502` answer to the calls in progress on an agent that crashed;
+- the report of a startup that exceeds `agent_start_timeout`.
+
+The delays add up. With `check_interval=1`, two short Jobs of which the second depends on
+the first take about two seconds, instead of two tenths of a second.
+
+The heartbeat plugin expects a heartbeat until the monitor notices the end. With an
+interval longer than its timeout, it can report `AGENT_TIMEOUT` for an agent that ended
+normally. The `check_interval` of that plugin is another setting.
+
+What an agent says while it runs, such as that it is ready, does not wait for a check.
+Neither does the end of the orchestrator: `shutdown()`, `stop()` and Ctrl+C in `join()` wake
+the monitor, which from then on checks at least every `0.05` seconds.
+
 ## Outcome types
 
 | Type | Meaning |

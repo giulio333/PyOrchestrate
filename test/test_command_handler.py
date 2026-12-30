@@ -70,6 +70,16 @@ def test_ps_reports_lifecycle_state_for_registered_agents(handler):
     assert states == {"consumer": "running", "producer": "running"}
 
 
+def test_no_answer_says_that_an_agent_is_in_a_queue(handler):
+    """What waits for a slot has no agent yet: a workload counts it, as `queued`."""
+    listed = handler.execute_command("ps", [])["agents"]
+    measured = handler.execute_command("stats", [])["agents"]
+    one = handler.execute_command("status", ["consumer"])
+
+    assert len(listed) == len(measured) == 2
+    assert not any("in_queue" in agent for agent in [*listed, *measured, one])
+
+
 def test_stats_reuses_the_same_process_handle_across_calls(handler):
     pid = os.getpid()
 

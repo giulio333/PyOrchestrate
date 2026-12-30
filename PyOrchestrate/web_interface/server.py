@@ -194,6 +194,7 @@ class PyOrchestrateWebServer:
     def _setup_routes(self):
         """Setup API routes."""
         auth_dependency = self._setup_auth()
+        protected = [Depends(auth_dependency)] if auth_dependency is not None else []
         add_page_routes(self.app)
         add_manifest_routes(
             self.app,
@@ -209,40 +210,23 @@ class PyOrchestrateWebServer:
             auth=auth_dependency,
         )
 
-        @self.app.get("/api/health")
-        async def health_check(
-            token: Optional[str] = (
-                Depends(auth_dependency) if auth_dependency else None
-            ),
-        ):
+        @self.app.get("/api/health", dependencies=protected)
+        async def health_check():
             """Health check endpoint."""
             return {"status": "healthy", "service": "pyorchestrate-web"}
 
-        @self.app.get("/api/orchestrator/status")
-        def get_orchestrator_status(
-            token: Optional[str] = (
-                Depends(auth_dependency) if auth_dependency else None
-            ),
-        ):
+        @self.app.get("/api/orchestrator/status", dependencies=protected)
+        def get_orchestrator_status():
             """Get orchestrator status."""
             return JSONResponse(self.orchestrator_client.send_command("status"))
 
-        @self.app.get("/api/agents")
-        def list_agents(
-            token: Optional[str] = (
-                Depends(auth_dependency) if auth_dependency else None
-            ),
-        ):
+        @self.app.get("/api/agents", dependencies=protected)
+        def list_agents():
             """List all agents and their status."""
             return JSONResponse(self.orchestrator_client.send_command("ps"))
 
-        @self.app.get("/api/agents/{agent_name}")
-        def get_agent_status(
-            agent_name: str,
-            token: Optional[str] = (
-                Depends(auth_dependency) if auth_dependency else None
-            ),
-        ):
+        @self.app.get("/api/agents/{agent_name}", dependencies=protected)
+        def get_agent_status(agent_name: str):
             """Get status of a specific agent."""
             return JSONResponse(
                 self.orchestrator_client.send_command("status", [agent_name])
@@ -263,73 +247,51 @@ class PyOrchestrateWebServer:
 
         # A name may hold slashes, so it takes the rest of the path. The second
         # address is here or `{name:path}` would take it as an empty name.
-        @self.app.get("/api/workloads")
-        @self.app.get("/api/workloads/", include_in_schema=False)
-        def list_workloads(
-            token: Optional[str] = (
-                Depends(auth_dependency) if auth_dependency else None
-            ),
-        ):
+        @self.app.get("/api/workloads", dependencies=protected)
+        @self.app.get(
+            "/api/workloads/", dependencies=protected, include_in_schema=False
+        )
+        def list_workloads():
             return workload_response("list_workloads", [])
 
-        @self.app.get("/api/workloads/{name:path}")
-        def workload_status(
-            name: str,
-            token: Optional[str] = (
-                Depends(auth_dependency) if auth_dependency else None
-            ),
-        ):
+        @self.app.get("/api/workloads/{name:path}", dependencies=protected)
+        def workload_status(name: str):
             return workload_response("workload_status", [name])
 
-        @self.app.post("/api/workloads/{name:path}/scale")
-        def scale_workload(
-            name: str,
-            body: ScaleRequest,
-            token: Optional[str] = (
-                Depends(auth_dependency) if auth_dependency else None
-            ),
-        ):
+        @self.app.post("/api/workloads/{name:path}/scale", dependencies=protected)
+        def scale_workload(name: str, body: ScaleRequest):
             return workload_response(
                 "scale_workload", [name, body.replicas], write=True
             )
 
-        @self.app.post("/api/workloads/{name:path}/cancel", openapi_extra=_EMPTY_BODY)
-        def cancel_job(
-            name: str,
-            token: Optional[str] = (
-                Depends(auth_dependency) if auth_dependency else None
-            ),
-        ):
+        @self.app.post(
+            "/api/workloads/{name:path}/cancel",
+            dependencies=protected,
+            openapi_extra=_EMPTY_BODY,
+        )
+        def cancel_job(name: str):
             return workload_response("cancel_job", [name], write=True)
 
-        @self.app.post("/api/workloads/{name:path}/run", openapi_extra=_EMPTY_BODY)
-        def run_job(
-            name: str,
-            token: Optional[str] = (
-                Depends(auth_dependency) if auth_dependency else None
-            ),
-        ):
+        @self.app.post(
+            "/api/workloads/{name:path}/run",
+            dependencies=protected,
+            openapi_extra=_EMPTY_BODY,
+        )
+        def run_job(name: str):
             return workload_response("run_job", [name], write=True)
 
-        @self.app.get("/api/orchestrator/stats")
-        def get_stats(
-            token: Optional[str] = (
-                Depends(auth_dependency) if auth_dependency else None
-            ),
-        ):
+        @self.app.get("/api/orchestrator/stats", dependencies=protected)
+        def get_stats():
             """Get real-time orchestrator and agent statistics."""
             return JSONResponse(self.orchestrator_client.send_command("stats"))
 
-        @self.app.get("/api/history")
+        @self.app.get("/api/history", dependencies=protected)
         def get_event_history(
             last: Optional[int] = None,
             agent: Optional[str] = None,
             event_type: Optional[str] = None,
             after_seq: Optional[int] = None,
             calls: Optional[bool] = None,
-            token: Optional[str] = (
-                Depends(auth_dependency) if auth_dependency else None
-            ),
         ):
             """Get event history with optional filtering."""
             params: Dict[str, Any] = {}
@@ -347,13 +309,8 @@ class PyOrchestrateWebServer:
             args = [json.dumps(params)] if params else []
             return JSONResponse(self.orchestrator_client.send_command("history", args))
 
-        @self.app.get("/api/history/stats")
-        def get_history_stats(
-            agent: Optional[str] = None,
-            token: Optional[str] = (
-                Depends(auth_dependency) if auth_dependency else None
-            ),
-        ):
+        @self.app.get("/api/history/stats", dependencies=protected)
+        def get_history_stats(agent: Optional[str] = None):
             """Get aggregated event statistics."""
             params = {}
             if agent is not None:
