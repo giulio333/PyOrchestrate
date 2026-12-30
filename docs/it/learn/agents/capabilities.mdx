@@ -122,7 +122,6 @@ class Sensors(PeriodicThreadAgent):
     config: Config
 
     def runner(self) -> None:
-        super().runner()
         GARDEN.dry_out()
 
     @capability(description="Current soil moisture per garden zone, in percent.")
@@ -136,12 +135,10 @@ class Valve(LoopingThreadAgent):
     """Keeps the requested zones watered until their time runs out."""
 
     def setup(self) -> None:
-        super().setup()
         self._lock = threading.Lock()
         self._open_until: dict[str, float] = {}
 
     def cycle(self) -> None:
-        super().cycle()
         now = time.time()
         with self._lock:
             zones = [zone for zone, until in self._open_until.items() if until > now]
@@ -165,12 +162,11 @@ class Valve(LoopingThreadAgent):
         return f"Valve of zone {zone} open for {seconds} s"
 
 
-orchestrator = Orchestrator(name="garden")
-orchestrator.start()
-orchestrator.apply_service(ServiceSpec("sensors", workload="sensors"))
-orchestrator.apply_service(ServiceSpec("valve", workload="valve"))
-orchestrator.apply(DeploymentSpec("sensors", Sensors, 1))
-orchestrator.apply(DeploymentSpec("valve", Valve, 1))
+with Orchestrator(name="garden") as orchestrator:
+    orchestrator.apply_service(ServiceSpec("sensors", workload="sensors"))
+    orchestrator.apply_service(ServiceSpec("valve", workload="valve"))
+    orchestrator.apply(DeploymentSpec("sensors", Sensors))
+    orchestrator.apply(DeploymentSpec("valve", Valve))
 ```
 
 Il decoratore accetta tre impostazioni; consulta il [riferimento API](/api/capabilities) per la firma completa:
@@ -219,7 +215,7 @@ Gli argomenti vengono controllati rispetto allo schema prima che la richiesta ra
 from dataclasses import dataclass
 from typing import Literal
 
-from PyOrchestrate.agent import LoopingThreadAgent, capability
+from PyOrchestrate.agent import BaseThreadAgent, capability
 
 
 @dataclass
@@ -228,9 +224,9 @@ class Reading:
     moisture: float
 
 
-class Probe(LoopingThreadAgent):
-    def cycle(self) -> None:
-        super().cycle()
+class Probe(BaseThreadAgent):
+    def execute(self) -> None:
+        self.wait_for_stop()
 
     @capability(description="Reads the soil moisture of one zone, in percent.")
     def read(self, zone: Literal["A", "B"], averaged: bool = False) -> Reading:

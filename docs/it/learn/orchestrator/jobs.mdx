@@ -12,18 +12,16 @@ from PyOrchestrate.agent import BaseThreadAgent
 
 class Report(BaseThreadAgent):
     def execute(self) -> None:
-        super().execute()
         self.logger.info("Generating report")
 
 
-orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-orchestrator.start()
-orchestrator.apply(JobSpec("report", Report, max_attempts=2))
-orchestrator.join()
+with Orchestrator(enable_command_interface=False) as orchestrator:
+    orchestrator.apply(JobSpec("report", Report, max_attempts=2))
+
 assert orchestrator.workload("report").result is OutcomeKind.SUCCEEDED
 ```
 
-Con la modalità predefinita `STOP_ON_EMPTY`, `join()` attende il Job e arresta l'orchestrator quando tutte le attività sono terminate. Dopo l'arresto, leggi il risultato con `workload(name)`. Se il Job fallisce, lo snapshot include un campo `reason` e la [cronologia degli eventi](/it/advanced/orchestrator-internals/event-bus) registra gli eventi dei tentativi.
+Con la modalità predefinita `STOP_ON_EMPTY`, la fine del blocco `with` attende il Job e arresta l'orchestrator quando tutte le attività sono terminate. Dopo l'arresto, leggi il risultato con `workload(name)`. Se il Job fallisce, lo snapshot include un campo `reason` e la [cronologia degli eventi](/it/advanced/orchestrator-internals/event-bus) registra gli eventi dei tentativi.
 
 Applicare di nuovo lo stesso Job non cambia nulla e ne restituisce lo snapshot. Per eseguirlo di nuovo, usa [`run_job`](#rieseguire-un-job). Un retry riparte dall'inizio, a meno che l'agent non usi un checkpoint.
 
@@ -46,7 +44,6 @@ from PyOrchestrate.agent import BaseProcessAgent
 
 class Import(BaseProcessAgent):
     def execute(self):
-        super().execute()
         for done in range(1, 101):
             self.report_progress(done)
 ```
@@ -71,7 +68,7 @@ Applica un Job con lo stesso nome per cambiarne l'agent, la configurazione o il 
 Qui la prima esecuzione fallisce per un URL sbagliato e la seconda riesce:
 
 ```python
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator, OutcomeKind
+from PyOrchestrate import JobSpec, Orchestrator, OutcomeKind
 from PyOrchestrate.agent import BaseThreadAgent
 
 
@@ -82,27 +79,25 @@ class Download(BaseThreadAgent):
     config: Config
 
     def execute(self) -> None:
-        super().execute()
         if self.config.url != "https://example.com/right":
             raise RuntimeError(f"404 {self.config.url}")  # a stand-in for a download
         self.logger.info(f"Downloading {self.config.url}")
 
 
 def download(url: str) -> JobSpec:
-    template = AgentTemplate(Download, Download.Config(url=url))
-    return JobSpec("download", template, max_attempts=1)
+    return JobSpec("download", Download, config=Download.Config(url=url))
 
 
-orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-orchestrator.start()
-orchestrator.apply(download("https://example.com/wrong"))
-failed = orchestrator.wait("download", timeout=10)
-assert failed.result is OutcomeKind.FAILED
-print(failed.reason)  # RuntimeError: 404 https://example.com/wrong
+with Orchestrator(enable_command_interface=False) as orchestrator:
+    orchestrator.apply(download("https://example.com/wrong"))
+    failed = orchestrator.wait("download", timeout=10)
+    assert failed.result is OutcomeKind.FAILED
+    print(failed.reason)  # RuntimeError: 404 https://example.com/wrong
 
-orchestrator.apply(download("https://example.com/right"))
-orchestrator.run_job("download")
-orchestrator.join()  # waits for the new run, then shuts down
+    orchestrator.apply(download("https://example.com/right"))
+    orchestrator.run_job("download")
+
+# The block has waited for the new run.
 corrected = orchestrator.workload("download")
 assert corrected.result is OutcomeKind.SUCCEEDED
 assert corrected.runs_started == 2
@@ -140,5 +135,5 @@ Ogni esecuzione ha un proprio `workload_id` e prende il posto della precedente i
 Senza uno slot worker libero, la nuova esecuzione ne attende uno.
 
 <Note>
-In modalità `STOP_ON_EMPTY`, un orchestrator in attesa in `join()` si arresta quando non resta nulla da eseguire. Un Job che aspetta di essere eseguito non lo tiene aperto. Usa `RunMode.DAEMON` per mantenere disponibile l'orchestrator.
+In modalità `STOP_ON_EMPTY`, un orchestrator in attesa alla fine del suo blocco `with`, o in `join()`, si arresta quando non resta nulla da eseguire. Un Job che aspetta di essere eseguito non lo tiene aperto. Usa `RunMode.DAEMON` per mantenere disponibile l'orchestrator.
 </Note>

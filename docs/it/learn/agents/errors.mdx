@@ -26,20 +26,17 @@ class EmptyReport(Exception):
 
 class Report(BaseThreadAgent):
     def execute(self) -> None:
-        super().execute()
         raise EmptyReport("no rows to write")
 
 
-orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-orchestrator.start()
-orchestrator.apply(JobSpec("report", Report, max_attempts=2))
-orchestrator.join()
+with Orchestrator(enable_command_interface=False) as orchestrator:
+    orchestrator.apply(JobSpec("report", Report, max_attempts=2))
 
 job = orchestrator.workload("report")
 print(job.result, job.attempts_started, job.reason)
 ```
 
-`join()` termina normalmente: non rilancia l'eccezione dell'agent. L'ultima riga
+Il blocco `with` termina normalmente: non rilancia l'eccezione dell'agent. L'ultima riga
 stampa:
 
 ```text
@@ -67,7 +64,6 @@ from PyOrchestrate.agent import PeriodicThreadAgent
 
 class Sensor(PeriodicThreadAgent):
     def runner(self) -> None:
-        super().runner()
         try:
             self.read()
         except ConnectionError as error:
@@ -94,12 +90,11 @@ from PyOrchestrate.agent import BaseProcessAgent, NonRecoverableException
 
 class Import(BaseProcessAgent):
     def setup(self) -> None:
-        super().setup()
         if not Path("data.csv").exists():
             raise NonRecoverableException("data.csv is missing")
 
     def execute(self) -> None:
-        super().execute()
+        """Import the rows here."""
 ```
 
 Un Job con questo agent fallisce al primo tentativo, qualunque sia `max_attempts`.

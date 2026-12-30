@@ -22,12 +22,10 @@ anche quando l'interfaccia di comando ZeroMQ è disabilitata.
 ```python
 from PyOrchestrate import Orchestrator
 
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     enable_command_interface=True,
     command_zmq_address="tcp://127.0.0.1:5555",
 )
-
-orchestrator = Orchestrator(config=config)
 ```
 
 La CLI si collega a `tcp://127.0.0.1:5555` per impostazione predefinita:

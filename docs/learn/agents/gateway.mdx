@@ -81,31 +81,28 @@ if every replica is busy. A capability with side effects that the Route
 
 ## Configure Routes
 
-Pass a `GatewayConfig` to `Orchestrator.Config` to enable the HTTP listener.
-The orchestrator opens the configured address during `start()`. Calling
+Pass a `GatewayConfig` to `Orchestrator` to enable the HTTP listener.
+The orchestrator opens the configured address when it starts. Calling
 `stop()` requests listener shutdown, and `shutdown()` waits for it to exit.
 The default bind address is `127.0.0.1:8001`.
 
 ```python
 from PyOrchestrate import GatewayConfig, Orchestrator, RouteSpec, RunMode, ServiceSpec
 
-orchestrator = Orchestrator(
-    Orchestrator.Config(
-        run_mode=RunMode.DAEMON,
-        gateway=GatewayConfig(
-            routes=[
-                RouteSpec("reports", path="/reports", capabilities=["summarize"]),
-                RouteSpec(
-                    "reports",
-                    hostname="reports.example.com",
-                    capabilities=["summarize"],
-                ),
-            ],
-        ),
-    )
-)
-orchestrator.apply_service(ServiceSpec("reports", "report-workers"))
-orchestrator.start()
+with Orchestrator(
+    run_mode=RunMode.DAEMON,
+    gateway=GatewayConfig(
+        routes=[
+            RouteSpec("reports", path="/reports", capabilities=["summarize"]),
+            RouteSpec(
+                "reports",
+                hostname="reports.example.com",
+                capabilities=["summarize"],
+            ),
+        ],
+    ),
+) as orchestrator:
+    orchestrator.apply_service(ServiceSpec("reports", "report-workers"))
 ```
 
 The [API reference](/api/web) describes every setting of `GatewayConfig` and
@@ -113,7 +110,7 @@ The [API reference](/api/web) describes every setting of `GatewayConfig` and
 
 Set `host` and `port` on `GatewayConfig` to choose another bind address. With
 `port=0`, the OS chooses a free port, available from
-`orchestrator.gateway_address` after startup. Use daemon mode with `join()`
+`orchestrator.gateway_address` after startup. Use daemon mode
 when the listener should stay up while workloads scale to zero.
 
 Each Route uses one selector. Path Routes match exact, case-sensitive paths.

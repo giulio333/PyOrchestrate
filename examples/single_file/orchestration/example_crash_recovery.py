@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from PyOrchestrate import AgentTemplate, DeploymentSpec, Orchestrator, RunMode
+from PyOrchestrate import DeploymentSpec, Orchestrator, RunMode
 from PyOrchestrate.agent import BaseProcessAgent
 
 
@@ -17,8 +17,7 @@ class Worker(BaseProcessAgent):
     config: Config
 
     def execute(self) -> None:
-        super().execute()
-        if not self.control_events.stop_event.wait(1):
+        if not self.wait_for_stop(1):
             if not self.config.marker.exists():
                 self.config.marker.touch()
                 print(
@@ -26,7 +25,7 @@ class Worker(BaseProcessAgent):
                 )
                 os._exit(7)
         print(f"Worker PID {os.getpid()} serving after recovery", flush=True)
-        self.control_events.stop_event.wait()
+        self.wait_for_stop()
 
 
 def main() -> None:
@@ -37,29 +36,23 @@ def main() -> None:
         parser.error("--port must be between 1 and 65535")
     address = f"tcp://127.0.0.1:{args.port}"
     with TemporaryDirectory() as directory:
-        engine = Orchestrator(
-            Orchestrator.Config(
-                command_zmq_address=address,
-                run_mode=RunMode.DAEMON,
-                allowed_commands={
-                    "list_workloads",
-                    "workload_status",
-                    "history",
-                    "scale_workload",
-                    "shutdown",
-                },
-            )
-        )
-        try:
-            engine.start()
-            config = Worker.Config(marker=Path(directory) / "crashed")
-            engine.apply(DeploymentSpec("worker", AgentTemplate(Worker, config), 1))
+        config = Worker.Config(marker=Path(directory) / "crashed")
+        # The block goes on until Ctrl+C or `pyorchestrate shutdown`.
+        with Orchestrator(
+            command_zmq_address=address,
+            run_mode=RunMode.DAEMON,
+            allowed_commands={
+                "list_workloads",
+                "workload_status",
+                "history",
+                "scale_workload",
+                "shutdown",
+            },
+        ) as engine:
+            engine.apply(DeploymentSpec("worker", Worker, config=config))
             print(f"CLI listening at {address}", flush=True)
-            engine.join()
-        except KeyboardInterrupt:
-            pass
-        finally:
-            survivors = engine.shutdown()
+        # Empty, unless an agent did not stop.
+        survivors = engine.shutdown()
     if survivors:
         raise SystemExit(f"Demo shutdown failed: {survivors}")
     print("Shutdown complete.", flush=True)

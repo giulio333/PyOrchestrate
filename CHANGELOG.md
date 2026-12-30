@@ -272,7 +272,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `with Orchestrator() as orchestrator:` starts the orchestrator and, when the block ends,
   waits as `join()` does. If an exception leaves the block the agents are stopped, and it
   goes on. A program with a Deployment stays in the block until Ctrl+C, or until it calls
-  `shutdown()`. The project made by `pyorchestrate create` uses it. See
+  `shutdown()`. The project made by `pyorchestrate create` uses it, in its test too. See
   [Start and stop](https://pyorchestrate.mintlify.app/learn/orchestrator/index#start-and-stop).
 
 - `Orchestrator.wait(name, timeout)` waits until a Job has ended or all the replicas of a

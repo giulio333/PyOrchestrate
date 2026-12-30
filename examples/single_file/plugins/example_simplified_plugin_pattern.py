@@ -31,7 +31,6 @@ class Publisher(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        super().runner()
         message = f"Hello from Publisher"
         self.logger.info(f"Publishing: {message}")
         self.plugin.zmq.send(message.encode())
@@ -54,7 +53,6 @@ class Subscriber(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        super().runner()
         try:
             message = self.plugin.zmq.recv(blocking=False).decode()
             self.logger.info(f"Received: {message}")
@@ -78,17 +76,13 @@ if __name__ == "__main__":
     print("=" * 70)
     print()
 
-    orchestrator = Orchestrator()
+    with Orchestrator() as orchestrator:
+        # Register agents with default plugin configurations
+        orchestrator.apply(JobSpec("Publisher", Publisher))
+        orchestrator.apply(JobSpec("Subscriber", Subscriber))
 
-    # Register agents with default plugin configurations
-    orchestrator.start()
-    orchestrator.apply(JobSpec("Publisher", Publisher))
-    orchestrator.apply(JobSpec("Subscriber", Subscriber))
-
-    # You could also override plugins at registration time:
-    # custom_plugin = ZeroMQPubSub("tcp://*:5558", SocketType.PUB)
-
-    orchestrator.join()
+        # You could also override plugins at registration time:
+        # custom_plugin = ZeroMQPubSub("tcp://*:5558", SocketType.PUB)
 
     print()
     print("=" * 70)

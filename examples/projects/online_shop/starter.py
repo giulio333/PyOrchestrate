@@ -23,12 +23,10 @@ def build_shop(address: str = "tcp://127.0.0.1:5555") -> Orchestrator:
         The running orchestrator.
     """
     shop = Orchestrator(
-        Orchestrator.Config(
-            run_mode=RunMode.DAEMON,
-            max_workers=8,
-            command_zmq_address=address,
-            logger_config=LoggerConfig(level="INFO"),
-        ),
+        run_mode=RunMode.DAEMON,
+        max_workers=8,
+        command_zmq_address=address,
+        logger_config=LoggerConfig(level="INFO"),
         name="online_shop",
     )
     shop.start()

@@ -114,17 +114,14 @@ class Report(BaseProcessAgent):
     config: Config
 
     def execute(self):
-        super().execute()
         self.logger.trace("Written to logs/report.log")
 
 
 if __name__ == "__main__":
     LoggerFactory.set_defaults(log_path="logs", retention="30 days")
 
-    orchestrator = Orchestrator()
-    orchestrator.start()
-    orchestrator.apply(JobSpec("report", Report))
-    orchestrator.join()
+    with Orchestrator() as orchestrator:
+        orchestrator.apply(JobSpec("report", Report))
 ```
 
 Call `set_defaults()` before you create the orchestrator, which opens its file at
@@ -178,7 +175,7 @@ of the protocol. There is nothing to change in the agents.
 ```python
 from PyOrchestrate import Orchestrator
 
-config = Orchestrator.Config(logs_collect_level="INFO", logs_lines_per_agent=5000)
+orchestrator = Orchestrator(logs_collect_level="INFO", logs_lines_per_agent=5000)
 ```
 
 Nothing is collected if no client may ask for it: see

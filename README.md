@@ -95,7 +95,6 @@ class FileWriter(PeriodicProcessAgent):
     config: Config
 
     def setup(self):
-        super().setup()
         self.logger.info(f"FileWriter {self.name} initialized. pid={self.pid}")
         self.logger.info(f"Working with directory: {self.config.directory}")
 
@@ -104,16 +103,11 @@ class FileWriter(PeriodicProcessAgent):
 
 
 if __name__ == "__main__":
-    orchestrator = Orchestrator()
-
-    orchestrator.start()
-    orchestrator.apply(JobSpec("FileWriter", FileWriter))
-    # the same agent, with another configuration
-    custom = FileWriter.Config(execution_interval=0.2, directory="/tmp2")
-    orchestrator.apply(JobSpec("FileWriter2", FileWriter, config=custom))
-
-    # wait for agent to complete
-    orchestrator.join()
+    with Orchestrator() as orchestrator:
+        orchestrator.apply(JobSpec("FileWriter", FileWriter))
+        # the same agent, with another configuration
+        custom = FileWriter.Config(execution_interval=0.2, directory="/tmp2")
+        orchestrator.apply(JobSpec("FileWriter2", FileWriter, config=custom))
 ```
 
 Agents log to `logs/<AgentName>.log` in the working directory, one file per agent. To
@@ -126,8 +120,8 @@ One convention is worth learning early: **re-declare the annotation**
 inner class without it, but the annotation is what gives type checkers and editors
 your own settings on `self.config` instead of the base class's.
 
-The hooks, such as `setup` and `runner`, do not have to call `super()`. Many examples
-do, and both forms work.
+The hooks, such as `setup` and `runner`, do not have to call `super()`. Code that
+calls it works too.
 
 → [Getting started](https://pyorchestrate.mintlify.app/learn/agents/index) ·
 [Configuration and validation](https://pyorchestrate.mintlify.app/learn/config_and_validation)
@@ -180,14 +174,10 @@ class Publisher(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        super().runner()
-
         self.plugin.zmq.send(f"Message {self.config.counter}".encode())
         self.config.counter += 1
 
     def on_close(self):
-        super().on_close()
-
         self.plugin.zmq.send(b"END")
 
 
@@ -199,8 +189,6 @@ class Subscriber(LoopingProcessAgent):
     plugin: Plugin
 
     def cycle(self):
-        super().cycle()
-
         message = self.plugin.zmq.recv().decode()
         self.logger.info(f"Received: {message}")
 

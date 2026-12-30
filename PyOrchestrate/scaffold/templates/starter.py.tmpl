@@ -6,7 +6,7 @@ from agents import HelloAgent
 
 
 def main() -> None:
-    config = Orchestrator.Config(
+    with Orchestrator(
         # Lets the CLI and the web console connect, from this machine only.
         enable_command_interface=True,
         command_zmq_address="tcp://127.0.0.1:$port",
@@ -14,8 +14,7 @@ def main() -> None:
         allowed_commands="$allow",
         # Stay up until Ctrl+C, also when no agent is running.
         run_mode=RunMode.DAEMON,
-$gateway    )
-    with Orchestrator(config) as orchestrator:
+$gateway    ) as orchestrator:
 $workload
 
 

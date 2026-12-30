@@ -132,7 +132,6 @@ class Subscriber(LoopingProcessAgent):
     plugin: Plugin
 
     def cycle(self) -> None:
-        super().cycle()
         message = self.plugin.zmq.recv()
         self.logger.info(f"Received {message!r}")
 ```
@@ -287,7 +286,6 @@ class LogMonitorAgent(LoopingProcessAgent):
         """
         Ensure the log file exists.
         """
-        super().setup()
 
         self.logger.info(f"Initializing LogMonitorAgent for file: {self.config.log_file}")
         try:
@@ -301,7 +299,6 @@ class LogMonitorAgent(LoopingProcessAgent):
         """
         Monitor the log file for the specified keyword.
         """
-        super().cycle()
 
         self.logger.info(f"Monitoring for keyword: '{self.config.keyword}'")
         try:

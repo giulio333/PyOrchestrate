@@ -18,8 +18,6 @@ class RequestAgent(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        super().runner()
-
         self.logger.info("Sending message")
         self.plugin.zmq.send(f"Message {self.config.counter}".encode())
         response = self.plugin.zmq.recv()
@@ -27,8 +25,6 @@ class RequestAgent(PeriodicProcessAgent):
         self.config.counter += 1
 
     def on_close(self):
-        super().on_close()
-
         self.plugin.zmq.send(b"END")
         response = self.plugin.zmq.recv()
         self.logger.info(f"Received final response: {response.decode()}")
@@ -43,8 +39,6 @@ class ReplyAgent(LoopingProcessAgent):
     plugin: Plugin
 
     def cycle(self):
-        super().cycle()
-
         message = self.plugin.zmq.recv().decode()
         self.logger.info(f"Received message: {message}")
 
@@ -56,12 +50,7 @@ class ReplyAgent(LoopingProcessAgent):
 
 
 if __name__ == "__main__":
-    orchestrator = Orchestrator()
-
-    # register agents
-    orchestrator.start()
-    orchestrator.apply(JobSpec("RequestAgent", RequestAgent))
-    orchestrator.apply(JobSpec("ReplyAgent", ReplyAgent))
-
-    # wait for agent to complete
-    orchestrator.join()
+    with Orchestrator() as orchestrator:
+        # register agents
+        orchestrator.apply(JobSpec("RequestAgent", RequestAgent))
+        orchestrator.apply(JobSpec("ReplyAgent", ReplyAgent))
