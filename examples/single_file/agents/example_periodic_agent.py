@@ -1,4 +1,4 @@
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate import JobSpec, Orchestrator
 from PyOrchestrate.agent import PeriodicProcessAgent
 
 
@@ -10,7 +10,7 @@ class FileWriter(PeriodicProcessAgent):
 
         limit = 5
         execution_interval = 1
-        directory = "/tmp"
+        directory: str = "/tmp"
 
     config: Config
 
@@ -38,10 +38,8 @@ if __name__ == "__main__":
     orchestrator.apply(
         JobSpec(
             "FileWriter2",
-            AgentTemplate(
-                FileWriter,
-                config=FileWriter.Config(execution_interval=0.2, directory="/tmp2"),
-            ),
+            FileWriter,
+            config=FileWriter.Config(execution_interval=0.2, directory="/tmp2"),
         )
     )
 

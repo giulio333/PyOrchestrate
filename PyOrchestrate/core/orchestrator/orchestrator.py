@@ -6,14 +6,15 @@ import json
 import math
 import sys
 import time
-from threading import Event, Lock, RLock, Thread
-from typing import TYPE_CHECKING, List, Optional, TypeAlias
+from threading import TIMEOUT_MAX, Event, Lock, RLock, Thread
+from typing import TYPE_CHECKING, List, Optional, Self, TypeAlias
 from enum import Enum
 from uuid import uuid4
 
 from loguru import logger
 import zmq
 
+from PyOrchestrate._install import install_command
 from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.logs.collector import LogCollector
 from PyOrchestrate.core.logs.line import LogSource
@@ -56,10 +57,12 @@ from PyOrchestrate.core.orchestrator.event_bus import OrchestratorEventBus
 from PyOrchestrate.core.orchestrator.command_interface import CommandInterface
 from PyOrchestrate.core.orchestrator.event_store import (
     CAPABILITY_INVOKED,
+    MIN_PAYLOAD_BYTES,
     BucketRingStore,
     EventStore,
     RingBufferStore,
 )
+from PyOrchestrate.core.utilities.command_handler import CommandPermissions
 from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from PyOrchestrate.core.utilities.validation import check
 
@@ -79,6 +82,10 @@ from PyOrchestrate.web_interface.gateway_routes import (
 if TYPE_CHECKING:
     from PyOrchestrate.manifest.runtime import ManifestRuntime
     from PyOrchestrate.web_interface.gateway_server import GatewayServer
+
+
+_SHUTDOWN_CHECK_INTERVAL = 0.05
+"""Seconds between two checks of the agents, at most, once admissions are closed."""
 
 
 class RunMode(Enum):
@@ -112,10 +119,10 @@ class OrchestratorConfig(BaseClass.Config):
     Orchestrator configuration class.
 
     Attributes:
-        check_interval (float): The interval to check the agents. Defaults to 1.
+        check_interval (float): Seconds between two checks for agents that have ended. Defaults to 0.05.
         max_workers (int): The maximum number of workers that can run concurrently. Defaults to 5.
         agent_start_timeout (float): Startup budget in seconds, including construction and acknowledgement. Defaults to 30.0.
-        agent_stop_timeout (float): Maximum time in seconds to wait for agents to terminate during shutdown. Defaults to 10.0.
+        agent_stop_timeout (float): Maximum time in seconds to wait for agents to terminate during shutdown. A process agent has the same time to stop when the orchestrator dies. Defaults to 10.0.
         min_ready_time (float): Seconds a replica must stay ready before a rollout replaces the next one. Defaults to 3.0.
         enable_command_interface (bool): Enable external command interface via ZeroMQ over TCP. Defaults to True.
         command_zmq_address (str): ZeroMQ address for external commands. Defaults to
@@ -125,7 +132,8 @@ class OrchestratorConfig(BaseClass.Config):
         run_mode (RunMode): Required lifecycle policy. Defaults to RunMode.STOP_ON_EMPTY.
         history_max_events (int): Maximum number of events to store in history (ring buffer size). Defaults to 5000.
         history_max_calls (int): Maximum number of calls to the Services to store in history, apart from the other events. 0 records none. Defaults to 5000.
-        history_payload_bytes (int): Maximum size for event payload data. Defaults to 256.
+        history_payload_bytes (int): Maximum bytes of each value in the data of an event; a longer one is cut
+            and ends in "...". At least 7. Defaults to 256.
         service_max_pending (int): Service calls one agent may have in progress or
             waiting for a replica at once; beyond it a call is refused with 429. For
             ``invoke`` it counts the calls of one kind of client to one Service.
@@ -135,8 +143,13 @@ class OrchestratorConfig(BaseClass.Config):
         logs_lines_per_agent (int): Lines kept in memory of each agent. Defaults to 1000.
     """
 
-    check_interval: float = 1
-    """The interval to check the agents."""
+    check_interval: float = 0.05
+    """Seconds between two checks for agents that have ended.
+
+    What follows the end of an agent waits for the next check: its worker slot, a
+    retry, the next step of a rollout, the workloads that depend on it, ``join()``, and
+    ``wait()`` on a Job. ``shutdown()`` does not wait for it.
+    """
     max_workers: int = 5
     """The maximum number of workers that can run concurrently."""
     agent_start_timeout: float = 30.0
@@ -169,7 +182,11 @@ class OrchestratorConfig(BaseClass.Config):
     history_max_calls: int = 5000
     """Maximum number of calls to the Services to store in history; 0 records none."""
     history_payload_bytes: int = 256
-    """Maximum size for event payload data."""
+    """Maximum bytes of each value in the data of an event, as UTF-8.
+
+    A longer value is cut between two characters and ends in ``...``. The least is 7:
+    the longest character and the three dots.
+    """
     service_max_pending: int = 16
     """Service calls one agent may have in progress or waiting at once; beyond it, 429."""
     logs_collect_level: str = "DEBUG"
@@ -208,19 +225,22 @@ class OrchestratorConfig(BaseClass.Config):
         Initialize the OrchestratorConfig.
 
         Args:
-            check_interval (float | None, optional): The interval to check the agents. Defaults to None.
+            check_interval (float | None, optional): Seconds between two checks for agents that have ended.
+                Defaults to None, which keeps 0.05.
             max_workers (int | None, optional): The maximum number of workers that can run concurrently. Defaults to None.
             agent_start_timeout (float | None, optional): Maximum time in seconds to wait for an agent to start. Defaults to None.
             agent_stop_timeout (float | None, optional): Maximum time in seconds to wait for agents to terminate during shutdown. Defaults to None.
             enable_command_interface (bool | None, optional): Enable external command interface via ZeroMQ. Defaults to None.
             command_zmq_address (str | None, optional): ZeroMQ address for external commands. Defaults to None,
                 which keeps the local-only ``"tcp://127.0.0.1:5555"``.
-            allowed_commands (set[str] | str | None, optional): Allowed commands for CLI interface. Can be a set of commands, a preset name, or None for all commands. Defaults to None.
+            allowed_commands (set[str] | str | None, optional): Allowed commands for CLI interface. Can be a set of commands, a preset name, or None for all commands. Creating the
+                orchestrator raises ValueError for a command that does not exist. Defaults to None.
             run_mode (RunMode | None, optional): Execution mode for the orchestrator. If None, defaults to RunMode.STOP_ON_EMPTY
                 (stops when all agents finish).
             history_max_events (int | None, optional): Maximum number of events to store in history (ring buffer size). Defaults to None.
             history_max_calls (int | None, optional): Maximum number of calls to the Services to store in history; 0 records none
-            history_payload_bytes (int | None, optional): Maximum size for event payload data. Defaults to None.
+            history_payload_bytes (int | None, optional): Maximum bytes of each value in the data of an event,
+                at least 7. Defaults to None, which keeps 256.
             gateway (GatewayConfig | None, optional): Embedded HTTP listener and Routes.
             min_ready_time (float | None, optional): Seconds a replica must stay ready before a
                 rollout replaces the next one. Defaults to None, which keeps 3.0.
@@ -323,9 +343,12 @@ class OrchestratorConfig(BaseClass.Config):
     def _history_max_calls_is_not_negative(self) -> bool:
         return self.history_max_calls >= 0
 
-    @check("history_payload_bytes", "history_payload_bytes must be greater than 0.")
-    def _history_payload_bytes_is_positive(self) -> bool:
-        return self.history_payload_bytes > 0
+    @check(
+        "history_payload_bytes",
+        f"history_payload_bytes must be at least {MIN_PAYLOAD_BYTES}.",
+    )
+    def _history_payload_bytes_fits_a_cut_value(self) -> bool:
+        return self.history_payload_bytes >= MIN_PAYLOAD_BYTES
 
     @check("service_max_pending", "service_max_pending must be greater than 0.")
     def _service_max_pending_is_positive(self) -> bool:
@@ -385,6 +408,17 @@ class Orchestrator(BaseClass):
     This centralized approach eliminates event duplication and provides a single point
     of control for system-wide event handling.
 
+    In a ``with`` block it starts at once. When the block ends it waits as `join()`
+    does, or, if an exception is going through, stops as `shutdown()` does:
+
+    ```python
+    with Orchestrator() as orchestrator:
+        orchestrator.apply(JobSpec("report", Report))
+    ```
+
+    A Deployment keeps `join()`, and so the block, waiting until Ctrl+C. Call
+    `shutdown()` in the block to end before.
+
     Attributes:
         memory (OMemory): Memory to store the agents.
         event_manager (EventManager): Centralized event manager for handling all agent events.
@@ -402,11 +436,31 @@ class Orchestrator(BaseClass):
         config: Optional[OrchestratorConfig] = None,
         plugin: Optional[OrchestratorPlugin] = None,
         name: Optional[str] = None,
-        **kwargs,
+        **settings,
     ):
-        super().__init__(**kwargs)
+        """
+        Create an orchestrator. It opens its command port at once, if it has one.
 
-        self.config = config if config else self.Config()
+        Args:
+            config: The configuration. The defaults if None.
+            plugin: The plugins of the orchestrator.
+            name: Its name, which is also the one of its log file.
+            **settings: The fields of the configuration, in place of ``config``:
+                ``Orchestrator(max_workers=50)`` is
+                ``Orchestrator(Orchestrator.Config(max_workers=50))``.
+
+        Raises:
+            TypeError: If a setting does not exist, or if there are both ``config``
+                and settings.
+        """
+        super().__init__()
+        if settings and config is not None:
+            raise TypeError(
+                f"Orchestrator got config and also {', '.join(sorted(settings))}: "
+                "give every setting in one of the two ways"
+            )
+
+        self.config = config if config else self.Config(**settings)
         self.plugin = plugin if plugin else self.Plugin()
         self.name = name if name else self.__class__.__name__
 
@@ -414,6 +468,10 @@ class Orchestrator(BaseClass):
         self._info()
 
         self.validate_config()
+        if isinstance(self.config.allowed_commands, set):
+            # The command interface refuses them too, but after the plugins have
+            # started and its port is open.
+            CommandPermissions.validate_commands(self.config.allowed_commands)
 
         self.memory = OMemory()
         self.msg_channel = AgentHub()
@@ -569,6 +627,7 @@ class Orchestrator(BaseClass):
         entry._generation_id = key.generation - 1
         entry.log_target = self._log_target
         entry.log_pool = self._log_pool
+        entry.stop_timeout = self.config.agent_stop_timeout
         self._reported_states.launched(key, workload.name, name)
         attempt = self.lifecycle_manager.prepare_start(name)
 
@@ -717,7 +776,10 @@ class Orchestrator(BaseClass):
         except ModuleNotFoundError as error:
             if error.name not in {"fastapi", "starlette", "uvicorn"}:
                 raise
-            raise RuntimeError("The HTTP gateway requires the 'web' extra") from error
+            raise RuntimeError(
+                "The HTTP gateway requires the 'web' extra: "
+                f"{install_command('web')}"
+            ) from error
         gateway = GatewayServer(self, config)
         gateway.start()
         self.logger.info(f"HTTP gateway listening on {gateway.address}")
@@ -1012,6 +1074,29 @@ class Orchestrator(BaseClass):
         """Return the latest published status of a named workload."""
         return self._controller.inspect(name)
 
+    def wait(self, name: str, timeout: float | None = None) -> WorkloadSnapshot:
+        """Wait until a Job has ended or a Deployment is ready.
+
+        A Job has ended when its open run has, whatever the result: look at
+        ``result`` in the snapshot. A Deployment is ready when it has as many ready
+        replicas as it wants, of any revision: it does not wait for a `rollout`.
+
+        Args:
+            name: The Job or the Deployment.
+            timeout: The most seconds to wait. Without a limit if None.
+
+        Returns:
+            The snapshot that ended the wait. By now the workload may have changed.
+
+        Raises:
+            TimeoutError: If the time is over, with the reason when it is known.
+            KeyError: If no workload has this name, or it is removed meanwhile.
+            ValueError: If the Job has never been run, so there is no end to wait for.
+            RuntimeError: If the orchestrator shuts down before the Deployment is
+                ready. A Job gets the result it ends with.
+        """
+        return self._controller.wait(name, timeout)
+
     def reported_state(self, workload: str | None = None) -> tuple[ReportedState, ...]:
         """Return what the agents said last with ``report_state()``.
 
@@ -1030,8 +1115,30 @@ class Orchestrator(BaseClass):
         return self._reported_states.read(workload)
 
     def _require_admissions(self) -> None:
-        if self._monitor_thread is None or self._controller.closed.is_set():
-            raise RuntimeError("Workload admissions are not open")
+        if self._controller.closed.is_set():
+            raise RuntimeError("Workload admissions are closed")
+        if self._monitor_thread is None:
+            raise RuntimeError(
+                "The orchestrator has not started: call start() first, or work in a "
+                "`with Orchestrator() as orchestrator:` block"
+            )
+
+    def __enter__(self) -> Self:
+        if self._controller.closed.is_set():
+            raise RuntimeError("An orchestrator runs once: create another one")
+        try:
+            self.start()
+        except BaseException:
+            # The constructor has opened a port and some threads already.
+            self.shutdown()
+            raise
+        return self
+
+    def __exit__(self, kind: object, error: object, trace: object) -> None:
+        if kind is None:
+            self.join()
+        else:
+            self._shutdown_interruptibly()
 
     def stop(self) -> None:
         """Close admission and request cooperative stop for admitted attempts."""
@@ -1218,7 +1325,14 @@ class Orchestrator(BaseClass):
                 self._controller.terminal(terminal)
             if self._monitor_closing.is_set() and self.worker_pool.occupied_count == 0:
                 return
-            time.sleep(min(self.config.check_interval, 0.05))
+            self._wait_for_next_check()
+
+    def _wait_for_next_check(self) -> None:
+        interval = self.config.check_interval
+        # A wait above TIMEOUT_MAX, such as an infinite one, raises OverflowError.
+        if self._controller.closed.wait(min(interval, TIMEOUT_MAX)):
+            # shutdown() waits for the monitor to see the agents end.
+            time.sleep(min(interval, _SHUTDOWN_CHECK_INTERVAL))
 
     def _end_logs(self, entry: AgentEntry, terminal: TerminalAttempt) -> None:
         """Let the logs say why an agent failed, if it did not itself."""

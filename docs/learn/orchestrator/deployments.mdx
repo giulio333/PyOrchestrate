@@ -8,7 +8,7 @@ This example starts two thread replicas, waits for them to become ready,
 then scales the Deployment to zero.
 
 ```python
-from time import monotonic, sleep
+from time import sleep
 
 from PyOrchestrate import DeploymentSpec, Orchestrator
 from PyOrchestrate.agent import LoopingThreadAgent
@@ -20,25 +20,14 @@ class Worker(LoopingThreadAgent):
         sleep(0.1)
 
 
-orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-orchestrator.start()
-
-try:
+with Orchestrator(Orchestrator.Config(enable_command_interface=False)) as orchestrator:
     orchestrator.apply(DeploymentSpec("workers", Worker, replicas=2))
-
-    deadline = monotonic() + 5
-    while orchestrator.workload("workers").ready < 2:
-        if monotonic() >= deadline:
-            raise TimeoutError("Workers did not become ready")
-        sleep(0.05)
+    orchestrator.wait("workers", timeout=5)
 
     orchestrator.scale("workers", 0)
-    orchestrator.join()
-finally:
-    orchestrator.shutdown()
 ```
 
-`apply()` sets the target and template. Use `scale(name, replicas)` to
+`apply()` sets the target and template. Without `replicas` the target is 1. Use `scale(name, replicas)` to
 change the target alone. Scaling to zero revokes pending starts and requests
 cooperative stop for admitted attempts. Use `RunMode.DAEMON` if the engine
 should stay available for later scale requests while idle.

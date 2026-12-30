@@ -417,6 +417,7 @@ def test_table_matches_the_templates(agent):
         "report_progress",
         "report_state",
         "setup_logger",
+        "wait_for_stop",
     }
     assert hooks == set(public) - final - not_hooks
     assert {hook.name for hook in template.hooks if hook.required} == set(
@@ -430,7 +431,7 @@ def test_setup_tells_what_to_use_it_for(agent):
     setup = next(hook for hook in template_of(agent).hooks if hook.name == "setup")
     assert setup.summary == (
         "Called once, before the work starts. Override it to initialize what the "
-        "agent needs, calling super().setup() first."
+        "agent needs."
     )
 
 

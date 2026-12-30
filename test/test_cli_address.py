@@ -10,6 +10,7 @@ import time
 import pytest
 
 from PyOrchestrate._cli_address import Address, answers, find_address
+from test import submitting
 from test.test_agent_classes_command import running
 
 MANIFEST = "version: 1\norchestrator:\n  commands: {port: 5777}\n"
@@ -25,9 +26,7 @@ def here(tmp_path, monkeypatch):
 
 @pytest.fixture
 def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+    return submitting.free_port()
 
 
 def test_the_option_comes_first_then_the_variable_then_the_manifest(here, monkeypatch):

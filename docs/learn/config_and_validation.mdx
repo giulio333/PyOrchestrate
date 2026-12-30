@@ -22,7 +22,8 @@ A `Config` class is always defined inside its parent (Agent or Orchestrator).
 
 - **Defaults:** class attributes define default values.  
 - **Override in class:** you can subclass and redefine defaults.  
-- **Override at runtime:** you can pass values directly to the constructor.  
+- **Override at runtime:** you can pass values to the constructor, or assign them before you
+  apply the workload. The last value set is the one the agent runs with.
 
 ```python
 class MyAgent(PeriodicProcessAgent):
@@ -32,7 +33,7 @@ class MyAgent(PeriodicProcessAgent):
         limit = 5
 
         # User-defined attribute
-        output_directory = "output"
+        output_directory: str = "output"
 
     config: Config
 
@@ -50,12 +51,30 @@ class's. PyOrchestrate ships the [PEP 561](https://peps.python.org/pep-0561/)
 marker, so this holds for an installed copy of the package too, not only inside
 the repository.
 
+Write the type of your attributes too, as in `output_directory: str`. A type checker then
+checks what you pass to the constructor, names included, and an editor suggests it:
+
+```text
+Argument "limit" to "Config" has incompatible type "str"; expected "int"
+```
+
+An orchestrator also takes its settings directly: `Orchestrator(max_workers=50)` is the
+same as `Orchestrator(Orchestrator.Config(max_workers=50))`.
+
 ## Built-in vs User-Defined Attributes
 
 - **Built-in attributes**: provided by the base class, control core behavior.  
 - **User-defined attributes**: defined by you, tailored to your custom logic.  
 
 Both are treated the same way by the framework, which means you can freely mix them.  
+
+Declare an attribute in the class before you pass it to the constructor, with a default
+value or only with its type, such as `url: str`. The constructor refuses any other name:
+
+```python
+MyAgent.Config(limt=10)
+# TypeError: unknown setting 'limt', did you mean 'limit'?
+```
 
 <Tip>
 All **built-in attribute** are well documented. For example, see [LoopingAgent Configuration](/learn/agents/built-in-agents/loopingagent#configuration):

@@ -4,7 +4,6 @@ import argparse
 from pathlib import Path
 import re
 import shlex
-import socket
 import time
 
 import pytest
@@ -14,6 +13,7 @@ from PyOrchestrate._cli_help import COMMANDS, overview, page_of
 from PyOrchestrate._cli_names import nearest
 from PyOrchestrate._cli_screen import plain_text
 from PyOrchestrate.cli import ArgumentParser, CLIApplication
+from test.submitting import free_address
 from test.test_agent_classes_command import running
 from test.test_cli_complete import Stock
 from test.test_cli_tables import Waits
@@ -26,10 +26,7 @@ DOCS = Path(__file__).resolve().parent.parent / "docs"
 def here(tmp_path, monkeypatch):
     """A directory without a manifest, and an address where nobody answers."""
     monkeypatch.chdir(tmp_path)
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    monkeypatch.setenv("PYORCHESTRATE_SOCKET", f"tcp://127.0.0.1:{port}")
+    monkeypatch.setenv("PYORCHESTRATE_SOCKET", free_address())
     return tmp_path
 
 
@@ -132,8 +129,9 @@ def test_the_next_step_depends_on_the_directory(here, engine, monkeypatch):
     text = plain_text(overview(here))
     assert text.splitlines()[-1].endswith("pyorchestrate run")
 
-    with running(command_zmq_address="tcp://127.0.0.1:5791"):
-        monkeypatch.setenv("PYORCHESTRATE_SOCKET", "tcp://127.0.0.1:5791")
+    address = free_address()
+    with running(command_zmq_address=address):
+        monkeypatch.setenv("PYORCHESTRATE_SOCKET", address)
         text = plain_text(overview(here))
     assert text.splitlines()[-1].endswith("pyorchestrate status")
 

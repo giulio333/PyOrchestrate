@@ -30,8 +30,6 @@ function Step({ step, entry, on }: { step: LifeCycleStep; entry: DescribedClass;
     const { name, status, required, method } = step;
     const repeats = step.repeats && !loopReplaced(entry);
     const running = repeats && on;
-    const alone = entry.checks.some(
-        check => check.code === 'super-not-called' && check.method === name);
     return (
         <li className={status === 'template' ? styles.left : undefined}>
             <Sign step={step} running={running} />
@@ -40,7 +38,6 @@ function Step({ step, entry, on }: { step: LifeCycleStep; entry: DescribedClass;
                 {status === 'forbidden'
                     ? <Chip>Must not be overridden</Chip>
                     : <Chip>{required ? 'Required' : 'Optional'}</Chip>}
-                {alone && <span className={styles.wrong}><Cross /> super() not called</span>}
                 {method?.defined_in && <Chip>In {method.defined_in}</Chip>}
                 {/* Not that it is at this instant: nobody tells. */}
                 {running && <span className={hidden.hidden}>An agent is running</span>}

@@ -1,5 +1,6 @@
 import threading
 import unittest
+import pytest
 import psutil
 import zmq
 import time
@@ -13,6 +14,7 @@ from PyOrchestrate.core.plugins.com import (
     ZeroMQSocketPlugin,
     SocketType,
 )
+from test.submitting import free_address
 
 
 class TestZeroMQPubSub(unittest.TestCase):
@@ -20,7 +22,7 @@ class TestZeroMQPubSub(unittest.TestCase):
     def test_invalid_socket_type(self):
         # Only zmq.PUB and zmq.SUB are supported.
         with self.assertRaises(ValueError):
-            plugin = ZeroMQPubSub("tcp://127.0.0.1:5555", zmq.REQ)
+            plugin = ZeroMQPubSub(free_address(), zmq.REQ)
             plugin.initialize()
 
     def _connected_pair(self, topic=b""):
@@ -100,11 +102,11 @@ class TestZeroMQRouterDealer(unittest.TestCase):
     def test_invalid_socket_type(self):
         # Only SocketType.ROUTER and SocketType.DEALER are supported.
         with self.assertRaises(ValueError):
-            plugin = ZeroMQRouterDealer("tcp://127.0.0.1:5558", SocketType.PUB)
+            plugin = ZeroMQRouterDealer(free_address(), SocketType.PUB)
             plugin.initialize()
 
     def test_router_dealer_communication(self):
-        address = "tcp://127.0.0.1:5558"
+        address = free_address()
 
         # Initialize the ROUTER first (server)
         router = ZeroMQRouterDealer(address, SocketType.ROUTER)
@@ -143,7 +145,7 @@ class TestZeroMQRouterDealer(unittest.TestCase):
         dealer.finalize()
 
     def test_non_blocking_operations(self):
-        address = "tcp://127.0.0.1:5559"
+        address = free_address()
 
         router = ZeroMQRouterDealer(address, SocketType.ROUTER)
         router.initialize()
@@ -167,7 +169,7 @@ class TestZeroMQRouterDealer(unittest.TestCase):
 class TestZeroMQPair(unittest.TestCase):
 
     def test_pair_communication(self):
-        address = "tcp://127.0.0.1:5560"
+        address = free_address()
 
         # Initialize first PAIR socket (bind)
         pair_a = ZeroMQPair(address, bind=True)
@@ -198,7 +200,7 @@ class TestZeroMQPair(unittest.TestCase):
         pair_b.finalize()
 
     def test_non_blocking_operations(self):
-        address = "tcp://127.0.0.1:5561"
+        address = free_address()
 
         pair_a = ZeroMQPair(address, bind=True)
         pair_a.initialize()
@@ -222,7 +224,7 @@ class TestZeroMQPair(unittest.TestCase):
 class TestZeroMQPoller(unittest.TestCase):
 
     def test_poller_basic_functionality(self):
-        address = "tcp://127.0.0.1:5562"
+        address = free_address()
 
         # Create PUB/SUB sockets
         pub = ZeroMQPubSub(address, SocketType.PUB)
@@ -238,19 +240,16 @@ class TestZeroMQPoller(unittest.TestCase):
         # Register SUB socket for reading
         poller.register(sub.socket, zmq.POLLIN)
 
-        # Allow connection to establish
-        time.sleep(0.1)
-
         # Poll with timeout (should return empty list)
         events = poller.poll(timeout=100)  # 100ms timeout
         self.assertEqual(len(events), 0)
 
-        # Send a message
-        pub.send(b"test message")
-        time.sleep(0.1)
-
-        # Poll again (should now have an event)
-        events = poller.poll(timeout=100)
+        # Send a message until there is an event: PUB drops what it sends before
+        # the subscription arrives.
+        deadline = time.monotonic() + 10
+        while not events and time.monotonic() < deadline:
+            pub.send(b"test message")
+            events = poller.poll(timeout=100)
         self.assertEqual(len(events), 1)
         socket, event = events[0]
         self.assertEqual(socket, sub.socket)
@@ -266,7 +265,7 @@ class TestZeroMQPoller(unittest.TestCase):
         sub.finalize()
 
     def test_poller_unregister(self):
-        address = "tcp://127.0.0.1:5563"
+        address = free_address()
 
         pub = ZeroMQPubSub(address, SocketType.PUB)
         sub = ZeroMQPubSub(address, SocketType.SUB, subscribe_topic=b"")
@@ -299,7 +298,7 @@ class TestZeroMQPoller(unittest.TestCase):
 class TestEnhancedNonBlockingOperations(unittest.TestCase):
 
     def test_pubsub_non_blocking(self):
-        address = "tcp://127.0.0.1:5564"
+        address = free_address()
 
         pub = ZeroMQPubSub(address, SocketType.PUB)
         sub = ZeroMQPubSub(address, SocketType.SUB, subscribe_topic=b"")
@@ -324,7 +323,7 @@ class TestEnhancedNonBlockingOperations(unittest.TestCase):
         sub.finalize()
 
     def test_reqrep_non_blocking(self):
-        address = "tcp://127.0.0.1:5565"
+        address = free_address()
 
         rep = ZeroMQReqRep(address, SocketType.REP)
         req = ZeroMQReqRep(address, SocketType.REQ)
@@ -345,7 +344,7 @@ class TestEnhancedNonBlockingOperations(unittest.TestCase):
         req.finalize()
 
     def test_pushpull_non_blocking(self):
-        address = "tcp://127.0.0.1:5566"
+        address = free_address()
 
         push = ZeroMQPushPull(address, SocketType.PUSH)
         pull = ZeroMQPushPull(address, SocketType.PULL)
@@ -404,7 +403,7 @@ class TestFinalizeWithoutInitialize(unittest.TestCase):
     """finalize() must be a no-op when initialize() never ran or failed."""
 
     def _uninitialized_plugins(self):
-        address = "tcp://127.0.0.1:5599"
+        address = free_address()
         return [
             ZeroMQPubSub(address, SocketType.PUB),
             ZeroMQReqRep(address, SocketType.REQ),
@@ -426,7 +425,7 @@ class TestFinalizeWithoutInitialize(unittest.TestCase):
                     plugin.context.term()
 
     def test_finalize_after_failed_initialize_does_not_raise(self):
-        plugin = ZeroMQPubSub("tcp://127.0.0.1:5599", SocketType.REQ)
+        plugin = ZeroMQPubSub(free_address(), SocketType.REQ)
 
         with self.assertRaises(ValueError):
             plugin.initialize()
@@ -435,7 +434,7 @@ class TestFinalizeWithoutInitialize(unittest.TestCase):
         plugin.context.term()
 
     def test_finalize_is_idempotent(self):
-        plugin = ZeroMQPubSub("tcp://127.0.0.1:5598", SocketType.PUB)
+        plugin = ZeroMQPubSub(free_address(), SocketType.PUB)
         plugin.initialize()
 
         plugin.finalize()
@@ -463,11 +462,12 @@ class TestFinalizeWithUndeliveredMessage(unittest.TestCase):
         )
         return time.monotonic() - started
 
+    @pytest.mark.slow
     def test_finalize_returns_when_the_peer_is_gone(self):
         # ZeroMQ lingers forever by default, so terminating the context waited
         # for the peer to come back. The CI job hung here for six hours when a
         # peer closed before the message sent to it had left the queue.
-        address = "tcp://127.0.0.1:5610"
+        address = free_address()
         plugins = [
             ZeroMQReqRep(address, SocketType.REQ),
             ZeroMQRouterDealer(address, SocketType.DEALER),
@@ -486,7 +486,7 @@ class TestFinalizeWithUndeliveredMessage(unittest.TestCase):
     def test_shared_context_terminates_after_finalize(self):
         # The caller terminates a shared context, and must not inherit the wait.
         context = zmq.Context()
-        plugin = ZeroMQPair("tcp://127.0.0.1:5611", bind=False, context=context)
+        plugin = ZeroMQPair(free_address(), bind=False, context=context)
         plugin.initialize()
         plugin.send(b"nobody is listening")
         plugin.finalize()
@@ -500,7 +500,7 @@ class TestFinalizeWithUndeliveredMessage(unittest.TestCase):
     def test_finalize_still_delivers_to_a_live_peer(self):
         # Dropping the queue outright would end the hang too, and lose the last
         # message of every agent that sends one right before stopping.
-        address = "tcp://127.0.0.1:5612"
+        address = free_address()
         receiver = ZeroMQPair(address)
         receiver.initialize()
         sender = ZeroMQPair(address, bind=False)
@@ -513,8 +513,9 @@ class TestFinalizeWithUndeliveredMessage(unittest.TestCase):
         self.assertEqual(receiver.recv(blocking=False), b"last words")
         receiver.finalize()
 
+    @pytest.mark.slow
     def test_finalize_honours_a_linger_set_by_the_caller(self):
-        plugin = ZeroMQPair("tcp://127.0.0.1:5613", bind=False)
+        plugin = ZeroMQPair(free_address(), bind=False)
         plugin.initialize()
         plugin.setsockopt(zmq.LINGER, 2000)
         plugin.send(b"nobody is listening")
@@ -524,7 +525,7 @@ class TestFinalizeWithUndeliveredMessage(unittest.TestCase):
         self.assertGreater(elapsed, 1.5)
 
     def test_finalize_accepts_a_socket_the_caller_closed(self):
-        plugin = ZeroMQPair("tcp://127.0.0.1:5614")
+        plugin = ZeroMQPair(free_address())
         plugin.initialize()
         plugin.socket.close()
 
@@ -535,7 +536,7 @@ class TestFinalizeWithUndeliveredMessage(unittest.TestCase):
     def test_finalize_accepts_a_context_being_terminated(self):
         # term() waits for the socket, and finalize() is what releases it.
         context = zmq.Context()
-        plugin = ZeroMQPair("tcp://127.0.0.1:5615", context=context)
+        plugin = ZeroMQPair(free_address(), context=context)
         plugin.initialize()
         worker = threading.Thread(target=context.term, daemon=True)
         worker.start()
@@ -612,7 +613,7 @@ class TestContextOwnership(unittest.TestCase):
 
     def test_own_context_is_terminated(self):
         # A plugin that built its own context is the only one that can free it.
-        plugin = ZeroMQPair("tcp://127.0.0.1:5606")
+        plugin = ZeroMQPair(free_address())
         plugin.initialize()
 
         plugin.finalize()
@@ -649,8 +650,8 @@ class TestContextOwnership(unittest.TestCase):
         # closed, so terminating a shared context hung the first plugin to
         # finalize for as long as its sibling held a socket open.
         context = zmq.Context()
-        first = ZeroMQPair("tcp://127.0.0.1:5608", context=context)
-        sibling = ZeroMQPair("tcp://127.0.0.1:5609", context=context)
+        first = ZeroMQPair(free_address(), context=context)
+        sibling = ZeroMQPair(free_address(), context=context)
         first.initialize()
         sibling.initialize()
 
@@ -717,7 +718,7 @@ class TestZeroMQSocketPlugin(unittest.TestCase):
     def test_socket_property_raises_before_initialize(self):
         # Every plugin used to carry its own copy of this guard, and
         # ZeroMQPubSub's copy worded the message differently from the others.
-        address = "tcp://127.0.0.1:5601"
+        address = free_address()
         plugins = [
             ZeroMQPubSub(address, SocketType.PUB),
             ZeroMQReqRep(address, SocketType.REQ),
@@ -749,11 +750,12 @@ class TestZeroMQSocketPlugin(unittest.TestCase):
                 self._initialized = True
 
         context = zmq.Context()
-        server = ZeroMQPairSubclass("tcp://127.0.0.1:5602", context=context)
+        address = free_address()
+        server = ZeroMQPairSubclass(address, context=context)
         server.initialize()
 
         client = context.socket(zmq.PAIR)
-        client.connect("tcp://127.0.0.1:5602")
+        client.connect(address)
         time.sleep(0.2)
 
         server.send(b"from the subclass")
@@ -772,19 +774,19 @@ class TestZeroMQSocketPlugin(unittest.TestCase):
             pass
 
         with self.assertRaises(TypeError):
-            Incomplete("tcp://127.0.0.1:5603")
+            Incomplete(free_address())
 
     def test_set_owner_defaults_to_a_no_op(self):
         # PluginProtocol.set_owner is no longer abstract: the plugins that
         # ignore the owner do not have to restate it.
-        plugin = ZeroMQPair("tcp://127.0.0.1:5604")
+        plugin = ZeroMQPair(free_address())
 
         self.assertIsNone(plugin.set_owner(object()))
 
         plugin.context.term()
 
     def test_setsockopt_is_available_on_every_socket_plugin(self):
-        plugin = ZeroMQPubSub("tcp://127.0.0.1:5605", SocketType.SUB)
+        plugin = ZeroMQPubSub(free_address(), SocketType.SUB)
         plugin.initialize()
 
         plugin.setsockopt(zmq.SUBSCRIBE, b"topic")

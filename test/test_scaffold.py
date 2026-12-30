@@ -21,7 +21,8 @@ from PyOrchestrate.scaffold.project import (
     render,
     write_project,
 )
-from test.test_manifest_cli import ROOT, cli, environment, free_port, wait_status
+from test.submitting import free_port
+from test.test_manifest_cli import ROOT, cli, environment, wait_status
 
 VARIANTS = [
     (template, agent, gateway)
@@ -199,6 +200,7 @@ def test_generated_test_passes(tmp_path, agent):
     assert "1 passed" in result.stdout
 
 
+@pytest.mark.slow
 def test_generated_code_type_checks(tmp_path):
     pytest.importorskip("mypy")
     failures = []

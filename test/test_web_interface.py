@@ -9,16 +9,14 @@ from PyOrchestrate.web_interface.server import (
     create_app,
 )
 
-ZMQ_ADDRESS = "tcp://127.0.0.1:5666"
-
 
 @pytest.fixture
-def orchestrator():
+def orchestrator(address):
     result = Orchestrator(
         config=Orchestrator.Config(
             run_mode=RunMode.DAEMON,
             enable_command_interface=True,
-            command_zmq_address=ZMQ_ADDRESS,
+            command_zmq_address=address,
         ),
         name="web_orchestrator",
     )
@@ -62,11 +60,13 @@ def test_web_server_only_exposes_supported_orchestrator_routes():
     assert "/api/orchestrator/report" not in routes
 
 
-def test_the_client_returns_the_payload_of_a_running_orchestrator(orchestrator):
-    payload = OrchestratorClient(ZMQ_ADDRESS).send_command("status")
+def test_the_client_returns_the_payload_of_a_running_orchestrator(
+    orchestrator, address
+):
+    payload = OrchestratorClient(address).send_command("status")
 
     assert payload["status"] == "success"
-    assert payload["data"]["command_zmq_address"] == ZMQ_ADDRESS
+    assert payload["data"]["command_zmq_address"] == address
 
 
 def test_an_unreachable_orchestrator_is_reported_as_unavailable(monkeypatch):
@@ -90,16 +90,18 @@ def test_a_transport_failure_is_still_reported_as_a_server_error():
     assert error.value.detail.startswith("Communication error:")
 
 
-def test_a_command_error_is_returned_as_a_payload_not_as_a_status_code(orchestrator):
+def test_a_command_error_is_returned_as_a_payload_not_as_a_status_code(
+    orchestrator, address
+):
     """The interface is a passthrough: failures keep their structured payload."""
-    payload = OrchestratorClient(ZMQ_ADDRESS).send_command("status", ["ghost"])
+    payload = OrchestratorClient(address).send_command("status", ["ghost"])
 
     assert payload["status"] == "error"
     assert payload["code"] == 404
     assert payload["error"] == "Agent ghost not found"
 
 
-def test_web_scale_updates_the_shared_workload_snapshot(orchestrator):
+def test_web_scale_updates_the_shared_workload_snapshot(orchestrator, address):
     from fastapi.testclient import TestClient
 
     from PyOrchestrate import AgentTemplate, DeploymentSpec
@@ -107,13 +109,13 @@ def test_web_scale_updates_the_shared_workload_snapshot(orchestrator):
 
     orchestrator.start()
     orchestrator.apply(DeploymentSpec("app", AgentTemplate(Finite), 0))
-    with TestClient(create_app(WebServerConfig(socket_path=ZMQ_ADDRESS))) as reader:
+    with TestClient(create_app(WebServerConfig(socket_path=address))) as reader:
         assert (
             reader.post("/api/workloads/app/scale", json={"replicas": 1}).status_code
             == 403
         )
     with TestClient(
-        create_app(WebServerConfig(socket_path=ZMQ_ADDRESS, allow_control=True))
+        create_app(WebServerConfig(socket_path=address, allow_control=True))
     ) as writer:
         response = writer.post("/api/workloads/app/scale", json={"replicas": 1})
         assert response.status_code == 200
@@ -126,7 +128,7 @@ def test_web_scale_updates_the_shared_workload_snapshot(orchestrator):
     assert orchestrator.workload("app").desired_replicas == 1
 
 
-def test_web_run_needs_control_and_passes_on_a_refusal(orchestrator):
+def test_web_run_needs_control_and_passes_on_a_refusal(orchestrator, address):
     from fastapi.testclient import TestClient
 
     from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec
@@ -136,14 +138,14 @@ def test_web_run_needs_control_and_passes_on_a_refusal(orchestrator):
     orchestrator.apply(DeploymentSpec("app", AgentTemplate(Finite), 0))
     first = orchestrator.apply(JobSpec("job", AgentTemplate(Finite)))
     wait_for(lambda: orchestrator.workload("job").result is not None)
-    with TestClient(create_app(WebServerConfig(socket_path=ZMQ_ADDRESS))) as reader:
+    with TestClient(create_app(WebServerConfig(socket_path=address))) as reader:
         refused = reader.post("/api/workloads/job/run")
     assert refused.status_code == 403
     assert refused.json()["detail"] == "Workload control is disabled"
     assert orchestrator.workload("job").workload_id == first.workload_id
 
     with TestClient(
-        create_app(WebServerConfig(socket_path=ZMQ_ADDRESS, allow_control=True))
+        create_app(WebServerConfig(socket_path=address, allow_control=True))
     ) as writer:
         accepted = writer.post("/api/workloads/job/run")
         assert accepted.status_code == 200, accepted.text

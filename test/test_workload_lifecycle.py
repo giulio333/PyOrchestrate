@@ -31,9 +31,10 @@ class FailsOnDemand(BaseThreadAgent):
 
     def execute(self):
         super().execute()
-        if self.crash.wait(8):
-            self.crash.clear()
-            raise RuntimeError("failed on demand")
+        while not self.control_events.stop_event.is_set():
+            if self.crash.wait(0.05):
+                self.crash.clear()
+                raise RuntimeError("failed on demand")
 
 
 class CountRuns:
@@ -43,11 +44,13 @@ class CountRuns:
 
 
 class CountThread(CountRuns, PeriodicThreadAgent):
-    pass
+    class Config(PeriodicThreadAgent.Config):
+        path: Path
 
 
 class CountProcess(CountRuns, PeriodicProcessAgent):
-    pass
+    class Config(PeriodicProcessAgent.Config):
+        path: Path
 
 
 class RecordAttempt:
@@ -61,11 +64,13 @@ class RecordAttempt:
 
 
 class RecordThread(RecordAttempt, BaseThreadAgent):
-    pass
+    class Config(BaseThreadAgent.Config):
+        path: Path
 
 
 class RecordProcess(RecordAttempt, BaseProcessAgent):
-    pass
+    class Config(BaseProcessAgent.Config):
+        path: Path
 
 
 def wait_for(predicate, timeout=8.0):
@@ -284,6 +289,7 @@ def test_uninspectable_event_callback_does_not_strand_the_controller(engine):
     assert engine.worker_pool.occupied_count == 0
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("agent", [RecordThread, RecordProcess])
 def test_attempt_counts_the_runs_of_a_job_from_one(engine, agent, tmp_path):
     path = tmp_path / "attempts"

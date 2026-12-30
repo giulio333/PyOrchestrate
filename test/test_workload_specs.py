@@ -17,6 +17,8 @@ from PyOrchestrate.core.workloads.spec import (
     JobSpec,
     prepare_spec,
 )
+from test.test_internal_service import running_engine
+from test.test_workload_lifecycle import wait_for
 
 
 class Worker(BaseThreadAgent):
@@ -25,11 +27,26 @@ class Worker(BaseThreadAgent):
 
     class Config(BaseThreadAgent.Config):
         values: list[list[int]] = [[1]]
+        nested: BaseThreadAgent.Config | None = None
 
 
 class ProcessWorker(BaseProcessAgent):
+    class Config(BaseProcessAgent.Config):
+        value: object = None
+
     def execute(self):
         super().execute()
+
+
+class Writer(BaseThreadAgent):
+    class Config(BaseThreadAgent.Config):
+        path: str = ""
+
+    config: Config
+
+    def execute(self):
+        super().execute()
+        Path(self.config.path).touch()
 
 
 @pytest.mark.parametrize(
@@ -102,6 +119,50 @@ def test_a_spec_takes_the_agent_class_in_place_of_a_template(agent):
     assert job.template == deployment.template == AgentTemplate(agent)
     assert job == JobSpec("job", AgentTemplate(agent))
     assert deployment == DeploymentSpec("app", AgentTemplate(agent), 2)
+
+
+def test_a_spec_takes_the_inputs_of_the_agent_beside_its_class():
+    config, plugin = Worker.Config(values=[[2]]), Worker.Plugin()
+    refs = {"values": ConfigMapRef("defaults", "values")}
+    template = AgentTemplate(Worker, config, plugin, refs)
+    given = {"config": config, "plugin": plugin, "config_refs": refs}
+
+    assert JobSpec("job", Worker, **given) == JobSpec("job", template)
+    assert DeploymentSpec("app", Worker, 2, **given) == DeploymentSpec(
+        "app", template, 2
+    )
+
+
+@pytest.mark.parametrize("spec", [JobSpec, DeploymentSpec])
+@pytest.mark.parametrize(
+    "given",
+    [{"config": Worker.Config()}, {"plugin": Worker.Plugin()}, {"config_refs": {}}],
+)
+def test_a_template_has_its_own_inputs(spec, given):
+    with pytest.raises(ValueError, match="AgentTemplate has its own"):
+        spec("name", AgentTemplate(Worker), **given)
+
+
+def test_a_config_in_the_place_of_a_number_is_told_apart():
+    with pytest.raises(ValueError, match="max_attempts .*: pass a Config as config="):
+        prepare_spec(JobSpec("job", Worker, Worker.Config()))
+    with pytest.raises(ValueError, match="replicas .*: pass a Config as config="):
+        prepare_spec(DeploymentSpec("app", Worker, Worker.Config()))
+
+
+def test_a_deployment_keeps_one_replica_by_default():
+    assert DeploymentSpec("app", Worker) == DeploymentSpec("app", Worker, 1)
+
+
+def test_the_agents_run_with_the_config_beside_their_class(tmp_path):
+    def config(name):
+        return Writer.Config(path=str(tmp_path / name))
+
+    with running_engine() as engine:
+        engine.apply(JobSpec("job", Writer, config=config("job")))
+        engine.apply(DeploymentSpec("app", Writer, config=config("app")))
+        wait_for((tmp_path / "job").exists)
+        wait_for((tmp_path / "app").exists)
 
 
 def test_a_replaced_or_pickled_spec_keeps_its_template():

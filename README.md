@@ -66,7 +66,7 @@ environment, dev tools included — see [CONTRIBUTING.md](CONTRIBUTING.md):
 
 ``` bash
 uv sync --extra web
-uv run pytest
+uv run pytest -n auto
 ```
 
 * * *
@@ -78,7 +78,7 @@ an `Orchestrator`. Here is a `FileWriter` that logs a message every second and
 stops after five cycles ([`examples/single_file/agents/example_periodic_agent.py`](examples/single_file/agents/example_periodic_agent.py)):
 
 ``` python
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate import JobSpec, Orchestrator
 from PyOrchestrate.agent import PeriodicProcessAgent
 
 
@@ -90,7 +90,7 @@ class FileWriter(PeriodicProcessAgent):
 
         limit = 5
         execution_interval = 1
-        directory = "/tmp"
+        directory: str = "/tmp"
 
     config: Config
 
@@ -108,9 +108,9 @@ if __name__ == "__main__":
 
     orchestrator.start()
     orchestrator.apply(JobSpec("FileWriter", FileWriter))
-    # an AgentTemplate adds a configuration to the class
+    # the same agent, with another configuration
     custom = FileWriter.Config(execution_interval=0.2, directory="/tmp2")
-    orchestrator.apply(JobSpec("FileWriter2", AgentTemplate(FileWriter, custom)))
+    orchestrator.apply(JobSpec("FileWriter2", FileWriter, config=custom))
 
     # wait for agent to complete
     orchestrator.join()
@@ -121,14 +121,13 @@ choose another directory, call `LoggerFactory.set_defaults(log_path=...)` before
 create the orchestrator; to write no log file at all, pass `to_file=False`. See
 [Logging](https://pyorchestrate.mintlify.app/learn/config_and_validation#logging).
 
-Two conventions are worth learning early:
+One convention is worth learning early: **re-declare the annotation**
+(`config: Config`, `plugin: Plugin`) below the inner class. The framework finds the
+inner class without it, but the annotation is what gives type checkers and editors
+your own settings on `self.config` instead of the base class's.
 
-- **Call `super()` first in every lifecycle hook.** `setup`, `execute` and
-  `runner` do bookkeeping in the base class — counters, limits, plugin wiring.
-- **Re-declare the annotation** (`config: Config`, `plugin: Plugin`) below the
-  inner class. The framework finds the inner class without it, but the
-  annotation is what gives type checkers and editors your own settings on
-  `self.config` instead of the base class's.
+The hooks, such as `setup` and `runner`, do not have to call `super()`. Many examples
+do, and both forms work.
 
 → [Getting started](https://pyorchestrate.mintlify.app/learn/agents/index) ·
 [Configuration and validation](https://pyorchestrate.mintlify.app/learn/config_and_validation)

@@ -266,6 +266,8 @@ class Probe(LoopingThreadAgent):
 
 The result is checked against the declared return type too: a value that does not match it, or is not JSON at all, comes back to the caller as a `500` error.
 
+A number must be finite, because JSON has no `NaN` and no infinity. One of them in a result, also inside a list or a dataclass, is a `500` that names its place, such as `result.mean`; in an argument it is a `400`. A capability that may have no value to give, such as the average of no readings, declares `float | None` and returns `None`.
+
 Anything else — `Any`, a union other than `T | None`, a `dict` with non-`str` keys, a `tuple`, a `set`, a recursive type — is refused at registration.
 
 ## When Capabilities Are Served

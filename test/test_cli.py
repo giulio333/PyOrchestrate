@@ -23,6 +23,7 @@ from PyOrchestrate.core.orchestrator.event_store import BucketRingStore, EventSt
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.utilities.command_handler import CommandHandler
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
+from test.submitting import free_address
 
 
 class Worker(BaseThreadAgent):
@@ -99,6 +100,22 @@ def _run_cli(*args, cwd):
     )
 
 
+def test_the_table_of_ps_has_a_line_for_each_agent():
+    agent = {"agent_name": "worker", "alive": True, "started": True}
+    data = {
+        "agents": [agent],
+        "running_count": 1,
+        "max_workers": 5,
+        "waiting_count": 2,
+    }
+    output = OutputFormatter.format_response("ps", {"status": "success", "data": data})
+
+    lines = [line.split() for line in output.splitlines()]
+    assert " ".join(lines[0]) == "1 of 1 agents running (5 worker slots), 2 waiting"
+    assert lines[2] == ["AGENT", "WORKLOAD", "STATE"]
+    assert [line[-3:] for line in lines[3:]] == [["worker", "-", "Running"]]
+
+
 def test_history_type_option_is_forwarded_as_event_name():
     parser = ArgumentParser.create_parser()
     args = parser.parse_args(["history", "--type", "AGENT_STARTED", "--last", "5"])
@@ -129,6 +146,30 @@ def test_history_can_leave_out_the_calls():
     args = parser.parse_args(["history"])
     ArgumentParser.prepare_command_from_args(args)
     assert args.command == ["history"]
+
+
+@pytest.mark.parametrize(
+    "option", [("--last", "5"), ("--type", "agent_ready"), ("--after-seq", "3")]
+)
+def test_history_stats_refuses_the_options_that_choose_events(option, capsys):
+    """It counts everything since the start, and took them without using them."""
+    parser = ArgumentParser.create_parser()
+
+    parser.parse_args(["history", *option])
+    with pytest.raises(SystemExit) as refused:
+        parser.parse_args(["history-stats", *option])
+
+    assert refused.value.code == 2
+    assert f"Unrecognized arguments: {' '.join(option)}" in capsys.readouterr().err
+
+
+def test_history_stats_can_count_the_events_of_one_agent():
+    args = ArgumentParser.create_parser().parse_args(
+        ["history-stats", "--agent", "worker"]
+    )
+    ArgumentParser.prepare_command_from_args(args)
+
+    assert args.command == ["history-stats", json.dumps({"agent": "worker"})]
 
 
 def test_history_table_tells_how_many_calls_are_kept():
@@ -298,20 +339,14 @@ class Sleeper(LoopingThreadAgent):
         return "done"
 
 
-CAPABILITY_ADDRESS = "tcp://127.0.0.1:5740"
-LOCKED_ADDRESS = "tcp://127.0.0.1:5741"
-BUSY_ADDRESS = "tcp://127.0.0.1:5742"
-# Nothing listens here.
-UNREACHABLE_ADDRESS = "tcp://127.0.0.1:5743"
-
-
-def _serve_sensors(address: str, agent_class=Sensors, **config):
+def _serve_sensors(agent_class=Sensors, **config):
+    """Yield the address of an orchestrator that serves the sensors."""
+    address = free_address()
     orchestrator = Orchestrator(
         config=Orchestrator.Config(
             run_mode=RunMode.DAEMON,
             enable_command_interface=True,
             command_zmq_address=address,
-            check_interval=0.1,
             **config,
         ),
         name="cli_capabilities",
@@ -326,7 +361,7 @@ def _serve_sensors(address: str, agent_class=Sensors, **config):
         while not orchestrator.capability_broker.is_ready("sensors"):
             assert time.monotonic() < deadline, "agent never became ready"
             time.sleep(0.02)
-        yield orchestrator
+        yield address
     finally:
         orchestrator.shutdown()
         joiner.join(timeout=10)
@@ -334,20 +369,20 @@ def _serve_sensors(address: str, agent_class=Sensors, **config):
 
 @pytest.fixture(scope="module")
 def serving_sensors():
-    yield from _serve_sensors(CAPABILITY_ADDRESS)
+    yield from _serve_sensors()
 
 
 @pytest.fixture(scope="module")
 def locked_sensors():
     yield from _serve_sensors(
-        LOCKED_ADDRESS, allowed_commands={"capabilities", "invoke", "ps", "status"}
+        allowed_commands={"capabilities", "invoke", "ps", "status"}
     )
 
 
 @pytest.fixture
 def busy_sensors():
     """An orchestrator with a slow capability."""
-    yield from _serve_sensors(BUSY_ADDRESS, Sleeper)
+    yield from _serve_sensors(Sleeper)
 
 
 @pytest.fixture
@@ -408,7 +443,7 @@ def test_invoke_rejects_arguments_that_are_not_a_json_object(value, capsys):
 
 
 def test_capabilities_table_lists_every_capability(serving_sensors, capfd):
-    output = _cli("capabilities", "--socket", CAPABILITY_ADDRESS, capfd=capfd)
+    output = _cli("capabilities", "--socket", serving_sensors, capfd=capfd)
 
     header, *rows = output.splitlines()
     assert header.split() == [
@@ -426,9 +461,7 @@ def test_capabilities_table_lists_every_capability(serving_sensors, capfd):
 
 
 def test_capabilities_of_one_service_shows_its_replicas(serving_sensors, capfd):
-    output = _cli(
-        "capabilities", "readings", "--socket", CAPABILITY_ADDRESS, capfd=capfd
-    )
+    output = _cli("capabilities", "readings", "--socket", serving_sensors, capfd=capfd)
 
     replicas = output.split("\n\n")[1].splitlines()
     assert [line.split() for line in replicas] == [
@@ -451,7 +484,7 @@ def test_capabilities_names_what_has_no_service():
 
 def test_capabilities_json_is_filtered_by_service(serving_sensors, capfd):
     output = _cli(
-        "capabilities", "readings", "--socket", CAPABILITY_ADDRESS,
+        "capabilities", "readings", "--socket", serving_sensors,
         "--format", "json", capfd=capfd,
     )  # fmt: skip
 
@@ -463,7 +496,7 @@ def test_capabilities_json_is_filtered_by_service(serving_sensors, capfd):
 def test_capabilities_of_an_unknown_service_is_reported_as_an_error(
     serving_sensors, capfd
 ):
-    output = _cli("capabilities", "ghost", "--socket", CAPABILITY_ADDRESS, capfd=capfd)
+    output = _cli("capabilities", "ghost", "--socket", serving_sensors, capfd=capfd)
 
     assert output.splitlines() == [
         "Error: Unknown Service 'ghost'",
@@ -474,14 +507,14 @@ def test_capabilities_of_an_unknown_service_is_reported_as_an_error(
 def test_invoke_an_exact_replica(serving_sensors, sent, capfd):
     output = _cli(
         "invoke", "readings", "current", "--replica", "sensors", "--format", "json",
-        "--socket", CAPABILITY_ADDRESS, capfd=capfd,
+        "--socket", serving_sensors, capfd=capfd,
     )  # fmt: skip
 
     assert json.loads(output)["replica"] == "sensors"
     assert sent[-1][1] == ["readings", "current", {}, None, "sensors"]
     refused = _cli(
         "invoke", "readings", "current", "--replica", "ghost",
-        "--socket", CAPABILITY_ADDRESS, capfd=capfd,
+        "--socket", serving_sensors, capfd=capfd,
     )  # fmt: skip
     assert refused.splitlines() == [
         "Error: Service 'readings' has no replica 'ghost'",
@@ -492,7 +525,7 @@ def test_invoke_an_exact_replica(serving_sensors, sent, capfd):
 def test_invoke_prints_the_result_as_indented_json(serving_sensors, capfd):
     output = _cli(
         "invoke", "readings", "current", "--args", '{"zone": "B"}',
-        "--socket", CAPABILITY_ADDRESS, capfd=capfd,
+        "--socket", serving_sensors, capfd=capfd,
     )  # fmt: skip
 
     assert json.loads(output) == {"zone": "B", "value": 41.0}
@@ -501,7 +534,7 @@ def test_invoke_prints_the_result_as_indented_json(serving_sensors, capfd):
 
 def test_invoke_without_arguments_uses_an_empty_object(serving_sensors, capfd):
     output = _cli(
-        "invoke", "readings", "current", "--socket", CAPABILITY_ADDRESS, capfd=capfd
+        "invoke", "readings", "current", "--socket", serving_sensors, capfd=capfd
     )
 
     assert json.loads(output)["zone"] == "A"
@@ -509,7 +542,7 @@ def test_invoke_without_arguments_uses_an_empty_object(serving_sensors, capfd):
 
 def test_invoke_reports_why_a_side_effect_call_is_refused(locked_sensors, capfd):
     output = _cli(
-        "invoke", "readings", "reset", "--socket", LOCKED_ADDRESS, capfd=capfd
+        "invoke", "readings", "reset", "--socket", locked_sensors, capfd=capfd
     )
 
     assert output.startswith("Error: ")
@@ -520,7 +553,7 @@ def test_invoke_waits_for_the_capability_timeout_by_default(
     serving_sensors, sent, capfd
 ):
     output = _cli(
-        "invoke", "readings", "current", "--socket", CAPABILITY_ADDRESS, capfd=capfd
+        "invoke", "readings", "current", "--socket", serving_sensors, capfd=capfd
     )
 
     assert json.loads(output)["zone"] == "A"
@@ -535,7 +568,7 @@ def test_invoke_waits_for_the_capability_timeout_by_default(
 def test_invoke_timeout_is_sent_as_the_budget(serving_sensors, sent, capfd):
     output = _cli(
         "invoke", "readings", "current", "--timeout", "10",
-        "--socket", CAPABILITY_ADDRESS, capfd=capfd,
+        "--socket", serving_sensors, capfd=capfd,
     )  # fmt: skip
 
     assert "zone" in output
@@ -554,7 +587,7 @@ def test_invoke_with_no_answer_says_the_call_may_still_run(
 
     output = _cli(
         "invoke", "readings", "wait", "--args", '{"seconds": 0.6}',
-        "--timeout", "1", "--socket", BUSY_ADDRESS, capfd=capfd,
+        "--timeout", "1", "--socket", busy_sensors, capfd=capfd,
     )  # fmt: skip
 
     assert output.strip() == "No answer within 0.2 s; the call may still be running."
@@ -569,7 +602,7 @@ def test_invoke_without_an_orchestrator_cannot_connect(monkeypatch, capfd):
     monkeypatch.setattr(cli_module, "request", quick)
 
     output = _cli(
-        "invoke", "readings", "current", "--socket", UNREACHABLE_ADDRESS, capfd=capfd
+        "invoke", "readings", "current", "--socket", free_address(), capfd=capfd
     )
 
     assert output.startswith("Error: No orchestrator answers at")
@@ -607,7 +640,7 @@ def test_run_job_takes_the_options_of_cancel():
 
 def test_a_misspelled_capability(serving_sensors, capfd):
     output = _cli(
-        "invoke", "readings", "curent", "--socket", CAPABILITY_ADDRESS, capfd=capfd
+        "invoke", "readings", "curent", "--socket", serving_sensors, capfd=capfd
     )
 
     assert output.splitlines()[1] == "  Did you mean current?"

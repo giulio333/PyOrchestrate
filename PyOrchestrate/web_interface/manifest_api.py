@@ -14,6 +14,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StrictBool, StrictInt, StrictStr
 
+from PyOrchestrate._install import install_command
 from PyOrchestrate.manifest.yaml_loader import MAX_BYTES, ManifestError
 from PyOrchestrate.web_interface.console_api import data_of
 
@@ -60,7 +61,7 @@ def _reported() -> Iterator[None]:
         raise HTTPException(
             501,
             "This page requires the 'manifest' extra: "
-            "pip install 'PyOrchestrate[web,manifest]'",
+            f"{install_command('web', 'manifest')}",
         ) from error
 
 

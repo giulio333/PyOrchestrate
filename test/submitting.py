@@ -1,5 +1,8 @@
 """What the tests of the clients of the command interface share."""
 
+import itertools
+import os
+import random
 import socket
 import time
 from typing import Any
@@ -8,12 +11,36 @@ from PyOrchestrate import Orchestrator
 from PyOrchestrate.core.orchestrator.call_ledger import Caller
 from PyOrchestrate.core.orchestrator.service_call import ServiceCall, WaitingReply
 
+# With `-n` each worker has a block of these ports for itself, so that one found free
+# stays so until its test listens on it. They are below the ports of
+# frontend/e2e/ports.ts, from 20,000, and those that the system hands out by itself.
+# The more the workers, the smaller the blocks.
+_PORTS = range(10_000, 20_000)
+_WORKERS = int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1"))
+_WORKER = int(os.environ.get("PYTEST_XDIST_WORKER", "gw0").removeprefix("gw"))
+_EACH = len(_PORTS) // _WORKERS
+# Modulo, because a worker that takes the place of another has a new number.
+_BLOCK = _PORTS[_WORKER % _WORKERS * _EACH :][:_EACH]
+# Not from the first one: another run of the tests may be going on.
+_turns = itertools.count(random.randrange(_EACH))
+
+
+def free_port() -> int:
+    """Return a local port that nobody uses and that no other worker is given."""
+    for turn in itertools.islice(_turns, _EACH):
+        port = _BLOCK[turn % _EACH]
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+        return port
+    raise RuntimeError("no free port")
+
 
 def free_address() -> str:
-    """Return a local address that nobody uses."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return f"tcp://127.0.0.1:{probe.getsockname()[1]}"
+    """Return a local address on a port from `free_port()`."""
+    return f"tcp://127.0.0.1:{free_port()}"
 
 
 def invoke(
