@@ -21,10 +21,12 @@ _LEVELS = ("debug", "info", "warning", "error")
 _SCRIPTS = {
     "bash": r"""# Add this line to ~/.bashrc:  eval "$(pyorchestrate completion bash)"
 _pyorchestrate() {
-    local line
+    local name
     COMPREPLY=()
-    while IFS= read -r line; do
-        COMPREPLY+=("${line%%$'\t'*}")
+    while IFS=$'\t' read -r name _; do
+        # Bash puts it on the line as it is: a name must not become a command.
+        printf -v name '%q' "$name"
+        COMPREPLY+=("$name")
     done < <(pyorchestrate __complete "${COMP_WORDS[@]:1:COMP_CWORD}" 2>/dev/null)
 }
 complete -o default -F _pyorchestrate pyorchestrate

@@ -2,6 +2,9 @@
 
 import os
 from pathlib import Path
+import pty
+import re
+import select
 import shutil
 import subprocess
 import sys
@@ -19,6 +22,7 @@ from PyOrchestrate._cli_complete import SHELLS, candidates, script
 from PyOrchestrate._cli_help import COMMANDS
 from PyOrchestrate.cli import ArgumentParser, CLIApplication
 from PyOrchestrate.core.capabilities import capability
+from test.submitting import free_address
 from test.test_agent_classes_command import running
 from test.test_cli_tables import Waits
 from test.test_workload_lifecycle import wait_for
@@ -120,7 +124,12 @@ def test_the_script_is_accepted_by_the_shell(shell, tmp_path):
     assert (result.returncode, result.stderr) == (0, "")
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed")
+needs_bash = pytest.mark.skipif(
+    shutil.which("bash") is None, reason="bash is not installed"
+)
+
+
+@needs_bash
 def test_bash_completes(engine, tmp_path):
     program = """
     eval "$(pyorchestrate completion bash)"
@@ -144,3 +153,82 @@ def test_bash_completes(engine, tmp_path):
     )
     assert result.stderr == ""
     assert result.stdout.split() == ["sensor", "stock", "workloads", "workload-status"]
+
+
+HOSTILE = "$(touch PWNED)"
+
+# Tells the words a command was given, in place of running it.
+_BASHRC = """
+eval "$(pyorchestrate completion bash)"
+pyorchestrate() {
+    case $1 in
+        __complete*) command pyorchestrate "$@" ;;
+        *) printf 'GOT'; printf '<%s>' "$@"; echo ;;
+    esac
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def odd_names():
+    """An orchestrator with names that a shell would read in its own way."""
+    with running(command_zmq_address=free_address()) as orchestrator:
+        for name in ("sensor", HOSTILE, "two words", "site:north"):
+            orchestrator.apply(DeploymentSpec(name, AgentTemplate(Waits), 1))
+        yield orchestrator
+
+
+def typed_in_bash(line: str, directory: Path, address: str) -> list[str]:
+    """Type a line in a real bash, and return the words its command was given."""
+    (directory / "bashrc").write_text(_BASHRC)
+    places = [str(Path(sys.executable).parent), os.environ["PATH"]]
+    terminal, theirs = pty.openpty()
+    process = subprocess.Popen(
+        ["bash", "--noprofile", "--rcfile", "bashrc", "-i"],
+        stdin=theirs,
+        stdout=theirs,
+        stderr=theirs,
+        cwd=directory,
+        env={
+            **os.environ,
+            "PATH": os.pathsep.join(places),
+            "PYORCHESTRATE_SOCKET": address,
+            "TERM": "dumb",
+            "HISTFILE": "/dev/null",
+        },
+        start_new_session=True,
+    )
+    os.close(theirs)
+    output, deadline = "", time.monotonic() + 30
+    try:
+        os.write(terminal, f"{line}\n".encode())
+        while (found := re.search(r"GOT(<.*>)\r?\n", output)) is None:
+            assert time.monotonic() < deadline, output
+            if select.select([terminal], [], [], 0.1)[0]:
+                output += os.read(terminal, 4096).decode(errors="replace")
+        return found[1][1:-1].split("><")
+    finally:
+        process.kill()
+        process.wait()
+        os.close(terminal)
+
+
+@needs_bash
+@pytest.mark.parametrize(
+    ("line", "words"),
+    [
+        ("status $\t", ["status", HOSTILE]),
+        ("status tw\t", ["status", "two words"]),
+        # What has nothing to quote is completed as it is.
+        ("status se\t", ["status", "sensor"]),
+        ("capa\t", ["capabilities"]),
+        ("logs --fol\t", ["logs", "--follow"]),
+        ("validate -f stag\t", ["validate", "-f", "staging.yaml"]),
+    ],
+)
+def test_bash_takes_a_name_as_one_word(odd_names, tmp_path, line, words):
+    (tmp_path / "staging.yaml").touch()
+    address = odd_names.config.command_zmq_address
+
+    assert typed_in_bash(f"pyorchestrate {line}", tmp_path, address) == words
+    assert not (tmp_path / "PWNED").exists()
