@@ -1354,6 +1354,8 @@ class Orchestrator(BaseClass):
             data["reason"] = terminal.outcome.reason
         if terminal.exit_code is not None:
             data["exit_code"] = terminal.exit_code
+        if terminal.unexplained:
+            self.logger.error(f"Agent '{entry.name}' failed: {terminal.outcome.reason}")
         if terminal.outcome.kind is OutcomeKind.FAILED:
             self.event_bus.emit(
                 OrchestratorEvent.AGENT_ERROR,

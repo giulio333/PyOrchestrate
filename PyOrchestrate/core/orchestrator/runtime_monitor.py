@@ -16,9 +16,20 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class TerminalAttempt:
+    """How an attempt ended.
+
+    Attributes:
+        key: The attempt.
+        outcome: What it came to.
+        exit_code: That of its process. None for a thread.
+        unexplained: Whether its process ended by itself without telling of a failure,
+            as when it is killed: nobody has written why.
+    """
+
     key: AttemptKey
     outcome: AttemptOutcome
     exit_code: int | None = None
+    unexplained: bool = False
 
 
 class ThreadOutcome:
@@ -127,23 +138,23 @@ class RuntimeAttempt:
             finally:
                 self._reader.close()
         outcome = self._launch_outcome
+        unexplained = False
         if outcome is None:
-            if exit_code:
-                outcome = (
-                    AttemptOutcome(OutcomeKind.CANCELLED)
-                    if self.stop_requested.is_set()
-                    else AttemptOutcome(
-                        OutcomeKind.FAILED,
-                        f"Process exited unexpectedly with exit code {exit_code}",
-                    )
+            if exit_code and self.stop_requested.is_set():
+                outcome = AttemptOutcome(OutcomeKind.CANCELLED)
+            elif exit_code:
+                outcome = AttemptOutcome(
+                    OutcomeKind.FAILED,
+                    f"Process exited unexpectedly with exit code {exit_code}",
                 )
+                unexplained = reported is None or reported.kind is not outcome.kind
             else:
                 outcome = reported or AttemptOutcome(
                     OutcomeKind.CANCELLED
                     if self.stop_requested.is_set()
                     else OutcomeKind.UNCONFIRMED
                 )
-        return TerminalAttempt(self.key, outcome, exit_code)
+        return TerminalAttempt(self.key, outcome, exit_code, unexplained)
 
 
 class RuntimeMonitor:
