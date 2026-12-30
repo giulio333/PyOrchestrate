@@ -5,6 +5,7 @@ import type { Run } from '../timeline/runs';
 import { JobMark } from '../ui/JobMark';
 import { ReplicaRing } from '../ui/ReplicaRing';
 import { Slots } from '../ui/Slots';
+import { Summary } from '../ui/Summary';
 import { WorkloadRow } from '../ui/WorkloadRow';
 import type { Failure } from './headline';
 import { deploymentRow, jobRow, orderJobs } from './lines';
@@ -113,7 +114,7 @@ function Jobs({ jobs, alone, pressed, runs, seen, now }: {
             <div className={styles.rows}>{shown.map(row)}</div>
             {older.length > 0 && (
                 <details className={styles.older}>
-                    <summary>{older.length} older {older.length === 1 ? 'job' : 'jobs'}</summary>
+                    <Summary>{older.length} older {older.length === 1 ? 'job' : 'jobs'}</Summary>
                     <div className={styles.rows}>{older.map(row)}</div>
                 </details>
             )}

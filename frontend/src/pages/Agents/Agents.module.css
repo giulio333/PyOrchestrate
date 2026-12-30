@@ -139,9 +139,7 @@
 }
 
 .more summary {
-    width: fit-content;
     min-height: var(--size-field);
-    cursor: pointer;
     color: var(--ink-soft);
     font-size: 14px;
     font-weight: 700;

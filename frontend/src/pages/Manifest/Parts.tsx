@@ -32,9 +32,14 @@ export function Action({ name, blocked, onPress, children }: {
 }
 
 /** A field and, under it, what can be done to it. */
-export function Row({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
+export function Row({ children, actions, beside }: {
+    children: ReactNode;
+    actions?: ReactNode;
+    /** The actions are beside the field: only for one of two or three words, without a hint. */
+    beside?: boolean;
+}) {
     return (
-        <div className={styles.row}>
+        <div className={`${styles.row} ${beside ? styles.beside : ''}`}>
             {children}
             {actions && <div className={styles.actions}>{actions}</div>}
         </div>
