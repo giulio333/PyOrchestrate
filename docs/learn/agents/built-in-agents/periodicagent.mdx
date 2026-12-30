@@ -99,8 +99,10 @@ sequenceDiagram
     loop
         Agent->>Agent: cycle()
         Agent->>Agent: runner()
-        Agent->>Timer: wait(stop_event)
-        Timer-->>Agent: interval elapsed or stop requested
+        opt another cycle follows
+            Agent->>Timer: wait(stop_event)
+            Timer-->>Agent: interval elapsed or stop requested
+        end
     end
     Agent->>Agent: on_close()
     Agent->>Line: send(AgentClosing)
@@ -108,10 +110,11 @@ sequenceDiagram
     Agent->>StateEvents: close_event.set()
 ```
 
-A finite limit counts iterations. An exception that leaves `runner()` fails the
-attempt at once, without waiting for `execution_interval`: catch in `runner()` what
-the agent should survive, see [Errors and exceptions](/learn/agents/errors). A
-cooperative stop before the limit records cancellation. See the
+A finite limit counts iterations, and the agent ends right after the last one. An
+exception that leaves `runner()` fails the attempt at once, without waiting for
+`execution_interval`: catch in `runner()` what the agent should survive, see
+[Errors and exceptions](/learn/agents/errors). A cooperative stop before the limit
+records cancellation. See the
 [runtime monitor](/advanced/orchestrator-internals/runtime-monitor).
 
 ## Configuration
@@ -182,7 +185,7 @@ Marked as `@final` to prevent overriding in derived class. Implement the [runner
 @final
 ```
 
-This method defines the agent's work to be done in each iteration of the loop. It calls the `runner()` method and manages timing through `PeriodicTimer`.
+This method defines the agent's work to be done in each iteration of the loop. It calls the `runner()` method. If another iteration follows, the loop then waits for it through `PeriodicTimer`.
 
 <Warning title="Do not override">
 Marked as `@final` to prevent overriding in derived class. Implement the [runner](#runner) method instead.

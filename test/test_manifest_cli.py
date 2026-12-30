@@ -19,6 +19,10 @@ import pytest
 from PyOrchestrate.client import request
 from PyOrchestrate.manifest.commands import load_agents
 from PyOrchestrate.manifest.yaml_loader import ManifestError
+from test.submitting import free_port
+from test.test_workload_lifecycle import wait_for
+
+pytestmark = pytest.mark.slow
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE = ROOT / "examples" / "projects" / "disk_monitor" / "orchestrator.yaml"
@@ -52,7 +56,10 @@ WRONG = {"stable-name": NotAnAgent}
 FORKED_MODULE = """
 import multiprocessing
 import time
+from PyOrchestrate import Orchestrator
 from PyOrchestrate.core.agent import BaseProcessAgent
+
+Orchestrator.Config.agent_stop_timeout = 2.0  # No manifest can: it would be 10.
 
 if "fork" in multiprocessing.get_all_start_methods():
     # Linux's default before Python 3.14: children inherit the signal handlers.
@@ -77,6 +84,7 @@ multiprocessing.set_start_method(os.environ["START_METHOD"], force=True)
 class Worker(BaseProcessAgent):
     def execute(self):
         super().execute()
+        Path("waiting").touch()
         self.control_events.stop_event.wait()
         Path("finished").touch()
 
@@ -87,7 +95,10 @@ class Worker(BaseProcessAgent):
 
 STUCK_MODULE = """
 import time
+from PyOrchestrate import Orchestrator
 from PyOrchestrate.core.agent import BaseThreadAgent
+
+Orchestrator.Config.agent_stop_timeout = 2.0  # No manifest can: it would be 10.
 
 
 class Worker(BaseThreadAgent):
@@ -197,11 +208,6 @@ def listener() -> Iterator[int]:
         sock.bind(("127.0.0.1", 0))
         sock.listen()
         yield sock.getsockname()[1]
-
-
-def free_port() -> int:
-    with listener() as port:
-        return port
 
 
 def assert_bindable(port: int) -> None:
@@ -535,7 +541,7 @@ def test_forked_agent_that_ignores_the_stop_is_still_terminated(tmp_path):
         assert first_line(process) == "Manifest started"
         wait_ready(port, "workers", 1)
         process.send_signal(signal.SIGTERM)
-        # Past the 10 s cooperative wait, the engine sends SIGTERM to the agent.
+        # Past the cooperative wait, the engine sends SIGTERM to the agent.
         assert process.wait(30) == 0
 
 
@@ -553,7 +559,8 @@ def test_ctrl_c_in_a_terminal_lets_process_agents_stop(tmp_path, monkeypatch, me
     ) as process:
         assert first_line(process) == "Manifest started"
         wait_ready(port, "workers", 1)
-        time.sleep(1)  # Let the agent reach the wait on its stop event.
+        # The agent has reached the wait on its stop event.
+        wait_for((folder / "waiting").exists, timeout=30)
         # A terminal signals the whole foreground group, agents included.
         os.killpg(process.pid, signal.SIGINT)
         assert process.wait(20) == 0

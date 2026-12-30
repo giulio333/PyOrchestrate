@@ -292,6 +292,12 @@ from PyOrchestrate.agent import LoopingProcessAgent
 
 class LogMonitorAgent(LoopingProcessAgent):
 
+    class Config(LoopingProcessAgent.Config):
+        log_file: str = "app.log"
+        keyword: str = "ERROR"
+
+    config: Config
+
     def setup(self):
         """
         Ensure the log file exists.

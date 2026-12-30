@@ -30,6 +30,7 @@ from PyOrchestrate.core.attempt import (
     OutcomeKind,
     OutcomeWriter,
 )
+from PyOrchestrate.core.agent.parent_watch import watch_parent
 from PyOrchestrate.core.agent.state_reports import (
     StateReports,
     read_state,
@@ -74,8 +75,8 @@ class AgentConfig(BaseClass.Config):
     Class attributes store default values for configuration parameters. These values can be
     overridden either in derived classes or through constructor arguments.
 
-    User-defined attributes follow the same pattern, they can be set via constructor
-    arguments or overridden in derived classes.
+    User-defined attributes follow the same pattern: a derived class declares them, then
+    constructor arguments can override them.
 
     Attributes:
         logger_config (LoggerConfig): Configuration for the logger.
@@ -301,6 +302,7 @@ class BaseAgent(BaseClass, ABC):
         # Names that an agent would not choose for attributes of its own.
         self._pyorchestrate_link = AgentLink() if link is None else link
         self._pyorchestrate_logs: AgentLogs | None = None
+        self._pyorchestrate_stop_timeout: float | None = None
         self._execution_completed = False
         self._pyorchestrate_progress = _ProgressReports()
         self._pyorchestrate_state = StateReports()
@@ -490,6 +492,8 @@ class BaseAgent(BaseClass, ABC):
             if self._pyorchestrate_logs is not None:
                 level = _logging_level(self.config.logger_config.level)
                 self.logger = self._pyorchestrate_logs.attach(self.logger, level)
+            if self._pyorchestrate_stop_timeout is not None:
+                watch_parent(self, self._pyorchestrate_stop_timeout)
             self._handle_start()
             if self._attempt_key is not None:
                 self._pyorchestrate_state.open(self.send_message)

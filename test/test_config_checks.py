@@ -55,6 +55,8 @@ def test_diamond_inherits_each_rule_once_and_uses_the_mro_override():
 
 def test_check_reads_constructor_settings_even_when_a_key_matches_its_method():
     class Config(BaseClassConfig):
+        threshold: int
+
         @check("threshold", "must be greater than zero")
         def positive_threshold(self) -> bool:
             return self.threshold > 0

@@ -3,6 +3,7 @@
 import multiprocessing
 import threading
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from multiprocessing.connection import Connection
 from typing import TYPE_CHECKING
@@ -45,7 +46,8 @@ class ProcessOutcomeWriter:
         reason = (outcome.reason or "").encode("utf-8")
         kind = outcome.kind.value.encode("ascii")
         retry = b"1" if outcome.retry else b"0"
-        self.connection.send_bytes(b"\0".join((kind, retry, reason)))
+        with suppress(BrokenPipeError):  # The orchestrator has died.
+            self.connection.send_bytes(b"\0".join((kind, retry, reason)))
 
     def close(self) -> None:
         self.connection.close()

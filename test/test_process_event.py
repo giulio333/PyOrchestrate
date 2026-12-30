@@ -11,6 +11,8 @@ import pytest
 
 from PyOrchestrate.core.utilities.process_event import ProcessEvent
 
+pytestmark = pytest.mark.slow
+
 METHODS = [
     method
     for method in ("spawn", "fork")
