@@ -6,7 +6,6 @@ import multiprocessing
 import os
 from pathlib import Path
 import signal
-import socket
 import subprocess
 import sys
 import time
@@ -15,6 +14,7 @@ import psutil
 import pytest
 
 from test.dead_orchestrator_runner import STOP_TIMEOUT
+from test.submitting import free_port
 
 RUNNER = Path(__file__).with_name("dead_orchestrator_runner.py")
 METHODS = [
@@ -24,7 +24,10 @@ METHODS = [
 ]
 COOPERATIVE = ("waiting", "looping", "periodic")
 
-pytestmark = pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs POSIX")
+pytestmark = [
+    pytest.mark.slow,
+    pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs POSIX"),
+]
 
 
 class Program:
@@ -32,9 +35,7 @@ class Program:
 
     def __init__(self, folder: Path, method: str, case: str) -> None:
         self.folder = folder
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
-            port = str(listener.getsockname()[1])
+        port = str(free_port())
         with open(folder / "output", "w") as output:
             self.process = subprocess.Popen(
                 [sys.executable, str(RUNNER), method, case, port],
