@@ -6,7 +6,12 @@ import json
 from time import monotonic, sleep
 from typing import Any
 
-from PyOrchestrate._cli_address import answers, find_address, show_unreachable
+from PyOrchestrate._cli_address import (
+    answers,
+    find_address,
+    show_unreachable,
+    warn_of_manifest,
+)
 from PyOrchestrate._cli_screen import show_failure
 from PyOrchestrate.client import OrchestratorUnavailable, request
 from PyOrchestrate.manifest.yaml_loader import load_manifest
@@ -97,6 +102,7 @@ def execute_apply(args: argparse.Namespace) -> int:
     try:
         document = load_manifest(args.file)
         address = find_address(args.socket, args.file)
+        warn_of_manifest(address)
         if not answers(address.url):
             show_unreachable(address, error=True)
             return 1

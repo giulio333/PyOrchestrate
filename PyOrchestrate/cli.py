@@ -17,6 +17,7 @@ from PyOrchestrate._cli_address import (
     answers,
     find_address,
     show_unreachable,
+    warn_of_manifest,
 )
 from PyOrchestrate._cli_complete import (
     HIDDEN,
@@ -909,6 +910,7 @@ class CLIApplication:
 
             # Create client with the requested ZeroMQ address
             address = find_address(args.socket)
+            warn_of_manifest(address)
             if not answers(address.url):
                 show_unreachable(address)
                 return

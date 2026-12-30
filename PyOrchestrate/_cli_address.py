@@ -1,6 +1,6 @@
 """Which orchestrator the CLI talks to, and what to do when none answers."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
 from pathlib import Path
 import re
@@ -9,7 +9,7 @@ import time
 
 from rich.text import Text
 
-from PyOrchestrate._cli_screen import SOFT, show, show_failure, table
+from PyOrchestrate._cli_screen import SOFT, show, show_failure, show_warning, table
 from PyOrchestrate.manifest.yaml_loader import (
     DEFAULT_MANIFEST,
     ManifestError,
@@ -32,32 +32,42 @@ class Address:
     Attributes:
         url: The ZeroMQ address.
         source: ``--socket``, the variable, the path of the manifest or ``the default``.
+        unused: Why the manifest, which is there, did not give it. None if there is
+            nothing wrong.
     """
 
     url: str
     source: str
+    unused: str | None = field(default=None, compare=False)
 
 
 def _port_of(manifest: Path) -> int | None:
     """Return the port of the commands in a manifest, None if it does not tell.
 
-    Nothing is said of a file that cannot be read: the command may have nothing to do
-    with it.
+    Raises:
+        ManifestError: The manifest is there and cannot be read, or is wrong.
+        ImportError: What reads it cannot be imported.
     """
-    try:
-        document = load_manifest(manifest)
-    except (ManifestError, ImportError):
+    if not os.path.exists(manifest):
         return None
-    settings = document.get("orchestrator")
-    commands = settings.get("commands") if isinstance(settings, dict) else None
-    if not isinstance(commands, dict):
-        return None
-    port = commands.get("port", DEFAULT_PORT)
-    return port if type(port) is int else None
+    settings, place = load_manifest(manifest), ""
+    for key in ("orchestrator", "commands"):
+        if key not in settings:
+            return None
+        found, place = settings[key], f"{place}.{key}".lstrip(".")
+        if not isinstance(found, dict):
+            raise ManifestError(f"{manifest}: {place}: must be a mapping")
+        settings = found
+    port = settings.get("port", DEFAULT_PORT)
+    if type(port) is not int:
+        raise ManifestError(f"{manifest}: {place}.port: must be a whole number")
+    return port
 
 
 def find_address(given: str | None, manifest: Path = Path(DEFAULT_MANIFEST)) -> Address:
     """Return the address to use: the first that is there of the four sources.
+
+    Nothing is printed: what is wrong with the manifest is in the address.
 
     Args:
         given: The value of ``--socket``, None without it. An empty one is an address
@@ -68,9 +78,23 @@ def find_address(given: str | None, manifest: Path = Path(DEFAULT_MANIFEST)) -> 
         return Address(given, "--socket")
     if variable := os.environ.get(VARIABLE):
         return Address(variable, VARIABLE)
-    if (port := _port_of(manifest)) is not None:
-        return Address(f"tcp://127.0.0.1:{port}", str(manifest))
-    return Address(f"tcp://127.0.0.1:{DEFAULT_PORT}", "the default")
+    unused = None
+    try:
+        if (port := _port_of(manifest)) is not None:
+            return Address(f"tcp://127.0.0.1:{port}", str(manifest))
+    except (ManifestError, ImportError) as error:
+        unused = str(error)
+    return Address(f"tcp://127.0.0.1:{DEFAULT_PORT}", "the default", unused)
+
+
+def warn_of_manifest(address: Address) -> None:
+    """Say that a manifest is there and did not give the address, if it is so.
+
+    The command goes on, and may reach another orchestrator than the one of the
+    directory.
+    """
+    if address.unused:
+        show_warning(f"using {address.url}, not the port in {address.unused}")
 
 
 def answers(url: str, wait: float = 1.0) -> bool:

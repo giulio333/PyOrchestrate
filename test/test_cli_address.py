@@ -1,5 +1,6 @@
 """Which orchestrator the CLI talks to, and what it says when there is none."""
 
+import json
 import signal
 import socket
 import subprocess
@@ -9,7 +10,9 @@ import time
 
 import pytest
 
+from PyOrchestrate import _cli_address
 from PyOrchestrate._cli_address import Address, answers, find_address
+from PyOrchestrate.cli import CLIApplication
 from test import submitting
 from PyOrchestrate import AgentTemplate, DeploymentSpec
 from test.test_agent_classes_command import running
@@ -197,3 +200,120 @@ def test_an_empty_address_reaches_nobody_else(here, free_port, given):
         # A command that reached it would have been carried out before this one.
         assert "sensor" in cli("workloads", cwd=here).stdout
         assert engine.workload("sensor").desired_replicas == 1
+
+
+@pytest.fixture(scope="module")
+def elsewhere():
+    """The orchestrator that takes the place of the one at the default address."""
+    with running(command_zmq_address=submitting.free_address()) as orchestrator:
+        yield orchestrator.config.command_zmq_address
+
+
+@pytest.fixture
+def run(elsewhere, monkeypatch, capfd):
+    port = int(elsewhere.rpartition(":")[2])
+    monkeypatch.setattr(_cli_address, "DEFAULT_PORT", port)
+
+    def execute(*args: str) -> tuple[str, str]:
+        capfd.readouterr()
+        try:
+            CLIApplication().run(list(args))
+        except SystemExit:
+            pass
+        return capfd.readouterr()
+
+    return execute
+
+
+def warning(address: str, why: str) -> str:
+    return f"Warning: using {address}, not the port in {why}\n"
+
+
+PORT = "orchestrator: {commands: {port: %s}}\n"
+WHOLE = "orchestrator.commands.port: must be a whole number"
+
+
+@pytest.mark.parametrize(
+    ("text", "why"),
+    [
+        ("version: 1\nversion: 1\n", "line 2, column 1: duplicate key 'version'"),
+        ("orchestrator:\n\tcommands: {}\n", "line 2, column 1: found character"),
+        (PORT % '"6001"', WHOLE),
+        (PORT % "6001.0", WHOLE),
+        (PORT % "true", WHOLE),
+        (
+            "orchestrator: {commands: 6001}\n",
+            "orchestrator.commands: must be a mapping",
+        ),
+        ("", "the document must be a mapping"),
+    ],
+)
+def test_a_manifest_that_cannot_give_the_port_is_told(here, elsewhere, run, text, why):
+    (here / "orchestrator.yaml").write_text(text)
+
+    out, err = run("ps", "--format", "json")
+
+    assert json.loads(out)["agents"] == []
+    assert err.startswith(warning(elsewhere, f"orchestrator.yaml: {why}")[:-1])
+    assert err.count("\n") == 1
+
+
+def test_a_manifest_that_needs_pyyaml_is_told(here, elsewhere, run, monkeypatch):
+    (here / "orchestrator.yaml").write_text(MANIFEST)
+    monkeypatch.setitem(sys.modules, "yaml", None)
+    monkeypatch.delitem(
+        sys.modules, "PyOrchestrate.manifest.strict_yaml", raising=False
+    )
+
+    out, err = run("ps", "--format", "json")
+
+    assert json.loads(out)["agents"] == []
+    why = "orchestrator.yaml: reading a manifest requires the 'manifest' extra"
+    assert err.startswith(warning(elsewhere, why)[:-1])
+    assert err.count("\n") == 1
+
+
+def test_apply_tells_of_the_file_it_was_given(here, elsewhere, run):
+    (here / "staging.yaml").write_text(PORT % '"6001"')
+
+    _, err = run("apply", "-f", "staging.yaml")
+
+    assert err.startswith(warning(elsewhere, f"staging.yaml: {WHOLE}"))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [None, "version: 1\n", "orchestrator: {}\n", "orchestrator: {commands: {}}\n"],
+)
+def test_nothing_is_told_of_a_manifest_that_is_not_wrong(here, run, text):
+    if text is not None:
+        (here / "orchestrator.yaml").write_text(text)
+
+    out, err = run("ps")
+
+    assert "0 of 0 agents running" in out
+    assert err == ""
+
+
+@pytest.mark.parametrize("source", ["option", "variable"])
+def test_nothing_is_told_of_a_manifest_that_is_not_needed(
+    here, elsewhere, run, monkeypatch, source
+):
+    (here / "orchestrator.yaml").write_text(PORT % "many")
+    if source == "variable":
+        monkeypatch.setenv("PYORCHESTRATE_SOCKET", elsewhere)
+
+    out, err = run("ps", *(["--socket", elsewhere] if source == "option" else []))
+
+    assert "0 of 0 agents running" in out
+    assert err == ""
+
+
+@pytest.mark.parametrize(
+    "words",
+    [[], ["__complete", "scale", ""], ["__complete_line", "x scale "], ["scale"]],
+)
+def test_what_is_only_a_help_does_not_tell_of_the_manifest(here, run, words):
+    (here / "orchestrator.yaml").write_text(PORT % "many")
+
+    assert "Warning" not in run(*words)[1]

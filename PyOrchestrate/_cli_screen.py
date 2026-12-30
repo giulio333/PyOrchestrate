@@ -185,6 +185,16 @@ def show_failure(text: str, *, reason: str | None = None, error: bool = False) -
         show(safe(f"Error{code}: {text}"), error=error)
 
 
+def show_warning(text: str) -> None:
+    """Print to stderr, on one line, what is good to know before the answer.
+
+    Args:
+        text: What a person reads after ``!`` on a terminal, else after ``Warning``.
+    """
+    sign = "!" if sys.stderr.isatty() else "Warning:"
+    show(safe(f"{sign} {' '.join(text.split())}", WARN), error=True)
+
+
 def repeat(draw: Callable[[], RenderableType], interval: float) -> None:
     """Draw the same thing again and again, until Ctrl+C.
 
