@@ -108,7 +108,6 @@ def running(agents: dict[str, type], **config: Any) -> Iterator[Orchestrator]:
         config=Orchestrator.Config(
             run_mode=RunMode.DAEMON,
             enable_command_interface=False,
-            check_interval=0.1,
             **config,
         ),
         name="broker_orchestrator",

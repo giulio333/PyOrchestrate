@@ -322,7 +322,6 @@ def _serve_sensors(agent_class=Sensors, **config):
             run_mode=RunMode.DAEMON,
             enable_command_interface=True,
             command_zmq_address=address,
-            check_interval=0.1,
             **config,
         ),
         name="cli_capabilities",
