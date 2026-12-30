@@ -54,7 +54,16 @@ L'indirizzo è il primo di questi che c'è:
 4. `tcp://127.0.0.1:5555`
 
 Nella cartella di un progetto, quindi, i comandi trovano da soli il suo orchestrator. Un
-manifest che non si può leggere, o senza la sezione `commands`, viene ignorato.
+manifest senza la sezione `commands` viene ignorato. Una variabile vuota vale come non
+impostata, un `--socket` vuoto è un errore.
+
+Un manifest con un errore non può dare la porta, e senza l'extra `manifest` non può darla
+nessun manifest. Il comando va allora all'indirizzo predefinito, dove potrebbe essere in
+esecuzione un altro orchestrator, e lo dice su stderr:
+
+```text
+Warning: using tcp://127.0.0.1:5555, not the port in orchestrator.yaml: orchestrator.commands.port: must be a whole number
+```
 
 ## Formati di output
 
@@ -957,8 +966,9 @@ echo "Running agents: $RUNNING/$TOTAL"
 
 ### Connessione non riuscita
 
-Quando niente è in ascolto all'indirizzo, la CLI lo dice in circa un secondo, con
-[la provenienza dell'indirizzo](#quale-orchestrator):
+La CLI aspetta circa un secondo un orchestrator che si sta avviando: in uno script, un comando
+subito dopo `pyorchestrate run &` può richiedere una pausa. Se allora niente è in ascolto
+all'indirizzo, la CLI lo dice, con [la provenienza dell'indirizzo](#quale-orchestrator):
 
 ```text
 Error: No orchestrator answers at tcp://127.0.0.1:5601 (from orchestrator.yaml)

@@ -30,8 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking**: without `--socket` the CLI takes the address from the variable
   `PYORCHESTRATE_SOCKET`, then from the `orchestrator.yaml` of the current directory, and only
-  then `tcp://127.0.0.1:5555`. When no orchestrator answers it says so in about a second, not
-  ten, with where the address came from and what to do. See
+  then `tcp://127.0.0.1:5555`: a line on stderr tells when a mistake in that file, or PyYAML
+  that is missing, is the reason. When no orchestrator answers it says so in about a second,
+  not ten, with where the address came from and what to do. One that is starting is waited for
+  as long: after `pyorchestrate run &` a script may need a pause. See
   [Which orchestrator](https://pyorchestrate.mintlify.app/cli/runtime-commands#which-orchestrator).
 
 - `pyorchestrate` alone lists the commands by purpose, with the next step for the current
