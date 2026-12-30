@@ -18,7 +18,14 @@ from PyOrchestrate._cli_address import (
     find_address,
     show_unreachable,
 )
-from PyOrchestrate._cli_complete import HIDDEN, SHELLS, print_candidates, script
+from PyOrchestrate._cli_complete import (
+    HIDDEN,
+    SHELLS,
+    commands_of,
+    print_candidates,
+    read_words,
+    script,
+)
 from PyOrchestrate._cli_help import (
     COMMANDS,
     PROGRAM,
@@ -302,8 +309,11 @@ class OrchestratorCommand(BaseCommand):
 
     def _refused(self, args: argparse.Namespace, response: Dict[str, Any]) -> None:
         """Print a refusal and, for a name that nobody has, those that there are."""
+        if getattr(args, "format", "") == "json":
+            print(self.formatter.format_response(args.typed, response, "json"))
+            return
         print_refusal(response)
-        if response.get("code") != 404 or getattr(args, "format", "") == "json":
+        if response.get("code") != 404:
             return
         ask = quick_ask(self.client.zmq_address)
         if args.typed == "invoke":
@@ -928,15 +938,16 @@ class CLIApplication:
         show_hint(told, error=True)
         sys.exit(2)
 
-    @staticmethod
-    def _show_names(argv: List[str]) -> None:
+    def _show_names(self, argv: List[str]) -> None:
         """Under an error for a missing name, tell those that there are."""
         command, *rest = argv
-        typed = [word for word in rest if not word.startswith("-")]
-        socket = _given_socket(rest)
-        if command in _NAMED and not [word for word in typed if word != socket]:
-            ask = quick_ask(find_address(socket).url)
-            show_hint(hint(names_for(command, ask)), error=True)
+        parser = commands_of(self.parser).get(command)
+        if parser is None or not (command in _NAMED or command == "invoke"):
+            return
+        given, _, _ = read_words(rest, parser)
+        if len(given) < (2 if command == "invoke" else 1):
+            ask = quick_ask(find_address(_given_socket(rest)).url)
+            show_hint(hint(names_for(command, ask, *given)), error=True)
 
 
 class OutputFormatter:
@@ -997,8 +1008,12 @@ def main() -> None:
             stream.reconfigure(errors="replace")
     app = CLIApplication()
     try:
-        app.run()
-        sys.stdout.flush()
+        try:
+            app.run()
+        finally:
+            sys.stdout.flush()  # Here, where a pipe that has closed can be told.
+    except KeyboardInterrupt:
+        sys.exit(130)
     except BrokenPipeError:
         # Who was reading is gone, as in `logs | head`. What is left in the buffer has
         # nowhere to go, and the interpreter would complain when it exits.

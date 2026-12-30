@@ -125,8 +125,10 @@ def pages(
         page = response["data"]
         chosen = {name: value for name, value in filters.items() if name != "limit"}
         if instance not in (None, page["instance"]):
-            # The numbers of the lines are those of another orchestrator.
-            instance, asked = page["instance"], chosen
+            # The numbers of the lines are those of another orchestrator: read them all,
+            # and have it tell how many are not kept any more.
+            instance = page["instance"]
+            asked = {**chosen, "after_seq": 0, "after_count": 0}
             yield NewStart()
             continue
         instance = page["instance"]
@@ -158,7 +160,8 @@ def _whose(ask: Ask, name: str) -> dict[str, str]:
         return {"workload": name}
     if ask("status", [name]).get("code") != 404:
         return {"agent": name}
-    raise Refused({"code": 404, "error": f"No workload or agent is called {name!r}"})
+    told = f"No workload or agent is called {name!r}"
+    raise Refused({"status": "error", "code": 404, "error": told})
 
 
 class _Printer:
@@ -167,11 +170,12 @@ class _Printer:
     def __init__(self, as_json: bool) -> None:
         self._as_json = as_json
         self._width = 0
-        self._lost: int | None = None
+        self._lost = 0
+        self._first = True
 
     def page(self, page: Data) -> None:
-        first = self._lost is None
-        lost = page["not_received"] - (self._lost or 0)
+        first, self._first = self._first, False
+        lost = page["not_received"] - self._lost
         self._lost = page["not_received"]
         # Those that the limit leaves out of the first reading were not asked for.
         if page["skipped"] and not first:
@@ -179,6 +183,8 @@ class _Printer:
         if lost > 0:
             self._note(f"{lost} lines lost before they reached the orchestrator")
         lines = page["lines"]
+        if first and not lines:
+            self._note("No lines to show")
         if self._as_json:
             for line in lines:
                 print(json.dumps(line, ensure_ascii=False), flush=True)
@@ -191,7 +197,7 @@ class _Printer:
 
     def event(self, event: NewStart | SilentOrchestrator) -> None:
         if isinstance(event, NewStart):
-            self._lost = None
+            self._lost = 0
             self._note("The orchestrator was started again")
         else:
             self._note("The orchestrator does not answer: waiting for it, Ctrl+C stops")
@@ -234,7 +240,8 @@ def run_logs(
         as_json: Print one JSON object for each line.
 
     Raises:
-        Refused: If the orchestrator refuses for a reason other than its permissions.
+        Refused: If the orchestrator refuses. In JSON always, else only for a reason
+            other than its permissions, which is told here.
         RuntimeError: If it does not answer.
     """
     printer = _Printer(as_json)
@@ -252,7 +259,7 @@ def run_logs(
             else:
                 printer.event(item)
     except Refused as refused:
-        if refused.response.get("code") != 403:
+        if as_json or refused.response.get("code") != 403:
             raise
         _show_refusal()
     except KeyboardInterrupt:

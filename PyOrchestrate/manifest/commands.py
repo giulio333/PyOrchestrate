@@ -293,7 +293,7 @@ def execute(args: argparse.Namespace) -> int:
             print("Manifest valid")
         else:
             # Before the orchestrator, whose logger is the first.
-            LoggerFactory._console = "full" if args.verbose else "agents"
+            LoggerFactory._console = "verbose" if args.verbose else "agents"
             LoggerFactory._console_width = name_width(manifest)
             run_manifest(
                 manifest, agents, command_port=args.command_port, path=args.file

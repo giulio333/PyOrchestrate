@@ -6,16 +6,21 @@ background, and the terminal has a shade of each that can be read on it.
 """
 
 from collections.abc import Callable, Collection, Iterable, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 import io
-import re
 import sys
+import textwrap
 import time
 
-from rich.console import Console, RenderableType
+from rich.cells import cell_len
+from rich.console import Console, ConsoleOptions, RenderableType, RenderResult
 from rich.live import Live
+from rich.measure import Measurement
 from rich.table import Table
 from rich.text import Text
+
+from PyOrchestrate.utilities.names import without_controls
 
 GOOD = "green"
 BAD = "red"
@@ -24,14 +29,12 @@ INFO = "blue"
 SOFT = "dim"
 TITLE = "bold"
 
-_WIDE = 10_000
+_WIDE = 1_000_000_000
 """Columns of a pipe: no line is wrapped, and nothing is cut."""
 
 _BAR = 10
-
-# All but the tab and the new line. A lone escape character is enough to disarm a
-# sequence: what is left of it is plain text.
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_SHORTEST = 14
+"""Columns a name keeps, its sign included, when the others need room."""
 
 _UNITS = (("d", 86_400), ("h", 3600), ("min", 60), ("s", 1))
 
@@ -43,7 +46,7 @@ def safe(text: object, style: str = "") -> Text:
         text: What an agent or the orchestrator said. It is never read as markup.
         style: One of the styles of this module.
     """
-    return Text(_CONTROL.sub("", str(text)), style)
+    return Text(without_controls(str(text)), style)
 
 
 def clock(t: float, now: float) -> str:
@@ -74,9 +77,35 @@ def bar(percent: float) -> Text:
     return Text.assemble("█" * full, ("░" * (_BAR - full), SOFT))
 
 
+@dataclass(frozen=True)
+class Marked:
+    """A name after the sign of its state, for a cell of a table.
+
+    Where there is no room it goes on under itself, broken after a hyphen if it can be.
+    """
+
+    mark: Text
+    name: str
+
+    def __rich_measure__(
+        self, console: Console, options: ConsoleOptions
+    ) -> Measurement:
+        width = cell_len(self.name) + 2
+        return Measurement(min(width, _SHORTEST), width)
+
+    def __rich_console__(
+        self, console: Console, options: ConsoleOptions
+    ) -> RenderResult:
+        name = without_controls(self.name)
+        first, *others = textwrap.wrap(name, max(1, options.max_width - 2)) or [""]
+        yield Text("\n").join(
+            [Text.assemble(self.mark, " ", first), *(Text(f"  {o}") for o in others)]
+        )
+
+
 def table(
     header: Sequence[str],
-    rows: Iterable[Sequence[str | Text]],
+    rows: Iterable[Sequence[str | Text | Marked]],
     *,
     wraps: Collection[str] | None = None,
 ) -> Table:
@@ -91,7 +120,9 @@ def table(
     giving = {header[0]} if wraps is None else wraps
     grid = Table(box=None, pad_edge=False, padding=(0, 2, 0, 0), header_style=SOFT)
     for title in header:
-        grid.add_column(title, no_wrap=title not in giving, overflow="fold")
+        grid.add_column(
+            title, no_wrap=title not in giving, overflow="fold", min_width=len(title)
+        )
     for row in rows:
         grid.add_row(*(safe(cell) if isinstance(cell, str) else cell for cell in row))
     return grid
@@ -116,8 +147,14 @@ def plain_text(renderable: RenderableType, width: int | None = None) -> str:
     )
     with console.capture() as capture:
         console.print(renderable)
-    lines = capture.get().splitlines()
+    # Only at the new lines: others, such as U+2028, are part of the text.
+    lines = capture.get().removesuffix("\n").split("\n")
     return "\n".join(line.rstrip() for line in lines)
+
+
+def columns() -> int:
+    """Return how wide the output is: a table with much to say may leave some out."""
+    return Console(file=sys.stdout).width if sys.stdout.isatty() else _WIDE
 
 
 def show(renderable: RenderableType, *, error: bool = False) -> None:

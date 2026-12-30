@@ -49,7 +49,7 @@ class RunConsole:
         self._commands = commands
         self._watched = sys.stdout.isatty()
         self._width = name_width(manifest)
-        self._states: dict[str, str] = {}
+        self._states: dict[str, tuple[str, int | None]] = {}
         self._since: dict[str, float] = {}
 
     def opening(self) -> None:
@@ -104,9 +104,14 @@ class RunConsole:
         for snapshot in orchestrator.workloads():
             state = workload_state(CommandHandler._workload_data(snapshot))
             name = snapshot.name
-            if state.word == self._states.get(name):
+            # A short Job may run again between two looks: its word is the same.
+            reached = (state.word, snapshot.runs_started)
+            before = self._states.get(name)
+            if reached == before:
                 continue
-            self._states[name] = state.word
+            if before and before[1] != snapshot.runs_started:
+                self._since.pop(name, None)
+            self._states[name] = reached
             if state.word == "Running":
                 self._since[name] = now
             if state.word not in _TOLD:

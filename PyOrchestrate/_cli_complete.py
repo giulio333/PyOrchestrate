@@ -75,14 +75,14 @@ def _starting(names: Iterable[str], start: str) -> dict[str, str]:
     return {name: "" for name in names if name.startswith(start)}
 
 
-def _commands(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
+def commands_of(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
             return dict(action.choices)
     return {}
 
 
-def _read(
+def read_words(
     words: list[str], parser: argparse.ArgumentParser
 ) -> tuple[list[str], set[str], argparse.Action | None]:
     """Tell apart the words already typed after a command.
@@ -139,10 +139,10 @@ def candidates(words: list[str], parser: argparse.ArgumentParser) -> dict[str, s
             if name.startswith(current)
         }
     command, *typed = before
-    chosen = _commands(parser).get(command)
+    chosen = commands_of(parser).get(command)
     if chosen is None:
         return {}
-    values, seen, waiting = _read(typed, chosen)
+    values, seen, waiting = read_words(typed, chosen)
     if waiting is not None:
         if waiting.dest == "level":
             return _starting(_LEVELS, current.lower())

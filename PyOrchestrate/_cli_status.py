@@ -15,6 +15,7 @@ from PyOrchestrate._cli_screen import (
     GOOD,
     SOFT,
     TITLE,
+    Marked,
     bar,
     clock,
     duration,
@@ -27,6 +28,7 @@ from PyOrchestrate._cli_tables import (
     agents_running,
     fields,
     marked,
+    marked_cell,
     settings,
     workload_fields,
     workload_state,
@@ -188,7 +190,7 @@ def overview(
         "Jobs": jobs,
     }
     # One grid, so that the columns of the two are in line.
-    rows: list[tuple[Text, Text, Text]] = []
+    rows: list[tuple[Text | Marked, Text, Text]] = []
     for name, items in sections.items():
         if not items:
             continue
@@ -197,8 +199,8 @@ def overview(
             state = workload_state(item)
             detail = _detail(item, ran.get(item["workload_id"]), now)
             word = safe(state.word, state.style)
-            rows.append((marked(state, item["name"]), detail, word))
-    grid = table(["", " ", "  "], rows, wraps=[" "])
+            rows.append((marked_cell(state, item["name"]), detail, word))
+    grid = table(["", " ", "  "], rows, wraps=["", " "])
     grid.show_header = False
     parts: list[RenderableType] = [title, _headline(workloads, ran, now)]
     if rows:
@@ -234,7 +236,7 @@ def _latest(events: list[Data]) -> RenderableType:
         for event in events
         if (words := _told(event)) is not None
     ]
-    grid = table(["", " ", "  "], rows[-_LATEST:], wraps=["  "])
+    grid = table(["", " ", "  "], rows[-_LATEST:], wraps=[" ", "  "])
     grid.show_header = False
     return grid
 
@@ -259,7 +261,7 @@ def workload_card(
         rows = [
             (
                 # Whole: it is what `status` and `invoke --replica` take.
-                Text.assemble(agent_mark(agent), " ", safe(agent["agent_name"])),
+                Marked(agent_mark(agent), agent["agent_name"]),
                 str(agent.get("revision") or "-"),
                 agent_state(agent),
             )

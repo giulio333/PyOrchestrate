@@ -150,3 +150,9 @@ def test_an_older_orchestrator_does_not_tell_everything(engine):
 
     assert workload_state(job).word == "Running"
     assert "export" in plain_text(renderable("workload_status", job))
+
+
+def test_cancel_of_a_job_that_has_ended_does_not_say_it_is_cancelled(engine):
+    assert shown(engine, "cancel_job", "cleanup") == (
+        "cleanup has already ended: Failed, RuntimeError: disk full"
+    )

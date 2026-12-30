@@ -9,12 +9,13 @@ import time
 
 import pytest
 
-from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec
+from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, ServiceSpec
 from PyOrchestrate._cli_help import COMMANDS, overview, page_of
 from PyOrchestrate._cli_names import nearest
 from PyOrchestrate._cli_screen import plain_text
 from PyOrchestrate.cli import ArgumentParser, CLIApplication
 from test.test_agent_classes_command import running
+from test.test_cli_complete import Stock
 from test.test_cli_tables import Waits
 from test.test_workload_lifecycle import wait_for
 
@@ -214,3 +215,15 @@ def test_json_errors_have_no_hints(run, engine):
 def test_nearest():
     assert nearest("sensro", ["export", "sensor"]) == "sensor"
     assert nearest("q", ["export", "sensor"]) is None
+
+
+def test_invoke_without_names_lists_what_there_is(run):
+    with running() as orchestrator:
+        orchestrator.apply(DeploymentSpec("stock", AgentTemplate(Stock), 1))
+        orchestrator.apply_service(ServiceSpec("shop", "stock"))
+        wait_for(lambda: orchestrator.workload("stock").ready == 1)
+        socket = ("--socket", orchestrator.config.command_zmq_address)
+
+        assert run("invoke", *socket)[1].splitlines()[2] == "  Services: shop"
+        lines = run("invoke", "shop", "--format", "json", *socket)[1].splitlines()
+        assert lines[2] == "  Capabilities: levels, buy"

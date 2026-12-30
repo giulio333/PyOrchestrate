@@ -223,8 +223,8 @@ at zero warnings.
 ## Dependencies
 
 - **Core** (`[project.dependencies]`): only what the package actually imports —
-  `loguru`, `psutil`, `pyzmq`, and `rich` for the CLI, which the agent processes must not
-  import. Before adding one, check whether it belongs in an extra instead.
+  `loguru`, `psutil`, `pyzmq`, and `rich` for the CLI: nothing under `core/` or
+  `utilities/` imports it, so a program with agents does not load it. Before adding one, check whether it belongs in an extra instead.
 - **Extra `web`**: `fastapi`, `uvicorn`, `pydantic`, used solely by
   `PyOrchestrate/web_interface/`. Without the extra the web interface is not
   importable: if you add a test or a module touching it, remember CI installs

@@ -11,7 +11,13 @@ import sys
 import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, Orchestrator
-from PyOrchestrate._cli_logs import NewStart, SilentOrchestrator, log_line, pages
+from PyOrchestrate._cli_logs import (
+    NewStart,
+    SilentOrchestrator,
+    _Printer,
+    log_line,
+    pages,
+)
 from PyOrchestrate._cli_screen import plain_text
 from PyOrchestrate.agent import BaseThreadAgent
 from PyOrchestrate.cli import CLIApplication
@@ -178,6 +184,57 @@ def test_following_starts_again_with_another_orchestrator():
     assert isinstance(notice, NewStart)
     # All of it, and not what comes after the numbers of the first one.
     assert "slow answer 0" in [line["message"] for line in page["lines"]]
+
+
+class Floods(BaseThreadAgent):
+    def execute(self) -> None:
+        super().execute()
+        for number in range(1500):
+            self.logger.info(f"line {number}")
+        self.control_events.stop_event.wait()
+
+
+def test_what_a_restart_leaves_out_is_told(capfd):
+    current: list = []
+
+    def ask(command: str, args: list) -> dict:
+        return current[-1](command, args)
+
+    with running() as first:
+        first.apply(DeploymentSpec("sensor", AgentTemplate(Writer), 1))
+        wait_for(lambda: written(first, "second line"))
+        current.append(asking(first))
+        follow = pages(ask, {"limit": 1}, follow=True, pause=0.01)
+        printer = _Printer(as_json=False)
+        printer.page(next(follow))
+    with running(logs_lines_per_agent=1000) as second:
+        second.apply(DeploymentSpec("sensor", AgentTemplate(Floods), 1))
+        wait_for(lambda: written(second, "line 1499"))
+        current.append(asking(second))
+        printer.event(next(follow))
+        capfd.readouterr()
+        page = next(follow)
+        printer.page(page)
+
+    out, err = capfd.readouterr()
+    missing = page["count"] - len(page["lines"])
+    assert missing > 0 and f"{missing} lines skipped" in err
+
+
+def test_a_first_reading_without_lines_says_so(run):
+    with running() as orchestrator:
+        orchestrator.apply(DeploymentSpec("idle", AgentTemplate(Quiet), 0))
+        address = orchestrator.config.command_zmq_address
+        assert run("idle", address=address) == ("", "No lines to show\n")
+
+
+def test_a_refusal_in_json(run):
+    with running(allowed_commands="production") as orchestrator:
+        address = orchestrator.config.command_zmq_address
+        out, _ = run("--format", "json", address=address)
+    assert json.loads(out)["code"] == 403
+
+    assert json.loads(run("ghost", "--format", "json")[0])["code"] == 404
 
 
 def test_an_orchestrator_that_stops_is_told_once(engine):

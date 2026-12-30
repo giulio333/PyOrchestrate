@@ -1,5 +1,6 @@
 """Which orchestrator the CLI talks to, and what it says when there is none."""
 
+import signal
 import socket
 import subprocess
 import sys
@@ -129,6 +130,33 @@ def test_no_orchestrator_is_told_soon_with_what_to_do(here, free_port, command):
     assert "pyorchestrate run" in output
     assert "--socket" in output and "PYORCHESTRATE_SOCKET" in output
     assert "enable_command_interface=True" in output
+
+
+def test_ctrl_c_while_it_looks_for_the_orchestrator_is_silent(here, free_port):
+    process = subprocess.Popen(
+        [sys.executable, "-m", "PyOrchestrate.cli", "stats"]
+        + ["--socket", f"tcp://127.0.0.1:{free_port}"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+    )
+    time.sleep(0.6)
+    process.send_signal(signal.SIGINT)
+    assert process.communicate(timeout=10) == ("", "")
+    assert process.returncode == 130
+
+
+@pytest.mark.parametrize("command", [["--version"], ["validate"], ["--help"]])
+def test_a_pipe_already_closed_is_silent(here, command):
+    program = [sys.executable, "-m", "PyOrchestrate.cli", *command]
+    process = subprocess.Popen(program, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert process.stdout and process.stderr
+    process.stdout.close()
+    errors = process.stderr.read()
+    process.stderr.close()
+    assert process.wait(10) in (0, 1)
+    assert b"Exception ignored" not in errors and b"Traceback" not in errors
 
 
 def test_a_command_finds_the_orchestrator_of_the_manifest(here, free_port):

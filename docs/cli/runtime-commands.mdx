@@ -66,8 +66,9 @@ pyorchestrate ps
 ```
 
 On a terminal a color tells a state, as in the [web console](/cli/web-interface): green is
-ready, red failed, amber a warning. Set `NO_COLOR` to have none. In a pipe or a file the
-output is plain text, and nothing is cut to the width of the terminal.
+ready, red failed, amber a warning. Set `NO_COLOR` to have none. On a narrow terminal long
+names go on over more lines, and `stats`, `history` and `capabilities` leave out the columns
+that matter less. In a pipe or a file the output is plain text, with everything.
 
 JSON output is useful for scripts:
 

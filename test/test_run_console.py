@@ -24,6 +24,7 @@ class InThread(BaseThreadAgent):
         super().execute()
         self.logger.info("hello from a thread")
         self.logger.debug("detail of a thread")
+        self.logger.info("[red] <red> {braces} a < b \\x1b[2Jcleared")
         self.control_events.stop_event.wait()
 
 
@@ -95,6 +96,19 @@ def test_only_the_agents_and_what_goes_wrong_are_shown(project):
     assert len({line.index("hello") for line in lines}) == 1
 
 
+def test_a_message_is_shown_as_it_is(project):
+    assert "[red] <red> {braces} a < b [2Jcleared" in errors_of(project)
+
+
+@pytest.mark.parametrize("args", [[], ["--verbose"]])
+def test_a_file_has_no_colors_even_on_a_ci(project, monkeypatch, args):
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    text = errors_of(project, *args)
+    # In full the message is as it was written, with what it had inside.
+    assert "\x1b" not in text.replace("\x1b[2J", "")
+
+
 def test_the_log_files_still_have_everything(project):
     errors_of(project)
 
@@ -128,12 +142,18 @@ def test_a_program_of_its_own_writes_as_before(project):
     assert "Config: check_interval" in result.stderr
 
 
-def test_a_terminal_sees_what_was_started_and_how_it_goes(project):
+@pytest.mark.parametrize("colors", [True, False])
+def test_a_terminal_sees_what_was_started_and_how_it_goes(project, colors):
     terminal, theirs = pty.openpty()
     process = subprocess.Popen(
         cli("run", "--command-port", "5788"),
         cwd=project,
-        env={**environment(), "TERM": "xterm-256color", "COLUMNS": "100"},
+        env={
+            **environment(),
+            "TERM": "xterm-256color",
+            "COLUMNS": "100",
+            **({} if colors else {"NO_COLOR": "1"}),
+        },
         stdin=theirs,
         stdout=theirs,
         stderr=theirs,
@@ -170,6 +190,8 @@ def test_a_terminal_sees_what_was_started_and_how_it_goes(project):
         assert "✓" not in head and "Manifest started" not in text
         assert re.search(r"✕ Failed  cleanup +RuntimeError: disk full", rest)
         assert "Ready   viewer" not in rest
+        assert (b"\x1b[31m" in output) is colors
+        assert b"\x1b[2J" not in output, "an agent cannot clear the terminal"
 
         process.send_signal(signal.SIGINT)
         wait_for_text(read, "Stopping the agents")
@@ -181,3 +203,31 @@ def test_a_terminal_sees_what_was_started_and_how_it_goes(project):
             process.kill()
             process.wait()
         os.close(terminal)
+
+
+def test_a_job_that_runs_again_is_told_again():
+    from PyOrchestrate import AgentTemplate, JobSpec
+    from PyOrchestrate.manifest.compiler import compile_manifest
+    from PyOrchestrate.manifest.run_console import RunConsole
+    from test.test_agent_classes_command import running as engine_running
+    from test.test_cli_status import Finishes
+    from test.test_workload_lifecycle import wait_for
+
+    document: dict[str, object] = {"jobs": {"report": {"agent": "Finishes"}}}
+    manifest = compile_manifest({"version": 1, **document}, {"Finishes": Finishes})
+    console = RunConsole(Path("orchestrator.yaml"), manifest, None)
+    console._watched = True
+    told: list[str] = []
+    with pytest.MonkeyPatch.context() as patch, engine_running() as engine:
+        patch.setattr(
+            "PyOrchestrate.manifest.run_console.show",
+            lambda text, **options: told.append(text.plain),
+        )
+        engine.apply(JobSpec("report", AgentTemplate(Finishes)))
+        for runs in (1, 2):
+            wait_for(lambda: engine.workload("report").result is not None)
+            console.follow(engine)
+            console.follow(engine)
+            assert len(told) == runs and "✓ Done" in told[-1]
+            if runs == 1:
+                engine.run_job("report")

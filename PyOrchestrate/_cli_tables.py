@@ -17,7 +17,9 @@ from PyOrchestrate._cli_screen import (
     SOFT,
     TITLE,
     WARN,
+    Marked,
     bar,
+    columns,
     safe,
     table,
 )
@@ -118,6 +120,11 @@ def marked(state: State, name: str) -> Text:
     return Text.assemble((state.mark, state.style), " ", safe(name))
 
 
+def marked_cell(state: State, name: str) -> Marked:
+    """Return the same for a table, where a long name goes on under itself."""
+    return Marked(Text(state.mark, state.style), name)
+
+
 def _ready(workload: Data) -> str:
     if workload["workload_type"] == "job":
         return "-"
@@ -130,7 +137,7 @@ def _workloads(data: Data) -> RenderableType:
         state = workload_state(item)
         rows.append(
             (
-                marked(state, item["name"]),
+                marked_cell(state, item["name"]),
                 item["workload_type"].capitalize(),
                 _ready(item),
                 safe(state, state.style),
@@ -138,7 +145,8 @@ def _workloads(data: Data) -> RenderableType:
         )
     if not rows:
         return Text("No workloads yet")
-    return table(["WORKLOAD", "TYPE", "READY", "STATE"], rows, wraps=["STATE"])
+    titles = ["WORKLOAD", "TYPE", "READY", "STATE"]
+    return table(titles, rows, wraps=["WORKLOAD", "STATE"])
 
 
 def fields(pairs: dict[str, object]) -> RenderableType:
@@ -190,6 +198,8 @@ def _scaled(data: Data) -> RenderableType:
 
 
 def _cancelled(data: Data) -> RenderableType:
+    if data["result"] not in (None, "cancelled"):
+        return safe(f"{data['name']} has already ended: {workload_state(data)}")
     done = "was" if data["result"] == "cancelled" else "is being"
     return safe(f"{data['name']} {done} cancelled")
 
@@ -231,13 +241,17 @@ def _ps(data: Data) -> RenderableType:
     rows = [
         (
             # Whole: it is what other commands take.
-            Text.assemble(agent_mark(agent), " ", safe(agent["agent_name"])),
+            Marked(agent_mark(agent), agent["agent_name"]),
             agent.get("workload") or "-",
             agent_state(agent),
         )
         for agent in agents
     ]
-    return Group(Text(head, TITLE), Text(), table(["AGENT", "WORKLOAD", "STATE"], rows))
+    return Group(
+        Text(head, TITLE),
+        Text(),
+        table(["AGENT", "WORKLOAD", "STATE"], rows, wraps=["AGENT", "WORKLOAD"]),
+    )
 
 
 def settings(status: Data) -> Text:
@@ -299,6 +313,9 @@ def _usage(capacity: Data) -> str:
     return f"{store.get('current_size', 0)}/{store.get('capacity', 0)} events"
 
 
+_LARGE, _MEDIUM = 120, 72
+"""Columns below which a table leaves out what matters less."""
+
 _SEVERITIES = {"ERROR": BAD, "CRITICAL": BAD, "WARNING": WARN}
 
 
@@ -324,20 +341,28 @@ def _history(data: Data) -> RenderableType:
     if calls.get("current_size"):
         kept = f"Calls: {calls['current_size']}/{calls.get('capacity', 0)}"
         parts.append(Text(kept, SOFT))
-    rows = [
-        (
-            str(event.get("seq", 0)),
-            event.get("timestamp", "")[:19].replace("T", " "),
-            event.get("category", ""),
-            event.get("event_name", ""),
-            event.get("agent") or "-",
-            safe(event.get("severity", ""), _SEVERITIES.get(event.get("severity"), "")),
-        )
-        for event in events
-    ]
+    width = columns()
+    rows = []
+    for event in events:
+        moment = event.get("timestamp", "")[:19].replace("T", " ")
+        severity = event.get("severity", "")
+        agent = event.get("agent") or "-"
+        cells: dict[str, str | Text] = {
+            "SEQ": str(event.get("seq", 0)),
+            "TIME": moment if width >= _MEDIUM else moment[11:],
+            "CATEGORY": event.get("category", ""),
+            "EVENT": event.get("event_name", ""),
+            "AGENT": agent if width >= _LARGE else short_agent(agent),
+            "SEVERITY": safe(severity, _SEVERITIES.get(severity, "")),
+        }
+        if width < _LARGE:
+            del cells["CATEGORY"]
+        rows.append(cells)
     if rows:
-        titles = ["SEQ", "TIME", "CATEGORY", "EVENT", "AGENT", "SEVERITY"]
-        parts += [Text(), table(titles, rows, wraps=["EVENT", "AGENT"])]
+        grid = table(
+            list(rows[0]), [list(row.values()) for row in rows], wraps=["AGENT"]
+        )
+        parts += [Text(), grid]
     return Group(*parts)
 
 
@@ -396,6 +421,7 @@ def _capabilities(data: Data) -> RenderableType:
     """
     rows: list[tuple[str, ...]] = []
     services = data.get("services", [])
+    narrow = columns() < _MEDIUM
     for entry in services:
         ready = sum(item["ready"] for item in entry["replicas"])
         about = (
@@ -420,8 +446,13 @@ def _capabilities(data: Data) -> RenderableType:
         "SIDE EFFECTS",
         "DESCRIPTION",
     ]
+    wraps = ["SERVICE", "WORKLOAD", "CAPABILITY", "DESCRIPTION"]
+    if narrow:
+        titles.remove("WORKLOAD")
+        wraps.remove("WORKLOAD")
+        rows = [(row[0], *row[2:]) for row in rows]
     parts: list[RenderableType] = [
-        table(titles, rows, wraps=["DESCRIPTION"]) if rows else Text("No Services")
+        table(titles, rows, wraps=wraps) if rows else Text("No Services")
     ]
     if "without_service" not in data:
         parts += _replicas(services) + _expected_errors(services)
@@ -490,28 +521,32 @@ def _stats(data: Data) -> RenderableType:
             return f"{value:.0f}{unit}"
         return "-" if value in (None, "N/A") else str(value)
 
+    width = columns()
     rows = []
     for agent in data.get("agents", []):
         cpu = agent.get("cpu_percent")
         used = Text("-", SOFT)
         if isinstance(cpu, (int, float)):
-            used = Text.assemble(bar(cpu), f"  {cpu:.0f}%")
-        name = safe(short_agent(agent.get("name", "")))
-        rows.append(
-            (
-                Text.assemble(agent_mark(agent), " ", name),
-                agent_state(agent),
-                used,
-                number(agent, "memory_mb", " MB"),
-                number(agent, "threads"),
-                number(agent, "uptime"),
-                number(agent, "pid"),
-            )
-        )
+            used = Text(f"{cpu:.0f}%")
+            if width >= _LARGE - 20:
+                used = Text.assemble(bar(cpu), f"  {cpu:.0f}%")
+        name = short_agent(agent.get("name", ""))
+        cells: dict[str, str | Text | Marked] = {
+            "AGENT": Marked(agent_mark(agent), name),
+            "STATE": agent_state(agent),
+            "CPU": used,
+            "MEMORY": number(agent, "memory_mb", " MB"),
+            "THREADS": number(agent, "threads"),
+            "UPTIME": number(agent, "uptime"),
+            "PID": number(agent, "pid"),
+        }
+        if width < _MEDIUM:
+            del cells["THREADS"], cells["PID"]
+        rows.append(cells)
     if not rows:
         return head
-    titles = ["AGENT", "STATE", "CPU", "MEMORY", "THREADS", "UPTIME", "PID"]
-    parts: list[RenderableType] = [head, Text(), table(titles, rows)]
+    grid = table(list(rows[0]), [list(row.values()) for row in rows])
+    parts: list[RenderableType] = [head, Text(), grid]
     if any(agent.get("pid") is None for agent in data["agents"]):
         why = "Thread agents share the process of the orchestrator, and its numbers"
         parts += [Text(), Text(why, SOFT)]

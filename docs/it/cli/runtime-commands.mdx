@@ -65,9 +65,10 @@ pyorchestrate ps
 ```
 
 Su un terminale il colore indica uno stato, come nella [console web](/it/cli/web-interface):
-verde è pronto, rosso fallito, ambra un avviso. Imposta `NO_COLOR` per non averne. In una
-pipe o in un file l'output è testo semplice, e niente viene tagliato alla larghezza del
-terminale.
+verde è pronto, rosso fallito, ambra un avviso. Imposta `NO_COLOR` per non averne. Su un
+terminale stretto i nomi lunghi continuano su più righe, e `stats`, `history` e
+`capabilities` tralasciano le colonne che contano meno. In una pipe o in un file l'output è
+testo semplice, con tutto.
 
 L'output JSON è utile per gli script:
 

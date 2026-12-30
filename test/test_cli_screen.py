@@ -139,3 +139,9 @@ def test_a_failure_in_a_pipe(capsys, reason, told):
     show_failure("Only 2 left", reason=reason)
 
     assert capsys.readouterr().out == f"{told}\n"
+
+
+@pytest.mark.parametrize("text", ["x" * 25_000, "one\u2028two", "a\x0bb"])
+def test_a_long_or_odd_text_stays_on_one_line_in_a_pipe(text):
+    assert plain_text(safe(text)).count("\n") == 0
+    assert len(plain_text(safe(text))) >= len(text) - 1
