@@ -6,7 +6,6 @@ from copy import deepcopy
 from pathlib import Path
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import zipfile
@@ -21,17 +20,12 @@ from PyOrchestrate.manifest.runtime import ManifestRuntime
 from PyOrchestrate.manifest.strict_yaml import format_mapping, parse_mapping
 from PyOrchestrate.web_interface import manifest_api
 from PyOrchestrate.web_interface.server import WebServerConfig, create_app
+from test.submitting import free_port
 from test.test_manifest_runtime import AGENTS, DOCUMENT, Server, admit, release
 from test.test_workload_lifecycle import wait_for
 
 ROOT = Path(__file__).parent.parent
 SENTINEL = "sentinel-value"
-
-
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
 
 
 def web(address, **config) -> TestClient:

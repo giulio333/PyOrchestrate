@@ -21,7 +21,8 @@ from PyOrchestrate.scaffold.project import (
     render,
     write_project,
 )
-from test.test_manifest_cli import ROOT, cli, environment, free_port, wait_status
+from test.submitting import free_port
+from test.test_manifest_cli import ROOT, cli, environment, wait_status
 
 VARIANTS = [
     (template, agent, gateway)

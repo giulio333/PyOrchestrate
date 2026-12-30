@@ -10,6 +10,7 @@ import sys
 import pytest
 
 from PyOrchestrate.web_interface.server import _worth_logging
+from test.submitting import free_port
 from test.test_workload_lifecycle import wait_for
 
 
@@ -58,9 +59,7 @@ def listening(port: int) -> bool:
 
 
 def test_the_server_leaves_them_out_of_its_log(tmp_path):
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    port = free_port()
     log = tmp_path / "server.log"
     command = [sys.executable, "-m", "PyOrchestrate.web_interface.server"]
     with log.open("w") as stream:

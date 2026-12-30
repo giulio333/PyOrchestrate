@@ -3,7 +3,6 @@
 from collections.abc import Callable, Iterator
 import json
 from pathlib import Path
-import socket
 from typing import Any
 from uuid import uuid4
 
@@ -38,6 +37,7 @@ from PyOrchestrate.manifest.runtime import (
 )
 from PyOrchestrate.manifest.yaml_loader import ManifestError
 from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
+from test.submitting import free_port
 from test.test_workload_lifecycle import wait_for
 
 TOKEN = "MANIFEST_TEST_TOKEN"
@@ -108,9 +108,7 @@ CODE_ROUTES = (
 
 @pytest.fixture
 def port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+    return free_port()
 
 
 @pytest.fixture
