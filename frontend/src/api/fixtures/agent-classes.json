@@ -23,7 +23,7 @@
         "life_cycle": [
           {
             "name": "setup",
-            "summary": "Called once, before the work starts. Override it to initialize what the agent needs, calling super().setup() first.",
+            "summary": "Called once, before the work starts. Override it to initialize what the agent needs.",
             "status": "written",
             "required": false,
             "repeats": false,
@@ -149,7 +149,7 @@
         "life_cycle": [
           {
             "name": "setup",
-            "summary": "Called once, before the work starts. Override it to initialize what the agent needs, calling super().setup() first.",
+            "summary": "Called once, before the work starts. Override it to initialize what the agent needs.",
             "status": "template",
             "required": false,
             "repeats": false,
@@ -239,7 +239,7 @@
         "life_cycle": [
           {
             "name": "setup",
-            "summary": "Called once, before the work starts. Override it to initialize what the agent needs, calling super().setup() first.",
+            "summary": "Called once, before the work starts. Override it to initialize what the agent needs.",
             "status": "template",
             "required": false,
             "repeats": false,
@@ -339,7 +339,7 @@
         "life_cycle": [
           {
             "name": "setup",
-            "summary": "Called once, before the work starts. Override it to initialize what the agent needs, calling super().setup() first.",
+            "summary": "Called once, before the work starts. Override it to initialize what the agent needs.",
             "status": "template",
             "required": false,
             "repeats": false,
@@ -439,7 +439,7 @@
         "life_cycle": [
           {
             "name": "setup",
-            "summary": "Called once, before the work starts. Override it to initialize what the agent needs, calling super().setup() first.",
+            "summary": "Called once, before the work starts. Override it to initialize what the agent needs.",
             "status": "template",
             "required": false,
             "repeats": false,

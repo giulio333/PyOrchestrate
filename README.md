@@ -121,14 +121,13 @@ choose another directory, call `LoggerFactory.set_defaults(log_path=...)` before
 create the orchestrator; to write no log file at all, pass `to_file=False`. See
 [Logging](https://pyorchestrate.mintlify.app/learn/config_and_validation#logging).
 
-Two conventions are worth learning early:
+One convention is worth learning early: **re-declare the annotation**
+(`config: Config`, `plugin: Plugin`) below the inner class. The framework finds the
+inner class without it, but the annotation is what gives type checkers and editors
+your own settings on `self.config` instead of the base class's.
 
-- **Call `super()` first in every lifecycle hook.** `setup`, `execute` and
-  `runner` do bookkeeping in the base class — counters, limits, plugin wiring.
-- **Re-declare the annotation** (`config: Config`, `plugin: Plugin`) below the
-  inner class. The framework finds the inner class without it, but the
-  annotation is what gives type checkers and editors your own settings on
-  `self.config` instead of the base class's.
+The hooks, such as `setup` and `runner`, do not have to call `super()`. Many examples
+do, and both forms work.
 
 → [Getting started](https://pyorchestrate.mintlify.app/learn/agents/index) ·
 [Configuration and validation](https://pyorchestrate.mintlify.app/learn/config_and_validation)

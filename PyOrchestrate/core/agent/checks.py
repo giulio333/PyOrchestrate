@@ -22,7 +22,6 @@ from PyOrchestrate.core.agent.class_parts import (
 from PyOrchestrate.core.agent.raised_errors import raised_errors
 from PyOrchestrate.core.agent.template_info import (
     Template,
-    framework_method,
     is_framework,
     template_of,
     user_classes,
@@ -137,21 +136,6 @@ def _final_overridden(
         )
 
 
-def _super_not_called(cls: type, template: Template) -> Iterator[Check]:
-    for hook in template.hooks:
-        found = framework_method(cls, hook.name)
-        # Nothing is lost where the template does nothing.
-        if found is None or not found[1].__code__.co_names:
-            continue
-        if broken := _breaks_chain(cls, hook.name):
-            title = f"{hook.name}() does not call super().{hook.name}()"
-            text = f"The call is required: the template does its part in {hook.name}()."
-            place = _place(broken)
-            yield Check(
-                "mistake", "super-not-called", title, text, *place, method=hook.name
-            )
-
-
 # The template works without these: see LoopingAgent._min_interval.
 _OPTIONAL_SETTINGS = {"min_interval"}
 
@@ -261,7 +245,6 @@ def check_agent_class(cls: type) -> tuple[Check, ...]:
     template, owners = template_of(cls), written(cls)
     checks = [
         *_final_overridden(cls, template, owners),
-        *_super_not_called(cls, template),
         *_config(cls, template),
         *_docstrings(cls, template, owners),
         *_annotations(cls),

@@ -40,7 +40,8 @@ The inner controller arms automatic exit after all child specs have been
 applied. With one inner slot, the second Job waits for the first attempt to
 exit. In `DAEMON` mode the inner engine stays open until the pool closes.
 Override `pre_runner()` or `post_runner()` for work alongside supervision.
-Call the superclass hooks when overriding setup or cleanup.
+In a `setup()` of yours, `self.orchestrator` is the inner orchestrator. The children
+are stopped right after `on_close()`, or by `super().on_close()` if you call it.
 
 The pool checks its inner engine every `execution_interval` seconds, and `limit` counts
 the checks. Right after the last one the pool closes and stops the children still
@@ -52,5 +53,5 @@ See the [Agent API](/api/agent) and the [workload lifecycle guide](/learn/orches
 ## Check your agent
 
 While it runs, `pyorchestrate agents` shows which of these methods a class uses and what
-to correct in it, such as a `super()` that is missing. See
+to correct in it. See
 [`agents`](/cli/runtime-commands#agents).

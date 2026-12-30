@@ -273,7 +273,7 @@ back. A failure that comes later is not noticed by the rollout.
 
 A replaced or removed process agent that ignores its stop is terminated after 10
 seconds. A thread agent cannot be: until it returns it keeps its worker slot and
-holds the rollout, so make it honor `control_events.stop_event`.
+holds the rollout, so make it look at `self.stopping`.
 
 If the resources change while the file is being checked, the file is refused and
 nothing is applied. If the orchestrator refuses a change halfway, for example

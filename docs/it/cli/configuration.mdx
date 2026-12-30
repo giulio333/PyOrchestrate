@@ -272,8 +272,8 @@ precedente. Un errore che arriva più tardi non viene rilevato dal rollout.
 
 Un agent basato su processo, sostituito o rimosso, che ignora l'arresto viene terminato
 dopo 10 secondi. Per un agent basato su thread non è possibile: finché non termina mantiene
-il suo slot worker e blocca il rollout, quindi fai in modo che rispetti
-`control_events.stop_event`.
+il suo slot worker e blocca il rollout, quindi fai in modo che controlli
+`self.stopping`.
 
 Se le risorse cambiano mentre il file viene controllato, il file viene rifiutato e non
 viene applicato nulla. Se l'orchestrator rifiuta una modifica a metà, per esempio perché si
