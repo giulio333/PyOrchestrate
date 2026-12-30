@@ -305,6 +305,9 @@
  * `css-variables` in docs.json, which reads the `--mint-` names. It takes every block
  * for a dark one, on a light page too: the title, the tabs and the buttons need their
  * colour here.
+ *
+ * The theme and this file go online together: without these names the code is white,
+ * and cannot be read on a light page.
  */
 :root,
 .dark {
