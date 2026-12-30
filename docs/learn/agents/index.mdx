@@ -21,7 +21,6 @@ class Collector(PeriodicThreadAgent):
     config: Config
 
     def runner(self) -> None:
-        super().runner()
         self.logger.info("Collecting a measurement")
 ```
 

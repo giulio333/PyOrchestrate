@@ -47,7 +47,6 @@ class VirtualSensorAgent(PeriodicProcessAgent):
         Agent initialization: sets initial values and prepares storage
         for sensor readings.
         """
-        super().setup()
 
         # Current sensor value
         self.current_value = self.config.initial_value
@@ -92,7 +91,6 @@ class VirtualSensorAgent(PeriodicProcessAgent):
         Performs a periodic reading from the virtual sensor.
         Terminates the agent when it reaches the maximum number of readings.
         """
-        super().runner()
 
         if len(self.readings) >= self.config.max_readings:
             self.logger.info(

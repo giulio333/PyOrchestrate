@@ -23,8 +23,7 @@ class OutOfStock(ServiceError):
 
 class Inventory(BaseThreadAgent):
     def execute(self) -> None:
-        super().execute()
-        self.control_events.stop_event.wait()
+        self.wait_for_stop()
 
     @capability(description="Take pieces from the warehouse.", errors=[OutOfStock])
     def take(self, quantity: int) -> int:
@@ -36,16 +35,15 @@ class Inventory(BaseThreadAgent):
 
 class Customer(BaseThreadAgent):
     def execute(self) -> None:
-        super().execute()
         try:
             self.call_service("inventory", "take", {"quantity": 5})
         except ServiceError as error:
             print(error.reason, "|", error, "|", error.data)
 
 
-with Orchestrator(Orchestrator.Config(enable_command_interface=False)) as orchestrator:
+with Orchestrator(enable_command_interface=False) as orchestrator:
     orchestrator.apply_service(ServiceSpec("inventory", workload="inventory"))
-    orchestrator.apply(DeploymentSpec("inventory", Inventory, 1))
+    orchestrator.apply(DeploymentSpec("inventory", Inventory))
     orchestrator.wait("inventory")
     orchestrator.apply(JobSpec("customer", Customer))
     orchestrator.wait("customer")

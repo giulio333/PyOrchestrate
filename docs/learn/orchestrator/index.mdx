@@ -15,10 +15,9 @@ from PyOrchestrate.agent import BaseThreadAgent
 
 class ReportAgent(BaseThreadAgent):
     def execute(self) -> None:
-        super().execute()
         self.logger.info("Generating report")
 
-with Orchestrator(Orchestrator.Config(enable_command_interface=False)) as orchestrator:
+with Orchestrator(enable_command_interface=False) as orchestrator:
     orchestrator.apply(JobSpec("report", ReportAgent))
 
 print(orchestrator.workload("report").result)
@@ -38,7 +37,6 @@ class TitledReport(BaseThreadAgent):
     config: Config
 
     def execute(self) -> None:
-        super().execute()
         self.logger.info(f"Generating {self.config.title}")
 
 config = TitledReport.Config(title="Sales")

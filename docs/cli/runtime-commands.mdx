@@ -13,12 +13,10 @@ The orchestrator command interface must be enabled. It is enabled by default, bu
 ```python
 from PyOrchestrate import Orchestrator
 
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     enable_command_interface=True,
     command_zmq_address="tcp://127.0.0.1:5555",
 )
-
-orchestrator = Orchestrator(config=config)
 ```
 
 `tcp://127.0.0.1:5555` is the default on both sides: the orchestrator binds it, and CLI clients connect to it. The snippet above spells it out, but an orchestrator that says nothing about `command_zmq_address` binds the same address.
@@ -933,7 +931,7 @@ the command interface, and the plugins shut down.
 Use the same TCP endpoint configured by the orchestrator. For a local-only listener:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     enable_command_interface=True,
     command_zmq_address="tcp://127.0.0.1:5555",
 )

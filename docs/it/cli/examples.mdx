@@ -12,18 +12,12 @@ Usa la modalità daemon quando l'orchestrator deve restare disponibile dopo la c
 ```python
 from PyOrchestrate import Orchestrator, RunMode
 
-config = Orchestrator.Config(
+with Orchestrator(
     enable_command_interface=True,
     command_zmq_address="tcp://127.0.0.1:5555",
     run_mode=RunMode.DAEMON,
-)
-
-orchestrator = Orchestrator(config=config)
-
-# Register agents here.
-
-orchestrator.start()
-orchestrator.join()
+) as orchestrator:
+    ...  # Apply your workloads here.
 ```
 
 In un altro terminale:
@@ -39,7 +33,7 @@ pyorchestrate commands
 Configura l'orchestrator:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     command_zmq_address="tcp://127.0.0.1:5560",
 )
 ```

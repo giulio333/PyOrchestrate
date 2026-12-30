@@ -169,7 +169,7 @@ data
 L'orchestrator crea il suo archivio eventi da questi campi di configurazione:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     history_max_events=1000,
     history_max_calls=2000,
     history_payload_bytes=512,

@@ -40,8 +40,6 @@ class PairAgentA(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        super().runner()
-
         message = f"Hello from A - Message {self.config.counter}"
         self.logger.info(f"Peer A sending: {message}")
         self.plugin.zmq.send(message.encode())
@@ -63,8 +61,6 @@ class PairAgentB(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        super().runner()
-
         message = self.plugin.zmq.recv()
         self.logger.info(f"Peer B received: {message.decode()}")
         self.plugin.zmq.send(b"ACK from B")

@@ -49,8 +49,8 @@ from PyOrchestrate import Orchestrator
 
 if __name__ == "__main__":
     multiprocessing.set_start_method("spawn")
-    orchestrator = Orchestrator()
-    orchestrator.start()
+    with Orchestrator() as orchestrator:
+        ...  # apply your workloads
 ```
 
 ```mermaid

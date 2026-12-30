@@ -16,7 +16,7 @@ connection string and run:
 `uv run --extra postgresql pytest -q test/test_postgresql_integration.py`.
 """
 
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator, RunMode
+from PyOrchestrate import JobSpec, Orchestrator, RunMode
 from PyOrchestrate.agent import BaseThreadAgent
 from PyOrchestrate.plugins import PostgreSQLPlugin
 
@@ -28,7 +28,6 @@ class ReadDatabaseAgent(BaseThreadAgent):
     plugin: Plugin
 
     def execute(self) -> None:
-        super().execute()
         db = self.plugin.db
         if not db.available:
             self.logger.info("Continuing without PostgreSQL")
@@ -44,12 +43,8 @@ def main() -> None:
             dsn_env="PYORCHESTRATE_POSTGRES_DSN", required=False, connect_timeout=10
         )
     )
-    orchestrator = Orchestrator(Orchestrator.Config(run_mode=RunMode.DAEMON))
-    orchestrator.start()
-    orchestrator.apply(
-        JobSpec("read-database", AgentTemplate(ReadDatabaseAgent, plugin=plugin))
-    )
-    orchestrator.join()
+    with Orchestrator(run_mode=RunMode.DAEMON) as orchestrator:
+        orchestrator.apply(JobSpec("read-database", ReadDatabaseAgent, plugin=plugin))
 
 
 if __name__ == "__main__":

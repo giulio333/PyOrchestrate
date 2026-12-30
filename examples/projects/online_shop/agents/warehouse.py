@@ -21,13 +21,11 @@ class Warehouse(BaseThreadAgent):
 
     def setup(self) -> None:
         """Open with the initial stock on the shelves."""
-        super().setup()
         self.stock = self.config.initial_stock
 
     def execute(self) -> None:
         """Stay up to serve calls until the agent is asked to stop."""
-        super().execute()
-        self.control_events.stop_event.wait()
+        self.wait_for_stop()
 
     @capability(
         description=(

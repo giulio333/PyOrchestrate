@@ -24,7 +24,6 @@ class DiskMonitor(PeriodicThreadAgent):
     latest: DiskStatus | None = None
 
     def runner(self) -> None:
-        super().runner()
         usage = shutil.disk_usage(self.config.path)
         free = round(usage.free / usage.total * 100, 1)
         low = free < self.config.min_free_percent

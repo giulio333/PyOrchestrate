@@ -14,11 +14,10 @@ from PyOrchestrate.agent import LoopingThreadAgent
 
 class Worker(LoopingThreadAgent):
     def cycle(self) -> None:
-        super().cycle()
         sleep(0.1)
 
 
-with Orchestrator(Orchestrator.Config(enable_command_interface=False)) as orchestrator:
+with Orchestrator(enable_command_interface=False) as orchestrator:
     orchestrator.apply(DeploymentSpec("workers", Worker, replicas=2))
     orchestrator.wait("workers", timeout=5)
 

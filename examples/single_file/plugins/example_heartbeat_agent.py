@@ -23,19 +23,15 @@ class CriticalAgent(PeriodicProcessAgent):
 
     def setup(self):
         """Setup method called when agent starts."""
-        super().setup()
         self.logger.info("CriticalAgent setup complete")
 
     def runner(self):
         """Main agent logic."""
-        super().runner()
 
         # Simulate some work
         self.logger.info("CriticalAgent working...")
 
     def on_close(self):
-        super().on_close()
-
         if self.plugin.heartbeat:
             stats = self.plugin.heartbeat.get_status()
             self.logger.info(f"Final Heartbeat Stats: {stats}")
@@ -52,10 +48,6 @@ class MyOrchestrator(Orchestrator):
 if __name__ == "__main__":
 
     # Create orchestrator with heartbeat plugin
-    orchestrator = MyOrchestrator()
-
-    # Register heartbeat agent
-    orchestrator.start()
-    orchestrator.apply(JobSpec("CriticalAgent", CriticalAgent))
-
-    orchestrator.join()
+    with MyOrchestrator() as orchestrator:
+        # Register heartbeat agent
+        orchestrator.apply(JobSpec("CriticalAgent", CriticalAgent))

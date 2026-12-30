@@ -15,19 +15,17 @@ from PyOrchestrate.agent import BaseThreadAgent
 
 class Report(BaseThreadAgent):
     def execute(self) -> None:
-        super().execute()
         self.logger.info("Generating report")
 
 
-orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-orchestrator.start()
-orchestrator.apply(JobSpec("report", Report, max_attempts=2))
-orchestrator.join()
+with Orchestrator(enable_command_interface=False) as orchestrator:
+    orchestrator.apply(JobSpec("report", Report, max_attempts=2))
+
 assert orchestrator.workload("report").result is OutcomeKind.SUCCEEDED
 ```
 
-With the default `STOP_ON_EMPTY` mode, `join()` waits for the Job and shuts
-down the orchestrator when all work has settled. Read the result after
+With the default `STOP_ON_EMPTY` mode, the end of the `with` block waits for the Job
+and shuts down the orchestrator when all work has settled. Read the result after
 shutdown with `workload(name)`. If the Job fails, its snapshot includes a
 `reason`, and [event history](/advanced/orchestrator-internals/event-bus)
 records the attempt events.
@@ -63,7 +61,6 @@ from PyOrchestrate.agent import BaseProcessAgent
 
 class Import(BaseProcessAgent):
     def execute(self):
-        super().execute()
         for done in range(1, 101):
             self.report_progress(done)
 ```
@@ -98,7 +95,7 @@ open ends as it started, its remaining attempts included.
 Here the first run fails because of a wrong URL, and the second one succeeds:
 
 ```python
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator, OutcomeKind
+from PyOrchestrate import JobSpec, Orchestrator, OutcomeKind
 from PyOrchestrate.agent import BaseThreadAgent
 
 
@@ -109,27 +106,25 @@ class Download(BaseThreadAgent):
     config: Config
 
     def execute(self) -> None:
-        super().execute()
         if self.config.url != "https://example.com/right":
             raise RuntimeError(f"404 {self.config.url}")  # a stand-in for a download
         self.logger.info(f"Downloading {self.config.url}")
 
 
 def download(url: str) -> JobSpec:
-    template = AgentTemplate(Download, Download.Config(url=url))
-    return JobSpec("download", template, max_attempts=1)
+    return JobSpec("download", Download, config=Download.Config(url=url))
 
 
-orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-orchestrator.start()
-orchestrator.apply(download("https://example.com/wrong"))
-failed = orchestrator.wait("download", timeout=10)
-assert failed.result is OutcomeKind.FAILED
-print(failed.reason)  # RuntimeError: 404 https://example.com/wrong
+with Orchestrator(enable_command_interface=False) as orchestrator:
+    orchestrator.apply(download("https://example.com/wrong"))
+    failed = orchestrator.wait("download", timeout=10)
+    assert failed.result is OutcomeKind.FAILED
+    print(failed.reason)  # RuntimeError: 404 https://example.com/wrong
 
-orchestrator.apply(download("https://example.com/right"))
-orchestrator.run_job("download")
-orchestrator.join()  # waits for the new run, then shuts down
+    orchestrator.apply(download("https://example.com/right"))
+    orchestrator.run_job("download")
+
+# The block has waited for the new run.
 corrected = orchestrator.workload("download")
 assert corrected.result is OutcomeKind.SUCCEEDED
 assert corrected.runs_started == 2
@@ -178,7 +173,7 @@ compare the `workload_id` with the one `apply()` or `run_job()` returned.
 With no free worker slot the new run waits for one.
 
 <Note>
-In `STOP_ON_EMPTY` mode, an orchestrator waiting in `join()` shuts down when
+In `STOP_ON_EMPTY` mode, an orchestrator waiting at the end of its `with` block, or in `join()`, shuts down when
 nothing is left to run. A Job that waits to be run does not keep it open. Use
 `RunMode.DAEMON` to keep the orchestrator available.
 </Note>

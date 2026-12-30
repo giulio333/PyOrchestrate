@@ -20,7 +20,7 @@ Il poller non è un plugin di comunicazione: non invia né riceve. Osserva i soc
 Il poller lavora con oggetti `zmq.Socket`, esposti dagli altri plugin tramite la proprietà `.socket`.
 
 <Warning title="Registra i socket in setup, non nella classe Plugin">
-Dichiarare il poller nella classe `Plugin` lo inizializza insieme all'agent, ma **non puoi registrare lì i socket**: `.socket` solleva `RuntimeError` finché il plugin proprietario non è inizializzato. Registrali in `setup()`, dopo aver chiamato `super().setup()`.
+Dichiarare il poller nella classe `Plugin` lo inizializza insieme all'agent, ma **non puoi registrare lì i socket**: `.socket` solleva `RuntimeError` finché il plugin proprietario non è inizializzato. Registrali in `setup()`.
 </Warning>
 
 ```python
@@ -49,15 +49,11 @@ class PollingAgent(LoopingProcessAgent):
     plugin: Plugin
 
     def setup(self):
-        super().setup()
-
         self.plugin.poller.register(self.plugin.sub_socket.socket, zmq.POLLIN)
         self.plugin.poller.register(self.plugin.rep_socket.socket, zmq.POLLIN)
         self.plugin.poller.register(self.plugin.pair_socket.socket, zmq.POLLIN)
 
     def cycle(self):
-        super().cycle()
-
         # Timeout in milliseconds: returns an empty list if nothing is ready
         events = self.plugin.poller.poll(timeout=100)
 

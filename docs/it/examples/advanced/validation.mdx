@@ -48,8 +48,6 @@ class SimpleAgent(BaseProcessAgent):
     config: Config
 
     def execute(self):
-        super().execute()
-
         for _ in range(self.config.threshold):
             self.logger.info(f"Current threshold: {self.config.threshold}")
 ```
@@ -63,27 +61,23 @@ Questo agent ha una configurazione semplice, con due parametri:
 Ora che abbiamo un agent con una validazione personalizzata, possiamo usare l'orchestrator per gestirne più istanze:
 
 ```python
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate import JobSpec, Orchestrator
 
 def run_validation_example():
     """
     Create and run multiple SimpleAgent instances with different validation states
     using the Orchestrator.
     """
-    # Create an orchestrator
-    orchestrator = Orchestrator()
-    
-    orchestrator.start()
-    try:
-        invalid = SimpleAgent.Config(threshold=150, debug=True)
-        orchestrator.apply(JobSpec("invalid", AgentTemplate(SimpleAgent, invalid)))
-    except ValueError as error:
-        print(error)
+    # The block ends when all agents have completed
+    with Orchestrator() as orchestrator:
+        try:
+            invalid = SimpleAgent.Config(threshold=150, debug=True)
+            orchestrator.apply(JobSpec("invalid", SimpleAgent, config=invalid))
+        except ValueError as error:
+            print(error)
 
-    valid = SimpleAgent.Config(threshold=10, debug=False)
-    orchestrator.apply(JobSpec("validated", AgentTemplate(SimpleAgent, valid)))
-    # Wait for all agents to complete
-    orchestrator.join()
+        valid = SimpleAgent.Config(threshold=10, debug=False)
+        orchestrator.apply(JobSpec("validated", SimpleAgent, config=valid))
 
 
 if __name__ == "__main__":
@@ -112,7 +106,7 @@ Ecco il codice completo dell'esempio, con gli import e l'esecuzione principale:
 """
 Simple example of custom validation and usage of Orchestrator.
 """
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate import JobSpec, Orchestrator
 from PyOrchestrate.agent import BaseProcessAgent
 from PyOrchestrate.config import ValidationPolicy, check
 
@@ -138,23 +132,19 @@ class SimpleAgent(BaseProcessAgent):
     config: Config
 
     def execute(self):
-        super().execute()
-
         for _ in range(self.config.threshold):
             self.logger.info(f"Current threshold: {self.config.threshold}")
 
 
 if __name__ == "__main__":
 
-    orchestrator = Orchestrator()
-    orchestrator.start()
-    try:
-        invalid = SimpleAgent.Config(threshold=150, debug=True)
-        orchestrator.apply(JobSpec("invalid", AgentTemplate(SimpleAgent, invalid)))
-    except ValueError as error:
-        print(error)
+    with Orchestrator() as orchestrator:
+        try:
+            invalid = SimpleAgent.Config(threshold=150, debug=True)
+            orchestrator.apply(JobSpec("invalid", SimpleAgent, config=invalid))
+        except ValueError as error:
+            print(error)
 
-    valid = SimpleAgent.Config(threshold=10, debug=False)
-    orchestrator.apply(JobSpec("validated", AgentTemplate(SimpleAgent, valid)))
-    orchestrator.join()
+        valid = SimpleAgent.Config(threshold=10, debug=False)
+        orchestrator.apply(JobSpec("validated", SimpleAgent, config=valid))
 ```

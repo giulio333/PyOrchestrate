@@ -44,8 +44,6 @@ class PushAgent(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        super().runner()
-
         task = f"Task {self.config.counter}"
         self.logger.info(f"Pushing task: {task}")
         self.plugin.zmq.send(task.encode())
@@ -67,8 +65,6 @@ class PullAgent(LoopingProcessAgent):
     plugin: Plugin
 
     def cycle(self):
-        super().cycle()
-
         task = self.plugin.zmq.recv()
         if task == b"END":
             self.stop()
@@ -91,8 +87,6 @@ Un socket `PULL` non sa quando il produttore ha finito: resta bloccato sulla suc
 
 ```python
 def on_close(self):
-    super().on_close()
-
     for _ in range(self.config.num_workers):
         self.plugin.zmq.send(b"END")
 ```

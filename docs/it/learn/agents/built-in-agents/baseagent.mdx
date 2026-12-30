@@ -272,7 +272,6 @@ class TemperatureMonitorAgent(BaseProcessAgent):
         """
         Ensure the CSV data file exists. If not, create it with sample data.
         """
-        super().setup()
 
         if not os.path.exists(self.config.data_file):
             self.logger.warning("File not found. Creating an empty file.")
@@ -285,7 +284,6 @@ class TemperatureMonitorAgent(BaseProcessAgent):
         """
         Monitor the CSV file for temperature values exceeding the threshold.
         """
-        super().execute()
 
         temp = random.uniform(20.0, 40.0)
         with open(self.config.data_file, "a", newline="") as csvfile:

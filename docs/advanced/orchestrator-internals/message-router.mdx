@@ -164,7 +164,6 @@ from PyOrchestrate.core.messages import Heartbeat
 
 class Consumer(LoopingProcessAgent):
     def cycle(self):
-        super().cycle()
         # ... handle one item ...
         self.send_message(Heartbeat())
 ```

@@ -54,12 +54,10 @@ class Processor(PeriodicThreadAgent):
     config: Config
 
     def setup(self) -> None:
-        super().setup()
         self.pending = 20
         self.processed = 0
 
     def runner(self) -> None:
-        super().runner()
         self.pending += random.randint(0, 12)  # New messages arrive.
         handled = min(self.pending, 7)
         self.pending -= handled
@@ -74,7 +72,6 @@ class ImportOrders(BaseThreadAgent):
     """Import the rows of a file, and fail at one without a date."""
 
     def execute(self) -> None:
-        super().execute()
         for rows in range(500, 3001, 500):
             time.sleep(0.5)  # Importing 500 rows would be here.
             self.report_state(ImportState("orders.csv", rows))
@@ -84,7 +81,8 @@ class ImportOrders(BaseThreadAgent):
 def build_orchestrator(address: str = ADDRESS) -> Orchestrator:
     """An orchestrator running both workloads, reachable on ``address``."""
     orchestrator = Orchestrator(
-        Orchestrator.Config(run_mode=RunMode.DAEMON, command_zmq_address=address)
+        run_mode=RunMode.DAEMON,
+        command_zmq_address=address,
     )
     orchestrator.start()
     orchestrator.apply(DeploymentSpec("processor", Processor, 3))
