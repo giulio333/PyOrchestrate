@@ -78,7 +78,7 @@ an `Orchestrator`. Here is a `FileWriter` that logs a message every second and
 stops after five cycles ([`examples/single_file/agents/example_periodic_agent.py`](examples/single_file/agents/example_periodic_agent.py)):
 
 ``` python
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate import JobSpec, Orchestrator
 from PyOrchestrate.agent import PeriodicProcessAgent
 
 
@@ -108,9 +108,9 @@ if __name__ == "__main__":
 
     orchestrator.start()
     orchestrator.apply(JobSpec("FileWriter", FileWriter))
-    # an AgentTemplate adds a configuration to the class
+    # the same agent, with another configuration
     custom = FileWriter.Config(execution_interval=0.2, directory="/tmp2")
-    orchestrator.apply(JobSpec("FileWriter2", AgentTemplate(FileWriter, custom)))
+    orchestrator.apply(JobSpec("FileWriter2", FileWriter, config=custom))
 
     # wait for agent to complete
     orchestrator.join()

@@ -38,7 +38,8 @@ Per le singole responsabilità e i casi di errore, vedi i
 ## Configurazione e revisioni
 
 Un `AgentTemplate` indica la classe di agent, la configurazione e i plugin. Una spec che riceve
-solo la classe ne ricava un template, con i valori predefiniti della classe.
+la classe ne ricava un template, con `config`, `plugin` e `config_refs` passati accanto, o con i
+valori predefiniti della classe.
 Può collegare valori presi dalle [ConfigMap](/it/learn/orchestrator/config-maps). Applicare un
 workload risolve quei valori in una revisione del template; cambiare solo una ConfigMap non
 riavvia le istanze in esecuzione. Le istanze mantengono la revisione assegnata, anche mentre sono
