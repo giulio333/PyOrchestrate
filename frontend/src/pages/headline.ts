@@ -1,7 +1,7 @@
 // The one line under the title: the open failures, else what is going on, else
 // that all is well.
 import type { Workload } from '../api/types';
-import { type Group, type Row, type Run, sameId, slotWaiters } from '../timeline/runs';
+import { type Group, retries, type Row, type Run, sameId, slotWaiters } from '../timeline/runs';
 import { time } from '../ui/format';
 import { awaited, onTheirWay } from './waiting';
 
@@ -51,7 +51,27 @@ function jobFailure(workload: Workload, rows: Row[], now: number): Failure | nul
         .map(run => run.to!);
     const at = Math.max(...ends);
     if (now - at >= TOLD_S) return null;
-    return { name: workload.name, at, reason: workload.reason, failing: true };
+    return {
+        name: workload.name, at, reason: workload.reason, count: 1, since: at, failing: true,
+    };
+}
+
+/**
+ * The failures one after the other up to the last open one of the row, oldest first. A run
+ * that lasted enough to close a failure starts a new series.
+ */
+function seriesOf(row: Row, open: Failed[]): Run[] {
+    let at = row.runs.findLastIndex(run => open.some(failed => failed.run === run));
+    if (at < 0) return [];
+    const series = [row.runs[at]!];
+    for (; at > 0; at -= 1) {
+        const [before, run] = [row.runs[at - 1]!, row.runs[at]!];
+        const held = run.from === null || run.to! - run.from >= OPEN_S;
+        // Another workload may have had the row before.
+        if (held || before.outcome !== 'failed' || !retries(before, run)) break;
+        series.unshift(before);
+    }
+    return series;
 }
 
 /** The latest failure of the Deployment that is open. */
@@ -61,8 +81,10 @@ function deploymentFailure(workload: Workload, rows: Row[], now: number): Failur
         .sort((a, b) => a.run.to! - b.run.to!);
     const last = open.at(-1);
     if (!last) return null;
+    const series = rows.flatMap(row => seriesOf(row, open));
     return {
         name: workload.name, at: last.run.to!, reason: last.run.reason,
+        count: series.length, since: Math.min(...series.map(run => run.to!)),
         failing: open.some(failed =>
             repeats(failed, workload) || (!failed.next && isShort(workload))),
     };
@@ -73,6 +95,9 @@ export interface Failure {
     name: string;
     at: number;
     reason: string | null;
+    /** How many failures there were in a row, of all the replicas, and when the first was. */
+    count: number;
+    since: number;
     /** It goes on failing, or nothing runs in its place: not one it recovered from. */
     failing: boolean;
 }

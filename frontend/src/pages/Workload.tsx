@@ -38,7 +38,8 @@ function Title({ workload, runs, group, read, now }: {
 }) {
     const morph = useViewTransitionState(workloadHref(workload.name));
     const job = workload.workload_type === 'job' ? jobWords(workload, runs, now) : null;
-    const { note, tone } = job ?? deploymentNote(group, workload, now);
+    const { note, tone, more } = job
+        ? { ...job, more: undefined } : deploymentNote(group, workload, now);
     // Of its own: the note of a failure is the reason of it.
     const edited = editedNote(workload);
     return (
@@ -48,6 +49,7 @@ function Title({ workload, runs, group, read, now }: {
                 reading={read && { fact: read.agent, note: read.note, tone: read.tone }}>
                 {job ? job.fact : fact(workload)}
             </Headline>
+            {more && <p className={`${styles.edited} ${styles.more}`}>{more}</p>}
             {edited && <p className={styles.edited}>{edited}</p>}
         </>
     );

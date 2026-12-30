@@ -15,6 +15,10 @@
     font-weight: 700;
 }
 
+.edited.more {
+    color: var(--ink-soft);
+}
+
 .replicas {
     margin-top: 64px;
 }

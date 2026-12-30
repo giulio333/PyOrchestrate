@@ -36,7 +36,7 @@ export function revisions(workload: Workload): string {
 }
 
 /** A reason may have more lines: it is told on one. */
-const oneLine = (reason: string) => reason.replace(/\s+/g, ' ');
+export const oneLine = (reason: string) => reason.replace(/\s+/g, ' ');
 
 /** `failure` is the one of the workload that is open. */
 export function deploymentRow(workload: Workload, failure?: Failure): DeploymentLine {
