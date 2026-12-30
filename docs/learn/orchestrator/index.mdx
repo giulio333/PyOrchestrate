@@ -29,11 +29,9 @@ print(orchestrator.workload("report").result)
 
 ## Configure the agent
 
-An agent class passed on its own runs with its default settings. To change them, or to give the agent plugins or [ConfigMap](/learn/orchestrator/config-maps) values, wrap the class in an `AgentTemplate`:
+An agent class passed on its own runs with its default settings. To change them, pass a `config`:
 
 ```python
-from PyOrchestrate import AgentTemplate
-
 class TitledReport(BaseThreadAgent):
     class Config(BaseThreadAgent.Config):
         title: str = "Report"
@@ -45,7 +43,17 @@ class TitledReport(BaseThreadAgent):
         self.logger.info(f"Generating {self.config.title}")
 
 config = TitledReport.Config(title="Sales")
-orchestrator.apply(JobSpec("sales", AgentTemplate(TitledReport, config)))
+orchestrator.apply(JobSpec("sales", TitledReport, config=config))
+```
+
+A `plugin` and the [ConfigMap](/learn/orchestrator/config-maps) values, with `config_refs`, go in the same place, and all three work in a `DeploymentSpec` too. When several workloads share them, put them once in an [`AgentTemplate`](/api/orchestrator) and pass it in place of the class:
+
+```python
+from PyOrchestrate import AgentTemplate
+
+template = AgentTemplate(TitledReport, config)
+orchestrator.apply(JobSpec("first", template))
+orchestrator.apply(JobSpec("second", template))
 ```
 
 ## Manage workloads

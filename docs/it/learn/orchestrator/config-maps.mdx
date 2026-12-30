@@ -11,7 +11,7 @@ Pubblicare dati identici restituisce la versione corrente. Usa
 disponibili, anche dopo lo shutdown.
 
 Associa una chiave a un campo pubblico tipizzato della classe `Config` dell'agent con
-`AgentTemplate(MyAgent, config_refs={"batch_size": ConfigMapRef("defaults", "batch")})`.
+`JobSpec("import", MyAgent, config_refs={"batch_size": ConfigMapRef("defaults", "batch")})`.
 L'associazione prevale sul valore specificato direttamente per quel campo. Il motore
 risolve tutti i riferimenti rispetto a una singola vista delle mappe pubblicate e
 controlla i valori risolti prima di accettare il workload. Se una mappa referenziata

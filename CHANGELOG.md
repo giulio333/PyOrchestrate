@@ -498,10 +498,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gateway. `pyorchestrate status` prints the run mode, the commands and the gateway.
 
 - `JobSpec` and `DeploymentSpec` take the agent class directly:
-  `orchestrator.apply(JobSpec("report", Report))`. `AgentTemplate` is needed only
-  to give the agent a configuration, plugins or ConfigMap references, and specs
-  written with it work as before. The same holds for the workloads of a
-  `PoolAgent`. See
+  `orchestrator.apply(JobSpec("report", Report))`. Its configuration, plugins and
+  ConfigMap references go beside it, as `config`, `plugin` and `config_refs`:
+  `JobSpec("sales", Report, config=Report.Config(title="Sales"))`. An `AgentTemplate`
+  holds them for several workloads, and specs written with it work as before. The same
+  holds for the workloads of a `PoolAgent`. `replicas` of a `DeploymentSpec` is 1 when
+  it is not given. See
   [Orchestrator](https://pyorchestrate.mintlify.app/learn/orchestrator/index#configure-the-agent).
 
 - `pyorchestrate-web` serves a web console: an Overview at `/` with a timeline of

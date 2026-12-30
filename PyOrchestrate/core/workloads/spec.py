@@ -46,8 +46,21 @@ class AgentTemplate:
             object.__setattr__(self, "config_refs", dict(self.config_refs))
 
 
-def _as_template(template: AgentTemplate | type[AgentProtocol]) -> AgentTemplate:
-    return AgentTemplate(template) if isinstance(template, type) else template
+def _as_template(
+    template: AgentTemplate | type[AgentProtocol],
+    config: BaseClass.Config | None,
+    plugin: BaseClass.Plugin | None,
+    config_refs: Mapping[str, ConfigMapRef] | None,
+) -> AgentTemplate:
+    if isinstance(template, type):
+        return AgentTemplate(template, config, plugin, config_refs)
+    given = config is not None or plugin is not None or config_refs is not None
+    if given and isinstance(template, AgentTemplate):
+        raise ValueError(
+            "config, plugin and config_refs go with an agent class: "
+            "an AgentTemplate has its own"
+        )
+    return template
 
 
 JobStart: TypeAlias = Literal["auto", "manual"]
@@ -66,28 +79,40 @@ class DeploymentSpec:
 
     Args:
         name: The name of the workload.
-        template: The agent class, or an `AgentTemplate` to give it a
-            configuration, plugins or ConfigMap references.
-        replicas: How many replicas to keep.
+        template: The agent class, or an `AgentTemplate` that several workloads
+            share.
+        replicas: How many replicas to keep. One by default.
         depends_on: The names of the workloads that a replica waits for before it
             starts: a Deployment until one of its replicas is ready, a Job until it
             has succeeded once.
+        config: The configuration of the agent. The defaults of the class if None.
+        plugin: The plugins of the agent. Those of the class if None.
+        config_refs: The ConfigMap key that each of these Config fields is taken from.
+
+    Raises:
+        ValueError: If an `AgentTemplate` comes with one of the last three: it has
+            its own.
     """
 
     name: str
     template: AgentTemplate
-    replicas: int
+    replicas: int = 1
     depends_on: tuple[str, ...] = ()
 
     def __init__(
         self,
         name: str,
         template: AgentTemplate | type[AgentProtocol],
-        replicas: int,
+        replicas: int = 1,
         depends_on: Sequence[str] = (),
+        *,
+        config: BaseClass.Config | None = None,
+        plugin: BaseClass.Plugin | None = None,
+        config_refs: Mapping[str, ConfigMapRef] | None = None,
     ) -> None:
         object.__setattr__(self, "name", name)
-        object.__setattr__(self, "template", _as_template(template))
+        owned = _as_template(template, config, plugin, config_refs)
+        object.__setattr__(self, "template", owned)
         object.__setattr__(self, "replicas", replicas)
         object.__setattr__(self, "depends_on", _as_names(depends_on))
 
@@ -98,14 +123,20 @@ class JobSpec:
 
     Args:
         name: The name of the workload.
-        template: The agent class, or an `AgentTemplate` to give it a
-            configuration, plugins or ConfigMap references.
+        template: The agent class, or an `AgentTemplate` that several workloads
+            share.
         max_attempts: The most attempts a run makes before it fails.
         start: ``"auto"`` to run the Job as soon as it is defined, ``"manual"`` to
             wait for `Orchestrator.run_job`.
         depends_on: The names of the workloads that an attempt waits for before it
             starts, as in a `DeploymentSpec`. The Job fails without an attempt if one
             of them is a Job that ended without ever succeeding.
+        config: The configuration of the agent, as in a `DeploymentSpec`.
+        plugin: The plugins of the agent, as in a `DeploymentSpec`.
+        config_refs: The ConfigMap references, as in a `DeploymentSpec`.
+
+    Raises:
+        ValueError: As in a `DeploymentSpec`.
     """
 
     name: str
@@ -121,9 +152,14 @@ class JobSpec:
         max_attempts: int = 1,
         start: JobStart = "auto",
         depends_on: Sequence[str] = (),
+        *,
+        config: BaseClass.Config | None = None,
+        plugin: BaseClass.Plugin | None = None,
+        config_refs: Mapping[str, ConfigMapRef] | None = None,
     ) -> None:
         object.__setattr__(self, "name", name)
-        object.__setattr__(self, "template", _as_template(template))
+        owned = _as_template(template, config, plugin, config_refs)
+        object.__setattr__(self, "template", owned)
         object.__setattr__(self, "max_attempts", max_attempts)
         object.__setattr__(self, "start", start)
         object.__setattr__(self, "depends_on", _as_names(depends_on))
@@ -191,7 +227,9 @@ class TemplateRevision:
 
 def validate_count(field: str, value: int, minimum: int) -> None:
     if type(value) is not int or value < minimum:
-        raise ValueError(f"{field} must be an integer >= {minimum}")
+        misplaced = isinstance(value, BaseClass.Config)
+        hint = ": pass a Config as config=" if misplaced else ""
+        raise ValueError(f"{field} must be an integer >= {minimum}{hint}")
 
 
 def _settings(value, excluded: frozenset[str] = frozenset()):
