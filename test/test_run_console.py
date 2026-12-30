@@ -15,7 +15,15 @@ from loguru import logger
 import pytest
 
 from PyOrchestrate.utilities.logguru import _agent_format
-from test.test_manifest_cli import cli, environment, first_line, running
+from test.submitting import free_port
+from test.test_manifest_cli import (
+    ask,
+    cli,
+    environment,
+    first_line,
+    running,
+    wait_status,
+)
 
 AGENTS = """
 from PyOrchestrate.agent import BaseProcessAgent, BaseThreadAgent
@@ -239,6 +247,50 @@ def test_a_terminal_sees_what_was_started_and_how_it_goes(project, colors):
             process.kill()
             process.wait()
         os.close(terminal)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("end", ["a signal", "the command"])
+@pytest.mark.parametrize("output", ["a terminal", "a pipe"])
+def test_the_agents_go_on_when_nobody_reads_any_more(project, output, end):
+    port = free_port()
+    commands = f"{{port: {port}, allow: development}}"
+    with (project / "orchestrator.yaml").open("a") as manifest:
+        manifest.write(f"orchestrator: {{commands: {commands}}}\n")
+    ours, theirs = pty.openpty() if output == "a terminal" else os.pipe()
+    if output == "a pipe":
+        os.close(ours)  # Before the only line a pipe is given.
+    process = subprocess.Popen(
+        cli("run"),
+        cwd=project,
+        env=environment(),
+        stdin=subprocess.DEVNULL,
+        stdout=theirs,
+        stderr=theirs,
+        start_new_session=True,
+    )
+    os.close(theirs)
+    try:
+        wait_status(port, "sensor", ready=1)
+        if output == "a terminal":
+            os.close(ours)  # As when the connection it came from ends.
+        ask(port, "scale_workload", "sensor", 0)
+        wait_status(port, "sensor", active=0)
+        ask(port, "scale_workload", "sensor", 1)
+        # A replica is available some seconds after it is ready: by then the console has
+        # looked many times at what changed.
+        wait_status(port, "sensor", available=1)
+        assert process.poll() is None
+
+        if end == "a signal":
+            process.send_signal(signal.SIGTERM)
+        else:
+            ask(port, "shutdown")
+        assert process.wait(20) == 0
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
 
 
 def test_a_job_that_runs_again_is_told_again():
