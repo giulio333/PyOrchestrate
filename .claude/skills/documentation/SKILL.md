@@ -133,9 +133,10 @@ Check every arrow against the code: a diagram is a claim like any sentence.
 **Mermaid** takes the colours of the site, in light and dark, from `docs/style.css`,
 which reads them from `docs/docs.json` through Mintlify's variables. Write the diagram
 and set no colour. Leave `%%{init}%%` themes out: the local preview shows them,
-Mintlify says it ignores them, and one set of colours cannot suit both themes. Use
-`classDef` only when a colour means something, give it `fill`, `stroke` and `color`
-together, and look at it in both: its colours win over the CSS. `note for` in a class
+Mintlify says it ignores them, and one set of colours cannot suit both themes. When
+a colour means something, give the nodes a class with no `classDef`, `class A,B line`:
+`docs/style.css` has `line` (green) and `waiting` (dashed border), and a new one goes
+there. A `classDef` wins over the CSS and has one set of colours. `note for` in a class
 diagram keeps Mermaid's own colours, which our CSS cannot override: write the note in
 the text instead.
 
@@ -155,8 +156,8 @@ yourself in the browser, do not hand the work to the user.
 4. Put the pointer on the text and click the blue bolt beside it. Choose a layout
    under "Suggerimenti IA", then the style: the first two are the user's own brands,
    "PyOrchestrate · Chiaro" (light) and "PyOrchestrate · Scuro" (dark). Never a
-   preset style. Take the dark one: it is the one you export. They have the colours of
-   the site, but not its font, which step 7 puts in the file.
+   preset style. Take the dark one: it is the one you export. Step 7 puts the colours
+   and the font of the site in the file.
 5. Leave only names in the picture: click a title or a description twice, select all,
    delete. Then check the icons: Napkin picks some that mean something else. To change
    one, click it twice, press the last button of the small bar above it and search in
@@ -178,8 +179,9 @@ site. If Napkin cannot be reached, finish the rest and report the image as missi
 In a Napkin SVG the names are real `<text>` and a drawing has few colours, so colours,
 words and font can be changed later in the file, without going back to Napkin.
 
-- **Colours:** replace each `#rrggbb` of the export with the one for the theme, once for
-  each file. Card fill and lines-and-text are separate colours.
+- **Colours:** lines and names in ink, `#000000` or `#ffffff`, and only the icons in
+  green, `#12873c` or `#3ecf6a`, light and dark. No fill but the page. Replace each
+  `#rrggbb` of the export, once for each file: an icon is the group with an `ic_` id.
 - **Font:** the export loads it from `fonts.napkin.ai`, which an image on the site cannot
   do. Put the woff2 in the `<style>` as a `data:` URI (the console's copy is in
   `frontend/node_modules/@fontsource-variable/host-grotesk/files/`). Change the family in
@@ -209,10 +211,16 @@ takes them from a real orchestrator.
 
 ## Look and components
 
-The site is minimal: text, code, a few pictures, much space. The colours and fonts
-are the ones in `docs/docs.json`, never new ones. The one exception is the
+The site is minimal: text, code, a few pictures, much space. The colours are the ones
+of the web console, at the top of the second part of `docs/style.css`, never new ones:
+ink for text and links, green for the current page, icons, tips and the values in code,
+red for warnings and keywords. What holds content has a thin line and no fill; grey is
+for fields and chips. The one exception is the
 blue and violet glow of the home hero (`.home-hero` in `docs/style.css`), taken from
 the videos: a background only, nowhere else.
+
+In a snippet, `focus={5}` shows the lines that matter and blurs the others until the
+pointer is on it. Use it when the page has the whole program too.
 
 - **At most two callouts on a page** (`<Note>`, `<Tip>`, `<Warning>`, `<Info>`), for
   what costs the reader time or data if missed. The rest is normal text. On a page

@@ -16,7 +16,7 @@
   --diagram-line: rgb(var(--gray-500));
   --diagram-faint: color-mix(in srgb, var(--diagram-line) 45%, var(--diagram-page));
   --diagram-border: rgb(var(--primary));
-  --diagram-fill: color-mix(in srgb, var(--diagram-border) 7%, var(--diagram-page));
+  --diagram-fill: var(--diagram-page);
   --diagram-strong: color-mix(in srgb, var(--diagram-border) 30%, var(--diagram-page));
 }
 
@@ -70,6 +70,18 @@
   .loopText > tspan
 ) {
   fill: var(--diagram-text) !important;
+}
+
+/* Two classes for the nodes of a flowchart, `class A,B line`, with no classDef: the
+   line of an agent in green, the calls that wait with a dashed border */
+[data-component-name="mermaid-container"] .node.line :is(rect, circle, ellipse, polygon, path) {
+  fill: var(--halo) !important;
+  stroke: var(--good) !important;
+}
+
+[data-component-name="mermaid-container"] .node.waiting :is(rect, circle, ellipse, polygon, path) {
+  stroke: var(--diagram-line) !important;
+  stroke-dasharray: 4 3;
 }
 
 /* Lines. Only the stroke: a fill would turn a curved line into a blob */
@@ -134,37 +146,40 @@
 
 /*
  * The look of the web console: the tokens of frontend/src/styles/tokens.json.
- * White or black page, no borders, colour: blue, the console's `info`, for links
- * and tips, amber for warnings, grey for notes.
+ * White or black page, and grey for fields and chips only, as in the console: what
+ * holds content has a thin line and no fill. Two colours, the console's `good` and
+ * `bad`: green for the current page, icons and tips, red for warnings.
+ *
+ * `--halo` is the console's `good-halo`. `--rose`, its twin for `bad`, is only here.
  */
 
 :root {
+  --page: #ffffff;
   --ink: #000000;
   --ink-soft: #666a70;
   --surface: #f2f3f5;
   --surface-hover: #eaecef;
-  --accent: #2563c9;
-  --accent-soft: #e3ecfb;
-  --good: #2563c9;
-  --good-soft: #e3ecfb;
-  --warn: #a15c00;
-  --warn-soft: #fbf0dc;
+  --track: #e1e3e7;
+  --good: #12873c;
+  --halo: #e2f3e7;
+  --bad: #d92d20;
+  --rose: color-mix(in srgb, var(--bad) 9%, var(--page));
   --radius-chip: 6px;
   --radius-choice: 10px;
   --radius-field: 12px;
 }
 
 .dark {
+  --page: #000000;
   --ink: #ffffff;
   --ink-soft: #a3a8b0;
   --surface: #1a1b1e;
   --surface-hover: #26282c;
-  --accent: #7ab4ff;
-  --accent-soft: #10294d;
-  --good: #7ab4ff;
-  --good-soft: #10294d;
-  --warn: #f5b83d;
-  --warn-soft: #3a2a0a;
+  --track: #2e3136;
+  --good: #3ecf6a;
+  --halo: #0f3b1f;
+  --bad: #ff6b5e;
+  --rose: color-mix(in srgb, var(--bad) 18%, var(--page));
 }
 
 :focus-visible {
@@ -173,6 +188,11 @@
 }
 
 /* Type. Never on the whole of #content: Mermaid measures its labels */
+#page-title,
+#content :is(h1, h2, h3, h4) {
+  color: var(--ink) !important;
+}
+
 #page-title {
   font-weight: 800;
   letter-spacing: -0.02em;
@@ -187,7 +207,7 @@
   font-weight: 500;
 }
 
-/* Header: the current page is in the accent, with no line under it */
+/* Header: the current page is in ink, with no line under it */
 .nav-tabs-item {
   color: var(--ink-soft) !important;
   font-weight: 700;
@@ -199,7 +219,7 @@
 }
 
 .nav-tabs-item[data-active="true"] {
-  color: var(--accent) !important;
+  color: var(--ink) !important;
 }
 
 .nav-tabs-item > div {
@@ -217,31 +237,34 @@
 
 /* Sidebar: the selected choice */
 #sidebar li[data-active="true"] > a {
-  background: var(--accent-soft) !important;
-  color: var(--accent) !important;
+  background: var(--halo) !important;
+  color: var(--good) !important;
   border-radius: var(--radius-choice);
   font-weight: 700;
   text-shadow: none !important;
 }
 
-/* A callout is a tinted box: the colour says which kind, the words are in ink */
+/* A callout: the colour says which kind, the words are in ink. A note has only a line */
 #content [data-callout-type] {
-  --tint: var(--surface);
+  --tint: transparent;
+  --line: var(--track);
   --mark: var(--ink-soft);
   background: var(--tint) !important;
-  border: 0 !important;
+  border: 1px solid var(--line) !important;
   border-radius: var(--radius-field);
 }
 
 #content [data-callout-type="tip"],
 #content [data-callout-type="check"] {
-  --tint: var(--good-soft);
+  --tint: var(--halo);
+  --line: transparent;
   --mark: var(--good);
 }
 
 #content [data-callout-type="warning"] {
-  --tint: var(--warn-soft);
-  --mark: var(--warn);
+  --tint: var(--rose);
+  --line: transparent;
+  --mark: var(--bad);
 }
 
 #content [data-callout-type] [data-component-part="callout-content"],
@@ -255,7 +278,13 @@
 
 #content a.link,
 #content a.link * {
-  color: var(--accent) !important;
+  color: var(--ink) !important;
+}
+
+#content a.link {
+  border: 0 !important;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* A name from the code is a chip */
@@ -271,9 +300,79 @@
   background: color-mix(in srgb, var(--ink) 7%, transparent) !important;
 }
 
+/*
+ * Code: keywords in red, values in green, names in bold. The theme is
+ * `css-variables` in docs.json, which reads the `--mint-` names. It takes every block
+ * for a dark one, on a light page too: the title, the tabs and the buttons need their
+ * colour here.
+ */
+:root,
+.dark {
+  --mint-background: transparent;
+  --mint-foreground: var(--ink);
+  --mint-token-keyword: var(--bad);
+  --mint-token-link: var(--ink);
+  --mint-token-string-expression: var(--good);
+  --mint-token-constant: var(--good);
+  --mint-token-comment: var(--ink-soft);
+  --mint-token-function: var(--ink);
+  --mint-token-parameter: var(--ink);
+  --mint-token-punctuation: var(--ink);
+  --mint-token-string: var(--ink);
+}
+
+/* In data the keys are keywords for the theme: in ink, or a manifest is all red */
+#content pre:is([language="yaml"], [language="json"], [language="toml"]) {
+  --mint-token-keyword: var(--ink);
+}
+
+/* A highlighted line: Mintlify's tint is `primary-light`, white on a white page */
+#content [data-component-part="code-block-root"] .line-highlight,
+#content [data-component-part="code-block-root"] .line-highlight::before,
+#content [data-component-part="code-block-root"] .line-highlight::after {
+  background: color-mix(in srgb, var(--halo) 55%, var(--page)) !important;
+}
+
+#content [data-component-part="code-block-root"] .line-highlight::before {
+  border-left-color: var(--good) !important;
+}
+
+#content pre span[style*="--mint-token-function"] {
+  font-weight: 700 !important;
+}
+
+#content [data-component-part="code-block-header"],
+#content [data-component-part="code-block-header-filename"] {
+  color: var(--ink-soft) !important;
+  font-weight: 600;
+}
+
+#content .code-group [role="tab"],
+#content .code-group [role="tab"] > div {
+  color: var(--ink-soft) !important;
+}
+
+#content .code-group [role="tab"]:hover > div:first-child {
+  background: var(--surface-hover) !important;
+}
+
+#content .code-group [role="tab"][aria-selected="true"],
+#content .code-group [role="tab"][aria-selected="true"] > div {
+  color: var(--ink) !important;
+}
+
+#content :is(.code-block, .code-group) button svg {
+  color: var(--ink-soft) !important;
+}
+
+#content #ask-assistant-code-block-button:hover,
+#content .code-block-copy-button button:hover {
+  background: var(--surface-hover) !important;
+}
+
 #content :is(.code-block, .code-group) {
-  background: var(--surface) !important;
-  border: 0 !important;
+  background: transparent !important;
+  border: 1px solid var(--track) !important;
   box-shadow: none !important;
   border-radius: var(--radius-field);
 }
@@ -283,22 +382,30 @@
   background: transparent !important;
 }
 
-/* The fade under the copy button ends in the colour of the block */
-#content .code-block-fade-overlay {
-  background: linear-gradient(to right, transparent, var(--surface) 40px) !important;
+#content .code-group .code-block {
+  border: 0 !important;
 }
 
-/* A card is a link: a quiet button */
+/* The fade under the copy button ends in the colour of the page */
+#content .code-block-fade-overlay {
+  background: linear-gradient(to right, transparent, var(--page) 40px) !important;
+}
+
+/* A card: a thin line and a green icon. Under the pointer Mintlify makes the line ink */
 #content .card {
-  background: var(--surface) !important;
-  border: 0 !important;
+  background: transparent !important;
+  border: 1px solid var(--track) !important;
   box-shadow: none !important;
   border-radius: var(--radius-field);
 }
 
-#content a.card:hover,
-#content .card.cursor-pointer:hover {
-  background: var(--surface-hover) !important;
+/* An icon is an <svg>, or a mask over a background */
+#content .card svg {
+  color: var(--good) !important;
+}
+
+#content .card [class*="bg-primary"] {
+  background: var(--good) !important;
 }
 
 /* Tables have no lines */

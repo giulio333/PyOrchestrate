@@ -24,7 +24,7 @@ Esistono due tipi di workload: **Job** e **Deployment**.
 
 L'orchestrator monitora avvio, disponibilità e terminazione dei tentativi, avvia i workload quando si liberano slot e coordina l'arresto. Puoi ispezionare un workload in esecuzione, scalare un Deployment oppure annullare un Job ed eseguirlo di nuovo.
 
-```python title="monitor.py" highlight={6-8}
+```python title="monitor.py" focus={6-8}
 class TemperatureMonitor(PeriodicThreadAgent):
     def runner(self) -> None:
         self.logger.info("21.5 °C")
@@ -44,7 +44,7 @@ codice, puoi anche cambiarle mentre l'applicazione è in esecuzione, dalla
 [console web](/it/cli/web-interface#modificare-la-configurazione-in-esecuzione) o con
 [`pyorchestrate apply`](/it/cli/configuration#applicare-le-modifiche).
 
-```python title="monitor.py" highlight={2-3}
+```python title="monitor.py" focus={2-3}
 class TemperatureMonitor(PeriodicThreadAgent):
     class Config(PeriodicThreadAgent.Config):
         threshold: float = 30.0  # read it as self.config.threshold
