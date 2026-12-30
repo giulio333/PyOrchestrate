@@ -1,4 +1,4 @@
-// The one line under the title: an open failure, else what is going on, else
+// The one line under the title: the open failures, else what is going on, else
 // that all is well.
 import type { Workload } from '../api/types';
 import { type Group, type Row, type Run, sameId, slotWaiters } from '../timeline/runs';
@@ -19,47 +19,88 @@ const ofWorkload = (run: Run, workload: Workload) =>
     run.workloadId === null || sameId(run.workloadId, workload.workload_id);
 
 const failedIn = (row: Row, workload: Workload) => row.runs.map((run, i) => ({
-    run, next: row.runs[i + 1],
+    run, before: row.runs[i - 1], next: row.runs[i + 1],
 })).filter(({ run }) => run.outcome === 'failed' && ofWorkload(run, workload));
 
+type Failed = ReturnType<typeof failedIn>[number];
+
+/** The run before it failed too, and not long ago: the replica recovers only to fail. */
+const repeats = ({ run, before }: Failed, workload: Workload) =>
+    before?.outcome === 'failed' && ofWorkload(before, workload)
+    && run.to! - before.to! < TOLD_S;
+
+const isShort = (workload: Workload) =>
+    workload.available < (workload.desired_replicas ?? 0);
+
 /** A retry that has ended is judged by its own outcome, not here. */
-function stillOpen(run: Run, next: Run | undefined, workload: Workload, now: number) {
+function stillOpen(failed: Failed, workload: Workload, now: number) {
+    const { run, next } = failed;
     const age = now - run.to!;
     if (age < OPEN_S) return true;
-    if (age >= TOLD_S || workload.available >= (workload.desired_replicas ?? 0)) return false;
+    // The pause before a retry may be longer than that: a retry that is up proves
+    // nothing yet if the one before it failed too.
+    if (age >= TOLD_S || !(isShort(workload) || (next && repeats(failed, workload)))) return false;
     return !next || (next.to === null && now - next.from! < OPEN_S);
 }
 
-/** A failed Job is told by the end of its last attempt, however that one ended. */
-function jobFailedAt(workload: Workload, rows: Row[], now: number): number | null {
+/** The end of the last attempt of a failed Job, however that one ended. */
+function jobFailure(workload: Workload, rows: Row[], now: number): Failure | null {
     if (workload.result !== 'failed') return null;
     const ends = rows.flatMap(row => row.runs)
         .filter(run => run.to !== null && ofWorkload(run, workload))
         .map(run => run.to!);
-    const last = Math.max(...ends);
-    return now - last < TOLD_S ? last : null;
+    const at = Math.max(...ends);
+    if (now - at >= TOLD_S) return null;
+    return { name: workload.name, at, reason: workload.reason, failing: true };
 }
 
-/** When the failure to tell of the workload happened, null if there is none. */
-function failedAt(workload: Workload, rows: Row[], now: number): number | null {
-    if (workload.workload_type === 'job') return jobFailedAt(workload, rows, now);
+/** The latest failure of the Deployment that is open. */
+function deploymentFailure(workload: Workload, rows: Row[], now: number): Failure | null {
     const open = rows.flatMap(row => failedIn(row, workload))
-        .filter(({ run, next }) => stillOpen(run, next, workload, now))
-        .map(({ run }) => run.to!);
-    return open.length ? Math.max(...open) : null;
+        .filter(failed => stillOpen(failed, workload, now))
+        .sort((a, b) => a.run.to! - b.run.to!);
+    const last = open.at(-1);
+    if (!last) return null;
+    return {
+        name: workload.name, at: last.run.to!, reason: last.run.reason,
+        failing: open.some(failed =>
+            repeats(failed, workload) || (!failed.next && isShort(workload))),
+    };
 }
 
-export type Failure = { name: string; at: number } | null;
+/** A failure that is open: nothing has made up for it yet. */
+export interface Failure {
+    name: string;
+    at: number;
+    reason: string | null;
+    /** It goes on failing, or nothing runs in its place: not one it recovered from. */
+    failing: boolean;
+}
 
-/** The workload whose failure is the one to tell, from all the runs in rows. */
-export function openFailure(workloads: Workload[], groups: Group[], now: number): Failure {
+/** The failures to tell, one for each workload and in their order, from all the runs in rows. */
+export function openFailures(workloads: Workload[], groups: Group[], now: number): Failure[] {
     const rows = new Map(groups.map(group => [group.name, group.rows]));
-    let latest: Failure = null;
-    for (const workload of workloads) {
-        const at = failedAt(workload, rows.get(workload.name) ?? [], now);
-        if (at !== null && (!latest || at > latest.at)) latest = { name: workload.name, at };
+    return workloads.flatMap(workload => {
+        const failure = workload.workload_type === 'job' ? jobFailure : deploymentFailure;
+        return failure(workload, rows.get(workload.name) ?? [], now) ?? [];
+    });
+}
+
+// Workloads named in the line under the title.
+const NAMED = 3;
+
+/** That line in parts, as the names are links on the Overview; null without a failure. */
+export function attention(failures: Failure[], now: number) {
+    if (!failures.length) return null;
+    const names = failures.slice(0, NAMED).map(({ name }) => name);
+    if (failures.length === 1) {
+        return { before: '', names, after: ` failed at ${time(failures[0]!.at, now)}` };
     }
-    return latest;
+    const others = failures.length - names.length;
+    return {
+        before: `${failures.length} workloads need attention: `, names,
+        after: others > 0 ? ` and ${others} more` : '',
+    };
 }
 
 /** Whether every replica asked for is in place and nothing else is going on. */
@@ -92,12 +133,11 @@ function change(workload: Workload): string | null {
 }
 
 export function headline(
-    { workloads, failure, now }: { workloads: Workload[]; failure: Failure; now: number },
+    { workloads, failures, now }: { workloads: Workload[]; failures: Failure[]; now: number },
 ): Note {
     if (!workloads.length) return { note: 'No workloads yet' };
-    if (failure) {
-        return { note: `${failure.name} failed at ${time(failure.at, now)}`, tone: 'bad' };
-    }
+    const told = attention(failures, now);
+    if (told) return { note: told.before + told.names.join(', ') + told.after, tone: 'bad' };
     for (const workload of workloads) {
         const note = change(workload);
         if (note) return { note };

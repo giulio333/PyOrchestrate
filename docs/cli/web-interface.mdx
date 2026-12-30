@@ -104,8 +104,8 @@ address of the console, and the other open tabs follow.
 
 ### Overview
 
-The heading counts the agents that run, with one line under it: the latest open
-failure, else what is changing (replicas starting, waiting for a free worker slot
+The heading counts the agents that run, with one line under it: the workloads with an
+open failure, each a link to its page, else what is changing (replicas starting, waiting for a free worker slot
 or for [another workload](/learn/orchestrator/dependencies), or stopping, a rollout), else
 how many Jobs failed, else `All workloads are fine`. Below it are the
 [timeline](#read-the-timeline) and the latest events. On the right, each
@@ -114,6 +114,12 @@ Job its result or what it is waiting for, and the worker slots show how many are
 in use. A name opens the page of the workload.
 A running Job that [reports its progress](/learn/orchestrator/jobs#report-progress)
 shows the percentage in place of `Running`, in a ring that fills.
+
+A Deployment is `Failing`, with the reason, when a replica failed twice in a row or
+when nothing has taken the place of one that failed. It stays so while the replicas are
+up between two failures, until a retry has lasted five minutes. After a single failure
+that it recovered from it is `Ready`, and only the line under the title tells of it, for
+five minutes.
 
 Jobs that are going on come first, then those that never ran, then the ended ones,
 the latest first: beyond five, the older ones are folded, but never one that failed in the last hour or at
@@ -280,7 +286,8 @@ are not there: they need no repair.
 
 Point at a part, or move to it with Tab, and only what is connected to it stays lit. The
 sentence at the bottom tells what it calls, the file and the line where that is written,
-why a call was refused and what the last error said. Under the name of a workload are the names of its capabilities,
+why a call was refused and what the last error said. A Deployment that the
+[Overview](#overview) calls `Failing` is so here too, in place of its class. Under the name of a workload are the names of its capabilities,
 and pointing at it lists them with their descriptions and marks those with side effects. A click opens the page of a workload, the
 [Manifest](#edit-the-running-configuration) for a Route, a Service, a ConfigMap or the
 gateway, and [Agents](#agents) for the command interface. A client has no page: a click

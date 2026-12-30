@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- In the web console a Deployment that keeps failing says `Failing`, with the reason, on the
+  Overview, on the Map and on the page of its agent class. It said `Ready` whenever its
+  replicas were up between two failures, and `All workloads are fine` when the pause before
+  a retry had got to five minutes. The line under the title of the Overview tells of every
+  workload with an open failure, not only of the latest, and each name is a link. See
+  [Overview](https://pyorchestrate.mintlify.app/cli/web-interface#overview).
+
 - **Breaking**: the CLI has a new look, the same for every command, with the words and the
   colors of the web console: a color only tells a state. `status` answers what is going on,
   with the failure that matters most and every Deployment and Job, and `status NAME` shows a

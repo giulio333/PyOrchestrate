@@ -5,7 +5,7 @@ import type { EngineState } from '../api/state';
 import { arrange, collapse, visible } from '../timeline/runs';
 import { Timeline } from '../timeline/Timeline';
 import { Choice } from '../ui/Choice';
-import { openFailure } from './headline';
+import { openFailures } from './headline';
 import { HowToStart } from './HowToStart';
 import { LatestEvents } from './LatestEvents';
 import { aloneAmong } from './morph';
@@ -34,8 +34,8 @@ function Loaded({ data, live }: { data: EngineState; live: boolean }) {
     const now = clock.engine;
     // Once per reading, not at every hover.
     const rows = useMemo(() => arrange(runs, workloads), [runs, workloads]);
-    const failure = useMemo(
-        () => openFailure(workloads, rows, clock.engine), [workloads, rows, clock]);
+    const failures = useMemo(
+        () => openFailures(workloads, rows, clock.engine), [workloads, rows, clock]);
     const groups = useMemo(
         () => collapse(visible(rows, clock.engine, range.seconds)),
         [rows, clock, range.seconds]);
@@ -46,7 +46,7 @@ function Loaded({ data, live }: { data: EngineState; live: boolean }) {
     return (
         <div className={styles.columns}>
             <main>
-                <OverviewHeadline count={count} workloads={workloads} failure={failure}
+                <OverviewHeadline count={count} workloads={workloads} failures={failures}
                     now={now} groups={groups} read={read} />
                 <div className={styles.range}>
                     <Choice label="Time range" options={RANGES} value={range.value}
@@ -60,7 +60,7 @@ function Loaded({ data, live }: { data: EngineState; live: boolean }) {
                     ) : null)} />
                 <LatestEvents events={data.events} now={now} since={since} />
             </main>
-            <Workloads workloads={workloads} runs={runs} failing={failure?.name} now={now}
+            <Workloads workloads={workloads} runs={runs} failures={failures} now={now}
                 slots={data.slots} pressed={pressed} endedSeen={data.endedSeen} />
         </div>
     );

@@ -6,7 +6,7 @@ import type { ClassEntry, ClassesAnswer } from '../../api/types';
 import { arrange } from '../../timeline/runs';
 import { Headline } from '../../ui/Headline';
 import { useHeadingAfter } from '../focus';
-import { openFailure } from '../headline';
+import { openFailures } from '../headline';
 import { aloneAmong } from '../morph';
 import pages from '../Overview.module.css';
 import { useRuns } from '../runsOfEngine';
@@ -26,8 +26,8 @@ function UsedBy({ answer, entry, data }: {
 }) {
     const runs = useRuns(data);
     const { workloads, clock } = data;
-    const failing = useMemo(
-        () => openFailure(workloads, arrange(runs, workloads), clock.engine)?.name,
+    const failures = useMemo(
+        () => openFailures(workloads, arrange(runs, workloads), clock.engine),
         [runs, workloads, clock]);
     const alone = aloneAmong(workloads);
     const rows = entry.workloads.map(({ name, type }) => {
@@ -41,7 +41,8 @@ function UsedBy({ answer, entry, data }: {
         };
         return type === 'job'
             ? <Job key={name} {...shared} runs={runs} now={clock.engine} />
-            : <Deployment key={name} {...shared} failing={failing === name} />;
+            : <Deployment key={name} {...shared} 
+                failure={failures.find(failure => failure.name === name)} />;
     });
     return (
         <section aria-labelledby="used-by">

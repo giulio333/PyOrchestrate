@@ -3,7 +3,7 @@ import { ApiError } from '../api/client';
 import type { Workload } from '../api/types';
 import { type Group, type Row, type Run, sameId, slotWaiters } from '../timeline/runs';
 import { time } from '../ui/format';
-import { headline, type Note, openFailure, settled } from './headline';
+import { headline, type Note, openFailures, settled } from './headline';
 import { isOpen, neverRan } from './jobs';
 import { jobRow, revisions } from './lines';
 import { awaited, onTheirWay, whyWaiting } from './waiting';
@@ -50,12 +50,12 @@ export const noReplicas = (workload: Workload) =>
 export function deploymentNote(group: Group | undefined, workload: Workload, now: number): Note {
     const rows = group?.rows ?? [];
     if (noReplicas(workload)) return { note: `Revision ${workload.template_revision}` };
-    const failure = openFailure([workload], group ? [group] : [], now);
-    const told = headline({ workloads: [workload], failure, now });
+    const failures = openFailures([workload], group ? [group] : [], now);
+    const told = headline({ workloads: [workload], failures, now });
     const why = whyWaiting(workload);
     if (why) {
         const waiting = `Waiting: ${why}`;
-        return failure ? { ...told, note: `${told.note}. ${waiting}` } : { note: waiting };
+        return failures.length ? { ...told, note: `${told.note}. ${waiting}` } : { note: waiting };
     }
     // Anything but "all is fine" is a failure or something going on.
     return told.tone === 'good' ? revisionNote(rows, workload, now) : told;

@@ -102,8 +102,8 @@ altre schede aperte si adeguano.
 
 ### Overview
 
-Il titolo conta gli agent in esecuzione, con una riga sotto: l'ultimo errore ancora aperto,
-altrimenti ciò che sta cambiando (repliche in avvio, in attesa di uno slot worker libero o di
+Il titolo conta gli agent in esecuzione, con una riga sotto: i workload con un errore ancora
+aperto, ognuno con il link alla sua pagina, altrimenti ciò che sta cambiando (repliche in avvio, in attesa di uno slot worker libero o di
 [un altro workload](/it/learn/orchestrator/dependencies), o in arresto, un rollout), altrimenti quanti Job sono falliti, altrimenti `All workloads are fine`.
 Più sotto ci sono la [timeline](#leggere-la-timeline) e gli ultimi eventi. A destra, ogni
 Deployment mostra le repliche pronte come un anello, la revisione e lo stato, ogni Job il suo
@@ -111,6 +111,11 @@ risultato o ciò che sta aspettando, e gli slot worker mostrano quanti sono in u
 la pagina del workload. Un Job in esecuzione che
 [riporta l'avanzamento](/it/learn/orchestrator/jobs#avanzamento-del-job) mostra la
 percentuale al posto di `Running`, in un anello che si riempie.
+
+Un Deployment è `Failing`, con il motivo, quando una replica è fallita due volte di fila o quando
+niente ha preso il posto di una che è fallita. Lo resta anche mentre le repliche sono attive tra un
+errore e l'altro, finché un nuovo tentativo non è durato cinque minuti. Dopo un solo errore da cui
+si è ripreso è `Ready`, e ne parla solo la riga sotto il titolo, per cinque minuti.
 
 Prima vengono i Job in corso, poi quelli mai eseguiti, poi quelli conclusi, dal più recente: oltre
 i cinque, i più vecchi vengono raccolti, ma mai uno fallito nell'ultima ora o in un momento sconosciuto. Un
@@ -274,7 +279,8 @@ previsti non compaiono lì: non c'è niente da riparare.
 
 Punta un elemento, o raggiungilo con Tab, e resta in evidenza solo ciò che gli è collegato. La
 frase in basso dice cosa chiama, il file e la riga in cui è scritto, perché una chiamata è stata
-rifiutata e cosa diceva l'ultimo errore. Sotto il nome di un workload ci sono i nomi delle sue capability, e puntandolo se ne vede
+rifiutata e cosa diceva l'ultimo errore. Un Deployment che l'[Overview](#overview) segna come
+`Failing` lo è anche qui, al posto della sua classe. Sotto il nome di un workload ci sono i nomi delle sue capability, e puntandolo se ne vede
 l'elenco con le descrizioni, con un segno su quelle che hanno side effect. Un clic apre la pagina di un workload, la pagina
 [Manifest](#modificare-la-configurazione-in-esecuzione) per una Route, un Service, una ConfigMap o
 il gateway, e [Agents](#agents) per l'interfaccia di comando. Un client non ha una pagina: un clic

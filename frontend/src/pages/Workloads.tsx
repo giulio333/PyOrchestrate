@@ -6,6 +6,7 @@ import { JobMark } from '../ui/JobMark';
 import { ReplicaRing } from '../ui/ReplicaRing';
 import { Slots } from '../ui/Slots';
 import { WorkloadRow } from '../ui/WorkloadRow';
+import type { Failure } from './headline';
 import { deploymentRow, jobRow, orderJobs } from './lines';
 import { aloneAmong, useMorph } from './morph';
 import styles from './Overview.module.css';
@@ -15,8 +16,8 @@ import { workloadHref } from './search';
 interface WorkloadsProps {
     workloads: Workload[];
     runs: Run[];
-    /** The workload with the failure that is open. */
-    failing?: string;
+    /** Those that are open. */
+    failures: Failure[];
     now: number;
     slots: { used: number; total: number };
     /** The workload whose name over the lines was pressed: its row does not move. */
@@ -36,9 +37,9 @@ interface RowProps {
 }
 
 export function Deployment(
-    { workload, alone, pressed, chip, failing }: RowProps & { failing: boolean },
+    { workload, alone, pressed, chip, failure }: RowProps & { failure?: Failure },
 ) {
-    const { desired, ready, ...words } = deploymentRow(workload, failing);
+    const { desired, ready, ...words } = deploymentRow(workload, failure);
     const href = useKeptRange()(workloadHref(workload.name));
     const morph = useMorph(href, alone) && !pressed;
     return (
@@ -121,7 +122,7 @@ function Jobs({ jobs, alone, pressed, runs, seen, now }: {
 }
 
 export function Workloads(props: WorkloadsProps) {
-    const { workloads, runs, failing, now, slots, pressed, endedSeen } = props;
+    const { workloads, runs, failures, now, slots, pressed, endedSeen } = props;
     const deployments = workloads.filter(item => item.workload_type === 'deployment');
     const jobs = workloads.filter(item => item.workload_type === 'job');
     const alone = aloneAmong(workloads);
@@ -134,7 +135,7 @@ export function Workloads(props: WorkloadsProps) {
                         {deployments.map(item => (
                             <Deployment key={item.name} workload={item}
                                 alone={alone(item.name)} pressed={pressed === item.name}
-                                failing={failing === item.name} />
+                                failure={failures.find(({ name }) => name === item.name)} />
                         ))}
                     </div>
                 </section>

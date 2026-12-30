@@ -1,6 +1,7 @@
 // What is written on each part of the map, and where it leads.
 import type { Connections, Workload } from '../../api/types';
 import type { Run } from '../../timeline/runs';
+import type { Failure } from '../headline';
 import { deploymentRow, type JobLine, jobRow } from '../lines';
 import { workloadHref } from '../search';
 import { type Box, DOORS, type Layout } from './layout';
@@ -13,6 +14,8 @@ export interface Part {
     name: string;
     /** Under the name, or beside a Service that leads nowhere. */
     more: string;
+    /** What is under the name is a failure. */
+    bad?: boolean;
     /** What it is and its name, for who does not see it. */
     called: string;
     /** null for what has no page of its own. */
@@ -29,6 +32,8 @@ export interface Told {
     connections: Connections;
     workloads: Workload[];
     runs: Run[];
+    /** Those that are open. */
+    failures: Failure[];
     now: number;
 }
 
@@ -69,7 +74,7 @@ const servicesOf = ({ rows }: MapModel): Placed[] => rows.flatMap(({ workload, s
         href: '/manifest', off: !registered,
     })));
 
-export function workloadPart(name: string, { connections, workloads, runs, now }: Told): Placed {
+export function workloadPart(name: string, { connections, workloads, runs, failures, now }: Told): Placed {
     const workload = workloads.find(item => item.name === name)!;
     const id = `workload:${name}`;
     const connected = connections.workloads.find(item => item.name === name);
@@ -82,10 +87,11 @@ export function workloadPart(name: string, { connections, workloads, runs, now }
         const told = progress === undefined ? state.toLowerCase() : `${progress}%`;
         return { ...common, mark, called: `Job ${name}`, more: `Job, ${told}` };
     }
-    const { desired, ready, chip } = deploymentRow(workload, false);
-    const [agent] = connected?.classes ?? [];
+    const { desired, ready, chip } = deploymentRow(workload);
+    const bad = failures.some(failure => failure.name === name && failure.failing);
+    const agent = bad ? 'Failing' : connected?.classes[0];
     return {
-        ...common, mark: { desired, ready }, called: `Deployment ${name}`,
+        ...common, mark: { desired, ready }, bad, called: `Deployment ${name}`,
         more: agent ? `${chip} ${agent}` : chip,
     };
 }

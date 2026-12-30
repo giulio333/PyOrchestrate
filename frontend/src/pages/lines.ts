@@ -2,7 +2,7 @@
 import type { Workload } from '../api/types';
 import { type Run, sameId, slotWaiters } from '../timeline/runs';
 import { duration, time } from '../ui/format';
-import { settled, TOLD_S } from './headline';
+import { type Failure, settled, TOLD_S } from './headline';
 import { isOpen, neverRan } from './jobs';
 import { awaited } from './waiting';
 
@@ -35,20 +35,29 @@ export function revisions(workload: Workload): string {
     return `Revisions ${running.slice(0, -1).join(', ')} and ${running.at(-1)}`;
 }
 
-export function deploymentRow(workload: Workload, failing: boolean): DeploymentLine {
+/** A reason may have more lines: it is told on one. */
+const oneLine = (reason: string) => reason.replace(/\s+/g, ' ');
+
+/** `failure` is the one of the workload that is open. */
+export function deploymentRow(workload: Workload, failure?: Failure): DeploymentLine {
     const desired = workload.desired_replicas ?? 0;
     const { ready } = workload;
     const waiting = slotWaiters(workload);
     const needed = awaited(workload);
     const line = { desired, ready, chip: `×${desired}`, detail: revisions(workload) };
     if (desired === 0) return { ...line, state: 'Stopped', tone: 'plain' };
+    // Before what the replicas are now: between two failures they are all ready.
+    if (failure?.failing) {
+        const detail = failure.reason ? oneLine(failure.reason) : line.detail;
+        return { ...line, detail, state: 'Failing', tone: 'bad' };
+    }
     if (settled(workload)) return { ...line, state: 'Ready', tone: 'good' };
     return {
         ...line,
         detail: needed ? `Waiting for ${needed}`
             : waiting > 0 ? `${waiting} waiting for a slot` : line.detail,
         state: `${ready} of ${desired}`,
-        tone: failing ? 'bad' : 'moving',
+        tone: failure ? 'bad' : 'moving',
     };
 }
 
@@ -91,7 +100,7 @@ export function jobRow(workload: Workload, runs: Run[], now: number): JobLine {
     if (to !== null) line.chip = time(to, now);
     if (result === 'failed') {
         const reason = workload.reason ?? run?.reason;
-        if (reason) line.detail = reason.replace(/\s+/g, ' ');
+        if (reason) line.detail = oneLine(reason);
     }
     if (result === 'succeeded' && to !== null && run!.from !== null) {
         line.detail = duration(to - run!.from);
