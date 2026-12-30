@@ -86,8 +86,9 @@ and lists the 20 slowest. What a test is about is told by its file, not by a gro
 The tests run in parallel, next to each other and to whatever else is on the computer,
 so a test:
 
-- takes its address from the `address` fixture, or from `free_address()` in
-  `test/submitting.py`, never a fixed port;
+- takes its address from the `address` fixture, or from `free_address()` or
+  `free_port()` in `test/submitting.py`: never a fixed port, nor a free one that it
+  asks the system for, which another test may get too;
 - waits for a condition with a generous limit, not for a time that is usually enough;
 - compares a duration only with something much longer, such as the timeout it must
   not reach.

@@ -240,19 +240,16 @@ class TestZeroMQPoller(unittest.TestCase):
         # Register SUB socket for reading
         poller.register(sub.socket, zmq.POLLIN)
 
-        # Allow connection to establish
-        time.sleep(0.1)
-
         # Poll with timeout (should return empty list)
         events = poller.poll(timeout=100)  # 100ms timeout
         self.assertEqual(len(events), 0)
 
-        # Send a message
-        pub.send(b"test message")
-        time.sleep(0.1)
-
-        # Poll again (should now have an event)
-        events = poller.poll(timeout=100)
+        # Send a message until there is an event: PUB drops what it sends before
+        # the subscription arrives.
+        deadline = time.monotonic() + 10
+        while not events and time.monotonic() < deadline:
+            pub.send(b"test message")
+            events = poller.poll(timeout=100)
         self.assertEqual(len(events), 1)
         socket, event = events[0]
         self.assertEqual(socket, sub.socket)
