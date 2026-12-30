@@ -15,6 +15,10 @@ from typing import Any, NamedTuple, Optional, List, Dict, Protocol
 CAPABILITY_INVOKED = "CAPABILITY_INVOKED"
 """The event of a call to a Service. The orchestrator keeps these in a ring of their own."""
 
+_CUT_MARK = "..."
+MIN_PAYLOAD_BYTES = 4 + len(_CUT_MARK)
+"""The least a value may take: the longest character in UTF-8 and the mark of a cut."""
+
 
 class EventRecord(NamedTuple):
     """
@@ -373,7 +377,8 @@ class EventStore:
 
         Args:
             capacity: Maximum number of events in the default ring buffer store
-            payload_max_bytes: Maximum size for payload data strings (longer strings are truncated)
+            payload_max_bytes: Maximum bytes of each payload value, as UTF-8. A longer
+                one is cut between two characters and ends in "...".
             event_policies: Optional mapping of event_name -> StorePolicy for event-specific storage.
 
         Example:
@@ -402,13 +407,18 @@ class EventStore:
         """
         Truncate string to prevent memory bloat.
 
-        Strings longer than payload_max_bytes are truncated with "..." suffix.
+        Strings of more than payload_max_bytes bytes are truncated with "..." suffix.
         """
         if s is None:
             return ""
-        if len(s) <= self._payload_max:
+        # surrogatepass: a str may hold what is no valid UTF-8, such as a file name.
+        raw = s.encode("utf-8", "surrogatepass")
+        if len(raw) <= self._payload_max:
             return s
-        return s[: self._payload_max - 3] + "..."
+        end = max(self._payload_max - len(_CUT_MARK), 0)
+        while end > 0 and raw[end] & 0xC0 == 0x80:  # inside a character
+            end -= 1
+        return raw[:end].decode("utf-8", "surrogatepass") + _CUT_MARK
 
     def record(
         self,

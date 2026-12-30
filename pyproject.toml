@@ -155,9 +155,8 @@ target-version = ["py311"]
 # mypy runs on: it is what tells the checker which standard library to assume,
 # the same reason `[tool.black]` pins `target-version`.
 #
-# `check_untyped_defs` stays off. Turning it on reads the bodies of the
-# functions that carry no annotations yet, which is a wider change than a gate
-# and belongs in whatever pass adds those annotations.
+# `check_untyped_defs` is on: the bodies of the functions that carry no
+# annotations are checked too.
 [tool.mypy]
 files = ["PyOrchestrate", "test/typing_agent_shape.py"]
 python_version = "3.11"

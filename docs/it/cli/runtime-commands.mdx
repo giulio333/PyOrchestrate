@@ -179,8 +179,7 @@ La forma per un agent ne riporta lo stato attuale del runtime e del ciclo di vit
   "name": "consumer",
   "alive": false,
   "lifecycle_state": "registered",
-  "started": false,
-  "in_queue": false
+  "started": false
 }
 ```
 
@@ -706,7 +705,7 @@ valori sono stringhe, `revision` compresa: `"2"`. L'evento `agent_terminated` de
 l'`agent_error` pubblicato insieme quando l'esecuzione è fallita, contengono gli stessi
 quattro campi, così la fine di un'esecuzione indica il suo workload anche quando il suo
 evento `agent_registered` non è più nello storico. Come ogni valore in `data`, sono troncati a
-`history_payload_bytes` caratteri: sotto 36, la lunghezza di un identificatore,
+`history_payload_bytes` byte: sotto 36, la lunghezza di un identificatore,
 `workload_id` finisce con `...`.
 
 Anche ogni chiamata a un Service viene registrata, come `CAPABILITY_INVOKED` nella categoria

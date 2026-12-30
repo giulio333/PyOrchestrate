@@ -79,6 +79,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   raises `zmq.error.Again` with `blocking=False`. See
   [Backpressure](https://pyorchestrate.mintlify.app/learn/agents/plugins/zeromqpushpull/zeromqpushpull#backpressure).
 
+- **Breaking:** the answers of `ps`, `status NAME` and `stats` have no `in_queue` field any
+  more, nor the table of `ps` an `In Queue` column: it was always false. How many replicas of
+  a workload wait for a slot is `queued`, in `pyorchestrate workloads`. The same field is gone
+  from `GET /api/agents`, `GET /api/agents/{name}` and `GET /api/orchestrator/stats`, and
+  from the `list_agents`, `agent_status` and `stats` tools of the MCP server.
+
+- **Breaking:** `pyorchestrate history-stats` refuses `--last`, `--type` and `--after-seq`,
+  which it took without using them: its counters are totals since the start. `--agent` stays,
+  and `history` keeps them all.
+
+- **Breaking:** `history_payload_bytes` counts bytes, as its name says, and no longer
+  characters: a value with accented letters is cut earlier, between two characters. The
+  least is `7`, room for one character and the `...` that ends a cut value: with less,
+  the orchestrator raises `ConfigValidationError`. With `1` or `2` nothing was cut. See
+  [EventStore Configuration](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/event-bus#eventstore-configuration).
+
+- The help of `pyorchestrate-mcp --allow-control` names what it allows: scaling Deployments,
+  cancelling Jobs and running them. The `stats` tool of the MCP server no longer says that
+  it measures the orchestrator: it measures the agents.
+
+- **Breaking:** `AgentEntry.start_cancel_requested` is gone. Nothing read it: whether an
+  agent is being stopped is in its `state`.
+
+- Without `--enable-auth`, the schema of the web API and its `/docs` page no longer show an
+  optional `token` in the query of twelve endpoints. Nothing read it: a token goes in the
+  `Authorization` header.
+
 - A workload can wait for the ones it needs: `depends_on=["db", "migrate"]` in a
   `DeploymentSpec` or a `JobSpec`, `dependsOn` in a manifest. It starts when a Deployment
   has a ready replica and a Job has succeeded once, whatever the order they are applied in,

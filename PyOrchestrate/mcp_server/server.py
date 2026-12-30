@@ -380,7 +380,7 @@ def create_server(
 
     @server.tool(name="stats", annotations=_READ_ONLY)
     def stats() -> Dict[str, Any]:
-        """Return CPU, memory, threads and uptime of the orchestrator and each agent."""
+        """Return CPU, memory, threads and uptime of each agent, and how many run."""
         return send("stats")
 
     @server.tool(name="list_capabilities", annotations=_READ_ONLY)

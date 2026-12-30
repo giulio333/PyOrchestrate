@@ -414,7 +414,7 @@ class ArgumentParser:
                 )
             elif cmd_name == "invoke":
                 ArgumentParser._add_invoke_arguments(cmd_parser)
-            elif cmd_name in ["history", "history-stats"]:
+            elif cmd_name == "history":
                 cmd_parser.add_argument(
                     "--last", type=int, help="Number of last events"
                 )
@@ -430,14 +430,18 @@ class ArgumentParser:
                 cmd_parser.add_argument(
                     "--after-seq", type=int, help="Filter by sequence number"
                 )
-                if cmd_name == "history":
-                    cmd_parser.add_argument(
-                        "--no-calls",
-                        dest="calls",
-                        action="store_const",
-                        const=False,
-                        help="Leave out the calls to the Services",
-                    )
+                cmd_parser.add_argument(
+                    "--no-calls",
+                    dest="calls",
+                    action="store_const",
+                    const=False,
+                    help="Leave out the calls to the Services",
+                )
+            elif cmd_name == "history-stats":
+                # Its counters are totals since the start: no events to choose from.
+                cmd_parser.add_argument(
+                    "--agent", type=str, help="Filter by agent name"
+                )
 
             cmd_parser.add_argument(
                 "--format",
@@ -930,15 +934,12 @@ class OutputFormatter:
         output.append("")
 
         if agents:
-            output.append(f"{'Name':<20} {'Status':<10} {'Started':<8} {'In Queue':<8}")
-            output.append("-" * 50)
+            output.append(f"{'Name':<20} {'Status':<10} {'Started':<8}")
+            output.append("-" * 40)
             for agent in agents:
                 status = "ALIVE" if agent.get("alive") else "DEAD"
                 started = "YES" if agent.get("started") else "NO"
-                queued = "YES" if agent.get("in_queue") else "NO"
-                output.append(
-                    f"{agent['agent_name']:<20} {status:<10} {started:<8} {queued:<8}"
-                )
+                output.append(f"{agent['agent_name']:<20} {status:<10} {started:<8}")
         else:
             output.append("No agents registered")
 
@@ -953,7 +954,6 @@ class OutputFormatter:
             output.append(f"Agent: {data['name']}")
             output.append(f"Alive: {data.get('alive', False)}")
             output.append(f"Started: {data.get('started', False)}")
-            output.append(f"In Queue: {data.get('in_queue', False)}")
         else:  # Orchestrator status
             output.append(f"Total Agents: {data.get('total_agents', 0)}")
             output.append(f"Running Agents: {data.get('running_agents', 0)}")
