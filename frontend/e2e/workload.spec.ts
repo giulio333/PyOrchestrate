@@ -12,8 +12,9 @@ const NO_CONTROL = 'Start pyorchestrate-web with --allow-control to change anyth
 const ODD = 'a/b <i>x</i>';
 
 async function cli(console: Console, ...args: string[]) {
+    const options = ['--format', 'json', '--socket', console.engine.address];
     const { stdout } = await promisify(execFile)(PYTHON,
-        ['-m', 'PyOrchestrate.cli', ...args, '--socket', console.engine.address], { cwd: ROOT });
+        ['-m', 'PyOrchestrate.cli', ...args, ...options], { cwd: ROOT });
     return stdout;
 }
 

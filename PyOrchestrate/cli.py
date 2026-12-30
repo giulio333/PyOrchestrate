@@ -1,20 +1,53 @@
 import argparse
+from functools import partial
+import io
 import math
 import os
 import json
-import time
-import signal
 import sys
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, NoReturn, Optional
+
+from rich.console import RenderableType
 
 from PyOrchestrate import __version__
-from PyOrchestrate._cli_agents import (
-    first_paragraph,
-    format_class_card,
-    format_class_list,
+from PyOrchestrate._cli_address import (
+    VARIABLE,
+    answers,
+    find_address,
+    show_unreachable,
+    warn_of_manifest,
 )
+from PyOrchestrate._cli_complete import (
+    HIDDEN,
+    SHELLS,
+    commands_of,
+    given_socket,
+    print_candidates,
+    read_words,
+    script,
+)
+from PyOrchestrate._cli_help import (
+    COMMANDS,
+    PROGRAM,
+    HelpParser,
+    UsageError,
+    overview,
+    show_hint,
+)
+from PyOrchestrate._cli_logs import run_logs
+from PyOrchestrate._cli_names import hint, names_for, nearest, quick_ask
+from PyOrchestrate._cli_screen import (
+    BAD,
+    plain_text,
+    repeat,
+    safe,
+    show,
+    show_failure,
+)
+from PyOrchestrate._cli_status import Refused, status_view
+from PyOrchestrate._cli_tables import renderable
 from PyOrchestrate.client import WORKLOAD_COMMANDS, OrchestratorUnavailable, request
 from PyOrchestrate.manifest.yaml_loader import DEFAULT_AGENTS, DEFAULT_MANIFEST
 
@@ -27,9 +60,17 @@ class CLIConstants:
     #: attribute so existing readers of ``CLIConstants.VERSION`` keep working.
     VERSION = __version__
     DEFAULT_ZMQ_ADDRESS = "tcp://127.0.0.1:5555"
+    SOCKET_HELP = (
+        f"ZeroMQ address of the orchestrator (default: {VARIABLE}, then the port in "
+        f"{DEFAULT_MANIFEST}, then {DEFAULT_ZMQ_ADDRESS})"
+    )
     DEFAULT_STATS_INTERVAL = 2.0
     #: Seconds the CLI waits for the orchestrator to answer a command.
     COMMAND_TIMEOUT = 10.0
+    #: Seconds ``logs`` waits: short, to tell soon that the orchestrator stopped.
+    LOGS_TIMEOUT = 3.0
+    #: Lines ``logs`` starts from.
+    LOGS_LAST = 50
     #: Seconds ``invoke`` waits beyond the call's own limit (the capability's
     #: timeout, or ``--timeout``), so the orchestrator's 504 arrives first.
     INVOKE_MARGIN = 5.0
@@ -93,6 +134,15 @@ class BaseCommand(ABC):
         pass
 
 
+def print_refusal(response: Dict[str, Any]) -> None:
+    """Print why the orchestrator refused, with the data of the error if any."""
+    show_failure(
+        response.get("error") or "Unknown error", reason=response.get("reason")
+    )
+    if (data := response.get("error_data")) is not None:
+        show(safe(json.dumps(data, indent=2, ensure_ascii=False)))
+
+
 class OrchestratorCommand(BaseCommand):
     """Handles orchestrator management commands."""
 
@@ -103,6 +153,15 @@ class OrchestratorCommand(BaseCommand):
             if args.command[0] == "invoke":
                 self._invoke(args, command_args)
                 return
+            if args.command[0] == "logs":
+                self._logs(args)
+                return
+            if getattr(args, "watch", False):
+                self._watch(args, command_args)
+                return
+            if args.command[0] in {"status", "workload_status"}:
+                self._status(args, command_args)
+                return
             response = self.client.send_command(args.command[0], command_args)
 
             if response:
@@ -111,7 +170,85 @@ class OrchestratorCommand(BaseCommand):
                 self._print_unreachable()
 
         except RuntimeError as e:
-            print(f"Error: {e}")
+            show_failure(str(e))
+
+    def _ask(
+        self,
+        command: str,
+        args: List[Any],
+        timeout: float = CLIConstants.COMMAND_TIMEOUT,
+    ) -> Dict[str, Any]:
+        """Send a command and return its answer.
+
+        Raises:
+            RuntimeError: No answer came, or the request could not be sent.
+        """
+        response = self.client.send_command(command, args, timeout=timeout)
+        if response is None:
+            raise RuntimeError(self._no_answer(timeout))
+        return response
+
+    def _view(self, command: str, args: List[Any]) -> RenderableType:
+        """Ask what a command shows, and lay it out.
+
+        Raises:
+            Refused: If the orchestrator refuses.
+            RuntimeError: If it does not answer.
+        """
+        if command in {"status", "workload_status"}:
+            return status_view(self._ask, args[0] if args else None)
+        response = self._ask(command, args)
+        if response.get("status") != "success":
+            raise Refused(response)
+        return renderable(command, response.get("data", {}))
+
+    def _watch(self, args: argparse.Namespace, command_args: List[Any]) -> None:
+        """Show a command again and again, until Ctrl+C."""
+
+        def draw() -> RenderableType:
+            try:
+                return self._view(args.command[0], command_args)
+            except RuntimeError as e:
+                return safe(e, BAD)  # It may come back.
+
+        try:
+            repeat(draw, CLIConstants.DEFAULT_STATS_INTERVAL)
+        except Refused as refused:
+            self._refused(args, refused.response)
+
+    def _logs(self, args: argparse.Namespace) -> None:
+        """Run ``logs``."""
+        try:
+            run_logs(
+                partial(self._ask, timeout=CLIConstants.LOGS_TIMEOUT),
+                args.name,
+                level=args.level,
+                text=args.grep,
+                last=args.last,
+                follow=args.follow,
+                as_json=args.format == "json",
+            )
+        except Refused as refused:
+            self._refused(args, refused.response)
+
+    def _status(self, args: argparse.Namespace, command_args: List[Any]) -> None:
+        """Run ``status`` and ``workload-status``.
+
+        In JSON the answer of the orchestrator does not change: ``status NAME`` is an
+        agent, and a workload only where there is no agent with that name.
+        """
+        if args.format == "json":
+            response = self._ask(args.command[0], command_args)
+            if response.get("code") == 404 and args.command[0] == "status":
+                workload = self._ask("workload_status", command_args)
+                if workload.get("status") == "success":
+                    response = workload
+            self._print_response(args, response)
+            return
+        try:
+            show(self._view(args.command[0], command_args))
+        except Refused as refused:
+            self._refused(args, refused.response)
 
     def _invoke(self, args: argparse.Namespace, command_args: List[Any]) -> None:
         """Run ``invoke``, waiting as long as the call may take.
@@ -165,80 +302,69 @@ class OrchestratorCommand(BaseCommand):
         command = args.command[0]
         if command == "agent_classes" and len(args.command) > 1:
             command = "agent_class"  # The answer has the same form.
-        print(self.formatter.format_response(command, response, output_format))
+        if output_format == "json":
+            print(self.formatter.format_response(command, response, output_format))
+        elif response.get("status") == "success":
+            show(renderable(command, response.get("data", {})))
+        else:
+            self._refused(args, response)
+
+    def _refused(self, args: argparse.Namespace, response: Dict[str, Any]) -> None:
+        """Print a refusal and, for a name that nobody has, those that there are."""
+        if getattr(args, "format", "") == "json":
+            print(self.formatter.format_response(args.typed, response, "json"))
+            return
+        print_refusal(response)
+        if response.get("code") != 404:
+            return
+        ask = quick_ask(self.client.zmq_address)
+        if args.typed == "invoke":
+            names = names_for("invoke", ask, args.service, args.capability)
+            kinds = {"Services": "service", "Capabilities": "capability"}
+            field = kinds.get(names.kind, "replica") if names else "service"
+            show_hint(hint(names, getattr(args, field)))
+            return
+        names = names_for(args.typed, ask)
+        fields = ("workload_name", "agent_name", "name", "class_name", "service")
+        typed = next((v for key in fields if (v := getattr(args, key, None))), None)
+        show_hint(hint(names, typed))
 
     def _print_unreachable(self) -> None:
-        """Report that the orchestrator did not answer."""
-        print(
-            f"Error: Cannot connect to ZMQ address {self.client.zmq_address}. "
-            "Is the orchestrator running with command interface enabled?"
-        )
+        """Report that something listens at the address, and did not answer."""
+        show_failure(self._no_answer())
+
+    def _no_answer(self, timeout: float = CLIConstants.COMMAND_TIMEOUT) -> str:
+        return f"No answer from {self.client.zmq_address} within {timeout:g} s"
 
 
 class StatsCommand(BaseCommand):
     """Handles real-time stats monitoring."""
 
-    def __init__(
-        self,
-        client: CommandClient,
-        formatter: "OutputFormatter",
-        interval: float = CLIConstants.DEFAULT_STATS_INTERVAL,
-    ):
-        super().__init__(client, formatter)
-        self.interval = interval
-
     def execute(self, args: argparse.Namespace) -> None:
-        """Display real-time stats of all agents."""
-        self.interval = getattr(args, "interval", CLIConstants.DEFAULT_STATS_INTERVAL)
-
-        def signal_handler(sig, frame):
-            """Handle Ctrl+C gracefully."""
-            print("\n\nMonitoring stopped.")
-            sys.exit(0)
-
-        # Set up signal handler for graceful exit
-        signal.signal(signal.SIGINT, signal_handler)
-
+        """Display the stats of all agents until Ctrl+C."""
         try:
-            while True:
-                self._display_stats_iteration()
-                time.sleep(self.interval)
-        except KeyboardInterrupt:
-            print("\n\nMonitoring stopped.")
+            repeat(self._draw, args.interval)
+        except Refused as refused:
+            print_refusal(refused.response)
 
-    def _display_stats_iteration(self) -> None:
-        """Display one iteration of stats.
+    def _draw(self) -> RenderableType:
+        """Ask for the stats once and lay them out.
 
-        Redirected output keeps every refresh instead of overwriting it:
-        clearing a pipe or a file would only write escape sequences into it.
+        An orchestrator that does not answer may come back: it is told in the place of
+        the stats.
+
+        Raises:
+            Refused: If the orchestrator refuses, which it would do again.
         """
-        if sys.stdout.isatty():
-            os.system("clear" if os.name == "posix" else "cls")
-
-        print("AGENT STATS - Press Ctrl+C to stop")
-        print("=" * 80)
-
         try:
             response = self.client.send_command("stats")
-
-            if response:
-                if response.get("status") == "success":
-                    output = self.formatter.format_stats_output(
-                        response.get("data", {})
-                    )
-                    print(output)
-                else:
-                    print(self.formatter.format_error(response))
-            else:
-                print(f"Error: Cannot connect to ZMQ address {self.client.zmq_address}")
-                print("Is the orchestrator running with command interface enabled?")
-
-        except Exception as e:
-            print(f"Error: {e}")
-
-        # Output to a pipe is block-buffered: without this the refreshes only
-        # surface when the buffer fills up, or never if the command is killed.
-        sys.stdout.flush()
+        except RuntimeError as e:
+            return safe(e, BAD)
+        if response is None:
+            return safe(f"No answer from {self.client.zmq_address}", BAD)
+        if response.get("status") != "success":
+            raise Refused(response)
+        return renderable("stats", response.get("data", {}))
 
 
 class CommandRouter:
@@ -269,17 +395,27 @@ class CommandRouter:
             return "orchestrator"
 
 
+_NAMED = {
+    "workload-status": ("WORKLOAD", "The Deployment or the Job to show"),
+    "scale": ("DEPLOYMENT", "The Deployment to change"),
+    "cancel": ("JOB", "The Job to cancel"),
+    "run-job": ("JOB", "The Job to run"),
+}
+"""The commands that need the name of a workload, and how it is called there."""
+
+
 class ArgumentParser:
     """Handles CLI argument parsing."""
 
     @staticmethod
     def create_parser() -> argparse.ArgumentParser:
         """Create and configure the argument parser."""
-        parser = argparse.ArgumentParser(description="PyOrchestrate CLI")
+        parser = HelpParser(prog=PROGRAM)
         parser.add_argument(
             "--version",
             "-v",
             action="version",
+            help="Show the version and exit",
             version=f"PyOrchestrate version {CLIConstants.VERSION}",
         )
 
@@ -298,6 +434,12 @@ class ArgumentParser:
         ArgumentParser._add_manifest_commands(subparsers)
         ArgumentParser._add_apply_command(subparsers)
 
+        subparsers.add_parser("completion").add_argument(
+            "shell",
+            choices=SHELLS,
+            metavar="SHELL",
+            help="The one you use: bash, zsh or fish",
+        )
         return parser
 
     @staticmethod
@@ -305,15 +447,11 @@ class ArgumentParser:
         """Add the create command parser."""
         parser = subparsers.add_parser(
             "create",
-            help="Create a new project, asking what it needs",
-            description=(
-                "Create a new project that runs at once. On a terminal it asks for "
-                "each choice that is not given here; elsewhere it takes the defaults."
-            ),
         )
         parser.add_argument(
             "name",
             nargs="?",
+            metavar="NAME",
             type=ArgumentParser._directory_name,
             help="Directory of the project, . for the current one",
         )
@@ -370,65 +508,76 @@ class ArgumentParser:
     @staticmethod
     def _add_orchestrator_commands(subparsers) -> None:
         """Add orchestrator management command parsers."""
-        orchestrator_commands = [
-            ("ps", "List all agents and their status"),
-            ("status", "Get orchestrator or agent status"),
-            ("workloads", "List workloads"),
-            ("workload-status", "Inspect workload status and template revisions"),
-            ("scale", "Set a Deployment replica target"),
-            ("cancel", "Cancel a Job"),
-            ("run-job", "Run a Job, for the first time or again"),
-            ("reported-state", "Show the state that the agents report"),
-            ("commands", "List allowed commands for this orchestrator"),
-            ("shutdown", "Shutdown the orchestrator gracefully"),
-            ("history", "Get event history with optional filtering"),
-            ("history-stats", "Get aggregated event statistics"),
-            ("capabilities", "List the Services and their capabilities"),
-            ("invoke", "Call a capability of a Service and print its result"),
-            ("agents", "Show how the agent classes in use are made"),
-        ]
-
-        for cmd_name, cmd_help in orchestrator_commands:
-            cmd_parser = subparsers.add_parser(cmd_name, help=cmd_help)
+        local = {"create", "validate", "run", "apply", "stats", "completion"}
+        for cmd_name in COMMANDS:
+            if cmd_name in local:
+                continue
+            cmd_parser = subparsers.add_parser(cmd_name)
             cmd_parser.add_argument(
-                "--socket",
-                default=CLIConstants.DEFAULT_ZMQ_ADDRESS,
-                help=f"ZeroMQ address (default: {CLIConstants.DEFAULT_ZMQ_ADDRESS})",
+                "--socket", metavar="ADDRESS", help=CLIConstants.SOCKET_HELP
             )
 
-            if cmd_name in {"workload-status", "scale", "cancel", "run-job"}:
-                cmd_parser.add_argument("workload_name")
+            if cmd_name in _NAMED:
+                metavar, about = _NAMED[cmd_name]
+                cmd_parser.add_argument("workload_name", metavar=metavar, help=about)
                 if cmd_name == "scale":
-                    cmd_parser.add_argument("replicas", type=int)
+                    cmd_parser.add_argument(
+                        "replicas",
+                        type=int,
+                        metavar="REPLICAS",
+                        help="How many it must have, 0 for none",
+                    )
             elif cmd_name == "reported-state":
                 cmd_parser.add_argument(
-                    "workload_name", nargs="?", help="Workload name"
+                    "workload_name",
+                    nargs="?",
+                    metavar="WORKLOAD",
+                    help="Only this workload (default: all of them)",
                 )
             elif cmd_name == "status":
-                cmd_parser.add_argument("agent_name", nargs="?", help="Agent name")
+                cmd_parser.add_argument(
+                    "agent_name",
+                    nargs="?",
+                    metavar="NAME",
+                    help="A workload, or else an agent (default: everything)",
+                )
+            elif cmd_name == "logs":
+                ArgumentParser._add_logs_arguments(cmd_parser)
             elif cmd_name == "capabilities":
-                cmd_parser.add_argument("service", nargs="?", help="Service name")
+                cmd_parser.add_argument(
+                    "service",
+                    nargs="?",
+                    metavar="SERVICE",
+                    help="Only this Service, with its replicas",
+                )
             elif cmd_name == "agents":
                 cmd_parser.add_argument(
-                    "class_name", nargs="?", help="Name or identifier of one class"
+                    "class_name",
+                    nargs="?",
+                    metavar="CLASS",
+                    help="Only this class, in detail, by its name or identifier",
                 )
             elif cmd_name == "invoke":
                 ArgumentParser._add_invoke_arguments(cmd_parser)
             elif cmd_name == "history":
                 cmd_parser.add_argument(
-                    "--last", type=int, help="Number of last events"
+                    "--last", type=int, metavar="N", help="Only the latest N events"
                 )
                 cmd_parser.add_argument(
-                    "--agent", type=str, help="Filter by agent name"
+                    "--agent", type=str, metavar="NAME", help="Only of this agent"
                 )
                 cmd_parser.add_argument(
                     "--type",
                     dest="event_name",
                     type=str,
-                    help="Filter by event type",
+                    metavar="EVENT",
+                    help="Only this event, such as agent_ready or agent_error",
                 )
                 cmd_parser.add_argument(
-                    "--after-seq", type=int, help="Filter by sequence number"
+                    "--after-seq",
+                    type=int,
+                    metavar="SEQ",
+                    help="Only what comes after this sequence number",
                 )
                 cmd_parser.add_argument(
                     "--no-calls",
@@ -440,15 +589,58 @@ class ArgumentParser:
             elif cmd_name == "history-stats":
                 # Its counters are totals since the start: no events to choose from.
                 cmd_parser.add_argument(
-                    "--agent", type=str, help="Filter by agent name"
+                    "--agent", type=str, metavar="NAME", help="Only of this agent"
                 )
 
+            if cmd_name in {"status", "ps", "workloads"}:
+                cmd_parser.add_argument(
+                    "-w",
+                    "--watch",
+                    action="store_true",
+                    help="Show it again every 2 seconds, until Ctrl+C",
+                )
             cmd_parser.add_argument(
                 "--format",
                 choices=["table", "json"],
                 default="table",
-                help="Output format",
+                help="For people, or for a script (default: table)",
             )
+
+    @staticmethod
+    def _add_logs_arguments(parser: argparse.ArgumentParser) -> None:
+        """Add the arguments of ``logs``."""
+        parser.add_argument(
+            "name",
+            nargs="?",
+            metavar="WORKLOAD",
+            help="Only this workload, or this agent (default: all of them)",
+        )
+        parser.add_argument(
+            "-f",
+            "--follow",
+            action="store_true",
+            help="Go on with the new lines, until Ctrl+C",
+        )
+        parser.add_argument(
+            "--level", help="Lowest level to show, such as info, warning or error"
+        )
+        parser.add_argument(
+            "--last",
+            type=ArgumentParser._line_count,
+            default=CLIConstants.LOGS_LAST,
+            metavar="N",
+            help="Lines to start from, up to 1000 (default: %(default)s)",
+        )
+        parser.add_argument(
+            "--grep", metavar="TEXT", help="Only the messages with this text"
+        )
+
+    @staticmethod
+    def _line_count(text: str) -> int:
+        """Parse ``--last`` of ``logs``: the orchestrator gives 1000 lines at most."""
+        if not (text.isascii() and text.isdecimal() and 1 <= int(text) <= 1000):
+            raise argparse.ArgumentTypeError("must be a number from 1 to 1000")
+        return int(text)
 
     @staticmethod
     def _json_object(text: str) -> Dict[str, Any]:
@@ -475,10 +667,15 @@ class ArgumentParser:
     @staticmethod
     def _add_invoke_arguments(invoke_parser: argparse.ArgumentParser) -> None:
         """Add the arguments of ``invoke``."""
-        invoke_parser.add_argument("service", help="Service name")
-        invoke_parser.add_argument("capability", help="Capability name")
+        invoke_parser.add_argument(
+            "service", metavar="SERVICE", help="The Service to call"
+        )
+        invoke_parser.add_argument(
+            "capability", metavar="CAPABILITY", help="Which of its capabilities"
+        )
         invoke_parser.add_argument(
             "--replica",
+            metavar="NAME",
             help="The only replica that may answer, by its full name, as shown by "
             "'capabilities SERVICE' (default: a free one)",
         )
@@ -486,12 +683,14 @@ class ArgumentParser:
             "--args",
             type=ArgumentParser._json_object,
             default={},
+            metavar="JSON",
             help="Capability arguments as a JSON object (default: {})",
         )
         invoke_parser.add_argument(
             "--timeout",
             type=ArgumentParser._positive_seconds,
             default=None,
+            metavar="SECONDS",
             help=(
                 "Seconds the call may take, counted from when the orchestrator "
                 "receives it; capped by the capability's own timeout, which "
@@ -503,19 +702,16 @@ class ArgumentParser:
     @staticmethod
     def _add_stats_command(subparsers) -> None:
         """Add the stats command parser."""
-        stats_parser = subparsers.add_parser(
-            "stats", help="Display real-time stats of all agents (like docker stats)"
-        )
+        stats_parser = subparsers.add_parser("stats")
         stats_parser.add_argument(
-            "--socket",
-            default=CLIConstants.DEFAULT_ZMQ_ADDRESS,
-            help=f"ZeroMQ address (default: {CLIConstants.DEFAULT_ZMQ_ADDRESS})",
+            "--socket", metavar="ADDRESS", help=CLIConstants.SOCKET_HELP
         )
         stats_parser.add_argument(
             "--interval",
-            type=float,
+            type=ArgumentParser._positive_seconds,
             default=CLIConstants.DEFAULT_STATS_INTERVAL,
-            help=f"Refresh interval in seconds (default: {CLIConstants.DEFAULT_STATS_INTERVAL})",
+            metavar="SECONDS",
+            help="Time between two refreshes (default: %(default)g)",
         )
 
     @staticmethod
@@ -528,11 +724,8 @@ class ArgumentParser:
     @staticmethod
     def _add_manifest_commands(subparsers) -> None:
         """Add ``validate`` and ``run``, which act on a local YAML manifest."""
-        for name, summary in (
-            ("validate", "Check a YAML manifest without starting anything"),
-            ("run", "Run the orchestrator a YAML manifest describes"),
-        ):
-            parser = subparsers.add_parser(name, help=summary)
+        for name in ("validate", "run"):
+            parser = subparsers.add_parser(name)
             parser.add_argument(
                 "-f",
                 "--file",
@@ -565,6 +758,11 @@ class ArgumentParser:
                         "orchestrator (default: what the manifest says)"
                     ),
                 )
+                parser.add_argument(
+                    "--verbose",
+                    action="store_true",
+                    help="Show the internal messages of the framework too",
+                )
 
     @staticmethod
     def _generation(text: str) -> int:
@@ -576,9 +774,7 @@ class ArgumentParser:
     @staticmethod
     def _add_apply_command(subparsers) -> None:
         """Add ``apply``, which sends a manifest to the process of ``run``."""
-        parser = subparsers.add_parser(
-            "apply", help="Apply a changed YAML manifest to the running orchestrator"
-        )
+        parser = subparsers.add_parser("apply")
         parser.add_argument(
             "-f",
             "--file",
@@ -587,9 +783,7 @@ class ArgumentParser:
             help=f"Manifest to read (default: {DEFAULT_MANIFEST})",
         )
         parser.add_argument(
-            "--socket",
-            default=CLIConstants.DEFAULT_ZMQ_ADDRESS,
-            help=f"ZeroMQ address (default: {CLIConstants.DEFAULT_ZMQ_ADDRESS})",
+            "--socket", metavar="ADDRESS", help=CLIConstants.SOCKET_HELP
         )
         parser.add_argument(
             "--dry-run", action="store_true", help="Show the changes without applying"
@@ -612,7 +806,10 @@ class ArgumentParser:
             help="Wait until every Deployment is ready; exit 1 when the time is over",
         )
         parser.add_argument(
-            "--format", choices=["table", "json"], default="table", help="Output format"
+            "--format",
+            choices=["table", "json"],
+            default="table",
+            help="For people, or for a script (default: table)",
         )
 
     @staticmethod
@@ -667,10 +864,27 @@ class CLIApplication:
 
     def run(self, argv: Optional[List[str]] = None) -> None:
         """Run the CLI application."""
-        args = self.parser.parse_args(argv)
+        argv = sys.argv[1:] if argv is None else argv
+        if argv and argv[0] in HIDDEN:
+            print_candidates(argv, self.parser)
+            return
+        if argv and not argv[0].startswith("-") and argv[0] not in COMMANDS:
+            self._refuse(argv[0])
+        try:
+            args = self.parser.parse_args(argv)
+        except UsageError:
+            self._show_names(argv)
+            raise
 
-        if not hasattr(args, "command") or args.command is None:
-            self.parser.print_help()
+        if args.command is None:
+            show(overview(Path()))
+            return
+
+        if getattr(args, "watch", False) and args.format == "json":
+            self.parser.error("--watch does not go with --format json")
+
+        if args.command == "completion":
+            print(script(args.shell), end="")
             return
 
         if args.command == "create":
@@ -691,19 +905,46 @@ class CLIApplication:
 
         try:
             # Prepare command arguments
+            args.typed = args.command
             ArgumentParser.prepare_command_from_args(args)
 
             # Create client with the requested ZeroMQ address
-            zmq_address = getattr(args, "socket", CLIConstants.DEFAULT_ZMQ_ADDRESS)
-            client = CommandClient(zmq_address)
+            address = find_address(args.socket)
+            warn_of_manifest(address)
+            if not answers(address.url):
+                show_unreachable(address)
+                return
+            client = CommandClient(address.url)
 
             # Route and execute command
             router = CommandRouter(client, self.formatter)
             router.route_command(args)
 
+        except BrokenPipeError:
+            raise
         except Exception as e:
-            print(f"Error: {e}")
+            show_failure(str(e))
             sys.exit(1)
+
+    @staticmethod
+    def _refuse(command: str) -> NoReturn:
+        """Say that a command does not exist, and which one was probably meant."""
+        show_failure(f"Unknown command: {command}", error=True)
+        meant = nearest(command, COMMANDS)
+        told = f"Did you mean {meant}?" if meant else f"See them all: {PROGRAM}"
+        show_hint(told, error=True)
+        sys.exit(2)
+
+    def _show_names(self, argv: List[str]) -> None:
+        """Under an error for a missing name, tell those that there are."""
+        command, *rest = argv
+        parser = commands_of(self.parser).get(command)
+        if parser is None or not (command in _NAMED or command == "invoke"):
+            return
+        given, _, _ = read_words(rest, parser)
+        if len(given) < (2 if command == "invoke" else 1):
+            ask = quick_ask(find_address(given_socket(rest)).url)
+            show_hint(hint(names_for(command, ask, *given)), error=True)
 
 
 class OutputFormatter:
@@ -722,7 +963,9 @@ class OutputFormatter:
             else:
                 return json.dumps(response_data, indent=2, ensure_ascii=False)
 
-        return OutputFormatter._format_table_output(command, response_data)
+        if response_data.get("status") != "success":
+            return OutputFormatter.format_error(response_data)
+        return plain_text(renderable(command, response_data.get("data", {})))
 
     @staticmethod
     def format_error(response_data: Dict[str, Any]) -> str:
@@ -753,410 +996,26 @@ class OutputFormatter:
             return told
         return f"{told}\n{json.dumps(data, indent=2, ensure_ascii=False)}"
 
-    @staticmethod
-    def _format_table_output(command: str, response_data: Dict[str, Any]) -> str:
-        """Format response as human-readable table output."""
-        if response_data.get("status") != "success":
-            return OutputFormatter.format_error(response_data)
-
-        data = response_data.get("data", {})
-
-        if command in ["ps"]:
-            return OutputFormatter._format_agent_list(data)
-        elif command == "status":
-            return OutputFormatter._format_status(data)
-        elif command == "commands":
-            return OutputFormatter._format_allowed_commands(data)
-        elif command == "shutdown":
-            return OutputFormatter._format_operation(data)
-        elif command == "history":
-            return OutputFormatter._format_history(data)
-        elif command == "history-stats":
-            return OutputFormatter._format_history_stats(data)
-        elif command == "capabilities":
-            return OutputFormatter._format_capabilities(data)
-        elif command == "reported_state":
-            return OutputFormatter._format_reported_state(data)
-        elif command == "agent_classes":
-            return format_class_list(data)
-        elif command == "agent_class":
-            return format_class_card(data)
-        elif command == "invoke":
-            return json.dumps(data.get("result"), indent=2, ensure_ascii=False)
-        else:
-            return json.dumps(response_data, indent=2)
-
-    @staticmethod
-    def _aligned(rows: List[tuple[str, ...]]) -> str:
-        """Lay rows out in columns; the first one is the header."""
-        widths = [max(map(len, column)) for column in zip(*rows)]
-        return "\n".join(
-            "  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip()
-            for row in rows
-        )
-
-    @staticmethod
-    def _format_reported_state(data: Dict[str, Any]) -> str:
-        """Format the state of the agents, one table for each workload.
-
-        Replicas of different versions may have different fields: there is a column
-        for each of them, with ``-`` where a replica does not have it.
-        """
-
-        def cell(replica: Dict[str, Any], name: str) -> str:
-            if name not in replica["values"]:
-                return "-"
-            value = replica["values"][name]
-            # On one line, whatever it holds.
-            text = value if isinstance(value, str) else json.dumps(value)
-            return " ".join(text.split())
-
-        def reported(replica: Dict[str, Any]) -> str:
-            seconds = max(0, int(time.time() - replica["at"]))
-            for size, unit in ((86400, "d"), (3600, "h"), (60, "m"), (1, "s")):
-                if seconds >= size or size == 1:
-                    break
-            age = f"{seconds // size}{unit} ago"
-            return f"{age}, ended" if replica["ended"] else age
-
-        workloads: Dict[str, List[Dict[str, Any]]] = {}
-        for replica in data["replicas"]:
-            workloads.setdefault(replica["workload"], []).append(replica)
-        tables = []
-        for workload, replicas in workloads.items():
-            names = dict.fromkeys(
-                field["name"] for item in replicas for field in item["fields"]
-            )
-            rows: List[tuple[str, ...]] = [("AGENT", *names, "REPORTED")]
-            for item in replicas:
-                values = (cell(item, name) for name in names)
-                rows.append((item["agent"], *values, reported(item)))
-            tables.append(f"{workload}\n{OutputFormatter._aligned(rows)}")
-        return "\n\n".join(tables) or "No agent has reported a state"
-
-    @staticmethod
-    def _format_capabilities(data: Dict[str, Any]) -> str:
-        """Format the Services, one row per capability.
-
-        The answer about a single Service has no ``without_service``: its replicas
-        are shown too.
-        """
-        header = (
-            "SERVICE",
-            "WORKLOAD",
-            "READY",
-            "CAPABILITY",
-            "SIDE EFFECTS",
-            "DESCRIPTION",
-        )
-        rows = []
-        services = data.get("services", [])
-        for entry in services:
-            ready = sum(item["ready"] for item in entry["replicas"])
-            about = (
-                entry["name"],
-                entry["workload"],
-                f"{ready}/{len(entry['replicas'])}",
-            )
-            rows += [
-                (
-                    *about,
-                    spec["name"],
-                    "yes" if spec["side_effects"] else "no",
-                    spec["description"],
-                )
-                for spec in entry["capabilities"]
-            ] or [(*about, "-", "-", "-")]
-        parts = [OutputFormatter._aligned([header, *rows]) if rows else "No Services"]
-        if "without_service" not in data:
-            replicas = [
-                (
-                    item["name"],
-                    item["state"],
-                    "yes" if item["ready"] else "no",
-                    "yes" if item["busy"] else "no",
-                )
-                for entry in services
-                for item in entry["replicas"]
-            ]
-            if replicas:
-                titles = ("REPLICA", "STATE", "READY", "BUSY")
-                parts.append(OutputFormatter._aligned([titles, *replicas]))
-            errors = [
-                (spec["name"], error["reason"], first_paragraph(error["description"]))
-                for entry in services
-                for spec in entry["capabilities"]
-                for error in spec.get("errors", ())
-            ]
-            if errors:
-                heads = ("CAPABILITY", "EXPECTED ERROR", "MEANING")
-                told = [(*names, meaning or "-") for *names, meaning in errors]
-                parts.append(OutputFormatter._aligned([heads, *told]))
-        elif data["without_service"]:
-            names = ", ".join(data["without_service"])
-            parts.append(f"Without a Service, so they cannot be called: {names}")
-        return "\n\n".join(parts)
-
-    @staticmethod
-    def _format_operation(data: Dict[str, Any]) -> str:
-        """Format the outcome of start, stop and shutdown.
-
-        These commands answer with a message and, for ``start``, with how the
-        worker pool handled the request: an agent can be queued instead of
-        started right away, which the message alone does not say.
-        """
-        message = data.get("message", "Operation completed")
-        details = [
-            str(detail) for detail in (data.get("status"), data.get("reason")) if detail
-        ]
-
-        if details:
-            return f"{message} ({', '.join(details)})"
-
-        return message
-
-    @staticmethod
-    def _format_agent_list(data: Dict[str, Any]) -> str:
-        """Format agent list output."""
-        output = []
-        agents = data.get("agents", [])
-
-        # The denominator counts the registered agents, not the worker slots:
-        # "2/5" with two agents registered reads as three of them being down.
-        output.append(
-            f"Orchestrator Status: {data.get('running_count', 0)}/{len(agents)} "
-            f"agents running ({data.get('max_workers', 0)} worker slots)"
-        )
-
-        if data.get("waiting_count", 0) > 0:
-            output.append(f"Waiting in queue: {data.get('waiting_count', 0)}")
-
-        output.append("")
-
-        if agents:
-            output.append(f"{'Name':<20} {'Status':<10} {'Started':<8}")
-            output.append("-" * 40)
-            for agent in agents:
-                status = "ALIVE" if agent.get("alive") else "DEAD"
-                started = "YES" if agent.get("started") else "NO"
-                output.append(f"{agent['agent_name']:<20} {status:<10} {started:<8}")
-        else:
-            output.append("No agents registered")
-
-        return "\n".join(output)
-
-    @staticmethod
-    def _format_status(data: Dict[str, Any]) -> str:
-        """Format status output."""
-        output = []
-
-        if "name" in data:  # Agent status
-            output.append(f"Agent: {data['name']}")
-            output.append(f"Alive: {data.get('alive', False)}")
-            output.append(f"Started: {data.get('started', False)}")
-        else:  # Orchestrator status
-            output.append(f"Total Agents: {data.get('total_agents', 0)}")
-            output.append(f"Running Agents: {data.get('running_agents', 0)}")
-            output.append(f"Max Workers: {data.get('max_workers', 0)}")
-            output.append(f"Waiting Agents: {data.get('waiting_agents', 0)}")
-            output.append(
-                f"Command Interface: {'Enabled' if data.get('command_interface_enabled') else 'Disabled'}"
-            )
-            if data.get("command_zmq_address"):
-                output.append(f"ZeroMQ Address: {data['command_zmq_address']}")
-            for key, label in (
-                ("run_mode", "Run Mode"),
-                ("allowed", "Commands"),
-                ("gateway", "Gateway"),
-            ):
-                if data.get(key):
-                    output.append(f"{label}: {data[key]}")
-
-        return "\n".join(output)
-
-    @staticmethod
-    def _format_allowed_commands(data: Dict[str, Any]) -> str:
-        """Format allowed commands output."""
-        output = []
-        allowed = data.get("allowed_commands", [])
-        total_available = data.get("total_available_commands", [])
-        restrictions_active = data.get("restrictions_active", False)
-        restricted = data.get("restricted_commands", [])
-
-        if restrictions_active:
-            output.append("🔒 COMMAND RESTRICTIONS ACTIVE")
-            output.append("")
-            output.append(f"Allowed commands ({len(allowed)}):")
-            for cmd in allowed:
-                output.append(f"  ✅ {cmd}")
-
-            if restricted:
-                output.append("")
-                output.append(f"Restricted commands ({len(restricted)}):")
-                for cmd in restricted:
-                    output.append(f"  ❌ {cmd}")
-        else:
-            output.append("🔓 ALL COMMANDS ALLOWED")
-            output.append("")
-            output.append(f"Available commands ({len(total_available)}):")
-            for cmd in total_available:
-                output.append(f"  ✅ {cmd}")
-
-        return "\n".join(output)
-
-    @staticmethod
-    def _default_store_usage(capacity_info: Dict[str, Any]) -> str:
-        """Render the default event store usage as ``<used>/<capacity> events``.
-
-        ``EventStore.get_capacity_info`` reports one entry per storage policy,
-        so the figures live under ``stores.__default__`` rather than at the top
-        level of the payload.
-        """
-        default_store = capacity_info.get("stores", {}).get("__default__", {})
-
-        return (
-            f"{default_store.get('current_size', 0)}/"
-            f"{default_store.get('capacity', 0)} events"
-        )
-
-    @staticmethod
-    def _format_history(data: Dict[str, Any]) -> str:
-        """Format history output."""
-        output = []
-        events = data.get("events", [])
-        count = data.get("count", 0)
-        filters = data.get("filters", {})
-        capacity_info = data.get("capacity_info", {})
-
-        output.append(f"=== Event History ({count} events) ===")
-
-        if filters:
-            filter_parts = []
-            if filters.get("agent"):
-                filter_parts.append(f"agent={filters['agent']}")
-            if filters.get("event_name"):
-                filter_parts.append(f"type={filters['event_name']}")
-            if filters.get("last"):
-                filter_parts.append(f"last={filters['last']}")
-            if filters.get("after_seq"):
-                filter_parts.append(f"after_seq={filters['after_seq']}")
-
-            if filters.get("calls") is False:
-                filter_parts.append("no calls")
-
-            if filter_parts:
-                output.append(f"Filters: {', '.join(filter_parts)}")
-
-        output.append(f"Buffer: {OutputFormatter._default_store_usage(capacity_info)}")
-        kept = capacity_info.get("stores", {}).get("CAPABILITY_INVOKED", {})
-        if kept.get("current_size"):
-            output.append(f"Calls: {kept['current_size']}/{kept.get('capacity', 0)}")
-        output.append("")
-
-        if events:
-            output.append(
-                f"{'SEQ':<6} {'TIME':<19} {'CATEGORY':<12} {'EVENT NAME':<20} {'AGENT':<15} {'SEV':<5}"
-            )
-            output.append("-" * 80)
-            for event in events:
-                timestamp = event.get("timestamp", "")[:19]
-                category = event.get("category", "")[:11]
-                event_type = event.get("event_name", "")[:19]
-                agent = (event.get("agent") or "")[:14]
-                severity = event.get("severity", "")[:4]
-                seq = event.get("seq", 0)
-
-                output.append(
-                    f"{seq:<6} {timestamp:<19} {category:<12} {event_type:<20} {agent:<15} {severity:<5}"
-                )
-        else:
-            output.append("No events found")
-
-        return "\n".join(output)
-
-    @staticmethod
-    def _format_history_stats(data: Dict[str, Any]) -> str:
-        """Format history stats output."""
-        output = []
-        statistics = data.get("statistics", {})
-        capacity_info = data.get("capacity_info", {})
-        agent_filter = data.get("agent_filter")
-        timestamp = data.get("timestamp", "")
-
-        output.append("=== Event Statistics ===")
-        output.append(f"Timestamp: {timestamp}")
-        if agent_filter:
-            output.append(f"Agent Filter: {agent_filter}")
-        # The two figures below measure different things and are expected to
-        # diverge: the buffers report what is still retained, the breakdown
-        # counts everything recorded since start. Label them accordingly.
-        output.append(
-            f"Default buffer: {OutputFormatter._default_store_usage(capacity_info)}"
-        )
-        output.append(
-            f"Retained in all buffers: "
-            f"{capacity_info.get('summary', {}).get('total_events_approx', 0)} events"
-        )
-        output.append("")
-
-        by_type = statistics.get("by_type", {})
-        if by_type:
-            output.append("Event Type Breakdown (recorded since start):")
-            sorted_events = sorted(by_type.items(), key=lambda x: x[1], reverse=True)
-            for event_type, count in sorted_events:
-                output.append(f"  {event_type:<25} {count:>6}")
-        else:
-            output.append("No event statistics available")
-
-        return "\n".join(output)
-
-    @staticmethod
-    def format_stats_output(data: Dict[str, Any]) -> str:
-        """Format stats output for real-time monitoring."""
-        output = []
-
-        # Orchestrator info
-        orch_data = data.get("orchestrator", {})
-        timestamp = data.get("timestamp", "")
-
-        output.append(f"Timestamp: {timestamp}")
-        output.append(
-            f"Running: {orch_data.get('running_agents', 0)}/{orch_data.get('max_workers', 0)} agents"
-        )
-        output.append(f"Waiting: {orch_data.get('waiting_agents', 0)} agents")
-        output.append("")
-
-        # Agent stats table
-        agents = data.get("agents", [])
-        if agents:
-            output.append(
-                f"{'NAME':<20} {'STATUS':<8} {'PID':<8} {'CPU %':<8} {'MEM MB':<10} {'MEM %':<8} {'THREADS':<8} {'UPTIME':<12}"
-            )
-            output.append("-" * 90)
-
-            for agent in agents:
-                name = agent.get("name", "")[:19]
-                status = "ALIVE" if agent.get("alive") else "DEAD"
-                pid = str(agent.get("pid", "N/A"))[:7]
-                cpu = str(agent.get("cpu_percent", "N/A"))[:7]
-                mem_mb = str(agent.get("memory_mb", "N/A"))[:9]
-                mem_pct = str(agent.get("memory_percent", "N/A"))[:7]
-                threads = str(agent.get("threads", "N/A"))[:7]
-                uptime = str(agent.get("uptime", "N/A"))[:11]
-
-                output.append(
-                    f"{name:<20} {status:<8} {pid:<8} {cpu:<8} {mem_mb:<10} {mem_pct:<8} {threads:<8} {uptime:<12}"
-                )
-        else:
-            output.append("No agents registered")
-
-        return "\n".join(output)
-
 
 def main() -> None:
     """Entry point for the CLI application."""
+    for stream in (sys.stdout, sys.stderr):
+        # A sign that the terminal cannot write must not cost the answer.
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="replace")
     app = CLIApplication()
-    app.run()
+    try:
+        try:
+            app.run()
+        finally:
+            sys.stdout.flush()  # Here, where a pipe that has closed can be told.
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except BrokenPipeError:
+        # Who was reading is gone, as in `logs | head`. What is left in the buffer has
+        # nowhere to go, and the interpreter would complain when it exits.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(1)
 
 
 if __name__ == "__main__":

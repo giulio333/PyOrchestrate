@@ -20,9 +20,10 @@ Basic commands for project initialization and setup:
 
 Advanced commands for real-time control of running orchestrators:
 
-- **Agent monitoring**: `ps` - View status and statistics of running agents
-- **System inspection**: `status` - Get an orchestrator report, or the report of a single agent with `status AGENT_NAME`
-- **Workloads**: `workloads` and `workload-status` inspect desired and observed state, `scale` and `cancel` change intent and `run-job` runs a Job, for the first time or again
+- **What is going on**: `status` - Show every Deployment and Job, or one of them in detail with `status NAME`
+- **Logs**: `logs` - Show [what the agents write](/cli/runtime-commands#logs), also live with `--follow`
+- **Control**: `scale` and `cancel` change intent and `run-job` runs a Job, for the first time or again
+- **Lists**: `ps` has the agents with their whole names, `workloads` every Deployment and Job
 - **State of the work**: `reported-state` - Show the values that the agents [report](/learn/agents/reported-state)
 - **Manifest changes**: `apply` - [Apply a changed YAML manifest](/cli/configuration#apply-changes) without a restart
 - **Command permissions**: `commands` - Show which runtime commands are allowed
@@ -49,7 +50,7 @@ PyOrchestrate also provides a web console to watch your orchestrator and change 
 
 Runtime commands support two output formats, except `stats`, which uses a continuously refreshed table:
 
-- **Table format** (`--format table`): Human-readable output with formatted tables (default)
+- **Table format** (`--format table`): For people, in color on a terminal and as plain text in a pipe (default)
 - **JSON format** (`--format json`): Machine-readable output for automation
 
 <Tip title="Real-time Control">
@@ -80,6 +81,32 @@ Verify the installation:
 pyorchestrate --help
 ```
 
+It lists the commands by purpose, with the next step for the directory you are in. The help
+of each command starts from examples: `pyorchestrate logs --help`.
+
+### Complete With Tab
+
+Your shell can complete the commands, their options and the names of what is running. Add the
+line of your shell to its configuration file, then open a new terminal:
+
+<CodeGroup>
+
+```bash ~/.zshrc
+eval "$(pyorchestrate completion zsh)"
+```
+
+```bash ~/.bashrc
+eval "$(pyorchestrate completion bash)"
+```
+
+```bash ~/.config/fish/config.fish
+pyorchestrate completion fish | source
+```
+
+</CodeGroup>
+
+In zsh the line goes after `compinit`.
+
 ## Getting Started
 
 ### Create and Start a Project
@@ -100,9 +127,12 @@ In another terminal, inspect the orchestrator and then shut it down:
 
 ```bash
 pyorchestrate status
-pyorchestrate ps
+pyorchestrate logs --follow
 pyorchestrate shutdown
 ```
+
+They find the orchestrator from the `orchestrator.yaml` of the directory: see
+[Which orchestrator](/cli/runtime-commands#which-orchestrator).
 
 To configure an existing project for CLI control, see [CLI Configuration](/cli/configuration#long-running-orchestrators).
 

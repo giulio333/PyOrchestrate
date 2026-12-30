@@ -76,6 +76,13 @@ reported outcome is used. Without a report, the result is `CANCELLED` for a
 requested stop and `UNCONFIRMED` for an unexplained exit. Exit code zero alone
 cannot establish success.
 
+A process that is killed, for lack of memory for example, cannot write why it ended. For a
+nonzero exit without a reported failure the orchestrator logs one error itself:
+
+```text
+Agent 'sensor' failed: Process exited unexpectedly with exit code -9
+```
+
 The monitor owns observation and hands its result to the orchestrator.
 Launching and stopping belong to the lifecycle manager, slot accounting
 belongs to the pool, and publishing events belongs to the orchestrator.

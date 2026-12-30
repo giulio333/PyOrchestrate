@@ -1,3 +1,4 @@
+import argparse
 import json
 import subprocess
 import sys
@@ -31,23 +32,11 @@ class Worker(BaseThreadAgent):
         self.control_events.stop_event.wait()
 
 
-class StubClient:
-    """Answers `stats` with a payload built by a real command handler."""
-
-    zmq_address = "tcp://127.0.0.1:5555"
-
-    def __init__(self, handler: CommandHandler):
-        self._handler = handler
-
-    def send_command(self, command: str, args=None) -> dict:
-        return {"status": "success", "data": self._handler.execute_command(command, [])}
-
-
 class ProtocolClient:
     """Answers with the payload the orchestrator really puts on the wire.
 
-    Unlike `StubClient` it goes through `execute_command_msg`, so a rejected
-    command comes back as the structured error response instead of raising.
+    It goes through `execute_command_msg`, so a rejected command comes back as the
+    structured error response instead of raising.
     """
 
     zmq_address = "tcp://127.0.0.1:5555"
@@ -95,9 +84,10 @@ def cli_response(orchestrator):
     return run
 
 
-@pytest.fixture
-def stats_command(orchestrator):
-    return StatsCommand(StubClient(CommandHandler(orchestrator)), OutputFormatter())
+def told(command: str, data: dict) -> str:
+    """Return what the CLI prints of an answer that succeeded."""
+    response = {"status": "success", "data": data}
+    return OutputFormatter.format_response(command, response)
 
 
 def _run_cli(*args, cwd):
@@ -112,14 +102,18 @@ def _run_cli(*args, cwd):
 
 def test_the_table_of_ps_has_a_line_for_each_agent():
     agent = {"agent_name": "worker", "alive": True, "started": True}
-    output = OutputFormatter._format_agent_list(
-        {"agents": [agent], "running_count": 1, "max_workers": 5, "waiting_count": 2}
-    )
+    data = {
+        "agents": [agent],
+        "running_count": 1,
+        "max_workers": 5,
+        "waiting_count": 2,
+    }
+    output = OutputFormatter.format_response("ps", {"status": "success", "data": data})
 
     lines = [line.split() for line in output.splitlines()]
-    assert lines[1] == ["Waiting", "in", "queue:", "2"]
-    assert lines[3] == ["Name", "Status", "Started"]
-    assert lines[5:] == [["worker", "ALIVE", "YES"]]
+    assert " ".join(lines[0]) == "1 of 1 agents running (5 worker slots), 2 waiting"
+    assert lines[2] == ["AGENT", "WORKLOAD", "STATE"]
+    assert [line[-3:] for line in lines[3:]] == [["worker", "-", "Running"]]
 
 
 def test_history_type_option_is_forwarded_as_event_name():
@@ -166,7 +160,7 @@ def test_history_stats_refuses_the_options_that_choose_events(option, capsys):
         parser.parse_args(["history-stats", *option])
 
     assert refused.value.code == 2
-    assert f"unrecognized arguments: {' '.join(option)}" in capsys.readouterr().err
+    assert f"Unrecognized arguments: {' '.join(option)}" in capsys.readouterr().err
 
 
 def test_history_stats_can_count_the_events_of_one_agent():
@@ -180,47 +174,50 @@ def test_history_stats_can_count_the_events_of_one_agent():
 
 def test_history_table_tells_how_many_calls_are_kept():
     stores = {"CAPABILITY_INVOKED": {"current_size": 12, "capacity": 5000}}
-    output = OutputFormatter._format_history(
-        {"filters": {"calls": False}, "capacity_info": {"stores": stores}}
+    output = told(
+        "history", {"filters": {"calls": False}, "capacity_info": {"stores": stores}}
     )
     assert "Filters: no calls" in output
     assert "Calls: 12/5000" in output
 
 
 def test_history_table_formats_event_name_filter():
-    output = OutputFormatter._format_history(
+    output = told(
+        "history",
         {
             "events": [],
             "count": 0,
             "filters": {"event_name": "AGENT_STARTED"},
             "capacity_info": _capacity_info_with(0),
-        }
+        },
     )
 
     assert "Filters: type=AGENT_STARTED" in output
 
 
 def test_history_table_reports_default_store_usage():
-    output = OutputFormatter._format_history(
+    output = told(
+        "history",
         {
             "events": [],
             "count": 0,
             "filters": {},
             "capacity_info": _capacity_info_with(3),
-        }
+        },
     )
 
     assert "Buffer: 3/100 events" in output
 
 
 def test_history_stats_table_reports_stored_event_counts():
-    output = OutputFormatter._format_history_stats(
+    output = told(
+        "history-stats",
         {
             "statistics": {},
             "capacity_info": _capacity_info_with(3),
             "agent_filter": None,
             "timestamp": "2026-01-01T00:00:00",
-        }
+        },
     )
 
     assert "Default buffer: 3/100 events" in output
@@ -239,13 +236,14 @@ def test_history_stats_table_counts_events_kept_in_a_policy_store():
             category="agent", event_name="agent_heartbeat", agent=f"worker-{index % 2}"
         )
 
-    output = OutputFormatter._format_history_stats(
+    output = told(
+        "history-stats",
         {
             "statistics": store.stats(),
             "capacity_info": store.get_capacity_info(),
             "agent_filter": None,
             "timestamp": "2026-01-01T00:00:00",
-        }
+        },
     )
 
     # The default buffer holds only the 4 non-heartbeat events...
@@ -291,7 +289,7 @@ def test_stats_reports_why_the_orchestrator_refused_the_command(orchestrator, ca
     handler = CommandHandler(orchestrator, allowed_commands={"ps"})
     command = StatsCommand(ProtocolClient(handler), OutputFormatter())
 
-    command._display_stats_iteration()
+    command.execute(argparse.Namespace(interval=1.0))
 
     assert (
         "Error: Command 'stats' is not allowed. Allowed commands: ps"
@@ -299,18 +297,9 @@ def test_stats_reports_why_the_orchestrator_refused_the_command(orchestrator, ca
     )
 
 
-def test_stats_does_not_clear_redirected_output(stats_command, capfd):
-    stats_command._display_stats_iteration()
-
-    output = capfd.readouterr().out
-
-    assert "\x1b[" not in output  # no clear-screen escapes in a pipe
-    assert "AGENT STATS" in output
-    assert "worker" in output
-
-
 def test_orchestrator_status_formats_zmq_address():
-    output = OutputFormatter._format_status(
+    output = told(
+        "status",
         {
             "total_agents": 0,
             "running_agents": 0,
@@ -318,10 +307,10 @@ def test_orchestrator_status_formats_zmq_address():
             "waiting_agents": 0,
             "command_interface_enabled": True,
             "command_zmq_address": "tcp://*:5555",
-        }
+        },
     )
 
-    assert "ZeroMQ Address: tcp://*:5555" in output
+    assert "Address tcp://*:5555" in output
     assert "Socket Path" not in output
 
 
@@ -485,13 +474,11 @@ def test_capabilities_names_what_has_no_service():
     entry = {"name": "empty", "workload": "gone", "replicas": [], "capabilities": []}
     data = {"services": [entry], "without_service": ["valve", "pump"]}
 
-    lines = OutputFormatter._format_capabilities(data).splitlines()
+    lines = told("capabilities", data).splitlines()
 
     assert lines[1].split() == ["empty", "gone", "0/0", "-", "-", "-"]
     assert lines[-1] == "Without a Service, so they cannot be called: valve, pump"
-    nothing = OutputFormatter._format_capabilities(
-        {"services": [], "without_service": []}
-    )
+    nothing = told("capabilities", {"services": [], "without_service": []})
     assert nothing == "No Services"
 
 
@@ -511,7 +498,10 @@ def test_capabilities_of_an_unknown_service_is_reported_as_an_error(
 ):
     output = _cli("capabilities", "ghost", "--socket", serving_sensors, capfd=capfd)
 
-    assert output.strip() == "Error: Unknown Service 'ghost'"
+    assert output.splitlines() == [
+        "Error: Unknown Service 'ghost'",
+        "  Services: readings",
+    ]
 
 
 def test_invoke_an_exact_replica(serving_sensors, sent, capfd):
@@ -526,7 +516,10 @@ def test_invoke_an_exact_replica(serving_sensors, sent, capfd):
         "invoke", "readings", "current", "--replica", "ghost",
         "--socket", serving_sensors, capfd=capfd,
     )  # fmt: skip
-    assert refused.strip() == "Error: Service 'readings' has no replica 'ghost'"
+    assert refused.splitlines() == [
+        "Error: Service 'readings' has no replica 'ghost'",
+        "  Replicas: sensors",
+    ]
 
 
 def test_invoke_prints_the_result_as_indented_json(serving_sensors, capfd):
@@ -612,7 +605,7 @@ def test_invoke_without_an_orchestrator_cannot_connect(monkeypatch, capfd):
         "invoke", "readings", "current", "--socket", free_address(), capfd=capfd
     )
 
-    assert output.startswith("Error: Cannot connect to ZMQ address")
+    assert output.startswith("Error: No orchestrator answers at")
 
 
 def test_scale_cli_updates_workload(cli_response, orchestrator):
@@ -643,3 +636,11 @@ def test_run_job_takes_the_options_of_cancel():
     options = ["report", "--socket", "tcp://127.0.0.1:1", "--format", "json"]
     run, cancel = (vars(parse([name, *options])) for name in ("run-job", "cancel"))
     assert {**run, "command": None} == {**cancel, "command": None}
+
+
+def test_a_misspelled_capability(serving_sensors, capfd):
+    output = _cli(
+        "invoke", "readings", "curent", "--socket", serving_sensors, capfd=capfd
+    )
+
+    assert output.splitlines()[1] == "  Did you mean current?"

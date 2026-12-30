@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Breaking**: the CLI has a new look, the same for every command, with the words and the
+  colors of the web console: a color only tells a state. `status` answers what is going on,
+  with the failure that matters most and every Deployment and Job, and `status NAME` shows a
+  workload too. `workloads`, `workload-status`, `scale`, `cancel` and `run-job` no longer
+  print raw JSON as a table. A program that reads the text of a command has to be changed:
+  use `--format json`, which is as it was. In a pipe there are no colors, and nothing is cut.
+  `rich` is a new dependency of the package. See
+  [Runtime commands](https://pyorchestrate.mintlify.app/cli/runtime-commands).
+
+- `pyorchestrate logs` shows what the agents write, of all of them or of one workload:
+  `--follow` goes on with the new lines, `--level` and `--grep` choose them. As for the Logs
+  page of the web console, among the presets only `development` allows it. See
+  [`logs`](https://pyorchestrate.mintlify.app/cli/runtime-commands#logs).
+
+- **Breaking**: `pyorchestrate run` shows on stderr what the agents write and what goes wrong,
+  without the messages of the framework below `WARNING`: `--verbose` shows them, and the log
+  files still have them all. On a terminal it also says what it starts, and when each workload
+  gets ready, ends or fails. In a pipe stdout still has only `Manifest started`. A program
+  started with Python writes as before. See
+  [Run from a YAML manifest](https://pyorchestrate.mintlify.app/cli/configuration#run-from-a-yaml-manifest).
+
+- **Breaking**: without `--socket` the CLI takes the address from the variable
+  `PYORCHESTRATE_SOCKET`, then from the `orchestrator.yaml` of the current directory, and only
+  then `tcp://127.0.0.1:5555`: a line on stderr tells when a mistake in that file, or PyYAML
+  that is missing, is the reason. When no orchestrator answers it says so in about a second,
+  not ten, with where the address came from and what to do. One that is starting is waited for
+  as long: after `pyorchestrate run &` a script may need a pause. See
+  [Which orchestrator](https://pyorchestrate.mintlify.app/cli/runtime-commands#which-orchestrator).
+
+- `pyorchestrate` alone lists the commands by purpose, with the next step for the current
+  directory, and the help of a command starts from examples. A misspelled command, workload,
+  Service or class gets the closest name, and a command that lacks a name lists those there
+  are.
+
+- `pyorchestrate completion bash|zsh|fish` completes commands, options and the names of what is
+  running with Tab. See
+  [Complete with Tab](https://pyorchestrate.mintlify.app/cli/index#complete-with-tab).
+
+- `status`, `ps` and `workloads` take `--watch`, which shows them again every 2 seconds.
+  `stats` is redrawn in its place without clearing the terminal, and ends when the
+  orchestrator refuses it.
+
+- The orchestrator logs an error when a process agent ends without saying why, as when it is
+  killed for lack of memory:
+  `Agent 'x' failed: Process exited unexpectedly with exit code -9`. Only the history had it.
+  A SIGTERM sent to all the processes at once, as systemd does by default, gives one for each
+  process agent too. See
+  [Classification](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/runtime-monitor#classification).
+
 - On Linux a process agent takes 6 open files in the orchestrator, where it took 2: its
   messages, its final outcome and its logs have a way of their own each, so an agent that
   is killed while it writes stops nobody. With 1024 files, the usual limit there, there

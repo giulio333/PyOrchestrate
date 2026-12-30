@@ -75,6 +75,14 @@ zero è `FAILED`, o `CANCELLED` quando era già stato richiesto un arresto. Altr
 l'esito riportato. Se manca, il risultato è `CANCELLED` per un arresto richiesto e `UNCONFIRMED`
 per un'uscita senza spiegazione. Il solo codice di uscita zero non basta a stabilire il successo.
 
+Un processo che viene ucciso, per esempio perché manca memoria, non può scrivere perché è
+terminato. Per un'uscita diversa da zero senza un errore riportato, è l'orchestrator a scrivere
+un errore nei log:
+
+```text
+Agent 'sensor' failed: Process exited unexpectedly with exit code -9
+```
+
 Il monitor si occupa dell'osservazione e consegna il risultato all'orchestrator.
 Avvio e arresto spettano al lifecycle manager, la contabilità degli slot al pool e la
 pubblicazione degli eventi all'orchestrator.

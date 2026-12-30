@@ -4,6 +4,11 @@ from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
+from rich.console import RenderableType
+from rich.text import Text
+
+from PyOrchestrate._cli_screen import TITLE, safe, table
+
 _LEVELS = ("mistake", "warning", "tip")
 
 
@@ -56,28 +61,28 @@ def _worst(entry: dict[str, Any]) -> int:
     return 1 if "warning" in levels else 2
 
 
-def format_class_list(data: dict[str, Any]) -> str:
-    """Format the classes in use, one per line, the worst first.
+def class_list(data: dict[str, Any]) -> RenderableType:
+    """Lay out the classes in use, one per line, the worst first.
 
     Args:
         data: The answer of ``agent_classes``.
     """
     classes = data.get("classes", [])
     if not classes:
-        return "No agent class in use"
+        return Text("No agent class in use")
     names = Counter(entry["name"] for entry in classes)
-    rows = [("CLASS", "TEMPLATE", "RUNS IN", "WORKLOADS", "CHECKS")]
-    for entry in sorted(classes, key=lambda item: (_worst(item), item["name"])):
-        rows.append(
-            (
-                entry["name"] if names[entry["name"]] == 1 else entry["id"],
-                entry.get("template", ""),
-                entry.get("runs_in", ""),
-                ", ".join(_workloads(entry)),
-                _count(entry),
-            )
+    rows = [
+        (
+            entry["name"] if names[entry["name"]] == 1 else entry["id"],
+            entry.get("template", ""),
+            entry.get("runs_in", ""),
+            ", ".join(_workloads(entry)),
+            _count(entry),
         )
-    return "\n".join(_columns(rows))
+        for entry in sorted(classes, key=lambda item: (_worst(item), item["name"]))
+    ]
+    titles = ["CLASS", "TEMPLATE", "RUNS IN", "WORKLOADS", "CHECKS"]
+    return table(titles, rows, wraps=["CLASS", "WORKLOADS"])
 
 
 def first_paragraph(doc: str | None) -> str:
@@ -161,17 +166,17 @@ def _typed(items: list[dict[str, Any]]) -> list[str]:
     return _columns(rows, "  ") if rows else []
 
 
-def format_class_card(data: dict[str, Any]) -> str:
-    """Format all that is told of one class.
+def class_card(data: dict[str, Any]) -> RenderableType:
+    """Lay out all that is told of one class.
 
     Args:
         data: The answer of ``agent_classes`` for one class.
     """
     (entry,) = data["classes"]
     if entry.get("error"):
-        return f"{entry['name']}\n{entry['id']}\nCannot be described: {entry['error']}"
+        told = f"{entry['id']}\nCannot be described: {entry['error']}"
+        return Text.assemble((entry["name"], TITLE), "\n", safe(told))
     lines = [
-        entry["name"],
         f"{entry['template']} agent, in a {entry['runs_in']}",
         "  ".join(filter(None, (entry["id"], _place(entry)))),
     ]
@@ -187,7 +192,8 @@ def format_class_card(data: dict[str, Any]) -> str:
         "Attributes": _typed(entry["attributes"]),
         "Plugins": _typed(entry["plugins"]),
     }
+    card = Text.assemble((entry["name"], TITLE), "\n", safe("\n".join(lines)))
     for title, body in sections.items():
         if body:
-            lines += ["", title, *body]
-    return "\n".join(lines)
+            card.append(f"\n\n{title}\n", TITLE).append_text(safe("\n".join(body)))
+    return card

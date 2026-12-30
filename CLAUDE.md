@@ -110,10 +110,14 @@ Conventions that silently break things when ignored:
   in a user's project reads them: a wrong one is their error, not just ours.
   `uv run mypy` must stay clean, and it is a required check in CI.
 
-The CLI (`pyorchestrate`, `PyOrchestrate/cli.py`) exposes `create`, `ps`,
-`status`, `workloads`, `workload-status`, `scale`, `cancel`, `run-job`, `reported-state`,
-`commands`, `shutdown`, `history`,
-`history-stats`, `stats` and `agents`, all speaking to `CommandInterface` over ZeroMQ.
+The CLI (`pyorchestrate`, `PyOrchestrate/cli.py`) exposes `create`, `status`, `logs`, `ps`,
+`workloads`, `workload-status`, `scale`, `cancel`, `run-job`, `reported-state`,
+`commands`, `capabilities`, `invoke`, `shutdown`, `history`,
+`history-stats`, `stats` and `agents`, all but `create` speaking to `CommandInterface` over
+ZeroMQ. Its parts are the `_cli_*.py` modules beside it. What a command prints goes through
+`show()` of `_cli_screen.py`, never `print()`: it has the colors, which only tell a state,
+and the plain text of a pipe. A new command needs an entry in `COMMANDS` of `_cli_help.py`,
+with examples that a test parses.
 `validate` and `run` are local: they compile a YAML manifest into the public
 specs (`PyOrchestrate/manifest/`) and run it in the foreground. `apply` sends a
 changed manifest to that process, where `ManifestRuntime` applies the difference.
@@ -224,8 +228,8 @@ at zero warnings.
 ## Dependencies
 
 - **Core** (`[project.dependencies]`): only what the package actually imports —
-  `loguru`, `psutil`, `pyzmq`. Before adding one, check whether it belongs in
-  an extra instead.
+  `loguru`, `psutil`, `pyzmq`, and `rich` for the CLI: nothing under `core/` or
+  `utilities/` imports it, so a program with agents does not load it. Before adding one, check whether it belongs in an extra instead.
 - **Extra `web`**: `fastapi`, `uvicorn`, `pydantic`, used solely by
   `PyOrchestrate/web_interface/`. Without the extra the web interface is not
   importable: if you add a test or a module touching it, remember CI installs

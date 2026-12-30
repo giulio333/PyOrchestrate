@@ -45,6 +45,8 @@ dependencies = [
     "loguru>=0.7.3",
     "psutil>=7.0.0",
     "pyzmq>=26.4.0",
+    # Tables, colors and live output of the CLI, which every installation has.
+    "rich>=13.9.0",
 ]
 
 # PyOrchestrate is not on PyPI yet: install it with an extra from the repository,

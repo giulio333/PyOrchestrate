@@ -1,6 +1,9 @@
 """Lifecycle outcomes produced by real thread and process agents."""
 
 from pathlib import Path
+import re
+import subprocess
+import sys
 import threading
 
 from loguru import logger
@@ -273,3 +276,29 @@ def test_required_plugin_failure_cleans_up_partial_startup(tmp_path):
         "finalize first",
         "finalize database",
     ]
+
+
+@pytest.mark.slow
+def test_every_failure_of_a_process_is_told_once():
+    result = subprocess.run(
+        [sys.executable, str(Path(__file__).with_name("failed_agents_runner.py"))],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    text = re.sub(r"\x1b\[\d+m", "", result.stderr)
+    assert result.stdout == "done\n", text
+
+    told = re.findall(r"\| ERROR +\| (.+)$", text, re.M)
+    killed = "failed: Process exited unexpectedly with exit code"
+    assert sorted(told) == [
+        f"Orchestrator | Agent 'exits' {killed} 7",
+        f"Orchestrator | Agent 'killed' {killed} -9",
+        "Orchestrator | Agent 'never-starts' startup acknowledgement timed out "
+        "after 0.5s.",
+        "exits-from-python | [exits-from-python] Lifecycle failed: SystemExit: 3",
+        "raises | [raises] Lifecycle failed: ValueError: bad value",
+    ]
+    # The one that ignored its stop was killed too, and it was asked for.
+    assert "Force-terminating process agent 'removed', which did not" in text
