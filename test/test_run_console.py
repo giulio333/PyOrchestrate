@@ -189,8 +189,9 @@ def test_a_program_of_its_own_writes_as_before(project):
 @pytest.mark.parametrize("colors", [True, False])
 def test_a_terminal_sees_what_was_started_and_how_it_goes(project, colors):
     terminal, theirs = pty.openpty()
+    port = free_port()
     process = subprocess.Popen(
-        cli("run", "--command-port", "5788"),
+        cli("run", "--command-port", str(port)),
         cwd=project,
         env={
             **environment(),
@@ -229,7 +230,7 @@ def test_a_terminal_sees_what_was_started_and_how_it_goes(project, colors):
             r"^  viewer +Deployment +1 replica, after cleanup *$", head, re.M
         )
         assert re.search(r"^  cleanup +Job *$", head, re.M)
-        assert "tcp://127.0.0.1:5788" in head
+        assert f"tcp://127.0.0.1:{port}" in head
         # Admitted is not ready.
         assert "✓" not in head and "Manifest started" not in text
         assert re.search(r"✕ Failed  cleanup +RuntimeError: disk full", rest)

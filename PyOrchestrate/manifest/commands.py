@@ -261,6 +261,7 @@ def run_manifest(
             console.stopping()
         finally:
             survivors = orchestrator.shutdown()
+            console.closed()
         if survivors:
             raise SurvivingAgentsError(f"Agents still alive: {', '.join(survivors)}")
 

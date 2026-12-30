@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 import time
+from typing import TextIO
 
 from rich.console import RenderableType
 from rich.text import Text
@@ -30,6 +31,17 @@ def name_width(manifest: CompiledManifest) -> int:
         more = "-…12345678" if deployment.replicas > 1 else ""
         names.append(deployment.name + more)
     return min(_WIDEST, max(map(len, names), default=0))
+
+
+def _drop(stream: TextIO) -> None:
+    """Send to nowhere what is written to a stream that nobody reads any more.
+
+    What is left in its buffer too: Python would fail to write it when it exits, and
+    give its own exit status, 120.
+    """
+    nowhere = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(nowhere, stream.fileno())
+    os.close(nowhere)
 
 
 class RunConsole:
@@ -62,10 +74,7 @@ class RunConsole:
             write()
         except OSError:
             self._watched = False
-            # What is left in the buffer too, or the exit would fail to write it.
-            nowhere = os.open(os.devnull, os.O_WRONLY)
-            os.dup2(nowhere, sys.stdout.fileno())
-            os.close(nowhere)
+            _drop(sys.stdout)
 
     def _show(self, part: RenderableType) -> None:
         self._write(lambda: show(part))
@@ -149,3 +158,14 @@ class RunConsole:
         """Tell that the agents were asked to stop: it can take some seconds."""
         if self._watched:
             self._show(Text("\nStopping the agents", SOFT))
+
+    def closed(self) -> None:
+        """Leave nothing that cannot be written, once the agents have stopped.
+
+        The logs go to stderr, and loguru says nothing of a line it could not write.
+        """
+        for stream in (sys.stdout, sys.stderr):
+            try:
+                stream.flush()
+            except OSError:
+                _drop(stream)
