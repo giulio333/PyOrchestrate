@@ -4,7 +4,7 @@ import type { HistoryEvent } from '../api/types';
 import { Button } from '../ui/Button';
 import { day, event } from '../ui/format';
 import { useSettled } from '../ui/motion';
-import { type Row, sentence } from './happened';
+import { dated, type Row, sentence } from './happened';
 import styles from './History.module.css';
 import { HistoryRow, type Open, rowAt } from './HistoryRow';
 import pages from './Overview.module.css';
@@ -33,8 +33,8 @@ function useWindow(rows: Row[], filters: string) {
         const kept = rows.findIndex(item => item.seq === held?.keep);
         if (kept >= 0) start = Math.min(start, kept);
     }
-    const newest = current?.newest ?? rows.at(-1)?.seq ?? 0;
-    if (!current && rows.length) setHeld({ filters, from: rows[start]!.seq, newest });
+    const newest = current?.newest ?? rows.at(-1)?.place ?? 0;
+    if (!current && rows.length) setHeld({ filters, from: rows[start]!.place, newest });
     const showOlder = () => setHeld({ filters, newest, from: older(rows, start) });
     const keep = useCallback(
         (seq: number) => setHeld(old => old && { ...old, keep: seq }), []);
@@ -45,7 +45,7 @@ function useWindow(rows: Row[], filters: string) {
 function byDay(rows: Row[]): [string, Row[]][] {
     const days = new Map<string, Row[]>();
     for (const row of rows) {
-        const date = new Date(row.events[0]!.t_wall * 1000).toDateString();
+        const date = new Date(dated(row).t_wall * 1000).toDateString();
         const own = days.get(date);
         if (own) own.push(row);
         else days.set(date, [row]);
@@ -117,13 +117,14 @@ export const HistoryList = memo(function HistoryList(props: HistoryListProps) {
             {byDay(shown).map(([date, own], at) => (
                 <section key={date} className={styles.day}>
                     <h2 className={pages.heading} id={`${id}${at}`}>
-                        {day(own[0]!.events[0]!.t_wall, today)}
+                        {day(dated(own[0]!).t_wall, today)}
                     </h2>
                     <ol aria-labelledby={`${id}${at}`}>
                         {own.map(row => {
                             const { seq, events } = row;
                             return (
-                                <HistoryRow key={seq} first={events[0]!} count={events.length}
+                                <HistoryRow key={seq} first={events[0]!} at={dated(row).t_wall}
+                                    count={events.length}
                                     // One alone may have none, among every event.
                                     sentence={events.length > 1 ? sentence(row) : event(events[0]!)}
                                     all={all} opened={opened?.row.seq === seq ? opened : null}

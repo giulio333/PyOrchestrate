@@ -3,9 +3,10 @@ import { Link } from 'react-router';
 import type { HistoryEvent } from '../api/types';
 import { Button } from '../ui/Button';
 import { clock } from '../ui/format';
-import { isRollout, type Row } from './happened';
+import { hasFailed, type Row } from './happened';
 import styles from './History.module.css';
 import { logsHref } from './Logs/filters';
+import { isStart } from './replacements';
 
 export interface RecordedProps {
     event: HistoryEvent;
@@ -59,8 +60,8 @@ interface DetailsProps extends Omit<RecordedProps, 'event'> {
 export function Details({ row, event, onEvent, ...rest }: DetailsProps) {
     const { events } = row;
     const several = events.length > 1;
-    // In a rollout the time and the agent do not say which of the two happened.
-    const both = isRollout(row);
+    // In a rollout, and among failures, the time and the agent do not say which happened.
+    const both = events.some(isStart) && !events.every(isStart);
     // The same elements for one and for more, so that the data of the one is still
     // there, with its focus and its selection, when another joins it.
     return (
@@ -78,8 +79,8 @@ export function Details({ row, event, onEvent, ...rest }: DetailsProps) {
                                 <time>{clock(item.t_wall, true)}</time>
                                 {both && (
                                     <span className={styles.what}>
-                                        {item.event_name === 'agent_registered'
-                                            ? 'started' : 'stopped'}
+                                        {isStart(item) ? 'started'
+                                            : hasFailed(item) ? 'failed' : 'stopped'}
                                     </span>
                                 )}
                                 <span>{item.agent}</span>

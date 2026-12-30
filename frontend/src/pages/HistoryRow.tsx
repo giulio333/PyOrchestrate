@@ -40,6 +40,8 @@ function Recorded({ event, sentence }: { event: HistoryEvent; sentence: string |
 export interface HistoryRowProps {
     /** The first event of the row, how many it has and what they say: the rest only when open. */
     first: HistoryEvent;
+    /** The time of the row. */
+    at: number;
     count: number;
     /** Null for an event no sentence is written for. */
     sentence: string | null;
@@ -54,12 +56,12 @@ export interface HistoryRowProps {
 }
 
 export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
-    const { first, count, sentence, all, opened, entering, onOpen, onOnly } = props;
+    const { first, at, count, sentence, all, opened, entering, onOpen, onOnly } = props;
     const { seq } = first;
     // An old heartbeat is forgotten, also with the focus on it.
     const item = useRef<HTMLLIElement>(null);
     useNeighbourAfter(item, 'li[data-seq]');
-    const title = [clock(first.t_wall, true), all && first.agent, sentence, all && first.event_name]
+    const title = [clock(at, true), all && first.agent, sentence, all && first.event_name]
         .filter(Boolean).join(' · ');
     const classes = [
         all ? styles.recorded : styles.told, sentence === null && styles.brief,
@@ -70,7 +72,7 @@ export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
         <li ref={item} data-seq={seq} className={classes}>
             <button type="button" className={styles.row} aria-expanded={opened !== null}
                 title={title} onClick={click => onOpen(next, rowAt(seq), click.currentTarget)}>
-                <time>{clock(first.t_wall, all)}</time>
+                <time>{clock(at, all)}</time>
                 {all ? <Recorded event={first} sentence={sentence} /> : (
                     <>
                         {hasFailed(first) && <Cross />}

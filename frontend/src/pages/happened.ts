@@ -2,7 +2,8 @@
 // Overview say the same words of the same events.
 import type { HistoryEvent } from '../api/types';
 import { sameId } from '../timeline/runs';
-import { event, replaced } from '../ui/format';
+import { event, replaced, time } from '../ui/format';
+import { isLoop, joinLoops } from './loops';
 import { isStart, outcome, replacements } from './replacements';
 import { isQuoted, named } from './shownEvents';
 import { GIVE_WAY_S } from './workloadPage';
@@ -16,6 +17,8 @@ const ROLLOUT = GIVE_WAY_S;
 export interface Row {
     /** Of its first event, so that one more leaves it the same row. */
     seq: number;
+    /** The `seq` of the event that gives the row its time and its place: the first, or the last failure. */
+    place: number;
     /** Oldest first, never empty. */
     events: HistoryEvent[];
 }
@@ -76,7 +79,7 @@ function rowsOf(stretch: HistoryEvent[]): Row[] {
             row.events.push(item);
             continue;
         }
-        const next = { seq: item.seq, events: [item] };
+        const next = { seq: item.seq, place: item.seq, events: [item] };
         rows.push(next);
         last.set(brings, next);
     }
@@ -84,40 +87,11 @@ function rowsOf(stretch: HistoryEvent[]): Row[] {
 }
 
 /**
- * The rows of `events`, in the order of their first ones, whatever other workloads did
+ * The rows of `events`, in the order of their places, whatever other workloads did
  * between two of one row.
  */
 export function happened(events: HistoryEvent[]): Row[] {
-    return stretchesOf(events.filter(item => event(item) !== null))
-        .flatMap(rowsOf).sort((a, b) => a.seq - b.seq);
-}
-
-/** `happened(events).slice(-count)`, reading no further back than that takes. */
-export function latest(events: HistoryEvent[], count: number): Row[] {
-    const back: HistoryEvent[] = [];
-    // The oldest event read of each workload, as long as one before it may be of its row.
-    const open = new Map<string, HistoryEvent>();
-    // No row goes across two that are not near, so between them ends one row or more.
-    let closed = 0;
-    for (let i = events.length - 1; i >= 0; i -= 1) {
-        const item = events[i]!;
-        if (event(item) === null) continue;
-        const workload = item.data.workload!;
-        for (const [name, after] of open) {
-            const past = Math.abs(after.t_wall - item.t_wall) > ROLLOUT;
-            if (name === workload ? near(item, after) : !past) continue;
-            open.delete(name);
-            closed += 1;
-        }
-        if (closed >= count) {
-            if (!open.size) break;
-            // Its row begins before enough others do.
-            if (!open.has(workload)) continue;
-        }
-        open.set(workload, item);
-        back.push(item);
-    }
-    return happened(back.reverse()).slice(-count);
+    return joinLoops(stretchesOf(events.filter(item => event(item) !== null)).flatMap(rowsOf));
 }
 
 /**
@@ -138,12 +112,27 @@ export function rememberRows(): (events: HistoryEvent[]) => Row[] {
 }
 
 /** Whether the row is of a rollout: it has both starts and ends. */
-export const isRollout = ({ events }: Row): boolean =>
-    events.some(isStart) && !events.every(isStart);
+export const isRollout = (row: Row): boolean =>
+    !isLoop(row) && row.events.some(isStart) && !row.events.every(isStart);
+
+/** The event that gives the row its time. */
+export const dated = ({ place, events }: Row): HistoryEvent =>
+    events.find(item => item.seq === place)!;
+
+/** `web failed 6 times since 14:02, ConnectionError: refused`. */
+function looping({ events }: Row): string {
+    const failures = events.filter(hasFailed);
+    const [first, last] = [failures[0]!, failures.at(-1)!];
+    const { workload, reason } = last.data;
+    const [since, until] = [time(first.t_wall, last.t_wall), time(last.t_wall, last.t_wall)];
+    return `${workload} failed ${failures.length} times${since === until ? '' : ` since ${since}`}`
+        + (reason ? `, ${reason}` : '');
+}
 
 /** The sentence of a row. A rollout counts the replicas that have both happened. */
 export function sentence(row: Row): string {
     const { events } = row;
+    if (isLoop(row)) return looping(row);
     if (!isRollout(row)) return event(events[0]!, events.length)!;
     const starts = events.filter(isStart);
     const { workload, revision } = starts[0]!.data;
