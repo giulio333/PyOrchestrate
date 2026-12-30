@@ -94,6 +94,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   orchestrator is created; it was dropped from the set. See
   [Built-in vs User-Defined Attributes](https://pyorchestrate.mintlify.app/learn/config_and_validation#built-in-vs-user-defined-attributes).
 
+- `Orchestrator` takes its settings as arguments: `Orchestrator(max_workers=50)` is
+  `Orchestrator(Orchestrator.Config(max_workers=50))`. **Breaking**: any other argument is a
+  `TypeError`, and so are settings together with `config`. They were accepted and ignored, as
+  attributes of the orchestrator that nothing read.
+
+- Type checkers know the arguments of a `Config`: mypy and Pyright report a name that does
+  not exist and a value of another type, and editors suggest the settings. Nothing changes
+  at runtime. A setting that you pass to the constructor needs its type to be recognised,
+  `directory: str = "/tmp"`, and one with only a type has to be passed. See
+  [How it works](https://pyorchestrate.mintlify.app/learn/config_and_validation#how-it-works).
+
 - A capability can tell an expected error from a bug: raise a `ServiceError`, or a subclass
   with a `reason` of its own such as `out_of_stock`, with a message and optional JSON
   `data`. The caller of `call_service` catches a `ServiceError` and reads `error.reason`

@@ -157,7 +157,11 @@ target-version = ["py311"]
 # functions that carry no annotations yet, which is a wider change than a gate
 # and belongs in whatever pass adds those annotations.
 [tool.mypy]
-files = ["PyOrchestrate", "test/typing_agent_shape.py"]
+files = [
+    "PyOrchestrate",
+    "test/typing_agent_shape.py",
+    "test/typing_config_fields.py",
+]
 python_version = "3.11"
 check_untyped_defs = true
 ignore_missing_imports = true
