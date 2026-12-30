@@ -7,6 +7,8 @@ import sys
 
 import pytest
 
+pytestmark = pytest.mark.slow
+
 RUNNER = Path(__file__).with_name("dead_writer_runner.py")
 METHODS = [
     method

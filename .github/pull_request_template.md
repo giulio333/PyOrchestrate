@@ -12,7 +12,7 @@
 
 ## Checklist
 
-- [ ] `uv run pytest` passes
+- [ ] `uv run pytest -n auto` passes
 - [ ] `uv run black --check --diff .` is clean — CI verifies formatting, it does not fix it
 - [ ] Everything I wrote is in English: code, comments, docstrings, docs
 - [ ] `CHANGELOG.md` updated under `[Unreleased]`, with breaking changes marked

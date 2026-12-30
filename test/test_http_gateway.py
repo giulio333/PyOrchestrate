@@ -532,6 +532,7 @@ def test_an_expected_error_is_told_whole(engine):
             )
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("capability_timeout, gateway_timeout", [(1.5, 5), (5, 1.5)])
 def test_gateway_timeout_keeps_execution_reserved_and_drops_late_reply(
     engine, capability_timeout, gateway_timeout
@@ -624,6 +625,7 @@ def run_exit_scenario(directory):
             assert (directory / "invoked").read_text() == "crash\n"
 
 
+@pytest.mark.slow
 def test_gateway_replica_exit_is_not_replayed(tmp_path):
     result = subprocess.run(
         [sys.executable, "-m", "test.test_http_gateway", str(tmp_path)],

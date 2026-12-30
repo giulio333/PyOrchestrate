@@ -33,6 +33,8 @@ from PyOrchestrate.utilities.logguru import LoggerFactory
 from test.test_agent_classes_command import refusal, running, send
 from test.test_workload_lifecycle import wait_for
 
+pytestmark = pytest.mark.slow
+
 ROOT = Path(__file__).parent.parent
 
 

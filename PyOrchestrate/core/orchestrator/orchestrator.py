@@ -61,6 +61,7 @@ from PyOrchestrate.core.orchestrator.event_store import (
     EventStore,
     RingBufferStore,
 )
+from PyOrchestrate.core.utilities.command_handler import CommandPermissions
 from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from PyOrchestrate.core.utilities.validation import check
 
@@ -216,7 +217,8 @@ class OrchestratorConfig(BaseClass.Config):
             enable_command_interface (bool | None, optional): Enable external command interface via ZeroMQ. Defaults to None.
             command_zmq_address (str | None, optional): ZeroMQ address for external commands. Defaults to None,
                 which keeps the local-only ``"tcp://127.0.0.1:5555"``.
-            allowed_commands (set[str] | str | None, optional): Allowed commands for CLI interface. Can be a set of commands, a preset name, or None for all commands. Defaults to None.
+            allowed_commands (set[str] | str | None, optional): Allowed commands for CLI interface. Can be a set of commands, a preset name, or None for all commands. Creating the
+                orchestrator raises ValueError for a command that does not exist. Defaults to None.
             run_mode (RunMode | None, optional): Execution mode for the orchestrator. If None, defaults to RunMode.STOP_ON_EMPTY
                 (stops when all agents finish).
             history_max_events (int | None, optional): Maximum number of events to store in history (ring buffer size). Defaults to None.
@@ -415,6 +417,10 @@ class Orchestrator(BaseClass):
         self._info()
 
         self.validate_config()
+        if isinstance(self.config.allowed_commands, set):
+            # The command interface refuses them too, but after the plugins have
+            # started and its port is open.
+            CommandPermissions.validate_commands(self.config.allowed_commands)
 
         self.memory = OMemory()
         self.msg_channel = AgentHub()

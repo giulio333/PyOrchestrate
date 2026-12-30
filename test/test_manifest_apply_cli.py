@@ -26,6 +26,8 @@ from test.test_manifest_cli import (
 )
 from test.test_rollout import Server
 
+pytestmark = pytest.mark.slow
+
 AGENTS = """
 import time
 from PyOrchestrate.core.agent import BaseProcessAgent

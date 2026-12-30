@@ -199,6 +199,7 @@ def test_generated_test_passes(tmp_path, agent):
     assert "1 passed" in result.stdout
 
 
+@pytest.mark.slow
 def test_generated_code_type_checks(tmp_path):
     pytest.importorskip("mypy")
     failures = []

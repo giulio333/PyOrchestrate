@@ -401,7 +401,7 @@ config = Orchestrator.Config(
 )
 ```
 
-`None` consente tutti i comandi registrati, compreso `invoke-control`. Le liste non sono accettate.
+`None` consente tutti i comandi registrati, compreso `invoke-control`. Le liste non sono accettate, e un insieme con un nome sconosciuto genera `ValueError` alla creazione dell'orchestrator, prima dell'avvio dei suoi plugin.
 
 ## Protocollo delle richieste
 

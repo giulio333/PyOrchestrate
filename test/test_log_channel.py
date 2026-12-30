@@ -20,6 +20,8 @@ from PyOrchestrate.core.logs.line import LogLine, LogSource
 from PyOrchestrate.core.logs.outlet import logs_for
 from PyOrchestrate.core.logs.store import LogQuery, MemoryLogStore
 
+pytestmark = pytest.mark.slow
+
 RUNNER = Path(__file__).with_name("log_channel_runner.py")
 SOURCE = LogSource("a", "work", "0" * 32, 1)
 METHODS = [
