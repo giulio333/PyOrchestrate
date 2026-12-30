@@ -49,6 +49,7 @@ class Worker(BaseThreadAgent):
         ratio: float = 1.0
         path: Path = Path("/x")
         loose = 3
+        handler: object = None
 
     config: Config
 

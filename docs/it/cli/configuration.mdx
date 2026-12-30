@@ -451,6 +451,8 @@ nei file di log: in quel caso non viene raccolto nulla.
 
 L'insieme accetta anche `invoke-control`, che è un permesso e non un comando: insieme a `invoke` permette di chiamare le capability dichiarate con effetti collaterali. `None` lo comprende. Vedi [Permessi delle capability](/it/learn/agents/capabilities#permessi).
 
+Ogni altro nome nell'insieme genera `ValueError` quando crei l'orchestrator.
+
 I nomi sconosciuti in un insieme personalizzato vengono ignorati. Passare una lista non è valido: usa un `set`.
 
 Due permessi arrivano più lontano del loro nome. `get_manifest`, che ogni preset consente,

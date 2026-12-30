@@ -71,8 +71,8 @@ class AgentConfig(BaseClass.Config):
     Class attributes store default values for configuration parameters. These values can be
     overridden either in derived classes or through constructor arguments.
 
-    User-defined attributes follow the same pattern, they can be set via constructor
-    arguments or overridden in derived classes.
+    User-defined attributes follow the same pattern: a derived class declares them, then
+    constructor arguments can override them.
 
     Attributes:
         logger_config (LoggerConfig): Configuration for the logger.

@@ -451,6 +451,8 @@ collected.
 
 The set also accepts `invoke-control`, which is a permission rather than a command: together with `invoke` it allows calling the capabilities declared with side effects. `None` includes it. See [Capabilities — Permissions](/learn/agents/capabilities#permissions).
 
+Any other name in the set raises `ValueError` when you create the orchestrator.
+
 Unknown names in a custom set are ignored. Passing a list is invalid; use a `set`.
 
 Two permissions reach further than their name. `get_manifest`, which every preset

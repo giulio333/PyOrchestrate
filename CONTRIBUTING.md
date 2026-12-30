@@ -18,12 +18,12 @@ environment from `uv.lock`, so everyone gets the same versions:
 
 ```bash
 uv sync --extra web    # dependencies + web extra + dev group
-uv run pytest
+uv run pytest -n auto  # the whole suite, in parallel
 ```
 
 - The `web` extra brings in `fastapi`, `uvicorn` and `pydantic`, needed only by
   `PyOrchestrate/web_interface/`.
-- The `dev` group (pytest, black, flake8, pylint, coverage, sphinx) is
+- The `dev` group (pytest, pytest-xdist, black, flake8, pylint, coverage, sphinx) is
   installed by default, so `uv run <tool>` works with no extra flags.
 - Do not install dependencies with `pip` on your host: `uv run` handles it.
 
@@ -55,7 +55,7 @@ Run what CI runs:
 uv run black --check --diff .   # CI verifies formatting, it does not fix it
 uv run flake8 . --count --select=E9,F63,F7,F82,F401,F811,F841 --show-source --statistics
 uv run mypy                     # reads [tool.mypy]: the package must stay clean
-uv run pytest
+uv run pytest -n auto
 ```
 
 The package ships its type annotations (`PyOrchestrate/py.typed`), so a type
@@ -71,6 +71,26 @@ depend on which black version your machine has.
 
 Prefer integration tests over mocks: start a real orchestrator with real
 agents and assert on the observable outcome. Tests live in `test/`.
+
+```bash
+uv run pytest test/test_rollout.py       # one file, while you work on it
+uv run pytest -n auto -m "not slow"      # most of the suite, in half the time
+uv run pytest -n auto                    # everything, before you push
+```
+
+There is one group, `slow`: tests that start programs or wait for real time. Mark a
+test that takes more than about two seconds, or a file whose tests take half a second
+each, with `@pytest.mark.slow` or `pytestmark = pytest.mark.slow`. CI runs every test
+and lists the 20 slowest. What a test is about is told by its file, not by a group.
+
+The tests run in parallel, next to each other and to whatever else is on the computer,
+so a test:
+
+- takes its address from the `address` fixture, or from `free_address()` in
+  `test/submitting.py`, never a fixed port;
+- waits for a condition with a generous limit, not for a time that is usually enough;
+- compares a duration only with something much longer, such as the timeout it must
+  not reach.
 
 ## Plugins shipped with the package
 

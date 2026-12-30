@@ -3,7 +3,7 @@ Manifest
 
 YAML manifests behind ``pyorchestrate validate``, ``run`` and ``apply``.
 Reading a file requires the ``manifest`` extra:
-``pip install "PyOrchestrate[manifest]"``.
+``pip install "PyOrchestrate[manifest] @ git+https://github.com/giulio333/PyOrchestrate.git"``.
 
 PyOrchestrate.manifest.yaml_loader
 ----------------------------------

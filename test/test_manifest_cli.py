@@ -20,6 +20,8 @@ from PyOrchestrate.client import request
 from PyOrchestrate.manifest.commands import load_agents
 from PyOrchestrate.manifest.yaml_loader import ManifestError
 
+pytestmark = pytest.mark.slow
+
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE = ROOT / "examples" / "projects" / "disk_monitor" / "orchestrator.yaml"
 EXAMPLE_AGENTS = ("--agents", "agents", "--app-dir", str(EXAMPLE.parent))
@@ -52,7 +54,10 @@ WRONG = {"stable-name": NotAnAgent}
 FORKED_MODULE = """
 import multiprocessing
 import time
+from PyOrchestrate import Orchestrator
 from PyOrchestrate.core.agent import BaseProcessAgent
+
+Orchestrator.Config.agent_stop_timeout = 2.0  # No manifest can: it would be 10.
 
 if "fork" in multiprocessing.get_all_start_methods():
     # Linux's default before Python 3.14: children inherit the signal handlers.
@@ -87,7 +92,10 @@ class Worker(BaseProcessAgent):
 
 STUCK_MODULE = """
 import time
+from PyOrchestrate import Orchestrator
 from PyOrchestrate.core.agent import BaseThreadAgent
+
+Orchestrator.Config.agent_stop_timeout = 2.0  # No manifest can: it would be 10.
 
 
 class Worker(BaseThreadAgent):
@@ -535,7 +543,7 @@ def test_forked_agent_that_ignores_the_stop_is_still_terminated(tmp_path):
         assert first_line(process) == "Manifest started"
         wait_ready(port, "workers", 1)
         process.send_signal(signal.SIGTERM)
-        # Past the 10 s cooperative wait, the engine sends SIGTERM to the agent.
+        # Past the cooperative wait, the engine sends SIGTERM to the agent.
         assert process.wait(30) == 0
 
 
