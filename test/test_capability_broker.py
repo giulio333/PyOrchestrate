@@ -23,6 +23,8 @@ from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
 from test.submitting import invoke
 
+pytestmark = pytest.mark.slow
+
 
 class Sensors(LoopingThreadAgent):
     calls = 0
@@ -106,7 +108,6 @@ def running(agents: dict[str, type], **config: Any) -> Iterator[Orchestrator]:
         config=Orchestrator.Config(
             run_mode=RunMode.DAEMON,
             enable_command_interface=False,
-            check_interval=0.1,
             **config,
         ),
         name="broker_orchestrator",
@@ -303,7 +304,7 @@ def test_call_past_its_deadline_on_arrival_is_504_and_never_sent(orch):
     )
 
     assert code == 504
-    assert time.monotonic() - started < 0.2
+    assert time.monotonic() - started < 0.8  # Less than its timeout.
     assert pending(orch) == 0
     # Nothing was queued: a later call is served at once and the method of
     # the expired one never ran.

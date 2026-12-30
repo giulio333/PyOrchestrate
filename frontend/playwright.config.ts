@@ -10,6 +10,7 @@ export default defineConfig({
     use: {
         // The installed Chrome on a laptop, Playwright's Chromium in CI.
         channel: process.env.CI ? undefined : 'chrome',
-        trace: 'retain-on-failure',
+        // It records every test, and the workflow keeps no trace.
+        trace: process.env.CI ? 'off' : 'retain-on-failure',
     },
 });

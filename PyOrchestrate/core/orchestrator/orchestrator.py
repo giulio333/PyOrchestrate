@@ -6,7 +6,7 @@ import json
 import math
 import sys
 import time
-from threading import Event, Lock, RLock, Thread
+from threading import TIMEOUT_MAX, Event, Lock, RLock, Thread
 from typing import TYPE_CHECKING, List, Optional, TypeAlias
 from enum import Enum
 from uuid import uuid4
@@ -14,6 +14,7 @@ from uuid import uuid4
 from loguru import logger
 import zmq
 
+from PyOrchestrate._install import install_command
 from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.logs.collector import LogCollector
 from PyOrchestrate.core.logs.line import LogSource
@@ -61,6 +62,7 @@ from PyOrchestrate.core.orchestrator.event_store import (
     EventStore,
     RingBufferStore,
 )
+from PyOrchestrate.core.utilities.command_handler import CommandPermissions
 from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from PyOrchestrate.core.utilities.validation import check
 
@@ -80,6 +82,10 @@ from PyOrchestrate.web_interface.gateway_routes import (
 if TYPE_CHECKING:
     from PyOrchestrate.manifest.runtime import ManifestRuntime
     from PyOrchestrate.web_interface.gateway_server import GatewayServer
+
+
+_SHUTDOWN_CHECK_INTERVAL = 0.05
+"""Seconds between two checks of the agents, at most, once admissions are closed."""
 
 
 class RunMode(Enum):
@@ -113,10 +119,10 @@ class OrchestratorConfig(BaseClass.Config):
     Orchestrator configuration class.
 
     Attributes:
-        check_interval (float): The interval to check the agents. Defaults to 1.
+        check_interval (float): Seconds between two checks for agents that have ended. Defaults to 0.05.
         max_workers (int): The maximum number of workers that can run concurrently. Defaults to 5.
         agent_start_timeout (float): Startup budget in seconds, including construction and acknowledgement. Defaults to 30.0.
-        agent_stop_timeout (float): Maximum time in seconds to wait for agents to terminate during shutdown. Defaults to 10.0.
+        agent_stop_timeout (float): Maximum time in seconds to wait for agents to terminate during shutdown. A process agent has the same time to stop when the orchestrator dies. Defaults to 10.0.
         min_ready_time (float): Seconds a replica must stay ready before a rollout replaces the next one. Defaults to 3.0.
         enable_command_interface (bool): Enable external command interface via ZeroMQ over TCP. Defaults to True.
         command_zmq_address (str): ZeroMQ address for external commands. Defaults to
@@ -137,8 +143,13 @@ class OrchestratorConfig(BaseClass.Config):
         logs_lines_per_agent (int): Lines kept in memory of each agent. Defaults to 1000.
     """
 
-    check_interval: float = 1
-    """The interval to check the agents."""
+    check_interval: float = 0.05
+    """Seconds between two checks for agents that have ended.
+
+    What follows the end of an agent waits for the next check: its worker slot, a
+    retry, the next step of a rollout, the workloads that depend on it, and ``join()``.
+    ``shutdown()`` does not wait for it.
+    """
     max_workers: int = 5
     """The maximum number of workers that can run concurrently."""
     agent_start_timeout: float = 30.0
@@ -214,14 +225,16 @@ class OrchestratorConfig(BaseClass.Config):
         Initialize the OrchestratorConfig.
 
         Args:
-            check_interval (float | None, optional): The interval to check the agents. Defaults to None.
+            check_interval (float | None, optional): Seconds between two checks for agents that have ended.
+                Defaults to None, which keeps 0.05.
             max_workers (int | None, optional): The maximum number of workers that can run concurrently. Defaults to None.
             agent_start_timeout (float | None, optional): Maximum time in seconds to wait for an agent to start. Defaults to None.
             agent_stop_timeout (float | None, optional): Maximum time in seconds to wait for agents to terminate during shutdown. Defaults to None.
             enable_command_interface (bool | None, optional): Enable external command interface via ZeroMQ. Defaults to None.
             command_zmq_address (str | None, optional): ZeroMQ address for external commands. Defaults to None,
                 which keeps the local-only ``"tcp://127.0.0.1:5555"``.
-            allowed_commands (set[str] | str | None, optional): Allowed commands for CLI interface. Can be a set of commands, a preset name, or None for all commands. Defaults to None.
+            allowed_commands (set[str] | str | None, optional): Allowed commands for CLI interface. Can be a set of commands, a preset name, or None for all commands. Creating the
+                orchestrator raises ValueError for a command that does not exist. Defaults to None.
             run_mode (RunMode | None, optional): Execution mode for the orchestrator. If None, defaults to RunMode.STOP_ON_EMPTY
                 (stops when all agents finish).
             history_max_events (int | None, optional): Maximum number of events to store in history (ring buffer size). Defaults to None.
@@ -424,6 +437,10 @@ class Orchestrator(BaseClass):
         self._info()
 
         self.validate_config()
+        if isinstance(self.config.allowed_commands, set):
+            # The command interface refuses them too, but after the plugins have
+            # started and its port is open.
+            CommandPermissions.validate_commands(self.config.allowed_commands)
 
         self.memory = OMemory()
         self.msg_channel = AgentHub()
@@ -579,6 +596,7 @@ class Orchestrator(BaseClass):
         entry._generation_id = key.generation - 1
         entry.log_target = self._log_target
         entry.log_pool = self._log_pool
+        entry.stop_timeout = self.config.agent_stop_timeout
         self._reported_states.launched(key, workload.name, name)
         attempt = self.lifecycle_manager.prepare_start(name)
 
@@ -727,7 +745,10 @@ class Orchestrator(BaseClass):
         except ModuleNotFoundError as error:
             if error.name not in {"fastapi", "starlette", "uvicorn"}:
                 raise
-            raise RuntimeError("The HTTP gateway requires the 'web' extra") from error
+            raise RuntimeError(
+                "The HTTP gateway requires the 'web' extra: "
+                f"{install_command('web')}"
+            ) from error
         gateway = GatewayServer(self, config)
         gateway.start()
         self.logger.info(f"HTTP gateway listening on {gateway.address}")
@@ -1228,7 +1249,14 @@ class Orchestrator(BaseClass):
                 self._controller.terminal(terminal)
             if self._monitor_closing.is_set() and self.worker_pool.occupied_count == 0:
                 return
-            time.sleep(min(self.config.check_interval, 0.05))
+            self._wait_for_next_check()
+
+    def _wait_for_next_check(self) -> None:
+        interval = self.config.check_interval
+        # A wait above TIMEOUT_MAX, such as an infinite one, raises OverflowError.
+        if self._controller.closed.wait(min(interval, TIMEOUT_MAX)):
+            # shutdown() waits for the monitor to see the agents end.
+            time.sleep(min(interval, _SHUTDOWN_CHECK_INTERVAL))
 
     def _end_logs(self, entry: AgentEntry, terminal: TerminalAttempt) -> None:
         """Let the logs say why an agent failed, if it did not itself."""

@@ -612,7 +612,6 @@ def engine() -> Iterator[Orchestrator]:
         Orchestrator.Config(
             run_mode=RunMode.DAEMON,
             max_workers=8,
-            check_interval=0.1,
             enable_command_interface=False,
         )
     )

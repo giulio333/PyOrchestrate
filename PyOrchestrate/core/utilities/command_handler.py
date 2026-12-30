@@ -128,15 +128,22 @@ class CommandPermissions:
     @classmethod
     def validate_commands(cls, commands: Set[str]) -> Set[str]:
         """
-        Validate and filter out unknown commands.
+        Refuse unknown commands.
 
         Args:
             commands: Set of command names to validate
 
         Returns:
-            Set of valid commands
+            A copy of the set
+
+        Raises:
+            ValueError: If some names are not commands, with a list of them
         """
-        return commands & cls.ALL_COMMANDS
+        unknown = commands - cls.ALL_COMMANDS
+        if unknown:
+            names = ", ".join(sorted(map(repr, unknown)))
+            raise ValueError(f"unknown commands in allowed_commands: {names}")
+        return commands.copy()
 
     @classmethod
     def get_preset(cls, preset_name: str) -> Set[str]:

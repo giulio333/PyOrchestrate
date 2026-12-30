@@ -1,8 +1,10 @@
 """Expected errors of a capability, from its method to whoever calls it."""
 
 from concurrent.futures import Future
+from dataclasses import dataclass
 from datetime import datetime
 import json
+import math
 import multiprocessing
 from pathlib import Path
 from queue import Empty, Queue
@@ -34,6 +36,11 @@ class OutOfStock(ServiceError):
         super().__init__(f"Only {left} left")
 
 
+@dataclass
+class Delays:
+    mean: float
+
+
 class Shipping(BaseThreadAgent):
     def execute(self):
         super().execute()
@@ -50,6 +57,10 @@ class Shipping(BaseThreadAgent):
     @capability(description="Fail with an error of the framework")
     def gone(self) -> str:
         raise CapabilityError("gone", 404)
+
+    @capability(description="Return a number that JSON has not")
+    def delays(self) -> Delays:
+        return Delays(math.nan)
 
     @capability(description="Turn an expected error into another one")
     def wrap(self) -> str:
@@ -141,6 +152,11 @@ def test_it_goes_through_an_agent_as_it_was(shop):
         ("bug", "RuntimeError: broken"),
         ("gone", "CapabilityError: gone"),
         ("wrap", "RuntimeError: x"),
+        (
+            "delays",
+            "CapabilityError: The capability returned a value that does not match "
+            "its declared return type at 'result.mean': nan is not a finite number",
+        ),
     ],
 )
 def test_any_other_exception_is_a_500_as_before(shop, name, text):

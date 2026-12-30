@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+import math
 
 import pytest
 
@@ -32,6 +33,10 @@ class Store(BaseThreadAgent):
     @capability(description="Always fails", side_effects=False)
     def fail(self) -> None:
         raise RuntimeError("broken")
+
+    @capability(description="Has no value to give", side_effects=False)
+    def average(self) -> float:
+        return math.nan
 
     @capability(description="Always refuses", side_effects=False)
     def refuse(self) -> None:
@@ -79,6 +84,7 @@ def test_calls_nothing_without_control():
         ("double", {}, 400, "Missing"),
         ("missing", {}, 404, "missing"),
         ("fail", {}, 500, "broken"),
+        ("average", {}, 500, "at 'result': nan is not a finite number"),
     ],
 )
 def test_says_why_a_call_failed(name, arguments, code, said):

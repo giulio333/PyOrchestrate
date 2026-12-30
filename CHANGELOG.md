@@ -17,12 +17,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which does not collect the logs. See
   [The line of an agent](https://pyorchestrate.mintlify.app/advanced/utilities/message-transport#the-line-of-an-agent).
 
+- The process agents of an orchestrator that dies stop by themselves, where they went on
+  working with nobody to stop them. It happened when the orchestrator was ended by
+  `SIGKILL`, or by a `SIGTERM` or `SIGHUP` that the program does not handle. Each agent
+  notices within about a second and stops: `on_close()` runs and its plugins are
+  finalized, while `on_stop()` does not run. One that has not stopped after
+  `agent_stop_timeout` is ended. The same goes for the agents of a `PoolProcessAgent` that
+  dies. An agent started without an orchestrator goes on as before. See
+  [When the orchestrator dies](https://pyorchestrate.mintlify.app/cli/configuration#when-the-orchestrator-dies).
+
 - `LoggerFactory.set_defaults(to_file=False)`, called before the orchestrator is created, turns
   the log files off, for the orchestrator and for all its agents: nothing is written on disk
   and no `logs` directory is created. The messages still go to the console and to the Logs
   page of the web console. See
   [Without log files](https://pyorchestrate.mintlify.app/learn/config_and_validation#without-log-files)
   and `examples/single_file/orchestration/example_without_log_files.py`.
+
+- The messages about a missing extra give a command that works. They named the package
+  alone, which is not on PyPI yet: now they have the address of the repository too, like
+  what `pyorchestrate create` prints. They are those of `PostgreSQLPlugin`, of the YAML
+  manifests, of the Manifest page and of the HTTP gateway, which gave no command.
 
 - An agent can show how its work is going: `self.report_state(QueueState(pending=42))` takes
   an instance of a dataclass with plain fields, and `Annotated[int, "text"]` describes one.
@@ -36,11 +50,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   See [Reported state](https://pyorchestrate.mintlify.app/learn/agents/reported-state) and
   `examples/single_file/agents/example_reported_state.py`.
 
+- **Breaking:** what a process agent sends from `on_stop()` with `report_progress()` or
+  `send_message()` no longer arrives when the orchestrator stops the agent: send it from
+  `on_close()`. A warning on the console says so, the first time for each attempt.
+  `on_stop()` runs there on a copy of the agent, in the process of the orchestrator, and
+  its message could land in the middle of a large answer of a capability: the orchestrator
+  logged `Unreadable message of an agent`, and the caller got
+  `CapabilityError: agent terminated during the call`. Thread agents can still send from
+  `on_stop()`. See
+  [on_stop](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/baseagent#on_stop).
+
 - The command interface answers `400`, with the reason, to a message it cannot read: one
   that is not JSON, or has no `sender`, `event_name` or `payload`. It dropped it, and the
   client waited for its whole timeout. A request without a `command` gets `400` too, no
   longer `0`. A client may use a ZeroMQ REQ socket, whose requests were dropped as well.
   See [Error handling](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/command-interface#error-handling).
+
+- **Breaking:** `Orchestrator.Config.check_interval` works above 0.05 seconds. A higher
+  value was ignored, and the agents were checked every 0.05 seconds. The default is now
+  `0.05`, no longer `1`, so nothing changes for code that does not set it. Code that sets
+  a higher value sees its agents end later, and with that the release of their worker
+  slots, retries, rollouts, the workloads that depend on them and `join()`: remove the
+  setting to keep the timing you had. `shutdown()` does not wait for the interval. See
+  [The interval between checks](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/runtime-monitor#the-interval-between-checks).
 
 - `ZeroMQPushPull` ignored the `hwm` of a PUSH socket, which kept the default of 1000
   messages. A producer that passes `hwm` now stops at that limit: `send()` blocks, or
@@ -88,11 +120,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Dependencies](https://pyorchestrate.mintlify.app/learn/orchestrator/dependencies), a
   new page.
 
+- A `PeriodicAgent` with a `limit` ends right after its last run. It waited one more
+  `execution_interval` first: meanwhile its Job stayed open, the workloads that depend on
+  it did not start, its worker slot was taken and `join()` did not return. The time between
+  two runs does not change. **Breaking** for a `PoolAgent` with a `limit`, which follows the
+  same rule: it closes, and stops the children still running, one interval earlier, and
+  with `limit=1` as soon as it has applied them. Add 1 to `limit` to give them the same time
+  as before. See
+  [PeriodicAgent](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/periodicagent#sequence-diagram)
+  and [PoolAgent](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/poolagent).
+
 - `call_service` has no `allow_side_effects` any more: an agent may call every capability,
   those declared with `side_effects=True` too. The permissions of the CLI, the MCP server
   and the HTTP gateway do not change. No released version has `call_service`; in code
   written against `main`, remove the argument. See
   [Permissions](https://pyorchestrate.mintlify.app/learn/agents/capabilities#permissions).
+
+- **Breaking:** a capability that returns `NaN` or an infinity, alone or inside a list, a
+  dict or a dataclass, fails with a `500` that names the place, such as
+  `'result.mean': nan is not a finite number`: JSON has no such numbers. The call counted
+  as successful, then the web console answered `500` without a reason and
+  `pyorchestrate invoke --format json` printed text that is not JSON. An agent that calls it
+  with `call_service` received the number, and gets the error too. The HTTP gateway still
+  answers `invocation_failed`, and the history has the reason. When there is no value to
+  give, declare `float | None` and return `None`. The arguments of `pyorchestrate invoke`
+  are checked in the same way, with a `400`. See
+  [Supported types](https://pyorchestrate.mintlify.app/learn/agents/capabilities#supported-types).
 
 - Every public name has one import path, without `core`. `PyOrchestrate.agent` has the agent
   classes, `capability` and the errors, `PyOrchestrate.plugins` the plugins and
@@ -101,6 +154,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   under `PyOrchestrate.core` still work, but are internal and may change in any release.
   `pyorchestrate create` writes the new paths. See
   [Imports](https://pyorchestrate.mintlify.app/learn/introduction/imports), a new page.
+
+- Assigning to a field of a `Config` after passing it to the constructor was ignored: with
+  `config = MyAgent.Config(url="a")` and then `config.url = "b"`, the agent ran with `a`. The
+  last value set now wins, in a `Plugin` container too. **Breaking** in some rare cases. When
+  the `__init__` of a `Config` assigns a field after `super().__init__(**kwargs)`, that value
+  wins over the argument. An argument with the name of a property goes to its setter, and
+  raises `AttributeError` when the property is read-only: it hid the property. An argument
+  that starts with `_` is not in `to_dict()` any more, nor in `pyorchestrate ps`. When a
+  `Plugin` container has an `__init__` of its own, the plugins that only the arguments add
+  start before those it assigns after `super().__init__(**kwargs)`. See
+  [How it works](https://pyorchestrate.mintlify.app/learn/config_and_validation#how-it-works).
+
+- **Breaking**: a misspelled setting is an error, no longer accepted and ignored. The `Config`
+  of an agent or of an orchestrator raises `TypeError` for an argument that neither its class
+  nor a base declares: `unknown setting 'max_worker', did you mean 'max_workers'?`. If you
+  pass a field of your own, declare it in the class, with a default or only with its type:
+  `url: str`. An unknown name in a set of `allowed_commands` raises `ValueError` when the
+  orchestrator is created; it was dropped from the set. See
+  [Built-in vs User-Defined Attributes](https://pyorchestrate.mintlify.app/learn/config_and_validation#built-in-vs-user-defined-attributes).
 
 - A capability can tell an expected error from a bug: raise a `ServiceError`, or a subclass
   with a `reason` of its own such as `out_of_stock`, with a message and optional JSON
@@ -500,7 +572,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   declaring ConfigMaps, Deployments, Services and gateway Routes. `--agents`
   names the Python module that defines the agent classes, and the manifest's
   `orchestrator.commands` opens the command interface. The new `manifest`
-  extra (`pip install "PyOrchestrate[manifest]"`) installs PyYAML. See
+  extra (`pip install "PyOrchestrate[manifest] @ git+https://github.com/giulio333/PyOrchestrate.git"`)
+  installs PyYAML. See
   [Run from a YAML manifest](https://pyorchestrate.mintlify.app/cli/configuration#run-from-a-yaml-manifest).
 
 - `pyorchestrate apply` applies a changed manifest to the orchestrator that `run`
@@ -807,7 +880,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pyorchestrate-mcp`, an MCP server that exposes a running orchestrator to
   AI applications speaking the Model Context Protocol (Claude Desktop, Claude
   Code, Codex). It is installed by the new `mcp` extra
-  (`pip install "PyOrchestrate[mcp]"`), runs on the `stdio` transport, and
+  (`pip install "PyOrchestrate[mcp] @ git+https://github.com/giulio333/PyOrchestrate.git"`),
+  runs on the `stdio` transport, and
   forwards every tool call to the command interface, like the web interface.
   The tools `list_agents`, `agent_status`, `dependencies`, `stats`, `history`
   and `history_stats` are always listed; `start_agent` and `stop_agent` only
