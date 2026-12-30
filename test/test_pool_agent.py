@@ -8,6 +8,7 @@ configured, and how the entries of ``agents_entry`` are registered on it.
 import threading
 import time
 import unittest
+import pytest
 
 from PyOrchestrate.core.agent.looping_agent import LoopingThreadAgent
 from PyOrchestrate.core.agent.pool_agent import PoolThreadAgent
@@ -150,14 +151,16 @@ class LongLivedChild(LoopingThreadAgent):
 class TestPoolAgentTeardown(unittest.TestCase):
     """Covers what happens to the inner orchestrator when the pool closes."""
 
-    def make_pool(self, names: list[str], limit: int) -> PoolThreadAgent:
+    def make_pool(
+        self, names: list[str], limit: int, interval: float = 0.05
+    ) -> PoolThreadAgent:
         entries = [
             DeploymentSpec(name, AgentTemplate(LongLivedChild), 1) for name in names
         ]
 
         class Pool(PoolThreadAgent):
             class Config(PoolThreadAgent.Config):
-                execution_interval = 0.05
+                execution_interval = interval
                 workloads = entries
 
             config: Config
@@ -181,6 +184,19 @@ class TestPoolAgentTeardown(unittest.TestCase):
         pool.join(timeout=10)
 
         self.assertFalse(pool.orchestrator.message_router.is_running())
+
+    def test_a_pool_ends_with_its_last_run(self):
+        """Test a pool at its limit does not wait for another interval."""
+        pool = self.make_pool(["a"], limit=1, interval=60)
+        pool.start()
+        pool.join(timeout=10)
+        ended = not pool.is_alive()
+        pool.stop()
+        pool.join(timeout=10)
+
+        self.assertTrue(ended)
+        for entry in pool.orchestrator.memory.agents:
+            self.assertFalse(entry.is_alive(), f"{entry.name} outlived the pool")
 
     def test_on_close_without_setup_is_harmless(self):
         """Test closing a pool whose setup never ran does not raise."""
@@ -241,6 +257,7 @@ def test_a_child_that_nobody_runs_does_not_keep_the_pool_open():
         pool.control_events.stop_event.set()
 
 
+@pytest.mark.slow
 def test_pool_preloads_local_maps_before_child_specs(tmp_path):
     from test.test_template_revisions import run_spawn_scenario
 

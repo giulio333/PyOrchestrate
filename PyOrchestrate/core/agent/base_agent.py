@@ -4,6 +4,8 @@ BaseAgent module.
 
 import threading
 import multiprocessing
+from multiprocessing.process import BaseProcess
+import os
 import signal
 import time
 from abc import ABC, abstractmethod
@@ -20,12 +22,15 @@ from enum import Enum
 from functools import partial
 from dataclasses import dataclass
 
+from loguru import logger
+
 from PyOrchestrate.core.attempt import (
     AttemptKey,
     AttemptOutcome,
     OutcomeKind,
     OutcomeWriter,
 )
+from PyOrchestrate.core.agent.parent_watch import watch_parent
 from PyOrchestrate.core.agent.state_reports import (
     StateReports,
     read_state,
@@ -70,8 +75,8 @@ class AgentConfig(BaseClass.Config):
     Class attributes store default values for configuration parameters. These values can be
     overridden either in derived classes or through constructor arguments.
 
-    User-defined attributes follow the same pattern, they can be set via constructor
-    arguments or overridden in derived classes.
+    User-defined attributes follow the same pattern: a derived class declares them, then
+    constructor arguments can override them.
 
     Attributes:
         logger_config (LoggerConfig): Configuration for the logger.
@@ -297,6 +302,7 @@ class BaseAgent(BaseClass, ABC):
         # Names that an agent would not choose for attributes of its own.
         self._pyorchestrate_link = AgentLink() if link is None else link
         self._pyorchestrate_logs: AgentLogs | None = None
+        self._pyorchestrate_stop_timeout: float | None = None
         self._execution_completed = False
         self._pyorchestrate_progress = _ProgressReports()
         self._pyorchestrate_state = StateReports()
@@ -375,7 +381,8 @@ class BaseAgent(BaseClass, ABC):
         wait. Every attempt starts without a value.
 
         It is kept for a Job only: the report of a Deployment replica is ignored,
-        and without an orchestrator nothing is sent.
+        and without an orchestrator nothing is sent. Nor is it from ``on_stop()``
+        when the orchestrator stops a process agent: call it in ``on_close()``.
 
         Args:
             percent: How much of the whole Job is done, from 0 to 100. A value
@@ -485,6 +492,8 @@ class BaseAgent(BaseClass, ABC):
             if self._pyorchestrate_logs is not None:
                 level = _logging_level(self.config.logger_config.level)
                 self.logger = self._pyorchestrate_logs.attach(self.logger, level)
+            if self._pyorchestrate_stop_timeout is not None:
+                watch_parent(self, self._pyorchestrate_stop_timeout)
             self._handle_start()
             if self._attempt_key is not None:
                 self._pyorchestrate_state.open(self.send_message)
@@ -678,6 +687,11 @@ class BaseAgent(BaseClass, ABC):
             orchestrator's process, which does not have what `setup()` opened.
             Release resources in `on_close()`, which runs in the agent at the end
             of every attempt.
+
+            What that copy sends is dropped, with a warning on the console the
+            first time: use `report_progress()` and `send_message()` in
+            `on_close()`. `call_service()` raises `CapabilityError` there. A thread
+            agent can send from here.
         """
         pass
 
@@ -718,12 +732,27 @@ class BaseAgent(BaseClass, ABC):
         """
         Sends a message to the orchestrator, without waiting for it.
 
+        Once a process agent has started, only its own process can send. When the
+        orchestrator stops the agent, `on_stop()` runs outside of it: what is sent
+        there is dropped, with a warning on the console the first time. Send it
+        from `on_close()` instead.
+
         Args:
             msg: One of the messages of an agent in `PyOrchestrate.core.messages`,
                 for instance `Heartbeat()`. It is copied, so it has to be picklable.
                 The orchestrator logs a warning for an object of any other class,
                 and ignores it.
         """
+        # The pid is None before the start, when the line has no other user yet.
+        pid = self.pid if isinstance(self, BaseProcess) else None
+        if pid not in (None, os.getpid()) and self._pyorchestrate_link.connected:
+            # A copy: the agent may be writing on the line, from its own process.
+            self._pyorchestrate_link = AgentLink()  # Leads nowhere: one warning only.
+            logger.bind(name=self.name).warning(
+                f"{type(msg).__name__} not sent: on_stop() of a process agent runs "
+                "outside the agent. Send from on_close() instead. The next messages "
+                "sent from here are dropped without a warning."
+            )
         try:
             self._pyorchestrate_link.send(msg)
         except ValueError:

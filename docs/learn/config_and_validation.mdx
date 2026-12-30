@@ -22,7 +22,8 @@ A `Config` class is always defined inside its parent (Agent or Orchestrator).
 
 - **Defaults:** class attributes define default values.  
 - **Override in class:** you can subclass and redefine defaults.  
-- **Override at runtime:** you can pass values directly to the constructor.  
+- **Override at runtime:** you can pass values to the constructor, or assign them before you
+  apply the workload. The last value set is the one the agent runs with.
 
 ```python
 class MyAgent(PeriodicProcessAgent):
@@ -56,6 +57,14 @@ the repository.
 - **User-defined attributes**: defined by you, tailored to your custom logic.  
 
 Both are treated the same way by the framework, which means you can freely mix them.  
+
+Declare an attribute in the class before you pass it to the constructor, with a default
+value or only with its type, such as `url: str`. The constructor refuses any other name:
+
+```python
+MyAgent.Config(limt=10)
+# TypeError: unknown setting 'limt', did you mean 'limit'?
+```
 
 <Tip>
 All **built-in attribute** are well documented. For example, see [LoopingAgent Configuration](/learn/agents/built-in-agents/loopingagent#configuration):

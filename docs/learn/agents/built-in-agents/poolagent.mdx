@@ -42,6 +42,11 @@ exit. In `DAEMON` mode the inner engine stays open until the pool closes.
 Override `pre_runner()` or `post_runner()` for work alongside supervision.
 Call the superclass hooks when overriding setup or cleanup.
 
+The pool checks its inner engine every `execution_interval` seconds, and `limit` counts
+the checks. Right after the last one the pool closes and stops the children still
+running: with `limit=1`, as soon as it has applied them. Leave `limit` at `-1`, the
+default, to let them finish.
+
 See the [Agent API](/api/agent) and the [workload lifecycle guide](/learn/orchestrator/index).
 
 ## Check your agent

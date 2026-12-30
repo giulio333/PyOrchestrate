@@ -451,6 +451,8 @@ collected.
 
 The set also accepts `invoke-control`, which is a permission rather than a command: together with `invoke` it allows calling the capabilities declared with side effects. `None` includes it. See [Capabilities — Permissions](/learn/agents/capabilities#permissions).
 
+Any other name in the set raises `ValueError` when you create the orchestrator.
+
 Unknown names in a custom set are ignored. Passing a list is invalid; use a `set`.
 
 Two permissions reach further than their name. `get_manifest`, which every preset
@@ -556,6 +558,20 @@ survivors = orchestrator.shutdown()
   Both are one-way. The worker pool stops accepting starts, so an orchestrator
   that has been stopped cannot be restarted — build a new one.
 </Warning>
+
+### When the Orchestrator Dies
+
+`SIGKILL`, or a `SIGTERM` or `SIGHUP` that the program does not handle, ends the
+orchestrator before it can stop its agents. Thread agents end with it. Each process
+agent notices within about a second and stops by itself: `on_close()` runs and its
+plugins are finalized. `on_stop()` does not run, because it belongs to the process
+that is gone, and what the agent still sends to the orchestrator is lost.
+
+An agent that has not stopped after `agent_stop_timeout` is ended, without
+`on_close()`. The programs it started, with `subprocess` for instance, are not.
+
+A `SIGTERM` or a `SIGHUP` that reaches the agents too, as when a terminal closes, ends
+them at once, without `on_close()`.
 
 ## Validation
 

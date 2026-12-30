@@ -22,9 +22,10 @@ from PyOrchestrate.core.orchestrator.orchestrator import (  # noqa: E402
     RunMode,
 )
 from PyOrchestrate.mcp_server.__main__ import build_parser  # noqa: E402
+from test.submitting import free_address  # noqa: E402
 
-ADDRESS = "tcp://127.0.0.1:5673"
-NOBODY = "tcp://127.0.0.1:5670"
+pytestmark = pytest.mark.slow
+
 READ_TOOLS = {
     "list_agents",
     "agent_status",
@@ -45,12 +46,12 @@ class Worker(LoopingThreadAgent):
 
 
 @pytest.fixture
-def orchestrator():
+def orchestrator(address):
     result = Orchestrator(
         config=Orchestrator.Config(
             run_mode=RunMode.DAEMON,
             enable_command_interface=True,
-            command_zmq_address=ADDRESS,
+            command_zmq_address=address,
         ),
         name="mcp_stdio_orchestrator",
     )
@@ -93,7 +94,7 @@ def test_stdio_process_without_orchestrator():
         return {tool.name for tool in tools.tools}, result
 
     _, (names, result) = run_session(
-        ["--address", NOBODY, "--timeout", "0.5"], scenario
+        ["--address", free_address(), "--timeout", "0.5"], scenario
     )
 
     assert names == READ_TOOLS
@@ -101,14 +102,14 @@ def test_stdio_process_without_orchestrator():
     assert "Cannot reach orchestrator" in result.content[0].text
 
 
-def test_stdio_process_with_running_orchestrator(orchestrator):
+def test_stdio_process_with_running_orchestrator(orchestrator, address):
     async def scenario(session):
         tools = await session.list_tools()
         result = await session.call_tool("list_agents", {})
         return {tool.name for tool in tools.tools}, result
 
     _, (names, result) = run_session(
-        ["--address", ADDRESS, "--allow-control"], scenario
+        ["--address", address, "--allow-control"], scenario
     )
 
     assert names == READ_TOOLS | {"scale_workload", "cancel_job", "run_job"}
@@ -126,13 +127,10 @@ def test_stdio_process_reports_the_package_version():
     async def scenario(session):
         return None
 
-    initialized, _ = run_session(["--address", NOBODY], scenario)
+    initialized, _ = run_session(["--address", free_address()], scenario)
 
     assert initialized.server_info.name == "PyOrchestrate"
     assert initialized.server_info.version == __version__
-
-
-CAPABILITY_ADDRESS = "tcp://127.0.0.1:5674"
 
 
 class Sensors(LoopingThreadAgent):
@@ -146,12 +144,12 @@ class Sensors(LoopingThreadAgent):
 
 
 @pytest.fixture
-def capability_orchestrator():
+def capability_orchestrator(address):
     result = Orchestrator(
         config=Orchestrator.Config(
             run_mode=RunMode.DAEMON,
             enable_command_interface=True,
-            command_zmq_address=CAPABILITY_ADDRESS,
+            command_zmq_address=address,
         ),
         name="mcp_stdio_capability_orchestrator",
     )
@@ -170,14 +168,16 @@ def capability_orchestrator():
     joiner.join(timeout=10)
 
 
-def test_stdio_process_lists_and_calls_a_capability_tool(capability_orchestrator):
+def test_stdio_process_lists_and_calls_a_capability_tool(
+    capability_orchestrator, address
+):
     async def scenario(session):
         tools = await session.list_tools()
         result = await session.call_tool("sensors__echo", {"zone": "A"})
         return {tool.name: tool for tool in tools.tools}, result
 
     _, (tools, result) = run_session(
-        ["--address", CAPABILITY_ADDRESS, "--service", "sensors"], scenario
+        ["--address", address, "--service", "sensors"], scenario
     )
 
     assert set(tools) == READ_TOOLS | {"sensors__echo"}
