@@ -31,9 +31,10 @@ class FailsOnDemand(BaseThreadAgent):
 
     def execute(self):
         super().execute()
-        if self.crash.wait(8):
-            self.crash.clear()
-            raise RuntimeError("failed on demand")
+        while not self.control_events.stop_event.is_set():
+            if self.crash.wait(0.05):
+                self.crash.clear()
+                raise RuntimeError("failed on demand")
 
 
 class CountRuns:

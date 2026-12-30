@@ -21,6 +21,7 @@ METHODS = [
 ]
 
 pytestmark = [
+    pytest.mark.slow,
     pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs process groups"),
     pytest.mark.parametrize("method", METHODS),
 ]

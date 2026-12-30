@@ -101,6 +101,8 @@ dev = [
     "mypy==2.3.1",
     "pylint",
     "pytest",
+    # `pytest -n auto` runs the tests in parallel. The workflow installs it too.
+    "pytest-xdist",
     # Not a package dependency: only the scripts under examples/ import it.
     "requests>=2.33.0",
     # Highlights the code in the same artifact. Pinned for the same reason as
@@ -119,6 +121,17 @@ package = true
 
 [tool.pytest.ini_options]
 testpaths = ["test"]
+# With `-n`, the tests of a file stay in one process: some share a fixture that starts
+# an orchestrator. A process that a hung test ended is not started again: the next one
+# would hang on the same test. Neither changes anything without `-n`.
+addopts = "--dist loadfile --max-worker-restart 0 --strict-markers"
+markers = [
+    "slow: starts programs or waits for real time; left out with -m 'not slow'",
+]
+# Some tests fork on purpose, and with `-n` every process has one more thread.
+filterwarnings = [
+    "ignore:This process .* is multi-threaded, use of fork:DeprecationWarning",
+]
 # A test still running after this many seconds is hung: print the stack of
 # every thread and end the run, so the CI log names the blocking call.
 faulthandler_timeout = 180

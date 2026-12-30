@@ -2,6 +2,8 @@ import gc
 
 import pytest
 
+from test.submitting import free_address
+
 OPEN_FILES = 10240
 """The limit the suite asks for, the one it was tried with on macOS."""
 
@@ -22,6 +24,25 @@ def _allow_enough_open_files():
     wanted = OPEN_FILES if hard == unlimited else min(OPEN_FILES, hard)
     if soft != unlimited and soft < wanted:
         resource.setrlimit(resource.RLIMIT_NOFILE, (wanted, hard))
+
+
+@pytest.fixture
+def address() -> str:
+    """An address of this computer that nobody uses.
+
+    Never a fixed one: the tests also run in parallel, and next to other programs.
+    """
+    return free_address()
+
+
+def pytest_collection_finish():
+    """Leave out of the collections below what is here before the first test.
+
+    The imports of all the test modules have made some 200,000 objects that stay to
+    the end. Looking at them again took 25 ms after each of almost 3,000 tests.
+    """
+    gc.collect()
+    gc.freeze()
 
 
 @pytest.fixture(autouse=True)
