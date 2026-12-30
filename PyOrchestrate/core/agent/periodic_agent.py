@@ -122,7 +122,8 @@ class PeriodicAgent(LoopingAgent):
         """
         @final
 
-        Call `runner` once, then wait for the next execution or for a stop.
+        Call `runner` once. The loop then waits for the next execution or for a
+        stop, unless this was the last one of `limit`.
 
         Notes:
             An exception raised by `runner` ends the loop, without waiting, and
@@ -132,7 +133,11 @@ class PeriodicAgent(LoopingAgent):
             Do not override this method.
         """
         self.runner()
+
+    def _wait_next_cycle(self, started: float) -> None:
+        """Wait for the next execution, or for a stop."""
         self.timer.wait(self.control_events.stop_event)
+        super()._wait_next_cycle(started)
 
     @abstractmethod
     def runner(self) -> None:

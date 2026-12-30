@@ -138,7 +138,7 @@ class LoopingAgent(BaseAgent):
             while not self.control_events.stop_event.is_set():
                 started = time.monotonic()
                 self.cycle()
-                self._wait_min_interval(started)
+                self._wait_next_cycle(started)
 
         # with limit
         else:
@@ -150,7 +150,7 @@ class LoopingAgent(BaseAgent):
                 started = time.monotonic()
                 self.cycle()
                 if remaining:
-                    self._wait_min_interval(started)
+                    self._wait_next_cycle(started)
 
             if limit_reached:
                 self._execution_completed = True
@@ -161,8 +161,11 @@ class LoopingAgent(BaseAgent):
         # A Config that does not extend the one of the template may lack it.
         return getattr(self.config, "min_interval", LoopingAgentConfig.min_interval)
 
-    def _wait_min_interval(self, started: float) -> None:
-        """Wait for what is left of `min_interval`, or for a stop."""
+    def _wait_next_cycle(self, started: float) -> None:
+        """Wait for what is left of `min_interval`, or for a stop.
+
+        `execute` calls it only when another cycle may follow.
+        """
         left = self._min_interval - (time.monotonic() - started)
         if left > 0:
             self.control_events.stop_event.wait(left)

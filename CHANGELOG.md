@@ -75,6 +75,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Dependencies](https://pyorchestrate.mintlify.app/learn/orchestrator/dependencies), a
   new page.
 
+- A `PeriodicAgent` with a `limit` ends right after its last run. It waited one more
+  `execution_interval` first: meanwhile its Job stayed open, the workloads that depend on
+  it did not start, its worker slot was taken and `join()` did not return. The time between
+  two runs does not change. **Breaking** for a `PoolAgent` with a `limit`, which follows the
+  same rule: it closes, and stops the children still running, one interval earlier, and
+  with `limit=1` as soon as it has applied them. Add 1 to `limit` to give them the same time
+  as before. See
+  [PeriodicAgent](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/periodicagent#sequence-diagram)
+  and [PoolAgent](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/poolagent).
+
 - `call_service` has no `allow_side_effects` any more: an agent may call every capability,
   those declared with `side_effects=True` too. The permissions of the CLI, the MCP server
   and the HTTP gateway do not change. No released version has `call_service`; in code
