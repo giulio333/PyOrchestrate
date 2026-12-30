@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+from PyOrchestrate._install import install_command
+
 DEFAULT_MANIFEST = "orchestrator.yaml"
 """Manifest the CLI reads, in the current directory, when it is given none."""
 
@@ -77,7 +79,7 @@ def load_manifest(path: Path) -> dict[str, object]:
             raise
         raise ManifestError(
             f"{path}: reading a manifest requires the 'manifest' extra: "
-            "pip install 'PyOrchestrate[manifest]'"
+            f"{install_command('manifest')}"
         ) from error
     try:
         with path.open("rb") as file:

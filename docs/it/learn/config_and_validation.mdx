@@ -22,7 +22,8 @@ Una classe `Config` è sempre definita all'interno del proprio agent o orchestra
 
 - **Valori predefiniti:** gli attributi di classe definiscono i valori iniziali.
 - **Sostituzione nella classe:** puoi creare una sottoclasse e ridefinire i valori predefiniti.
-- **Sostituzione a runtime:** puoi passare i valori direttamente al costruttore.  
+- **Sostituzione a runtime:** puoi passare i valori al costruttore, o assegnarli prima di
+  applicare il workload. L'agent usa l'ultimo valore impostato.
 
 ```python
 class MyAgent(PeriodicProcessAgent):
@@ -56,6 +57,14 @@ copia installata del pacchetto, non solo all'interno del repository.
 - **Attributi definiti dall'utente**: definiti da te per la tua logica personalizzata.
 
 Il framework li tratta allo stesso modo, quindi puoi combinarli liberamente.  
+
+Dichiara un attributo nella classe prima di passarlo al costruttore, con un valore
+predefinito o solo con il suo tipo, come `url: str`. Il costruttore rifiuta ogni altro nome:
+
+```python
+MyAgent.Config(limt=10)
+# TypeError: unknown setting 'limt', did you mean 'limit'?
+```
 
 <Tip>
 Gli **attributi integrati** sono documentati. Per esempio, consulta la [configurazione di LoopingAgent](/it/learn/agents/built-in-agents/loopingagent#configurazione):

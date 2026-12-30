@@ -10,6 +10,8 @@ import zmq
 from PyOrchestrate import client as client_module
 from PyOrchestrate.web_interface.server import WebServerConfig, create_app
 
+pytestmark = pytest.mark.slow
+
 
 async def request(app, path):
     messages = []

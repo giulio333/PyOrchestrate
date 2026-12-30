@@ -26,6 +26,8 @@ from test.submitting import invoke
 from test.test_agent_line import a_fork_waits, ends_soon
 from test.test_internal_service import running_engine
 
+pytestmark = pytest.mark.slow
+
 RUNNER = Path(__file__).with_name("orphan_runner.py")
 METHODS = [
     method

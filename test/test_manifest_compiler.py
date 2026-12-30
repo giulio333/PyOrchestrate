@@ -206,7 +206,7 @@ OTHER = {"agent": "ReportWorker", "replicas": 0}
         ),
         (changed(*WORKERS, "config", None), "deployments.report-workers.config"),
         (inline("absent", SENTINEL), "config.absent"),
-        (inline("_custom_attr", SENTINEL), "_custom_attr"),
+        (inline("_private", SENTINEL), "_private"),
         (inline("suffix", 5), "config.suffix"),
         (inline("timeout", SENTINEL), "config.timeout"),
         (inline("timeout", float("inf")), "deployments.report-workers.config"),
