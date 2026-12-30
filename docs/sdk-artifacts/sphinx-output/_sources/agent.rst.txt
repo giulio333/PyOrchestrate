@@ -26,6 +26,11 @@ PyOrchestrate.core.agent.state_reports
 
 .. automodule:: PyOrchestrate.core.agent.state_reports
 
+PyOrchestrate.core.agent.parent_watch
+-------------------------------------
+
+.. automodule:: PyOrchestrate.core.agent.parent_watch
+
 PyOrchestrate.core.agent.description
 ------------------------------------
 
