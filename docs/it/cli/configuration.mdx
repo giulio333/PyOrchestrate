@@ -502,7 +502,8 @@ Il segnale non interrompe il codice degli agent. Viene chiesto loro di fermarsi,
 programmi avviati da un agent, per esempio con `subprocess`.
 
 Un programma che attende altrove, e non in `join()`, riceve direttamente il
-`KeyboardInterrupt`. Chiama `shutdown()` in un `finally`:
+`KeyboardInterrupt`. Lavora in un [blocco `with`](/it/learn/orchestrator/index#avvio-e-arresto),
+che ferma gli agent e lascia proseguire l'eccezione, oppure chiama `shutdown()` in un `finally`:
 
 ```python
 import time

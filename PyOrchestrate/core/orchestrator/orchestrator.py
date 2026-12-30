@@ -7,7 +7,7 @@ import math
 import sys
 import time
 from threading import Event, Lock, RLock, Thread
-from typing import TYPE_CHECKING, List, Optional, TypeAlias
+from typing import TYPE_CHECKING, List, Optional, Self, TypeAlias
 from enum import Enum
 from uuid import uuid4
 
@@ -384,6 +384,17 @@ class Orchestrator(BaseClass):
 
     This centralized approach eliminates event duplication and provides a single point
     of control for system-wide event handling.
+
+    In a ``with`` block it starts at once. When the block ends it waits as `join()`
+    does, or, if an exception is going through, stops as `shutdown()` does:
+
+    ```python
+    with Orchestrator() as orchestrator:
+        orchestrator.apply(JobSpec("report", Report))
+    ```
+
+    A Deployment keeps `join()`, and so the block, waiting until Ctrl+C. Call
+    `shutdown()` in the block to end before.
 
     Attributes:
         memory (OMemory): Memory to store the agents.
@@ -1012,6 +1023,29 @@ class Orchestrator(BaseClass):
         """Return the latest published status of a named workload."""
         return self._controller.inspect(name)
 
+    def wait(self, name: str, timeout: float | None = None) -> WorkloadSnapshot:
+        """Wait until a Job has ended or a Deployment is ready.
+
+        A Job has ended when its open run has, whatever the result: look at
+        ``result`` in the snapshot. A Deployment is ready when it has as many ready
+        replicas as it wants, of any revision: it does not wait for a `rollout`.
+
+        Args:
+            name: The Job or the Deployment.
+            timeout: The most seconds to wait. Without a limit if None.
+
+        Returns:
+            The snapshot that ended the wait. By now the workload may have changed.
+
+        Raises:
+            TimeoutError: If the time is over, with the reason when it is known.
+            KeyError: If no workload has this name, or it is removed meanwhile.
+            ValueError: If the Job has never been run, so there is no end to wait for.
+            RuntimeError: If the orchestrator shuts down before the Deployment is
+                ready. A Job gets the result it ends with.
+        """
+        return self._controller.wait(name, timeout)
+
     def reported_state(self, workload: str | None = None) -> tuple[ReportedState, ...]:
         """Return what the agents said last with ``report_state()``.
 
@@ -1030,8 +1064,30 @@ class Orchestrator(BaseClass):
         return self._reported_states.read(workload)
 
     def _require_admissions(self) -> None:
-        if self._monitor_thread is None or self._controller.closed.is_set():
-            raise RuntimeError("Workload admissions are not open")
+        if self._controller.closed.is_set():
+            raise RuntimeError("Workload admissions are closed")
+        if self._monitor_thread is None:
+            raise RuntimeError(
+                "The orchestrator has not started: call start() first, or work in a "
+                "`with Orchestrator() as orchestrator:` block"
+            )
+
+    def __enter__(self) -> Self:
+        if self._controller.closed.is_set():
+            raise RuntimeError("An orchestrator runs once: create another one")
+        try:
+            self.start()
+        except BaseException:
+            # The constructor has opened a port and some threads already.
+            self.shutdown()
+            raise
+        return self
+
+    def __exit__(self, kind: object, error: object, trace: object) -> None:
+        if kind is None:
+            self.join()
+        else:
+            self._shutdown_interruptibly()
 
     def stop(self) -> None:
         """Close admission and request cooperative stop for admitted attempts."""

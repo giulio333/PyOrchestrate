@@ -96,8 +96,6 @@ open ends as it started, its remaining attempts included.
 Here the first run fails because of a wrong URL, and the second one succeeds:
 
 ```python
-import time
-
 from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator, OutcomeKind
 from PyOrchestrate.agent import BaseThreadAgent
 
@@ -123,12 +121,7 @@ def download(url: str) -> JobSpec:
 orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
 orchestrator.start()
 orchestrator.apply(download("https://example.com/wrong"))
-
-deadline = time.monotonic() + 10
-while orchestrator.workload("download").result is None:
-    assert time.monotonic() < deadline, "the first run did not end"
-    time.sleep(0.1)
-failed = orchestrator.workload("download")
+failed = orchestrator.wait("download", timeout=10)
 assert failed.result is OutcomeKind.FAILED
 print(failed.reason)  # RuntimeError: 404 https://example.com/wrong
 
@@ -169,7 +162,8 @@ a [ConfigMap](/learn/orchestrator/config-maps) are the ones published now.
 
 Each run has a `workload_id` of its own and takes the place of the one before in
 `workload("report")`. The [event history](/advanced/orchestrator-internals/event-bus)
-keeps the events of all. A program that polls for the result of one run should
+keeps the events of all. `wait("report")` returns when the open run has ended, even if
+someone starts another one at once. A program that polls for the result of one run should
 compare the `workload_id` with the one `apply()` or `run_job()` returned.
 
 `run_job` raises a `ValueError`, and the last result is kept, when:

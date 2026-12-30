@@ -82,6 +82,11 @@ PyOrchestrate.core.workloads.controller
 
 .. automodule:: PyOrchestrate.core.workloads.controller
 
+PyOrchestrate.core.workloads.waits
+----------------------------------
+
+.. automodule:: PyOrchestrate.core.workloads.waits
+
 PyOrchestrate.core.workloads.dependencies
 -----------------------------------------
 

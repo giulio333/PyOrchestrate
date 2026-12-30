@@ -503,7 +503,8 @@ The signal does not interrupt the code of the agents. They are asked to stop, so
 agent starts, with `subprocess` for instance, do receive it.
 
 A program that waits somewhere else than in `join()` gets the `KeyboardInterrupt`
-itself. Call `shutdown()` in a `finally`:
+itself. Work in a [`with` block](/learn/orchestrator/index#start-and-stop), which stops
+the agents and lets the exception go on, or call `shutdown()` in a `finally`:
 
 ```python
 import time
