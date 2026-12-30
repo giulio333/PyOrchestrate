@@ -75,6 +75,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `pyorchestrate create` writes the new paths. See
   [Imports](https://pyorchestrate.mintlify.app/learn/introduction/imports), a new page.
 
+- Assigning to a field of a `Config` after passing it to the constructor was ignored: with
+  `config = MyAgent.Config(url="a")` and then `config.url = "b"`, the agent ran with `a`. The
+  last value set now wins, in a `Plugin` container too. **Breaking** in some rare cases. When
+  the `__init__` of a `Config` assigns a field after `super().__init__(**kwargs)`, that value
+  wins over the argument. An argument with the name of a property goes to its setter, and
+  raises `AttributeError` when the property is read-only: it hid the property. An argument
+  that starts with `_` is not in `to_dict()` any more, nor in `pyorchestrate ps`. When a
+  `Plugin` container has an `__init__` of its own, the plugins that only the arguments add
+  start before those it assigns after `super().__init__(**kwargs)`. See
+  [How it works](https://pyorchestrate.mintlify.app/learn/config_and_validation#how-it-works).
+
+- **Breaking**: a misspelled setting is an error, no longer accepted and ignored. The `Config`
+  of an agent or of an orchestrator raises `TypeError` for an argument that neither its class
+  nor a base declares: `unknown setting 'max_worker', did you mean 'max_workers'?`. If you
+  pass a field of your own, declare it in the class, with a default or only with its type:
+  `url: str`. An unknown name in a set of `allowed_commands` raises `ValueError` when the
+  orchestrator is created; it was dropped from the set. See
+  [Built-in vs User-Defined Attributes](https://pyorchestrate.mintlify.app/learn/config_and_validation#built-in-vs-user-defined-attributes).
+
 - A capability can tell an expected error from a bug: raise a `ServiceError`, or a subclass
   with a `reason` of its own such as `out_of_stock`, with a message and optional JSON
   `data`. The caller of `call_service` catches a `ServiceError` and reads `error.reason`

@@ -2,9 +2,8 @@
 The Python snippets in the documentation, checked against the code.
 
 A reader copies these into a project that type-checks them (the annotations
-are shipped, `py.typed`), and a framework `Config` accepts any keyword without
-complaint: an unknown one is stored as a user-defined attribute that nothing
-reads. Snippets drifted in exactly those two ways, so CI checks:
+are shipped, `py.typed`), and a `Config` refuses a keyword it does not declare.
+Snippets drifted in exactly those two ways, so CI checks:
 
 - every `PyOrchestrate` import resolves, fragments included;
 - a name that has a public path is imported from it, in the examples too;

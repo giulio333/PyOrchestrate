@@ -44,11 +44,13 @@ class CountRuns:
 
 
 class CountThread(CountRuns, PeriodicThreadAgent):
-    pass
+    class Config(PeriodicThreadAgent.Config):
+        path: Path
 
 
 class CountProcess(CountRuns, PeriodicProcessAgent):
-    pass
+    class Config(PeriodicProcessAgent.Config):
+        path: Path
 
 
 class RecordAttempt:
@@ -62,11 +64,13 @@ class RecordAttempt:
 
 
 class RecordThread(RecordAttempt, BaseThreadAgent):
-    pass
+    class Config(BaseThreadAgent.Config):
+        path: Path
 
 
 class RecordProcess(RecordAttempt, BaseProcessAgent):
-    pass
+    class Config(BaseProcessAgent.Config):
+        path: Path
 
 
 def wait_for(predicate, timeout=8.0):
