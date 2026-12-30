@@ -22,6 +22,7 @@ from PyOrchestrate._cli_complete import (
     HIDDEN,
     SHELLS,
     commands_of,
+    given_socket,
     print_candidates,
     read_words,
     script,
@@ -853,16 +854,6 @@ class ArgumentParser:
                 args.command = [command_name]
 
 
-def _given_socket(argv: List[str]) -> Optional[str]:
-    """Return the value of ``--socket`` in a command line that cannot be parsed."""
-    for index, word in enumerate(argv):
-        if word == "--socket" and index + 1 < len(argv):
-            return argv[index + 1]
-        if word.startswith("--socket="):
-            return word.partition("=")[2]
-    return None
-
-
 class CLIApplication:
     """Main CLI application class."""
 
@@ -873,8 +864,8 @@ class CLIApplication:
     def run(self, argv: Optional[List[str]] = None) -> None:
         """Run the CLI application."""
         argv = sys.argv[1:] if argv is None else argv
-        if argv and argv[0] == HIDDEN:
-            print_candidates(argv[1:], self.parser)
+        if argv and argv[0] in HIDDEN:
+            print_candidates(argv, self.parser)
             return
         if argv and not argv[0].startswith("-") and argv[0] not in COMMANDS:
             self._refuse(argv[0])
@@ -950,7 +941,7 @@ class CLIApplication:
             return
         given, _, _ = read_words(rest, parser)
         if len(given) < (2 if command == "invoke" else 1):
-            ask = quick_ask(find_address(_given_socket(rest)).url)
+            ask = quick_ask(find_address(given_socket(rest)).url)
             show_hint(hint(names_for(command, ask, *given)), error=True)
 
 

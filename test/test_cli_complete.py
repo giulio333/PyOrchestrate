@@ -98,6 +98,10 @@ def test_names_come_from_the_orchestrator(engine, monkeypatch):
 def test_the_address_may_be_on_the_line(engine):
     address = engine.config.command_zmq_address
     assert complete("cancel", "--socket", address, "") == ["export"]
+    assert complete("cancel", f"--socket={address}", "") == ["export"]
+    assert complete("cancel", f"--socket={address}", "--format", "json", "e") == [
+        "export"
+    ]
 
 
 def test_without_an_orchestrator_it_is_quick_and_silent(capfd):
@@ -133,9 +137,9 @@ needs_bash = pytest.mark.skipif(
 def test_bash_completes(engine, tmp_path):
     program = """
     eval "$(pyorchestrate completion bash)"
-    COMP_WORDS=(pyorchestrate scale "") COMP_CWORD=2; _pyorchestrate
+    COMP_LINE="pyorchestrate scale " COMP_POINT=20; _pyorchestrate pyorchestrate ""
     printf '%s\\n' "${COMPREPLY[@]}"
-    COMP_WORDS=(pyorchestrate wo) COMP_CWORD=1; _pyorchestrate
+    COMP_LINE="pyorchestrate wo" COMP_POINT=16; _pyorchestrate pyorchestrate wo
     printf '%s\\n' "${COMPREPLY[@]}"
     """
     places = [str(Path(sys.executable).parent), os.environ["PATH"]]
@@ -232,3 +236,53 @@ def test_bash_takes_a_name_as_one_word(odd_names, tmp_path, line, words):
 
     assert typed_in_bash(f"pyorchestrate {line}", tmp_path, address) == words
     assert not (tmp_path / "PWNED").exists()
+
+
+@needs_bash
+@pytest.mark.parametrize("option", ["--socket ", "--socket="])
+def test_bash_completes_after_an_address(odd_names, tmp_path, option):
+    address = odd_names.config.command_zmq_address
+    line = f"pyorchestrate scale {option}{address} se\t"
+
+    words = typed_in_bash(line, tmp_path, "tcp://127.0.0.1:1")
+    assert words == ["scale", *f"{option}{address}".split(), "sensor"]
+
+
+@needs_bash
+@pytest.mark.parametrize(
+    ("line", "word"),
+    [
+        # Begun as the completion itself writes it.
+        ("two\\ w\t", "two words"),
+        ("\\$\\(to\t", HOSTILE),
+        # Bash replaces only what comes after the colon.
+        ("site:\t", "site:north"),
+        ("site:no\t", "site:north"),
+    ],
+)
+def test_bash_goes_on_with_a_name_already_begun(odd_names, tmp_path, line, word):
+    address = odd_names.config.command_zmq_address
+    words = typed_in_bash(f"pyorchestrate status {line}", tmp_path, address)
+    assert words == ["status", word]
+
+
+@needs_bash
+@pytest.mark.parametrize(
+    ("line", "words"),
+    [
+        ("logs --grep 'a b' se\t", ["logs", "--grep", "a b", "sensor"]),
+        # What is after the cursor stays: Ctrl+B goes back by one character.
+        ("status se --watch" + "\x02" * 8 + "\t", ["status", "sensor", "--watch"]),
+        # A word with quotes that bash would replace in part, or an address.
+        ("status 'site':\t", ["status", "site:"]),
+        ('status "se\t"', ["status", "se"]),
+        ('status "two w\t"', ["status", "two w"]),
+        ("ps --socket tcp://127.0.0.1:55\t", ["ps", "--socket", "tcp://127.0.0.1:55"]),
+        ("ps --socket=tcp://127.0.0.1:55\t", ["ps", "--socket=tcp://127.0.0.1:55"]),
+    ],
+)
+def test_bash_leaves_the_rest_of_the_line_alone(odd_names, tmp_path, line, words):
+    # Bash offers files where there is no name: with two of them it cannot choose.
+    (tmp_path / "another").touch()
+    address = odd_names.config.command_zmq_address
+    assert typed_in_bash(f"pyorchestrate {line}", tmp_path, address) == words

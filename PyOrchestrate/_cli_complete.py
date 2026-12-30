@@ -2,32 +2,43 @@
 
 The script of each shell calls ``pyorchestrate __complete`` with the words typed so far,
 the last of which is the one to complete. It prints a name for each line, a tab and what
-the name is for.
+the name is for. Bash also splits its words at each ``:``, in the middle of an address: its
+script calls ``__complete_line`` with the line up to the cursor.
 """
 
 import argparse
 from collections.abc import Iterable
+import shlex
 
 from PyOrchestrate._cli_address import find_address
 from PyOrchestrate._cli_help import COMMANDS
 from PyOrchestrate._cli_names import names_for, quick_ask
 
 SHELLS = ("bash", "zsh", "fish")
-HIDDEN = "__complete"
-"""The command the scripts call. It is in no help."""
+WORDS = "__complete"
+LINE = "__complete_line"
+HIDDEN = (WORDS, LINE)
+"""The commands the scripts call. They are in no help."""
 
 _LEVELS = ("debug", "info", "warning", "error")
 
 _SCRIPTS = {
     "bash": r"""# Add this line to ~/.bashrc:  eval "$(pyorchestrate completion bash)"
 _pyorchestrate() {
-    local name
+    local typed kept name
+    typed=${COMP_LINE:0:COMP_POINT}
+    # Bash replaces only $2, what comes after the last : or = of the word.
+    kept=${typed%"$2"}
+    kept=${kept##*[[:space:]]}
     COMPREPLY=()
     while IFS=$'\t' read -r name _; do
         # Bash puts it on the line as it is: a name must not become a command.
         printf -v name '%q' "$name"
+        # Not there if the word was begun with other quotes: it is left alone.
+        [[ $name == *"$kept"* ]] || continue
+        name=${name#*"$kept"}
         COMPREPLY+=("$name")
-    done < <(pyorchestrate __complete "${COMP_WORDS[@]:1:COMP_CWORD}" 2>/dev/null)
+    done < <(pyorchestrate __complete_line "$typed" 2>/dev/null)
 }
 complete -o default -F _pyorchestrate pyorchestrate
 """,
@@ -112,13 +123,29 @@ def read_words(
     return values, seen, waiting
 
 
-def _socket(words: list[str]) -> str | None:
-    for index, word in enumerate(words[:-1]):
-        if word == "--socket":
+def given_socket(words: list[str]) -> str | None:
+    """Return the value of ``--socket`` in a command line that cannot be parsed."""
+    for index, word in enumerate(words):
+        if word == "--socket" and index + 1 < len(words):
             return words[index + 1]
         if word.startswith("--socket="):
             return word.partition("=")[2]
     return None
+
+
+def words_of(line: str) -> list[str]:
+    """Split a line typed in a shell into its words, without what quotes them.
+
+    Args:
+        line: The line up to the cursor. The last word is the one to complete: it is
+            empty after a space.
+
+    Raises:
+        ValueError: A quote is still open.
+    """
+    # A letter more, or an empty last word would be lost.
+    *words, last = shlex.split(line + "x")
+    return [*words, last[:-1]]
 
 
 def candidates(words: list[str], parser: argparse.ArgumentParser) -> dict[str, str]:
@@ -165,18 +192,22 @@ def candidates(words: list[str], parser: argparse.ArgumentParser) -> dict[str, s
         return _starting(map(str, choices), current)
     if values and command != "invoke":
         return {}
-    names = names_for(command, quick_ask(find_address(_socket(typed)).url), *values)
+    address = find_address(given_socket(typed))
+    names = names_for(command, quick_ask(address.url), *values)
     return _starting(names.known, current) if names else {}
 
 
-def print_candidates(words: list[str], parser: argparse.ArgumentParser) -> None:
-    """Carry out ``__complete``. Whatever goes wrong, a prompt is no place to say it.
+def print_candidates(argv: list[str], parser: argparse.ArgumentParser) -> None:
+    """Carry out one of :data:`HIDDEN`. Whatever goes wrong, a prompt is no place to say it.
 
     Args:
-        words: As for :func:`candidates`.
+        argv: The command and what the script gave it.
         parser: The parser of the CLI.
     """
     try:
+        command, *words = argv
+        if command == LINE:
+            words = words_of(words[0])[1:]
         found = candidates(words, parser)
     except Exception:
         return
