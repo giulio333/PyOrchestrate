@@ -177,6 +177,7 @@ def _is_module(name: str) -> bool:
         return False
 
 
+@pytest.mark.slow
 def test_every_complete_snippet_type_checks(tmp_path):
     complete = [s for s in SNIPPETS if s.is_complete]
     files = {}

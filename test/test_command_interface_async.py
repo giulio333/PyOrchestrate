@@ -21,6 +21,8 @@ from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.utilities.messaging import CommandConnection, ServiceMessage
 from test.submitting import free_address
 
+pytestmark = pytest.mark.slow
+
 # Tags of the `act` calls the agent executed, in order.
 ACTED: list[str] = []
 
