@@ -93,14 +93,11 @@ def on_close(self):
 
 ### Non-blocking receives
 
-Pass `blocking=False` to return immediately when no task is queued. The call raises `zmq.error.Again` instead of waiting, so handle it:
+Pass `timeout=0` to return immediately when no task is queued: the call returns `None`. With a longer time, in seconds, it waits that much first. `blocking=False` does not wait either, but raises `zmq.error.Again`.
 
 ```python
-import zmq
-
-try:
-    task = self.plugin.zmq.recv(blocking=False)
-except zmq.error.Again:
+task = self.plugin.zmq.recv(timeout=0)
+if task is None:
     return  # nothing to do this cycle
 ```
 

@@ -74,7 +74,7 @@ Automatic management via the `Plugin` class is recommended for most scenarios. M
 
 ## What the plugins share
 
-[PubSub](/learn/agents/plugins/zeromqpubsub/zeromqpubsub), [ReqRep](/learn/agents/plugins/zeromqreqrep/zeromqreqrep), [PushPull](/learn/agents/plugins/zeromqpushpull/zeromqpushpull), [RouterDealer](/learn/agents/plugins/zeromqrouterdealer/zeromqrouterdealer) and [Pair](/learn/agents/plugins/zeromqpair/zeromqpair) all own exactly one ZeroMQ socket, and they inherit that behaviour from `ZeroMQSocketPlugin`: the `socket` property that raises until `initialize()` has run, `send()` and `recv()` with their `blocking` flag, `setsockopt()`, and the `finalize()` that closes the socket and terminates the context it created.
+[PubSub](/learn/agents/plugins/zeromqpubsub/zeromqpubsub), [ReqRep](/learn/agents/plugins/zeromqreqrep/zeromqreqrep), [PushPull](/learn/agents/plugins/zeromqpushpull/zeromqpushpull), [RouterDealer](/learn/agents/plugins/zeromqrouterdealer/zeromqrouterdealer) and [Pair](/learn/agents/plugins/zeromqpair/zeromqpair) all own exactly one ZeroMQ socket, and they inherit that behaviour from `ZeroMQSocketPlugin`: the `socket` property that raises until `initialize()` has run, `send()` and `recv()`, `setsockopt()`, and the `finalize()` that closes the socket and terminates the context it created.
 
 What each one adds is the part that is genuinely its own:
 
@@ -89,6 +89,32 @@ What each one adds is the part that is genuinely its own:
 [ZeroMQPoller](/learn/agents/plugins/zeromqpoller/zeromqpoller) is not in the table because it owns no socket of its own: it watches the sockets the others expose.
 
 See [/api/plugins](/api/plugins) for the full signatures.
+
+## Wait for a message
+
+`recv()` waits until a message arrives. Nothing interrupts it, so an agent that waits
+there does not notice that it is asked to stop. Give it the most seconds to wait:
+
+```python
+message = self.plugin.zmq.recv(timeout=0.5)
+if message is None:
+    return  # nothing arrived
+```
+
+| Call | When there is no message |
+| --- | --- |
+| `recv()` | Waits without a limit |
+| `recv(timeout=0.5)` | Waits for half a second, then returns `None` |
+| `recv(timeout=0)` | Returns `None` at once |
+| `recv(blocking=False)` | Raises `zmq.error.Again` at once |
+
+A message can be empty, `b""`: compare with `is None`. `recv_multipart()` of
+`ZeroMQRouterDealer` takes the same argument. The time is in seconds, while
+[`ZeroMQPoller.poll()`](/learn/agents/plugins/zeromqpoller/zeromqpoller#choosing-a-timeout)
+takes milliseconds.
+
+After a wait that ended without the reply, a `REQ` socket cannot send: see
+[Request timeout](/learn/agents/plugins/zeromqreqrep/zeromqreqrep#request-timeout).
 
 ## When a plugin cannot start
 

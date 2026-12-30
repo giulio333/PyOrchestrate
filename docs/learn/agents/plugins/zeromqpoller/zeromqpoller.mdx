@@ -71,6 +71,8 @@ class PollingAgent(LoopingProcessAgent):
 | `0` | Returns immediately — a pure non-blocking check. |
 | *n* | Waits up to *n* milliseconds. |
 
+These are milliseconds, while [`recv(timeout=...)`](/learn/agents/plugins/communication-plugins#wait-for-a-message) of the other plugins takes seconds.
+
 <Tip>
 Inside an agent loop, prefer a finite timeout over `None`. A blocked `poll()` ignores the agent's stop event, so the agent only shuts down after the next message arrives — which may be never. A short timeout keeps the loop responsive at negligible cost.
 </Tip>

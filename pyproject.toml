@@ -164,6 +164,7 @@ files = [
     "PyOrchestrate",
     "test/typing_agent_shape.py",
     "test/typing_config_fields.py",
+    "test/typing_receiving.py",
 ]
 python_version = "3.11"
 check_untyped_defs = true

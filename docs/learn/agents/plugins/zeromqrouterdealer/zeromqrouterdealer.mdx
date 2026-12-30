@@ -66,7 +66,9 @@ class DealerAgent(PeriodicProcessAgent):
 
     def runner(self):
         self.plugin.zmq.send(b"Hello router")
-        self.logger.info(f"Reply: {self.plugin.zmq.recv().decode()}")
+        reply = self.plugin.zmq.recv(timeout=0.5)
+        if reply is not None:
+            self.logger.info(f"Reply: {reply.decode()}")
 ```
 
 <Tip title="Set an explicit identity">
@@ -87,14 +89,11 @@ A `ROUTER` silently discards a message addressed to an identity it does not know
 
 ### Non-blocking operation
 
-Both `recv_multipart()` and `recv()` accept `blocking=False` and raise `zmq.error.Again` when nothing is available. In a `cycle()` that runs continuously this is usually what you want, so the agent stays responsive to its stop event:
+Both `recv_multipart()` and `recv()` take a `timeout` in seconds, and return `None` when nothing arrives in that time. In a `cycle()` that runs continuously this is usually what you want, so the agent stays responsive to its stop event. With `blocking=False` they do not wait, and raise `zmq.error.Again`.
 
 ```python
-import zmq
-
-try:
-    parts = self.plugin.zmq.recv_multipart(blocking=False)
-except zmq.error.Again:
+parts = self.plugin.zmq.recv_multipart(timeout=0.5)
+if parts is None:
     return
 ```
 

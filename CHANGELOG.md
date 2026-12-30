@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `recv()` of the ZeroMQ plugins, and `recv_multipart()` of `ZeroMQRouterDealer`, take a
+  `timeout` in seconds: `recv(timeout=0.5)` returns `None` when nothing arrives in time, and
+  0 does not wait. Without it they are as before. A plugin of yours that extends
+  `ZeroMQSocketPlugin` and has a `recv(blocking)` of its own works as before too, but a type
+  checker asks it to take `timeout`. See
+  [Wait for a message](https://pyorchestrate.mintlify.app/learn/agents/plugins/communication-plugins#wait-for-a-message).
+
 - `AsyncProcessAgent` and `AsyncThreadAgent` are for libraries that use `async`. The work goes
   in `async def routine()`; `setup()`, `on_close()` and the capabilities are `async def` too,
   and all of them run in one `asyncio` event loop, where `call_service()` and

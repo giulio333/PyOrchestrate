@@ -110,15 +110,14 @@ class DealerAgent(PeriodicProcessAgent):
         self.logger.info(f"Dealer {self.config.dealer_id} sending: {message}")
         self.plugin.zmq.send(message.encode())
 
-        # Wait a moment for response
-        time.sleep(0.1)
-
         # Receive response from router
-        try:
-            response = self.plugin.zmq.recv(blocking=False).decode()
-            self.logger.info(f"Dealer {self.config.dealer_id} received: {response}")
-        except Exception:
+        response = self.plugin.zmq.recv(timeout=0.5)
+        if response is None:
             self.logger.warning(f"Dealer {self.config.dealer_id} no response received")
+        else:
+            self.logger.info(
+                f"Dealer {self.config.dealer_id} received: {response.decode()}"
+            )
 
         self.config.counter += 1
 

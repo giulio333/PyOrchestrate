@@ -18,16 +18,18 @@ class RequestAgent(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        self.logger.info("Sending message")
-        self.plugin.zmq.send(f"Message {self.config.counter}".encode())
-        response = self.plugin.zmq.recv()
+        last = self.config.counter == self.config.limit
+        message = "END" if last else f"Message {self.config.counter}"
+        self.logger.info(f"Sending: {message}")
+        self.plugin.zmq.send(message.encode())
+
+        response = self.plugin.zmq.recv(timeout=5)
+        if response is None:
+            # A REQ socket cannot send again without the reply: the agent ends here,
+            # and another attempt would open a new socket.
+            raise TimeoutError("No reply within 5 seconds")
         self.logger.info(f"Received response: {response.decode()}")
         self.config.counter += 1
-
-    def on_close(self):
-        self.plugin.zmq.send(b"END")
-        response = self.plugin.zmq.recv()
-        self.logger.info(f"Received final response: {response.decode()}")
 
 
 class ReplyAgent(LoopingProcessAgent):

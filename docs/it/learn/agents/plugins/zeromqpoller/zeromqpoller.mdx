@@ -71,6 +71,8 @@ class PollingAgent(LoopingProcessAgent):
 | `0` | Ritorna immediatamente, senza bloccare. |
 | *n* | Attende fino a *n* millisecondi. |
 
+Sono millisecondi, mentre [`recv(timeout=...)`](/it/learn/agents/plugins/communication-plugins#attendere-un-messaggio) degli altri plugin usa i secondi.
+
 <Tip>
 Nel ciclo di un agent preferisci un timeout finito a `None`. Una `poll()` bloccata ignora l'evento di arresto: l'agent si chiude solo all'arrivo del messaggio successivo, che potrebbe non arrivare mai. Un timeout breve mantiene reattivo il ciclo con un costo trascurabile.
 </Tip>

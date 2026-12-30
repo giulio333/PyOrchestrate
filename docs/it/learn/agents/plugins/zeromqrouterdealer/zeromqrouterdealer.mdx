@@ -66,7 +66,9 @@ class DealerAgent(PeriodicProcessAgent):
 
     def runner(self):
         self.plugin.zmq.send(b"Hello router")
-        self.logger.info(f"Reply: {self.plugin.zmq.recv().decode()}")
+        reply = self.plugin.zmq.recv(timeout=0.5)
+        if reply is not None:
+            self.logger.info(f"Reply: {reply.decode()}")
 ```
 
 <Tip title="Imposta un'identità esplicita">
@@ -87,14 +89,11 @@ Un `ROUTER` scarta senza segnalazioni un messaggio indirizzato a un'identità sc
 
 ### Operazioni non bloccanti
 
-Sia `recv_multipart()` sia `recv()` accettano `blocking=False` e sollevano `zmq.error.Again` quando non c'è nulla di disponibile. In un `cycle()` continuo è generalmente la scelta adatta per mantenere l'agent reattivo all'evento di arresto:
+Sia `recv_multipart()` sia `recv()` accettano un `timeout` in secondi e restituiscono `None` quando in quel tempo non arriva nulla. In un `cycle()` continuo è generalmente la scelta adatta per mantenere l'agent reattivo all'evento di arresto. Con `blocking=False` non attendono e sollevano `zmq.error.Again`.
 
 ```python
-import zmq
-
-try:
-    parts = self.plugin.zmq.recv_multipart(blocking=False)
-except zmq.error.Again:
+parts = self.plugin.zmq.recv_multipart(timeout=0.5)
+if parts is None:
     return
 ```
 

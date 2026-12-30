@@ -28,7 +28,9 @@ class RequesterAgent(BaseProcessAgent):
 
     def execute(self):
         self.plugin.zmq.send("Hello, Server!".encode())
-        reply = self.plugin.zmq.recv()
+        reply = self.plugin.zmq.recv(timeout=5)
+        if reply is None:
+            raise TimeoutError("no reply within 5 seconds")
         self.logger.info(f"Received reply: {reply.decode()}")
 ```
 
@@ -56,7 +58,21 @@ class ReplierAgent(PeriodicProcessAgent):
 
 ### Timeout della richiesta
 
-Il requester potrebbe non ricevere una risposta se il server è fermo o non risponde. Puoi impostare un timeout e riprovare se necessario.
+Il requester potrebbe non ricevere una risposta, perché il server è fermo o lento. Con un `timeout`, in secondi, `recv()` smette di attendere e restituisce `None`.
+
+A quel punto il socket non può inviare: ZeroMQ aspetta ancora la risposta e `send()` solleva `zmq.error.ZMQError: Operation cannot be accomplished in current state`. Scegli che cosa fare:
+
+- Chiama di nuovo `recv(timeout=...)`, se la risposta può essere solo in ritardo.
+- Solleva un'eccezione, come sopra. Il tentativo fallisce e il successivo apre un socket nuovo.
+- Invia comunque un'altra richiesta. ZeroMQ lo permette se imposti due opzioni prima della prima, e scarta la risposta che arriva troppo tardi:
+
+```python
+import zmq
+
+def setup(self):
+    self.plugin.zmq.setsockopt(zmq.REQ_RELAXED, 1)
+    self.plugin.zmq.setsockopt(zmq.REQ_CORRELATE, 1)
+```
 
 ### Perdita di messaggi
 
