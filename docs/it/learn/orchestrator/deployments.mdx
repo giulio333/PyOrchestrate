@@ -6,7 +6,7 @@ description: Mantieni il numero desiderato di repliche e aggiorna i template deg
 Un Deployment mantiene il numero desiderato di repliche di un template di agent. Questo esempio avvia due repliche su thread, attende che siano pronte e poi riduce a zero le repliche del Deployment.
 
 ```python
-from time import monotonic, sleep
+from time import sleep
 
 from PyOrchestrate import DeploymentSpec, Orchestrator
 from PyOrchestrate.agent import LoopingThreadAgent
@@ -18,22 +18,11 @@ class Worker(LoopingThreadAgent):
         sleep(0.1)
 
 
-orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-orchestrator.start()
-
-try:
+with Orchestrator(Orchestrator.Config(enable_command_interface=False)) as orchestrator:
     orchestrator.apply(DeploymentSpec("workers", Worker, replicas=2))
-
-    deadline = monotonic() + 5
-    while orchestrator.workload("workers").ready < 2:
-        if monotonic() >= deadline:
-            raise TimeoutError("Workers did not become ready")
-        sleep(0.05)
+    orchestrator.wait("workers", timeout=5)
 
     orchestrator.scale("workers", 0)
-    orchestrator.join()
-finally:
-    orchestrator.shutdown()
 ```
 
 `apply()` imposta il numero desiderato e il template. Senza `replicas` il numero è 1. Usa `scale(name, replicas)` per cambiare solo il numero di repliche. Riducendolo a zero, le partenze in sospeso vengono revocate e ai tentativi ammessi viene richiesto un arresto cooperativo. Usa `RunMode.DAEMON` se il motore deve rimanere disponibile per successive richieste di scaling anche quando è inattivo.

@@ -18,14 +18,13 @@ class ReportAgent(BaseThreadAgent):
         super().execute()
         self.logger.info("Generating report")
 
-orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-orchestrator.start()
-orchestrator.apply(JobSpec("report", ReportAgent))
-orchestrator.join()
+with Orchestrator(Orchestrator.Config(enable_command_interface=False)) as orchestrator:
+    orchestrator.apply(JobSpec("report", ReportAgent))
+
 print(orchestrator.workload("report").result)
 ```
 
-`JobSpec` dà un nome al Job, indica quale agent usare e ne descrive l'esecuzione. `start()` avvia l'orchestrator e `apply()` gli affida il Job. Con la configurazione predefinita, `join()` attende che le attività siano terminate e arresta l'orchestrator. Infine, `workload("report").result` mostra il risultato del Job.
+`JobSpec` dà un nome al Job, indica quale agent usare e ne descrive l'esecuzione. L'orchestrator parte all'inizio del blocco `with`, e `apply()` gli affida il Job. Alla fine del blocco, con la configurazione predefinita, attende che le attività siano terminate e si arresta. Infine, `workload("report").result` mostra il risultato del Job.
 
 ## Configurare l'agent
 
@@ -63,10 +62,16 @@ Puoi leggere lo stato di un singolo workload con `workload(name)` oppure ottener
 ```python
 orchestrator.cancel("report")       # Request cancellation of the Job
 orchestrator.run_job("report")      # Run it again, once it has ended
-orchestrator.scale("workers", 2)   # Request two Deployment replicas
+orchestrator.scale("workers", 2)    # Request two Deployment replicas
+orchestrator.wait("workers", 30)    # Wait for them, 30 seconds at most
 ```
 
-Queste chiamate si riferiscono a workload già applicati a un orchestrator in esecuzione. Accettare una richiesta non significa che l'operazione sia già conclusa: gli agent vengono avviati e arrestati in modo asincrono. Usa `workload(name)` per verificare lo stato aggiornato.
+Queste chiamate si riferiscono a workload già applicati a un orchestrator in esecuzione. Accettare una richiesta non significa che l'operazione sia già conclusa: gli agent vengono avviati e arrestati in modo asincrono. Usa `workload(name)` per verificare lo stato aggiornato, oppure attendilo con `wait(name, timeout)`:
+
+- per un Job, finché la sua esecuzione non è terminata. Lo snapshot restituito ha il `result`: un fallimento non è un'eccezione;
+- per un Deployment, finché non sono pronte tutte le repliche desiderate. Non segue un [rollout](/it/learn/orchestrator/deployments#distribuire-una-revisione).
+
+Se il tempo scade solleva `TimeoutError`, con il motivo quando è noto.
 
 Per avviare un workload solo quando altri sono pronti o conclusi, usa [`depends_on`](/it/learn/orchestrator/dependencies).
 
@@ -78,12 +83,18 @@ Ogni tentativo riceve copie indipendenti della configurazione e dei plugin. Per 
 
 Una volta assegnato a un Job o a un Deployment, un nome mantiene quel tipo, e il suo stato rimane disponibile, finché non [rimuovi il workload](/it/learn/orchestrator/deployments#rimuovere-un-workload).
 
+## Avvio e arresto
+
+Un blocco `with` chiama `start()` all'inizio e `join()` alla fine. Se un'eccezione esce dal blocco, gli agent vengono fermati e l'eccezione prosegue. Un Deployment non ha una fine, quindi il blocco di un programma che ne ha uno termina con Ctrl+C, o quando il programma chiama `shutdown()` al suo interno.
+
+Puoi anche chiamare tu `start()`, `join()` e `shutdown()`, per esempio quando appartengono a parti diverse di un programma.
+
 ## Capacità e arresto
 
 Ogni tentativo ammesso occupa uno slot worker dalla costruzione fino alla terminazione effettiva, anche durante l'arresto. La readiness è un attributo di un tentativo attivo e controlla le [chiamate alle capability](/it/learn/agents/capabilities). Le attività in coda vengono ammesse in ordine quando si liberano slot. Quelle che aspettano una [dipendenza](/it/learn/orchestrator/dependencies) non sono ancora in coda. Dopo una terminazione regolare, le repliche di un Deployment vengono sostituite dopo almeno 250 ms. I tentativi falliti usano un backoff esponenziale da un secondo fino a un massimo di 5 minuti, e riparte da capo dopo un tentativo rimasto pronto per 10 minuti.
 
 In modalità `STOP_ON_EMPTY`, `join()` abilita l'uscita automatica. Il motore rimane attivo finché esistono target accettati, Job non conclusi, attività in coda, retry in attesa o slot occupati. In modalità `DAEMON`, usa `stop()`, `shutdown()` o il comando di shutdown per chiudere l'ammissione. `shutdown()` attende la conclusione dei tentativi entro il tempo configurato e restituisce i nomi dei thread ancora attivi o degli avvii non completati. Questi tentativi occupano i propri slot fino alla conclusione.
 
-Con Ctrl+C, `join()` ferma gli agent e ritorna, senza sollevare `KeyboardInterrupt`. Un programma che attende altrove deve chiamare `shutdown()`: vedi [Interrompere dal terminale](/it/cli/configuration#interrompere-dal-terminale).
+Con Ctrl+C, `join()` ferma gli agent e ritorna, senza sollevare `KeyboardInterrupt`. Un programma che attende altrove deve lavorare in un blocco `with`, oppure chiamare `shutdown()`: vedi [Interrompere dal terminale](/it/cli/configuration#interrompere-dal-terminale).
 
 Consulta anche i [comandi runtime](/it/cli/runtime-commands) e la [reference API Python](/api/orchestrator), disponibile in inglese.

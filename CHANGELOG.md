@@ -209,6 +209,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   chosen. In that event `source` and `caller` take the place of `client`. See
   [History](https://pyorchestrate.mintlify.app/learn/agents/capabilities#history).
 
+- `with Orchestrator() as orchestrator:` starts the orchestrator and, when the block ends,
+  waits as `join()` does. If an exception leaves the block the agents are stopped, and it
+  goes on. A program with a Deployment stays in the block until Ctrl+C, or until it calls
+  `shutdown()`. The project made by `pyorchestrate create` uses it. See
+  [Start and stop](https://pyorchestrate.mintlify.app/learn/orchestrator/index#start-and-stop).
+
+- `Orchestrator.wait(name, timeout)` waits until a Job has ended or all the replicas of a
+  Deployment are ready, and returns the snapshot. When the time is over it raises
+  `TimeoutError` with the reason, such as `ConnectionError: db down`. It takes the place of
+  a loop that looks at `workload(name)`. See
+  [Manage workloads](https://pyorchestrate.mintlify.app/learn/orchestrator/index#manage-workloads).
+
+- `apply()` on an orchestrator that has not started says to call `start()` or to use a `with`
+  block. It said `Workload admissions are not open`.
+
 - The Map tells the calls that end with an error: for 5 seconds the line is red, with `✕` and
   how many failed, or amber, with `!` and how many ended with an expected error. The sentence
   of each part keeps the numbers and the last message, and the page of a workload has them

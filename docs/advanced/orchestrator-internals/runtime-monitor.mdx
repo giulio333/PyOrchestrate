@@ -36,7 +36,7 @@ counts it as active. A longer interval saves a little CPU, and delays by up to i
 - the retry of a Job, the replacement of a replica and each step of a rollout;
 - the end of a `cancel()`, of a `remove()` and of a `scale()` to fewer replicas;
 - the workloads that depend on the one that ended;
-- the return of `join()` with `RunMode.STOP_ON_EMPTY`;
+- the return of `join()` with `RunMode.STOP_ON_EMPTY`, and of `wait()` on a Job;
 - the `AGENT_TERMINATED` and `AGENT_ERROR` events, in the callbacks and in the history;
 - the `502` answer to the calls in progress on an agent that crashed;
 - the report of a startup that exceeds `agent_start_timeout`.
