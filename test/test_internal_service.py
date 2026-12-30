@@ -29,6 +29,8 @@ from PyOrchestrate.core.messages import Heartbeat
 from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from test.test_workload_lifecycle import wait_for
 
+pytestmark = pytest.mark.slow
+
 
 @contextmanager
 def running_engine(max_workers=4, **config):

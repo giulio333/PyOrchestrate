@@ -21,8 +21,12 @@ from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate.core.utilities.messaging import CommandConnection, ServiceMessage
 from test.submitting import free_address
 
+pytestmark = pytest.mark.slow
+
 # Tags of the `act` calls the agent executed, in order.
 ACTED: list[str] = []
+# Set by a `wait` call when the agent starts it.
+WAITING = threading.Event()
 
 
 class Slow(LoopingThreadAgent):
@@ -32,6 +36,7 @@ class Slow(LoopingThreadAgent):
 
     @capability(description="Sleep, then answer.", timeout=30.0)
     def wait(self, seconds: float) -> str:
+        WAITING.set()
         time.sleep(seconds)
         return "done"
 
@@ -68,7 +73,6 @@ def serving(**config: Any) -> Iterator[tuple[Orchestrator, str]]:
             run_mode=RunMode.DAEMON,
             enable_command_interface=True,
             command_zmq_address=address,
-            check_interval=0.1,
             **config,
         ),
         name="async_commands_orchestrator",
@@ -119,6 +123,14 @@ class Call:
         assert not self._thread.is_alive(), "the request did not return in time"
 
 
+def keep_busy(address: str, seconds: float) -> Call:
+    """Call `wait` on the agent `slow`, and return once the agent has started it."""
+    WAITING.clear()
+    call = Call(address, "invoke", ["slow", "wait", {"seconds": seconds}])
+    assert WAITING.wait(10), "the call never started"
+    return call
+
+
 @pytest.fixture
 def orch() -> Iterator[str]:
     with serving() as (_, address):
@@ -126,15 +138,14 @@ def orch() -> Iterator[str]:
 
 
 def test_ps_answers_while_a_slow_invoke_runs(orch):
-    slow = Call(orch, "invoke", ["slow", "wait", {"seconds": 2}])
-    time.sleep(0.2)
+    slow = keep_busy(orch, 2)
 
     started = time.monotonic()
     response = send(orch, "ps")
     elapsed = time.monotonic() - started
 
     assert response["status"] == "success"
-    assert elapsed < 0.5
+    assert elapsed < 1.5  # The call takes 2.
     slow.join(timeout=10)
     assert slow.response is not None
     assert slow.response["data"]["result"] == "done"
@@ -157,8 +168,7 @@ def test_an_answer_does_not_wait_for_the_next_poll(monkeypatch):
 
 
 def test_stop_of_the_busy_agent_is_accepted_during_its_call(orch):
-    slow = Call(orch, "invoke", ["slow", "wait", {"seconds": 2}])
-    time.sleep(0.2)
+    slow = keep_busy(orch, 2)
 
     started = time.monotonic()
     response = send(orch, "scale_workload", ["slow", 0])
@@ -174,8 +184,7 @@ def test_stop_of_the_busy_agent_is_accepted_during_its_call(orch):
 
 
 def test_concurrent_invokes_get_their_own_answers(orch):
-    slow = Call(orch, "invoke", ["slow", "wait", {"seconds": 1}])
-    time.sleep(0.2)
+    slow = keep_busy(orch, 1)
     fast = Call(orch, "invoke", ["sensors", "current"])
 
     slow.join(timeout=10)
@@ -223,8 +232,7 @@ def test_the_answer_to_an_invoke_names_its_request(orch, args, status):
 def test_a_call_that_expires_in_line_never_starts():
     ACTED.clear()
     with serving() as (orchestrator, address):
-        busy = Call(address, "invoke", ["slow", "wait", {"seconds": 2.5}])
-        time.sleep(0.2)
+        busy = keep_busy(address, 2.5)
         # One with a budget of 0.3 s, one with the timeout of `act`, a second.
         budget = Call(address, "invoke", ["slow", "act", {"tag": "budget"}, 0.3])
         own_timeout = Call(address, "invoke", ["slow", "act", {"tag": "own"}])
@@ -305,8 +313,7 @@ def test_an_answer_that_fails_does_not_lose_the_others(monkeypatch):
 
 def test_shutdown_answers_every_client():
     with serving(agent_stop_timeout=0.5) as (orchestrator, address):
-        calls = [Call(address, "invoke", ["slow", "wait", {"seconds": 3.0}])]
-        time.sleep(0.2)
+        calls = [keep_busy(address, 3.0)]
         calls += [
             Call(address, "invoke", ["slow", "act", {"tag": "x"}, 9.0])
             for _ in range(5)
@@ -348,7 +355,6 @@ if __name__ == "__main__":
             run_mode=RunMode.DAEMON,
             enable_command_interface=True,
             command_zmq_address="{address}",
-            check_interval=0.1,
             agent_stop_timeout=2.0,
         ),
         name="shutdown_orchestrator",

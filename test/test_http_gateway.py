@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from http.client import HTTPConnection
 import json
+import math
 import multiprocessing
 import os
 from pathlib import Path
@@ -19,6 +20,7 @@ import uvicorn
 from PyOrchestrate import AgentTemplate, DeploymentSpec, ServiceSpec
 from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.capabilities import ServiceError, capability
+from PyOrchestrate.core.orchestrator.event_store import CAPABILITY_INVOKED
 from PyOrchestrate.web_interface.gateway import RouteSpec, create_gateway_app
 from test.test_internal_service import running_engine
 from test.test_workload_lifecycle import wait_for
@@ -501,6 +503,24 @@ def test_gateway_service_errors_and_replica_replacement(engine):
         error_response(invoke(port), 503, "service_unavailable")
 
 
+def test_a_result_that_is_not_finite_is_a_failed_call(engine):
+    class Stats(Worker):
+        @capability(description="Average response time")
+        def average(self) -> float:
+            return math.nan
+
+    engine.apply_service(ServiceSpec("reports", "worker"))
+    deploy(engine, "worker", Stats)
+    with serve(create_gateway_app(engine, [path_route("average")])) as port:
+        error_response(invoke(port, name="average"), 500, "invocation_failed")
+
+    # The caller is not told why: the history is.
+    store = engine.event_bus.event_store
+    (event,) = wait_for(lambda: store.last(10, event_name=CAPABILITY_INVOKED))
+    assert event.data["outcome"] == "500"
+    assert "at 'result': nan is not a finite number" in event.data["error"]
+
+
 def test_an_expected_error_that_cannot_be_written_keeps_the_form(engine):
     class Odd(Worker):
         @capability(description="Raise what UTF-8 has not")
@@ -532,6 +552,7 @@ def test_an_expected_error_is_told_whole(engine):
             )
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("capability_timeout, gateway_timeout", [(1.5, 5), (5, 1.5)])
 def test_gateway_timeout_keeps_execution_reserved_and_drops_late_reply(
     engine, capability_timeout, gateway_timeout
@@ -624,6 +645,7 @@ def run_exit_scenario(directory):
             assert (directory / "invoked").read_text() == "crash\n"
 
 
+@pytest.mark.slow
 def test_gateway_replica_exit_is_not_replayed(tmp_path):
     result = subprocess.run(
         [sys.executable, "-m", "test.test_http_gateway", str(tmp_path)],
@@ -661,6 +683,29 @@ def test_orchestrator_owns_gateway_listener():
             socket.create_connection((host, port), timeout=1)
     finally:
         orchestrator.shutdown()
+
+
+def test_missing_web_extra_names_the_install_command():
+    code = (
+        "import sys; sys.modules['fastapi'] = None\n"
+        "from PyOrchestrate import GatewayConfig, Orchestrator, RouteSpec\n"
+        "route = RouteSpec('reports', path='/reports', capabilities=['identity'])\n"
+        "gateway = GatewayConfig(routes=(route,), port=0)\n"
+        "orchestrator = Orchestrator(Orchestrator.Config(\n"
+        "    enable_command_interface=False, gateway=gateway))\n"
+        "try: orchestrator.start()\n"
+        "except RuntimeError as error: print(error)\n"
+        "finally: orchestrator.shutdown()\n"
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=30
+    )
+
+    assert (
+        'pip install "PyOrchestrate[web] @ '
+        'git+https://github.com/giulio333/PyOrchestrate.git"'
+    ) in result.stdout, result.stderr
 
 
 def test_gateway_bind_failure_can_retry_start():

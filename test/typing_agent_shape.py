@@ -7,8 +7,8 @@ project, including where the framework takes an agent class: `AgentEntry`,
 `OMemory.add_agent` and the lifecycle manager all expect
 `type[AgentProtocol]`.
 
-Every hook calls `super()` first, as the conventions require: an abstract hook
-whose body is trivial makes that call a `safe-super` error in annotated code.
+Every hook calls `super()`, as many agents do: an abstract hook whose body is
+trivial makes that call a `safe-super` error in annotated code.
 """
 
 from typing import TYPE_CHECKING
@@ -111,6 +111,8 @@ if TYPE_CHECKING:
         JobSpec("template", AgentTemplate(Sensor, Sensor.Config(threshold=5)), 2),
         DeploymentSpec("class", ThreadSensor, replicas=2),
         DeploymentSpec(name="template", template=AgentTemplate(Pool), replicas=1),
+        JobSpec("inputs", Job, config=Job.Config(), plugin=Job.Plugin()),
+        DeploymentSpec("inputs", Sensor, config=Sensor.Config(threshold=5)),
     ]
     # A spec made from a class still reads as a template.
     template: AgentTemplate = JobSpec("class", Sensor).template

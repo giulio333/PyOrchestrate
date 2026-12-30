@@ -28,11 +28,9 @@ print(orchestrator.workload("report").result)
 
 ## Configurare l'agent
 
-Una classe di agent passata da sola usa le impostazioni predefinite. Per cambiarle, o per dare all'agent dei plugin o i valori di una [ConfigMap](/it/learn/orchestrator/config-maps), racchiudi la classe in un `AgentTemplate`:
+Una classe di agent passata da sola usa le impostazioni predefinite. Per cambiarle, passa una `config`:
 
 ```python
-from PyOrchestrate import AgentTemplate
-
 class TitledReport(BaseThreadAgent):
     class Config(BaseThreadAgent.Config):
         title: str = "Report"
@@ -44,7 +42,17 @@ class TitledReport(BaseThreadAgent):
         self.logger.info(f"Generating {self.config.title}")
 
 config = TitledReport.Config(title="Sales")
-orchestrator.apply(JobSpec("sales", AgentTemplate(TitledReport, config)))
+orchestrator.apply(JobSpec("sales", TitledReport, config=config))
+```
+
+Un `plugin` e i valori di una [ConfigMap](/it/learn/orchestrator/config-maps), con `config_refs`, vanno nello stesso punto, e tutti e tre funzionano anche in una `DeploymentSpec`. Quando più workload li condividono, mettili una volta sola in un [`AgentTemplate`](/api/orchestrator) e passalo al posto della classe:
+
+```python
+from PyOrchestrate import AgentTemplate
+
+template = AgentTemplate(TitledReport, config)
+orchestrator.apply(JobSpec("first", template))
+orchestrator.apply(JobSpec("second", template))
 ```
 
 ## Controllare i workload

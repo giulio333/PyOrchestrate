@@ -23,8 +23,6 @@ from PyOrchestrate.mcp_server.server import tool_name  # noqa: E402
 from test.submitting import free_address  # noqa: E402
 from test.test_workload_lifecycle import Finite  # noqa: E402
 
-ADDRESS = "tcp://127.0.0.1:5671"
-NOBODY = "tcp://127.0.0.1:5669"
 READ_TOOLS = {
     "list_agents",
     "agent_status",
@@ -72,8 +70,8 @@ def running(orchestrator: Orchestrator):
 
 
 @pytest.fixture
-def orchestrator():
-    yield from running(make_orchestrator(ADDRESS))
+def orchestrator(address):
+    yield from running(make_orchestrator(address))
 
 
 def list_tools(server):
@@ -90,53 +88,52 @@ def call(server, name: str, arguments: dict):
     return json.loads(result.content[0].text)
 
 
-def test_read_only_tools_are_listed(orchestrator):
-    assert tool_names(create_server(ADDRESS)) == READ_TOOLS
+def test_read_only_tools_are_listed(orchestrator, address):
+    assert tool_names(create_server(address)) == READ_TOOLS
 
 
-def test_read_only_tools_are_annotated_as_read_only(orchestrator):
-    for tool in list_tools(create_server(ADDRESS)):
+def test_read_only_tools_are_annotated_as_read_only(orchestrator, address):
+    for tool in list_tools(create_server(address)):
         assert tool.annotations.read_only_hint is True
 
 
-def test_list_agents_returns_registered_agent(orchestrator):
-    result = call(create_server(ADDRESS), "list_agents", {})
+def test_list_agents_returns_registered_agent(orchestrator, address):
+    result = call(create_server(address), "list_agents", {})
 
     assert "worker" in json.dumps(result)
 
 
-def test_agent_status_of_unknown_agent_is_tool_error(orchestrator):
+def test_agent_status_of_unknown_agent_is_tool_error(orchestrator, address):
     with pytest.raises(ToolError, match="ghost"):
-        call(create_server(ADDRESS), "agent_status", {"name": "ghost"})
+        call(create_server(address), "agent_status", {"name": "ghost"})
 
 
-def test_agent_status_without_name_describes_the_orchestrator(orchestrator):
-    result = call(create_server(ADDRESS), "agent_status", {})
+def test_agent_status_without_name_describes_the_orchestrator(orchestrator, address):
+    result = call(create_server(address), "agent_status", {})
 
-    assert result["command_zmq_address"] == ADDRESS
+    assert result["command_zmq_address"] == address
 
 
-def test_history_rejects_out_of_range_last(orchestrator):
-    server = create_server(ADDRESS)
+def test_history_rejects_out_of_range_last(orchestrator, address):
+    server = create_server(address)
     for bad in (0, 1001):
         with pytest.raises(ToolError):
             call(server, "history", {"last": bad})
 
 
-def test_history_filters_by_agent(orchestrator):
-    result = call(create_server(ADDRESS), "history", {"agent": "worker", "last": 20})
+def test_history_filters_by_agent(orchestrator, address):
+    result = call(create_server(address), "history", {"agent": "worker", "last": 20})
 
     assert result["events"]
     assert all(event["agent"] == "worker" for event in result["events"])
 
 
-PROD_ADDRESS = "tcp://127.0.0.1:5672"
 CONTROL_TOOLS = {"scale_workload", "cancel_job", "run_job"}
 
 
 @pytest.fixture
-def production_orchestrator():
-    yield from running(make_orchestrator(PROD_ADDRESS, allowed_commands="production"))
+def production_orchestrator(address):
+    yield from running(make_orchestrator(address, allowed_commands="production"))
 
 
 def status(server, name: str) -> dict:
@@ -152,12 +149,14 @@ def wait_until(predicate, timeout: float) -> None:
     raise AssertionError(f"condition not met within {timeout}s")
 
 
-def test_control_tools_hidden_without_allow_control(orchestrator):
-    assert not tool_names(create_server(ADDRESS)) & CONTROL_TOOLS
+def test_control_tools_hidden_without_allow_control(orchestrator, address):
+    assert not tool_names(create_server(address)) & CONTROL_TOOLS
 
 
-def test_control_tools_listed_with_allow_control_and_not_read_only(orchestrator):
-    tools = list_tools(create_server(ADDRESS, allow_control=True))
+def test_control_tools_listed_with_allow_control_and_not_read_only(
+    orchestrator, address
+):
+    tools = list_tools(create_server(address, allow_control=True))
     control = {tool.name: tool for tool in tools if tool.name in CONTROL_TOOLS}
 
     assert set(control) == CONTROL_TOOLS
@@ -170,17 +169,17 @@ def test_control_tools_listed_with_allow_control_and_not_read_only(orchestrator)
     assert control["run_job"].annotations.idempotent_hint is not True
 
 
-def test_control_denied_by_orchestrator_is_tool_error(production_orchestrator):
-    server = create_server(PROD_ADDRESS, allow_control=True)
+def test_control_denied_by_orchestrator_is_tool_error(production_orchestrator, address):
+    server = create_server(address, allow_control=True)
 
     with pytest.raises(ToolError, match="403"):
         call(server, "cancel_job", {"name": "worker"})
 
 
-def test_run_job_runs_an_ended_job_again(orchestrator):
+def test_run_job_runs_an_ended_job_again(orchestrator, address):
     orchestrator.apply(JobSpec("report", AgentTemplate(Finite)))
     wait_until(lambda: orchestrator.workload("report").result is not None, timeout=5)
-    server = create_server(ADDRESS, allow_control=True)
+    server = create_server(address, allow_control=True)
     first = call(server, "workload_status", {"name": "report"})
 
     second = call(server, "run_job", {"name": "report"})
@@ -191,21 +190,21 @@ def test_run_job_runs_an_ended_job_again(orchestrator):
 
 
 def test_unreachable_orchestrator_is_tool_error():
-    server = create_server(NOBODY, timeout=0.5)
+    server = create_server(free_address(), timeout=0.5)
 
     with pytest.raises(ToolError, match="Cannot reach orchestrator"):
         call(server, "list_agents", {})
 
 
-def test_shutdown_is_never_exposed(orchestrator):
+def test_shutdown_is_never_exposed(orchestrator, address):
     for allow in (False, True):
-        names = tool_names(create_server(ADDRESS, allow_control=allow))
+        names = tool_names(create_server(address, allow_control=allow))
         assert not any("shutdown" in name for name in names)
 
 
-def test_scale_is_visible_to_a_read_only_client(orchestrator):
-    control = create_server(ADDRESS, allow_control=True)
-    reader = create_server(ADDRESS)
+def test_scale_is_visible_to_a_read_only_client(orchestrator, address):
+    control = create_server(address, allow_control=True)
+    reader = create_server(address)
     assert (
         call(control, "scale_workload", {"name": "worker", "replicas": 0})[
             "desired_replicas"
@@ -228,30 +227,30 @@ def test_scale_is_visible_to_a_read_only_client(orchestrator):
 @pytest.mark.parametrize("timeout", [0, -1])
 def test_create_server_rejects_a_timeout_that_is_not_positive(timeout):
     with pytest.raises(ValueError, match="timeout"):
-        create_server(NOBODY, timeout=timeout)
+        create_server(free_address(), timeout=timeout)
 
 
-def test_stop_unknown_agent_is_tool_error(orchestrator):
-    server = create_server(ADDRESS, allow_control=True)
+def test_stop_unknown_agent_is_tool_error(orchestrator, address):
+    server = create_server(address, allow_control=True)
 
     with pytest.raises(ToolError, match="ghost"):
         call(server, "cancel_job", {"name": "ghost"})
 
 
-def test_stats_reports_each_agent(orchestrator):
-    result = call(create_server(ADDRESS), "stats", {})
+def test_stats_reports_each_agent(orchestrator, address):
+    result = call(create_server(address), "stats", {})
 
     assert {agent["name"] for agent in result["agents"]} >= {"worker", "helper"}
 
 
-def test_history_can_leave_out_the_calls(orchestrator):
-    result = call(create_server(ADDRESS), "history", {"calls": False})
+def test_history_can_leave_out_the_calls(orchestrator, address):
+    result = call(create_server(address), "history", {"calls": False})
 
     assert result["filters"]["calls"] is False
 
 
-def test_history_stats_filters_by_agent(orchestrator):
-    result = call(create_server(ADDRESS), "history_stats", {"agent": "worker"})
+def test_history_stats_filters_by_agent(orchestrator, address):
+    result = call(create_server(address), "history_stats", {"agent": "worker"})
 
     assert result["agent_filter"] == "worker"
     assert "statistics" in result
@@ -342,7 +341,6 @@ def make_capability_orchestrator(
             run_mode=RunMode.DAEMON,
             enable_command_interface=True,
             command_zmq_address=address,
-            check_interval=0.1,
             **config,
         ),
         name="mcp_capability_orchestrator",
@@ -420,7 +418,7 @@ def test_capability_error_is_a_tool_error(orch):
 
 
 def test_unreachable_orchestrator_lists_only_static_tools():
-    assert tool_names(create_server(NOBODY, timeout=0.5)) == READ_TOOLS
+    assert tool_names(create_server(free_address(), timeout=0.5)) == READ_TOOLS
 
 
 def test_list_capabilities_tool(orch):
@@ -553,6 +551,7 @@ def test_a_call_with_no_answer_may_still_be_running(several, monkeypatch):
         call(server, "slow__wait", {"seconds": 1.0})
 
 
+@pytest.mark.slow
 def test_slow_capabilities_do_not_hold_the_other_tools(several):
     server = create_server(several)
 
@@ -606,8 +605,8 @@ def test_colliding_tool_names_are_skipped(
 
 
 @pytest.mark.parametrize("replicas", [True, "1"])
-def test_mcp_rejects_non_integer_replica_counts(orchestrator, replicas):
-    server = create_server(ADDRESS, allow_control=True)
+def test_mcp_rejects_non_integer_replica_counts(orchestrator, replicas, address):
+    server = create_server(address, allow_control=True)
     with pytest.raises(ToolError):
         call(server, "scale_workload", {"name": "worker", "replicas": replicas})
     assert orchestrator.workload("worker").desired_replicas == 1

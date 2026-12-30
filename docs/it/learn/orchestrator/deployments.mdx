@@ -25,7 +25,7 @@ with Orchestrator(Orchestrator.Config(enable_command_interface=False)) as orches
     orchestrator.scale("workers", 0)
 ```
 
-`apply()` imposta il numero desiderato e il template. Usa `scale(name, replicas)` per cambiare solo il numero di repliche. Riducendolo a zero, le partenze in sospeso vengono revocate e ai tentativi ammessi viene richiesto un arresto cooperativo. Usa `RunMode.DAEMON` se il motore deve rimanere disponibile per successive richieste di scaling anche quando è inattivo.
+`apply()` imposta il numero desiderato e il template. Senza `replicas` il numero è 1. Usa `scale(name, replicas)` per cambiare solo il numero di repliche. Riducendolo a zero, le partenze in sospeso vengono revocate e ai tentativi ammessi viene richiesto un arresto cooperativo. Usa `RunMode.DAEMON` se il motore deve rimanere disponibile per successive richieste di scaling anche quando è inattivo.
 
 ## Revisioni del template
 

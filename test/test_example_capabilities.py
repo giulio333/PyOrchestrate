@@ -14,7 +14,8 @@ import pytest
 
 from PyOrchestrate.client import request
 
-ADDRESS = "tcp://127.0.0.1:5750"
+pytestmark = pytest.mark.slow
+
 EXAMPLE = (
     Path(__file__).parent.parent
     / "examples"
@@ -39,26 +40,27 @@ def wait_for(condition: Callable[[], bool], timeout: float = 10.0) -> None:
         time.sleep(0.05)
 
 
-def send(command: str, args: list[Any] | None = None) -> dict[str, Any]:
-    return request(ADDRESS, command, args, sender="test", timeout=10.0)
-
-
 @pytest.fixture
-def garden():
-    orchestrator = load_example().build_orchestrator(ADDRESS)
+def send(address):
+    """Run the garden, and return what sends it a command."""
+
+    def send(command: str, args: list[Any] | None = None) -> dict[str, Any]:
+        return request(address, command, args, sender="test", timeout=10.0)
+
+    orchestrator = load_example().build_orchestrator(address)
     orchestrator.start()
     joiner = threading.Thread(target=orchestrator.join, daemon=True)
     joiner.start()
     try:
         for name in ("sensors", "valve"):
             wait_for(lambda: orchestrator.capability_broker.is_ready(name))
-        yield orchestrator
+        yield send
     finally:
         orchestrator.shutdown()
         joiner.join(timeout=10)
 
 
-def test_the_example_lists_both_capabilities(garden):
+def test_the_example_lists_both_capabilities(send):
     data = send("capabilities")["data"]
 
     listed = {
@@ -69,7 +71,7 @@ def test_the_example_lists_both_capabilities(garden):
     assert listed == {("sensors", "moisture", False), ("valve", "open", True)}
 
 
-def test_opening_the_valve_raises_the_moisture_the_sensors_report(garden):
+def test_opening_the_valve_raises_the_moisture_the_sensors_report(send):
     before = send("invoke", ["sensors", "moisture"])["data"]["result"]["B"]
 
     opened = send("invoke", ["valve", "open", {"zone": "B", "seconds": 3}])
@@ -82,7 +84,7 @@ def test_opening_the_valve_raises_the_moisture_the_sensors_report(garden):
     )
 
 
-def test_an_unknown_zone_is_an_error_from_the_agent(garden):
+def test_an_unknown_zone_is_an_error_from_the_agent(send):
     response = send("invoke", ["valve", "open", {"zone": "C", "seconds": 1}])
 
     assert response["status"] == "error"

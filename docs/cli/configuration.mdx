@@ -32,7 +32,7 @@ orchestrator = Orchestrator(config=config)
 | `run_mode` | `RunMode` | `RunMode.STOP_ON_EMPTY` | Decide whether the orchestrator exits when no work remains |
 | `history_max_events` | `int` | `5000` | Event history capacity |
 | `history_max_calls` | `int` | `5000` | How many [calls to the Services](/learn/agents/capabilities#history) the history keeps, apart from the other events; `0` records none |
-| `history_payload_bytes` | `int` | `256` | Maximum stored payload size for each event |
+| `history_payload_bytes` | `int` | `256` | Maximum bytes of each value in the `data` of an event, at least `7`; a longer value is cut and ends in `...` |
 | `service_max_pending` | `int` | `16` | [Service calls](/learn/agents/capabilities#calling-a-service-from-an-agent) one agent may have in progress or waiting for a replica at once; one more is refused with `429`. For `invoke` it counts the calls of one kind of client to one Service |
 | `logs_collect_level` | `str` | `"DEBUG"` | Lowest level collected of [what the agents write](/learn/config_and_validation#read-the-logs-from-a-client) with their logger |
 | `logs_lines_per_agent` | `int` | `1000` | Log lines kept in memory of each agent |
@@ -273,7 +273,7 @@ back. A failure that comes later is not noticed by the rollout.
 
 A replaced or removed process agent that ignores its stop is terminated after 10
 seconds. A thread agent cannot be: until it returns it keeps its worker slot and
-holds the rollout, so make it honor `control_events.stop_event`.
+holds the rollout, so make it look at `self.stopping`.
 
 If the resources change while the file is being checked, the file is refused and
 nothing is applied. If the orchestrator refuses a change halfway, for example
@@ -451,6 +451,8 @@ collected.
 
 The set also accepts `invoke-control`, which is a permission rather than a command: together with `invoke` it allows calling the capabilities declared with side effects. `None` includes it. See [Capabilities — Permissions](/learn/agents/capabilities#permissions).
 
+Any other name in the set raises `ValueError` when you create the orchestrator.
+
 Unknown names in a custom set are ignored. Passing a list is invalid; use a `set`.
 
 Two permissions reach further than their name. `get_manifest`, which every preset
@@ -557,6 +559,20 @@ survivors = orchestrator.shutdown()
   Both are one-way. The worker pool stops accepting starts, so an orchestrator
   that has been stopped cannot be restarted — build a new one.
 </Warning>
+
+### When the Orchestrator Dies
+
+`SIGKILL`, or a `SIGTERM` or `SIGHUP` that the program does not handle, ends the
+orchestrator before it can stop its agents. Thread agents end with it. Each process
+agent notices within about a second and stops by itself: `on_close()` runs and its
+plugins are finalized. `on_stop()` does not run, because it belongs to the process
+that is gone, and what the agent still sends to the orchestrator is lost.
+
+An agent that has not stopped after `agent_stop_timeout` is ended, without
+`on_close()`. The programs it started, with `subprocess` for instance, are not.
+
+A `SIGTERM` or a `SIGHUP` that reaches the agents too, as when a terminal closes, ends
+them at once, without `on_close()`.
 
 ## Validation
 
