@@ -58,7 +58,7 @@ class PoolWork(Writes):
 
 def silent(work: type, template: type) -> type:
     """An agent whose hooks never call the template."""
-    name = f"Silent{template.__name__}"
+    name = f"{work.__name__}{template.__name__}"
     settings = {"__annotations__": {"path": str}, "path": "", "__module__": __name__}
     config = type("Config", (getattr(template, "Config"),), settings)
     config.__qualname__ = f"{name}.Config"
@@ -211,6 +211,9 @@ class ClosesLast(PoolThreadAgent):
         workloads = [JobSpec("endless", Endless)]
         limit = 2
 
+    def pre_runner(self) -> None:
+        wait_for(lambda: alive(self) == 1)
+
     def on_close(self) -> None:
         DONE.append(alive(self))
         super().on_close()
@@ -226,6 +229,9 @@ class FailsToClose(PoolThreadAgent):
     class Config(Fast):
         workloads = [JobSpec("endless", Endless)]
         limit = 2
+
+    def pre_runner(self) -> None:
+        wait_for(lambda: alive(self) == 1)
 
     def on_close(self) -> None:
         DONE.extend(self.orchestrator.memory.agents)
@@ -261,30 +267,37 @@ def test_a_pool_that_failed_in_setup_opens_nothing_while_closing():
     assert DONE == ["Orchestrator is not initialized"]
 
 
-class Waits(BaseThreadAgent):
+class WaitsForItsStop(Writes):
+    def setup(self) -> None:
+        pass
+
+    def on_close(self) -> None:
+        pass
+
     def execute(self) -> None:
-        DONE.append((self.stopping, self.wait_for_stop(0.01)))
-        DONE.append((self.wait_for_stop(), self.stopping))
+        self.say(f"{getattr(self, 'stopping')} {getattr(self, 'wait_for_stop')(0.01)}")
+        self.say(f"{getattr(self, 'wait_for_stop')()} {getattr(self, 'stopping')}")
 
 
-class WaitsInAProcess(BaseProcessAgent):
-    def execute(self) -> None:
-        assert not self.stopping
-        assert self.wait_for_stop() and self.stopping
+WAITING = {
+    template: silent(WaitsForItsStop, template)
+    for template in (BaseThreadAgent, BaseProcessAgent)
+}
 
 
-def test_an_agent_waits_for_its_stop():
+@pytest.mark.parametrize("template", [BaseThreadAgent, BaseProcessAgent])
+def test_an_agent_waits_for_its_stop(template, tmp_path):
+    agent, file = WAITING[template], tmp_path / "said"
+    template = AgentTemplate(agent, getattr(agent, "Config")(path=str(file)))
     with running_engine() as engine:
-        engine.apply(JobSpec("thread", Waits))
-        engine.apply(JobSpec("process", WaitsInAProcess))
-        wait_for(lambda: len(DONE) == 1 and engine.workload("process").ready)
-        engine.cancel("thread")
-        engine.cancel("process")
-        wait_for(lambda: all(job.result is not None for job in engine.workloads()))
-        results = {job.result for job in engine.workloads()}
+        engine.apply(JobSpec("job", template))
+        # Only then: before, the stop could come first.
+        wait_for(lambda: file.exists() and file.read_text() == "False False\n")
+        engine.cancel("job")
+        wait_for(lambda: engine.workload("job").result is OutcomeKind.CANCELLED)
 
-    assert DONE == [(False, False), (True, True)]
-    assert results == {OutcomeKind.CANCELLED}
+    # The result says nothing of what the agent read: a cancelled Job has no other.
+    assert file.read_text().splitlines() == ["False False", "True True"]
 
 
 @pytest.mark.parametrize(
