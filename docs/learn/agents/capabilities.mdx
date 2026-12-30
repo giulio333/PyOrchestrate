@@ -3,8 +3,6 @@ title: Capabilities
 description: Agent methods that the CLI, scripts and AI clients can call through the orchestrator while the agent runs.
 ---
 
-# Capabilities
-
 A **capability** is an agent method that clients and other managed agents can call while the agent runs. The agent keeps doing its own work in `execute`, `cycle` or `runner`; a capability is a second, on-demand entry point into it.
 
 Every call names a **Service**, the stable name of a workload, and the orchestrator picks a replica that is free. External clients use the orchestrator's [command interface](/advanced/orchestrator-internals/command-interface):

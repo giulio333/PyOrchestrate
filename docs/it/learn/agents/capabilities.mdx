@@ -3,8 +3,6 @@ title: Capability
 description: Metodi degli agent che CLI, script e client AI possono chiamare tramite l'orchestrator mentre l'agent è in esecuzione.
 ---
 
-# Capability
-
 Una **capability** è un metodo di un agent che client e altri agent gestiti possono chiamare mentre l'agent è in esecuzione. L'agent continua a svolgere il proprio lavoro in `execute`, `cycle` o `runner`; la capability è un secondo punto di accesso, utilizzabile su richiesta.
 
 Ogni chiamata indica un **Service**, il nome stabile di un workload, e l'orchestrator sceglie una replica libera. I client esterni usano l'[interfaccia di comando](/it/advanced/orchestrator-internals/command-interface) dell'orchestrator:
