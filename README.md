@@ -90,7 +90,7 @@ class FileWriter(PeriodicProcessAgent):
 
         limit = 5
         execution_interval = 1
-        directory = "/tmp"
+        directory: str = "/tmp"
 
     config: Config
 

@@ -4,7 +4,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import asdict, is_dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias, final
+from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias, dataclass_transform, final
 
 from loguru import logger
 
@@ -141,7 +141,18 @@ def _refuse_undeclared(config_type: type, name: str) -> None:
     )
 
 
-class BaseClassConfig:
+@dataclass_transform(kw_only_default=True)
+class _Settings:
+    """
+    Tells type checkers that the fields of a `Config` are its arguments.
+
+    They then check the names and the types passed to the constructor, and editors
+    suggest them. It does nothing at runtime. It is a class of its own because type
+    checkers do not take the attributes of the marked class for fields.
+    """
+
+
+class BaseClassConfig(_Settings):
     """
     Base class for configuration settings.
 

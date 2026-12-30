@@ -158,7 +158,11 @@ target-version = ["py311"]
 # `check_untyped_defs` is on: the bodies of the functions that carry no
 # annotations are checked too.
 [tool.mypy]
-files = ["PyOrchestrate", "test/typing_agent_shape.py"]
+files = [
+    "PyOrchestrate",
+    "test/typing_agent_shape.py",
+    "test/typing_config_fields.py",
+]
 python_version = "3.11"
 check_untyped_defs = true
 ignore_missing_imports = true

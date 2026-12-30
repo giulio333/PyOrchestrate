@@ -436,11 +436,31 @@ class Orchestrator(BaseClass):
         config: Optional[OrchestratorConfig] = None,
         plugin: Optional[OrchestratorPlugin] = None,
         name: Optional[str] = None,
-        **kwargs,
+        **settings,
     ):
-        super().__init__(**kwargs)
+        """
+        Create an orchestrator. It opens its command port at once, if it has one.
 
-        self.config = config if config else self.Config()
+        Args:
+            config: The configuration. The defaults if None.
+            plugin: The plugins of the orchestrator.
+            name: Its name, which is also the one of its log file.
+            **settings: The fields of the configuration, in place of ``config``:
+                ``Orchestrator(max_workers=50)`` is
+                ``Orchestrator(Orchestrator.Config(max_workers=50))``.
+
+        Raises:
+            TypeError: If a setting does not exist, or if there are both ``config``
+                and settings.
+        """
+        super().__init__()
+        if settings and config is not None:
+            raise TypeError(
+                f"Orchestrator got config and also {', '.join(sorted(settings))}: "
+                "give every setting in one of the two ways"
+            )
+
+        self.config = config if config else self.Config(**settings)
         self.plugin = plugin if plugin else self.Plugin()
         self.name = name if name else self.__class__.__name__
 

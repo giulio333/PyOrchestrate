@@ -20,6 +20,8 @@ config = Orchestrator.Config(
 orchestrator = Orchestrator(config=config)
 ```
 
+The same settings can go straight to `Orchestrator(...)`, without the `Config`.
+
 `RunMode.DAEMON` is useful for an orchestrator that must remain available for runtime commands even when no agents are running.
 
 ## Command Interface Options

@@ -33,7 +33,7 @@ class MyAgent(PeriodicProcessAgent):
         limit = 5
 
         # User-defined attribute
-        output_directory = "output"
+        output_directory: str = "output"
 
     config: Config
 
@@ -50,6 +50,16 @@ e all'editor di riconoscere su `self.config` gli attributi personalizzati invece
 di quelli della classe base. PyOrchestrate include il marcatore
 [PEP 561](https://peps.python.org/pep-0561/), quindi questo vale anche per una
 copia installata del pacchetto, non solo all'interno del repository.
+
+Scrivi anche il tipo dei tuoi attributi, come in `output_directory: str`. Un type checker
+controlla allora ciò che passi al costruttore, nomi compresi, e un editor lo suggerisce:
+
+```text
+Argument "limit" to "Config" has incompatible type "str"; expected "int"
+```
+
+Un orchestrator accetta le impostazioni anche direttamente: `Orchestrator(max_workers=50)`
+equivale a `Orchestrator(Orchestrator.Config(max_workers=50))`.
 
 ## Attributi integrati e definiti dall'utente
 
