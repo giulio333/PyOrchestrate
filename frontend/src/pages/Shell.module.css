@@ -6,7 +6,7 @@
 
 /* In the room under the header, so that the page hardly moves. */
 .lost {
-    margin: calc(-1 * var(--space-14)) 0 var(--space-6);
+    margin: calc(var(--space-3) - 48px) 0 var(--space-3);
 }
 
 /* Black on white keeps a contrast over 5, and the colours of state fade. */

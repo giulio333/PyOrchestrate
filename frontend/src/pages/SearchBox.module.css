@@ -27,6 +27,14 @@
     background: var(--surface);
 }
 
+/* The names found are longer than the field. */
+@media (min-width: 480px) {
+    .popup {
+        right: auto;
+        width: max(100%, 320px);
+    }
+}
+
 .popup ul {
     margin: 0;
     padding: 0;
