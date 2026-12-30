@@ -25,6 +25,8 @@ from PyOrchestrate.core.workloads.spec import prepare_spec
 from PyOrchestrate.core.workloads.state import RevisionCount
 from test.test_workload_lifecycle import Failing, wait_for
 
+pytestmark = pytest.mark.slow
+
 
 class Server(BaseThreadAgent):
     """Serves until it is stopped, unless its settings are broken."""

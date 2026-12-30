@@ -1,6 +1,7 @@
 """The `capabilities` and `invoke` commands of the command interface."""
 
 import json
+import math
 import re
 import threading
 import time
@@ -72,6 +73,14 @@ class Shop(LoopingThreadAgent):
     @capability(description="Fail with a bug.")
     def bug(self) -> None:
         raise RuntimeError("broken")
+
+    @capability(description="Average price, of nothing sold.")
+    def average(self) -> float:
+        return math.nan
+
+    @capability(description="Discount a price.")
+    def discount(self, price: float) -> float:
+        return price / 2
 
 
 class Plain(LoopingThreadAgent):
@@ -443,3 +452,15 @@ def test_the_cli_prints_an_expected_error(shop, capfd):
     assert out == "Error: RuntimeError: broken\n"
     out = json.loads(printed(capfd, shop, "invoke", "shop", "take", "--format", "json"))
     assert (out["reason"], out["error_data"]) == ("out_of_stock", {"left": 2})
+
+
+def test_the_cli_refuses_a_number_that_is_not_finite(shop, capfd):
+    command = ("invoke", "shop", "average", "--format", "json")
+    out = json.loads(printed(capfd, shop, *command))
+    assert (out["status"], out["code"]) == ("error", 500)
+    assert out["error"].endswith("at 'result': nan is not a finite number")
+
+    command = ("invoke", "shop", "discount", "--args", '{"price": NaN}')
+    assert printed(capfd, shop, *command) == (
+        "Error: Invalid argument 'price': nan is not a finite number\n"
+    )

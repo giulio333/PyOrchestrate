@@ -318,14 +318,7 @@ class OrchestratorHeartbeatPlugin(PluginProtocol):
             jitter=self.agent_jitter,
         )
 
-        # Constructor kwargs land in _custom_attr and win over everything else
-        # in BaseClassPlugin.__getattribute__, so a plain setattr would be
-        # invisible on a container built as Plugin(heartbeat=None).
-        overrides = getattr(container, "_custom_attr", None)
-        if isinstance(overrides, dict):
-            overrides["heartbeat"] = heartbeat_plugin
-        else:
-            setattr(container, "heartbeat", heartbeat_plugin)
+        container.heartbeat = heartbeat_plugin
 
         self.orchestrator.logger.debug(
             f"Auto-injected heartbeat plugin into agent with interval={self.agent_send_interval}s"

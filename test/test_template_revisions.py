@@ -11,6 +11,8 @@ from test.test_config_map_resolution import deployment
 from test import test_workload_lifecycle
 from test.test_workload_lifecycle import wait_for
 
+pytestmark = pytest.mark.slow
+
 engine = test_workload_lifecycle.engine
 
 

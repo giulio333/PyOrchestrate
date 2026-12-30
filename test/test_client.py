@@ -4,28 +4,26 @@ import time
 import pytest
 
 from PyOrchestrate import client as client_module
-from PyOrchestrate.cli import CLIConstants, CommandClient
+from PyOrchestrate.cli import CommandClient
 from PyOrchestrate.client import OrchestratorUnavailable, request
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
-
-ADDRESS = "tcp://127.0.0.1:5667"
-NOBODY = "tcp://127.0.0.1:5668"
+from test.submitting import free_address
 
 
-def make_orchestrator() -> Orchestrator:
+def make_orchestrator(address: str) -> Orchestrator:
     return Orchestrator(
         config=Orchestrator.Config(
             run_mode=RunMode.DAEMON,
             enable_command_interface=True,
-            command_zmq_address=ADDRESS,
+            command_zmq_address=address,
         ),
         name="client_orchestrator",
     )
 
 
 @pytest.fixture
-def orchestrator():
-    result = make_orchestrator()
+def orchestrator(address):
+    result = make_orchestrator(address)
     yield result
     result.shutdown()
 
@@ -48,25 +46,26 @@ def tracked_channels(monkeypatch):
     return opened, closed
 
 
-def test_request_returns_success_payload(orchestrator):
-    payload = request(ADDRESS, "ps", sender="test", timeout=5.0)
+def test_request_returns_success_payload(orchestrator, address):
+    payload = request(address, "ps", sender="test", timeout=5.0)
 
     assert payload["status"] == "success"
     assert "agents" in payload["data"]
 
 
-def test_request_returns_error_payload_without_raising(orchestrator):
-    payload = request(ADDRESS, "status", ["no_such_agent"], sender="test", timeout=5.0)
+def test_request_returns_error_payload_without_raising(orchestrator, address):
+    payload = request(address, "status", ["no_such_agent"], sender="test", timeout=5.0)
 
     assert payload["status"] == "error"
     assert payload["code"] == 404
 
 
 def test_request_raises_unavailable_when_nobody_listens():
+    nobody = free_address()
     started = time.monotonic()
 
-    with pytest.raises(OrchestratorUnavailable, match=NOBODY) as error:
-        request(NOBODY, "ps", sender="test", timeout=0.5)
+    with pytest.raises(OrchestratorUnavailable, match=nobody) as error:
+        request(nobody, "ps", sender="test", timeout=0.5)
 
     assert error.value.timed_out is True
     assert time.monotonic() - started < 3
@@ -80,34 +79,32 @@ def test_request_raises_unavailable_when_the_channel_cannot_open():
 
 
 def test_request_closes_its_channel_in_the_calling_thread(
-    orchestrator, tracked_channels
+    orchestrator, tracked_channels, address
 ):
     opened, closed = tracked_channels
 
-    request(ADDRESS, "ps", sender="test", timeout=5.0)
+    request(address, "ps", sender="test", timeout=5.0)
 
     assert len(opened) == 1
     assert closed == opened
 
 
-def test_request_works_again_after_orchestrator_restart():
-    first = make_orchestrator()
+def test_request_works_again_after_orchestrator_restart(address):
+    first = make_orchestrator(address)
     try:
-        assert request(ADDRESS, "ps", sender="test", timeout=5.0)["status"] == "success"
+        assert request(address, "ps", sender="test", timeout=5.0)["status"] == "success"
     finally:
         first.shutdown()
 
-    second = make_orchestrator()
+    second = make_orchestrator(address)
     try:
-        assert request(ADDRESS, "ps", sender="test", timeout=5.0)["status"] == "success"
+        assert request(address, "ps", sender="test", timeout=5.0)["status"] == "success"
     finally:
         second.shutdown()
 
 
-def test_cli_client_returns_none_when_nobody_listens(monkeypatch):
-    monkeypatch.setattr(CLIConstants, "COMMAND_TIMEOUT", 0.5)
-
-    assert CommandClient(NOBODY).send_command("ps") is None
+def test_cli_client_returns_none_when_nobody_listens():
+    assert CommandClient(free_address()).send_command("ps", timeout=0.5) is None
 
 
 def test_cli_client_reports_transport_failure_as_runtime_error():
@@ -115,10 +112,10 @@ def test_cli_client_reports_transport_failure_as_runtime_error():
         CommandClient("not-a-zmq-address").send_command("ps")
 
 
-def test_cli_client_closes_its_channel(orchestrator, tracked_channels):
+def test_cli_client_closes_its_channel(orchestrator, tracked_channels, address):
     opened, closed = tracked_channels
 
-    payload = CommandClient(ADDRESS).send_command("ps")
+    payload = CommandClient(address).send_command("ps")
 
     assert payload is not None and payload["status"] == "success"
     assert len(opened) == 1
@@ -129,4 +126,4 @@ def test_cli_client_closes_its_channel(orchestrator, tracked_channels):
 def test_request_rejects_a_timeout_that_is_not_positive(timeout):
     """A negative timeout became `poll(-1000)`, which blocks forever."""
     with pytest.raises(ValueError, match="timeout"):
-        request(NOBODY, "ps", sender="test", timeout=timeout)
+        request(free_address(), "ps", sender="test", timeout=timeout)

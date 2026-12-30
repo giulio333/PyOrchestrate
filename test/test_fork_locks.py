@@ -7,6 +7,8 @@ import sys
 
 import pytest
 
+pytestmark = pytest.mark.slow
+
 RUNNER = Path(__file__).with_name("fork_locks_runner.py")
 
 

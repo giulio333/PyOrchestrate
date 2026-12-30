@@ -1,6 +1,7 @@
 """Declaration, schema generation and validation of agent capabilities."""
 
 import json
+import math
 from dataclasses import dataclass, field
 from enum import IntEnum
 from typing import Any, Literal, Optional, TypedDict
@@ -289,6 +290,88 @@ def test_encode_result_still_rejects_bool_for_int_and_float_for_int():
         with pytest.raises(CapabilityError) as caught:
             specs["level"].encode_result(value)
         assert caught.value.code == 500
+
+
+class _Measures(LoopingThreadAgent):
+    @capability(description="d")
+    def mean(self, value: float = 0.0) -> float:
+        return value
+
+    @capability(description="d")
+    def maybe(self, value: float | None = None) -> float | None:
+        return value
+
+    @capability(description="d")
+    def series(self, value: list[float]) -> list[float]:
+        return value
+
+    @capability(description="d")
+    def zones(self, value: dict[str, float]) -> dict[str, float]:
+        return value
+
+    @capability(description="d")
+    def batch(self, value: Batch) -> Batch:
+        return value
+
+    @capability(description="d")
+    def any_list(self, value: list) -> list:
+        return value
+
+    @capability(description="d")
+    def any_dict(self, value: dict) -> dict:
+        return value
+
+
+NOT_FINITE = [
+    ("mean", lambda number: number, ""),
+    ("maybe", lambda number: number, ""),
+    ("series", lambda number: [1.0, number], "[1]"),
+    ("zones", lambda number: {"A": number}, ".A"),
+    (
+        "batch",
+        lambda number: {"readings": [{"zone": "A", "value": number}]},
+        ".readings[0].value",
+    ),
+    ("any_list", lambda number: [{"a": [number]}], "[0].a[0]"),
+    ("any_dict", lambda number: {"a": [1, {"b": number}]}, ".a[1].b"),
+]
+
+
+@pytest.mark.parametrize("number", [math.nan, math.inf, -math.inf])
+@pytest.mark.parametrize(("name", "holding", "place"), NOT_FINITE)
+def test_a_number_that_is_not_finite_is_refused(name, holding, place, number):
+    spec = collect_capabilities(_Measures)[name]
+
+    with pytest.raises(CapabilityError) as caught:
+        spec.check_arguments({"value": holding(number)})
+    assert caught.value.code == 400
+    assert str(caught.value) == (
+        f"Invalid argument 'value{place}': {number} is not a finite number"
+    )
+
+    with pytest.raises(CapabilityError) as caught:
+        spec.encode_result(holding(number))
+    assert caught.value.code == 500
+    assert str(caught.value).endswith(
+        f"at 'result{place}': {number} is not a finite number"
+    )
+
+
+def test_a_result_that_is_not_finite_is_refused_in_a_dataclass_and_a_subclass():
+    specs = collect_capabilities(_Measures)
+
+    with pytest.raises(CapabilityError, match=r"'result\.readings\[0\]\.value': nan"):
+        specs["batch"].encode_result(Batch([Reading("A", math.nan)]))
+    with pytest.raises(CapabilityError, match="'result': nan is not a finite number"):
+        specs["mean"].encode_result(Precise("nan"))
+
+
+def test_none_and_a_huge_integer_are_accepted_as_a_number():
+    specs = collect_capabilities(_Measures)
+
+    assert specs["maybe"].encode_result(None) is None
+    # Too large for a float, and so for math.isfinite.
+    assert specs["mean"].encode_result(10**400) == 10**400
 
 
 class _AsyncMethod(LoopingThreadAgent):

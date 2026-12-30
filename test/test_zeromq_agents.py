@@ -5,7 +5,6 @@ they take the path a user's agent takes: the orchestrator copies, compares and,
 for process agents, pickles them before the agent starts.
 """
 
-import socket
 import threading
 import time
 
@@ -25,18 +24,13 @@ from PyOrchestrate.core.plugins import (
     ZeroMQReqRep,
     ZeroMQRouterDealer,
 )
+from test.submitting import free_address
 
 _MESSAGES = 50
 _MESSAGE_SIZE = 1_000_000
 
 # The contexts seen by agents that run in this process.
 _SEEN: list[zmq.Context] = []
-
-
-def free_address() -> str:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return f"tcp://127.0.0.1:{probe.getsockname()[1]}"
 
 
 def run_job(agent_class, plugin=None) -> OutcomeKind:

@@ -22,8 +22,8 @@ class PeriodicAgentConfig(LoopingAgentConfig):
         Class attributes store default values for the configuration parameters. If you want to change the default
         values, you can override them in the derived class or pass them as arguments to the constructor.
 
-        User-defined attributes follow the same pattern. They can be passed as arguments to the constructor or
-        overridden in the derived class.
+        User-defined attributes follow the same pattern: a derived class declares them, then constructor
+        arguments can override them.
 
     Examples:
         Creating a custom configuration for a PeriodicAgent:

@@ -16,12 +16,18 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request stops the run of the one before. Every other run is in
+# a group of its own: each commit of main keeps its result.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    # A normal run takes 13 to 20 minutes. Without a limit a hung test holds the
-    # runner, and the required checks, for GitHub's default of 6 hours.
-    timeout-minutes: 35
+    # Several times a normal run. Without a limit a hung test holds the runner, and
+    # the required checks, for GitHub's default of 6 hours.
+    timeout-minutes: 20
     strategy:
       matrix:
         # 3.13 is the development version (.python-version) and the one the
@@ -42,7 +48,7 @@ jobs:
           # mypy is pinned to the version in the `dev` group of pyproject.toml:
           # a floating type checker fails the build on its own release day.
           # uv: without it the test that builds the wheel is skipped.
-          pip install flake8 pytest black pre-commit uv "mypy==2.3.1"
+          pip install flake8 pytest pytest-xdist black pre-commit uv "mypy==2.3.1"
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
 
       # `[web]`, `[mcp]` and `[manifest]` because fastapi/uvicorn/pydantic, the
@@ -75,8 +81,11 @@ jobs:
       - name: Type-check with mypy
         run: mypy
 
+      # `logical`, not `auto`, which counts the physical cores: half of these.
       - name: Test with pytest
-        run: pytest --junitxml=junit/test-results-${{ matrix.python-version }}.xml
+        run: >-
+          pytest -n logical --durations=20
+          --junitxml=junit/test-results-${{ matrix.python-version }}.xml
 
       - name: Upload pytest test results
         uses: actions/upload-artifact@v4
@@ -118,6 +127,36 @@ jobs:
           git status --porcelain PyOrchestrate/web_interface/app
           test -z "$(git status --porcelain PyOrchestrate/web_interface/app)"
 
+  # The console in a browser. In two halves: together they were the longest job.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # A failure in one half must not hide those of the other.
+      fail-fast: false
+      matrix:
+        half: [1, 2]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install the console dependencies
+        run: npm ci
+        working-directory: frontend
+
+      # The tests open the build in the package. The job above fails if the committed one
+      # is old, and this one still tests the sources.
+      - name: Build
+        run: npm run build
+        working-directory: frontend
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -133,7 +172,7 @@ jobs:
         working-directory: frontend
 
       - name: Test in the browser
-        run: npm run e2e
+        run: npm run e2e -- --shard=${{ matrix.half }}/2
         working-directory: frontend
         env:
           PYTHON: python

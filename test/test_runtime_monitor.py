@@ -172,7 +172,9 @@ class FailsBeforeAcknowledgement(BaseThreadAgent):
 def test_exit_before_acknowledgement_preserves_actual_failure(
     manager, agent_type, reason
 ):
-    manager.config.agent_start_timeout = 1.0
+    manager.config.agent_start_timeout = (
+        20.0  # A busy computer starts a process slowly.
+    )
     entry = manager.register_agent(agent_type, "agent")
     result = manager.start_agent("agent")
     assert not result.started

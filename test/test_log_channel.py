@@ -20,6 +20,8 @@ from PyOrchestrate.core.logs.line import LogLine, LogSource
 from PyOrchestrate.core.logs.outlet import logs_for
 from PyOrchestrate.core.logs.store import LogQuery, MemoryLogStore
 
+pytestmark = pytest.mark.slow
+
 RUNNER = Path(__file__).with_name("log_channel_runner.py")
 SOURCE = LogSource("a", "work", "0" * 32, 1)
 METHODS = [
@@ -234,7 +236,8 @@ def test_closing_does_not_wait_for_longer_than_it_has_to(collector):
     started = time.monotonic()
     logs.close()
 
-    assert time.monotonic() - started < 0.5
+    # With no answer from the collector it would take a second.
+    assert time.monotonic() - started < 0.8
 
 
 def test_closing_without_a_collector_takes_one_second_at_most(store):

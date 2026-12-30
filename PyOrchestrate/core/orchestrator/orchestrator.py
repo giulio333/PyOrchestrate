@@ -14,6 +14,7 @@ from uuid import uuid4
 from loguru import logger
 import zmq
 
+from PyOrchestrate._install import install_command
 from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.logs.collector import LogCollector
 from PyOrchestrate.core.logs.line import LogSource
@@ -60,6 +61,7 @@ from PyOrchestrate.core.orchestrator.event_store import (
     EventStore,
     RingBufferStore,
 )
+from PyOrchestrate.core.utilities.command_handler import CommandPermissions
 from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from PyOrchestrate.core.utilities.validation import check
 
@@ -115,7 +117,7 @@ class OrchestratorConfig(BaseClass.Config):
         check_interval (float): The interval to check the agents. Defaults to 1.
         max_workers (int): The maximum number of workers that can run concurrently. Defaults to 5.
         agent_start_timeout (float): Startup budget in seconds, including construction and acknowledgement. Defaults to 30.0.
-        agent_stop_timeout (float): Maximum time in seconds to wait for agents to terminate during shutdown. Defaults to 10.0.
+        agent_stop_timeout (float): Maximum time in seconds to wait for agents to terminate during shutdown. A process agent has the same time to stop when the orchestrator dies. Defaults to 10.0.
         min_ready_time (float): Seconds a replica must stay ready before a rollout replaces the next one. Defaults to 3.0.
         enable_command_interface (bool): Enable external command interface via ZeroMQ over TCP. Defaults to True.
         command_zmq_address (str): ZeroMQ address for external commands. Defaults to
@@ -215,7 +217,8 @@ class OrchestratorConfig(BaseClass.Config):
             enable_command_interface (bool | None, optional): Enable external command interface via ZeroMQ. Defaults to None.
             command_zmq_address (str | None, optional): ZeroMQ address for external commands. Defaults to None,
                 which keeps the local-only ``"tcp://127.0.0.1:5555"``.
-            allowed_commands (set[str] | str | None, optional): Allowed commands for CLI interface. Can be a set of commands, a preset name, or None for all commands. Defaults to None.
+            allowed_commands (set[str] | str | None, optional): Allowed commands for CLI interface. Can be a set of commands, a preset name, or None for all commands. Creating the
+                orchestrator raises ValueError for a command that does not exist. Defaults to None.
             run_mode (RunMode | None, optional): Execution mode for the orchestrator. If None, defaults to RunMode.STOP_ON_EMPTY
                 (stops when all agents finish).
             history_max_events (int | None, optional): Maximum number of events to store in history (ring buffer size). Defaults to None.
@@ -414,6 +417,10 @@ class Orchestrator(BaseClass):
         self._info()
 
         self.validate_config()
+        if isinstance(self.config.allowed_commands, set):
+            # The command interface refuses them too, but after the plugins have
+            # started and its port is open.
+            CommandPermissions.validate_commands(self.config.allowed_commands)
 
         self.memory = OMemory()
         self.msg_channel = AgentHub()
@@ -569,6 +576,7 @@ class Orchestrator(BaseClass):
         entry._generation_id = key.generation - 1
         entry.log_target = self._log_target
         entry.log_pool = self._log_pool
+        entry.stop_timeout = self.config.agent_stop_timeout
         self._reported_states.launched(key, workload.name, name)
         attempt = self.lifecycle_manager.prepare_start(name)
 
@@ -717,7 +725,10 @@ class Orchestrator(BaseClass):
         except ModuleNotFoundError as error:
             if error.name not in {"fastapi", "starlette", "uvicorn"}:
                 raise
-            raise RuntimeError("The HTTP gateway requires the 'web' extra") from error
+            raise RuntimeError(
+                "The HTTP gateway requires the 'web' extra: "
+                f"{install_command('web')}"
+            ) from error
         gateway = GatewayServer(self, config)
         gateway.start()
         self.logger.info(f"HTTP gateway listening on {gateway.address}")
