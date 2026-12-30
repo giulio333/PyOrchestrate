@@ -66,7 +66,7 @@ environment, dev tools included — see [CONTRIBUTING.md](CONTRIBUTING.md):
 
 ``` bash
 uv sync --extra web
-uv run pytest
+uv run pytest -n auto
 ```
 
 * * *

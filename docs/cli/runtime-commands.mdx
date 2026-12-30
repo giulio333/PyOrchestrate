@@ -181,8 +181,7 @@ The agent form reports its live runtime and lifecycle state:
   "name": "consumer",
   "alive": false,
   "lifecycle_state": "registered",
-  "started": false,
-  "in_queue": false
+  "started": false
 }
 ```
 
@@ -197,7 +196,7 @@ An orchestrator JSON response has this shape:
   "command_interface_enabled": true,
   "command_zmq_address": "tcp://127.0.0.1:5555",
   "run_mode": "daemon",
-  "check_interval": 1,
+  "check_interval": 0.05,
   "min_ready_time": 3.0,
   "agent_start_timeout": 30.0,
   "agent_stop_timeout": 10.0,
@@ -711,7 +710,7 @@ included: `"2"`. The `agent_terminated` event of the instance, and the
 `agent_error` published with it when the run failed, carry the same four fields,
 so the end of a run names its workload even when its `agent_registered` event is
 no longer in the history. Like every value in `data`, these are cut to
-`history_payload_bytes` characters: below 36, the length of an identifier,
+`history_payload_bytes` bytes: below 36, the length of an identifier,
 `workload_id` ends in `...`.
 
 Every call to a Service is recorded too, as `CAPABILITY_INVOKED` in category

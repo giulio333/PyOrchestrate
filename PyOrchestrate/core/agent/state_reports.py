@@ -102,10 +102,11 @@ def read_state(state: object) -> StateReport:
     values = {}
     for field, hint in hints.items():
         value = _plain(getattr(state, field))
-        if (wrong := mismatch(value, hint, f"{name}.{field}")) is not None:
-            raise TypeError(wrong)
+        # Before the type, which would refuse it with a TypeError.
         if isinstance(value, float) and not math.isfinite(value):
             raise ValueError(f"{name}.{field}: {value} is not a finite number")
+        if (wrong := mismatch(value, hint, f"{name}.{field}")) is not None:
+            raise TypeError(wrong)
         values[field] = value
     return StateReport(told_fields, values, time.time())
 

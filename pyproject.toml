@@ -47,10 +47,12 @@ dependencies = [
     "pyzmq>=26.4.0",
 ]
 
+# PyOrchestrate is not on PyPI yet: install it with an extra from the repository,
+# `pip install "PyOrchestrate[web] @ git+https://github.com/giulio333/PyOrchestrate.git"`,
+# or with `uv sync --extra web` in a checkout.
 [project.optional-dependencies]
 # The web interface is the only consumer of fastapi/uvicorn/pydantic: they
 # were core dependencies for everyone while serving a subset of users.
-# Install with `pip install PyOrchestrate[web]` or `uv sync --extra web`.
 # fastapi>=0.140 is the first release that resolves to starlette>=1.3.1, where
 # the advisories reported against this repo are fixed.
 web = [
@@ -60,18 +62,16 @@ web = [
 ]
 # Used solely by `pyorchestrate-mcp` (PyOrchestrate/mcp_server/), the adapter
 # that exposes a running orchestrator to MCP clients such as Claude Desktop.
-# Install with `pip install PyOrchestrate[mcp]` or `uv sync --extra mcp`.
 mcp = [
     "mcp>=2.4.0",
 ]
 # Used solely by PyOrchestrate/manifest/, which reads and writes YAML manifests for
 # the `validate`, `run` and `apply` commands and for the `/manifest` web page.
-# Install with `pip install PyOrchestrate[manifest]` or `uv sync --extra manifest`.
 manifest = [
     "pyyaml>=6.0.2",
 ]
 
-# Used by PostgreSQLPlugin. Install with `pip install PyOrchestrate[postgresql]`.
+# Used by PostgreSQLPlugin.
 postgresql = [
     "psycopg[binary]>=3.2,<4",
 ]
@@ -101,6 +101,8 @@ dev = [
     "mypy==2.3.1",
     "pylint",
     "pytest",
+    # `pytest -n auto` runs the tests in parallel. The workflow installs it too.
+    "pytest-xdist",
     # Not a package dependency: only the scripts under examples/ import it.
     "requests>=2.33.0",
     # Highlights the code in the same artifact. Pinned for the same reason as
@@ -119,6 +121,19 @@ package = true
 
 [tool.pytest.ini_options]
 testpaths = ["test"]
+# With `-n`, the tests of a file stay in one process: some share a fixture that starts
+# an orchestrator. A process that a hung test ended is not started again: the next one
+# would hang on the same test. Neither changes anything without `-n`, but both are
+# options of pytest-xdist, so pytest needs it to run even a single file.
+addopts = "--dist loadfile --max-worker-restart 0 --strict-markers"
+required_plugins = ["pytest-xdist"]
+markers = [
+    "slow: starts programs or waits for real time; left out with -m 'not slow'",
+]
+# Some tests fork on purpose, and with `-n` every process has one more thread.
+filterwarnings = [
+    "ignore:This process .* is multi-threaded, use of fork:DeprecationWarning",
+]
 # A test still running after this many seconds is hung: print the stack of
 # every thread and end the run, so the CI log names the blocking call.
 faulthandler_timeout = 180
@@ -140,9 +155,8 @@ target-version = ["py311"]
 # mypy runs on: it is what tells the checker which standard library to assume,
 # the same reason `[tool.black]` pins `target-version`.
 #
-# `check_untyped_defs` stays off. Turning it on reads the bodies of the
-# functions that carry no annotations yet, which is a wider change than a gate
-# and belongs in whatever pass adds those annotations.
+# `check_untyped_defs` is on: the bodies of the functions that carry no
+# annotations are checked too.
 [tool.mypy]
 files = ["PyOrchestrate", "test/typing_agent_shape.py"]
 python_version = "3.11"

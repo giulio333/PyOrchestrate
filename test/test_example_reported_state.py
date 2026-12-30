@@ -13,7 +13,8 @@ import pytest
 
 from PyOrchestrate.client import request
 
-ADDRESS = "tcp://127.0.0.1:5761"
+pytestmark = pytest.mark.slow
+
 EXAMPLE = (
     Path(__file__).parent.parent
     / "examples"
@@ -39,21 +40,23 @@ def wait_for(condition: Callable[[], bool], timeout: float = 15.0) -> None:
 
 
 @pytest.fixture
-def engine():
-    orchestrator = load_example().build_orchestrator(ADDRESS)
+def reported(address):
+    """Run the example, and return what reads the states of a workload."""
+
+    def reported(workload: str) -> list[dict[str, Any]]:
+        command = ("reported_state", [workload])
+        answer = request(address, *command, sender="test", timeout=10.0)
+        assert answer["status"] == "success", answer
+        return answer["data"]["replicas"]
+
+    orchestrator = load_example().build_orchestrator(address)
     try:
-        yield orchestrator
+        yield reported
     finally:
         orchestrator.shutdown()
 
 
-def reported(workload: str) -> list[dict[str, Any]]:
-    answer = request(ADDRESS, "reported_state", [workload], sender="test", timeout=10.0)
-    assert answer["status"] == "success", answer
-    return answer["data"]["replicas"]
-
-
-def test_every_replica_shows_its_own_queue(engine):
+def test_every_replica_shows_its_own_queue(reported):
     wait_for(lambda: len(reported("processor")) == 3)
 
     for state in reported("processor"):
@@ -61,7 +64,7 @@ def test_every_replica_shows_its_own_queue(engine):
         assert not state["ended"]
 
 
-def test_the_import_that_failed_tells_how_far_it_got(engine):
+def test_the_import_that_failed_tells_how_far_it_got(reported):
     wait_for(lambda: any(state["ended"] for state in reported("import-orders")))
 
     (state,) = reported("import-orders")

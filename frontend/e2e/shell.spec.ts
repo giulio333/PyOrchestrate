@@ -137,6 +137,8 @@ test('on a phone the search opens in place of the first line', async ({ page, co
         await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
     }
 
+    // The browser reports an error when the size changes as a page moves to the next.
+    await page.waitForFunction(() => !document.activeViewTransition);
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(field).toBeVisible();
     await expect(sign).toBeHidden();

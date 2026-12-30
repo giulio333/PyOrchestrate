@@ -28,7 +28,7 @@ export function job(name: string, changes: Partial<Workload> = {}): Workload {
 export function live(name: string, of: string, changes: Partial<Agent> = {}): Agent {
     return {
         agent_name: name, workload: of, revision: 1, alive: true,
-        lifecycle_state: 'ready', started: true, in_queue: false,
+        lifecycle_state: 'ready', started: true,
         class_name: 'Collector', config: null,
         ...changes,
     };

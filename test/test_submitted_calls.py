@@ -14,6 +14,8 @@ from PyOrchestrate.core.orchestrator.call_ledger import Caller
 from PyOrchestrate.core.orchestrator.service_call import Outcome, ServiceCall
 from test.test_workload_lifecycle import wait_for
 
+pytestmark = pytest.mark.slow
+
 STARTED: list[str] = []
 """The key of each held call that is running or has run."""
 RELEASED: dict[str, Event] = {}

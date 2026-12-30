@@ -142,6 +142,7 @@ def test_console_needs_the_token_when_there_is_one():
     assert known.status_code == 200, known.text
 
 
+@pytest.mark.slow
 def test_console_reports_a_missing_orchestrator():
     with TemporaryDirectory(prefix="pyo-", dir="/tmp") as directory:
         address = f"ipc://{directory}/nobody"

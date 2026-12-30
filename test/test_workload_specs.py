@@ -27,9 +27,13 @@ class Worker(BaseThreadAgent):
 
     class Config(BaseThreadAgent.Config):
         values: list[list[int]] = [[1]]
+        nested: BaseThreadAgent.Config | None = None
 
 
 class ProcessWorker(BaseProcessAgent):
+    class Config(BaseProcessAgent.Config):
+        value: object = None
+
     def execute(self):
         super().execute()
 

@@ -21,12 +21,11 @@ Il costruttore conserva il contenitore ma non ne estrae subito i plugin. L'indiv
 I nomi degli attributi pubblici vengono raccolti, in questo ordine, da:
 
 - la classe del contenitore di plugin e le sue classi padre, a partire dalla classe base;
-- l'istanza del contenitore;
-- `_custom_attr`, che contiene gli argomenti per nome del costruttore.
+- l'istanza del contenitore, che ha gli argomenti del costruttore e ciò che è stato assegnato dopo.
 
 Ogni nome viene risolto con `getattr()`, quindi la precedenza dipende dalle regole di risoluzione degli attributi del contenitore. I valori vengono ignorati quando sono `None`, una funzione, un metodo o una classe. Gli altri valori pubblici sono trattati come istanze di plugin, e devono implementare il protocollo dei plugin.
 
-I plugin vengono inizializzati e finalizzati nell'ordine in cui i loro nomi vengono trovati la prima volta: quelli ereditati, poi quelli della classe, poi quelli aggiunti solo dal costruttore. Una sottoclasse sostituisce un plugin ereditato assegnando lo stesso nome, o lo rimuove assegnando `None`.
+I plugin vengono inizializzati e finalizzati nell'ordine in cui i loro nomi vengono trovati la prima volta: quelli ereditati, poi quelli della classe, poi quelli che ha solo l'istanza. Una sottoclasse sostituisce un plugin ereditato assegnando lo stesso nome, o lo rimuove assegnando `None`.
 
 ## Metodi del ciclo di vita
 

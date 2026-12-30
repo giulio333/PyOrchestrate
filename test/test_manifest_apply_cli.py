@@ -13,18 +13,20 @@ import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, Orchestrator
 from PyOrchestrate.client import request
+from test.submitting import free_port
 from test.test_manifest_cli import (
     EXAMPLE_AGENTS,
     ROOT,
     WORKER,
     example_copy,
     first_line,
-    free_port,
     run_cli,
     running,
     wait_ready,
 )
 from test.test_rollout import Server
+
+pytestmark = pytest.mark.slow
 
 AGENTS = """
 import time
