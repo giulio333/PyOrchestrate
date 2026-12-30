@@ -8,7 +8,7 @@ import pytest
 
 from PyOrchestrate.web_interface.pages import add_page_routes
 from PyOrchestrate.web_interface.server import WebServerConfig, create_app
-from test.test_web_manifest import free_port
+from test.submitting import free_port
 
 PAGES = [
     "/",

@@ -6,12 +6,13 @@ import multiprocessing
 import os
 from pathlib import Path
 import signal
-import socket
 import subprocess
 import sys
 import time
 
 import pytest
+
+from test.submitting import free_port
 
 RUNNER = Path(__file__).with_name("interrupt_runner.py")
 METHODS = [
@@ -30,12 +31,9 @@ pytestmark = [
 @contextmanager
 def program(folder: Path, *args: str) -> Iterator[subprocess.Popen[str]]:
     """Run the runner in a process group of its own, and leave nothing of it."""
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = str(listener.getsockname()[1])
     with open(folder / "stderr", "w") as stderr:
         process = subprocess.Popen(
-            [sys.executable, str(RUNNER), *args, port],
+            [sys.executable, str(RUNNER), *args, str(free_port())],
             cwd=folder,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,

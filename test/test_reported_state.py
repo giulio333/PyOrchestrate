@@ -309,6 +309,7 @@ class Flooding(LoopingProcessAgent):
         return [self.done, link._unwritten.qsize()]
 
 
+@pytest.mark.slow
 def test_an_agent_that_never_stops_reporting_does_not_flood(engine, monkeypatch):
     received: list[int] = []
     keep = engine.message_router.on_state

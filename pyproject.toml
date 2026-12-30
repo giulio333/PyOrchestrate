@@ -123,8 +123,10 @@ package = true
 testpaths = ["test"]
 # With `-n`, the tests of a file stay in one process: some share a fixture that starts
 # an orchestrator. A process that a hung test ended is not started again: the next one
-# would hang on the same test. Neither changes anything without `-n`.
+# would hang on the same test. Neither changes anything without `-n`, but both are
+# options of pytest-xdist, so pytest needs it to run even a single file.
 addopts = "--dist loadfile --max-worker-restart 0 --strict-markers"
+required_plugins = ["pytest-xdist"]
 markers = [
     "slow: starts programs or waits for real time; left out with -m 'not slow'",
 ]
