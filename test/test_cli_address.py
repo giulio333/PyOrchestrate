@@ -11,7 +11,9 @@ import pytest
 
 from PyOrchestrate._cli_address import Address, answers, find_address
 from test import submitting
+from PyOrchestrate import AgentTemplate, DeploymentSpec
 from test.test_agent_classes_command import running
+from test.test_cli_tables import Waits
 
 MANIFEST = "version: 1\norchestrator:\n  commands: {port: 5777}\n"
 DEFAULT = Address("tcp://127.0.0.1:5555", "the default")
@@ -38,6 +40,13 @@ def test_the_option_comes_first_then_the_variable_then_the_manifest(here, monkey
 
     given = Address("tcp://127.0.0.1:5999", "--socket")
     assert find_address("tcp://127.0.0.1:5999") == given
+
+
+def test_an_empty_variable_is_not_there(here, monkeypatch):
+    (here / "orchestrator.yaml").write_text(MANIFEST)
+    monkeypatch.setenv("PYORCHESTRATE_SOCKET", "")
+
+    assert find_address(None) == Address("tcp://127.0.0.1:5777", "orchestrator.yaml")
 
 
 def test_without_any_of_them_it_is_the_default():
@@ -165,3 +174,26 @@ def test_a_command_finds_the_orchestrator_of_the_manifest(here, free_port):
 
     with running(command_zmq_address=address):
         assert "0 of 0 agents running" in cli("ps", cwd=here).stdout
+
+
+EMPTY = "Error: The address given with --socket is empty\n"
+
+
+@pytest.mark.parametrize("given", [["--socket", ""], ["--socket="]])
+def test_an_empty_address_reaches_nobody_else(here, free_port, given):
+    manifest = MANIFEST.replace("5777", str(free_port))
+    (here / "orchestrator.yaml").write_text(manifest)
+
+    with running(command_zmq_address=f"tcp://127.0.0.1:{free_port}") as engine:
+        engine.apply(DeploymentSpec("sensor", AgentTemplate(Waits), 1))
+
+        assert cli("scale", "sensor", "3", *given, cwd=here).stdout == EMPTY
+        assert cli("shutdown", *given, cwd=here).stdout == EMPTY
+        applied = cli("apply", *given, cwd=here)
+        assert (applied.returncode, applied.stderr) == (1, EMPTY)
+        # A missing name asks for those that there are, to nobody here.
+        assert "sensor" not in cli("scale", *given, cwd=here).stderr
+
+        # A command that reached it would have been carried out before this one.
+        assert "sensor" in cli("workloads", cwd=here).stdout
+        assert engine.workload("sensor").desired_replicas == 1

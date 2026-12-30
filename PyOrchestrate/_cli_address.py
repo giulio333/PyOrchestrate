@@ -60,10 +60,11 @@ def find_address(given: str | None, manifest: Path = Path(DEFAULT_MANIFEST)) -> 
     """Return the address to use: the first that is there of the four sources.
 
     Args:
-        given: The value of ``--socket``, None without it.
+        given: The value of ``--socket``, None without it. An empty one is an address
+            that does not work, not a missing one: the others may be of someone else.
         manifest: Where to read the port when neither the option nor the variable tell.
     """
-    if given:
+    if given is not None:
         return Address(given, "--socket")
     if variable := os.environ.get(VARIABLE):
         return Address(variable, VARIABLE)
@@ -79,9 +80,12 @@ def answers(url: str, wait: float = 1.0) -> bool:
     timeout. The wait is for an orchestrator that is starting.
 
     Args:
-        url: A ZeroMQ address. One that is not ``tcp://HOST:PORT`` is not tried.
+        url: A ZeroMQ address. One that is not ``tcp://HOST:PORT`` is not tried, and at
+            an empty one there is nobody.
         wait: Seconds to go on trying.
     """
+    if not url:
+        return False
     found = _TCP.fullmatch(url)
     if found is None:
         return True
@@ -103,6 +107,9 @@ def show_unreachable(address: Address, *, error: bool = False) -> None:
         address: Where it was looked for.
         error: Print to stderr.
     """
+    if not address.url:
+        show_failure(f"The address given with {address.source} is empty", error=error)
+        return
     show_failure(
         f"No orchestrator answers at {address.url} (from {address.source})", error=error
     )
