@@ -364,7 +364,10 @@ def test_missing_yaml_support_says_what_to_install(monkeypatch):
             post(client, "apply", "a: 1", 1, prune=True),
         ):
             assert response.status_code == 501
-            assert "PyOrchestrate[web,manifest]" in response.json()["detail"]
+            assert (
+                'pip install "PyOrchestrate[web,manifest] @ '
+                'git+https://github.com/giulio333/PyOrchestrate.git"'
+            ) in response.json()["detail"]
         assert client.get("/api/health").status_code == 200
 
 

@@ -14,6 +14,7 @@ from uuid import uuid4
 from loguru import logger
 import zmq
 
+from PyOrchestrate._install import install_command
 from PyOrchestrate.core.attempt import AttemptKey
 from PyOrchestrate.core.logs.collector import LogCollector
 from PyOrchestrate.core.logs.line import LogSource
@@ -723,7 +724,10 @@ class Orchestrator(BaseClass):
         except ModuleNotFoundError as error:
             if error.name not in {"fastapi", "starlette", "uvicorn"}:
                 raise
-            raise RuntimeError("The HTTP gateway requires the 'web' extra") from error
+            raise RuntimeError(
+                "The HTTP gateway requires the 'web' extra: "
+                f"{install_command('web')}"
+            ) from error
         gateway = GatewayServer(self, config)
         gateway.start()
         self.logger.info(f"HTTP gateway listening on {gateway.address}")

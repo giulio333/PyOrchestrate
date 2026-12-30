@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Without log files](https://pyorchestrate.mintlify.app/learn/config_and_validation#without-log-files)
   and `examples/single_file/orchestration/example_without_log_files.py`.
 
+- The messages about a missing extra give a command that works. They named the package
+  alone, which is not on PyPI yet: now they have the address of the repository too, like
+  what `pyorchestrate create` prints. They are those of `PostgreSQLPlugin`, of the YAML
+  manifests, of the Manifest page and of the HTTP gateway, which gave no command.
+
 - An agent can show how its work is going: `self.report_state(QueueState(pending=42))` takes
   an instance of a dataclass with plain fields, and `Annotated[int, "text"]` describes one.
   It can be called at every step of a loop: at most one state per second is sent, the last
@@ -492,7 +497,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   declaring ConfigMaps, Deployments, Services and gateway Routes. `--agents`
   names the Python module that defines the agent classes, and the manifest's
   `orchestrator.commands` opens the command interface. The new `manifest`
-  extra (`pip install "PyOrchestrate[manifest]"`) installs PyYAML. See
+  extra (`pip install "PyOrchestrate[manifest] @ git+https://github.com/giulio333/PyOrchestrate.git"`)
+  installs PyYAML. See
   [Run from a YAML manifest](https://pyorchestrate.mintlify.app/cli/configuration#run-from-a-yaml-manifest).
 
 - `pyorchestrate apply` applies a changed manifest to the orchestrator that `run`
@@ -799,7 +805,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pyorchestrate-mcp`, an MCP server that exposes a running orchestrator to
   AI applications speaking the Model Context Protocol (Claude Desktop, Claude
   Code, Codex). It is installed by the new `mcp` extra
-  (`pip install "PyOrchestrate[mcp]"`), runs on the `stdio` transport, and
+  (`pip install "PyOrchestrate[mcp] @ git+https://github.com/giulio333/PyOrchestrate.git"`),
+  runs on the `stdio` transport, and
   forwards every tool call to the command interface, like the web interface.
   The tools `list_agents`, `agent_status`, `dependencies`, `stats`, `history`
   and `history_stats` are always listed; `start_agent` and `stop_agent` only
