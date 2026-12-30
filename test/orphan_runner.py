@@ -17,6 +17,8 @@ from PyOrchestrate.core.agent import BaseProcessAgent, PoolProcessAgent
 from PyOrchestrate.core.messages import CapabilityResult
 
 NAMES = ("first", "second")
+LONG = 60.0
+"""An ``agent_stop_timeout`` that ends no agent during the test."""
 
 
 def tell_pid(folder: Path, name: str) -> None:
@@ -28,7 +30,11 @@ def send_more_than_the_line_holds(agent) -> None:
 
 
 class Orphan(BaseProcessAgent):
-    """Once told, sends more than the line can hold, and ends."""
+    """Once told, sends more than the line can hold, and ends.
+
+    It does not look at its stop event, so it stays after its orchestrator, until
+    ``LONG`` has passed.
+    """
 
     class Config(BaseProcessAgent.Config):
         folder: Path = Path()
@@ -72,11 +78,21 @@ def main(method: str, path: str, case: str) -> None:
     orphan = AgentTemplate(Orphan, Orphan.Config(folder=folder))
 
     def pool(*workloads) -> AgentTemplate:
-        config = OrphanPool.Config(folder=folder, workloads=list(workloads))
+        config = OrphanPool.Config(
+            folder=folder,
+            workloads=list(workloads),
+            orchestrator_config=Orchestrator.Config(
+                enable_command_interface=False, agent_stop_timeout=LONG
+            ),
+        )
         return AgentTemplate(OrphanPool, config)
 
     engine = Orchestrator(
-        Orchestrator.Config(enable_command_interface=False, run_mode=RunMode.DAEMON)
+        Orchestrator.Config(
+            enable_command_interface=False,
+            run_mode=RunMode.DAEMON,
+            agent_stop_timeout=LONG,
+        )
     )
     engine.start()
     if case == "in a pool":

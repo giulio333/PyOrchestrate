@@ -117,7 +117,7 @@ class OrchestratorConfig(BaseClass.Config):
         check_interval (float): The interval to check the agents. Defaults to 1.
         max_workers (int): The maximum number of workers that can run concurrently. Defaults to 5.
         agent_start_timeout (float): Startup budget in seconds, including construction and acknowledgement. Defaults to 30.0.
-        agent_stop_timeout (float): Maximum time in seconds to wait for agents to terminate during shutdown. Defaults to 10.0.
+        agent_stop_timeout (float): Maximum time in seconds to wait for agents to terminate during shutdown. A process agent has the same time to stop when the orchestrator dies. Defaults to 10.0.
         min_ready_time (float): Seconds a replica must stay ready before a rollout replaces the next one. Defaults to 3.0.
         enable_command_interface (bool): Enable external command interface via ZeroMQ over TCP. Defaults to True.
         command_zmq_address (str): ZeroMQ address for external commands. Defaults to
@@ -576,6 +576,7 @@ class Orchestrator(BaseClass):
         entry._generation_id = key.generation - 1
         entry.log_target = self._log_target
         entry.log_pool = self._log_pool
+        entry.stop_timeout = self.config.agent_stop_timeout
         self._reported_states.launched(key, workload.name, name)
         attempt = self.lifecycle_manager.prepare_start(name)
 

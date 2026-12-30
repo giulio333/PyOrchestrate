@@ -26,6 +26,7 @@ from PyOrchestrate.core.attempt import (
     OutcomeKind,
     OutcomeWriter,
 )
+from PyOrchestrate.core.agent.parent_watch import watch_parent
 from PyOrchestrate.core.agent.state_reports import (
     StateReports,
     read_state,
@@ -297,6 +298,7 @@ class BaseAgent(BaseClass, ABC):
         # Names that an agent would not choose for attributes of its own.
         self._pyorchestrate_link = AgentLink() if link is None else link
         self._pyorchestrate_logs: AgentLogs | None = None
+        self._pyorchestrate_stop_timeout: float | None = None
         self._execution_completed = False
         self._pyorchestrate_progress = _ProgressReports()
         self._pyorchestrate_state = StateReports()
@@ -485,6 +487,8 @@ class BaseAgent(BaseClass, ABC):
             if self._pyorchestrate_logs is not None:
                 level = _logging_level(self.config.logger_config.level)
                 self.logger = self._pyorchestrate_logs.attach(self.logger, level)
+            if self._pyorchestrate_stop_timeout is not None:
+                watch_parent(self, self._pyorchestrate_stop_timeout)
             self._handle_start()
             if self._attempt_key is not None:
                 self._pyorchestrate_state.open(self.send_message)

@@ -559,6 +559,20 @@ survivors = orchestrator.shutdown()
   that has been stopped cannot be restarted — build a new one.
 </Warning>
 
+### When the Orchestrator Dies
+
+`SIGKILL`, or a `SIGTERM` or `SIGHUP` that the program does not handle, ends the
+orchestrator before it can stop its agents. Thread agents end with it. Each process
+agent notices within about a second and stops by itself: `on_close()` runs and its
+plugins are finalized. `on_stop()` does not run, because it belongs to the process
+that is gone, and what the agent still sends to the orchestrator is lost.
+
+An agent that has not stopped after `agent_stop_timeout` is ended, without
+`on_close()`. The programs it started, with `subprocess` for instance, are not.
+
+A `SIGTERM` or a `SIGHUP` that reaches the agents too, as when a terminal closes, ends
+them at once, without `on_close()`.
+
 ## Validation
 
 The orchestrator validates its configuration during construction. A blocking

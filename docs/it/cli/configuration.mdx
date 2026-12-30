@@ -557,6 +557,21 @@ survivors = orchestrator.shutdown()
   orchestrator arrestato non può essere riavviato: creane uno nuovo.
 </Warning>
 
+### Quando l'orchestrator muore
+
+`SIGKILL`, oppure un `SIGTERM` o un `SIGHUP` che il programma non gestisce, termina
+l'orchestrator prima che possa fermare i suoi agent. Gli agent basati su thread terminano con
+lui. Ogni agent basato su processo se ne accorge entro circa un secondo e si ferma da solo:
+`on_close()` viene eseguito e i suoi plugin vengono finalizzati. `on_stop()` non viene
+eseguito, perché appartiene al processo che non c'è più, e ciò che l'agent invia ancora
+all'orchestrator va perso.
+
+Un agent che non si è fermato dopo `agent_stop_timeout` viene terminato, senza `on_close()`. I
+programmi che ha avviato, per esempio con `subprocess`, no.
+
+Un `SIGTERM` o un `SIGHUP` che raggiunge anche gli agent, come quando si chiude un terminale,
+li termina subito, senza `on_close()`.
+
 ## Validazione
 
 L'orchestrator valida la configurazione durante la costruzione. Una regola
