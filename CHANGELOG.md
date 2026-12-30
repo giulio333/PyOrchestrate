@@ -49,6 +49,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `stats` is redrawn in its place without clearing the terminal, and ends when the
   orchestrator refuses it.
 
+- The orchestrator logs an error when a process agent ends without saying why, as when it is
+  killed for lack of memory:
+  `Agent 'x' failed: Process exited unexpectedly with exit code -9`. Only the history had it.
+  A SIGTERM sent to all the processes at once, as systemd does by default, gives one for each
+  process agent too. See
+  [Classification](https://pyorchestrate.mintlify.app/advanced/orchestrator-internals/runtime-monitor#classification).
+
 - On Linux a process agent takes 6 open files in the orchestrator, where it took 2: its
   messages, its final outcome and its logs have a way of their own each, so an agent that
   is killed while it writes stops nobody. With 1024 files, the usual limit there, there
