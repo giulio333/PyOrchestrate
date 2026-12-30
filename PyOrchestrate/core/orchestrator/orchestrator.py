@@ -147,8 +147,8 @@ class OrchestratorConfig(BaseClass.Config):
     """Seconds between two checks for agents that have ended.
 
     What follows the end of an agent waits for the next check: its worker slot, a
-    retry, the next step of a rollout, the workloads that depend on it, and ``join()``.
-    ``shutdown()`` does not wait for it.
+    retry, the next step of a rollout, the workloads that depend on it, ``join()``, and
+    ``wait()`` on a Job. ``shutdown()`` does not wait for it.
     """
     max_workers: int = 5
     """The maximum number of workers that can run concurrently."""

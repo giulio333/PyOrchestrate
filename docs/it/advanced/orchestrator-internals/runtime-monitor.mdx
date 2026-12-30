@@ -35,7 +35,7 @@ ritarda, al massimo della sua durata:
 - il nuovo tentativo di un Job, la sostituzione di una replica e ogni passo di un rollout;
 - la fine di un `cancel()`, di un `remove()` e di uno `scale()` a meno repliche;
 - i workload che dipendono da quello terminato;
-- il ritorno di `join()` con `RunMode.STOP_ON_EMPTY`;
+- il ritorno di `join()` con `RunMode.STOP_ON_EMPTY` e di `wait()` su un Job;
 - gli eventi `AGENT_TERMINATED` e `AGENT_ERROR`, nelle callback e nello storico;
 - la risposta `502` alle chiamate in corso su un agent che si è interrotto per un errore;
 - la segnalazione di un avvio che supera `agent_start_timeout`.
