@@ -21,8 +21,10 @@ function measures(stats: AgentStats | undefined) {
     ];
 }
 
-function Replica({ agent, stats, run, workload, now }: {
+function Replica({ agent, stats, run, workload, now, threads }: {
     agent: Agent; stats?: AgentStats; run?: Run; workload: Workload; now: number;
+    /** What is told once for all of them is not told here. */
+    threads: boolean;
 }) {
     const [process, cpu, memory] = measures(stats);
     const older = agent.revision !== null && agent.revision < workload.template_revision;
@@ -36,17 +38,23 @@ function Replica({ agent, stats, run, workload, now }: {
                 <span className={styles.agent}>
                     <Link to={logsHref({ agent: agent.agent_name })}
                         aria-label={`Logs of ${agent.agent_name}`}>
-                        <AgentName name={agent.agent_name} />
+                        <AgentName name={agent.agent_name} short />
                     </Link>
                     {older && <Chip>Revision {agent.revision}</Chip>}
                 </span>
             </th>
-            <td>{process}</td>
+            {!threads && <td>{process}</td>}
             <td>{uptime}</td>
-            <td>{cpu}</td>
-            <td>{memory}</td>
+            {!threads && <td>{cpu}</td>}
+            {!threads && <td>{memory}</td>}
         </tr>
     );
+}
+
+/** Whether all of them run in threads, as far as the statistics have been read. */
+function inThreads(measured: (AgentStats | undefined)[]): boolean {
+    const known = measured.filter(stats => stats?.alive);
+    return known.length > 0 && known.every(stats => stats!.pid === null);
 }
 
 export function Replicas({ workload, data, runs }: {
@@ -54,15 +62,26 @@ export function Replicas({ workload, data, runs }: {
 }) {
     const alive = data.agents.filter(agent => agent.alive && agent.workload === workload.name);
     if (!alive.length) return null;
+    const statsOf = (agent: Agent) => data.stats?.find(item => item.name === agent.agent_name);
+    const threads = inThreads(alive.map(statsOf));
+    const columns = threads ? ['Name', 'Uptime'] : ['Name', 'Process', 'Uptime', 'CPU', 'Memory'];
     const title = workload.workload_type === 'job' ? 'Running now' : 'Replicas';
     return (
         <section className={styles.replicas}>
             <h2 id="replicas" className={pages.heading}>{title}</h2>
+            {threads && (
+                <p className={styles.about}>
+                    {alive.length === 1
+                        ? 'It runs in a thread, so its CPU and memory are not measured.'
+                        : 'They run in threads, so CPU and memory are not measured for each.'}
+                </p>
+            )}
             <div className={styles.scroll}>
-                <table aria-labelledby="replicas">
+                <table aria-labelledby="replicas"
+                    className={`${styles.figures} ${threads ? styles.threads : ''}`}>
                     <thead>
                         <tr>
-                            {['Name', 'Process', 'Uptime', 'CPU', 'Memory'].map(column => (
+                            {columns.map(column => (
                                 <th key={column} scope="col">{column}</th>
                             ))}
                         </tr>
@@ -70,8 +89,8 @@ export function Replicas({ workload, data, runs }: {
                     <tbody>
                         {alive.map(agent => (
                             <Replica key={agent.agent_name} agent={agent} workload={workload}
-                                now={data.clock.engine}
-                                stats={data.stats?.find(item => item.name === agent.agent_name)}
+                                now={data.clock.engine} threads={threads}
+                                stats={statsOf(agent)}
                                 run={runs.find(item =>
                                     item.agent === agent.agent_name && item.to === null)} />
                         ))}
