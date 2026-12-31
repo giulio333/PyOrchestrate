@@ -134,7 +134,7 @@ Each [capability](/learn/agents/capabilities) of a Service becomes a tool named 
 The server asks the orchestrator for its capabilities every time the client lists the tools. If the orchestrator does not answer, or refuses the `capabilities` command, only the fixed tools are listed and a warning is written on stderr.
 
 <Note>
-MCP clients usually read the tool list once, when they connect. Reconnect the client to discover the tools of a Service registered after that. More or fewer replicas change nothing in the list. After a [rollout](/learn/orchestrator/deployments), a tool already listed uses the new timeout, and is refused if it now has side effects and the server runs without `--allow-control`.
+MCP clients usually read the tool list once, when they connect. Reconnect the client to discover the tools of a Service registered after that, or a new description. More or fewer replicas change nothing in the list. After a [rollout](/learn/orchestrator/deployments), a tool already listed uses the new timeout, and is refused if it now has side effects and the server runs without `--allow-control`.
 </Note>
 
 ## Permissions

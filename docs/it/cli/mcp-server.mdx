@@ -133,7 +133,7 @@ Ogni [capability](/it/learn/agents/capabilities) di un Service diventa un tool c
 Il server chiede le capability all'orchestrator ogni volta che il client elenca i tool. Se l'orchestrator non risponde, o rifiuta il comando `capabilities`, vengono elencati solo i tool fissi e un avviso compare su stderr.
 
 <Note>
-Di solito i client MCP leggono l'elenco dei tool una sola volta, quando si connettono. Riconnetti il client per scoprire i tool di un Service registrato dopo quella prima lettura. Più o meno repliche non cambiano l'elenco. Dopo un [rollout](/it/learn/orchestrator/deployments), un tool già elencato usa il nuovo timeout, e viene rifiutato se ora ha effetti collaterali e il server è avviato senza `--allow-control`.
+Di solito i client MCP leggono l'elenco dei tool una sola volta, quando si connettono. Riconnetti il client per scoprire i tool di un Service registrato dopo quella prima lettura, o una nuova descrizione. Più o meno repliche non cambiano l'elenco. Dopo un [rollout](/it/learn/orchestrator/deployments), un tool già elencato usa il nuovo timeout, e viene rifiutato se ora ha effetti collaterali e il server è avviato senza `--allow-control`.
 </Note>
 
 ## Permessi
