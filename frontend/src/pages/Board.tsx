@@ -156,9 +156,11 @@ interface BoardProps extends Drawn {
     failures: Failure[];
     /** By workload_id, when a Job was seen to end. */
     seen: Record<string, number>;
+    /** The choice of the range, which goes with the times. */
+    choice: ReactNode;
 }
 
-export function Board({ workloads, runs, failures, seen, ...drawn }: BoardProps) {
+export function Board({ workloads, runs, failures, seen, choice, ...drawn }: BoardProps) {
     // Before the focus of the lines, which has less to give it back to.
     const link = useLinkKept();
     const { kept, times: place, sliding, cut, section } = useTimeline(drawn);
@@ -180,6 +182,7 @@ export function Board({ workloads, runs, failures, seen, ...drawn }: BoardProps)
     );
     return (<>
         <section className={`${times.timeline} ${styles.board}`} {...section}>
+            <div className={styles.choice}>{choice}</div>
             <div className={`${times.group} ${styles.axis}`}>
                 <div className={times.group}><Axis {...place} sliding={sliding} /></div>
             </div>

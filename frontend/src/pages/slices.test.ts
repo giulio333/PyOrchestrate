@@ -3,7 +3,7 @@ import type { Agent, Workload } from '../api/types';
 import { job, live, log, T, workload } from '../timeline/fake';
 import { buildRuns } from '../timeline/runs';
 import { happened } from './happened';
-import { ceiling, curve, momentOf, slicesOf } from './slices';
+import { ceiling, curve, momentOf, partAt, slicesOf } from './slices';
 
 beforeEach(() => vi.stubEnv('TZ', 'UTC'));
 afterEach(() => vi.unstubAllEnvs());
@@ -76,6 +76,16 @@ test('counts the agents that run at the end of each part', () => {
     expect(counts(cut(past)).slice(-4)).toEqual([2, 1, 2, 2]);
 });
 
+test('counts them at the start of each part too, the first when there is something to tell', () => {
+    const past = log();
+    past.start(T - 100, 'web', web);
+    past.start(T - 98, 'web-2', web);
+    past.start(T - 98, 'web-3', web);
+    expect(cut(past).slice(0, 2)).toMatchObject([{ before: 1, count: 3 }, { before: 3, count: 3 }]);
+    expect(cut(old())[0]).toMatchObject({ before: 1, count: 1 });
+    expect(cut(log())[0]).toMatchObject({ before: 0, count: 0 });
+});
+
 describe('what happened', () => {
     it('is told in the part it is of, and never from before the range', () => {
         const now = T + 10;
@@ -114,6 +124,32 @@ describe('what happened', () => {
     });
 });
 
+describe('the part of a time', () => {
+    it('is the one that has it, also when the parts are cut anew', () => {
+        const past = log();
+        past.start(T - 100, 'web', web);
+        const early = cut(past);
+        const later = cut(past, { now: T + 100 });
+        expect(partAt(early, early[7]!.to)).toBe(7);
+        // Twice as long, they hold twice as much.
+        expect(partAt(later, early[7]!.to)).toBe(3);
+        expect(partAt(later, early[0]!.to)).toBe(0);
+        expect(partAt(later, T)).toBe(9);
+    });
+
+    it('is none once it is out of the range, or with nothing read', () => {
+        const slices = cut(old());
+        const later = cut(old(), { now: T + 45 });
+        expect(partAt(later, slices[0]!.to - 1)).toBe(-1);
+        expect(partAt(slices, null)).toBe(-1);
+    });
+
+    it('is the only one there is', () => {
+        const slices = cut(log());
+        expect(partAt(slices, slices[0]!.to)).toBe(0);
+    });
+});
+
 describe('a moment', () => {
     const moment = (past: Log, now = T) => momentOf(cut(past, { now }).at(-1)!, now);
 
@@ -148,13 +184,14 @@ describe('a moment', () => {
 });
 
 describe('the ceiling', () => {
-    const of = (count: number, total: number) =>
-        ceiling([{ key: 0, to: 1, count, failed: [], changed: [] }], total);
+    const of = (count: number, total: number, before = count) =>
+        ceiling([{ key: 0, to: 1, before, count, failed: [], changed: [] }], total);
 
     it('is the worker slots when half of them were used', () => {
         expect(of(6, 12)).toBe(12);
         expect(of(12, 12)).toBe(12);
         expect(of(13, 12)).toBe(13);
+        expect(of(1, 12, 6)).toBe(12);
     });
 
     it('is just over the most agents when they are few for the slots', () => {

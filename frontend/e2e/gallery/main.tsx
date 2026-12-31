@@ -14,7 +14,6 @@ import { Check } from '../../src/ui/Check';
 import { Chip } from '../../src/ui/Chip';
 import { Choice } from '../../src/ui/Choice';
 import { Digits } from '../../src/ui/Digits';
-import { EventList } from '../../src/ui/EventList';
 import { Explained } from '../../src/ui/Explained';
 import { Fact } from '../../src/ui/Fact';
 import { Field } from '../../src/ui/Field';
@@ -25,7 +24,6 @@ import { ReadingProvider } from '../../src/ui/motion';
 import { Notice } from '../../src/ui/Notice';
 import { ReplicaRing } from '../../src/ui/ReplicaRing';
 import { Select } from '../../src/ui/Select';
-import { Slots } from '../../src/ui/Slots';
 import { Stepper } from '../../src/ui/Stepper';
 import { WorkloadRow } from '../../src/ui/WorkloadRow';
 import { NOW } from './scene';
@@ -113,11 +111,6 @@ function Counts() {
                 <span data-testid="count"><Digits value={count} /></span>{' '}
                 <button type="button" onClick={() => setCount(value => value - 3)}>Count down</button>
             </Shown>
-            <Shown name="Slots">
-                <Slots used={8} total={12} />
-                <p />
-                <Slots used={21} total={64} />
-            </Shown>
             <Shown name="Stepper">
                 <div style={{ maxWidth: 'var(--width-aside)' }}>
                     <Stepper label="Replicas" value={count} onChange={setCount} min={0} max={12}
@@ -125,26 +118,6 @@ function Counts() {
                 </div>
             </Shown>
         </>
-    );
-}
-
-const EVENTS = [
-    { seq: 1, time: '22 Dec 14:08', text: 'collector started a replica' },
-    { seq: 2, time: '14:09', text: `cleanup failed, RuntimeError: ${LONG}` },
-    { seq: 3, time: '14:10', text: 'cleanup started' },
-];
-
-function Events() {
-    const [events, setEvents] = useState(EVENTS);
-    const more = () => setEvents(old => [
-        ...old, { seq: old.length + 1, time: '14:11', text: `event ${old.length + 1}` },
-    ]);
-    return (
-        <Shown name="EventList">
-            <EventList events={events} />
-            <EventList events={[]} visible={1} />
-            <button type="button" onClick={more}>Add an event</button>
-        </Shown>
     );
 }
 
@@ -302,7 +275,6 @@ createRoot(document.getElementById('root')!).render(
                 <Headlines />
                 <Rows />
                 <Counts />
-                <Events />
                 <Controls />
                 <Extremes />
                 <Folding />

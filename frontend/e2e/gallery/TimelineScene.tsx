@@ -3,8 +3,8 @@ import type { Run } from '../../src/timeline/runs';
 import { Timeline } from '../../src/timeline/Timeline';
 import { workload } from '../../src/timeline/fake';
 import { Choice } from '../../src/ui/Choice';
-import { EventList } from '../../src/ui/EventList';
 import { ReadingProvider } from '../../src/ui/motion';
+import { ReplicaRing } from '../../src/ui/ReplicaRing';
 import { add, crowd, drawn, initialEvents, NOW, workloads } from './scene';
 
 const RANGES = [
@@ -94,7 +94,7 @@ export function TimelineScene() {
                 <Timeline groups={crowded ?? drawn(events, listed, clock.engine, range)}
                     workloads={listed} clock={clock} range={range} live={live} onRead={setRun} />
             </Profiler>
-            {late && <EventList events={arrived ? [{ seq: 1, time: '14:12', text: 'read' }] : []} />}
+            {late && <ReplicaRing desired={1} ready={arrived ? 1 : 0} />}
             </ReadingProvider>
         </>
     );

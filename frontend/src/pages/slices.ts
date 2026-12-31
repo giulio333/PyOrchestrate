@@ -14,7 +14,8 @@ export interface Slice {
     key: number;
     /** The time it ends, which is not after now. */
     to: number;
-    /** The agents that run at its end. */
+    /** The agents that run at its start, and at its end. */
+    before: number;
     count: number;
     failed: Run[];
     /** What History has a row for, and is no failure. */
@@ -41,11 +42,16 @@ export function slicesOf(runs: Run[], rows: Row[], span: Span): Slice[] {
     // Whole seconds, and on round times: what a part holds does not change as time goes.
     const width = Math.max(1, Math.ceil((now - begin) / PARTS));
     const first = Math.floor(begin / width);
+    const running = (t: number) => runs.filter(run =>
+        (run.from ?? -Infinity) <= t && (run.to ?? Infinity) > t).length;
+    let before = running(begin);
     const slices = Array.from({ length: Math.floor(now / width) - first + 1 }, (_, i): Slice => {
         const to = Math.min(now, (first + i + 1) * width);
-        const count = runs.filter(run =>
-            (run.from ?? -Infinity) <= to && (run.to ?? Infinity) > to).length;
-        return { key: (first + i) * width, to, count, failed: [], changed: [] };
+        const slice = {
+            key: (first + i) * width, to, before, count: running(to), failed: [], changed: [],
+        };
+        before = slice.count;
+        return slice;
     });
     // The first part may start before the range does.
     const at = (t: number) => (t < begin ? undefined : slices[Math.floor(t / width) - first]);
@@ -56,6 +62,14 @@ export function slicesOf(runs: Run[], rows: Row[], span: Span): Slice[] {
         if (!row.events.some(hasFailed)) at(dated(row).t_wall)?.changed.push(row);
     }
     return slices;
+}
+
+/**
+ * The index of the part that has the time, -1 when none does. A part is remembered by its
+ * end: in the first minutes the parts grow, and what was read is then in another.
+ */
+export function partAt(slices: Slice[], t: number | null): number {
+    return t === null || t < slices[0]!.key ? -1 : slices.findIndex(({ to }) => to >= t);
 }
 
 /** `web failed 2 times`, one for each workload. */
@@ -84,7 +98,7 @@ export function momentOf({ to, count, failed, changed }: Slice, now: number) {
  * the line is of the free ones, unless they are so many that the line would lie flat.
  */
 export function ceiling(slices: Slice[], total: number): number {
-    const most = Math.max(1, ...slices.map(({ count }) => count));
+    const most = Math.max(1, ...slices.flatMap(({ before, count }) => [before, count]));
     return 2 * most >= total ? Math.max(total, most) : most * 1.1;
 }
 
