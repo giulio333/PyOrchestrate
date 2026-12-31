@@ -28,6 +28,8 @@ from PyOrchestrate.core.agent import (
     PeriodicThreadAgent,
     PoolProcessAgent,
     PoolThreadAgent,
+    ProgramProcessAgent,
+    ProgramThreadAgent,
 )
 from PyOrchestrate.core.agent.base_agent import BaseAgent
 from PyOrchestrate.core.agent.checks import (
@@ -53,12 +55,14 @@ TEMPLATES = [
     LoopingThreadAgent,
     PeriodicThreadAgent,
     PoolThreadAgent,
+    ProgramThreadAgent,
     AsyncProcessAgent,
     BaseProcessAgent,
     ConsumerProcessAgent,
     LoopingProcessAgent,
     PeriodicProcessAgent,
     PoolProcessAgent,
+    ProgramProcessAgent,
 ]
 
 
@@ -239,6 +243,7 @@ def test_a_final_method_overridden():
         (ConsumerThreadAgent, "execute", "handle()"),
         (LoopingThreadAgent, "execute", "cycle()"),
         (PoolThreadAgent, "runner", "pre_runner()"),
+        (ProgramThreadAgent, "execute", "command()"),
     ],
 )
 def test_a_final_method_says_where_the_code_goes(template, method, hint):
@@ -303,29 +308,14 @@ def test_config_texts():
     )
 
 
-class Plain(BaseClass.Config):
-    zone: str = "a"
+@pytest.mark.parametrize(
+    "template", [AsyncThreadAgent, BaseThreadAgent, ProgramThreadAgent]
+)
+def test_config_of_a_template_without_settings_loses_nothing(template):
+    class Plain(BaseClass.Config):
+        zone: str = "a"
 
-
-def test_config_of_an_async_agent_loses_nothing():
-    class Works(AsyncThreadAgent):
-        Config = Plain
-
-        async def routine(self) -> None:
-            await super().routine()
-
-    assert found(Works) == []
-
-
-def test_config_of_a_base_agent_loses_nothing():
-
-    class Works(BaseThreadAgent):
-        Config = Plain
-
-        def execute(self) -> None:
-            super().execute()
-
-    assert found(Works) == []
+    assert found(agent(template, Config=Plain)) == []
 
 
 class Bare(PeriodicThreadAgent):

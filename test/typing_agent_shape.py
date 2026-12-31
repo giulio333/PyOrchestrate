@@ -26,6 +26,8 @@ from PyOrchestrate.agent import (
     PeriodicThreadAgent,
     PoolProcessAgent,
     PoolThreadAgent,
+    ProgramProcessAgent,
+    ProgramThreadAgent,
     capability,
 )
 from PyOrchestrate.core.agent import AgentProtocol
@@ -138,6 +140,21 @@ class ThreadConsumer(ConsumerThreadAgent[bytes]):
     def handle(self, message: bytes) -> None: ...
 
 
+class Ping(ProgramProcessAgent):
+    class Config(ProgramProcessAgent.Config):
+        host: str = "127.0.0.1"
+
+    config: Config
+
+    def command(self) -> list[str]:
+        return [*super().command(), "ping", self.config.host]
+
+
+class ThreadPing(ProgramThreadAgent):
+    def command(self) -> list[str]:
+        return ["ping"]
+
+
 class Job(BaseProcessAgent):
     class Plugin(BaseProcessAgent.Plugin):
         sensor: SensorPlugin = SensorPlugin()
@@ -170,6 +187,8 @@ if TYPE_CHECKING:
         ThreadFeed,
         Consumer,
         ThreadConsumer,
+        Ping,
+        ThreadPing,
         Job,
         ThreadJob,
         Pool,

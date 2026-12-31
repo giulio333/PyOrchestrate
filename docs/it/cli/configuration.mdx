@@ -524,7 +524,8 @@ nuovo per terminare subito gli agent basati su processo che non si sono ancora f
 
 Il segnale non interrompe il codice degli agent. Viene chiesto loro di fermarsi, quindi
 `on_stop()` e `on_close()` vengono eseguiti come in ogni altro arresto. Lo ricevono invece i
-programmi avviati da un agent, per esempio con `subprocess`.
+programmi avviati da un agent, per esempio con `subprocess`. Quello di un
+[ProgramAgent](/it/learn/agents/built-in-agents/programagent) viene fermato con il suo agent.
 
 Un programma che attende altrove, e non in `join()`, riceve direttamente il
 `KeyboardInterrupt`. Lavora in un [blocco `with`](/it/learn/orchestrator/index#avvio-e-arresto),
@@ -591,10 +592,13 @@ eseguito, perché appartiene al processo che non c'è più, e ciò che l'agent i
 all'orchestrator va perso.
 
 Un agent che non si è fermato dopo `agent_stop_timeout` viene terminato, senza `on_close()`. I
-programmi che ha avviato, per esempio con `subprocess`, no.
+programmi che ha avviato, per esempio con `subprocess`, no. Quello di un
+[ProgramAgent](/it/learn/agents/built-in-agents/programagent) termina con il suo agent basato
+su processo.
 
 Un `SIGTERM` o un `SIGHUP` che raggiunge anche gli agent, come quando si chiude un terminale,
-li termina subito, senza `on_close()`.
+li termina subito, senza `on_close()`. Termina anche il programma di un ProgramAgent basato
+su processo.
 
 ## Validazione
 

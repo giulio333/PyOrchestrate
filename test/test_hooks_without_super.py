@@ -1,6 +1,7 @@
 """The hooks of an agent work whether or not they call `super()`, and wherever."""
 
 from pathlib import Path
+import sys
 from time import monotonic
 
 import pytest
@@ -19,6 +20,8 @@ from PyOrchestrate.agent import (
     PeriodicThreadAgent,
     PoolProcessAgent,
     PoolThreadAgent,
+    ProgramProcessAgent,
+    ProgramThreadAgent,
 )
 from test.test_internal_service import running_engine
 from test.test_workload_lifecycle import wait_for
@@ -79,6 +82,12 @@ class PoolWork(Writes):
         pass
 
 
+class ProgramWork(Writes):
+    def command(self) -> list[str]:
+        code = "import sys; print('work', file=open(sys.argv[1], 'a'))"
+        return [sys.executable, "-c", code, getattr(self.config, "path")]
+
+
 def silent(work: type, template: type) -> type:
     """An agent whose hooks never call the template."""
     name = f"{work.__name__}{template.__name__}"
@@ -101,6 +110,8 @@ SILENT = [
     silent(LoopingWork, LoopingProcessAgent),
     silent(PeriodicWork, PeriodicThreadAgent),
     silent(PeriodicWork, PeriodicProcessAgent),
+    silent(ProgramWork, ProgramThreadAgent),
+    silent(ProgramWork, ProgramProcessAgent),
 ]
 
 

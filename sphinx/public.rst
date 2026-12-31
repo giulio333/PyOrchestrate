@@ -53,6 +53,9 @@ PyOrchestrate.agent
 - :class:`~PyOrchestrate.core.agent.periodic_agent.PeriodicThreadAgent`
 - :class:`~PyOrchestrate.core.agent.pool_agent.PoolProcessAgent`
 - :class:`~PyOrchestrate.core.agent.pool_agent.PoolThreadAgent`
+- :class:`~PyOrchestrate.core.agent.program_agent.ProgramAgent`
+- :class:`~PyOrchestrate.core.agent.program_agent.ProgramProcessAgent`
+- :class:`~PyOrchestrate.core.agent.program_agent.ProgramThreadAgent`
 - :exc:`~PyOrchestrate.core.capabilities.errors.ServiceError`
 - :func:`~PyOrchestrate.core.capabilities.capability`
 
