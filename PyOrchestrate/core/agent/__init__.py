@@ -9,6 +9,9 @@ __all__ = [
     "BaseProcessAgent",
     "BaseAgent",
     "AgentProtocol",
+    "AsyncAgent",
+    "AsyncProcessAgent",
+    "AsyncThreadAgent",
     "LoopingAgent",
     "LoopingProcessAgent",
     "LoopingThreadAgent",
@@ -17,6 +20,9 @@ __all__ = [
     "PeriodicThreadAgent",
     "PoolProcessAgent",
     "PoolThreadAgent",
+    "ProgramAgent",
+    "ProgramProcessAgent",
+    "ProgramThreadAgent",
 ]
 
 from PyOrchestrate.core.agent.base_agent import (
@@ -24,6 +30,11 @@ from PyOrchestrate.core.agent.base_agent import (
     BaseProcessAgent,
     BaseAgent,
     AgentProtocol,
+)
+from PyOrchestrate.core.agent.async_agent import (
+    AsyncAgent,
+    AsyncProcessAgent,
+    AsyncThreadAgent,
 )
 from PyOrchestrate.core.agent.looping_agent import (
     LoopingAgent,
@@ -34,6 +45,11 @@ from PyOrchestrate.core.agent.periodic_agent import (
     PeriodicAgent,
     PeriodicProcessAgent,
     PeriodicThreadAgent,
+)
+from PyOrchestrate.core.agent.program_agent import (
+    ProgramAgent,
+    ProgramProcessAgent,
+    ProgramThreadAgent,
 )
 
 # The pool agents cannot be imported eagerly: pool_agent imports Orchestrator,

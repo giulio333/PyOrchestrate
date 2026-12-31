@@ -10,13 +10,17 @@ Scegli l'agent integrato più adatto all'attività da eseguire.
 | [Base](/it/learn/agents/built-in-agents/baseagent) | Una singola operazione o un ciclo di esecuzione personalizzato | Implementa `execute()` |
 | [Looping](/it/learn/agents/built-in-agents/loopingagent) | Attività ripetute, come il consumo di una coda | Implementa `cycle()` |
 | [Periodic](/it/learn/agents/built-in-agents/periodicagent) | Attività a intervalli regolari, con un limite opzionale di iterazioni | Implementa `runner()` |
+| [Async](/it/learn/agents/built-in-agents/asyncagent) | Molte connessioni seguite insieme, con le librerie che usano `async` | Implementa `async def routine()` |
 | [Pool](/it/learn/agents/built-in-agents/poolagent) | Job e Deployment gestiti da un orchestrator interno | Specifica i workload nella configurazione del pool |
+| [Program](/it/learn/agents/built-in-agents/programagent) | Un programma non scritto in Python | Implementa `command()` |
 
 ```mermaid
 graph TD
     BaseAgent --> LoopingAgent
     LoopingAgent --> PeriodicAgent
     PeriodicAgent --> PoolAgent
+    BaseAgent --> AsyncAgent
+    BaseAgent --> ProgramAgent
 ```
 
 ## Thread o processo

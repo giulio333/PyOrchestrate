@@ -30,7 +30,7 @@ class Template:
     """The methods of a template, in the order they run."""
 
     key: str
-    """``base``, ``looping``, ``periodic`` or ``pool``."""
+    """``async``, ``base``, ``looping``, ``periodic``, ``pool`` or ``program``."""
     label: str
     hooks: tuple[Hook, ...]
     managed: tuple[str, ...]
@@ -56,6 +56,15 @@ _ON_STOP = {
     ),
 }
 _WORK = {
+    "async": (
+        _SETUP,
+        Hook(
+            "routine",
+            "The work of the agent, in the event loop of its other methods. A stop "
+            "cancels it.",
+            required=True,
+        ),
+    ),
     "base": (
         _SETUP,
         Hook("execute", "The work of the agent, done once.", required=True),
@@ -91,6 +100,14 @@ _WORK = {
             repeats=True,
         ),
     ),
+    "program": (
+        _SETUP,
+        Hook(
+            "command",
+            "The program to run and its arguments. The agent ends with it.",
+            required=True,
+        ),
+    ),
 }
 _CLOSES = {
     "pool": Hook(
@@ -100,14 +117,23 @@ _CLOSES = {
     )
 }
 _MANAGED = ("run", "stop", "execute", "cycle", "runner")
-_MANAGED_COUNT = {"base": 2, "looping": 3, "periodic": 4, "pool": 5}
+_MANAGED_COUNT = {
+    "async": 3,
+    "base": 2,
+    "looping": 3,
+    "periodic": 4,
+    "pool": 5,
+    "program": 3,
+}
 # By name: importing the pool agent here would import the orchestrator, which
 # imports the agents.
 _TEMPLATES = {
+    "AsyncAgent": "async",
     "BaseAgent": "base",
     "LoopingAgent": "looping",
     "PeriodicAgent": "periodic",
     "PoolAgent": "pool",
+    "ProgramAgent": "program",
 }
 
 

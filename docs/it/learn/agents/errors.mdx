@@ -106,7 +106,7 @@ Un Deployment sostituisce la replica, come dopo qualsiasi fallimento.
 | Metodo | Effetto dell'eccezione |
 | --- | --- |
 | `__init__()` | Il tentativo fallisce prima che l'agent parta. |
-| `setup()`, `execute()`, `cycle()`, `runner()`, `pre_runner()`, `post_runner()` | Il tentativo fallisce. |
+| `setup()`, `execute()`, `cycle()`, `runner()`, `routine()`, `pre_runner()`, `post_runner()` | Il tentativo fallisce. |
 | `on_close()` | Un tentativo riuscito diventa fallito. Dopo un fallimento, `reason` conserva la prima eccezione. |
 | `on_stop()` | Quando è l'orchestrator a fermare l'agent, l'errore va nel log e l'arresto prosegue. |
 | Una [capability](/it/learn/agents/capabilities) | Il chiamante riceve l'errore e l'agent continua a funzionare. |

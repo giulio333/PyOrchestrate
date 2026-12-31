@@ -139,9 +139,9 @@ def _check_run_flavour(agent_class: Type[AgentProtocol]) -> None:
         f"Agent class '{getattr(agent_class, '__name__', agent_class)}' has no run "
         f"flavour: it does not provide {', '.join(f'{name}()' for name in missing)}. "
         "Derive from a process or thread agent -- BaseProcessAgent, "
-        "BaseThreadAgent, or one of the Looping, Periodic and Pool flavours -- "
-        "rather than from BaseAgent, which defines the lifecycle hooks but no way "
-        "to run them."
+        "BaseThreadAgent, or one of the Async, Looping, Periodic and Pool "
+        "flavours -- rather than from BaseAgent, which defines the lifecycle hooks "
+        "but no way to run them."
     )
 
 
@@ -149,7 +149,7 @@ def _runs_in_a_thread(agent_class: Type[AgentProtocol]) -> bool:
     """
     Tell whether an instance of the class shares the memory of the orchestrator.
 
-    The Looping, Periodic and Pool flavours set `a_type` per instance, not on
+    The Async, Looping, Periodic and Pool flavours set `a_type` per instance, not on
     the class, so the base class is what tells them apart. What is made for a
     process also works between threads, so it is the fallback for anything else.
 
@@ -658,8 +658,7 @@ class AgentEntry:
                     process=instance.a_type == "process"
                 )
                 instance._attempt_key = attempt.key
-                if instance.a_type == "process":
-                    instance._pyorchestrate_stop_timeout = self.stop_timeout
+                instance._pyorchestrate_stop_timeout = self.stop_timeout
                 if self.log_target is not None:
                     instance._pyorchestrate_logs = logs_for(
                         self.log_target,

@@ -913,7 +913,8 @@ La richiesta fa uscire `Orchestrator.join()` dal suo ciclo. L'orchestrator ferma
 agent, li attende entro `agent_stop_timeout` (`10.0` secondi per impostazione predefinita) e
 termina in modo forzato gli agent basati su processo che hanno ignorato la richiesta
 cooperativa, insieme ai processi che hanno avviato, per esempio gli agent di un pool. Non
-tocca quelli in un proprio gruppo di processi. Solo dopo vengono chiusi il message router,
+tocca quelli in un proprio gruppo di processi, tranne il programma di un
+[ProgramAgent](/it/learn/agents/built-in-agents/programagent). Solo dopo vengono chiusi il message router,
 l'interfaccia di comando e i plugin.
 
 <Warning>

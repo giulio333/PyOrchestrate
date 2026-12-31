@@ -21,7 +21,7 @@ const GATEWAY_PORT = 8001;
 
 const PAGES = [
     {
-        name: 'overview', path: '/', height: 1212,
+        name: 'overview', path: '/', height: 1232,
         shows: (page: Page) => page.getByText('cleanup failed at'),
     },
     {
@@ -35,7 +35,7 @@ const PAGES = [
         shows: (page: Page) => page.getByRole('cell', { name: /MB$/ }).first(),
     },
     {
-        name: 'agents', path: '/agents', height: 1300,
+        name: 'agents', path: '/agents', height: 950,
         // The settings of the orchestrator are read on their own.
         shows: (page: Page) => page.getByText('Run mode', { exact: true }),
     },

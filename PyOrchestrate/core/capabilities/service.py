@@ -1,7 +1,9 @@
 """Names and agent-side transport for internal Services."""
 
-from collections.abc import Callable
-from concurrent.futures import Future
+import asyncio
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future, wait
+from contextlib import contextmanager
 from dataclasses import dataclass
 import json
 from threading import Lock
@@ -14,7 +16,7 @@ from PyOrchestrate.core.capabilities.errors import (
     CapabilityError,
     received_error,
 )
-from PyOrchestrate.core.messages import ServiceReply, ServiceRequest
+from PyOrchestrate.core.messages import CallError, ServiceReply, ServiceRequest
 
 if TYPE_CHECKING:
     from PyOrchestrate.core.agent.base_agent import BaseAgent
@@ -46,12 +48,54 @@ def valid_timeout(value: object) -> bool:
     )
 
 
+def _checked_arguments(
+    service: str, capability: str, args: dict[str, Any], timeout: float
+) -> str:
+    """Check what a call is made of, and return its arguments as JSON."""
+    if not valid_name(service) or not valid_name(capability):
+        raise CapabilityError("Service and capability names must be nonempty", 400)
+    if not valid_timeout(timeout):
+        raise CapabilityError("Invalid timeout", 400)
+    if not isinstance(args, dict) or any(not isinstance(key, str) for key in args):
+        raise CapabilityError("Expected capability arguments by name", 400)
+    try:
+        return json.dumps(args, allow_nan=False)
+    except (TypeError, ValueError, RecursionError) as error:
+        raise CapabilityError("Arguments must be JSON serializable", 400) from error
+
+
+@dataclass(frozen=True)
+class _Call:
+    """A call that was sent, with the reply it waits for."""
+
+    request_id: str
+    service: str
+    deadline: float
+    reply: "Future[Any]"
+
+    @property
+    def next_check(self) -> float:
+        """The seconds to wait before looking again at whether to give up."""
+        return min(_STOP_CHECK, max(0.0, self.deadline - time()))
+
+
+def _error_told(told: CallError) -> CapabilityError:
+    """Make the error of a reply.
+
+    The orchestrator refuses the calls in line of an agent that it is about to stop,
+    before the agent knows: it is the stop all the same.
+    """
+    if told.code == 503 and told.interrupted:
+        return AgentStoppingError()
+    return received_error(told)
+
+
 def _line_closed() -> CapabilityError:
     return CapabilityError("The line with the orchestrator is closed", 503)
 
 
 class ServiceClient:
-    """Synchronous outbound calls of one agent generation, from any thread.
+    """Outbound calls of one agent generation, from any thread or event loop.
 
     The link of the agent hands over each reply, for the call waiting for that
     ``request_id``; one nobody waits for any more is dropped. When the agent is asked
@@ -85,46 +129,58 @@ class ServiceClient:
         *,
         timeout: float,
     ) -> Any:
-        if not valid_name(service) or not valid_name(capability):
-            raise CapabilityError("Service and capability names must be nonempty", 400)
-        if not valid_timeout(timeout):
-            raise CapabilityError("Invalid timeout", 400)
-        if not isinstance(args, dict) or any(not isinstance(key, str) for key in args):
-            raise CapabilityError("Expected capability arguments by name", 400)
-        try:
-            arguments = json.dumps(args, allow_nan=False)
-        except (TypeError, ValueError, RecursionError) as error:
-            raise CapabilityError("Arguments must be JSON serializable", 400) from error
-        return self._exchange(service, capability, arguments, timeout)
+        """Make a call, and block the thread until its reply."""
+        with self._sent(service, capability, args, timeout) as call:
+            while self._still_waits(call):
+                wait([call.reply], call.next_check)
+            return call.reply.result()
 
-    def _exchange(
+    async def call_async(
         self,
         service: str,
         capability: str,
-        arguments: str,
+        args: dict[str, Any],
+        *,
         timeout: float,
     ) -> Any:
+        """Make a call, and leave the event loop free until its reply."""
+        with self._sent(service, capability, args, timeout) as call:
+            reply = asyncio.wrap_future(call.reply)
+            while self._still_waits(call):
+                await asyncio.wait([reply], timeout=call.next_check)
+            # Not `await reply`: cancelled there, it would refuse the one arriving.
+            await asyncio.wait([reply])
+            return reply.result()
+
+    @contextmanager
+    def _sent(
+        self, service: str, capability: str, args: dict[str, Any], timeout: float
+    ) -> Iterator["_Call"]:
+        """Send a call, and forget it at the end, however it goes."""
+        arguments = _checked_arguments(service, capability, args, timeout)
         request_id = uuid4().hex
         deadline = time() + timeout
-        reply = self._register(request_id)
+        call = _Call(request_id, service, deadline, self._register(request_id))
         try:
             self._agent.send_message(
                 ServiceRequest(request_id, service, capability, arguments, deadline)
             )
-            while True:
-                left = max(0.0, deadline - time())
-                try:
-                    return reply.result(min(_STOP_CHECK, left))
-                except TimeoutError:
-                    pass
-                error = self._reason_to_give_up(service, deadline)
-                if error is None:
-                    continue
-                if self._forget(request_id):
-                    raise error
-                return reply.result()  # It was taken just before.
+            yield call
         finally:
             self._forget(request_id)
+
+    def _still_waits(self, call: "_Call") -> bool:
+        """Tell whether the reply is still to come.
+
+        Raises:
+            CapabilityError: If there is no more reason to wait for it.
+        """
+        if call.reply.done():
+            return False
+        error = self._reason_to_give_up(call.service, call.deadline)
+        if error is not None and self._forget(call.request_id):
+            raise error
+        return error is None  # Otherwise the reply was taken just before.
 
     def _reason_to_give_up(
         self, service: str, deadline: float
@@ -167,7 +223,7 @@ class ServiceClient:
         if reply.error is None:
             waiting.set_result(reply.result)
         else:
-            waiting.set_exception(received_error(reply.error))
+            waiting.set_exception(_error_told(reply.error))
 
     def _refuse_calls(self, reason: Callable[[], CapabilityError]) -> None:
         """Fail the waiting calls and refuse the next ones."""

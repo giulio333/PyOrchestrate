@@ -8,6 +8,9 @@ from PyOrchestrate.agent import PeriodicProcessAgent, capability
 from typing import TYPE_CHECKING, Any
 
 from PyOrchestrate.core.agent import (
+    AsyncAgent,
+    AsyncProcessAgent,
+    AsyncThreadAgent,
     BaseAgent,
     BaseProcessAgent,
     BaseThreadAgent,
@@ -17,6 +20,9 @@ from PyOrchestrate.core.agent import (
     PeriodicAgent,
     PeriodicProcessAgent,
     PeriodicThreadAgent,
+    ProgramAgent,
+    ProgramProcessAgent,
+    ProgramThreadAgent,
 )
 from PyOrchestrate.core.base.exceptions import NonRecoverableException
 from PyOrchestrate.core.capabilities import CapabilityError, ServiceError, capability
@@ -25,6 +31,9 @@ if TYPE_CHECKING:
     from PyOrchestrate.core.agent import PoolProcessAgent, PoolThreadAgent
 
 __all__ = [
+    "AsyncAgent",
+    "AsyncProcessAgent",
+    "AsyncThreadAgent",
     "BaseAgent",
     "BaseProcessAgent",
     "BaseThreadAgent",
@@ -36,6 +45,9 @@ __all__ = [
     "PeriodicThreadAgent",
     "PoolProcessAgent",
     "PoolThreadAgent",
+    "ProgramAgent",
+    "ProgramProcessAgent",
+    "ProgramThreadAgent",
     "capability",
     "CapabilityError",
     "ServiceError",

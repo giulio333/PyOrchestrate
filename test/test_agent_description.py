@@ -24,6 +24,8 @@ import pytest
 from zmq import PUSH
 
 from PyOrchestrate.core.agent import (
+    AsyncProcessAgent,
+    AsyncThreadAgent,
     BaseProcessAgent,
     BaseThreadAgent,
     LoopingProcessAgent,
@@ -32,6 +34,8 @@ from PyOrchestrate.core.agent import (
     PeriodicThreadAgent,
     PoolProcessAgent,
     PoolThreadAgent,
+    ProgramProcessAgent,
+    ProgramThreadAgent,
 )
 from PyOrchestrate.core.agent.description import (
     NamedType,
@@ -44,6 +48,8 @@ from PyOrchestrate.core.capabilities import ErrorSpec, ServiceError, capability
 from PyOrchestrate.core.plugins import ZeroMQPushPull
 
 TEMPLATES = [
+    AsyncProcessAgent,
+    AsyncThreadAgent,
     BaseProcessAgent,
     BaseThreadAgent,
     LoopingProcessAgent,
@@ -52,6 +58,8 @@ TEMPLATES = [
     PeriodicThreadAgent,
     PoolProcessAgent,
     PoolThreadAgent,
+    ProgramProcessAgent,
+    ProgramThreadAgent,
 ]
 
 
@@ -488,6 +496,40 @@ def test_settings_tell_where_they_come_from():
         "logger_config",
         "validation_policy",
     ]
+
+
+class Feed(AsyncThreadAgent):
+    """Follows a feed."""
+
+    class Config(AsyncThreadAgent.Config):
+        host = "localhost"
+
+    config: Config
+
+    async def routine(self) -> None:
+        """Read it."""
+
+
+def test_an_async_agent_is_described():
+    description = describe_agent_class(Feed)
+
+    assert (description.template, description.bases) == ("Async", ())
+    assert (description.managed, description.methods) == (
+        ("run", "stop", "execute"),
+        (),
+    )
+    assert [(step.name, step.status) for step in description.life_cycle] == [
+        ("setup", "template"),
+        ("routine", "written"),
+        ("on_stop", "template"),
+        ("on_close", "template"),
+    ]
+    assert {item.name: item.declared_by for item in description.settings} == {
+        "host": "Config",
+        "logger_config": "Base",
+        "validation_policy": "Base",
+    }
+    assert description.checks == ()
 
 
 def test_a_setting_the_user_computes_has_no_default_of_the_template():
