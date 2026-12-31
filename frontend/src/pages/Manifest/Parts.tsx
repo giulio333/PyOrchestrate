@@ -1,15 +1,40 @@
 // The pieces every section of the form is made of.
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { Activity, type ReactNode, useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { Chevron } from '../../ui/Chevron';
+import { Chip } from '../../ui/Chip';
 import { Choice } from '../../ui/Choice';
+import { Cross } from '../../ui/Cross';
 import { Fact } from '../../ui/Fact';
 import { Field } from '../../ui/Field';
 import { naming, Problem } from '../../ui/Labelled';
 import { Select, type SelectProps } from '../../ui/Select';
 import { focusHeading, focusLost, moveFocus } from '../focus';
 import pages from '../Overview.module.css';
+import { isWrong } from './draft';
 import type { Build, Path } from './edits';
+import type { Sign } from './entries';
+import { useFold } from './folds';
 import styles from './Manifest.module.css';
+import type { Summary } from './summaries';
+import { useDraft } from './useDraft';
 import { useKept, useTyped } from './useSent';
+
+/**
+ * Whatever edits the draft is in one of these: it waits while the draft is applied, and
+ * while its text cannot be read, since the form is then of another. What opens a
+ * resource is out of them, for one to look at it meanwhile.
+ */
+export function Controls({ id, labelledBy, children }: {
+    id?: string; labelledBy?: string; children: ReactNode;
+}) {
+    const { state } = useDraft();
+    return (
+        <fieldset id={id} className={styles.controls} role={labelledBy ? undefined : 'none'}
+            aria-labelledby={labelledBy} disabled={isWrong(state) || state.busy !== null}>
+            {children}
+        </fieldset>
+    );
+}
 
 /** What can be done to a field or to a resource; `name` says to which. */
 export function Action({ name, blocked, onPress, children }: {
@@ -78,21 +103,72 @@ export function Removable({ className, place, children }: {
     return <div ref={box} className={className} data-place={place}>{children}</div>;
 }
 
-export function Resource({ name, state, place, action, children }: {
+function Signed({ sign }: { sign: Sign }) {
+    if (sign !== 'Refused') return <Chip>{sign}</Chip>;
+    return <span className={styles.refused}><Cross />{sign}</span>;
+}
+
+/** One line, which opens it in its place. */
+export function Resource({ name, summary, state, place, action, children }: {
     name: string;
-    /** How it is doing, beside its name. */
+    summary: Summary;
+    /** How it is doing. */
     state?: string;
     place: string; action: ReactNode; children?: ReactNode;
 }) {
+    const id = useId();
+    const { isOpen, sign, toggle } = useFold(place);
+    const press = (button: HTMLElement) => {
+        // Safari gives it to no button, and the field left for this one may be in here.
+        moveFocus(button, { preventScroll: true });
+        toggle(button);
+    };
     return (
         <Removable className={styles.resource} place={place}>
-            <div className={styles.head}>
-                <h3 tabIndex={-1}>{name}</h3>
-                {state && <span className={styles.state}>{state}</span>}
-                {action}
+            <div className={styles.line}>
+                <h3 id={`${id}name`} tabIndex={-1}>
+                    <button type="button" aria-expanded={isOpen} aria-controls={`${id}fields`}
+                        aria-describedby={`${id}said`} title={name}
+                        onClick={event => press(event.currentTarget)}>
+                        {name}
+                    </button>
+                </h3>
+                <div id={`${id}said`} className={styles.said}>
+                    <span className={styles.summary}>
+                        <span className={styles.what}>{summary.what}</span> {summary.given}
+                    </span>{' '}
+                    {state && <span className={styles.state}>{state}</span>}{' '}
+                    {sign && <Signed sign={sign} />}
+                </div>
+                <Chevron />
             </div>
-            {children}
+            {/* Closed, it keeps what is written and what is open in it. */}
+            <Activity mode={isOpen ? 'visible' : 'hidden'}>
+                <Controls id={`${id}fields`} labelledBy={`${id}name`}>
+                    {children}
+                    <div className={styles.actions}>{action}</div>
+                </Controls>
+            </Activity>
         </Removable>
+    );
+}
+
+/** One that only the program can change: a line like the others, which opens nothing. */
+export function InCode({ name, beside = 'Set in code', error, children }: {
+    name: string; beside?: ReactNode; error?: string; children: ReactNode;
+}) {
+    const id = useId();
+    return (
+        <div role="group" aria-labelledby={id}>
+            <div className={styles.line}>
+                <span id={id} className={styles.name}>{name}</span>
+                <div className={styles.said}>
+                    <span className={styles.summary}>{children}</span>
+                    <span className={styles.state}>{beside}</span>
+                </div>
+            </div>
+            {error && <Problem id={id}>{error}</Problem>}
+        </div>
     );
 }
 

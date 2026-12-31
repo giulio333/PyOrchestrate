@@ -7,6 +7,7 @@ import { lookUp, number, removeDeployment, setString, setText } from './edits';
 import { placeOf } from './entries';
 import { Action, Resource, Row, Section, TextField } from './Parts';
 import { AgentField, options, Settings } from './Settings';
+import { ofDeployment } from './summaries';
 import { useDraft } from './useDraft';
 import { namesInUse, readyHint, wasHint } from './words';
 
@@ -15,16 +16,18 @@ function Deployment({ live, view, name, workload }: {
 }) {
     const { store } = useDraft();
     const old = lookUp(live.view.deployments, name);
-    const replicas = String(lookUp(view.deployments, name)?.replicas);
+    const item = lookUp(view.deployments, name) ?? {};
+    const replicas = String(item.replicas);
     const path = ['deployments', name, 'replicas'];
     const of = { live, view, section: 'deployments', name } as const;
     return (
-        <Resource name={name} place={placeOf('deployments', name)} action={(
-            <Action name={`Remove Deployment ${name}`}
-                onPress={() => void store.edit(removeDeployment(name, live))}>
-                Remove
-            </Action>
-        )}>
+        <Resource name={name} summary={ofDeployment(item)} place={placeOf('deployments', name)}
+            action={(
+                <Action name={`Remove Deployment ${name}`}
+                    onPress={() => void store.edit(removeDeployment(name, live))}>
+                    Remove Deployment
+                </Action>
+            )}>
             <AgentField {...of} />
             <Row>
                 <TextField path={path} label="Replicas" name={`${name} replicas`}

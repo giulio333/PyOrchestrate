@@ -1,7 +1,7 @@
 // The page that changes the running configuration. Nothing changes before a preview
 // of it has been seen, and the draft is lost only by discarding it.
 import {
-    Activity, memo, type RefObject, useEffect, useLayoutEffect, useRef, useState,
+    Activity, memo, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from 'react';
 import { useEngine } from '../../api/queries';
 import type { EngineState } from '../../api/state';
@@ -15,8 +15,9 @@ import { Changes } from './Changes';
 import { ConfigMaps } from './ConfigMaps';
 import { GoTo, Index } from './Contents';
 import { Deployments } from './Deployments';
-import { baseOf, refusals, viewOf } from './draft';
+import { baseOf, isWrong, refusals, viewOf } from './draft';
 import { partsOf } from './entries';
+import { FoldsOf, useFolds } from './folds';
 import styles from './Manifest.module.css';
 import { Jobs } from './Jobs';
 import { Capacity } from './Others';
@@ -48,24 +49,25 @@ const Form = memo(function Form({ data, whereabouts }: {
     const live = baseOf(state);
     const view = viewOf(state);
     const { workloads } = data;
-    const wrong = state.draft !== null && !state.draft.view;
     return (
-        // The form is of a text that can be read, and not while it is being applied.
-        <fieldset className={`${styles.form} ${wrong ? styles.off : ''}`}
-            aria-label="Configuration" disabled={wrong || state.busy !== null}>
+        <div className={`${styles.form} ${isWrong(state) ? styles.off : ''}`} role="group"
+            aria-label="Configuration">
             <Deployments live={live} view={view} workloads={workloads} />
             <ConfigMaps live={live} view={view} />
             <Services live={live} view={view} />
             <Routes live={live} view={view} />
             <Capacity live={live} view={view} />
             <Jobs live={live} view={view} workloads={workloads} whereabouts={whereabouts} />
-        </fieldset>
+        </div>
     );
 });
 
 /** What is read in the form that `body` holds, while it is shown. */
-function useWhereabouts(body: RefObject<HTMLElement | null>, isShown: boolean): Whereabouts {
+function useWhereabouts(
+    body: RefObject<HTMLElement | null>, isShown: boolean, reveal: Whereabouts['reveal'],
+): Whereabouts {
     const [whereabouts] = useState(() => new Whereabouts());
+    useLayoutEffect(() => { whereabouts.reveal = reveal; });
     useEffect(() => (isShown ? whereabouts.attach(body.current!) : undefined),
         [whereabouts, body, isShown]);
     // After useStillField, which may scroll the page.
@@ -79,20 +81,21 @@ function Loaded({ live, data, refusal, answered }: {
     const { store, state } = useDraft();
     const [shown, setShown] = useState('form');
     useStillUnderPointer(store);
+    const page = useRef<HTMLElement>(null);
     const body = useRef<HTMLDivElement>(null);
     useStillField(body);
     const isForm = shown === 'form';
-    const index = {
-        whereabouts: useWhereabouts(body, isForm),
-        parts: partsOf(state, codeJobs(state, data.workloads).length),
-    };
+    const jobsInCode = codeJobs(state, data.workloads).length;
+    const parts = useMemo(() => partsOf(state, jobsInCode), [state, jobsInCode]);
+    const { folds, reveal } = useFolds(state, parts, page);
+    const index = { whereabouts: useWhereabouts(body, isForm, reveal), parts };
     const { note, tone } = noteOf(state, answered && !refusal);
     // Just opened, the state may be of the last visit: it is not one to apply on.
     const current = answered && data.manifest !== null && !refusal;
     // One column: on top, where a draft can be previewed and a reason is read.
     const drafted = state.draft !== null || refusals(state) > 0 || state.failure !== null;
     return (
-        <main className={`${styles.page} ${drafted ? styles.drafted : ''}`}>
+        <main ref={page} className={`${styles.page} ${drafted ? styles.drafted : ''}`}>
             <div className={styles.top}>
                 <Headline title="Manifest" note={note} tone={tone}>
                     Generation <Digits value={live.generation} />
@@ -115,7 +118,9 @@ function Loaded({ live, data, refusal, answered }: {
                 <div ref={body}>
                     {/* It stays, with what is open in it, and is not drawn at each key of the text. */}
                     <Activity mode={isForm ? 'visible' : 'hidden'}>
-                        <Form data={data} whereabouts={index.whereabouts} />
+                        <FoldsOf value={folds}>
+                            <Form data={data} whereabouts={index.whereabouts} />
+                        </FoldsOf>
                     </Activity>
                     {!isForm && <Yaml />}
                 </div>

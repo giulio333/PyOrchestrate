@@ -3,7 +3,7 @@ import type { ManifestState, ManifestView } from '../../api/types';
 import pages from '../Overview.module.css';
 import { number, remove } from './edits';
 import { placeOf } from './entries';
-import { Row, Section, TextField } from './Parts';
+import { Controls, Row, Section, TextField } from './Parts';
 import { wasHint } from './words';
 
 export function Capacity({ live, view }: { live: ManifestState; view: ManifestView }) {
@@ -14,11 +14,13 @@ export function Capacity({ live, view }: { live: ManifestState; view: ManifestVi
         || (item.path[0] === 'gateway' && item.path[1] !== 'routes'));
     return (
         <Section title="Orchestrator" place={placeOf('orchestrator')}>
-            <Row>
-                <TextField path={path} label="Worker slots" name="Worker slots" numeric
-                    value={slots(view)} hint={wasHint(slots(live.view), slots(view))}
-                    build={text => () => [text === '' ? remove(path) : number(path, text)]} />
-            </Row>
+            <Controls>
+                <Row>
+                    <TextField path={path} label="Worker slots" name="Worker slots" numeric
+                        value={slots(view)} hint={wasHint(slots(live.view), slots(view))}
+                        build={text => () => [text === '' ? remove(path) : number(path, text)]} />
+                </Row>
+            </Controls>
             {inCode.length > 0 && (
                 <p className={pages.hint}>
                     Also set in code: {inCode.map(item => item.path.join('.')).join(', ')}

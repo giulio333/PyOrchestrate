@@ -33,7 +33,7 @@ export interface Part {
 export const placeOf = (...path: Path) => keyOf(path);
 
 /** The resource that something at `path` belongs to, or the section when it has none. */
-function ownerOf(path: Path): string {
+export function ownerOf(path: Path): string {
     const [section] = path;
     if (section === 'orchestrator') return placeOf(section);
     return placeOf(...path.slice(0, section === 'gateway' ? 3 : 2));

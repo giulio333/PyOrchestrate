@@ -3,8 +3,8 @@
 import type { Locator, Page } from '@playwright/test';
 import {
     CODE, EXAMPLE, WORDS, applyElsewhere, cannotPreview, change, changed, discard, discardButton,
-    elsewhere, expect, expectYaml, field, holdDrafts, open, press, preview, previewButton, replicas,
-    scale, set, shown, stays, test, typeOver, yaml, openAdder,
+    elsewhere, expect, expectYaml, field, holdDrafts, line, open, press, preview, previewButton,
+    replicas, scale, set, shown, stays, test, typeOver, unfold, yaml, openAdder,
 } from './manifest-page';
 import type { Console } from './server';
 
@@ -42,8 +42,10 @@ async function leavePage(page: Page) {
     await page.getByRole('link', { name: 'History', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'History' })).toBeVisible();
 }
-const comeBack = (page: Page) =>
-    page.getByRole('link', { name: 'Manifest', exact: true }).click();
+async function comeBack(page: Page) {
+    await page.getByRole('link', { name: 'Manifest', exact: true }).click();
+    await unfold(page);
+}
 
 /** It holds what was chosen or typed, marked, says why, and stops the preview. */
 async function expectKept(page: Page, control: Locator, value: string, why: string) {
@@ -603,6 +605,7 @@ test.describe('the path of a Route', () => {
         await text.fill(changed(await text.inputValue(), 'path: /disk/temp', 'path: /disk/system'));
         await press(page, 'Form');
         await expect(pathOf(page, '/disk/system')).toHaveCount(2);
+        await line(page, '/disk/system').last().click();
         await expect(replicas(page)).toBeEnabled();
         await pathOf(page, '/disk/system').last().fill('/other');
         await pathOf(page, '/disk/system').last().blur();
