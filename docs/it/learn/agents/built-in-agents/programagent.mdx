@@ -98,10 +98,12 @@ loro programmi. Lo stesso vale quando si chiude il terminale. Il programma di un
 proprio. È adatto a molti programmi brevi, per i quali uno rimasto in esecuzione non fa danni.
 
 Se viene ucciso solo il processo di un `ProgramProcessAgent`, per esempio dal sistema per
-mancanza di memoria, anche il suo programma continua.
+mancanza di memoria, anche il suo programma continua. Su Windows invece termina, insieme a ciò
+che ha avviato.
 
-Su Windows un arresto termina subito il programma, senza `SIGTERM`, e non raggiunge ciò che il
-programma ha avviato. ProgramAgent non è stato provato su quel sistema.
+Su Windows un arresto termina subito il programma, senza `SIGTERM`. Ciò che il programma ha
+avviato termina insieme al processo del suo agent, a meno che sia un daemon avviato con
+`CREATE_BREAKAWAY_FROM_JOB`. Se l'agent è in un thread, continua.
 
 ## Controlla il tuo agent
 

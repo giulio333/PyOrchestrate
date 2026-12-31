@@ -408,8 +408,12 @@ while not (folder / 'speak').exists():
 print('too late')
 tell('spoken')
 """
+    leaving = "start_new_session=True"
+    if sys.platform == "win32" and agent is RunsInProcess:
+        # A program of a thread has no job to leave, and Windows may refuse the flag.
+        leaving = "creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB"
     code = f"""
-start({child!r}, start_new_session=True)
+start({child!r}, {leaving})
 while not (folder / 'child').exists(): time.sleep(0.01)
 """
     heard: list[str] = []
@@ -499,6 +503,17 @@ def test_the_program_of_a_terminated_agent_ends_too(engine, programs, before):
     wait_for(lambda: programs.told("waiting"))
 
     assert engine.shutdown(timeout=0) == []
+
+    programs.check_none_is_left()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="elsewhere the program goes on")
+def test_a_killed_agent_takes_its_program_and_the_children_with_it(engine, programs):
+    child = "tell('child'); time.sleep(600)"
+    engine.apply(programs.job(RunsInProcess, f"start({child!r}); {WAIT}"))
+    wait_for(lambda: programs.told("waiting") and programs.told("child"))
+
+    engine.memory.get_agent("job").instance.kill()
 
     programs.check_none_is_left()
 
