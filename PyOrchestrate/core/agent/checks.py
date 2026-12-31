@@ -111,14 +111,15 @@ def _breaks_chain(cls: type, name: str) -> object | None:
 def _final_overridden(
     cls: type, template: Template, owners: dict[str, type]
 ) -> Iterator[Check]:
-    work = next((hook.name for hook in template.hooks if hook.required), "pre_runner")
+    # The last one: that of a consumer comes after receive().
+    work = [hook.name for hook in template.hooks if hook.required] or ["pre_runner"]
     hints = {"stop": "on_stop()", "validate_config": "a @check method on Config"}
     for name in (*template.managed, "validate_config"):
         value = vars(owners[name])[name] if name in owners else None
         if not isinstance(value, FunctionType):
             continue
         broken = _breaks_chain(cls, name)
-        move = f"Move this code to {hints.get(name, f'{work}()')}."
+        move = f"Move this code to {hints.get(name, f'{work[-1]}()')}."
         text = (
             f"It belongs to the {template.label} template, and this version never "
             f"calls super().{name}(). {move}"

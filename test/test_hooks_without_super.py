@@ -11,6 +11,8 @@ from PyOrchestrate.agent import (
     AsyncThreadAgent,
     BaseProcessAgent,
     BaseThreadAgent,
+    ConsumerProcessAgent,
+    ConsumerThreadAgent,
     LoopingProcessAgent,
     LoopingThreadAgent,
     PeriodicProcessAgent,
@@ -59,6 +61,14 @@ class LoopingWork(Writes):
         self.say("work")
 
 
+class ConsumerWork(Writes):
+    def receive(self, timeout: float) -> str:
+        return "work"
+
+    def handle(self, message: str) -> None:
+        self.say(message)
+
+
 class PeriodicWork(Writes):
     def runner(self) -> None:
         self.say("work")
@@ -85,6 +95,8 @@ SILENT = [
     silent(AsyncWork, AsyncProcessAgent),
     silent(BaseWork, BaseThreadAgent),
     silent(BaseWork, BaseProcessAgent),
+    silent(ConsumerWork, ConsumerThreadAgent),
+    silent(ConsumerWork, ConsumerProcessAgent),
     silent(LoopingWork, LoopingThreadAgent),
     silent(LoopingWork, LoopingProcessAgent),
     silent(PeriodicWork, PeriodicThreadAgent),
@@ -102,10 +114,7 @@ def run(agent: type, **settings: object):
 
 @pytest.mark.parametrize("agent", SILENT, ids=lambda cls: cls.__name__)
 def test_an_agent_works_without_super(agent, tmp_path):
-    repeats = issubclass(agent, (LoopingThreadAgent, LoopingProcessAgent)) or (
-        issubclass(agent, (PeriodicThreadAgent, PeriodicProcessAgent))
-    )
-    limit = {"limit": 2} if repeats else {}
+    limit = {"limit": 2} if hasattr(agent.Config, "limit") else {}
     if issubclass(agent, (PeriodicThreadAgent, PeriodicProcessAgent)):
         limit["execution_interval"] = 0.01
     file = tmp_path / "said"

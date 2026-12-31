@@ -41,6 +41,9 @@ PyOrchestrate.agent
 - :class:`~PyOrchestrate.core.agent.base_agent.BaseProcessAgent`
 - :class:`~PyOrchestrate.core.agent.base_agent.BaseThreadAgent`
 - :exc:`~PyOrchestrate.core.capabilities.errors.CapabilityError`
+- :class:`~PyOrchestrate.core.agent.consumer_agent.ConsumerAgent`
+- :class:`~PyOrchestrate.core.agent.consumer_agent.ConsumerProcessAgent`
+- :class:`~PyOrchestrate.core.agent.consumer_agent.ConsumerThreadAgent`
 - :class:`~PyOrchestrate.core.agent.looping_agent.LoopingAgent`
 - :class:`~PyOrchestrate.core.agent.looping_agent.LoopingProcessAgent`
 - :class:`~PyOrchestrate.core.agent.looping_agent.LoopingThreadAgent`

@@ -21,6 +21,7 @@ _ORCHESTRATOR = "PyOrchestrate.core.orchestrator.orchestrator"
 _GATEWAY = "PyOrchestrate.web_interface.gateway_routes"
 _ASYNC = "PyOrchestrate.core.agent.async_agent"
 _BASE = "PyOrchestrate.core.agent.base_agent"
+_CONSUMER = "PyOrchestrate.core.agent.consumer_agent"
 _LOOPING = "PyOrchestrate.core.agent.looping_agent"
 _PERIODIC = "PyOrchestrate.core.agent.periodic_agent"
 _POOL = "PyOrchestrate.core.agent.pool_agent"
@@ -61,6 +62,9 @@ PUBLIC: dict[str, dict[str, str]] = {
         "BaseProcessAgent": _BASE,
         "BaseThreadAgent": _BASE,
         "CapabilityError": _ERRORS,
+        "ConsumerAgent": _CONSUMER,
+        "ConsumerProcessAgent": _CONSUMER,
+        "ConsumerThreadAgent": _CONSUMER,
         "LoopingAgent": _LOOPING,
         "LoopingProcessAgent": _LOOPING,
         "LoopingThreadAgent": _LOOPING,

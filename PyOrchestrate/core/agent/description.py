@@ -48,6 +48,7 @@ _CONFIG_LABELS = {
     "PoolAgentConfig": "Pool",
     "PeriodicAgentConfig": "Periodic",
     "LoopingAgentConfig": "Looping",
+    "ConsumerAgentConfig": "Consumer",
 }
 
 
@@ -115,7 +116,8 @@ class Setting:
     """``own``; ``template``; or ``changed``, for a field of the template to which the
     user gives another default."""
     declared_by: str
-    """``Base``, ``Looping``, ``Periodic``, ``Pool``, or the user's Config class."""
+    """``Base``, ``Consumer``, ``Looping``, ``Periodic``, ``Pool``, or the user's Config
+    class."""
 
 
 @dataclass(frozen=True)
@@ -369,7 +371,7 @@ def _settings(cls: type) -> tuple[Setting, ...]:
         _setting(name, classes, name in given) for name, classes in declared.items()
     ]
     # The user's own first, then the template's from the closest one.
-    order = ["Pool", "Periodic", "Looping", "Base"]
+    order = ["Pool", "Periodic", "Looping", "Consumer", "Base"]
     settings.sort(
         key=lambda item: -1 if item.origin == "own" else order.index(item.declared_by)
     )

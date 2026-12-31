@@ -1,5 +1,5 @@
 from PyOrchestrate import JobSpec, Orchestrator
-from PyOrchestrate.agent import LoopingProcessAgent, PeriodicProcessAgent
+from PyOrchestrate.agent import ConsumerProcessAgent, PeriodicProcessAgent
 from PyOrchestrate.plugins import SocketType, ZeroMQReqRep
 
 
@@ -32,23 +32,29 @@ class RequestAgent(PeriodicProcessAgent):
         self.config.counter += 1
 
 
-class ReplyAgent(LoopingProcessAgent):
+class ReplyAgent(ConsumerProcessAgent[bytes]):
 
-    class Plugin(LoopingProcessAgent.Plugin):
+    class Plugin(ConsumerProcessAgent.Plugin):
 
         zmq = ZeroMQReqRep("tcp://localhost:5561", SocketType.REP)
 
     plugin: Plugin
 
-    def cycle(self):
-        message = self.plugin.zmq.recv().decode()
-        self.logger.info(f"Received message: {message}")
+    def receive(self, timeout):
+        return self.plugin.zmq.recv(timeout=timeout)
 
-        if message == "END":
+    def handle(self, message):
+        self.logger.info(f"Received message: {message.decode()}")
+
+        if message == b"END":
             self.plugin.zmq.send(b"OK: END")
             self.stop()
         else:
             self.plugin.zmq.send(b"ACK")
+
+    def failed(self, message, error):
+        # A REP socket cannot receive again before it has replied.
+        self.plugin.zmq.send(b"ERROR")
 
 
 if __name__ == "__main__":

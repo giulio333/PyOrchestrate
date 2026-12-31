@@ -1,5 +1,5 @@
 from PyOrchestrate import JobSpec, Orchestrator
-from PyOrchestrate.agent import LoopingProcessAgent, PeriodicProcessAgent
+from PyOrchestrate.agent import ConsumerProcessAgent, PeriodicProcessAgent
 from PyOrchestrate.plugins import SocketType, ZeroMQPubSub
 
 
@@ -26,19 +26,21 @@ class Publisher(PeriodicProcessAgent):
         self.plugin.zmq.send(b"END")
 
 
-class Subscriber(LoopingProcessAgent):
+class Subscriber(ConsumerProcessAgent[bytes]):
 
-    class Plugin(LoopingProcessAgent.Plugin):
+    class Plugin(ConsumerProcessAgent.Plugin):
 
         zmq = ZeroMQPubSub("tcp://localhost:5556", SocketType.SUB)
 
     plugin: Plugin
 
-    def cycle(self):
-        message = self.plugin.zmq.recv().decode()
-        self.logger.info(f"Received message: {message}")
+    def receive(self, timeout):
+        return self.plugin.zmq.recv(timeout=timeout)
 
-        if message == "END":
+    def handle(self, message):
+        self.logger.info(f"Received message: {message.decode()}")
+
+        if message == b"END":
             self.stop()
 
 

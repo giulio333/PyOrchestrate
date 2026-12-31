@@ -37,22 +37,28 @@ class RequesterAgent(BaseProcessAgent):
 ### Esempio di replier
 
 ```python
-from PyOrchestrate.agent import PeriodicProcessAgent
+from PyOrchestrate.agent import ConsumerProcessAgent
 from PyOrchestrate.plugins import SocketType, ZeroMQReqRep
-import zmq
 
-class ReplierAgent(PeriodicProcessAgent):
+class ReplierAgent(ConsumerProcessAgent[bytes]):
 
-    class Plugin(PeriodicProcessAgent.Plugin):
+    class Plugin(ConsumerProcessAgent.Plugin):
         zmq = ZeroMQReqRep("tcp://localhost:5555", SocketType.REP)
 
     plugin: Plugin
 
-    def runner(self):
-        message = self.plugin.zmq.recv()
+    def receive(self, timeout):
+        return self.plugin.zmq.recv(timeout=timeout)
+
+    def handle(self, message):
         self.logger.info(f"Received message: {message.decode()}")
         self.plugin.zmq.send("Hello, Client!".encode())
+
+    def failed(self, message, error):
+        self.plugin.zmq.send("Error".encode())
 ```
+
+Un socket `REP` non può ricevere di nuovo prima di aver risposto. Per questo `handle()` invia la risposta per ultima, e [`failed()`](/it/learn/agents/built-in-agents/consumeragent#quando-qualcosa-va-storto) ne invia una se prima viene sollevata un'eccezione.
 
 ## Gestione degli errori
 

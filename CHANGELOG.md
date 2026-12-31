@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `ConsumerProcessAgent` and `ConsumerThreadAgent`, a new template for an agent that waits
+  for messages and handles them one at a time. You write `receive(timeout)` and
+  `handle(message)`. The agent can be stopped while it waits, where one that called `recv()`
+  in `cycle()` was terminated after `agent_stop_timeout`, without `on_close()`. An exception
+  in `handle()` is logged and does not stop the agent, and `done()` and `failed()` tell the
+  source how a message ended. See
+  [ConsumerAgent](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/consumeragent).
+
 - `recv()` of the ZeroMQ plugins, and `recv_multipart()` of `ZeroMQRouterDealer`, take a
   `timeout` in seconds: `recv(timeout=0.5)` returns `None` when nothing arrives in time, and
   0 does not wait. Without it they are as before. A plugin of yours that extends

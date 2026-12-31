@@ -113,6 +113,9 @@ A message can be empty, `b""`: compare with `is None`. `recv_multipart()` of
 [`ZeroMQPoller.poll()`](/learn/agents/plugins/zeromqpoller/zeromqpoller#choosing-a-timeout)
 takes milliseconds.
 
+An agent that reads messages and handles them one by one does not have to write this loop:
+use a [ConsumerAgent](/learn/agents/built-in-agents/consumeragent).
+
 After a wait that ended without the reply, a `REQ` socket cannot send: see
 [Request timeout](/learn/agents/plugins/zeromqreqrep/zeromqreqrep#request-timeout).
 

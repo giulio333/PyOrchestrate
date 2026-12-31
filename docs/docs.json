@@ -91,6 +91,7 @@
                 "group": "Built-in Agents",
                 "pages": [
                   "learn/agents/built-in-agents/baseagent",
+                  "learn/agents/built-in-agents/consumeragent",
                   "learn/agents/built-in-agents/loopingagent",
                   "learn/agents/built-in-agents/periodicagent",
                   "learn/agents/built-in-agents/asyncagent",
@@ -264,6 +265,7 @@
                 "group": "Agent integrati",
                 "pages": [
                   "it/learn/agents/built-in-agents/baseagent",
+                  "it/learn/agents/built-in-agents/consumeragent",
                   "it/learn/agents/built-in-agents/loopingagent",
                   "it/learn/agents/built-in-agents/periodicagent",
                   "it/learn/agents/built-in-agents/asyncagent",
