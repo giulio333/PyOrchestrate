@@ -244,12 +244,12 @@ pyorchestrate-web --allow-control
 
 <img
   src="/images/console-map-light.png"
-  alt="The Map page: clients outside the orchestrator, its two doors, and inside it Routes, Services, workloads and ConfigMaps with the lines between them"
+  alt="The Map page: clients outside the orchestrator, its two doors, and inside it Routes, Services, workloads and ConfigMaps with the lines between them, over the list of what is not connected"
   className="block dark:hidden"
 />
 <img
   src="/images/console-map-dark.png"
-  alt="The Map page: clients outside the orchestrator, its two doors, and inside it Routes, Services, workloads and ConfigMaps with the lines between them"
+  alt="The Map page: clients outside the orchestrator, its two doors, and inside it Routes, Services, workloads and ConfigMaps with the lines between them, over the list of what is not connected"
   className="hidden dark:block"
 />
 
@@ -261,6 +261,12 @@ as it happens. The box is the orchestrator, and on its edge are the two ways in:
 left to right, are the Routes, the
 [Services](/learn/agents/capabilities#calling-a-service-from-an-agent), the workloads and
 the [ConfigMaps](/learn/orchestrator/config-maps).
+
+The columns have only what is connected: a workload with a Service, with values from a
+ConfigMap or with a call in its code. The rest is in a list below, **Not connected**, with
+its number: the Deployments, the ConfigMaps that no workload on the map uses, then the Jobs.
+Some calls are not in the code of the agent, such as one made by a function of another
+module. A workload with only calls like that stays in the list, and its line starts there.
 
 A line goes from who calls to the Service that is called. It comes from the code of the
 agent, where the call is written with its names, and from the calls really made:
@@ -288,8 +294,9 @@ the bottom still tells the numbers and the last message. A call that ended becau
 stopped, scaled or updated one of its agents is not a failure, and is not counted.
 
 The line under the title tells of a refused call, of failed ones, or of a Service that the
-code calls and nobody has registered. Such a Service has a dashed outline. Expected errors
-are not there: they need no repair.
+code calls and nobody has registered. Such a Service has a dashed outline, and is at the
+bottom of the map when its name is not in the code. Expected errors are not there: they need
+no repair.
 
 Point at a part, or move to it with Tab, and only what is connected to it stays lit. The
 sentence at the bottom tells what it calls, the file and the line where that is written,
@@ -307,8 +314,10 @@ name they got wrong is not drawn.
 
 Jobs are those that the [Overview](#overview) lists, and the ones behind a Service. No
 part changes place because something was called. Only a Job that starts or ends moves
-what is below: the other Jobs, and the Services that are not registered. In a window under 1200 pixels there is no room for the drawing, and the
-page lists the workloads with the same sentences.
+what is below: the other Jobs, and the Services that are not registered. If the Job is
+connected, the list moves too. In a window under 1200 pixels there is no room for the
+drawing, and the page lists the workloads with the same sentences, and last what is not
+connected.
 
 What the Map does not know:
 
@@ -599,12 +608,12 @@ runs the `production` preset by default, so the logs and these changes need
 
 <img
   src="/images/console-manifest-light.png"
-  alt="The Manifest page: the form, and beside it the previewed changes, the button that applies them and Download YAML"
+  alt="The Manifest page: the resources, one line each, and beside them the previewed changes, the button that applies them and Download YAML"
   className="block dark:hidden"
 />
 <img
   src="/images/console-manifest-dark.png"
-  alt="The Manifest page: the form, and beside it the previewed changes, the button that applies them and Download YAML"
+  alt="The Manifest page: the resources, one line each, and beside them the previewed changes, the button that applies them and Download YAML"
   className="hidden dark:block"
 />
 
@@ -637,6 +646,13 @@ pyorchestrate-web --allow-control
    carries out exactly what was previewed. A preview that removes something asks
    to tick `Remove 1 resource` first.
 
+Each resource is one line: its name, then what the manifest says of it, such as
+`Checkout ×2` and the settings it gives a value to. Press the line to open the fields, and
+again to close them: what you typed stays. The line reads `Added` or `Edited` when the
+draft changes the resource, `Refused` when it has a value that is not accepted. A
+resource opens by itself when a value is refused, and when you have just added it in the
+form. The last button in it, such as **Remove Deployment**, takes it out of the draft.
+
 The line under the title says where things stand: that a draft changes nothing
 until you apply it, what is wrong with it, that it was applied, or why the page is
 read only. Beside a field, `Was 1.0` marks a change of the draft, `From a
@@ -646,8 +662,9 @@ ConfigMap` and `Set in code` say where a value comes from, and
 value in place of the one of a ConfigMap. **Use a ConfigMap** does the
 opposite: pick one and press **Take this value**, or go back with **Write it here**.
 
-Under Deployments, ConfigMaps, Services, Routes and Jobs, and in each ConfigMap, a button such as **Add Deployment** or
-**Add value** opens the form for a new one. **Cancel** closes it and drops what you wrote.
+Under Deployments, ConfigMaps, Services, Routes and Jobs, and in a ConfigMap you open, a
+button such as **Add Deployment** or **Add value** opens the form for a new one. **Cancel**
+closes it and drops what you wrote.
 
 **Depends on** says which workloads a Deployment or a Job
 [waits for](/cli/configuration#declare-dependencies). Open it to tick others. The preview
@@ -655,21 +672,21 @@ refuses dependencies that form a cycle. Removing a workload from the form also t
 of what the others depend on.
 
 **On this page**, beside the form, lists its sections and the names in the one you are
-reading. Press an entry to go there. Beside it, `Edited` or `Added` marks what the
-draft changes, and a red cross a value that is refused; a section says how many of its
-resources differ, `2 edited`. Once there are changes to apply, their list takes the
+reading. Press an entry to go there: a resource opens. Beside it, `Edited` or `Added`
+marks what the draft changes, and a red cross a value that is refused; a section says how
+many of its resources differ, `2 edited`. Once there are changes to apply, their list takes the
 place of the index, and their names lead to the form too. A narrow page has one line
 over the form instead, with the section and the resource you are reading: press it for
 the same list as a menu. A window too low for the names shows only the sections.
 
 <img
   src="/images/console-manifest-index-light.png"
-  alt="The Manifest page with one edit: beside the form, On this page lists the sections, the Deployments by name, and 1 edited"
+  alt="The Manifest page with one edit: the resources, one line each, and beside them On this page, with the sections, the Deployments by name, and 1 edited"
   className="block dark:hidden"
 />
 <img
   src="/images/console-manifest-index-dark.png"
-  alt="The Manifest page with one edit: beside the form, On this page lists the sections, the Deployments by name, and 1 edited"
+  alt="The Manifest page with one edit: the resources, one line each, and beside them On this page, with the sections, the Deployments by name, and 1 edited"
   className="hidden dark:block"
 />
 
@@ -721,8 +738,8 @@ apply it.
 
 A [Job](/cli/configuration#declare-jobs) failed because a setting is wrong:
 
-1. In **Jobs**, correct the setting. **Attempts**, **Start** and **Depends on** can be
-   changed too.
+1. In **Jobs**, open the Job and correct the setting. **Attempts**, **Start** and
+   **Depends on** can be changed too.
 2. Preview and apply. Applying never starts a Job that is already there.
 3. Press **Run again** on the page of the Job.
 
@@ -732,7 +749,7 @@ waits for **Run**: the preview says which.
 The Jobs that a Python program applied are at the end, under `Set in code`. **Manage here** puts
 one in the draft with the settings it has. Once applied, the
 [manifest manages it](/cli/configuration#orchestrators-started-from-python). To leave it to
-the program, press **Remove** before you apply: after that, **Remove** removes the Job.
+the program, press **Remove Job** before you apply: after that, the same button removes it.
 
 A Job whose ConfigMap is gone cannot run, and the reference reads `No longer there`:
 **Use a value instead** gives it a value of its own.

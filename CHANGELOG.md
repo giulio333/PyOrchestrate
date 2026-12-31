@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- On the Manifest page of the web console each resource is one line, with its agent, its
+  replicas and the values it sets, and opens in its place. The line follows the draft and
+  says `Added`, `Edited` or `Refused`. A resource opens by itself when a value in it is
+  refused, when you add it in the form, and when you go to it from **On this page** or from
+  the list of changes. Closing it keeps what you typed. The button that removes it is inside,
+  and says what it removes, as **Remove Deployment**. See
+  [Edit the Running Configuration](https://pyorchestrate.mintlify.app/cli/web-interface#edit-the-running-configuration).
+
+- The columns of the Map in the web console have only what is connected: a workload with a
+  Service, with values from a ConfigMap or with a call in its code. The rest is in a compact
+  list below, **Not connected**, with its number. The ConfigMaps that no workload uses are
+  there too: they were drawn beside a workload they had nothing to do with. With 23 workloads
+  the page is about 1500 pixels high, where it was 2600. The sentence at the bottom is no
+  longer hidden while the capabilities of a workload are open. See
+  [Map](https://pyorchestrate.mintlify.app/cli/web-interface#map).
+
+- In the web console, from a workload on the Overview to its page, the old page leaves before
+  the new one comes, where the two were read one over the other. The name goes to the title
+  without a jump and stays sharp, and the header does not fade. **Back** and **Forward** of the
+  browser bring every page to where it was left, and a page opened from a link starts from its
+  top.
+
 - `examples/projects/back_office/` is a busy scene to explore in the web console: 15
   Deployments and 8 Jobs, with calls between agents, an HTTP gateway, a workload that keeps
   failing, Jobs that fail or try again, a scale and a rollout.
