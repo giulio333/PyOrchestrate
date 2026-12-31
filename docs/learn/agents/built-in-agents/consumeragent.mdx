@@ -1,0 +1,146 @@
+---
+title: ConsumerAgent
+description: Wait for a message, handle it, and stop cleanly while waiting for the next one.
+---
+
+A **ConsumerAgent** waits for a message, handles it, and waits for the next one. Use it
+when work arrives from a queue, a socket or a folder. It can be stopped while it waits,
+and a message that cannot be handled does not stop it.
+
+You write two methods: `receive()` waits for a message, `handle()` does the work.
+
+```python
+from PyOrchestrate import JobSpec, Orchestrator
+from PyOrchestrate.agent import BaseProcessAgent, ConsumerProcessAgent
+from PyOrchestrate.plugins import SocketType, ZeroMQPushPull
+
+
+class Worker(ConsumerProcessAgent[bytes]):
+    class Plugin(ConsumerProcessAgent.Plugin):
+        zmq = ZeroMQPushPull("tcp://127.0.0.1:5560", SocketType.PULL)
+
+    plugin: Plugin
+
+    def receive(self, timeout: float) -> bytes | None:
+        return self.plugin.zmq.recv(timeout=timeout)
+
+    def handle(self, message: bytes) -> None:
+        self.logger.info(f"Received {message!r}")
+
+
+class Producer(BaseProcessAgent):
+    class Plugin(BaseProcessAgent.Plugin):
+        zmq = ZeroMQPushPull("tcp://127.0.0.1:5560", SocketType.PUSH)
+
+    plugin: Plugin
+
+    def execute(self) -> None:
+        for number in range(1, 4):
+            self.plugin.zmq.send(f"order {number}".encode())
+
+
+if __name__ == "__main__":
+    with Orchestrator(enable_command_interface=False) as orchestrator:
+        orchestrator.apply(JobSpec("producer", Producer))
+        # Ends after three messages. Leave limit out to go on until it is stopped.
+        config = Worker.Config(limit=3)
+        orchestrator.apply(JobSpec("worker", Worker, config=config))
+```
+
+The log of the worker has a line for each message, from `Received b'order 1'` to
+`Received b'order 3'`.
+
+`[bytes]` is the type of the messages: a type checker verifies that `handle()` takes what
+`receive()` returns. `ConsumerThreadAgent` is the same agent in a thread.
+
+## How it goes on
+
+```mermaid
+flowchart LR
+    stop{"asked to stop?"} -->|no| receive["receive()"]
+    receive -->|None| stop
+    receive -->|a message| handle["handle()"]
+    handle -->|returns| done["done()"]
+    handle -->|raises| failed["failed()"]
+    done --> stop
+    failed --> stop
+```
+
+- `receive()` returns a message, or `None` if none has arrived within `timeout` seconds.
+  Only `None` means that: `b""` is a message.
+- The agent looks at whether it has to stop between one message and the next, so it
+  finishes the one it has. At shutdown, though, a process is ended after
+  `agent_stop_timeout`, 10 seconds by default, even in the middle of `handle()`.
+- `done()` and `failed()` are optional. Write them when the source has to know how a
+  message ended.
+
+## When something goes wrong
+
+| What raises | What happens |
+| --- | --- |
+| `handle()` | The error is logged with its traceback, `failed(message, error)` is called, and the agent goes on with the next message. |
+| `handle()`, with [`NonRecoverableException`](/learn/agents/errors#stop-the-retries) | `failed()` is called, then the attempt fails. A Job does not try again. |
+| `receive()`, `done()` or `failed()` | The source is broken: the attempt fails. A Job tries again while it has attempts left, a Deployment replaces the replica. |
+
+The agent does not try a message again: that is up to the source. When a stop ends a
+`call_service()` inside `handle()`, `failed()` gets a `CapabilityError` with
+`error.interrupted` true: nothing is wrong with the message.
+
+## Read from a folder
+
+Some sources have nothing to wait on. `receive()` can then look once and return: the agent
+waits for the rest of `timeout` by itself, and a stop interrupts that wait. Here a replica
+takes a file by moving it, so that two replicas never import the same one:
+
+```python
+def receive(self, timeout: float) -> Path | None:
+    for file in sorted(self.inbox.glob("*.txt")):
+        taken = self.working / f"{time.time_ns()}-{file.name}"
+        try:
+            file.rename(taken)
+        except FileNotFoundError:
+            continue  # another replica was faster
+        return taken
+    return None
+
+def done(self, message: Path) -> None:
+    message.rename(self.imported / message.name)
+
+def failed(self, message: Path, error: Exception) -> None:
+    message.rename(self.rejected / message.name)
+```
+
+If a replica crashes while it imports a file, the file stays in the working folder until
+you move it back. The
+[complete example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/agents/example_inbox_folder.py)
+runs two replicas.
+
+## Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `receive_timeout` | 0.5 | The seconds passed to `receive()`. The agent may take as long to notice a stop: keep it well below `agent_stop_timeout`. |
+| `limit` | -1 | The messages after which the agent ends, handled or failed. With -1 there is no limit. |
+
+## Handle more messages at once
+
+An agent handles one message at a time. For more, run more replicas:
+
+```python
+orchestrator.apply(DeploymentSpec("worker", Worker, replicas=4))
+```
+
+With [PUSH/PULL](/learn/agents/plugins/zeromqpushpull/zeromqpushpull) each message goes to
+one of them, with [PUB/SUB](/learn/agents/plugins/zeromqpubsub/zeromqpubsub) to all.
+
+ZeroMQ sends messages ahead, and they wait in the memory of the replica: those not yet
+handled are lost when it stops or crashes. A lower
+[`hwm`](/learn/agents/plugins/zeromqpushpull/zeromqpushpull#backpressure) keeps them few.
+
+## See also
+
+- [Agent types and execution](/learn/agents/types): which agent to choose, thread or process.
+- [Agent lifecycle](/learn/agents/lifecycle): `setup()`, `on_close()` and the stop.
+- [Wait for a message](/learn/agents/plugins/communication-plugins#wait-for-a-message):
+  `recv()` with a time limit.
+- [API reference](/api/agent) for the signatures.

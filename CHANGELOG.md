@@ -26,6 +26,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bar also above 32, and a Job on the Map shows its progress as a ring. The Agents page leads
   to the Map in place of the table **How they are connected**.
 
+- `ConsumerProcessAgent` and `ConsumerThreadAgent`, a new template for an agent that waits
+  for messages and handles them one at a time. You write `receive(timeout)` and
+  `handle(message)`. The agent can be stopped while it waits, where one that called `recv()`
+  in `cycle()` was terminated after `agent_stop_timeout`, without `on_close()`. An exception
+  in `handle()` is logged and does not stop the agent, and `done()` and `failed()` tell the
+  source how a message ended. See
+  [ConsumerAgent](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/consumeragent).
+
+- `recv()` of the ZeroMQ plugins, and `recv_multipart()` of `ZeroMQRouterDealer`, take a
+  `timeout` in seconds: `recv(timeout=0.5)` returns `None` when nothing arrives in time, and
+  0 does not wait. Without it they are as before. A plugin of yours that extends
+  `ZeroMQSocketPlugin` and has a `recv(blocking)` of its own works as before too, but a type
+  checker asks it to take `timeout`. See
+  [Wait for a message](https://pyorchestrate.mintlify.app/learn/agents/plugins/communication-plugins#wait-for-a-message).
+
 - A program that is not written in Python runs as an agent: extend `ProgramProcessAgent` or
   `ProgramThreadAgent` and return the program and its arguments from `command()`. What it
   prints goes to the log of the agent, an exit code other than 0 fails the attempt with the

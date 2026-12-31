@@ -117,7 +117,7 @@ class TestPeriodicAgentExample(unittest.TestCase):
 
     def test_agent_classes_are_not_subscriptable(self):
         """
-        The agent classes are not generic.
+        These agent classes are not generic: a consumer is, in its message.
 
         ``PeriodicProcessAgent[WCConfig]`` raised ``TypeError`` at class
         definition time, which is why the annotation was removed from the page.

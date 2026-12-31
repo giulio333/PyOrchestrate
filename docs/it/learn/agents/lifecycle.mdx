@@ -3,7 +3,7 @@ title: Ciclo di vita degli agent
 description: Inizializzazione, readiness, arresto cooperativo e pulizia delle risorse.
 ---
 
-Ogni tentativo di un workload valida la configurazione, inizializza i plugin e chiama `setup()`. Al termine del setup segnala la propria readiness ed entra in `execute()`. Gli agent looping e periodic chiamano `cycle()` o `runner()` dal ciclo di esecuzione integrato, mentre un agent async esegue `routine()` in un event loop.
+Ogni tentativo di un workload valida la configurazione, inizializza i plugin e chiama `setup()`. Al termine del setup segnala la propria readiness ed entra in `execute()`. Gli agent consumer, looping e periodic chiamano `handle()`, `cycle()` o `runner()` dal ciclo di esecuzione integrato, mentre un agent async esegue `routine()` in un event loop.
 
 <img src="/learn/introduction/agents/lifecycle_l.svg" alt="" className="block dark:hidden" />
 <img src="/learn/introduction/agents/lifecycle_d.svg" alt="" className="hidden dark:block" />

@@ -15,7 +15,7 @@ Run multiple instances of this script with --worker to create multiple workers.
 import time
 
 from PyOrchestrate import JobSpec, Orchestrator
-from PyOrchestrate.agent import LoopingProcessAgent, PeriodicProcessAgent
+from PyOrchestrate.agent import ConsumerProcessAgent, PeriodicProcessAgent
 from PyOrchestrate.plugins import SocketType, ZeroMQPushPull
 
 
@@ -54,16 +54,16 @@ class PushAgent(PeriodicProcessAgent):
             self.plugin.zmq.send(b"END")
 
 
-class PullAgent(LoopingProcessAgent):
+class PullAgent(ConsumerProcessAgent[bytes]):
     """Agent that pulls and processes tasks using ZeroMQ PULL socket."""
 
-    class Config(LoopingProcessAgent.Config):
+    class Config(ConsumerProcessAgent.Config):
         """Configuration for the PullAgent."""
 
         worker_id: int = 1
         processing_weight: float = 1  # Simulated processing time
 
-    class Plugin(LoopingProcessAgent.Plugin):
+    class Plugin(ConsumerProcessAgent.Plugin):
         """Plugin for the PullAgent."""
 
         zmq = ZeroMQPushPull("tcp://localhost:5560", SocketType.PULL)
@@ -71,16 +71,18 @@ class PullAgent(LoopingProcessAgent):
     config: Config
     plugin: Plugin
 
-    def cycle(self):
-        # Receive a task
-        task = self.plugin.zmq.recv().decode()
-        self.logger.info(f"Worker {self.config.worker_id} received: {task}")
+    def receive(self, timeout):
+        return self.plugin.zmq.recv(timeout=timeout)
 
-        if task == "END":
+    def handle(self, message):
+        self.logger.info(f"Worker {self.config.worker_id} received: {message.decode()}")
+
+        if message == b"END":
             self.logger.info(
                 f"Worker {self.config.worker_id} received termination signal"
             )
             self.stop()
+            return
 
         time.sleep(self.config.processing_weight)
 
