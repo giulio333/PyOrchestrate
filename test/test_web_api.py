@@ -11,6 +11,7 @@ import pytest
 from PyOrchestrate import AgentTemplate, DeploymentSpec
 from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.web_interface.server import WebServerConfig, create_app
+from test.submitting import TEMPORARY, socket_address
 from test.test_web_console import running, web
 from test.test_workload_lifecycle import Finite, wait_for
 
@@ -161,9 +162,9 @@ def test_every_passed_on_answer_keeps_every_key(monkeypatch, path):
 
 
 def test_health_needs_the_token_when_there_is_one():
-    with TemporaryDirectory(prefix="pyo-", dir="/tmp") as directory:
+    with TemporaryDirectory(prefix="pyo-", dir=TEMPORARY) as directory:
         with web(
-            f"ipc://{directory}/nobody", enable_auth=True, auth_token="secret"
+            socket_address(directory, "nobody"), enable_auth=True, auth_token="secret"
         ) as client:
             anonymous = client.get("/api/health")
             known = client.get(

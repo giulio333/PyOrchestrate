@@ -10,6 +10,7 @@ import pytest
 from PyOrchestrate import JobSpec, Orchestrator
 from PyOrchestrate.client import request
 from PyOrchestrate.core.logs.line import LogLine, LogSource
+from test.submitting import TEMPORARY, socket_address
 from test.test_agent_classes_command import refusal, running, send
 from test.test_agent_logs import SpeakingThread
 from test.test_workload_lifecycle import wait_for
@@ -190,9 +191,9 @@ def test_a_request_that_makes_no_sense(quiet, args):
 
 def test_an_orchestrator_that_has_not_started_says_so():
     # Its command interface already answers.
-    with TemporaryDirectory(prefix="pyo-", dir="/tmp") as folder:
+    with TemporaryDirectory(prefix="pyo-", dir=TEMPORARY) as folder:
         engine = Orchestrator(
-            Orchestrator.Config(command_zmq_address=f"ipc://{folder}/command")
+            Orchestrator.Config(command_zmq_address=socket_address(folder))
         )
         try:
             error = refusal(lambda: send(engine, "logs"))

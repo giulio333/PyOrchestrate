@@ -16,6 +16,7 @@ from PyOrchestrate.core.utilities.command_handler import (
     CommandPermissions,
 )
 from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
+from test.submitting import TEMPORARY, socket_address
 from test.test_rollout import Server
 from test.test_workload_lifecycle import Finite, wait_for
 
@@ -37,13 +38,13 @@ def made() -> type[BaseThreadAgent]:
 
 @contextmanager
 def running(**options: object) -> Iterator[Orchestrator]:
-    with TemporaryDirectory(prefix="pyo-", dir="/tmp") as directory:
+    with TemporaryDirectory(prefix="pyo-", dir=TEMPORARY) as directory:
         settings: dict = {"max_workers": 5, "min_ready_time": 0.1, **options}
         engine = Orchestrator(
             Orchestrator.Config(
                 run_mode=RunMode.DAEMON,
                 command_zmq_address=settings.pop(
-                    "command_zmq_address", f"ipc://{directory}/command"
+                    "command_zmq_address", socket_address(directory)
                 ),
                 **settings,
             )

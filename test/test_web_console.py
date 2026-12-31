@@ -24,6 +24,7 @@ from PyOrchestrate.core.utilities.command_handler import (
     CommandPermissions,
 )
 from PyOrchestrate.web_interface.server import WebServerConfig, create_app
+from test.submitting import TEMPORARY, socket_address
 from test.test_rollout import Server
 from test.test_workload_commands import send
 from test.test_workload_lifecycle import Finite, wait_for
@@ -51,10 +52,10 @@ NO_CLASSES = (
 @contextmanager
 def running(allowed_commands: set[str] | str | None = None) -> Iterator[Orchestrator]:
     """A started engine that accepts the given commands."""
-    with TemporaryDirectory(prefix="pyo-", dir="/tmp") as directory:
+    with TemporaryDirectory(prefix="pyo-", dir=TEMPORARY) as directory:
         orchestrator = Orchestrator(
             Orchestrator.Config(
-                command_zmq_address=f"ipc://{directory}/command",
+                command_zmq_address=socket_address(directory),
                 allowed_commands=allowed_commands,
             )
         )
@@ -144,8 +145,8 @@ def test_console_needs_the_token_when_there_is_one():
 
 @pytest.mark.slow
 def test_console_reports_a_missing_orchestrator():
-    with TemporaryDirectory(prefix="pyo-", dir="/tmp") as directory:
-        address = f"ipc://{directory}/nobody"
+    with TemporaryDirectory(prefix="pyo-", dir=TEMPORARY) as directory:
+        address = socket_address(directory, "nobody")
         with web(address) as client:
             response = client.get("/api/console")
 

@@ -6,9 +6,18 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from threading import Event
 import time
 
+import psutil
 import pytest
+
+from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, Orchestrator
+from PyOrchestrate.core.agent import BaseThreadAgent, PoolThreadAgent
+from PyOrchestrate.core.attempt import OutcomeKind
+from PyOrchestrate.core.base.utilities import LoggerConfig
+from PyOrchestrate.utilities.logguru import LoggerFactory
+from test.test_workload_lifecycle import wait_for
 
 RUNNER = Path(__file__).with_name("logging_runner.py")
 AGENTS = [
@@ -21,6 +30,86 @@ AGENTS = [
     "pool-thread",
 ]
 LEVELS = ["TRACE", "DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"]
+
+
+@pytest.fixture
+def engine(tmp_path, monkeypatch):
+    engine = Orchestrator(Orchestrator.Config(enable_command_interface=False))
+    monkeypatch.setattr(LoggerFactory, "log_path_default", tmp_path)
+    engine.start()
+    try:
+        yield engine
+    finally:
+        engine.shutdown()
+
+
+def open_logs(directory: Path) -> set[str]:
+    return {
+        path.name
+        for file in psutil.Process().open_files()
+        if (path := Path(file.path)).parent == directory and path.suffix == ".log"
+    }
+
+
+class ClosingThread(BaseThreadAgent):
+    def execute(self):
+        super().execute()
+
+    def on_close(self):
+        self.logger.info(f"closed attempt {self.runtime.attempt}")
+
+
+def test_a_retried_job_closes_its_file_after_on_close(engine, tmp_path):
+    class Retry(ClosingThread):
+        def execute(self):
+            super().execute()
+            if self.runtime.attempt == 1:
+                raise RuntimeError("try again")
+
+    engine.apply(JobSpec("retry-log", Retry, max_attempts=2))
+    wait_for(lambda: engine.workload("retry-log").result is OutcomeKind.SUCCEEDED)
+    lines = (tmp_path / "retry-log.log").read_text()
+    assert "closed attempt 1" in lines
+    assert "closed attempt 2" in lines
+    assert not open_logs(tmp_path)
+
+
+def test_a_shared_file_stays_open_for_a_replica_that_outlives_shutdown(
+    engine, tmp_path
+):
+    release = Event()
+
+    class Waiting(ClosingThread):
+        def execute(self):
+            super().execute()
+            release.wait(10)
+
+        def on_close(self):
+            self.logger.info("replica closed")
+
+    config = ClosingThread.Config(logger_config=LoggerConfig(filename="shared-log"))
+    try:
+        engine.apply(DeploymentSpec("replica", AgentTemplate(Waiting, config), 1))
+        wait_for(lambda: engine.workload("replica").ready == 1)
+        engine.apply(JobSpec("quick", AgentTemplate(ClosingThread, config)))
+        wait_for(lambda: engine.workload("quick").result is OutcomeKind.SUCCEEDED)
+        assert engine.shutdown(timeout=0)
+        assert open_logs(tmp_path) == {"shared-log.log"}
+    finally:
+        release.set()
+    wait_for(lambda: not open_logs(tmp_path))
+    assert "replica closed" in (tmp_path / "shared-log.log").read_text()
+
+
+def test_a_thread_pool_and_its_children_release_their_files(engine, tmp_path):
+    config = PoolThreadAgent.Config(
+        workloads=[JobSpec("child-log", ClosingThread)], execution_interval=0.01
+    )
+    engine.apply(JobSpec("pool-log", AgentTemplate(PoolThreadAgent, config)))
+    wait_for(lambda: engine.workload("pool-log").result is OutcomeKind.SUCCEEDED)
+    assert (tmp_path / "pool-log.log").exists()
+    assert "closed attempt 1" in (tmp_path / "child-log.log").read_text()
+    assert not open_logs(tmp_path)
 
 
 def run_case(case: str, logs: Path, *more: str, cwd: Path | None = None) -> str:

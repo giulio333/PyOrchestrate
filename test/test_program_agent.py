@@ -520,6 +520,7 @@ def test_a_signal_that_python_does_not_notice_is_not_lost(programs, moment):
     assert (ended.stdout, ended.stderr) == (f"ended with {-signal.SIGTERM}\n", "")
 
 
+@pytest.mark.skipif(os.name != "posix", reason="there os.kill() ends this very process")
 def test_a_termination_while_the_program_starts_ends_it(programs):
     received: list[int] = []
     before = signal.signal(signal.SIGTERM, lambda number, _: received.append(number))

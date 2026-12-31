@@ -72,7 +72,7 @@ class Snippet:
 def _snippets() -> list[Snippet]:
     found = []
     for page in PAGES:
-        for index, code in enumerate(FENCE.findall(page.read_text())):
+        for index, code in enumerate(FENCE.findall(page.read_text(encoding="utf-8"))):
             found.append(Snippet(page, index, textwrap.dedent(code)))
     return found
 
