@@ -37,8 +37,13 @@ def default_interrupt() -> None:
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 
 
-def on_a_terminal(engine: Orchestrator, *args: str, times: int, what: str) -> str:
-    """Run a command on a terminal until it has drawn ``what`` so many times."""
+# The cursor goes back up, and the agent is drawn again. Counting its name would not do:
+# `ps` has it twice in one drawing.
+REDRAWN = re.compile(r"\x1b\[\d*A.*sensor", re.DOTALL)
+
+
+def redrawn_on_a_terminal(engine: Orchestrator, *args: str) -> str:
+    """Run a command on a terminal until it has drawn twice, and return all it wrote."""
     terminal, theirs = pty.openpty()
     process = subprocess.Popen(
         cli(engine, *args),
@@ -51,12 +56,13 @@ def on_a_terminal(engine: Orchestrator, *args: str, times: int, what: str) -> st
     os.close(theirs)
     output, deadline = b"", time.monotonic() + 15
     try:
-        while output.decode(errors="ignore").count(what) < times:
+        while not REDRAWN.search(output.decode(errors="ignore")):
             assert time.monotonic() < deadline, output.decode(errors="ignore")
             if select.select([terminal], [], [], 0.1)[0]:
                 output += os.read(terminal, 4096)
         process.send_signal(signal.SIGINT)
-        while select.select([terminal], [], [], 0.5)[0]:
+        # To the end, however long it takes to react.
+        while select.select([terminal], [], [], 10)[0]:
             try:
                 chunk = os.read(terminal, 4096)
             except OSError:  # Linux: the other side is closed
@@ -77,10 +83,10 @@ def on_a_terminal(engine: Orchestrator, *args: str, times: int, what: str) -> st
     "args", [("stats", "--interval", "0.2"), ("status", "--watch"), ("ps", "--watch")]
 )
 def test_a_live_command_is_redrawn_in_place(engine, args):
-    output = on_a_terminal(engine, *args, times=2, what="sensor")
+    output = redrawn_on_a_terminal(engine, *args)
 
     assert "\x1b[2J" not in output and "\x1b[H" not in output, "the screen is kept"
-    assert re.search(r"\x1b\[\d*A", output), "the cursor goes back up"
+    assert "\x1b[?25h" in output, "the cursor is shown again"
     assert "Traceback" not in output
 
 
