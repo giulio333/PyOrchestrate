@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   workload with an open failure, not only of the latest, and each name is a link. See
   [Overview](https://pyorchestrate.mintlify.app/cli/web-interface#overview).
 
+- The Overview of the web console has one row for each workload, with its state and its runs,
+  in place of a timeline and of a column that listed the same workloads twice. What failed
+  comes first, under **Needs attention**, with the whole reason. Every workload has its lines,
+  where the page drew 40 at most. See
+  [Overview](https://pyorchestrate.mintlify.app/cli/web-interface#overview).
+
 - The page of a Deployment in the web console says why it failed, how many times in a row and
   since when. In History, and in the latest events of the Overview, the failures one after the
   other for the same reason are one line, as `checkout failed 20 times since 22:03`, that opens

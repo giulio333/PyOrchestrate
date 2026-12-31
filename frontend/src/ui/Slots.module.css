@@ -35,3 +35,23 @@
 .slots[data-settled] .marks span {
     transition: background-color var(--time-slide);
 }
+
+.inline {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    color: var(--ink-soft);
+    font-size: 14px;
+}
+
+.inline .bar {
+    flex: none;
+    width: 120px;
+    margin: 0;
+}
+
+@media (max-width: 479.98px) {
+    .inline .bar {
+        width: 56px;
+    }
+}

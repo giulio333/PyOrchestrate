@@ -2,18 +2,16 @@
 import { useMemo, useState } from 'react';
 import { useEngine } from '../api/queries';
 import type { EngineState } from '../api/state';
-import { arrange, collapse, visible } from '../timeline/runs';
-import { Timeline } from '../timeline/Timeline';
+import { arrange, collapse, slotWaiters, visible } from '../timeline/runs';
 import { Choice } from '../ui/Choice';
+import { Slots } from '../ui/Slots';
+import { Board } from './Board';
 import { openFailures } from './headline';
 import { HowToStart } from './HowToStart';
 import { LatestEvents } from './LatestEvents';
-import { aloneAmong } from './morph';
 import styles from './Overview.module.css';
 import { OverviewHeadline } from './OverviewHeadline';
 import { RANGES, useRange, useRuns } from './runsOfEngine';
-import { TimelineName } from './TimelineName';
-import { Workloads } from './Workloads';
 
 function NoWorkloads() {
     return (
@@ -28,8 +26,6 @@ function Loaded({ data, live }: { data: EngineState; live: boolean }) {
     const { range, choose } = useRange();
     const [read, setRead] = useState<string | null>(null);
     const runs = useRuns(data);
-    // The name pressed over the lines; else the row is what moves.
-    const [pressed, setPressed] = useState<string | null>(null);
     const { workloads, clock, since } = data;
     const now = clock.engine;
     // Once per reading, not at every hover.
@@ -40,29 +36,22 @@ function Loaded({ data, live }: { data: EngineState; live: boolean }) {
         () => collapse(visible(rows, clock.engine, range.seconds)),
         [rows, clock, range.seconds]);
     if (!workloads.length) return <NoWorkloads />;
-    const listed = new Set(workloads.map(workload => workload.name));
-    const alone = aloneAmong(workloads);
     const count = data.agents.filter(agent => agent.alive).length;
+    const waiting = workloads.reduce((sum, item) => sum + slotWaiters(item), 0);
     return (
-        <div className={styles.columns}>
-            <main>
-                <OverviewHeadline count={count} workloads={workloads} failures={failures}
-                    now={now} groups={groups} read={read} />
-                <div className={styles.range}>
-                    <Choice label="Time range" options={RANGES} value={range.value}
-                        onChange={choose} />
-                </div>
-                <Timeline groups={groups} workloads={workloads} clock={clock} since={since}
-                    range={range.seconds} live={live} onRead={run => setRead(run?.id ?? null)}
-                    link={(name, className) => (listed.has(name) ? (
-                        <TimelineName name={name} className={className} alone={alone(name)}
-                            pressed={pressed === name} onPress={setPressed} />
-                    ) : null)} />
-                <LatestEvents events={data.events} now={now} since={since} />
-            </main>
-            <Workloads workloads={workloads} runs={runs} failures={failures} now={now}
-                slots={data.slots} pressed={pressed} endedSeen={data.endedSeen} />
-        </div>
+        <main>
+            <OverviewHeadline count={count} workloads={workloads} failures={failures}
+                now={now} groups={groups} read={read} />
+            <div className={`${styles.range} ${styles.bar}`}>
+                <Choice label="Time range" options={RANGES} value={range.value}
+                    onChange={choose} />
+                <Slots {...data.slots} waiting={waiting} inline />
+            </div>
+            <Board groups={groups} workloads={workloads} runs={runs} failures={failures}
+                seen={data.endedSeen} clock={clock} since={since} range={range.seconds}
+                live={live} onRead={run => setRead(run?.id ?? null)} />
+            <LatestEvents events={data.events} now={now} since={since} />
+        </main>
     );
 }
 

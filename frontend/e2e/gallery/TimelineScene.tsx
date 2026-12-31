@@ -1,5 +1,4 @@
 import { Profiler, useRef, useState } from 'react';
-import type { HistoryEvent, Workload } from '../../src/api/types';
 import type { Run } from '../../src/timeline/runs';
 import { Timeline } from '../../src/timeline/Timeline';
 import { workload } from '../../src/timeline/fake';
@@ -80,10 +79,6 @@ export function TimelineScene() {
                 })}>Add a workload</button>
                 <button type="button" onClick={() => setLive(on => !on)}>Toggle live</button>
                 {query.has('auto') && <Auto change={change} />}
-                {query.has('links') && <Pair add={events => change(events)}
-                    events={events} listed={listed} now={now} />}
-                {query.has('links') && <Waiting add={next => change(next)}
-                    events={events} listed={listed} now={now} />}
             </div>
             <Choice label="Range" options={RANGES} value={String(range)}
                 onChange={value => { setRange(Number(value)); change(); }} />
@@ -97,64 +92,10 @@ export function TimelineScene() {
                 if (renders.current) renders.current.textContent = String(count.current);
             }}>
                 <Timeline groups={crowded ?? drawn(events, listed, clock.engine, range)}
-                    workloads={listed} clock={clock} range={range} live={live} onRead={setRun}
-                    link={query.has('links') ? (name, className) => (
-                        listed.some(item => item.name === name)
-                            ? <a href="#" className={className}>{name}</a> : null
-                    ) : undefined} />
+                    workloads={listed} clock={clock} range={range} live={live} onRead={setRun} />
             </Profiler>
             {late && <EventList events={arrived ? [{ seq: 1, time: '14:12', text: 'read' }] : []} />}
             </ReadingProvider>
-        </>
-    );
-}
-
-/** A Deployment of two replicas, the first of which ends before the range. */
-function Pair({ events, listed, now, add: change }: {
-    events: HistoryEvent[]; listed: Workload[]; now: () => number;
-    add: (next: { events?: HistoryEvent[]; listed?: Workload[] }) => void;
-}) {
-    const pair = workload('pair', { desired_replicas: 2 });
-    const tell = (all: HistoryEvent[], ago: number, event: string, agent: string) =>
-        add(all, now() - ago, `agent_${event}`, agent, pair);
-    return (
-        <>
-            <button type="button" onClick={() => change({
-                listed: [...listed, pair],
-                events: tell(tell(events, 1500, 'registered', 'pair-1'),
-                    1400, 'registered', 'pair-2'),
-            })}>Add a pair</button>
-            <button type="button" onClick={() => change({
-                events: tell(events, 1000, 'terminated', 'pair-1'),
-            })}>Retire the first of the pair</button>
-            <button type="button" onClick={() => change({
-                listed: listed.filter(item => item.name !== 'pair'),
-            })}>Forget the pair</button>
-        </>
-    );
-}
-
-/** A Deployment that only waits for a slot, above the others, until it gets one. */
-function Waiting({ events, listed, now, add: change }: {
-    events: HistoryEvent[]; listed: Workload[]; now: () => number;
-    add: (next: { events?: HistoryEvent[]; listed?: Workload[] }) => void;
-}) {
-    const waiting = workload('waiting', { queued: 1 });
-    return (
-        <>
-            <button type="button" onClick={() => change({ listed: [waiting, ...listed] })}>
-                Add a waiting workload
-            </button>
-            <button type="button" onClick={() => change({
-                events: add(events, now() - 1, 'agent_registered', 'waiting-1', waiting),
-            })}>Give it a slot</button>
-            <button type="button" onClick={() => change({
-                listed: listed.filter(item => item.name !== 'waiting'),
-                events: events.filter(item => item.data.workload !== 'waiting'),
-            })}>Remove the waiting workload</button>
-            <button type="button" onClick={() => change({
-                listed: listed.filter(item => item.name !== 'waiting'),
-            })}>Forget the waiting workload</button>
         </>
     );
 }

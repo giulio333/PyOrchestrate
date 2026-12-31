@@ -7,7 +7,6 @@ import { arrange } from '../../timeline/runs';
 import { Headline } from '../../ui/Headline';
 import { useHeadingAfter } from '../focus';
 import { openFailures } from '../headline';
-import { aloneAmong } from '../morph';
 import pages from '../Overview.module.css';
 import { useRuns } from '../runsOfEngine';
 import workload from '../Workload.module.css';
@@ -29,15 +28,12 @@ function UsedBy({ answer, entry, data }: {
     const failures = useMemo(
         () => openFailures(workloads, arrange(runs, workloads), clock.engine),
         [runs, workloads, clock]);
-    const alone = aloneAmong(workloads);
     const rows = entry.workloads.map(({ name, type }) => {
         const item = workloads.find(other => other.name === name);
         // Removed since the classes were read, which they are about to be again.
         if (!item) return null;
         const shared = {
-            workload: item, alone: alone(name), chip: revisionWord(answer, entry, item),
-            // The title of this page is what turns into the one of the next.
-            pressed: true,
+            workload: item, chip: revisionWord(answer, entry, item),
         };
         return type === 'job'
             ? <Job key={name} {...shared} runs={runs} now={clock.engine} />

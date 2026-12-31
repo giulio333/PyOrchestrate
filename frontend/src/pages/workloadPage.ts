@@ -55,6 +55,17 @@ function times({ count, since, at }: Failure, now: number): string {
         : `${count} failures since ${first}, last at ${last}`;
 }
 
+/** Why a workload failed and, less important, how often and what it waits for. */
+export function failureWords(
+    failure: Failure, workload: Workload, now: number,
+): { note: string; more?: string } {
+    const why = whyWaiting(workload);
+    const told = [times(failure, now), why && `Waiting: ${why}`].filter(Boolean);
+    // Without a reason the times are all there is to say.
+    const note = failure.reason ? oneLine(failure.reason) : told.shift()!;
+    return { note, ...(told.length > 0 && { more: told.join('. ') }) };
+}
+
 /** `more` goes under the note, in grey. */
 export function deploymentNote(
     group: Group | undefined, workload: Workload, now: number,
@@ -62,15 +73,9 @@ export function deploymentNote(
     const rows = group?.rows ?? [];
     if (noReplicas(workload)) return { note: `Revision ${workload.template_revision}` };
     const [failure] = openFailures([workload], group ? [group] : [], now);
+    if (failure) return { tone: 'bad', ...failureWords(failure, workload, now) };
     const why = whyWaiting(workload);
-    const waiting = why && `Waiting: ${why}`;
-    if (failure) {
-        const told = [times(failure, now), waiting].filter(Boolean);
-        // Without a reason the times are all there is to say.
-        const note = failure.reason ? oneLine(failure.reason) : told.shift()!;
-        return { note, tone: 'bad', ...(told.length > 0 && { more: told.join('. ') }) };
-    }
-    if (waiting) return { note: waiting };
+    if (why) return { note: `Waiting: ${why}` };
     const told = headline({ workloads: [workload], failures: [], now });
     // Anything but "all is fine" is something going on.
     return told.tone === 'good' ? revisionNote(rows, workload, now) : told;

@@ -76,12 +76,12 @@ pyorchestrate-web --socket tcp://127.0.0.1:6000
 
 <img
   src="/images/console-overview-light.png"
-  alt="The Overview: the number of running agents, a timeline of their runs and the list of workloads"
+  alt="The Overview: the number of running agents and one row for each workload, with its state and a timeline of its runs"
   className="block dark:hidden"
 />
 <img
   src="/images/console-overview-dark.png"
-  alt="The Overview: the number of running agents, a timeline of their runs and the list of workloads"
+  alt="The Overview: the number of running agents and one row for each workload, with its state and a timeline of its runs"
   className="hidden dark:block"
 />
 
@@ -107,15 +107,22 @@ address of the console, and the other open tabs follow.
 The heading counts the agents that run, with one line under it: the workloads with an
 open failure, each a link to its page, else what is changing (replicas starting, waiting for a free worker slot
 or for [another workload](/learn/orchestrator/dependencies), or stopping, a rollout), else
-how many Jobs failed, else `All workloads are fine`. Below it are the
-[timeline](#read-the-timeline) and the latest events. On the right, each
-Deployment shows its ready replicas as a ring, its revision and its state, each
-Job its result or what it is waiting for, and the worker slots show how many are
-in use. A name opens the page of the workload.
-A running Job that [reports its progress](/learn/orchestrator/jobs#report-progress)
+how many Jobs failed, else `All workloads are fine`. Beside the time range is how many
+worker slots are in use, and how many replicas and Jobs wait for one.
+
+Each workload has one row: its sign, its name, its runs on the
+[timeline](#read-the-timeline) and its state. The sign of a Deployment is a ring of its
+ready replicas; under the name is its revision, from the second on, or what it waits for.
+Under the name of a Job are when it started or ended and how long it ran. A press on a row
+opens the page of the workload. A running Job that [reports its progress](/learn/orchestrator/jobs#report-progress)
 shows the percentage in place of `Running`, in a ring that fills.
 
-A Deployment is `Failing`, with the reason, when a replica failed twice in a row or
+**Needs attention** comes first, when there is something in it: the Deployments and the Jobs
+that failed, with the whole reason, how many failures there were in a row and since when. A
+workload goes there from its own section, and goes back by itself. **Removed**, at the end,
+has the runs of workloads that are no longer there.
+
+A Deployment is `Failing` when a replica failed twice in a row or
 when nothing has taken the place of one that failed. It stays so while the replicas are
 up between two failures, until a retry has lasted five minutes. After a single failure
 that it recovered from it is `Ready`, and only the line under the title tells of it, for
@@ -131,16 +138,16 @@ when the console saw it end, and if it did not, the time is not known.
 Time runs from left to right and ends at now, on the right edge. Choose how far
 back it goes: 15 minutes, 1 hour, 6 hours or 24 hours. The range stays in the
 address and is kept from the Overview to the workload pages and back, whatever page
-you open in between. Each workload has a
-group of rows, and each line is one run of one agent, from its start to its end.
-A retry stays on the row of the run that failed.
+you open in between. The lines of a workload are its replicas, close together on the
+Overview and one under the other on its page. Each line is one run of one agent, from its
+start to its end, and a retry goes on with the line of the run that failed.
 
 | Mark | Meaning |
 |---|---|
 | Green line | A replica of a Deployment, on the current revision |
 | Grey line | A run of a Deployment on an older revision, an earlier run of a Job that was [run again](/learn/orchestrator/jobs#run-a-job-again), or a run of a workload since replaced by another with the same name |
 | Black line (white in the dark theme) | A run of a Job |
-| Dot at the right edge | The agent is running now. It has a green halo only for a replica of a Deployment on the current revision |
+| Dot at the right edge | The agent is running now. It has a green halo only for a replica of a Deployment on the current revision. On the Overview one sign stands for all the lines of the workload |
 | Cross | The run failed |
 | Small dot | The run succeeded |
 | Line that just ends | The run was stopped |
@@ -150,12 +157,11 @@ Point at a line, or move to it with Tab and the arrow keys, and the heading of
 the page tells its workload (on a workload page, its agent), its revision, when
 it started or ended, and why it failed.
 
-Next to the name, `2 waiting for a slot` counts the replicas that
-[`max_workers`](/api/orchestrator) has no room for. `and 3 more` counts rows left
-out: a workload shows 12 at most and the page 40, rows with a failure or a newer
-revision first. Runs too short to be told apart are drawn once, the failed one
+`2 waiting for a slot` counts the replicas that
+[`max_workers`](/api/orchestrator) has no room for. `and 3 more` counts lines left
+out: a workload shows 12 at most, those with a failure or a newer revision first. Runs too short to be told apart are drawn once, the failed one
 if there is one. `Nothing ran in the last 15 minutes` (or `hour`, `6 hours`,
-`24 hours`) stands in place of the rows when the range holds no run, unless the
+`24 hours`) says that the range holds no run, unless the
 [history starts](#limits) within that range.
 
 ### Workload Page
