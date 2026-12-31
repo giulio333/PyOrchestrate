@@ -11,16 +11,14 @@ Runtime CLI commands communicate with the orchestrator through a ZeroMQ ROUTER/D
 ```python
 from PyOrchestrate import Orchestrator, RunMode
 
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     enable_command_interface=True,
     command_zmq_address="tcp://127.0.0.1:5555",
     run_mode=RunMode.DAEMON,
 )
-
-orchestrator = Orchestrator(config=config)
 ```
 
-The same settings can go straight to `Orchestrator(...)`, without the `Config`.
+The same settings can go in an `Orchestrator.Config(...)`, passed to `Orchestrator`.
 
 `RunMode.DAEMON` is useful for an orchestrator that must remain available for runtime commands even when no agents are running.
 
@@ -391,7 +389,7 @@ The default binds the loopback interface, which is what local CLI and web
 clients connect to. Nothing outside the machine can reach it:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     command_zmq_address="tcp://127.0.0.1:5555",
 )
 ```
@@ -399,7 +397,7 @@ config = Orchestrator.Config(
 For access through another network interface:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     command_zmq_address="tcp://*:5555",
 )
 ```
@@ -428,7 +426,7 @@ The permissions are enforced by the orchestrator on every request, whichever cli
 | `"monitoring"` | Status, statistics, agent classes, connections, reported state, history, command inspection and the list of capabilities, without calling them |
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     command_zmq_address="tcp://127.0.0.1:5555",
     allowed_commands="monitoring",
 )
@@ -437,7 +435,7 @@ config = Orchestrator.Config(
 Or provide an explicit set:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     command_zmq_address="tcp://127.0.0.1:5555",
     allowed_commands={"ps", "status", "commands"},
 )
@@ -499,23 +497,20 @@ pyorchestrate commands
 ```python
 from PyOrchestrate import Orchestrator, RunMode
 
-config = Orchestrator.Config(
+with Orchestrator(
     enable_command_interface=True,
     command_zmq_address="tcp://127.0.0.1:5555",
     allowed_commands="development",
     run_mode=RunMode.DAEMON,
-)
-
-orchestrator = Orchestrator(config=config)
-orchestrator.start()
-orchestrator.join()
+) as orchestrator:
+    ...  # Apply your workloads here.
 ```
 
 ```bash
 pyorchestrate shutdown
 ```
 
-`join()` returns once the agents have been stopped and joined. Raise
+The block ends once the agents have been stopped and joined. Raise
 `agent_stop_timeout` (default `10.0` seconds) when agents need longer to finish
 the work in flight before shutdown escalates.
 

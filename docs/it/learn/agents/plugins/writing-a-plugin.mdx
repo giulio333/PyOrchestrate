@@ -12,7 +12,7 @@ hanno bisogno della stessa risorsa, gestita allo stesso modo.
 ```python
 from typing import TextIO
 
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate import JobSpec, Orchestrator
 from PyOrchestrate.agent import BaseThreadAgent
 from PyOrchestrate.plugins import PluginProtocol
 
@@ -49,15 +49,12 @@ class Reporter(BaseThreadAgent):
     plugin: Plugin
 
     def execute(self) -> None:
-        super().execute()
         self.plugin.report.write("done")
 
 
 plugin = Reporter.Plugin(report=ReportFile("report.txt", required=True))
-orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-orchestrator.start()
-orchestrator.apply(JobSpec("report", AgentTemplate(Reporter, plugin=plugin)))
-orchestrator.join()
+with Orchestrator(enable_command_interface=False) as orchestrator:
+    orchestrator.apply(JobSpec("report", Reporter, plugin=plugin))
 ```
 
 Il Job riesce e `report.txt` contiene la riga `done`.
@@ -72,9 +69,9 @@ class Reporter(BaseThreadAgent):
     # ...
 
 # main
-default_template = AgentTemplate(Reporter)  # usa report.txt
+default = JobSpec("default", Reporter)  # usa report.txt
 plugin = Reporter.Plugin(report=ReportFile("custom.txt", required=True))
-custom_template = AgentTemplate(Reporter, plugin=plugin)  # usa custom.txt
+custom = JobSpec("custom", Reporter, plugin=plugin)  # usa custom.txt
 ```
 
 ## Cosa fa ogni plugin

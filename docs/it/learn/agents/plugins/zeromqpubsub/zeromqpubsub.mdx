@@ -28,7 +28,6 @@ class MyAgent(BaseProcessAgent):
     plugin: Plugin
 
     def execute(self):
-        super().execute()
         self.plugin.zmq.send("Hello, World!".encode())
 ```
 

@@ -24,10 +24,9 @@ Esistono due tipi di workload: **Job** e **Deployment**.
 
 L'orchestrator monitora avvio, disponibilità e terminazione dei tentativi, avvia i workload quando si liberano slot e coordina l'arresto. Puoi ispezionare un workload in esecuzione, scalare un Deployment oppure annullare un Job ed eseguirlo di nuovo.
 
-```python title="monitor.py" highlight={7-9}
+```python title="monitor.py" focus={6-8}
 class TemperatureMonitor(PeriodicThreadAgent):
     def runner(self) -> None:
-        super().runner()
         self.logger.info("21.5 °C")
 
 
@@ -45,7 +44,7 @@ codice, puoi anche cambiarle mentre l'applicazione è in esecuzione, dalla
 [console web](/it/cli/web-interface#modificare-la-configurazione-in-esecuzione) o con
 [`pyorchestrate apply`](/it/cli/configuration#applicare-le-modifiche).
 
-```python title="monitor.py" highlight={2-3}
+```python title="monitor.py" focus={2-3}
 class TemperatureMonitor(PeriodicThreadAgent):
     class Config(PeriodicThreadAgent.Config):
         threshold: float = 30.0  # read it as self.config.threshold
@@ -114,7 +113,6 @@ class TemperatureMonitor(PeriodicThreadAgent):
     temperature = 21.5
 
     def runner(self) -> None:
-        super().runner()
         if self.temperature > self.config.threshold:
             self.logger.warning("Too hot!")
         self.logger.info(f"{self.temperature} °C")
@@ -124,13 +122,11 @@ class TemperatureMonitor(PeriodicThreadAgent):
         return self.temperature
 
 
-orchestrator = Orchestrator()
-orchestrator.start()
-orchestrator.apply_service(ServiceSpec("temperature", workload="monitor"))
-orchestrator.apply(
-    DeploymentSpec(name="monitor", template=TemperatureMonitor, replicas=1)
-)
-orchestrator.join()
+with Orchestrator() as orchestrator:
+    orchestrator.apply_service(ServiceSpec("temperature", workload="monitor"))
+    orchestrator.apply(
+        DeploymentSpec(name="monitor", template=TemperatureMonitor, replicas=1)
+    )
 ```
 
 Poi, da un secondo terminale, chiedi la temperatura all’agent in esecuzione. `Ctrl+C`

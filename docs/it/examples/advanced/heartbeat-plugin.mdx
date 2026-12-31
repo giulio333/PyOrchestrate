@@ -53,7 +53,6 @@ integrano nel ciclo di vita. I punti principali:
 
 ```python
 def setup(self):
-	super().setup()
 	self.logger.info("CriticalAgent setup complete")
 ```
 
@@ -61,7 +60,6 @@ def setup(self):
 
 ```python
 def runner(self):
-	super().runner()
 	# Simulate work
 	self.logger.info("CriticalAgent working...")
 ```
@@ -70,7 +68,6 @@ def runner(self):
 
 ```python
 def on_close(self):
-	super().on_close()
 	if self.plugin.heartbeat:
 		stats = self.plugin.heartbeat.get_status()
 		self.logger.info(f"Final Heartbeat Stats: {stats}")
@@ -101,16 +98,14 @@ class Config(Orchestrator.Config):
 Per eseguire l'esempio, segui i passi usati anche negli altri:
 
 1. Crea un'istanza di `MyOrchestrator`.
-2. Avvia il motore e applica il workload.
-3. Chiama `orchestrator.join()` per attendere la terminazione.
+2. Usala in un blocco `with`, che avvia il motore, e applica il workload.
+3. La fine del blocco attende la terminazione.
 
 In concreto, la parte finale dell'esempio completo esegue questi passi:
 
 ```python
-orchestrator = MyOrchestrator()
-orchestrator.start()
-orchestrator.apply(JobSpec("CriticalAgent", CriticalAgent))
-orchestrator.join()
+with MyOrchestrator() as orchestrator:
+    orchestrator.apply(JobSpec("CriticalAgent", CriticalAgent))
 ```
 
 ## Quando usarlo
@@ -145,19 +140,15 @@ class CriticalAgent(PeriodicProcessAgent):
 
 	def setup(self):
 		"""Setup method called when agent starts."""
-		super().setup()
 		self.logger.info("CriticalAgent setup complete")
 
 	def runner(self):
 		"""Main agent logic."""
-		super().runner()
 
 		# Simulate some work
 		self.logger.info("CriticalAgent working...")
 
 	def on_close(self):
-		super().on_close()
-
 		if self.plugin.heartbeat:
 			stats = self.plugin.heartbeat.get_status()
 			self.logger.info(f"Final Heartbeat Stats: {stats}")
@@ -179,10 +170,7 @@ class MyOrchestrator(Orchestrator):
 if __name__ == "__main__":
 
 	# Create orchestrator with heartbeat plugin
-	orchestrator = MyOrchestrator()
-
-	orchestrator.start()
-	orchestrator.apply(JobSpec("CriticalAgent", CriticalAgent))
-	orchestrator.join()
+	with MyOrchestrator() as orchestrator:
+		orchestrator.apply(JobSpec("CriticalAgent", CriticalAgent))
 
 ```

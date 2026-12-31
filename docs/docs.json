@@ -3,9 +3,9 @@
   "theme": "mint",
   "name": "PyOrchestrate",
   "colors": {
-    "primary": "#2563c9",
-    "light": "#7ab4ff",
-    "dark": "#2563c9"
+    "primary": "#000000",
+    "light": "#ffffff",
+    "dark": "#000000"
   },
   "background": {
     "color": {
@@ -23,6 +23,14 @@
   },
   "icons": {
     "library": "lucide"
+  },
+  "styling": {
+    "codeblocks": {
+      "theme": {
+        "light": "css-variables",
+        "dark": "css-variables"
+      }
+    }
   },
   "favicon": {
     "light": "/images/mark-light.svg",

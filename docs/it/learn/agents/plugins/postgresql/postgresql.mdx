@@ -30,7 +30,7 @@ export DATABASE_URL="host=localhost dbname=app user=app password=la-tua-password
 ```
 
 ```python
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate import JobSpec, Orchestrator
 from PyOrchestrate.agent import BaseThreadAgent
 from PyOrchestrate.plugins import PostgreSQLPlugin
 
@@ -42,18 +42,13 @@ class Report(BaseThreadAgent):
     plugin: Plugin
 
     def execute(self) -> None:
-        super().execute()
         row = self.plugin.db.connection.execute("SELECT %s::int", (42,)).fetchone()
         self.logger.info(f"PostgreSQL returned {row}")
 
 
 plugin = Report.Plugin(db=PostgreSQLPlugin(dsn_env="DATABASE_URL", required=True))
-orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-orchestrator.start()
-orchestrator.apply(
-    JobSpec("report", AgentTemplate(Report, plugin=plugin), max_attempts=3)
-)
-orchestrator.join()
+with Orchestrator(enable_command_interface=False) as orchestrator:
+    orchestrator.apply(JobSpec("report", Report, plugin=plugin, max_attempts=3))
 ```
 
 L'agent scrive nel log `PostgreSQL returned (42,)` e il Job riesce.
@@ -85,7 +80,6 @@ Controlla `available` prima di usare la connessione:
 
 ```python
 def execute(self) -> None:
-    super().execute()
     if not self.plugin.db.available:
         self.logger.info("Continuing without PostgreSQL")
         return

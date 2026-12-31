@@ -19,7 +19,6 @@ class RestockWarehouse(BaseThreadAgent):
         Raises:
             CapabilityError: If the warehouse cannot be called.
         """
-        super().execute()
         stock = self.call_service(
             "warehouse", "add_stock", {"quantity": self.config.pieces}
         )

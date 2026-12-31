@@ -9,6 +9,7 @@ everything inside it would be published as a page.
 """
 
 import os
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -34,8 +35,8 @@ autodoc_default_options = {
 }
 autodoc_typehints = "description"
 # Keep the long aliases by name. ConfigValue is recursive, and AgentMessage is a
-# union of many classes of the page it is shown on: expanding them in every
-# signature breaks the Mintlify build (RangeError: Invalid string length).
+# union of many classes of the page it is shown on: nobody reads them expanded in
+# every signature.
 autodoc_type_aliases = {
     "AgentMessage": "PyOrchestrate.core.messages.AgentMessage",
     "ConfigValue": "PyOrchestrate.core.workloads.config_map.ConfigValue",
@@ -94,5 +95,23 @@ def _markdown_fences_to_rst(app, what, name, obj, options, lines):
     lines[:] = converted
 
 
+def move_spaces_out_of_emphasis(html):
+    """Turns ``<em> | </em>`` into `` <em>|</em> ``, the same to a reader.
+
+    Mintlify adds a space beside an emphasis that has one at its edge. It reuses one
+    object for all of them, and merging the text around it doubles that object each
+    time: a page grows as 2 to the number of ``|`` in the types of its parameters.
+    With 20 it weighed 50 MB, with 24 the deploy of the whole site failed with
+    ``RangeError: Invalid string length``.
+    """
+    return re.sub(r"<(em|strong)>(\s*)([^<]*?)(\s*)</\1>", r"\2<\1>\3</\1>\4", html)
+
+
+def _clean_page(app, pagename, templatename, context, doctree):
+    if "body" in context:
+        context["body"] = move_spaces_out_of_emphasis(context["body"])
+
+
 def setup(app):
     app.connect("autodoc-process-docstring", _markdown_fences_to_rst)
+    app.connect("html-page-context", _clean_page)

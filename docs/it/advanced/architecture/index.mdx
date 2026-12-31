@@ -105,7 +105,6 @@ flowchart TB
 
     T <--> LT <--> O <--> LB <--> B
 
-    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
     class LT,LB line
 ```
 
@@ -162,7 +161,6 @@ flowchart LR
     O --> R1[("<b>LINEA</b><br/>del barista 1")] --> B1["<b>barista 1</b><br/>al lavoro"]
     O --> R2[("<b>LINEA</b><br/>del barista 2")] --> B2["<b>barista 2</b><br/>al lavoro"]
 
-    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
     class S,R1,R2 line
 ```
 
@@ -180,8 +178,6 @@ flowchart LR
     O --> L[("<b>IN ATTESA</b><br/>richiesta della cassa 2")]
     L -.->|"quando il barista è libero"| R1
 
-    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
-    classDef waiting fill:#e5e7eb,stroke:#4b5563,color:#1f2937
     class S1,S2,R1 line
     class L waiting
 ```
@@ -204,7 +200,6 @@ flowchart LR
     O --> R2[("<b>LINEA</b><br/>del barista 2")] --> B2["<b>barista 2</b><br/>al lavoro"]
     O --> RN[("<b>LINEA</b><br/>del barista N")] --> BN["<b>barista N</b><br/>al lavoro"]
 
-    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
     class S1,S2,SN,R1,R2,RN line
 ```
 
@@ -220,7 +215,6 @@ flowchart LR
     O --> P2[("<b>LINEA</b><br/>della cassa 2")] --> T2["<b>cassa 2</b>"]
     O --> PN[("<b>LINEA</b><br/>della cassa N")] --> TN["<b>cassa N</b>"]
 
-    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
     class S1,S2,SN,P1,P2,PN line
 ```
 

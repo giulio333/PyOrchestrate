@@ -15,8 +15,7 @@ from PyOrchestrate.agent import BaseThreadAgent, capability
 
 class ReportWorker(BaseThreadAgent):
     def execute(self):
-        super().execute()
-        self.control_events.stop_event.wait()
+        self.wait_for_stop()
 
     @capability(description="Summarize a report")
     def summarize(self, title: str) -> str:
@@ -25,18 +24,16 @@ class ReportWorker(BaseThreadAgent):
 
 class ReportClient(BaseThreadAgent):
     def execute(self):
-        super().execute()
         # The client only needs the Service name and the capability contract.
         result = self.call_service("reports", "summarize", {"title": "Weekly report"})
         print(result)
 
 
 def main():
-    config = Orchestrator.Config(enable_command_interface=False, max_workers=2)
-    with Orchestrator(config) as orchestrator:
+    with Orchestrator(enable_command_interface=False, max_workers=2) as orchestrator:
         # Publish a stable name that resolves to the workload's ready replica.
         orchestrator.apply_service(ServiceSpec("reports", workload="report-workers"))
-        orchestrator.apply(DeploymentSpec("report-workers", ReportWorker, 1))
+        orchestrator.apply(DeploymentSpec("report-workers", ReportWorker))
         orchestrator.wait("report-workers", timeout=10)
 
         orchestrator.apply(JobSpec("report-client", ReportClient))

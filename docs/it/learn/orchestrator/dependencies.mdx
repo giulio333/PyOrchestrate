@@ -15,17 +15,14 @@ from PyOrchestrate.agent import BaseThreadAgent, LoopingThreadAgent, capability
 
 class Migrate(BaseThreadAgent):
     def execute(self) -> None:
-        super().execute()
         self.logger.info("Tables are there")
 
 
 class Database(LoopingThreadAgent):
     def setup(self) -> None:
-        super().setup()
         sleep(2)  # Slow to become ready
 
     def cycle(self) -> None:
-        super().cycle()
         sleep(0.1)
 
     @capability(description="Number of users.")
@@ -35,20 +32,17 @@ class Database(LoopingThreadAgent):
 
 class Api(LoopingThreadAgent):
     def setup(self) -> None:
-        super().setup()
         self.logger.info(self.call_service("db", "users", {}))
 
     def cycle(self) -> None:
-        super().cycle()
         sleep(0.1)
 
 
-orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-orchestrator.start()
-orchestrator.apply_service(ServiceSpec("db", workload="db"))
-orchestrator.apply(DeploymentSpec("db", Database, 1))
-orchestrator.apply(JobSpec("migrate", Migrate))
-orchestrator.apply(DeploymentSpec("api", Api, 1, depends_on=["db", "migrate"]))
+with Orchestrator(enable_command_interface=False) as orchestrator:
+    orchestrator.apply_service(ServiceSpec("db", workload="db"))
+    orchestrator.apply(DeploymentSpec("db", Database))
+    orchestrator.apply(JobSpec("migrate", Migrate))
+    orchestrator.apply(DeploymentSpec("api", Api, depends_on=["db", "migrate"]))
 ```
 
 `api` parte dopo circa due secondi, quando `db` è pronto e `migrate` è riuscito, e il suo

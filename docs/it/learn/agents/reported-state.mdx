@@ -16,7 +16,7 @@ Metti i valori in una dataclass e passala a `report_state()`:
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from PyOrchestrate import AgentTemplate, DeploymentSpec, Orchestrator
+from PyOrchestrate import DeploymentSpec, Orchestrator
 from PyOrchestrate.agent import PeriodicProcessAgent
 
 
@@ -34,24 +34,18 @@ class Processor(PeriodicProcessAgent):
     config: Config
 
     def setup(self):
-        super().setup()
         self.queue = list(range(1000))
         self.processed = 0
 
     def runner(self):
-        super().runner()
         self.queue.pop()
         self.processed += 1
         self.report_state(QueueState(len(self.queue), self.processed, "busy"))
 
 
 if __name__ == "__main__":
-    orchestrator = Orchestrator(
-        Orchestrator.Config(command_zmq_address="tcp://127.0.0.1:5555")
-    )
-    orchestrator.start()
-    orchestrator.apply(DeploymentSpec("processor", AgentTemplate(Processor), 1))
-    orchestrator.join()
+    with Orchestrator(command_zmq_address="tcp://127.0.0.1:5555") as orchestrator:
+        orchestrator.apply(DeploymentSpec("processor", Processor))
 ```
 
 Mentre è in esecuzione, chiedi lo stato da un altro terminale:

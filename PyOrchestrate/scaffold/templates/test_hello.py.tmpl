@@ -1,14 +1,12 @@
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate import JobSpec, Orchestrator
 
 from agents import HelloAgent
 
 
 def test_hello_agent_does_its_work():
-    orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-    orchestrator.start()
     config = HelloAgent.Config($limit)
-    orchestrator.apply(JobSpec("hello", AgentTemplate(HelloAgent, config=config)))
-    orchestrator.join()
+    with Orchestrator(enable_command_interface=False) as orchestrator:
+        orchestrator.apply(JobSpec("hello", HelloAgent, config=config))
 
     result = orchestrator.workload("hello").result
     assert result is not None and result.value == "succeeded"

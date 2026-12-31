@@ -17,8 +17,7 @@ class Checkout(BaseThreadAgent):
 
     def execute(self) -> None:
         """Stay up to serve calls until the agent is asked to stop."""
-        super().execute()
-        self.control_events.stop_event.wait()
+        self.wait_for_stop()
 
     @capability(
         description=(

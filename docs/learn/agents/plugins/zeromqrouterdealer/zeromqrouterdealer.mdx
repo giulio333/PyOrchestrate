@@ -32,8 +32,6 @@ class RouterAgent(LoopingProcessAgent):
     plugin: Plugin
 
     def cycle(self):
-        super().cycle()
-
         message_parts = self.plugin.zmq.recv_multipart()
         client_identity = message_parts[0]
         message = message_parts[1].decode()
@@ -67,8 +65,6 @@ class DealerAgent(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        super().runner()
-
         self.plugin.zmq.send(b"Hello router")
         self.logger.info(f"Reply: {self.plugin.zmq.recv().decode()}")
 ```

@@ -287,7 +287,6 @@ class CPUMonitorAgent(PeriodicProcessAgent):
         """
         Initialize CPU monitoring.
         """
-        super().setup()
         self.logger.info("CPUMonitorAgent initialized")
         self.logger.info(f"CPU threshold: {self.config.cpu_threshold}%")
         self.logger.info(f"Check interval: {self.config.execution_interval}s")
@@ -315,7 +314,6 @@ class CPUMonitorAgent(PeriodicProcessAgent):
         """
         Log the agent's shutdown.
         """
-        super().on_close()
         self.logger.info("CPUMonitorAgent stopped.")
 ```
 

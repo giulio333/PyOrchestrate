@@ -12,12 +12,10 @@ L'interfaccia di comando dell'orchestrator deve essere abilitata. Lo è per impo
 ```python
 from PyOrchestrate import Orchestrator
 
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     enable_command_interface=True,
     command_zmq_address="tcp://127.0.0.1:5555",
 )
-
-orchestrator = Orchestrator(config=config)
 ```
 
 `tcp://127.0.0.1:5555` è il valore predefinito da entrambe le parti: l'orchestrator vi fa il bind e i client della CLI vi si connettono. L'esempio sopra lo scrive per esteso, ma un orchestrator che non indica `command_zmq_address` usa lo stesso indirizzo.
@@ -930,7 +928,7 @@ l'interfaccia di comando e i plugin.
 Usa lo stesso indirizzo TCP configurato nell'orchestrator. Per un listener solo locale:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     enable_command_interface=True,
     command_zmq_address="tcp://127.0.0.1:5555",
 )

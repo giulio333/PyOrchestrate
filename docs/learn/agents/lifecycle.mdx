@@ -19,7 +19,7 @@ their built-in execution loop.
   also runs after setup or execution fails, so handle partial initialization.
   See [Errors and exceptions](/learn/agents/errors).
 
-A hook does not have to call `super()`. Many examples do, and both forms work: what
+A hook does not have to call `super()`. Code that calls it works too: what
 the agent type needs, such as the timer of a periodic agent, is made by that call or,
 without it, right after the hook. Between two classes of your own the call is needed,
 as in any Python class.

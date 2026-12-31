@@ -66,7 +66,6 @@ class Sensors(PeriodicThreadAgent):
     config: Config
 
     def runner(self) -> None:
-        super().runner()
         GARDEN.dry_out()
 
     @capability(description="Current soil moisture per garden zone, in percent.")
@@ -80,12 +79,10 @@ class Valve(LoopingThreadAgent):
     """Keeps the requested zones watered until their time runs out."""
 
     def setup(self) -> None:
-        super().setup()
         self._lock = threading.Lock()
         self._open_until: dict[str, float] = {}
 
     def cycle(self) -> None:
-        super().cycle()
         now = time.time()
         with self._lock:
             zones = [zone for zone, until in self._open_until.items() if until > now]
@@ -112,27 +109,24 @@ class Valve(LoopingThreadAgent):
 def build_orchestrator(address: str = ADDRESS) -> Orchestrator:
     """An orchestrator running both agents, reachable on ``address``."""
     orchestrator = Orchestrator(
-        config=Orchestrator.Config(
-            run_mode=RunMode.DAEMON,
-            command_zmq_address=address,
-            # The default (None) allows every command, `invoke-control`
-            # included, so `valve.open` can be called. A preset such as
-            # "production" would allow only capabilities without side effects.
-            allowed_commands=None,
-        ),
+        run_mode=RunMode.DAEMON,
+        command_zmq_address=address,
+        # The default (None) allows every command, `invoke-control`
+        # included, so `valve.open` can be called. A preset such as
+        # "production" would allow only capabilities without side effects.
+        allowed_commands=None,
         name="garden",
     )
     orchestrator.start()
     # Clients call a Service, and the orchestrator picks a replica that is free.
     orchestrator.apply_service(ServiceSpec("sensors", workload="sensors"))
     orchestrator.apply_service(ServiceSpec("valve", workload="valve"))
-    orchestrator.apply(DeploymentSpec("sensors", Sensors, 1))
-    orchestrator.apply(DeploymentSpec("valve", Valve, 1))
+    orchestrator.apply(DeploymentSpec("sensors", Sensors))
+    orchestrator.apply(DeploymentSpec("valve", Valve))
     return orchestrator
 
 
 if __name__ == "__main__":
     garden = build_orchestrator()
-    garden.start()
     print(f"Garden orchestrator listening on {ADDRESS}. Ctrl+C to stop.")
     garden.join()

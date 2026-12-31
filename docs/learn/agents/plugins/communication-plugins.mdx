@@ -28,7 +28,6 @@ class MyAgent(BaseProcessAgent):
     plugin: Plugin
 
     def execute(self):
-        super().execute()
         self.plugin.zmq.send("Hello, World!".encode())
 ```
 
@@ -47,16 +46,13 @@ import zmq
 
 class MyAgent(BaseProcessAgent):
     def setup(self):
-        super().setup()
         self.zmq = ZeroMQPubSub("tcp://localhost:5555", zmq.PUB)
         self.zmq.initialize()  # Manual initialization
 
     def execute(self):
-        super().execute()
         self.zmq.send("Hello, World!".encode())
 
     def on_close(self):
-        super().on_close()
         self.zmq.finalize()  # Manual finalization
 ```
 
@@ -121,7 +117,6 @@ open, not that a peer is there:
 
 ```python
 def execute(self):
-    super().execute()
     if self.plugin.results.available:
         self.plugin.results.send(b"done")
 ```

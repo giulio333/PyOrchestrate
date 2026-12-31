@@ -107,7 +107,6 @@ flowchart TB
 
     T <--> LT <--> O <--> LB <--> B
 
-    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
     class LT,LB line
 ```
 
@@ -165,7 +164,6 @@ flowchart LR
     O --> R1[("<b>LINE</b><br/>of barista 1")] --> B1["<b>barista 1</b><br/>working"]
     O --> R2[("<b>LINE</b><br/>of barista 2")] --> B2["<b>barista 2</b><br/>working"]
 
-    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
     class S,R1,R2 line
 ```
 
@@ -183,8 +181,6 @@ flowchart LR
     O --> L[("<b>WAITING</b><br/>request of till 2")]
     L -.->|"when the barista is free"| R1
 
-    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
-    classDef waiting fill:#e5e7eb,stroke:#4b5563,color:#1f2937
     class S1,S2,R1 line
     class L waiting
 ```
@@ -207,7 +203,6 @@ flowchart LR
     O --> R2[("<b>LINE</b><br/>of barista 2")] --> B2["<b>barista 2</b><br/>working"]
     O --> RN[("<b>LINE</b><br/>of barista N")] --> BN["<b>barista N</b><br/>working"]
 
-    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
     class S1,S2,SN,R1,R2,RN line
 ```
 
@@ -223,7 +218,6 @@ flowchart LR
     O --> P2[("<b>LINE</b><br/>of till 2")] --> T2["<b>till 2</b>"]
     O --> PN[("<b>LINE</b><br/>of till N")] --> TN["<b>till N</b>"]
 
-    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
     class S1,S2,SN,P1,P2,PN line
 ```
 

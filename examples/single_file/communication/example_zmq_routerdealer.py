@@ -24,7 +24,7 @@ Dynamic Plugin Configuration:
 """
 
 import time
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate import JobSpec, Orchestrator
 from PyOrchestrate.agent import LoopingProcessAgent, PeriodicProcessAgent
 from PyOrchestrate.plugins import SocketType, ZeroMQRouterDealer
 
@@ -47,8 +47,6 @@ class RouterAgent(LoopingProcessAgent):
     plugin: Plugin
 
     def cycle(self):
-        super().cycle()
-
         try:
             # Receive message with client identity (non-blocking)
             message_parts = self.plugin.zmq.recv_multipart(blocking=False)
@@ -96,7 +94,6 @@ class DealerAgent(PeriodicProcessAgent):
     plugin: Plugin
 
     def setup(self):
-        super().setup()
         # Create the ZeroMQ plugin dynamically with the correct identity
         self.plugin.zmq = ZeroMQRouterDealer(
             "tcp://localhost:5562",
@@ -108,8 +105,6 @@ class DealerAgent(PeriodicProcessAgent):
         self.plugin.zmq.initialize()
 
     def runner(self):
-        super().runner()
-
         # Send request to router
         message = f"Message {self.config.counter} from {self.config.dealer_id}"
         self.logger.info(f"Dealer {self.config.dealer_id} sending: {message}")
@@ -128,7 +123,6 @@ class DealerAgent(PeriodicProcessAgent):
         self.config.counter += 1
 
     def on_close(self):
-        super().on_close()
         # Manually finalize the plugin since it was created dynamically
         if hasattr(self.plugin, "zmq") and self.plugin.zmq is not None:
             self.plugin.zmq.finalize()
@@ -136,26 +130,19 @@ class DealerAgent(PeriodicProcessAgent):
 
 
 if __name__ == "__main__":
-    orchestrator = Orchestrator()
+    with Orchestrator() as orchestrator:
+        # Register router agent (server)
+        orchestrator.apply(JobSpec("RouterAgent", RouterAgent))
 
-    # Register router agent (server)
-    orchestrator.start()
-    orchestrator.apply(JobSpec("RouterAgent", RouterAgent))
-
-    # Register multiple dealer agents (clients)
-    for dealer_id in ["dealer1", "dealer2", "dealer3"]:
-        orchestrator.apply(
-            JobSpec(
-                f"DealerAgent_{dealer_id}",
-                AgentTemplate(
+        # Register multiple dealer agents (clients)
+        for dealer_id in ["dealer1", "dealer2", "dealer3"]:
+            orchestrator.apply(
+                JobSpec(
+                    f"DealerAgent_{dealer_id}",
                     DealerAgent,
                     config=DealerAgent.Config(
                         dealer_id=dealer_id,
                         execution_interval=0.3 + int(dealer_id[-1]) * 0.1,
                     ),
-                ),
+                )
             )
-        )
-
-    # Wait for agents to complete
-    orchestrator.join()
