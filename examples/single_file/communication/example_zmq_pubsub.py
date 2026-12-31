@@ -1,5 +1,5 @@
 from PyOrchestrate import JobSpec, Orchestrator
-from PyOrchestrate.agent import LoopingProcessAgent, PeriodicProcessAgent
+from PyOrchestrate.agent import ConsumerProcessAgent, PeriodicProcessAgent
 from PyOrchestrate.plugins import SocketType, ZeroMQPubSub
 
 
@@ -18,43 +18,34 @@ class Publisher(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        super().runner()
-
         self.logger.info("Sending message")
         self.plugin.zmq.send(f"Message {self.config.counter}".encode())
         self.config.counter += 1
 
     def on_close(self):
-        super().on_close()
-
         self.plugin.zmq.send(b"END")
 
 
-class Subscriber(LoopingProcessAgent):
+class Subscriber(ConsumerProcessAgent[bytes]):
 
-    class Plugin(LoopingProcessAgent.Plugin):
+    class Plugin(ConsumerProcessAgent.Plugin):
 
         zmq = ZeroMQPubSub("tcp://localhost:5556", SocketType.SUB)
 
     plugin: Plugin
 
-    def cycle(self):
-        super().cycle()
+    def receive(self, timeout):
+        return self.plugin.zmq.recv(timeout=timeout)
 
-        message = self.plugin.zmq.recv().decode()
-        self.logger.info(f"Received message: {message}")
+    def handle(self, message):
+        self.logger.info(f"Received message: {message.decode()}")
 
-        if message == "END":
+        if message == b"END":
             self.stop()
 
 
 if __name__ == "__main__":
-    orchestrator = Orchestrator()
-
-    # register agents
-    orchestrator.start()
-    orchestrator.apply(JobSpec("Publisher", Publisher))
-    orchestrator.apply(JobSpec("Subscriber", Subscriber))
-
-    # wait for agent to complete
-    orchestrator.join()
+    with Orchestrator() as orchestrator:
+        # register agents
+        orchestrator.apply(JobSpec("Publisher", Publisher))
+        orchestrator.apply(JobSpec("Subscriber", Subscriber))

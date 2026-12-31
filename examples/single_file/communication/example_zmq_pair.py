@@ -38,8 +38,6 @@ class PairAgentA(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        super().runner()
-
         # Send message to peer B
         message = f"Hello from A - Message {self.config.counter}"
         self.logger.info(f"Peer A sending: {message}")
@@ -56,7 +54,6 @@ class PairAgentA(PeriodicProcessAgent):
         self.config.counter += 1
 
     def on_close(self):
-        super().on_close()
         self.logger.info("Peer A shutting down")
 
 
@@ -79,8 +76,6 @@ class PairAgentB(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        super().runner()
-
         # Try to receive message from peer A
         try:
             message = self.plugin.zmq.recv(blocking=False).decode()
@@ -100,7 +95,6 @@ class PairAgentB(PeriodicProcessAgent):
         self.config.counter += 1
 
     def on_close(self):
-        super().on_close()
         self.logger.info("Peer B shutting down")
 
 
@@ -122,8 +116,6 @@ class PairAgentListener(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        super().runner()
-
         # Just listen for messages
         try:
             message = self.plugin.zmq.recv(blocking=False).decode()
@@ -151,8 +143,6 @@ class PairAgentSender(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        super().runner()
-
         # Send message to listener
         message = f"Broadcast message {self.config.counter} from Sender"
         self.logger.info(f"Sender sending: {message}")
@@ -161,21 +151,15 @@ class PairAgentSender(PeriodicProcessAgent):
         self.config.counter += 1
 
     def on_close(self):
-        super().on_close()
         self.logger.info("Sender shutting down")
 
 
 if __name__ == "__main__":
-    orchestrator = Orchestrator()
+    with Orchestrator() as orchestrator:
+        # Register bidirectional pair agents
+        orchestrator.apply(JobSpec("PairAgentA", PairAgentA))
+        orchestrator.apply(JobSpec("PairAgentB", PairAgentB))
 
-    # Register bidirectional pair agents
-    orchestrator.start()
-    orchestrator.apply(JobSpec("PairAgentA", PairAgentA))
-    orchestrator.apply(JobSpec("PairAgentB", PairAgentB))
-
-    # Register unidirectional pair agents
-    orchestrator.apply(JobSpec("PairAgentListener", PairAgentListener))
-    orchestrator.apply(JobSpec("PairAgentSender", PairAgentSender))
-
-    # Wait for agents to complete
-    orchestrator.join()
+        # Register unidirectional pair agents
+        orchestrator.apply(JobSpec("PairAgentListener", PairAgentListener))
+        orchestrator.apply(JobSpec("PairAgentSender", PairAgentSender))

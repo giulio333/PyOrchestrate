@@ -6,6 +6,16 @@ PyOrchestrate.core.agent.base_agent
 
 .. automodule:: PyOrchestrate.core.agent.base_agent
 
+PyOrchestrate.core.agent.async_agent
+------------------------------------
+
+.. automodule:: PyOrchestrate.core.agent.async_agent
+
+PyOrchestrate.core.agent.consumer_agent
+---------------------------------------
+
+.. automodule:: PyOrchestrate.core.agent.consumer_agent
+
 PyOrchestrate.core.agent.looping_agent
 --------------------------------------
 
@@ -21,10 +31,25 @@ PyOrchestrate.core.agent.pool_agent
 
 .. automodule:: PyOrchestrate.core.agent.pool_agent
 
+PyOrchestrate.core.agent.program_agent
+--------------------------------------
+
+.. automodule:: PyOrchestrate.core.agent.program_agent
+
+PyOrchestrate.core.agent.running_program
+----------------------------------------
+
+.. automodule:: PyOrchestrate.core.agent.running_program
+
 PyOrchestrate.core.agent.state_reports
 --------------------------------------
 
 .. automodule:: PyOrchestrate.core.agent.state_reports
+
+PyOrchestrate.core.agent.parent_watch
+-------------------------------------
+
+.. automodule:: PyOrchestrate.core.agent.parent_watch
 
 PyOrchestrate.core.agent.description
 ------------------------------------

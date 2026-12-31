@@ -14,8 +14,8 @@ Run multiple instances of this script with --worker to create multiple workers.
 
 import time
 
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
-from PyOrchestrate.agent import LoopingProcessAgent, PeriodicProcessAgent
+from PyOrchestrate import JobSpec, Orchestrator
+from PyOrchestrate.agent import ConsumerProcessAgent, PeriodicProcessAgent
 from PyOrchestrate.plugins import SocketType, ZeroMQPushPull
 
 
@@ -39,16 +39,12 @@ class PushAgent(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        super().runner()
-
         task = f"Task {self.config.counter}"
         self.logger.info(f"Pushing task: {task}")
         self.plugin.zmq.send(task.encode())
         self.config.counter += 1
 
     def on_close(self):
-        super().on_close()
-
         # Send one END message per worker
         self.logger.info(
             f"Sending termination signal to {self.config.num_workers} workers"
@@ -58,16 +54,16 @@ class PushAgent(PeriodicProcessAgent):
             self.plugin.zmq.send(b"END")
 
 
-class PullAgent(LoopingProcessAgent):
+class PullAgent(ConsumerProcessAgent[bytes]):
     """Agent that pulls and processes tasks using ZeroMQ PULL socket."""
 
-    class Config(LoopingProcessAgent.Config):
+    class Config(ConsumerProcessAgent.Config):
         """Configuration for the PullAgent."""
 
         worker_id: int = 1
         processing_weight: float = 1  # Simulated processing time
 
-    class Plugin(LoopingProcessAgent.Plugin):
+    class Plugin(ConsumerProcessAgent.Plugin):
         """Plugin for the PullAgent."""
 
         zmq = ZeroMQPushPull("tcp://localhost:5560", SocketType.PULL)
@@ -75,42 +71,35 @@ class PullAgent(LoopingProcessAgent):
     config: Config
     plugin: Plugin
 
-    def cycle(self):
-        super().cycle()
+    def receive(self, timeout):
+        return self.plugin.zmq.recv(timeout=timeout)
 
-        # Receive a task
-        task = self.plugin.zmq.recv().decode()
-        self.logger.info(f"Worker {self.config.worker_id} received: {task}")
+    def handle(self, message):
+        self.logger.info(f"Worker {self.config.worker_id} received: {message.decode()}")
 
-        if task == "END":
+        if message == b"END":
             self.logger.info(
                 f"Worker {self.config.worker_id} received termination signal"
             )
             self.stop()
+            return
 
         time.sleep(self.config.processing_weight)
 
 
 if __name__ == "__main__":
-    orchestrator = Orchestrator()
+    with Orchestrator() as orchestrator:
+        # Register push agent (producer)
+        orchestrator.apply(JobSpec("PushAgent", PushAgent))
 
-    # Register push agent (producer)
-    orchestrator.start()
-    orchestrator.apply(JobSpec("PushAgent", PushAgent))
-
-    # Register multiple pull agents (workers)
-    for worker_id in range(1, 4):  # Create 3 workers
-        orchestrator.apply(
-            JobSpec(
-                f"PullAgent_{worker_id}",
-                AgentTemplate(
+        # Register multiple pull agents (workers)
+        for worker_id in range(1, 4):  # Create 3 workers
+            orchestrator.apply(
+                JobSpec(
+                    f"PullAgent_{worker_id}",
                     PullAgent,
                     config=PullAgent.Config(
                         worker_id=worker_id, processing_weight=worker_id
                     ),
-                ),
+                )
             )
-        )
-
-    # Wait for agents to complete
-    orchestrator.join()

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { HistoryEvent } from '../api/types';
 import {
-    about, happened, hasFailed, latest, namesNone, rememberRows, type Row, sentence,
+    about, happened, hasFailed, namesNone, rememberRows, type Row, sentence,
 } from './happened';
 
 type Data = Record<string, string>;
@@ -31,7 +31,7 @@ const down = (seq: number, at: number, revision?: number, workload = 'collector'
 test('a scale of five is one row, which keeps its events', () => {
     const events = [0, 1, 2, 3, 4].map(i => end(i + 7, i, 'collector', 'cancelled'));
     const rows = happened(events);
-    expect(rows).toEqual([{ seq: 7, events }]);
+    expect(rows).toEqual([{ seq: 7, place: 7, events }]);
     expect(sentence(rows[0]!)).toBe('collector stopped 5 replicas');
 });
 
@@ -68,15 +68,17 @@ test('five seconds from the one before join, six do not', () => {
         .toEqual(['collector started 3 replicas', 'collector started a replica']);
 });
 
-test('a failure separates, and is never joined', () => {
+test('a failure separates, and is joined only to the same one', () => {
     const events = [
         end(1, 0, 'collector', 'cancelled'), end(2, 0, 'collector', 'failed', 'boom'),
         end(3, 0, 'collector', 'failed', 'boom'), end(4, 0, 'collector', 'cancelled'),
     ];
     expect(sentences(events)).toEqual([
-        'collector stopped a replica', 'collector failed, boom', 'collector failed, boom',
+        'collector stopped a replica', 'collector failed 2 times, boom',
         'collector stopped a replica',
     ]);
+    const other = [end(1, 0, 'collector', 'failed', 'boom'), end(2, 0, 'collector', 'failed', 'bang')];
+    expect(sentences(other)).toEqual(['collector failed, boom', 'collector failed, bang']);
     expect(events.map(hasFailed)).toEqual([false, true, true, false]);
 });
 
@@ -142,7 +144,7 @@ test('the rows are the same ones while the events that have a sentence are', () 
 test('a rollout is one row, whichever of the two comes first', () => {
     const startFirst = [up(1, 0, 2), down(2, 0, 1), up(3, 3, 2), down(4, 3, 1), up(5, 6, 2),
         down(6, 6, 1)];
-    expect(happened(startFirst)).toEqual([{ seq: 1, events: startFirst }]);
+    expect(happened(startFirst)).toEqual([{ seq: 1, place: 1, events: startFirst }]);
     expect(sentences(startFirst)).toEqual(['collector replaced 3 replicas, now on revision 2']);
     const stopFirst = [down(1, 0, 1), up(2, 0, 2), down(3, 3, 1), up(4, 3, 2)];
     expect(sentences(stopFirst)).toEqual(['collector replaced 2 replicas, now on revision 2']);
@@ -354,28 +356,3 @@ function long(count: number): HistoryEvent[] {
         return on(revision, start(i + 1, at, workload, i % 41 === 0 ? 'job' : 'deployment'));
     });
 }
-
-test('the latest rows are the last of all of them', () => {
-    const events = long(3000);
-    for (const length of [0, 1, 2, 9, 40, 3000]) {
-        for (const count of [1, 6]) {
-            const part = events.slice(0, length);
-            expect(latest(part, count)).toEqual(happened(part).slice(-count));
-        }
-    }
-});
-
-test('reads no further back than the latest rows take', () => {
-    const events = long(3000);
-    let oldest = events.length;
-    const watched = new Proxy(events, {
-        get(target, key) {
-            if (typeof key === 'string' && /^\d+$/.test(key)) {
-                oldest = Math.min(oldest, Number(key));
-            }
-            return Reflect.get(target, key) as unknown;
-        },
-    });
-    latest(watched, 6);
-    expect(oldest).toBeGreaterThan(2900);
-});

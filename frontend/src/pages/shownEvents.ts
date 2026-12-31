@@ -55,16 +55,16 @@ export function typeCounts(
 }
 
 /**
- * Where what is shown begins, in rows held oldest first. `from` is the `seq` of
+ * Where what is shown begins, in rows held oldest first. `from` is the `place` of
  * the oldest one shown, so that newer rows add to the list and drop nothing.
  */
-export function shownFrom(rows: { seq: number }[], from: number | null): number {
+export function shownFrom(rows: { place: number }[], from: number | null): number {
     if (from === null) return Math.max(0, rows.length - PAGE);
-    const at = rows.findIndex(item => item.seq >= from);
+    const at = rows.findIndex(item => item.place >= from);
     return at < 0 ? rows.length : at;
 }
 
-/** The `seq` to show from to have the older rows before `start` as well. */
-export function older(rows: { seq: number }[], start: number): number {
-    return rows[Math.max(0, start - PAGE)]!.seq;
+/** The `place` to show from to have the older rows before `start` as well. */
+export function older(rows: { place: number }[], start: number): number {
+    return rows[Math.max(0, start - PAGE)]!.place;
 }

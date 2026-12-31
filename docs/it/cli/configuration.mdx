@@ -10,14 +10,14 @@ I comandi runtime della CLI comunicano con l'orchestrator attraverso un canale Z
 ```python
 from PyOrchestrate import Orchestrator, RunMode
 
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     enable_command_interface=True,
     command_zmq_address="tcp://127.0.0.1:5555",
     run_mode=RunMode.DAEMON,
 )
-
-orchestrator = Orchestrator(config=config)
 ```
+
+Le stesse impostazioni si possono mettere in una `Orchestrator.Config(...)`, da passare a `Orchestrator`.
 
 `RunMode.DAEMON` è utile per un orchestrator che deve restare disponibile per i comandi runtime anche quando nessun agent è in esecuzione.
 
@@ -31,15 +31,18 @@ orchestrator = Orchestrator(config=config)
 | `run_mode` | `RunMode` | `RunMode.STOP_ON_EMPTY` | Decide se l'orchestrator termina quando non resta lavoro |
 | `history_max_events` | `int` | `5000` | Capacità dello storico degli eventi |
 | `history_max_calls` | `int` | `5000` | Quante [chiamate ai Service](/it/learn/agents/capabilities#storico) conserva lo storico, a parte dagli altri eventi; con `0` non vengono registrate |
-| `history_payload_bytes` | `int` | `256` | Dimensione massima del payload conservato per ogni evento |
+| `history_payload_bytes` | `int` | `256` | Byte massimi di ogni valore nel `data` di un evento, almeno `7`; un valore più lungo viene troncato e finisce con `...` |
 | `service_max_pending` | `int` | `16` | [Chiamate a Service](/it/learn/agents/capabilities#chiamare-un-service-da-un-agent) che un agent può avere insieme in corso o in attesa di una replica; una in più viene rifiutata con `429`. Per `invoke` conta le chiamate di un tipo di client a un Service |
 | `logs_collect_level` | `str` | `"DEBUG"` | Livello minimo raccolto di [ciò che gli agent scrivono](/it/learn/config_and_validation#leggere-i-log-da-un-client) con il loro logger |
 | `logs_lines_per_agent` | `int` | `1000` | Righe di log tenute in memoria per ogni agent |
 
-Il client della CLI si connette a `tcp://127.0.0.1:5555` per impostazione predefinita. La sua opzione `--socket` accetta un indirizzo ZeroMQ:
+Il client della CLI si connette a `tcp://127.0.0.1:5555` per impostazione predefinita.
+L'opzione `--socket` e la variabile `PYORCHESTRATE_SOCKET` gli danno un altro indirizzo, e
+nella cartella di un manifest legge la porta da lì: vedi
+[Quale orchestrator](/it/cli/runtime-commands#quale-orchestrator).
 
 ```bash
-pyorchestrate status --socket tcp://127.0.0.1:5555
+pyorchestrate status --socket tcp://127.0.0.1:5560
 ```
 
 ## Eseguire un manifest YAML
@@ -136,6 +139,7 @@ altri, passa `-f` e `--agents`: `pyorchestrate run -f prod.yaml --agents my_agen
 | `--agents MODULE:ATTRIBUTE` | Una mappa da nomi a classi di agent in quel modulo, per avere nomi che resistono a una rinomina della classe |
 | `--app-dir` | Cartella da cui importare `MODULE`. Il valore predefinito è quella corrente |
 | `--command-port` | Solo per `run`. Porta dell'interfaccia di comando, al posto di quella del manifest. Apre l'interfaccia anche quando il manifest non ha una sezione `commands` |
+| `--verbose` | Solo per `run`. Mostra anche i messaggi del framework, non solo quelli degli agent |
 
 Entrambi i comandi importano il modulo, che quindi non deve avviare l'applicazione
 durante l'importazione, ed eseguono i validatori di `Config` degli agent.
@@ -146,12 +150,34 @@ errato della riga di comando. Le porte libere e l'extra `web` vengono controllat
 da `run`.
 
 `run` fa gli stessi controlli, poi tiene un orchestrator in primo piano fino a Ctrl+C, a
-`SIGTERM` o a un comando `shutdown` consentito. `Manifest started` significa che le risorse
+`SIGTERM` o a un comando `shutdown` consentito. Su un terminale dice che cosa avvia, poi
+mostra ciò che gli agent scrivono e una riga per ogni workload che diventa pronto, termina o
+fallisce:
+
+```text
+PyOrchestrate  orchestrator.yaml
+
+  system-disk  Deployment  1 replica
+  temp-disk    Deployment  1 replica
+
+  Commands  tcp://127.0.0.1:5555 (development)
+  Gateway   http://127.0.0.1:8001
+  Ctrl+C to stop, --verbose for the internal messages
+
+14:43:45  WARNING   system-disk  Low space on /: 7.7% free
+14:43:49  ✓ Ready   system-disk
+14:43:49  ✓ Ready   temp-disk
+```
+
+I messaggi del framework sotto `WARNING` sono solo nei
+[file di log](/it/learn/config_and_validation#logging): `--verbose` li mostra anche qui.
+
+In una pipe o in un servizio, stdout contiene solo `Manifest started`. Significa che le risorse
 sono state ammesse: le repliche potrebbero essere ancora in avvio, e il gateway risponde
 `409` finché una non è pronta. Con una sezione `commands` puoi seguirle da un altro terminale:
 
 ```bash
-pyorchestrate workload-status system-disk
+pyorchestrate status --watch
 ```
 
 Le modifiche fatte con comandi come `scale` non vengono scritte nel file: durano fino al
@@ -240,7 +266,7 @@ fa le stesse modifiche da un modulo.
 | Opzione | Descrizione |
 |---|---|
 | `-f`, `--file` | Il manifest completo, non solo la parte modificata. Il valore predefinito è `orchestrator.yaml` |
-| `--socket` | Indirizzo dell'interfaccia di comando, `tcp://127.0.0.1:5555` per impostazione predefinita |
+| `--socket` | Indirizzo dell'interfaccia di comando. Senza, vale `PYORCHESTRATE_SOCKET` o la porta del manifest |
 | `--dry-run` | Mostra le modifiche senza applicarle |
 | `--prune` | Rimuove le risorse che non sono più nel file. Senza questa opzione, un file che rimuove qualcosa viene rifiutato e le risorse vengono elencate |
 | `--wait SECONDS` | Attende che ogni Deployment abbia tutte le repliche sulle impostazioni attuali, pronte da almeno 3 secondi. Allo scadere del tempo termina con `1` e non annulla nulla. Non attende i Job |
@@ -272,8 +298,8 @@ precedente. Un errore che arriva più tardi non viene rilevato dal rollout.
 
 Un agent basato su processo, sostituito o rimosso, che ignora l'arresto viene terminato
 dopo 10 secondi. Per un agent basato su thread non è possibile: finché non termina mantiene
-il suo slot worker e blocca il rollout, quindi fai in modo che rispetti
-`control_events.stop_event`.
+il suo slot worker e blocca il rollout, quindi fai in modo che controlli
+`self.stopping`.
 
 Se le risorse cambiano mentre il file viene controllato, il file viene rifiutato e non
 viene applicato nulla. Se l'orchestrator rifiuta una modifica a metà, per esempio perché si
@@ -365,7 +391,7 @@ Il valore predefinito fa il bind sull'interfaccia di loopback, quella a cui si c
 CLI e i client web locali. Nulla la può raggiungere da fuori della macchina:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     command_zmq_address="tcp://127.0.0.1:5555",
 )
 ```
@@ -373,7 +399,7 @@ config = Orchestrator.Config(
 Per l'accesso da un'altra interfaccia di rete:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     command_zmq_address="tcp://*:5555",
 )
 ```
@@ -402,7 +428,7 @@ I permessi vengono applicati dall'orchestrator a ogni richiesta, qualunque clien
 | `"monitoring"` | Stato, statistiche, classi di agent, connessioni, stato riportato, storico, ispezione dei comandi ed elenco delle capability, senza poterle chiamare |
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     command_zmq_address="tcp://127.0.0.1:5555",
     allowed_commands="monitoring",
 )
@@ -411,7 +437,7 @@ config = Orchestrator.Config(
 Oppure indica un insieme esplicito:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     command_zmq_address="tcp://127.0.0.1:5555",
     allowed_commands={"ps", "status", "commands"},
 )
@@ -451,6 +477,8 @@ nei file di log: in quel caso non viene raccolto nulla.
 
 L'insieme accetta anche `invoke-control`, che è un permesso e non un comando: insieme a `invoke` permette di chiamare le capability dichiarate con effetti collaterali. `None` lo comprende. Vedi [Permessi delle capability](/it/learn/agents/capabilities#permessi).
 
+Ogni altro nome nell'insieme genera `ValueError` quando crei l'orchestrator.
+
 I nomi sconosciuti in un insieme personalizzato vengono ignorati. Passare una lista non è valido: usa un `set`.
 
 Due permessi arrivano più lontano del loro nome. `get_manifest`, che ogni preset consente,
@@ -471,23 +499,20 @@ pyorchestrate commands
 ```python
 from PyOrchestrate import Orchestrator, RunMode
 
-config = Orchestrator.Config(
+with Orchestrator(
     enable_command_interface=True,
     command_zmq_address="tcp://127.0.0.1:5555",
     allowed_commands="development",
     run_mode=RunMode.DAEMON,
-)
-
-orchestrator = Orchestrator(config=config)
-orchestrator.start()
-orchestrator.join()
+) as orchestrator:
+    ...  # Apply your workloads here.
 ```
 
 ```bash
 pyorchestrate shutdown
 ```
 
-`join()` ritorna quando gli agent sono stati arrestati e ne è stata attesa la terminazione.
+Il blocco termina quando gli agent sono stati arrestati e ne è stata attesa la terminazione.
 Aumenta `agent_stop_timeout` (`10.0` secondi per impostazione predefinita) quando gli agent
 hanno bisogno di più tempo per finire il lavoro in corso prima che l'arresto diventi forzato.
 
@@ -499,10 +524,12 @@ nuovo per terminare subito gli agent basati su processo che non si sono ancora f
 
 Il segnale non interrompe il codice degli agent. Viene chiesto loro di fermarsi, quindi
 `on_stop()` e `on_close()` vengono eseguiti come in ogni altro arresto. Lo ricevono invece i
-programmi avviati da un agent, per esempio con `subprocess`.
+programmi avviati da un agent, per esempio con `subprocess`. Quello di un
+[ProgramAgent](/it/learn/agents/built-in-agents/programagent) viene fermato con il suo agent.
 
 Un programma che attende altrove, e non in `join()`, riceve direttamente il
-`KeyboardInterrupt`. Chiama `shutdown()` in un `finally`:
+`KeyboardInterrupt`. Lavora in un [blocco `with`](/it/learn/orchestrator/index#avvio-e-arresto),
+che ferma gli agent e lascia proseguire l'eccezione, oppure chiama `shutdown()` in un `finally`:
 
 ```python
 import time
@@ -554,6 +581,24 @@ survivors = orchestrator.shutdown()
   Entrambi sono definitivi. Il pool di worker smette di accettare avvii, quindi un
   orchestrator arrestato non può essere riavviato: creane uno nuovo.
 </Warning>
+
+### Quando l'orchestrator muore
+
+`SIGKILL`, oppure un `SIGTERM` o un `SIGHUP` che il programma non gestisce, termina
+l'orchestrator prima che possa fermare i suoi agent. Gli agent basati su thread terminano con
+lui. Ogni agent basato su processo se ne accorge entro circa un secondo e si ferma da solo:
+`on_close()` viene eseguito e i suoi plugin vengono finalizzati. `on_stop()` non viene
+eseguito, perché appartiene al processo che non c'è più, e ciò che l'agent invia ancora
+all'orchestrator va perso.
+
+Un agent che non si è fermato dopo `agent_stop_timeout` viene terminato, senza `on_close()`. I
+programmi che ha avviato, per esempio con `subprocess`, no. Quello di un
+[ProgramAgent](/it/learn/agents/built-in-agents/programagent) termina con il suo agent basato
+su processo.
+
+Un `SIGTERM` o un `SIGHUP` che raggiunge anche gli agent, come quando si chiude un terminale,
+li termina subito, senza `on_close()`. Termina anche il programma di un ProgramAgent basato
+su processo.
 
 ## Validazione
 

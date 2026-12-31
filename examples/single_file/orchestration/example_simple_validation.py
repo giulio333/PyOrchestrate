@@ -3,7 +3,7 @@
 Simple example of custom validation and usage of Orchestrator.
 """
 
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate import JobSpec, Orchestrator
 from PyOrchestrate.agent import BaseProcessAgent
 from PyOrchestrate.config import ValidationPolicy, check
 
@@ -29,41 +29,34 @@ class SimpleAgent(BaseProcessAgent):
     config: Config
 
     def execute(self):
-        super().execute()
-
         for _ in range(self.config.threshold):
             self.logger.info(f"Current threshold: {self.config.threshold}")
 
 
 if __name__ == "__main__":
 
-    orchestrator = Orchestrator()
-    orchestrator.start()
-    try:
+    with Orchestrator() as orchestrator:
+        try:
+            orchestrator.apply(
+                JobSpec(
+                    "simple_agent_error",
+                    SimpleAgent,
+                    config=SimpleAgent.Config(threshold=150, debug=True),
+                )
+            )
+        except ValueError as error:
+            print(error)
         orchestrator.apply(
             JobSpec(
-                "simple_agent_error",
-                AgentTemplate(
-                    SimpleAgent, config=SimpleAgent.Config(threshold=150, debug=True)
-                ),
+                "simple_agent_warning",
+                SimpleAgent,
+                config=SimpleAgent.Config(threshold=10, debug=True),
             )
         )
-    except ValueError as error:
-        print(error)
-    orchestrator.apply(
-        JobSpec(
-            "simple_agent_warning",
-            AgentTemplate(
-                SimpleAgent, config=SimpleAgent.Config(threshold=10, debug=True)
-            ),
+        orchestrator.apply(
+            JobSpec(
+                "simple_agent_ok",
+                SimpleAgent,
+                config=SimpleAgent.Config(threshold=10, debug=False),
+            )
         )
-    )
-    orchestrator.apply(
-        JobSpec(
-            "simple_agent_ok",
-            AgentTemplate(
-                SimpleAgent, config=SimpleAgent.Config(threshold=10, debug=False)
-            ),
-        )
-    )
-    orchestrator.join()

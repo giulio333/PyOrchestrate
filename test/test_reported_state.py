@@ -309,6 +309,7 @@ class Flooding(LoopingProcessAgent):
         return [self.done, link._unwritten.qsize()]
 
 
+@pytest.mark.slow
 def test_an_agent_that_never_stops_reporting_does_not_flood(engine, monkeypatch):
     received: list[int] = []
     keep = engine.message_router.on_state
@@ -429,7 +430,8 @@ def test_the_cli_sends_the_command(named, monkeypatch, capsys):
         return {"status": "success", "data": {"replicas": []}}
 
     monkeypatch.setattr(CommandClient, "send_command", answer)
-    CLIApplication().run(["reported-state", *named])
+    # Only a TCP address is tried before the command is sent.
+    CLIApplication().run(["reported-state", *named, "--socket", "ipc:///tmp/none"])
 
     assert sent == [("reported_state", named)]
     assert capsys.readouterr().out == "No agent has reported a state\n"

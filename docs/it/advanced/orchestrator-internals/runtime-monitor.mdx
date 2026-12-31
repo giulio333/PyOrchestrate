@@ -24,6 +24,33 @@ riserva. Un sistema in esecuzione avanza senza che un chiamante lo attenda.
 Durante l'arresto, un tentativo ancora attivo può mantenere il suo slot e completare la
 contabilità locale dopo la chiusura del router e dei listener degli eventi.
 
+## Intervallo tra i controlli
+
+Il monitor controlla i tentativi ogni `Orchestrator.Config.check_interval` secondi, `0.05` per
+impostazione predefinita. Fino al controllo successivo, un agent che è terminato mantiene il suo
+slot e il suo workload lo conta come attivo. Un intervallo più lungo risparmia un po' di CPU e
+ritarda, al massimo della sua durata:
+
+- il rilascio dello slot e l'avvio di un agent che ne attende uno;
+- il nuovo tentativo di un Job, la sostituzione di una replica e ogni passo di un rollout;
+- la fine di un `cancel()`, di un `remove()` e di uno `scale()` a meno repliche;
+- i workload che dipendono da quello terminato;
+- il ritorno di `join()` con `RunMode.STOP_ON_EMPTY` e di `wait()` su un Job;
+- gli eventi `AGENT_TERMINATED` e `AGENT_ERROR`, nelle callback e nello storico;
+- la risposta `502` alle chiamate in corso su un agent che si è interrotto per un errore;
+- la segnalazione di un avvio che supera `agent_start_timeout`.
+
+I ritardi si sommano. Con `check_interval=1`, due Job brevi di cui il secondo dipende dal primo
+impiegano circa due secondi, invece di due decimi di secondo.
+
+Il plugin heartbeat attende un heartbeat finché il monitor non si accorge della fine. Con un
+intervallo più lungo del suo timeout può segnalare `AGENT_TIMEOUT` per un agent terminato
+normalmente. Il `check_interval` di quel plugin è un'altra impostazione.
+
+Quello che un agent comunica mentre è in esecuzione, per esempio che è pronto, non attende un
+controllo. Nemmeno la fine dell'orchestrator: `shutdown()`, `stop()` e Ctrl+C in `join()`
+svegliano il monitor, che da quel momento controlla almeno ogni `0.05` secondi.
+
 ## Tipi di esito
 
 | Tipo | Significato |
@@ -47,6 +74,14 @@ annullamento. Se l'avvio si è definito normalmente, un codice di uscita del pro
 zero è `FAILED`, o `CANCELLED` quando era già stato richiesto un arresto. Altrimenti viene usato
 l'esito riportato. Se manca, il risultato è `CANCELLED` per un arresto richiesto e `UNCONFIRMED`
 per un'uscita senza spiegazione. Il solo codice di uscita zero non basta a stabilire il successo.
+
+Un processo che viene ucciso, per esempio perché manca memoria, non può scrivere perché è
+terminato. Per un'uscita diversa da zero senza un errore riportato, è l'orchestrator a scrivere
+un errore nei log:
+
+```text
+Agent 'sensor' failed: Process exited unexpectedly with exit code -9
+```
 
 Il monitor si occupa dell'osservazione e consegna il risultato all'orchestrator.
 Avvio e arresto spettano al lifecycle manager, la contabilità degli slot al pool e la

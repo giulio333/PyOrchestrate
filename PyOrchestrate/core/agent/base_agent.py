@@ -4,12 +4,16 @@ BaseAgent module.
 
 import threading
 import multiprocessing
+from multiprocessing.process import BaseProcess
+import os
 import signal
 import time
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from typing import (
     TYPE_CHECKING,
     Any,
+    ClassVar,
     Literal,
     Optional,
     Protocol,
@@ -20,12 +24,15 @@ from enum import Enum
 from functools import partial
 from dataclasses import dataclass
 
+from loguru import logger
+
 from PyOrchestrate.core.attempt import (
     AttemptKey,
     AttemptOutcome,
     OutcomeKind,
     OutcomeWriter,
 )
+from PyOrchestrate.core.agent.parent_watch import watch_parent
 from PyOrchestrate.core.agent.state_reports import (
     StateReports,
     read_state,
@@ -70,8 +77,8 @@ class AgentConfig(BaseClass.Config):
     Class attributes store default values for configuration parameters. These values can be
     overridden either in derived classes or through constructor arguments.
 
-    User-defined attributes follow the same pattern, they can be set via constructor
-    arguments or overridden in derived classes.
+    User-defined attributes follow the same pattern: a derived class declares them, then
+    constructor arguments can override them.
 
     Attributes:
         logger_config (LoggerConfig): Configuration for the logger.
@@ -181,13 +188,15 @@ class BaseAgent(BaseClass, ABC):
     allowing centralized event management and coordination. The orchestrator
     handles all event processing and callback execution.
 
-    Warnings:
-        When overriding methods, always call the parent implementation using super().
-
     Usage:
         Derived classes must implement the `execute` method to define their core logic.
         The `setup` method can be optionally overridden to perform initialization
         before the execution begins.
+
+    Notes:
+        The hooks do not need to call the parent implementation with super(), and
+        may do it anywhere. What the class needs at that point is done once: by the
+        call or, without one, right after the hook.
 
     Attributes:
         config (BaseAgentConfig): Configuration parameters that define the agent's behavior.
@@ -198,6 +207,8 @@ class BaseAgent(BaseClass, ABC):
     """
 
     a_type: str = ""
+    _pyorchestrate_async: ClassVar[bool] = False
+    """Whether the capabilities are coroutines."""
 
     Config: TypeAlias = AgentConfig
     Plugin: TypeAlias = AgentPlugin
@@ -295,8 +306,10 @@ class BaseAgent(BaseClass, ABC):
         self._attempt_key: AttemptKey | None = None
         self._outcome_writer = outcome_writer
         # Names that an agent would not choose for attributes of its own.
+        self._pyorchestrate_in_setup = False
         self._pyorchestrate_link = AgentLink() if link is None else link
         self._pyorchestrate_logs: AgentLogs | None = None
+        self._pyorchestrate_stop_timeout: float | None = None
         self._execution_completed = False
         self._pyorchestrate_progress = _ProgressReports()
         self._pyorchestrate_state = StateReports()
@@ -367,6 +380,30 @@ class BaseAgent(BaseClass, ABC):
         """What the orchestrator knows about this run of the agent. Read-only."""
         return AgentRuntime(attempt=self.generation_id)
 
+    @property
+    @final
+    def stopping(self) -> bool:
+        """Whether the agent has been asked to stop. Read-only.
+
+        A long `execute()`, `cycle()` or `runner()` looks at it to know when to
+        return: nothing interrupts the code of an agent.
+        """
+        return self.control_events.stop_event.is_set()
+
+    def wait_for_stop(self, timeout: float | None = None) -> bool:
+        """Wait until the agent is asked to stop.
+
+        It is the whole `execute()` of an agent that only serves capabilities, and,
+        with a timeout, a pause that a stop interrupts.
+
+        Args:
+            timeout: The most seconds to wait. Without a limit if None.
+
+        Returns:
+            Whether the agent has been asked to stop: False if the time is over.
+        """
+        return self.control_events.stop_event.wait(timeout)
+
     def report_progress(self, percent: float) -> None:
         """Say how far the Job has got, for the web console and the snapshot.
 
@@ -375,7 +412,8 @@ class BaseAgent(BaseClass, ABC):
         wait. Every attempt starts without a value.
 
         It is kept for a Job only: the report of a Deployment replica is ignored,
-        and without an orchestrator nothing is sent.
+        and without an orchestrator nothing is sent. Nor is it from ``on_stop()``
+        when the orchestrator stops a process agent: call it in ``on_close()``.
 
         Args:
             percent: How much of the whole Job is done, from 0 to 100. A value
@@ -449,10 +487,13 @@ class BaseAgent(BaseClass, ABC):
         When the agent is asked to stop, the calls in progress fail at once with
         503, and so does any call made later; the capability may still complete.
         """
-        client = self._service_client
-        if client is None:
-            raise CapabilityError("Service calls require a running managed agent", 503)
+        client = self._pyorchestrate_services()
         return client.call(service, capability, args, timeout=timeout)
+
+    def _pyorchestrate_services(self) -> ServiceClient:
+        if self._service_client is None:
+            raise CapabilityError("Service calls require a running managed agent", 503)
+        return self._service_client
 
     @final
     def run(self) -> None:
@@ -485,6 +526,9 @@ class BaseAgent(BaseClass, ABC):
             if self._pyorchestrate_logs is not None:
                 level = _logging_level(self.config.logger_config.level)
                 self.logger = self._pyorchestrate_logs.attach(self.logger, level)
+            stop_timeout = self._pyorchestrate_stop_timeout
+            if stop_timeout is not None and self.a_type == "process":
+                watch_parent(self, stop_timeout)
             self._handle_start()
             if self._attempt_key is not None:
                 self._pyorchestrate_state.open(self.send_message)
@@ -495,13 +539,14 @@ class BaseAgent(BaseClass, ABC):
             self.validate_config()
             self.plugin_manager.set_owner(self)
             self.plugin_manager.initialize_plugins(enforce_required=True)
-            self.setup()
+            self._pyorchestrate_setup()
 
             capability_server = self._start_capability_server()
             self._handle_ready()
             if self.state_events is not None:
                 self.state_events.ready_event.set()
 
+            self.control_events.execute_event.wait()
             self.execute()
             if (
                 self.control_events.stop_event.is_set()
@@ -509,11 +554,9 @@ class BaseAgent(BaseClass, ABC):
             ):
                 outcome = AttemptOutcome(OutcomeKind.CANCELLED)
         except BaseException as error:
-            if (
-                isinstance(error, AgentStoppingError)
-                and self.control_events.stop_event.is_set()
-            ):
-                # The stop itself ended a Service call nobody caught.
+            if isinstance(error, AgentStoppingError):
+                # The stop itself ended a Service call nobody caught. The event of the
+                # stop may still be to come.
                 outcome = AttemptOutcome(OutcomeKind.CANCELLED)
             else:
                 outcome = AttemptOutcome.failure(error)
@@ -541,8 +584,9 @@ class BaseAgent(BaseClass, ABC):
         client = self._service_client
         # Stop capability work before the resources it may still be using.
         cleanup = (
-            server.stop if server is not None else None,
-            self.on_close,
+            partial(self._pyorchestrate_stop_server, server) if server else None,
+            partial(self._pyorchestrate_call, self.on_close),
+            self._pyorchestrate_close,
             self._pyorchestrate_state.close,
             client.close if client is not None else None,
             partial(self.plugin_manager.finalize_plugins, raise_errors=True),
@@ -623,23 +667,53 @@ class BaseAgent(BaseClass, ABC):
         """
         self.send_message(AgentReady())
 
+    def _pyorchestrate_setup(self) -> None:
+        """Call `setup`, then open what it did not ask the template to open."""
+        self.control_events.setup_event.wait()
+        self._pyorchestrate_in_setup = True
+        try:
+            self._pyorchestrate_call(self.setup)
+        finally:
+            self._pyorchestrate_in_setup = False
+        self._pyorchestrate_open()
+
+    # What runs the code of the user: a template with coroutines overrides them.
+
+    def _pyorchestrate_call(self, hook: Callable[[], Any]) -> None:
+        """Call `setup` or `on_close`."""
+        hook()
+
+    def _pyorchestrate_answer(
+        self, method: Callable[..., Any], arguments: dict[str, Any]
+    ) -> Any:
+        """Call a capability, from the thread that serves them."""
+        return method(**arguments)
+
+    def _pyorchestrate_stop_server(self, server: CapabilityServer) -> None:
+        """Stop serving capabilities, once the call in progress has ended."""
+        server.stop()
+
+    def _pyorchestrate_open(self) -> None:
+        """Open what the template needs to work, unless it is open already."""
+
+    def _pyorchestrate_close(self) -> None:
+        """Close what the template opened, unless it is closed already."""
+
     def setup(self):
         """
         @template
 
         Performs initialization when the agent starts.
 
-        Warnings:
-            When overriding, ensure to call the parent implementation.
-
         Notes:
             Implement setup logic here. This method runs once before `execute`.
 
-            - Uses `control_events.setup_event` for execution control.
+            - It starts when `control_events.setup_event` is set.
             - Triggers `state_events.ready_event` upon completion.
         """
         if self.control_events is not None:
             self.control_events.setup_event.wait()
+        self._pyorchestrate_open()
 
     @abstractmethod
     def execute(self):
@@ -647,8 +721,8 @@ class BaseAgent(BaseClass, ABC):
         @abstractmethod
         Implements the agent's core logic.
 
-        Warnings:
-            When overriding, ensure to call the parent implementation.
+        Notes:
+            It starts when `control_events.execute_event` is set.
         """
         if self.control_events is not None:
             self.control_events.execute_event.wait()
@@ -679,6 +753,11 @@ class BaseAgent(BaseClass, ABC):
             orchestrator's process, which does not have what `setup()` opened.
             Release resources in `on_close()`, which runs in the agent at the end
             of every attempt.
+
+            What that copy sends is dropped, with a warning on the console the
+            first time: use `report_progress()` and `send_message()` in
+            `on_close()`. `call_service()` raises `CapabilityError` there. A thread
+            agent can send from here.
         """
         pass
 
@@ -690,6 +769,7 @@ class BaseAgent(BaseClass, ABC):
             Override this method to implement custom cleanup logic
             that should execute during agent shutdown.
         """
+        self._pyorchestrate_close()
 
     def _info(self) -> None:
         """
@@ -719,12 +799,27 @@ class BaseAgent(BaseClass, ABC):
         """
         Sends a message to the orchestrator, without waiting for it.
 
+        Once a process agent has started, only its own process can send. When the
+        orchestrator stops the agent, `on_stop()` runs outside of it: what is sent
+        there is dropped, with a warning on the console the first time. Send it
+        from `on_close()` instead.
+
         Args:
             msg: One of the messages of an agent in `PyOrchestrate.core.messages`,
                 for instance `Heartbeat()`. It is copied, so it has to be picklable.
                 The orchestrator logs a warning for an object of any other class,
                 and ignores it.
         """
+        # The pid is None before the start, when the line has no other user yet.
+        pid = self.pid if isinstance(self, BaseProcess) else None
+        if pid not in (None, os.getpid()) and self._pyorchestrate_link.connected:
+            # A copy: the agent may be writing on the line, from its own process.
+            self._pyorchestrate_link = AgentLink()  # Leads nowhere: one warning only.
+            logger.bind(name=self.name).warning(
+                f"{type(msg).__name__} not sent: on_stop() of a process agent runs "
+                "outside the agent. Send from on_close() instead. The next messages "
+                "sent from here are dropped without a warning."
+            )
         try:
             self._pyorchestrate_link.send(msg)
         except ValueError:
@@ -821,7 +916,7 @@ class AgentProtocol(Protocol):
 
     def run(self) -> None: ...
 
-    def setup(self) -> None: ...
+    def setup(self) -> object: ...  # A coroutine, in an AsyncAgent.
 
     def execute(self) -> None: ...
 

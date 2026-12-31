@@ -1,4 +1,4 @@
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate import JobSpec, Orchestrator
 from PyOrchestrate.agent import PeriodicProcessAgent
 
 
@@ -10,7 +10,7 @@ class FileWriter(PeriodicProcessAgent):
 
         limit = 5
         execution_interval = 1
-        directory = "/tmp"
+        directory: str = "/tmp"
 
     config: Config
 
@@ -18,7 +18,6 @@ class FileWriter(PeriodicProcessAgent):
         """
         Setup method for the agent.
         """
-        super().setup()
         self.logger.info(f"FileWriter {self.name} initialized. pid={self.pid}")
         self.logger.info(f"Working with directory: {self.config.directory}")
 
@@ -30,20 +29,13 @@ class FileWriter(PeriodicProcessAgent):
 
 
 if __name__ == "__main__":
-    orchestrator = Orchestrator()
-
-    # register agents
-    orchestrator.start()
-    orchestrator.apply(JobSpec("FileWriter", FileWriter))
-    orchestrator.apply(
-        JobSpec(
-            "FileWriter2",
-            AgentTemplate(
+    with Orchestrator() as orchestrator:
+        # register agents
+        orchestrator.apply(JobSpec("FileWriter", FileWriter))
+        orchestrator.apply(
+            JobSpec(
+                "FileWriter2",
                 FileWriter,
                 config=FileWriter.Config(execution_interval=0.2, directory="/tmp2"),
-            ),
+            )
         )
-    )
-
-    # wait for agent to complete
-    orchestrator.join()

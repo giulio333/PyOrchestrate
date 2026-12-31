@@ -1,5 +1,6 @@
 """Every address of the web API answers JSON, whatever the client asks for."""
 
+import re
 from tempfile import TemporaryDirectory
 from threading import Event
 
@@ -19,6 +20,13 @@ GET_ROUTES = sorted(
     if isinstance(route, APIRoute)
     and "GET" in route.methods
     and route.path.startswith("/api/")
+)
+# The routes themselves, not the schema: one of them is left out of it.
+API_ROUTES = sorted(
+    (method, route.path)
+    for route in create_app(WebServerConfig()).routes
+    if isinstance(route, APIRoute) and route.path.startswith("/api/")
+    for method in route.methods
 )
 # Different in every answer, whoever asks.
 VOLATILE = {"request_id", "timestamp", "now", "last"}
@@ -164,3 +172,44 @@ def test_health_needs_the_token_when_there_is_one():
 
     assert anonymous.status_code == 401
     assert known.json() == {"status": "healthy", "service": "pyorchestrate-web"}
+
+
+def test_every_address_of_the_api_needs_the_token_when_there_is_one():
+    statuses = {}
+    with running() as orchestrator:
+        with web(
+            orchestrator.config.command_zmq_address,
+            enable_auth=True,
+            auth_token="secret",
+            allow_control=True,
+        ) as client:
+            for method, path in API_ROUTES:
+                url = re.sub(r"\{.*?\}", "ghost", path)
+                statuses[method, path] = [
+                    client.request(method, url, headers=headers).status_code
+                    for headers in (
+                        {},
+                        {"Authorization": "Bearer wrong"},
+                        {"Authorization": "Bearer secret"},
+                    )
+                ]
+
+    # The address that is not in the schema, and one that changes something.
+    assert ("GET", "/api/workloads/") in statuses
+    assert ("POST", "/api/workloads/{name:path}/scale") in statuses
+    for route, (anonymous, wrong, known) in statuses.items():
+        assert (anonymous, wrong) == (401, 401), route
+        assert known != 401, route
+
+
+def test_the_token_is_no_parameter_of_the_addresses():
+    """It was an optional one in the query, never read, where no token is asked."""
+    paths = create_app(WebServerConfig()).openapi()["paths"]
+
+    assert [
+        path
+        for path, methods in paths.items()
+        for operation in methods.values()
+        for parameter in operation.get("parameters", [])
+        if parameter["name"] == "token"
+    ] == []

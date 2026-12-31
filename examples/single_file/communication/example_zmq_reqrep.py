@@ -1,5 +1,5 @@
 from PyOrchestrate import JobSpec, Orchestrator
-from PyOrchestrate.agent import LoopingProcessAgent, PeriodicProcessAgent
+from PyOrchestrate.agent import ConsumerProcessAgent, PeriodicProcessAgent
 from PyOrchestrate.plugins import SocketType, ZeroMQReqRep
 
 
@@ -18,50 +18,47 @@ class RequestAgent(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        super().runner()
+        last = self.config.counter == self.config.limit
+        message = "END" if last else f"Message {self.config.counter}"
+        self.logger.info(f"Sending: {message}")
+        self.plugin.zmq.send(message.encode())
 
-        self.logger.info("Sending message")
-        self.plugin.zmq.send(f"Message {self.config.counter}".encode())
-        response = self.plugin.zmq.recv()
+        response = self.plugin.zmq.recv(timeout=5)
+        if response is None:
+            # A REQ socket cannot send again without the reply: the agent ends here,
+            # and another attempt would open a new socket.
+            raise TimeoutError("No reply within 5 seconds")
         self.logger.info(f"Received response: {response.decode()}")
         self.config.counter += 1
 
-    def on_close(self):
-        super().on_close()
 
-        self.plugin.zmq.send(b"END")
-        response = self.plugin.zmq.recv()
-        self.logger.info(f"Received final response: {response.decode()}")
+class ReplyAgent(ConsumerProcessAgent[bytes]):
 
-
-class ReplyAgent(LoopingProcessAgent):
-
-    class Plugin(LoopingProcessAgent.Plugin):
+    class Plugin(ConsumerProcessAgent.Plugin):
 
         zmq = ZeroMQReqRep("tcp://localhost:5561", SocketType.REP)
 
     plugin: Plugin
 
-    def cycle(self):
-        super().cycle()
+    def receive(self, timeout):
+        return self.plugin.zmq.recv(timeout=timeout)
 
-        message = self.plugin.zmq.recv().decode()
-        self.logger.info(f"Received message: {message}")
+    def handle(self, message):
+        self.logger.info(f"Received message: {message.decode()}")
 
-        if message == "END":
+        if message == b"END":
             self.plugin.zmq.send(b"OK: END")
             self.stop()
         else:
             self.plugin.zmq.send(b"ACK")
 
+    def failed(self, message, error):
+        # A REP socket cannot receive again before it has replied.
+        self.plugin.zmq.send(b"ERROR")
+
 
 if __name__ == "__main__":
-    orchestrator = Orchestrator()
-
-    # register agents
-    orchestrator.start()
-    orchestrator.apply(JobSpec("RequestAgent", RequestAgent))
-    orchestrator.apply(JobSpec("ReplyAgent", ReplyAgent))
-
-    # wait for agent to complete
-    orchestrator.join()
+    with Orchestrator() as orchestrator:
+        # register agents
+        orchestrator.apply(JobSpec("RequestAgent", RequestAgent))
+        orchestrator.apply(JobSpec("ReplyAgent", ReplyAgent))

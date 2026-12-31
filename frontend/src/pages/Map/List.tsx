@@ -14,14 +14,16 @@ export function List({ model, ...told }: Told & { model: MapModel }) {
         <ul className={styles.list}>
             {model.rows.flatMap(({ workload }) => {
                 if (workload === null) return [];
-                const { id, name, more, href, mark, offers = [] } = workloadPart(workload, told);
+                const {
+                    id, name, more, href, mark, progress, bad, offers = [],
+                } = workloadPart(workload, told);
                 const says = sentence(id, model, connections, connections.now);
                 return [(
                     <li key={id}>
-                        <PartMark mark={mark} />
+                        <PartMark mark={mark} progress={progress} />
                         <div className={styles.told}>
                             <Link to={address(href!)}>{name}</Link>
-                            <span className={styles.more}>{more}</span>
+                            <span className={`${styles.more} ${bad ? styles.bad : ''}`}>{more}</span>
                             <p>{says.title}</p>
                             {says.more && <p className={styles.soft}>{says.more}</p>}
                             {offers.length > 0 && (

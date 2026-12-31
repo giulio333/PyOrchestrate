@@ -22,7 +22,6 @@ from PyOrchestrate.core.agent.class_parts import (
 from PyOrchestrate.core.agent.raised_errors import raised_errors
 from PyOrchestrate.core.agent.template_info import (
     Template,
-    framework_method,
     is_framework,
     template_of,
     user_classes,
@@ -112,14 +111,15 @@ def _breaks_chain(cls: type, name: str) -> object | None:
 def _final_overridden(
     cls: type, template: Template, owners: dict[str, type]
 ) -> Iterator[Check]:
-    work = next((hook.name for hook in template.hooks if hook.required), "pre_runner")
+    # The last one: that of a consumer comes after receive().
+    work = [hook.name for hook in template.hooks if hook.required] or ["pre_runner"]
     hints = {"stop": "on_stop()", "validate_config": "a @check method on Config"}
     for name in (*template.managed, "validate_config"):
         value = vars(owners[name])[name] if name in owners else None
         if not isinstance(value, FunctionType):
             continue
         broken = _breaks_chain(cls, name)
-        move = f"Move this code to {hints.get(name, f'{work}()')}."
+        move = f"Move this code to {hints.get(name, f'{work[-1]}()')}."
         text = (
             f"It belongs to the {template.label} template, and this version never "
             f"calls super().{name}(). {move}"
@@ -137,23 +137,10 @@ def _final_overridden(
         )
 
 
-def _super_not_called(cls: type, template: Template) -> Iterator[Check]:
-    for hook in template.hooks:
-        found = framework_method(cls, hook.name)
-        # Nothing is lost where the template does nothing.
-        if found is None or not found[1].__code__.co_names:
-            continue
-        if broken := _breaks_chain(cls, hook.name):
-            title = f"{hook.name}() does not call super().{hook.name}()"
-            text = f"The call is required: the template does its part in {hook.name}()."
-            place = _place(broken)
-            yield Check(
-                "mistake", "super-not-called", title, text, *place, method=hook.name
-            )
-
-
 # The template works without these: see LoopingAgent._min_interval.
 _OPTIONAL_SETTINGS = {"min_interval"}
+# The templates whose Config adds nothing of its own.
+_NO_SETTINGS = ("async", "base", "program")
 
 
 def _config(cls: type, template: Template) -> Iterator[Check]:
@@ -174,7 +161,7 @@ def _config(cls: type, template: Template) -> Iterator[Check]:
         title = f"Config lacks settings of the {template.label} template"
         text = f"Missing: {', '.join(missing)}. {extend}"
         yield Check("mistake", "config-settings-missing", title, text, *place)
-    elif template.key != "base":  # Its Config adds nothing of its own.
+    elif template.key not in _NO_SETTINGS:
         title = "Config does not extend the one of the template"
         text = f"It has every setting, but not their validation. {extend}"
         yield Check("warning", "config-not-extended", title, text, *place)
@@ -261,7 +248,6 @@ def check_agent_class(cls: type) -> tuple[Check, ...]:
     template, owners = template_of(cls), written(cls)
     checks = [
         *_final_overridden(cls, template, owners),
-        *_super_not_called(cls, template),
         *_config(cls, template),
         *_docstrings(cls, template, owners),
         *_annotations(cls),

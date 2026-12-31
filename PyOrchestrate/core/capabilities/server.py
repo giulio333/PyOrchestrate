@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from queue import SimpleQueue
 import threading
 import time
@@ -24,6 +25,8 @@ __all__ = ["CapabilityServer"]
 
 # Seconds for a reply to be sent, beyond the deadline of its call.
 _REPLY_MARGIN = 0.5
+# Seconds between two looks at whether the call in progress has ended.
+_STOP_CHECK = 0.01
 
 
 class CapabilityServer:
@@ -69,18 +72,34 @@ class CapabilityServer:
         queue are not executed. A thread still alive after the wait is
         left behind (it is a daemon) with a warning.
         """
+        wait = self._refuse_calls()
+        if self._thread.ident is not None:
+            self._thread.join(timeout=wait)
+        self._tell_if_running()
+
+    async def stop_async(self) -> None:
+        """Do the same as :meth:`stop`, for a call that runs in this event loop.
+
+        It starts no thread: Python refuses them once the main program has ended.
+        """
+        limit = time.monotonic() + self._refuse_calls()
+        while self._thread.is_alive() and time.monotonic() < limit:
+            await asyncio.sleep(_STOP_CHECK)
+        self._tell_if_running()
+
+    def _refuse_calls(self) -> float:
+        """Take no more calls, and return how long to wait for the one in progress."""
         with self._lock:
             self._stopping = True
             busy_until = self._busy_until
         self._calls.put(None)
-        if self._thread.ident is None:
-            return
         # Once the flag is set the worker starts nothing new, so the only wait
         # is for the call already running, bounded by its deadline.
-        wait = _REPLY_MARGIN
-        if busy_until is not None:
-            wait += max(0.0, busy_until - time.time())
-        self._thread.join(timeout=wait)
+        if busy_until is None:
+            return _REPLY_MARGIN
+        return _REPLY_MARGIN + max(0.0, busy_until - time.time())
+
+    def _tell_if_running(self) -> None:
         if self._thread.is_alive():
             self._agent.logger.warning(
                 f"[{self._agent.name}] A capability call is still running after "
@@ -119,7 +138,8 @@ class CapabilityServer:
             if spec is None:
                 raise CapabilityError(f"Unknown capability '{call.capability}'", 404)
             arguments = spec.build_arguments(call.args)
-            value = getattr(self._agent, spec.name)(**arguments)
+            method = getattr(self._agent, spec.name)
+            value = self._agent._pyorchestrate_answer(method, arguments)
             return CapabilityResult(call.request_id, spec.encode_result(value))
         except Exception as error:
             return CapabilityResult(

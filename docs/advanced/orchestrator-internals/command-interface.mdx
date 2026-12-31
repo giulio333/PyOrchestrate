@@ -36,13 +36,11 @@ ROUTER/DEALER is asynchronous and supports multiple clients. It is not the stric
 ```python
 from PyOrchestrate import Orchestrator
 
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     enable_command_interface=True,
     command_zmq_address="tcp://127.0.0.1:5555",
     allowed_commands="monitoring",
 )
-
-orchestrator = Orchestrator(config=config)
 ```
 
 | Option | Default | Description |
@@ -387,7 +385,7 @@ It lists the capabilities but cannot call them.
 Use a preset:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     allowed_commands="production",
 )
 ```
@@ -395,12 +393,12 @@ config = Orchestrator.Config(
 Or an explicit set:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     allowed_commands={"ps", "status", "commands"},
 )
 ```
 
-`None` allows all registered commands, `invoke-control` included. Lists are not accepted.
+`None` allows all registered commands, `invoke-control` included. Lists are not accepted, and a set with an unknown name raises `ValueError` when the orchestrator is created, before its plugins start.
 
 ## Request Protocol
 
@@ -485,7 +483,7 @@ Agent lifecycle messages routed by `MessageRouter` are recorded, so `history` co
 The default orchestrator address, `tcp://127.0.0.1:5555`, binds the loopback interface: only clients on the same machine reach it. Exposing it further is explicit:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     command_zmq_address="tcp://*:5555",
 )
 ```

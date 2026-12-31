@@ -11,8 +11,6 @@ the text of an exception.
 This program runs as it is:
 
 ```python
-import time
-
 from PyOrchestrate import DeploymentSpec, JobSpec, Orchestrator, ServiceSpec
 from PyOrchestrate.agent import BaseThreadAgent, ServiceError, capability
 
@@ -25,8 +23,7 @@ class OutOfStock(ServiceError):
 
 class Inventory(BaseThreadAgent):
     def execute(self) -> None:
-        super().execute()
-        self.control_events.stop_event.wait()
+        self.wait_for_stop()
 
     @capability(description="Take pieces from the warehouse.", errors=[OutOfStock])
     def take(self, quantity: int) -> int:
@@ -38,23 +35,19 @@ class Inventory(BaseThreadAgent):
 
 class Customer(BaseThreadAgent):
     def execute(self) -> None:
-        super().execute()
         try:
             self.call_service("inventory", "take", {"quantity": 5})
         except ServiceError as error:
             print(error.reason, "|", error, "|", error.data)
 
 
-orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-orchestrator.start()
-orchestrator.apply_service(ServiceSpec("inventory", workload="inventory"))
-orchestrator.apply(DeploymentSpec("inventory", Inventory, 1))
-while not orchestrator.workload("inventory").ready:
-    time.sleep(0.1)
-orchestrator.apply(JobSpec("customer", Customer))
-while orchestrator.workload("customer").result is None:
-    time.sleep(0.1)
-orchestrator.shutdown()
+with Orchestrator(enable_command_interface=False) as orchestrator:
+    orchestrator.apply_service(ServiceSpec("inventory", workload="inventory"))
+    orchestrator.apply(DeploymentSpec("inventory", Inventory))
+    orchestrator.wait("inventory")
+    orchestrator.apply(JobSpec("customer", Customer))
+    orchestrator.wait("customer")
+    orchestrator.shutdown()
 ```
 
 ```text

@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
 import type { Workload } from '../api/types';
 import { job, log, T, workload } from '../timeline/fake';
 import { arrange, buildRuns } from '../timeline/runs';
-import { headline, openFailure } from './headline';
+import { headline, openFailures } from './headline';
 
 beforeEach(() => vi.stubEnv('TZ', 'UTC'));
 afterEach(() => vi.unstubAllEnvs());
@@ -11,9 +11,10 @@ type Log = ReturnType<typeof log>;
 const web = workload('web');
 const down = workload('web', { ready: 0, available: 0 });
 const tell = (past: Log, now: number, ...workloads: Workload[]) => {
-    const rows = arrange(buildRuns(past.events, []), workloads);
-    return headline({ workloads, failure: openFailure(workloads, rows, now), now });
+    return headline({ workloads, failures: open(past, now, ...workloads), now });
 };
+const open = (past: Log, now: number, ...workloads: Workload[]) =>
+    openFailures(workloads, arrange(buildRuns(past.events, []), workloads), now);
 const fine = { note: 'All workloads are fine', tone: 'good' };
 const bad = (note: string) => ({ note, tone: 'bad' });
 
@@ -25,16 +26,97 @@ test('says that all is fine', () => {
     expect(tell(log(), T, web, job('report', { result: 'succeeded' }))).toEqual(fine);
 });
 
-test('a failure is open for five minutes, the latest first', () => {
+test('a failure is open for five minutes, and every open one is told', () => {
     const api = workload('api', { workload_id: 'ffff' });
     const past = log();
     past.start(T - 100, 'web', web);
     past.start(T - 100, 'api', api);
     past.end(T - 20, 'web', web, 'failed');
     past.end(T - 10, 'api', api, 'failed');
-    expect(tell(past, T, web, api)).toEqual(bad('api failed at 11:59'));
-    expect(tell(past, T + 289, web, api)).toEqual(bad('api failed at 11:59'));
+    expect(tell(past, T, web, api)).toEqual(bad('2 workloads need attention: web, api'));
+    expect(tell(past, T + 280, web, api)).toEqual(bad('api failed at 11:59'));
     expect(tell(past, T + 290, web, api)).toEqual(fine);
+});
+
+test('names three workloads at most, in the order of the list', () => {
+    const past = log();
+    const all = ['a', 'b', 'c', 'd', 'e'].map(name => workload(name, { workload_id: name }));
+    for (const item of all.toReversed()) {
+        past.start(T - 100, item.name, item);
+        past.end(T - 10, item.name, item, 'failed');
+    }
+    expect(tell(past, T, ...all))
+        .toEqual(bad('5 workloads need attention: a, b, c and 2 more'));
+});
+
+/** Failures one after the other: each run lasts 20 s, after a pause. */
+function looping(...pauses: number[]) {
+    const past = log();
+    let t = T;
+    for (const pause of pauses) {
+        past.start(t + pause, 'web', web);
+        t += pause + 20;
+        past.end(t, 'web', web, 'failed');
+    }
+    return { past, last: t };
+}
+
+describe('a Deployment is failing', () => {
+    const failing = (past: Log, now: number, item = web) => open(past, now, item)[0]?.failing;
+
+    it('while it keeps failing, also when its replicas are all up', () => {
+        const { past, last } = looping(0, 1);
+        expect(failing(past, last + 1)).toBe(true);
+        past.start(last + 2, 'web', web);
+        expect(open(past, last + 10, web))
+            .toEqual([{
+                name: 'web', at: last, reason: 'boom', count: 2, since: T + 20, failing: true,
+            }]);
+    });
+
+    it('counts a series from its first failure, and a run that lasted closes it', () => {
+        const { past, last } = looping(0, 1, 2);
+        expect(open(past, last + 1, web)[0]).toMatchObject({ count: 3, since: T + 20 });
+        past.start(last + 10, 'web', web);
+        past.end(last + 310, 'web', web, 'failed');
+        expect(open(past, last + 311, web)[0])
+            .toMatchObject({ count: 1, since: last + 310, at: last + 310 });
+    });
+
+    it('not after one failure that it recovered from', () => {
+        const { past, last } = looping(0);
+        past.start(last + 1, 'web', web);
+        expect(failing(past, last + 10)).toBe(false);
+    });
+
+    it('after one failure, as long as nothing takes the place of the replica', () => {
+        const { past, last } = looping(0);
+        expect(failing(past, last + 1, down)).toBe(true);
+        expect(failing(past, last + 1, web)).toBe(false);
+    });
+
+    it('not when two replicas failed once each', () => {
+        const two = workload('web', { desired_replicas: 2, ready: 2, active: 2, available: 2 });
+        const past = log();
+        for (const name of ['web', 'web-b']) past.start(T, name, two);
+        for (const name of ['web', 'web-b']) past.end(T + 20, name, two, 'failed');
+        for (const name of ['web', 'web-b']) past.start(T + 21, name, two);
+        expect(failing(past, T + 30, two)).toBe(false);
+    });
+
+    it('through the longest pause, until a retry has lasted five minutes', () => {
+        const { past, last } = looping(0, 256);
+        past.start(last + 300, 'web', web);
+        expect(failing(past, last + 310)).toBe(true);
+        expect(failing(past, last + 599)).toBe(true);
+        expect(open(past, last + 600, web)).toEqual([]);
+    });
+
+    it('not when the failure before was more than an hour earlier', () => {
+        const { past, last } = looping(0, 3600);
+        past.start(last + 1, 'web', web);
+        expect(failing(past, last + 10)).toBe(false);
+    });
 });
 
 test('stays open while the replica is missing or has just come back', () => {
@@ -163,14 +245,15 @@ test('an attempt of a job that will be retried is not a failure', () => {
     expect(tell(past, T + 1, job('report'))).toEqual(fine);
 });
 
-test('jobs and deployments compete for the latest failure', () => {
+test('a job and a deployment that failed are told together', () => {
     const report = job('report', { result: 'failed', workload_id: 'ffff' });
     const past = log();
     past.start(T - 100, 'web', web);
     past.start(T - 100, 'report', report);
     past.end(T - 90, 'report', report, 'failed');
     past.end(T - 30, 'web', web, 'failed');
-    expect(tell(past, T, web, report)).toEqual(bad('web failed at 11:59'));
+    expect(tell(past, T, web, report))
+        .toEqual(bad('2 workloads need attention: web, report'));
 });
 
 test('counts the jobs that failed long ago, or at an unknown time', () => {

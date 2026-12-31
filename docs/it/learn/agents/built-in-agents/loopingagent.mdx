@@ -8,6 +8,8 @@ Il **LoopingAgent** è un `BaseAgent` che ripete la propria logica principale fi
 
 Per impostazione predefinita un ciclo inizia appena finisce il precedente. Per limitarne la frequenza imposta [`min_interval`](#limitare-la-frequenza-del-ciclo) invece di chiamare `time.sleep()` in `cycle()`.
 
+Per leggere messaggi e gestirli uno alla volta usa un [ConsumerAgent](/it/learn/agents/built-in-agents/consumeragent).
+
 ## Perché usare LoopingAgent?
 
 LoopingAgent offre un meccanismo **thread-safe** per attività ripetitive. Sia come processo sia come thread usa eventi di controllo per gestire l’esecuzione. Supporta cicli **finiti** e **infiniti**; il metodo `stop` consente di arrestarlo in sicurezza.
@@ -23,17 +25,6 @@ Puoi creare un `LoopingAgent` personalizzato ereditando da `LoopingProcessAgent`
 | [setup](#setup) | Esegue le operazioni di setup richieste dall’agent. | Facoltativa :orange_circle: |
 | [on_stop](#on_stop) | Implementa logica personalizzata alla richiesta esterna di arresto. | Facoltativa :orange_circle: |
 | [on_close](#on_close) | Implementa logica personalizzata durante la chiusura dell’agent. | Facoltativa :orange_circle: |
-
-<Tip title="Importante">
-Assicurati di chiamare il metodo della classe genitore **per ogni metodo ridefinito**.
-
-```python{3}
-class CustomAgent(LoopingProcessAgent):
-    def setup(self):
-        super().setup()
-        # Custom setup logic
-```
-</Tip>
 
 ## Ereditarietà
 
@@ -121,7 +112,8 @@ Per approfondire, consulta la [configurazione e validazione](/it/learn/config_an
 ## Limitare la frequenza del ciclo
 
 Un agent che aspetta messaggi in `cycle()` non usa la CPU finché non ne arrivano, ma sotto
-un carico pesante gira senza pause. `min_interval` mette un limite:
+un carico pesante gira senza pause. `min_interval` mette un limite. Il limite di tempo di
+`recv()` permette all’agent di accorgersi che deve fermarsi:
 
 ```python
 from PyOrchestrate.agent import LoopingProcessAgent
@@ -139,8 +131,9 @@ class Subscriber(LoopingProcessAgent):
     plugin: Plugin
 
     def cycle(self) -> None:
-        super().cycle()
-        message = self.plugin.zmq.recv()
+        message = self.plugin.zmq.recv(timeout=0.5)
+        if message is None:
+            return
         self.logger.info(f"Received {message!r}")
 ```
 
@@ -189,11 +182,7 @@ Fornisce il metodo [cycle](#cycle), che la classe derivata può ridefinire per s
 Questo metodo viene chiamato prima dell’avvio dell’agent. Può essere ridefinito per eseguire le operazioni di setup necessarie.
 
 <Tip title="Eventi di controllo">
-Il metodo setup attende l’attivazione di `control_events.setup_event`, permettendo ai sistemi esterni di controllare l’inizio della fase di setup.
-</Tip>
-
-<Tip>
-Se lo ridefinisci, assicurati di chiamare il metodo della classe genitore.
+La fase di setup attende l’attivazione di `control_events.setup_event`, permettendo ai sistemi esterni di controllare l’inizio della fase di setup.
 </Tip>
 
 ### cycle
@@ -203,10 +192,6 @@ Se lo ridefinisci, assicurati di chiamare il metodo della classe genitore.
 ```
 
 Questo metodo viene chiamato da `run()` per eseguire la logica principale dell’agent. La classe derivata deve ridefinirlo per definire il comportamento dell’agent.
-
-<Tip>
-Assicurati di chiamare il metodo della classe genitore.
-</Tip>
 
 ### stop
 
@@ -235,9 +220,9 @@ Per aggiungere logica personalizzata alla richiesta di arresto, ridefinisci [on_
 Questo metodo viene chiamato quando viene richiesto l’arresto dell’agent. Può essere ridefinito per aggiungere logica personalizzata.
 
 <Warning title="Non viene eseguito all’interno dell’agent">
-`on_stop()` viene chiamato da chi invoca `stop()`; nel percorso gestito è l’orchestrator, quindi un **thread** diverso per un agent basato su thread e un **processo** diverso per un agent basato su processo. Nel secondo caso opera su una copia: chiudere una risorsa o impostare un attributo su `self` non ha effetto sull’agent effettivamente in esecuzione.
+`on_stop()` viene chiamato da chi invoca `stop()`; nel percorso gestito è l’orchestrator, quindi un **thread** diverso per un agent basato su thread e un **processo** diverso per un agent basato su processo. Nel secondo caso opera su una copia: chiudere una risorsa o impostare un attributo su `self` non ha effetto sull’agent effettivamente in esecuzione, e ciò che invia con `report_progress()` o `send_message()` viene scartato, con un avviso sulla console. Invialo da `on_close()`.
 
-Inserisci la pulizia che deve avvenire nell’agent in [on_close](#on_close), eseguito nel contesto dell’agent alla fine del suo ciclo di vita, oppure fai reagire l’agent a `control_events.stop_event`.
+Inserisci la pulizia che deve avvenire nell’agent in [on_close](#on_close), eseguito nel contesto dell’agent alla fine del suo ciclo di vita, oppure fai controllare all’agent `self.stopping`.
 </Warning>
 
 ### on_close
@@ -292,11 +277,16 @@ from PyOrchestrate.agent import LoopingProcessAgent
 
 class LogMonitorAgent(LoopingProcessAgent):
 
+    class Config(LoopingProcessAgent.Config):
+        log_file: str = "app.log"
+        keyword: str = "ERROR"
+
+    config: Config
+
     def setup(self):
         """
         Ensure the log file exists.
         """
-        super().setup()
 
         self.logger.info(f"Initializing LogMonitorAgent for file: {self.config.log_file}")
         try:
@@ -310,7 +300,6 @@ class LogMonitorAgent(LoopingProcessAgent):
         """
         Monitor the log file for the specified keyword.
         """
-        super().cycle()
 
         self.logger.info(f"Monitoring for keyword: '{self.config.keyword}'")
         try:
@@ -331,7 +320,7 @@ class LogMonitorAgent(LoopingProcessAgent):
 ## Controlla il tuo agent
 
 Mentre è in esecuzione, `pyorchestrate agents` mostra quali di questi metodi usa una
-classe e cosa correggere, per esempio un `super()` mancante. Consulta
+classe e cosa correggere. Consulta
 [`agents`](/it/cli/runtime-commands#agents).
 
 ## Uso avanzato

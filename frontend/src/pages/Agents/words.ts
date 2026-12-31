@@ -42,7 +42,7 @@ export function namedAmong(classes: ClassEntry[]): (entry: ClassEntry) => string
 export function outcome(entry: ClassEntry): { state: string; tone: 'bad' | 'plain' | 'moving' } {
     if (entry.error !== null) return { state: 'Cannot be described', tone: 'bad' };
     const worst = LEVELS.find(level => has(entry, level));
-    if (!worst) return { state: 'Nothing found', tone: 'moving' };
+    if (!worst) return { state: 'No mistakes', tone: 'moving' };
     const count = entry.checks.filter(check => check.level === worst).length;
     const tone = { mistake: 'bad', warning: 'plain', tip: 'moving' } as const;
     return { state: `${count} ${worst}${count === 1 ? '' : 's'}`, tone: tone[worst] };
@@ -129,55 +129,9 @@ export function place({ file, line }: { file: string | null; line: number | null
     return file === null ? '' : line === null ? file : `${file}:${line}`;
 }
 
-/** One way to a class, from the outside in; what there is not is empty. */
-export interface Connection {
-    route: string;
-    service: string;
-    workload: string;
-    /** It leads nowhere, and the last name says so. */
-    missing: boolean;
-    /** What to say of a class that another is taking the place of. */
-    older: string | false;
-    entry?: ClassEntry;
-}
-
-interface Use extends UsedBy { entry: ClassEntry }
-
 /** A Job has no rollout: what it was edited from is what its open run goes on with. */
 const olderWord = (type: UsedBy['type']) =>
     (type === 'job' ? 'In the current run' : 'Older revision');
-
-/** Every workload with its classes, the one it has now first. */
-const uses = (classes: ClassEntry[]): Use[] => classes
-    .flatMap(entry => entry.workloads.map(used => ({ ...used, entry })))
-    .sort((a, b) => byText(a.name, b.name) || Number(b.current) - Number(a.current));
-
-/** Route → Service → workload → class: the Routes first, then what has none. */
-export function connections({ classes, services, routes }: ClassesAnswer): Connection[] {
-    const all = uses(classes);
-    const ends = (route: string, service: string, found: Use[]) => found.map(
-        ({ name, type, current, entry }): Connection => ({
-            route, service, workload: name, missing: false,
-            older: !current && olderWord(type), entry,
-        }));
-    const nowhere = (route: string, service: string, workload: string): Connection =>
-        ({ route, service, workload, missing: true, older: false });
-    const through = (route: string, { name, workload }: { name: string; workload: string }) => {
-        const found = ends(route, name, all.filter(item => item.name === workload));
-        return found.length ? found : [nowhere(route, name, 'No workload')];
-    };
-    const routed = routes.flatMap(({ address, service }) => {
-        const found = services.find(item => item.name === service);
-        return found ? through(address, found) : [nowhere(address, 'No Service', '')];
-    });
-    const reached = new Set(routes.map(item => item.service));
-    const served = new Set(services.map(item => item.workload));
-    return [
-        ...routed,
-        ...services.filter(item => !reached.has(item.name)).flatMap(item => through('', item)),
-        ...ends('', '', all.filter(item => !served.has(item.name))),
-    ];
-}
 
 /** The class a workload has now, not the one a rollout is replacing. */
 export function currentClass(

@@ -74,12 +74,12 @@ pyorchestrate-web --socket tcp://127.0.0.1:6000
 
 <img
   src="/images/console-overview-light.png"
-  alt="La pagina Overview: il numero di agent in esecuzione, una timeline delle loro esecuzioni e l'elenco dei workload"
+  alt="La pagina Overview: il numero di agent in esecuzione e una riga per ogni workload, con lo stato e una timeline delle sue esecuzioni"
   className="block dark:hidden"
 />
 <img
   src="/images/console-overview-dark.png"
-  alt="La pagina Overview: il numero di agent in esecuzione, una timeline delle loro esecuzioni e l'elenco dei workload"
+  alt="La pagina Overview: il numero di agent in esecuzione e una riga per ogni workload, con lo stato e una timeline delle sue esecuzioni"
   className="hidden dark:block"
 />
 
@@ -102,15 +102,29 @@ altre schede aperte si adeguano.
 
 ### Overview
 
-Il titolo conta gli agent in esecuzione, con una riga sotto: l'ultimo errore ancora aperto,
-altrimenti ciò che sta cambiando (repliche in avvio, in attesa di uno slot worker libero o di
+Il titolo conta gli agent in esecuzione, con una riga sotto: i workload con un errore ancora
+aperto, ognuno con il link alla sua pagina, altrimenti ciò che sta cambiando (repliche in avvio, in attesa di uno slot worker libero o di
 [un altro workload](/it/learn/orchestrator/dependencies), o in arresto, un rollout), altrimenti quanti Job sono falliti, altrimenti `All workloads are fine`.
-Più sotto ci sono la [timeline](#leggere-la-timeline) e gli ultimi eventi. A destra, ogni
-Deployment mostra le repliche pronte come un anello, la revisione e lo stato, ogni Job il suo
-risultato o ciò che sta aspettando, e gli slot worker mostrano quanti sono in uso. Un nome apre
-la pagina del workload. Un Job in esecuzione che
+Accanto all'intervallo di tempo c'è quanti slot worker sono in uso, e quante repliche e quanti Job
+ne aspettano uno.
+
+Ogni workload ha una riga: il suo segno, il nome, le sue esecuzioni sulla
+[timeline](#leggere-la-timeline) e lo stato. Il segno di un Deployment è un anello con le repliche
+pronte; sotto il nome c'è la revisione, dalla seconda in poi, o ciò che sta aspettando. Sotto il nome
+di un Job ci sono quando è iniziato o terminato e quanto è durato. Premi una riga per aprire la
+pagina del workload. Un Job in esecuzione che
 [riporta l'avanzamento](/it/learn/orchestrator/jobs#avanzamento-del-job) mostra la
 percentuale al posto di `Running`, in un anello che si riempie.
+
+**Needs attention** viene per prima, quando contiene qualcosa: i Deployment e i Job falliti, con il
+motivo per intero, quanti errori ci sono stati di seguito e da quando. Un workload ci arriva dalla
+propria sezione, e ci torna da solo. **Removed**, in fondo, ha le esecuzioni dei workload che non ci
+sono più.
+
+Un Deployment è `Failing` quando una replica è fallita due volte di fila o quando
+niente ha preso il posto di una che è fallita. Lo resta anche mentre le repliche sono attive tra un
+errore e l'altro, finché un nuovo tentativo non è durato cinque minuti. Dopo un solo errore da cui
+si è ripreso è `Ready`, e ne parla solo la riga sotto il titolo, per cinque minuti.
 
 Prima vengono i Job in corso, poi quelli mai eseguiti, poi quelli conclusi, dal più recente: oltre
 i cinque, i più vecchi vengono raccolti, ma mai uno fallito nell'ultima ora o in un momento sconosciuto. Un
@@ -121,16 +135,17 @@ console l'ha visto terminare; se non l'ha visto, il momento è sconosciuto.
 
 Il tempo scorre da sinistra a destra e finisce adesso, sul bordo destro. Scegli quanto indietro
 andare: 15 minuti, 1 ora, 6 ore o 24 ore. L'intervallo resta nell'indirizzo e si conserva tra la
-pagina Overview e quelle dei workload, qualunque pagina tu apra nel frattempo. Ogni workload ha
-un gruppo di righe, e ogni linea è una singola esecuzione di un singolo agent, dall'inizio alla
-fine. Un nuovo tentativo resta sulla riga dell'esecuzione fallita.
+pagina Overview e quelle dei workload, qualunque pagina tu apra nel frattempo. Le linee di un
+workload sono le sue repliche, ravvicinate nella pagina Overview e una sotto l'altra nella sua. Ogni
+linea è una singola esecuzione di un singolo agent, dall'inizio alla fine, e un nuovo tentativo
+continua la linea dell'esecuzione fallita.
 
 | Segno | Significato |
 |---|---|
 | Linea verde | Una replica di un Deployment, sulla revisione corrente |
 | Linea grigia | Un'esecuzione di un Deployment su una revisione precedente, un'esecuzione precedente di un Job che è stato [rieseguito](/it/learn/orchestrator/jobs#rieseguire-un-job), o l'esecuzione di un workload poi sostituito da un altro con lo stesso nome |
 | Linea nera (bianca nel tema scuro) | Un'esecuzione di un Job |
-| Punto sul bordo destro | L'agent è in esecuzione ora. Ha un alone verde solo per una replica di un Deployment sulla revisione corrente |
+| Punto sul bordo destro | L'agent è in esecuzione ora. Ha un alone verde solo per una replica di un Deployment sulla revisione corrente. Nella pagina Overview un solo segno vale per tutte le linee del workload |
 | Croce | L'esecuzione è fallita |
 | Punto piccolo | L'esecuzione è riuscita |
 | Linea che si interrompe | L'esecuzione è stata arrestata |
@@ -140,12 +155,12 @@ Punta una linea, o raggiungila con Tab e i tasti freccia, e il titolo della pagi
 workload (nella pagina di un workload, l'agent), la revisione, quando è iniziata o finita e
 perché è fallita.
 
-Accanto al nome, `2 waiting for a slot` conta le repliche per cui
-[`max_workers`](/api/orchestrator) non ha posto. `and 3 more` conta le righe omesse: un workload
-ne mostra al massimo 12 e la pagina 40, prima quelle con un errore o una revisione più recente.
+`2 waiting for a slot` conta le repliche per cui [`max_workers`](/api/orchestrator) non ha posto.
+`and 3 more` conta le linee omesse: un workload ne mostra al massimo 12, prima quelle con un errore o
+una revisione più recente.
 Le esecuzioni troppo brevi per essere distinte sono disegnate una sola volta, scegliendo quella
 fallita se c'è. `Nothing ran in the last 15 minutes` (oppure `hour`, `6 hours`, `24 hours`)
-prende il posto delle righe quando l'intervallo non contiene esecuzioni, a meno che lo
+dice che l'intervallo non contiene esecuzioni, a meno che lo
 [storico inizi](#limiti) dentro quell'intervallo.
 
 ### Pagina di un workload
@@ -162,9 +177,10 @@ prende il posto delle righe quando l'intervallo non contiene esecuzioni, a meno 
 />
 
 La pagina di un Deployment dice quante repliche sono pronte, ne mostra le esecuzioni sulla stessa
-timeline ed elenca le repliche con l'identificatore del processo (`Thread` per un agent basato su
-thread), il tempo di attività, la CPU e la memoria; un thread non ha CPU o memoria proprie, quindi
-entrambe riportano `Not measured`. La pagina di un Job dice com'è terminato, da quando è in
+timeline ed elenca le repliche con l'identificatore del processo, il tempo di attività, la CPU e la
+memoria. I thread hanno di proprio solo il tempo di attività, e una riga lo dice. Con un errore
+ancora aperto la riga sotto il titolo ne riporta il motivo, e sotto c'è quanti ce ne sono stati di
+seguito: `14 failures since 21:52, last at 21:55`. La pagina di un Job dice com'è terminato, da quando è in
 esecuzione, o `Never run` se non è mai stato eseguito. Se il Job riporta l'avanzamento, mentre è
 in esecuzione si legge `Running, 63%` con una barra sotto, e la riga di un Job fallito dice fin
 dove è arrivato. Un workload che non può ancora partire dice perché:
@@ -274,7 +290,8 @@ previsti non compaiono lì: non c'è niente da riparare.
 
 Punta un elemento, o raggiungilo con Tab, e resta in evidenza solo ciò che gli è collegato. La
 frase in basso dice cosa chiama, il file e la riga in cui è scritto, perché una chiamata è stata
-rifiutata e cosa diceva l'ultimo errore. Sotto il nome di un workload ci sono i nomi delle sue capability, e puntandolo se ne vede
+rifiutata e cosa diceva l'ultimo errore. Un Deployment che l'[Overview](#overview) segna come
+`Failing` lo è anche qui, al posto della sua classe. Sotto il nome di un workload ci sono i nomi delle sue capability, e puntandolo se ne vede
 l'elenco con le descrizioni, con un segno su quelle che hanno side effect. Un clic apre la pagina di un workload, la pagina
 [Manifest](#modificare-la-configurazione-in-esecuzione) per una Route, un Service, una ConfigMap o
 il gateway, e [Agents](#agents) per l'interfaccia di comando. Un client non ha una pagina: un clic
@@ -320,9 +337,8 @@ Ciò che la pagina Map non sa:
 `/agents` dice di cosa sono fatti i workload. Elenca le classi di agent in uso, con il loro
 template, il primo paragrafo della docstring e il problema più grave trovato nel modo in cui usano
 il template: prima le classi con un errore, poi quelle con un avviso. La riga sotto il titolo
-riporta il più importante. **How they are connected** va da una
-[Route](/it/learn/agents/gateway) al suo Service, al workload e alla classe; una Route o un Service
-che non porta da nessuna parte lo segnala. **Orchestrator** mostra gli slot worker e le
+riporta il più importante. **See how they are connected** porta alla [Map](#map).
+**Orchestrator** mostra gli slot worker e le
 impostazioni riportate da [`status`](/it/cli/runtime-commands#status). Di queste, solo gli slot
 worker si possono cambiare durante l'esecuzione, nella
 [pagina Manifest](#modificare-la-configurazione-in-esecuzione).
@@ -343,7 +359,7 @@ La pagina di una classe permette di capire un agent senza aprirne il codice:
 - **Methods PyOrchestrate calls**, in due gruppi, ciascuno nell'ordine di esecuzione. **Used by
   this agent** contiene quelli con il tuo codice, con il file e la riga. **You can also write**
   contiene quelli facoltativi lasciati al template. Una croce indica un metodo che non va
-  ridefinito, e `super() not called` uno che dimentica una chiamata di cui il template ha bisogno.
+  ridefinito.
   Tutti i metodi, tranne quelli da non ridefinire, sono contrassegnati come `Required` o `Optional`.
   Il simbolo del metodo che si ripete è verde mentre un agent della classe è in esecuzione, a meno
   che un errore prenda il posto di ciò che lo ripete. Punta un simbolo per leggerne il significato.
@@ -416,11 +432,17 @@ Finché non arriva l'arresto corrispondente, un avvio è raccontato come un avvi
 
 Ciò che nel frattempo fanno altri Deployment e Job non separa nulla: due Deployment con un rollout
 contemporaneo, come dopo una modifica della ConfigMap che leggono entrambi, sono due righe, ciascuna
-al posto del suo primo evento. Un errore e un Job hanno sempre una riga propria, e un Job rieseguito
-ha quelle di ogni esecuzione. Gli ultimi eventi della pagina Overview sono le stesse righe.
+al posto del suo primo evento. Un Job ha sempre una riga propria, e un Job rieseguito ha quelle di
+ogni esecuzione. Gli ultimi eventi della pagina Overview sono le stesse righe.
+
+Un Deployment che continua a fallire per lo stesso motivo è una sola riga, con gli avvii tra un errore
+e l'altro: `checkout failed 20 times since 22:03, Exception: Unknown Error`. Sta al posto dell'ultimo
+errore, quindi torna in cima a ogni nuovo errore. Un motivo diverso, o un'esecuzione durata cinque
+minuti, comincia una riga nuova.
 
 Apri una riga per leggere i dati del suo evento. Quella che ne unisce diversi li elenca per primi,
-ciascuno con l'ora e l'agent e, in un rollout, con `started` o `stopped`. Da lì
+ciascuno con l'ora e l'agent e, in un rollout o in una serie di errori, con `started`, `stopped` o
+`failed`. Da lì
 `Every event of this agent` porta a tutto ciò che ha fatto quell'agent, e `Logs of this agent` a
 [ciò che ha scritto](#logs). Tornando a **What happened**, quel nome viene tolto dal campo, a meno
 che un workload abbia lo stesso nome.
@@ -603,9 +625,10 @@ pyorchestrate-web --allow-control
 
 La riga sotto il titolo dice a che punto sei: che una bozza non cambia nulla finché non la applichi,
 cosa non va nella bozza, che è stata applicata, o perché la pagina è in sola lettura. Accanto a un
-campo, `Was 1.0` segnala una modifica della bozza, `From a ConfigMap`, `Class default` e `Set in code`
-dicono da dove viene un valore, e `3 ready` o `1 of 3 ready` come stanno le repliche. **Use a value
-instead** scrive un valore al posto di quello di una ConfigMap. **Take from a ConfigMap** fa il
+campo, `Was 1.0` segnala una modifica della bozza, `From a ConfigMap` e `Set in code` dicono
+da dove viene un valore, e `3 ready` o `1 of 3 ready` come stanno le repliche. Un campo vuoto in cui
+si legge `Class default` ha il valore scritto nella classe. **Use a value
+instead** scrive un valore al posto di quello di una ConfigMap. **Use a ConfigMap** fa il
 contrario: scegline una e premi **Take this value**, o torna indietro con **Write it here**.
 
 Sotto Deployments, ConfigMaps, Services, Routes e Jobs, e in ogni ConfigMap, un pulsante come **Add Deployment** o **Add value** apre il

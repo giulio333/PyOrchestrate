@@ -23,22 +23,20 @@ Dynamic Plugin Configuration:
   application
 """
 
-import time
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
-from PyOrchestrate.agent import LoopingProcessAgent, PeriodicProcessAgent
+from PyOrchestrate import JobSpec, Orchestrator
+from PyOrchestrate.agent import ConsumerProcessAgent, PeriodicProcessAgent
 from PyOrchestrate.plugins import SocketType, ZeroMQRouterDealer
 
 
-class RouterAgent(LoopingProcessAgent):
+class RouterAgent(ConsumerProcessAgent[list[bytes]]):
     """Agent that acts as a router server, handling multiple dealer clients."""
 
-    class Config(LoopingProcessAgent.Config):
+    class Config(ConsumerProcessAgent.Config):
         """Configuration for the RouterAgent."""
 
-        client_count: int = 0  # Track number of connected clients
-        max_messages: int = 15  # Stop after processing this many messages
+        limit = 15  # End after this many messages
 
-    class Plugin(LoopingProcessAgent.Plugin):
+    class Plugin(ConsumerProcessAgent.Plugin):
         """Plugin for the RouterAgent."""
 
         zmq = ZeroMQRouterDealer("tcp://*:5562", SocketType.ROUTER)
@@ -46,33 +44,17 @@ class RouterAgent(LoopingProcessAgent):
     config: Config
     plugin: Plugin
 
-    def cycle(self):
-        super().cycle()
+    def receive(self, timeout):
+        return self.plugin.zmq.recv_multipart(timeout=timeout)
 
-        try:
-            # Receive message with client identity (non-blocking)
-            message_parts = self.plugin.zmq.recv_multipart(blocking=False)
-            client_identity = message_parts[0]
-            message = message_parts[1].decode()
+    def handle(self, message):
+        # The first frame is the identity of the client
+        client_identity, text = message[0], message[1].decode()
+        self.logger.info(f"Router received from {client_identity.decode()}: {text}")
 
-            self.logger.info(
-                f"Router received from {client_identity.decode()}: " f"{message}"
-            )
-
-            # Send response back to specific client
-            response = f"ACK from Router: {message}"
-            self.plugin.zmq.send_multipart([client_identity, response.encode()])
-
-            self.config.client_count += 1
-
-            # Stop after processing enough messages
-            if self.config.client_count >= self.config.max_messages:
-                self.logger.info("Router processed enough messages, stopping")
-                self.stop()
-
-        except Exception:
-            # No message available, continue
-            time.sleep(0.01)
+        # Send response back to specific client
+        response = f"ACK from Router: {text}"
+        self.plugin.zmq.send_multipart([client_identity, response.encode()])
 
 
 class DealerAgent(PeriodicProcessAgent):
@@ -96,7 +78,6 @@ class DealerAgent(PeriodicProcessAgent):
     plugin: Plugin
 
     def setup(self):
-        super().setup()
         # Create the ZeroMQ plugin dynamically with the correct identity
         self.plugin.zmq = ZeroMQRouterDealer(
             "tcp://localhost:5562",
@@ -108,27 +89,23 @@ class DealerAgent(PeriodicProcessAgent):
         self.plugin.zmq.initialize()
 
     def runner(self):
-        super().runner()
-
         # Send request to router
         message = f"Message {self.config.counter} from {self.config.dealer_id}"
         self.logger.info(f"Dealer {self.config.dealer_id} sending: {message}")
         self.plugin.zmq.send(message.encode())
 
-        # Wait a moment for response
-        time.sleep(0.1)
-
         # Receive response from router
-        try:
-            response = self.plugin.zmq.recv(blocking=False).decode()
-            self.logger.info(f"Dealer {self.config.dealer_id} received: {response}")
-        except Exception:
+        response = self.plugin.zmq.recv(timeout=0.5)
+        if response is None:
             self.logger.warning(f"Dealer {self.config.dealer_id} no response received")
+        else:
+            self.logger.info(
+                f"Dealer {self.config.dealer_id} received: {response.decode()}"
+            )
 
         self.config.counter += 1
 
     def on_close(self):
-        super().on_close()
         # Manually finalize the plugin since it was created dynamically
         if hasattr(self.plugin, "zmq") and self.plugin.zmq is not None:
             self.plugin.zmq.finalize()
@@ -136,26 +113,19 @@ class DealerAgent(PeriodicProcessAgent):
 
 
 if __name__ == "__main__":
-    orchestrator = Orchestrator()
+    with Orchestrator() as orchestrator:
+        # Register router agent (server)
+        orchestrator.apply(JobSpec("RouterAgent", RouterAgent))
 
-    # Register router agent (server)
-    orchestrator.start()
-    orchestrator.apply(JobSpec("RouterAgent", RouterAgent))
-
-    # Register multiple dealer agents (clients)
-    for dealer_id in ["dealer1", "dealer2", "dealer3"]:
-        orchestrator.apply(
-            JobSpec(
-                f"DealerAgent_{dealer_id}",
-                AgentTemplate(
+        # Register multiple dealer agents (clients)
+        for dealer_id in ["dealer1", "dealer2", "dealer3"]:
+            orchestrator.apply(
+                JobSpec(
+                    f"DealerAgent_{dealer_id}",
                     DealerAgent,
                     config=DealerAgent.Config(
                         dealer_id=dealer_id,
                         execution_interval=0.3 + int(dealer_id[-1]) * 0.1,
                     ),
-                ),
+                )
             )
-        )
-
-    # Wait for agents to complete
-    orchestrator.join()

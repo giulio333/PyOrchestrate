@@ -8,6 +8,8 @@ The **LoopingAgent** is basically a `BaseAgent` that loops through its core logi
 
 By default a cycle starts as soon as the previous one ends. To put a limit on how often it runs, set [`min_interval`](#limit-how-often-the-cycle-runs) instead of calling `time.sleep()` in `cycle()`.
 
+To read messages and handle them one by one, use a [ConsumerAgent](/learn/agents/built-in-agents/consumeragent).
+
 ## Why use LoopingAgent?
 
 The LoopingAgent is ideal for developers who need an efficient, **thread-safe mechanism** to execute repetitive tasks. Whether running as a process or a thread, it employs appropriate event controls to manage execution reliably. It supports both **finite** and **infinite loops**, and you can always use the `stop` method to halt the agent safely.
@@ -23,17 +25,6 @@ You can create a custom `LoopingAgent` by inheriting from the `LoopingProcessAge
 | [setup](#setup) | Perform any setup operations required by the agent. | Optional :orange_circle: |
 | [on_stop](#on_stop) | Implement custom logic during external shutdown request. | Optional :orange_circle: |
 | [on_close](#on_close) | Implement custom logic during the agent’s shutdown. | Optional :orange_circle: |
-
-<Tip title="Important">
-Make sure to call the parent method **for each overridden** method.
-
-```python{3}
-class CustomAgent(LoopingProcessAgent):
-    def setup(self):
-        super().setup()
-        # Custom setup logic
-```
-</Tip>
 
 ## Inheritance
 
@@ -125,7 +116,8 @@ To learn more about the configuration object, click [here](/learn/config_and_val
 ## Limit how often the cycle runs
 
 An agent that waits for messages in `cycle()` uses no CPU while there are none, but
-under a heavy load it runs without a pause. `min_interval` puts a limit on it:
+under a heavy load it runs without a pause. `min_interval` puts a limit on it. The time
+limit of `recv()` lets the agent notice that it is asked to stop:
 
 ```python
 from PyOrchestrate.agent import LoopingProcessAgent
@@ -143,8 +135,9 @@ class Subscriber(LoopingProcessAgent):
     plugin: Plugin
 
     def cycle(self) -> None:
-        super().cycle()
-        message = self.plugin.zmq.recv()
+        message = self.plugin.zmq.recv(timeout=0.5)
+        if message is None:
+            return
         self.logger.info(f"Received {message!r}")
 ```
 
@@ -193,11 +186,7 @@ Marked as `@final` to prevent overriding in derived class ensuring that the core
 This method is called before the agent starts running. It can be overridden to perform any setup operations required by the agent.
 
 <Tip title="Control Events">
-The setup method waits for the `control_events.setup_event` to be triggered, giving external systems the ability to manage when the setup phase starts.
-</Tip>
-
-<Tip>
-Be sure to call the parent method if you override it.
+The setup phase waits for the `control_events.setup_event` to be triggered, giving external systems the ability to manage when the setup phase starts.
 </Tip>
 
 ### cycle
@@ -207,10 +196,6 @@ Be sure to call the parent method if you override it.
 ```
 
 This method is called by the `run()` method to execute the core logic of the agent. It must be overridden by the derived class to define the agent's behavior.
-
-<Tip>
-Be sure to call the parent method.
-</Tip>
 
 ### stop
 
@@ -239,9 +224,9 @@ To implement custom logic during the agent’s shutdown, override the [on_stop](
 This method is called when the agent is stopped. It can be overridden to implement custom logic during the agent’s shutdown.
 
 <Warning title="It does not run inside the agent">
-`on_stop()` is called by whoever calls `stop()`, which on the orchestrator path is the orchestrator itself — a different **thread** for a thread agent, and a different **process** for a process agent. In the process case it runs against a copy: closing a handle or setting an attribute on `self` there has no effect on the agent that is actually running.
+`on_stop()` is called by whoever calls `stop()`, which on the orchestrator path is the orchestrator itself — a different **thread** for a thread agent, and a different **process** for a process agent. In the process case it runs against a copy: closing a handle or setting an attribute on `self` there has no effect on the agent that is actually running, and what it sends with `report_progress()` or `send_message()` is dropped, with a warning on the console. Send it from `on_close()`.
 
-Put cleanup that must happen inside the agent in [on_close](#on_close), which runs in the agent's own context at the end of its lifecycle, or have the agent react to `control_events.stop_event` itself.
+Put cleanup that must happen inside the agent in [on_close](#on_close), which runs in the agent's own context at the end of its lifecycle, or have the agent look at `self.stopping`.
 </Warning>
 
 ### on_close
@@ -296,11 +281,16 @@ from PyOrchestrate.agent import LoopingProcessAgent
 
 class LogMonitorAgent(LoopingProcessAgent):
 
+    class Config(LoopingProcessAgent.Config):
+        log_file: str = "app.log"
+        keyword: str = "ERROR"
+
+    config: Config
+
     def setup(self):
         """
         Ensure the log file exists.
         """
-        super().setup()
 
         self.logger.info(f"Initializing LogMonitorAgent for file: {self.config.log_file}")
         try:
@@ -314,7 +304,6 @@ class LogMonitorAgent(LoopingProcessAgent):
         """
         Monitor the log file for the specified keyword.
         """
-        super().cycle()
 
         self.logger.info(f"Monitoring for keyword: '{self.config.keyword}'")
         try:
@@ -335,7 +324,7 @@ class LogMonitorAgent(LoopingProcessAgent):
 ## Check your agent
 
 While it runs, `pyorchestrate agents` shows which of these methods a class uses and what
-to correct in it, such as a `super()` that is missing. See
+to correct in it. See
 [`agents`](/cli/runtime-commands#agents).
 
 ## Advanced Usage

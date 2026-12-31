@@ -294,28 +294,7 @@
 }
 
 .folded summary {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-    width: fit-content;
-    max-width: 100%;
     min-height: var(--size-field);
-    overflow-wrap: anywhere;
-    list-style: none;
-    cursor: pointer;
-}
-
-/* The marker of Safari. */
-.folded summary::-webkit-details-marker {
-    display: none;
-}
-
-.folded summary svg {
-    transform: rotate(90deg);
-}
-
-.folded[open] summary svg {
-    transform: rotate(-90deg);
 }
 
 .folded .types {

@@ -35,13 +35,11 @@ ROUTER/DEALER è asincrono e supporta più client. Non è il pattern rigido REQ/
 ```python
 from PyOrchestrate import Orchestrator
 
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     enable_command_interface=True,
     command_zmq_address="tcp://127.0.0.1:5555",
     allowed_commands="monitoring",
 )
-
-orchestrator = Orchestrator(config=config)
 ```
 
 | Opzione | Predefinito | Descrizione |
@@ -388,7 +386,7 @@ Elenca le capability ma non può chiamarle.
 Usa un preset:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     allowed_commands="production",
 )
 ```
@@ -396,12 +394,12 @@ config = Orchestrator.Config(
 Oppure un insieme esplicito:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     allowed_commands={"ps", "status", "commands"},
 )
 ```
 
-`None` consente tutti i comandi registrati, compreso `invoke-control`. Le liste non sono accettate.
+`None` consente tutti i comandi registrati, compreso `invoke-control`. Le liste non sono accettate, e un insieme con un nome sconosciuto genera `ValueError` alla creazione dell'orchestrator, prima dell'avvio dei suoi plugin.
 
 ## Protocollo delle richieste
 
@@ -486,7 +484,7 @@ I messaggi sul ciclo di vita degli agent instradati da `MessageRouter` vengono r
 L'indirizzo predefinito dell'orchestrator, `tcp://127.0.0.1:5555`, fa il bind sull'interfaccia di loopback: lo raggiungono solo i client sulla stessa macchina. Esporlo oltre è una scelta esplicita:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     command_zmq_address="tcp://*:5555",
 )
 ```

@@ -36,7 +36,6 @@ class Download(BaseThreadAgent):
         """
         Try to download the file from the server, if possible.
         """
-        super().execute()
         self.logger.info(f"Attempt {self.runtime.attempt}")
 
         if self.runtime.attempt < 3:
@@ -50,10 +49,8 @@ class Download(BaseThreadAgent):
 
 
 def main() -> None:
-    orchestrator = Orchestrator(Orchestrator.Config(run_mode=RunMode.DAEMON))
-    orchestrator.start()
-    orchestrator.apply(JobSpec("download", Download, max_attempts=3))
-    orchestrator.join()
+    with Orchestrator(run_mode=RunMode.DAEMON) as orchestrator:
+        orchestrator.apply(JobSpec("download", Download, max_attempts=3))
 
 
 if __name__ == "__main__":

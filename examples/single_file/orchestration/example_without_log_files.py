@@ -19,13 +19,11 @@ class Report(BaseProcessAgent):
     """Runs in a process of its own, which gets the setting too."""
 
     def execute(self) -> None:
-        super().execute()
         self.logger.info("Report ready")
 
 
 class Cleanup(BaseThreadAgent):
     def execute(self) -> None:
-        super().execute()
         self.logger.info("Nothing to clean")
 
 
@@ -34,11 +32,9 @@ def main() -> None:
     LoggerFactory.set_defaults(to_file=False)
 
     # No client reads this one, so it opens no port either.
-    orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-    orchestrator.start()
-    orchestrator.apply(JobSpec("report", Report))
-    orchestrator.apply(JobSpec("cleanup", Cleanup))
-    orchestrator.join()
+    with Orchestrator(enable_command_interface=False) as orchestrator:
+        orchestrator.apply(JobSpec("report", Report))
+        orchestrator.apply(JobSpec("cleanup", Cleanup))
 
 
 if __name__ == "__main__":

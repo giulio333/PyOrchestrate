@@ -27,37 +27,58 @@ class RequesterAgent(BaseProcessAgent):
     plugin: Plugin
 
     def execute(self):
-        super().execute()
         self.plugin.zmq.send("Hello, Server!".encode())
-        reply = self.plugin.zmq.recv()
+        reply = self.plugin.zmq.recv(timeout=5)
+        if reply is None:
+            raise TimeoutError("no reply within 5 seconds")
         self.logger.info(f"Received reply: {reply.decode()}")
 ```
 
 ### Replier Example
 
 ```python
-from PyOrchestrate.agent import PeriodicProcessAgent
+from PyOrchestrate.agent import ConsumerProcessAgent
 from PyOrchestrate.plugins import SocketType, ZeroMQReqRep
-import zmq
 
-class ReplierAgent(PeriodicProcessAgent):
+class ReplierAgent(ConsumerProcessAgent[bytes]):
 
-    class Plugin(PeriodicProcessAgent.Plugin):
+    class Plugin(ConsumerProcessAgent.Plugin):
         zmq = ZeroMQReqRep("tcp://localhost:5555", SocketType.REP)
 
     plugin: Plugin
 
-    def runner(self):
-        message = self.plugin.zmq.recv()
+    def receive(self, timeout):
+        return self.plugin.zmq.recv(timeout=timeout)
+
+    def handle(self, message):
         self.logger.info(f"Received message: {message.decode()}")
         self.plugin.zmq.send("Hello, Client!".encode())
+
+    def failed(self, message, error):
+        self.plugin.zmq.send("Error".encode())
 ```
+
+A `REP` socket cannot receive again before it has replied. `handle()` therefore sends the reply last, and [`failed()`](/learn/agents/built-in-agents/consumeragent#when-something-goes-wrong) sends one when it raises before that.
 
 ## Error Handling
 
 ### Request Timeout
 
-In a request-reply pattern, the requester may not receive a reply if the server is down or unresponsive. To handle this, you can set a timeout for the request and retry if necessary.
+The requester may get no reply, because the server is down or slow. With a `timeout`, in seconds, `recv()` stops waiting and returns `None`.
+
+The socket is then unable to send: ZeroMQ still expects the reply, and `send()` raises `zmq.error.ZMQError: Operation cannot be accomplished in current state`. Choose what to do:
+
+- Call `recv(timeout=...)` again, if the reply may only be late.
+- Raise an exception, as above. The attempt fails, and the next one opens a new socket.
+- Send another request anyway. ZeroMQ allows it if you set two options before the first one, and drops the reply that comes too late:
+
+```python
+import zmq
+
+def setup(self):
+    self.plugin.zmq.setsockopt(zmq.REQ_RELAXED, 1)
+    self.plugin.zmq.setsockopt(zmq.REQ_CORRELATE, 1)
+```
 
 ### Message Loss Considerations
 

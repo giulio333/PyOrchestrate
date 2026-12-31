@@ -19,12 +19,10 @@ The [HTTP gateway](/learn/agents/gateway) runs inside the orchestrator and expos
 ```python
 from PyOrchestrate import Orchestrator
 
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     enable_command_interface=True,
     command_zmq_address="tcp://127.0.0.1:5555",
 )
-
-orchestrator = Orchestrator(config=config)
 ```
 
 The CLI connects to `tcp://127.0.0.1:5555` by default:

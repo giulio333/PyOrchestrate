@@ -1,0 +1,113 @@
+---
+title: "ProgramAgent"
+description: "Esegui come Job o Deployment un programma non scritto in Python."
+---
+
+Un ProgramAgent esegue un programma non scritto in Python, come `ffmpeg`, uno script Node o
+un server in Go, e termina quando termina il programma. Il programma ottiene ciò che ha ogni
+workload: tentativi, dipendenze, log e un arresto pulito.
+
+Scrivi un solo metodo, `command()`, che restituisce il programma e i suoi argomenti:
+
+```python title="ping.py"
+from PyOrchestrate import JobSpec, Orchestrator
+from PyOrchestrate.agent import ProgramProcessAgent
+
+
+class Ping(ProgramProcessAgent):
+    class Config(ProgramProcessAgent.Config):
+        host: str = "127.0.0.1"
+        count: int = 3
+
+    config: Config
+
+    def command(self) -> list[str]:
+        return ["ping", "-c", str(self.config.count), self.config.host]
+
+
+if __name__ == "__main__":
+    with Orchestrator() as orchestrator:
+        orchestrator.apply(JobSpec("ping", Ping))
+```
+
+Ogni riga stampata dal programma è una riga nel log dell'agent:
+
+```text
+INFO     | ping | PING 127.0.0.1 (127.0.0.1): 56 data bytes
+INFO     | ping | 64 bytes from 127.0.0.1: icmp_seq=0 ttl=64 time=0.039 ms
+```
+
+`command()` viene chiamato una volta per ogni tentativo, dopo `setup()`. Nessuna shell legge
+la lista: un argomento non ha bisogno di virgolette e `|`, `>` o `*` non hanno un significato
+speciale.
+
+<Warning>
+  Scrivi il programma in `command()`, mai in un campo di `Config`. Un
+  [manifest](/it/cli/configuration#eseguire-un-manifest-yaml) può impostare ogni campo
+  semplice, quindi chi ne scrive uno potrebbe eseguire qualsiasi programma.
+</Warning>
+
+## Come termina un tentativo
+
+| Il programma | Il tentativo |
+| --- | --- |
+| Termina con codice di uscita 0 | Riesce |
+| Termina con un altro codice di uscita | Fallisce, con il codice in `reason` |
+| Non può partire | Fallisce, con la causa in `reason` |
+| È in esecuzione quando all'agent viene chiesto di fermarsi | Viene annullato, qualunque sia il codice di uscita |
+
+Da lì in poi è un agent come gli altri: un [Job](/it/learn/orchestrator/jobs) con
+`max_attempts` riprova quando fallisce e un
+[Deployment](/it/learn/orchestrator/deployments) sostituisce una replica comunque sia
+terminata.
+
+L'agent è pronto prima che il suo programma parta. Un workload che
+[dipende da lui](/it/learn/orchestrator/dependencies) può trovare un server che non risponde
+ancora.
+
+## Fermare il programma
+
+Un arresto invia `SIGTERM` al programma e ai processi che ha avviato, perché possano chiudere
+ciò che hanno aperto. Quelli ancora in esecuzione dopo metà di `agent_stop_timeout`, 5 secondi
+per impostazione predefinita, vengono terminati con `SIGKILL`.
+[Aumentalo](/it/cli/configuration#orchestrator-di-lunga-durata) per un programma che ha
+bisogno di più tempo. `on_close()` viene eseguito quando non ci sono più.
+
+Ciò che un programma lascia in esecuzione quando termina da solo viene terminato nello stesso
+modo. Un processo che avvia una sessione propria, come fa un daemon, non viene toccato:
+manda il suo output in un file, perché nessuno lo legge più.
+
+## Output e input
+
+Lo standard output e lo standard error vanno insieme a `self.logger`, a livello `INFO`, e
+quindi alla [pagina Logs](/it/cli/web-interface#logs) della console web.
+
+Molti programmi trattengono ciò che stampano quando non va a un terminale, quindi le righe
+arrivano tardi e tutte insieme. Cerca un'opzione che lo eviti, come `python -u`.
+
+Il programma non ha input: uno che lo legge ne trova subito la fine.
+
+## Processo o thread
+
+Usa `ProgramProcessAgent`. Se l'orchestrator viene ucciso, i suoi agent basati su processo
+[si fermano da soli](/it/cli/configuration#quando-l’orchestrator-muore) e portano con sé i
+loro programmi. Lo stesso vale quando si chiude il terminale. Il programma di un
+`ProgramThreadAgent` continua in entrambi i casi, senza nessuno che lo fermi.
+
+`ProgramThreadAgent` parte prima e occupa meno memoria, perché non ha un processo Python
+proprio. È adatto a molti programmi brevi, per i quali uno rimasto in esecuzione non fa danni.
+
+Se viene ucciso solo il processo di un `ProgramProcessAgent`, per esempio dal sistema per
+mancanza di memoria, anche il suo programma continua.
+
+Su Windows un arresto termina subito il programma, senza `SIGTERM`, e non raggiunge ciò che il
+programma ha avviato. ProgramAgent non è stato provato su quel sistema.
+
+## Controlla il tuo agent
+
+Mentre è in esecuzione, `pyorchestrate agents` mostra quali metodi usa una classe e cosa
+correggere. Consulta [`agents`](/it/cli/runtime-commands#agents).
+
+Un esempio più lungo, con un programma che fallisce, è in
+[`example_program_agent.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/agents/example_program_agent.py).
+Per le firme consulta l'[API Agent](/api/agent).

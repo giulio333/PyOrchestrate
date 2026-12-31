@@ -10,7 +10,6 @@ class Worker(PeriodicThreadAgent):
 
 
 if __name__ == "__main__":
-    orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
     child = AgentTemplate(Worker, Worker.Config(limit=5, execution_interval=0.1))
     config = PoolProcessAgent.Config(
         execution_interval=0.1,
@@ -19,6 +18,5 @@ if __name__ == "__main__":
             max_workers=1, enable_command_interface=False
         ),
     )
-    orchestrator.start()
-    orchestrator.apply(JobSpec("pool", AgentTemplate(PoolProcessAgent, config)))
-    orchestrator.join()
+    with Orchestrator(enable_command_interface=False) as orchestrator:
+        orchestrator.apply(JobSpec("pool", PoolProcessAgent, config=config))

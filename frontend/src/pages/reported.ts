@@ -16,6 +16,10 @@ export function columnsOf(replicas: ReportedReplica[]): Column[] {
     return [...columns.values()];
 }
 
+/** Whether the field is a figure, which some replicas may not have yet. */
+export const isFigure = (replicas: ReportedReplica[], name: string): boolean =>
+    replicas.some(({ values }) => Object.hasOwn(values, name) && typeof values[name] === 'number');
+
 const WHOLE = new Intl.NumberFormat('en-US');
 const DECIMAL = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 });
 

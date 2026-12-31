@@ -103,7 +103,7 @@ pyorchestrate create shop --template python --agent looping --yes
 | `--agent` | Il primo agent lavora a intervalli con `periodic` (predefinito), di continuo con `looping`, una volta sola con `base` |
 | `--gateway` | Espone l'agent [via HTTP](/it/learn/agents/gateway). Non con `--agent base`: diventa un [Job](/it/learn/orchestrator/jobs), che il gateway non può raggiungere |
 | `--allow` | Che cosa possono fare la CLI e la console web: `development` (predefinito), `production`, `monitoring` o `read_only` |
-| `--port` | La porta a cui si collega la CLI, `5555` per impostazione predefinita. Se la cambi, passa `--socket` agli altri comandi |
+| `--port` | La porta a cui si collega la CLI, `5555` per impostazione predefinita. I comandi la leggono in `orchestrator.yaml`; con `--template python`, passa loro `--socket` |
 | `--minimal` | Solo `agents/` e il file che lo avvia |
 | `--yes` | Accetta il valore predefinito di ogni scelta non indicata |
 

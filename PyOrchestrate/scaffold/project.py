@@ -7,7 +7,8 @@ import re
 from string import Template
 import unicodedata
 
-REPOSITORY = "git+https://github.com/giulio333/PyOrchestrate.git"
+from PyOrchestrate._install import requirement
+
 DEFAULT_COMMAND_PORT = 5555
 GATEWAY_PORT = 8001
 
@@ -71,6 +72,13 @@ class ProjectOptions:
         return "pyorchestrate run" if manifest else "python starter.py"
 
     @property
+    def socket(self) -> str:
+        """The option that gives the commands the address, empty if they find it."""
+        if self.template == "manifest" or self.port == DEFAULT_COMMAND_PORT:
+            return ""
+        return f" --socket tcp://127.0.0.1:{self.port}"
+
+    @property
     def extras(self) -> tuple[str, ...]:
         """The extras of PyOrchestrate the project needs."""
         needed = {"manifest": self.template == "manifest", "web": self.gateway}
@@ -79,8 +87,7 @@ class ProjectOptions:
     @property
     def requirement(self) -> str:
         """PyOrchestrate with these extras, as an installer takes it."""
-        extras = f"[{','.join(self.extras)}]" if self.extras else ""
-        return f"PyOrchestrate{extras} @ {REPOSITORY}"
+        return requirement(*self.extras)
 
 
 class ProjectConflictError(Exception):
@@ -170,10 +177,7 @@ def _commands(options: ProjectOptions) -> str:
         if options.template == "manifest":
             commands.append(("apply", "apply changed settings"))
         commands.append(("shutdown", "stop the project"))
-    socket = ""
-    if options.port != DEFAULT_COMMAND_PORT:
-        socket = f" --socket tcp://127.0.0.1:{options.port}"
-    lines = [(f"pyorchestrate {name}{socket}", what) for name, what in commands]
+    lines = [(f"pyorchestrate {name}{options.socket}", what) for name, what in commands]
     width = max(len(command) for command, _ in lines)
     return "\n".join(f"{command:<{width}}  # {what}" for command, what in lines)
 
@@ -194,6 +198,11 @@ def _readme(options: ProjectOptions) -> str:
         commands=_commands(options),
         gateway=_fill("README_gateway.md") if options.gateway else "",
         allow_field="`allow`" if manifest else "`allowed_commands`",
+        new_port=(
+            ", where\n  the commands above read it"
+            if manifest
+            else ", then pass\n  `--socket tcp://127.0.0.1:PORT` to the commands above"
+        ),
     )
 
 

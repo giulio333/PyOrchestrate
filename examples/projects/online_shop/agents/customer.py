@@ -18,7 +18,6 @@ class Customer(PeriodicThreadAgent):
 
     def runner(self) -> None:
         """Place an order and log how it went."""
-        super().runner()
         quantity = random.randint(1, 3)
 
         try:
@@ -32,7 +31,7 @@ class Customer(PeriodicThreadAgent):
             return
 
         except CapabilityError as error:
-            if not self.control_events.stop_event.is_set():
+            if not self.stopping:
                 self.logger.error(f"Order of {quantity} failed: {error}")
             return
 

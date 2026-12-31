@@ -12,7 +12,7 @@ const DRAFT = '**/api/manifest/draft';
 const LIMIT = 'system-disk min_free_percent';
 const deploymentOf = (page: Page, service: string) => field(page, `${service} workload`);
 const pathOf = (page: Page, address: string) => field(page, `Route ${address} path`);
-/** The form that `Take from a ConfigMap` opens. */
+/** The form that `Use a ConfigMap` opens. */
 const source = (page: Page) => field(page, `ConfigMap for ${LIMIT}`);
 const take = (page: Page) =>
     page.getByRole('button', { name: `Take this value for ${LIMIT}`, exact: true });
@@ -59,7 +59,7 @@ test.describe('an answer that comes late', () => {
         for (const ask of [
             () => press(page, `Use a value for ${LIMIT}`),
             async () => {
-                await press(page, `Take ${LIMIT} from a ConfigMap`);
+                await press(page, `Use a ConfigMap for ${LIMIT}`);
                 await source(page).selectOption({ label: FIRST });
                 await take(page).click();
             },
@@ -172,7 +172,7 @@ test.describe('a choice that is not taken', () => {
         await press(page, 'Use a value for system-disk min_free_percent');
         const value = field(page, 'system-disk min_free_percent');
         await expect(value).toBeEditable();
-        await press(page, 'Take system-disk min_free_percent from a ConfigMap');
+        await press(page, 'Use a ConfigMap for system-disk min_free_percent');
         await lose(page);
         await source(page).selectOption({ label: FIRST });
         await take(page).click();
@@ -212,7 +212,7 @@ test.describe('a value of a ConfigMap', () => {
         await expect(field(page, LIMIT)).toBeEditable();
         await set(page, LIMIT, '7');
         await expect(field(page, LIMIT)).toHaveValue('7.0');
-        await press(page, `Take ${LIMIT} from a ConfigMap`);
+        await press(page, `Use a ConfigMap for ${LIMIT}`);
         await expect(source(page)).toBeFocused();
     }
 
@@ -282,7 +282,7 @@ test.describe('a value of a ConfigMap', () => {
         await open(page, console);
         // The first field stays in its place once it is taken, and so do its buttons.
         const first = 'system-disk path';
-        await press(page, `Take ${first} from a ConfigMap`);
+        await press(page, `Use a ConfigMap for ${first}`);
         await field(page, `ConfigMap for ${first}`)
             .selectOption({ label: 'disk-defaults.home' });
         const button = page.getByRole('button',
@@ -415,7 +415,7 @@ test.describe('a value of a ConfigMap', () => {
         });
         // All of it before the first answer.
         await field(page, LIMIT).fill('8');
-        await press(page, `Take ${LIMIT} from a ConfigMap`);
+        await press(page, `Use a ConfigMap for ${LIMIT}`);
         await source(page).selectOption({ label: FIRST });
         await take(page).click();
         await write(page).click({ force: true });
@@ -434,7 +434,7 @@ test.describe('a value of a ConfigMap', () => {
         await write(page).click();
         const release = await holdDrafts(page);
         await field(page, LIMIT).fill('8');
-        await press(page, `Take ${LIMIT} from a ConfigMap`);
+        await press(page, `Use a ConfigMap for ${LIMIT}`);
         await source(page).selectOption({ label: FIRST });
         await write(page).click();
         await expect(field(page, LIMIT)).toBeFocused();

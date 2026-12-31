@@ -24,14 +24,20 @@ import pytest
 from zmq import PUSH
 
 from PyOrchestrate.core.agent import (
+    AsyncProcessAgent,
+    AsyncThreadAgent,
     BaseProcessAgent,
     BaseThreadAgent,
+    ConsumerProcessAgent,
+    ConsumerThreadAgent,
     LoopingProcessAgent,
     LoopingThreadAgent,
     PeriodicProcessAgent,
     PeriodicThreadAgent,
     PoolProcessAgent,
     PoolThreadAgent,
+    ProgramProcessAgent,
+    ProgramThreadAgent,
 )
 from PyOrchestrate.core.agent.description import (
     NamedType,
@@ -44,14 +50,20 @@ from PyOrchestrate.core.capabilities import ErrorSpec, ServiceError, capability
 from PyOrchestrate.core.plugins import ZeroMQPushPull
 
 TEMPLATES = [
+    AsyncProcessAgent,
+    AsyncThreadAgent,
     BaseProcessAgent,
     BaseThreadAgent,
+    ConsumerProcessAgent,
+    ConsumerThreadAgent,
     LoopingProcessAgent,
     LoopingThreadAgent,
     PeriodicProcessAgent,
     PeriodicThreadAgent,
     PoolProcessAgent,
     PoolThreadAgent,
+    ProgramProcessAgent,
+    ProgramThreadAgent,
 ]
 
 
@@ -417,6 +429,7 @@ def test_table_matches_the_templates(agent):
         "report_progress",
         "report_state",
         "setup_logger",
+        "wait_for_stop",
     }
     assert hooks == set(public) - final - not_hooks
     assert {hook.name for hook in template.hooks if hook.required} == set(
@@ -430,7 +443,7 @@ def test_setup_tells_what_to_use_it_for(agent):
     setup = next(hook for hook in template_of(agent).hooks if hook.name == "setup")
     assert setup.summary == (
         "Called once, before the work starts. Override it to initialize what the "
-        "agent needs, calling super().setup() first."
+        "agent needs."
     )
 
 
@@ -486,6 +499,84 @@ def test_settings_tell_where_they_come_from():
         "min_interval",
         "logger_config",
         "validation_policy",
+    ]
+
+
+class Feed(AsyncThreadAgent):
+    """Follows a feed."""
+
+    class Config(AsyncThreadAgent.Config):
+        host = "localhost"
+
+    config: Config
+
+    async def routine(self) -> None:
+        """Read it."""
+
+
+def test_an_async_agent_is_described():
+    description = describe_agent_class(Feed)
+
+    assert (description.template, description.bases) == ("Async", ())
+    assert (description.managed, description.methods) == (
+        ("run", "stop", "execute"),
+        (),
+    )
+    assert [(step.name, step.status) for step in description.life_cycle] == [
+        ("setup", "template"),
+        ("routine", "written"),
+        ("on_stop", "template"),
+        ("on_close", "template"),
+    ]
+    assert {item.name: item.declared_by for item in description.settings} == {
+        "host": "Config",
+        "logger_config": "Base",
+        "validation_policy": "Base",
+    }
+    assert description.checks == ()
+
+
+class Reader(ConsumerThreadAgent[bytes]):
+    """Reads a queue."""
+
+    class Config(ConsumerThreadAgent.Config):
+        limit = 3
+
+    config: Config
+
+    def receive(self, timeout: float) -> bytes | None:
+        return None
+
+    def handle(self, message: bytes) -> None: ...
+
+    def failed(self, message: bytes, error: Exception) -> None: ...
+
+
+def test_a_consumer_is_described():
+    description = describe_agent_class(Reader)
+
+    assert (description.template, description.bases) == ("Consumer", ())
+    assert description.methods == ()
+    steps = {step.name: step for step in description.life_cycle}
+    assert list(steps) == [
+        *("setup", "receive", "handle", "done", "failed"),
+        *("on_stop", "on_close"),
+    ]
+    written = {name for name, step in steps.items() if step.status == "written"}
+    assert written == {"receive", "handle", "failed"}
+    assert {name for name, step in steps.items() if step.repeats} == {
+        *("receive", "handle", "done", "failed")
+    }
+    settings = settings_of(Reader)
+    assert settings["receive_timeout"] == Setting(
+        "receive_timeout", "float", "0.5", False, "template", "Consumer"
+    )
+    assert settings["limit"] == Setting(
+        "limit", "int", None, True, "changed", "Consumer"
+    )
+    assert list(settings) == [
+        *("limit", "receive_timeout"),
+        *("logger_config", "validation_policy"),
     ]
 
 

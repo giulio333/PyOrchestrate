@@ -20,10 +20,72 @@ compression, filters and custom formatting.
 from collections import Counter
 from loguru import logger
 import os
+import re
 import sys
-from typing import Any, Dict
+import traceback
+from typing import TYPE_CHECKING, Any, Dict, Literal
 import threading
 from pathlib import Path
+
+from PyOrchestrate.utilities.names import short_agent, without_controls
+
+if TYPE_CHECKING:
+    from loguru import Record
+
+
+def _from_an_agent(record: "Record") -> bool:
+    """Whether a message is for who runs the agents: theirs, or something wrong.
+
+    The module that wrote it tells, not the name of the logger: the framework writes
+    with the logger of the agent too.
+    """
+    internal = (record["name"] or "").startswith("PyOrchestrate.")
+    return not internal or record["level"].no >= logger.level("WARNING").no
+
+
+# What loguru would read as a color, as in its own documentation. A backslash before it
+# makes it plain text, and another one before that takes it back.
+_MARKUP = re.compile(r"(\\*)(</?(?:[fb]g\s)?[^<>\s{}]*>)")
+
+
+def _literal(text: str) -> str:
+    """Return a text to put in a format of loguru, to be shown as it is."""
+    plain = _MARKUP.sub(
+        lambda found: f"{found[1] * 2}\\{found[2]}", without_controls(text)
+    )
+    return plain.replace("{", "{{").replace("}", "}}")
+
+
+def _agent_format(record: "Record") -> str:
+    """Return the format of one message: time, level, agent, as ``logs`` shows them.
+
+    What the agent wrote is already in it: it must not act on the terminal.
+    """
+    number = record["level"].no
+    tones = ((40, "red"), (30, "yellow"), (20, "blue"), (0, "dim"))
+    tone = next((name for least, name in tones if number >= least), "dim")
+    # A program may write with loguru itself, which has no name of an agent.
+    name = short_agent(str(record["extra"].get("name") or record["name"]))
+    name = name.ljust(LoggerFactory._console_width)
+    text = record["message"]
+    if (error := record["exception"]) is not None:
+        told = traceback.format_exception(error.type, error.value, error.traceback)
+        text = f"{text}\n{''.join(told).rstrip()}"
+    # The other lines go under the first one: time, level and the spaces take 20 columns.
+    message = _literal(text).replace("\n", "\n" + " " * (22 + len(name)))
+    if number < 20:
+        message = f"<dim>{message}</dim>"
+    return (
+        f"<dim>{{time:HH:mm:ss}}</dim>  <{tone}>{{level: <8}}</{tone}>  "
+        f"<dim>{_literal(name)}</dim>  {message}\n"
+    )
+
+
+def _colors(style: str) -> bool:
+    """Whether the console has colors. In a program they are always there."""
+    if style == "full":
+        return True
+    return sys.stderr.isatty() and not os.environ.get("NO_COLOR")
 
 
 class LoggerFactory:
@@ -40,6 +102,10 @@ class LoggerFactory:
         log_path_default (Path | str | None): Default directory for log files.
             None is `logs` in the working directory.
         to_file_default (bool): Whether the loggers write a log file.
+        _console (str): What the console shows: `full`, or for `pyorchestrate run`
+            `agents`, without the messages of the framework, and `verbose`, with them.
+            These two have colors only on a terminal.
+        _console_width (int): Columns for the names of the agents, with `agents`.
     """
 
     _sinks: Dict[str, int] = {}
@@ -68,6 +134,8 @@ class LoggerFactory:
     compression_default: str = "zip"
     log_path_default: Path | str | None = None
     to_file_default: bool = True
+    _console: Literal["full", "verbose", "agents"] = "full"
+    _console_width: int = 0
 
     @classmethod
     def set_defaults(
@@ -166,11 +234,13 @@ class LoggerFactory:
                 # Drop the default logger
                 logger.remove()
                 # Add a console sink
+                agents = cls._console == "agents"
                 logger.add(
                     sys.stderr,
-                    format=cls.dev_format,
+                    format=_agent_format if agents else cls.dev_format,
+                    filter=_from_an_agent if agents else None,
                     level=level,
-                    colorize=True,
+                    colorize=_colors(cls._console),
                     backtrace=True,
                     diagnose=True,
                 )
@@ -253,6 +323,8 @@ class _LoggerDefaults:
         "compression_default",
         "log_path_default",
         "to_file_default",
+        "_console",
+        "_console_width",
     )
 
     def __getstate__(self) -> dict[str, Any]:

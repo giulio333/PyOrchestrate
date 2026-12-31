@@ -42,7 +42,9 @@ def running(**options: object) -> Iterator[Orchestrator]:
         engine = Orchestrator(
             Orchestrator.Config(
                 run_mode=RunMode.DAEMON,
-                command_zmq_address=f"ipc://{directory}/command",
+                command_zmq_address=settings.pop(
+                    "command_zmq_address", f"ipc://{directory}/command"
+                ),
                 **settings,
             )
         )

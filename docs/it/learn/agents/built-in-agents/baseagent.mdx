@@ -21,17 +21,6 @@ Puoi creare un agent personalizzato ereditando da `BaseProcessAgent` o `BaseThre
 | [on_stop](#on_stop) | Implementa logica personalizzata alla richiesta esterna di arresto. | Facoltativa :orange_circle: |
 | [on_close](#on_close) | Implementa logica personalizzata durante la chiusura dell’agent. | Facoltativa :orange_circle: |
 
-<Tip title="Importante">
-Assicurati di chiamare il metodo della classe genitore **per ogni metodo ridefinito**.
-
-```python{3}
-class CustomAgent(BaseProcessAgent):
-    def setup(self):
-        super().setup()
-        # Custom setup logic
-```
-</Tip>
-
 ## Ereditarietà
 
 Le classi `BaseProcessAgent` e `BaseThreadAgent` ereditano da `BaseAgent`.
@@ -165,11 +154,7 @@ Fornisce il metodo [execute](#execute), che la classe derivata può ridefinire p
 Questo metodo viene chiamato prima dell’avvio dell’agent. Può essere ridefinito per eseguire le operazioni di setup necessarie.
 
 <Tip title="Eventi di controllo">
-Il metodo setup attende l’attivazione di `control_events.setup_event`, permettendo ai sistemi esterni di controllare l’inizio della fase di setup.
-</Tip>
-
-<Tip>
-Se lo ridefinisci, assicurati di chiamare il metodo della classe genitore.
+La fase di setup attende l’attivazione di `control_events.setup_event`, permettendo ai sistemi esterni di controllare l’inizio della fase di setup.
 </Tip>
 
 ### execute
@@ -179,10 +164,6 @@ Se lo ridefinisci, assicurati di chiamare il metodo della classe genitore.
 ```
 
 Questo metodo viene chiamato da `run()` per eseguire la logica principale dell’agent. La classe derivata deve ridefinirlo per definire il comportamento dell’agent.
-
-<Tip>
-Assicurati di chiamare il metodo della classe genitore.
-</Tip>
 
 ### stop
 
@@ -211,9 +192,9 @@ Per aggiungere logica personalizzata alla richiesta di arresto, ridefinisci [on_
 Questo metodo viene chiamato quando viene richiesto l’arresto dell’agent. Può essere ridefinito per aggiungere logica personalizzata.
 
 <Warning title="Non viene eseguito all’interno dell’agent">
-`on_stop()` viene chiamato da chi invoca `stop()`; nel percorso gestito è l’orchestrator, quindi un **thread** diverso per un agent basato su thread e un **processo** diverso per un agent basato su processo. Nel secondo caso opera su una copia: chiudere una risorsa o impostare un attributo su `self` non ha effetto sull’agent effettivamente in esecuzione.
+`on_stop()` viene chiamato da chi invoca `stop()`; nel percorso gestito è l’orchestrator, quindi un **thread** diverso per un agent basato su thread e un **processo** diverso per un agent basato su processo. Nel secondo caso opera su una copia: chiudere una risorsa o impostare un attributo su `self` non ha effetto sull’agent effettivamente in esecuzione, e ciò che invia con `report_progress()` o `send_message()` viene scartato, con un avviso sulla console. Invialo da `on_close()`.
 
-Inserisci la pulizia che deve avvenire nell’agent in [on_close](#on_close), eseguito nel contesto dell’agent alla fine del suo ciclo di vita, oppure fai reagire l’agent a `control_events.stop_event`.
+Inserisci la pulizia che deve avvenire nell’agent in [on_close](#on_close), eseguito nel contesto dell’agent alla fine del suo ciclo di vita, oppure fai controllare all’agent `self.stopping`.
 </Warning>
 
 ### on_close
@@ -291,7 +272,6 @@ class TemperatureMonitorAgent(BaseProcessAgent):
         """
         Ensure the CSV data file exists. If not, create it with sample data.
         """
-        super().setup()
 
         if not os.path.exists(self.config.data_file):
             self.logger.warning("File not found. Creating an empty file.")
@@ -304,7 +284,6 @@ class TemperatureMonitorAgent(BaseProcessAgent):
         """
         Monitor the CSV file for temperature values exceeding the threshold.
         """
-        super().execute()
 
         temp = random.uniform(20.0, 40.0)
         with open(self.config.data_file, "a", newline="") as csvfile:
@@ -323,7 +302,7 @@ class TemperatureMonitorAgent(BaseProcessAgent):
 ## Controlla il tuo agent
 
 Mentre è in esecuzione, `pyorchestrate agents` mostra quali di questi metodi usa una
-classe e cosa correggere, per esempio un `super()` mancante. Consulta
+classe e cosa correggere. Consulta
 [`agents`](/it/cli/runtime-commands#agents).
 
 ## Uso avanzato

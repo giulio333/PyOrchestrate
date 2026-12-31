@@ -14,7 +14,6 @@ class Migrate(BaseThreadAgent):
     """Work that has to be done once."""
 
     def execute(self) -> None:
-        super().execute()
         time.sleep(1)
         self.logger.info("tables are there")
 
@@ -23,11 +22,9 @@ class Database(LoopingThreadAgent):
     """An agent that is slow to become ready."""
 
     def setup(self) -> None:
-        super().setup()
         time.sleep(2)  # ready once setup() returns
 
     def cycle(self) -> None:
-        super().cycle()
         time.sleep(0.1)
 
     @capability(description="Number of users.")
@@ -39,22 +36,18 @@ class Api(LoopingThreadAgent):
     """It can call the database at once, in its own setup()."""
 
     def setup(self) -> None:
-        super().setup()
         users = self.call_service("database", "users", {})
         self.logger.info(f"ready, with {users} users")
 
     def cycle(self) -> None:
-        super().cycle()
         time.sleep(0.1)
 
 
 if __name__ == "__main__":
-    engine = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-    engine.start()
-    try:
+    with Orchestrator(enable_command_interface=False) as engine:
         engine.apply_service(ServiceSpec("database", workload="database"))
-        engine.apply(DeploymentSpec("api", Api, 1, depends_on=["database", "migrate"]))
-        engine.apply(DeploymentSpec("database", Database, 1))
+        engine.apply(DeploymentSpec("api", Api, depends_on=["database", "migrate"]))
+        engine.apply(DeploymentSpec("database", Database))
         engine.apply(JobSpec("migrate", Migrate))
 
         while not (api := engine.workload("api")).ready:
@@ -62,5 +55,5 @@ if __name__ == "__main__":
             print("api waits:", ", ".join(waits) or "starting")
             time.sleep(0.5)
         print("api is ready, attempts:", api.attempts_started)
-    finally:
+        # The Deployments have no end: without this the block would wait for Ctrl+C.
         engine.shutdown()

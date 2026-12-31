@@ -32,10 +32,9 @@ The orchestrator tracks attempts as they start, become ready, and exit. It
 admits work as slots become available and coordinates shutdown. You can inspect
 a workload while it runs, scale a Deployment, or cancel a Job and run it again.
 
-```python title="monitor.py" highlight={7-9}
+```python title="monitor.py" focus={6-8}
 class TemperatureMonitor(PeriodicThreadAgent):
     def runner(self) -> None:
-        super().runner()
         self.logger.info("21.5 °C")
 
 
@@ -54,7 +53,7 @@ not buried in the code you can also change them while the application runs, from
 [web console](/cli/web-interface#edit-the-running-configuration) or with
 [`pyorchestrate apply`](/cli/configuration#apply-changes).
 
-```python title="monitor.py" highlight={2-3}
+```python title="monitor.py" focus={2-3}
 class TemperatureMonitor(PeriodicThreadAgent):
     class Config(PeriodicThreadAgent.Config):
         threshold: float = 30.0  # read it as self.config.threshold
@@ -127,7 +126,6 @@ class TemperatureMonitor(PeriodicThreadAgent):
     temperature = 21.5
 
     def runner(self) -> None:
-        super().runner()
         if self.temperature > self.config.threshold:
             self.logger.warning("Too hot!")
         self.logger.info(f"{self.temperature} °C")
@@ -137,13 +135,11 @@ class TemperatureMonitor(PeriodicThreadAgent):
         return self.temperature
 
 
-orchestrator = Orchestrator()
-orchestrator.start()
-orchestrator.apply_service(ServiceSpec("temperature", workload="monitor"))
-orchestrator.apply(
-    DeploymentSpec(name="monitor", template=TemperatureMonitor, replicas=1)
-)
-orchestrator.join()
+with Orchestrator() as orchestrator:
+    orchestrator.apply_service(ServiceSpec("temperature", workload="monitor"))
+    orchestrator.apply(
+        DeploymentSpec(name="monitor", template=TemperatureMonitor, replicas=1)
+    )
 ```
 
 Then, from a second terminal, ask the running agent for its temperature. `Ctrl+C`

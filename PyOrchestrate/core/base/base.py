@@ -1,9 +1,10 @@
+import difflib
 import inspect
 import logging
 from collections.abc import Callable
 from dataclasses import asdict, is_dataclass
 from enum import Enum
-from typing import Any, ClassVar, TypeAlias, final
+from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias, dataclass_transform, final
 
 from loguru import logger
 
@@ -112,7 +113,46 @@ def _as_serializable(value: Any, depth: int = 0) -> Any:
     return str(value)
 
 
-class BaseClassConfig:
+def _refuse_undeclared(config_type: type, name: str) -> None:
+    """
+    Check that a Config class, or one of its bases, declares a setting.
+
+    Args:
+        config_type: The Config class.
+        name: The setting, as an attribute or only as an annotation.
+
+    Raises:
+        TypeError: If no class declares it, with the closest name if there is one.
+    """
+    settings: list[str] = []
+    for cls in config_type.__mro__:
+        annotations = inspect.get_annotations(cls)
+        if name in vars(cls) or name in annotations:
+            return
+        settings += annotations
+        settings += [key for key, value in vars(cls).items() if _is_setting(value)]
+
+    public = [key for key in settings if not key.startswith("_")]
+    close = difflib.get_close_matches(name, public, n=1)
+    if close:
+        raise TypeError(f"unknown setting {name!r}, did you mean {close[0]!r}?")
+    raise TypeError(
+        f"unknown setting {name!r}: {config_type.__qualname__} does not declare it"
+    )
+
+
+@dataclass_transform(kw_only_default=True)
+class _Settings:
+    """
+    Tells type checkers that the fields of a `Config` are its arguments.
+
+    They then check the names and the types passed to the constructor, and editors
+    suggest them. It does nothing at runtime. It is a class of its own because type
+    checkers do not take the attributes of the marked class for fields.
+    """
+
+
+class BaseClassConfig(_Settings):
     """
     Base class for configuration settings.
 
@@ -124,7 +164,10 @@ class BaseClassConfig:
         Default configuration values are stored as class attributes. These defaults can be:
         - Overridden in derived classes
         - Modified through constructor arguments
-        - Extended with additional user-defined attributes
+        - Extended with user-defined attributes, which a derived class declares
+
+        The constructor raises `TypeError` for an argument that neither the class
+        nor its bases declare, as an attribute or as an annotation.
 
     Examples:
         Create a custom configuration by subclassing BaseClass.Config:
@@ -184,8 +227,9 @@ class BaseClassConfig:
         if validation_policy is not None:
             self.validation_policy = validation_policy
 
-        # store user-defined attributes
-        self._custom_attr: dict[str, Any] = kwargs
+        for name, value in kwargs.items():
+            _refuse_undeclared(type(self), name)
+            setattr(self, name, value)
 
     def _validate(self) -> list[_ValidationResult]:
         """Run the declared rules and apply the configured validation policy."""
@@ -213,14 +257,12 @@ class BaseClassConfig:
         Notes:
             The result is built in the order attributes actually resolve:
             inherited class defaults first, then the ones the leaf class
-            overrides, then instance attributes, then the user-defined values
-            passed to the constructor.
+            overrides, then the values set on the instance, by the constructor
+            or later.
 
-            Reading only `self.__class__.__dict__` left out every inherited
-            default, and skipping every underscore key left out the contents of
-            `_custom_attr` — the user-defined settings `__getattribute__` goes
-            out of its way to expose. `pyorchestrate ps` and `GET /api/agents`
-            print this, and reported neither.
+            Reading only `self.__class__.__dict__` would leave out every
+            inherited default, which `pyorchestrate ps` and `GET /api/agents`
+            print.
 
             Values are rendered JSON-encodable, because that is what both
             consumers do with them.
@@ -240,22 +282,15 @@ class BaseClassConfig:
             if not key.startswith("_"):
                 result[key] = value
 
-        # Constructor kwargs win over everything, as they do on attribute access.
-        result.update(self._custom_attr)
-
         return {key: _as_serializable(value) for key, value in result.items()}
-
-    def __getattribute__(self, key: str) -> Any:
-        try:
-            custom_attr = object.__getattribute__(self, "_custom_attr")
-        except AttributeError:
-            custom_attr = {}
-        if key in custom_attr:
-            return custom_attr[key]
-        return object.__getattribute__(self, key)
 
     def __str__(self):
         return f"<{self.__class__.__name__} {self.__dict__}>"
+
+    if TYPE_CHECKING:
+        # An agent that does not declare `config: Config` reads its own fields
+        # through this class, where a type checker would not find them.
+        def __getattr__(self, name: str) -> Any: ...
 
 
 class BaseClassPlugin:
@@ -287,21 +322,16 @@ class BaseClassPlugin:
         self,
         **kwargs,
     ):
-        # Store user-defined attributes passed via constructor
-        # These will override class-level default values
-        self._custom_attr: dict[str, Any] = kwargs
-
-    def __getattribute__(self, key: str) -> Any:
-        try:
-            custom_attr = object.__getattribute__(self, "_custom_attr")
-        except AttributeError:
-            custom_attr = {}
-        if key in custom_attr:
-            return custom_attr[key]
-        return object.__getattribute__(self, key)
+        # An instance attribute hides the default of the class.
+        for name, value in kwargs.items():
+            setattr(self, name, value)
 
     def __str__(self):
         return f"<{self.__class__.__name__} {self.__dict__}>"
+
+    if TYPE_CHECKING:
+        # As in `BaseClassConfig`, for the plugins of an agent.
+        def __getattr__(self, name: str) -> Any: ...
 
 
 class BaseClass:

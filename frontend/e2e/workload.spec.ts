@@ -12,8 +12,9 @@ const NO_CONTROL = 'Start pyorchestrate-web with --allow-control to change anyth
 const ODD = 'a/b <i>x</i>';
 
 async function cli(console: Console, ...args: string[]) {
+    const options = ['--format', 'json', '--socket', console.engine.address];
     const { stdout } = await promisify(execFile)(PYTHON,
-        ['-m', 'PyOrchestrate.cli', ...args, '--socket', console.engine.address], { cwd: ROOT });
+        ['-m', 'PyOrchestrate.cli', ...args, ...options], { cwd: ROOT });
     return stdout;
 }
 
@@ -55,6 +56,8 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const more = (page: Page) => button(page, 'One more');
 const less = (page: Page) => button(page, 'One less');
 const main = (page: Page) => scaleBox(page).locator('button').last();
+/** The rows of the workloads on the Overview. */
+const overview = (page: Page) => page.getByRole('region', { name: 'Runs over time' });
 const stepper = (page: Page) => page.getByRole('group', { name: 'Replicas' }).getByRole('status');
 const scaleBox = (page: Page) => page.getByRole('region', { name: 'Scale' });
 const again = (page: Page) => page.getByRole('region', { name: 'Run again' });
@@ -145,7 +148,8 @@ test('leads to the logs of the workload, and to those of each replica', async ({
     await expect(page.getByRole('combobox', { name: 'Agent' })).toHaveValue(longest);
     const lines = page.getByRole('log').locator('li');
     await expect(lines.first()).toBeVisible();
-    await expect(lines.filter({ hasNotText: longest })).toHaveCount(0);
+    const others = lines.filter({ hasNot: page.locator(`span[title="${longest}"]`) });
+    await expect(others).toHaveCount(0);
 });
 
 test('leads to the logs of a Job that has ended', async ({ page, console }) => {
@@ -158,13 +162,14 @@ test('leads to the logs of a Job that has ended', async ({ page, console }) => {
     await expect(page.getByRole('log')).not.toContainText('collector');
 });
 
-test('measures nothing of a replica in a thread', async ({ page, console }) => {
+test('says that a replica in a thread is not measured', async ({ page, console }) => {
     await open(page, console, 'publisher');
-    await expect(rows(page).locator('td')).toHaveText(
-        ['Thread', /^\d+ (s|min)/, 'Not measured', 'Not measured']);
+    await expect(rows(page).locator('td')).toHaveText([/^\d+ (s|min)/]);
+    await expect(page.getByText('It runs in a thread, so its CPU and memory are not measured.'))
+        .toBeVisible();
 });
 
-test('cuts a long name of a replica in the middle, and only when it has to', async ({
+test('shortens the name of a replica in the middle, and keeps its end', async ({
     page, console,
 }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -181,22 +186,23 @@ test('cuts a long name of a replica in the middle, and only when it has to', asy
             tail: tail?.textContent ?? null,
             inside: !box || (box.left >= cell.left && box.right <= cell.right + 0.5
                 && tail!.scrollWidth <= tail!.clientWidth + 1),
-            cut: !!head && head.scrollWidth > head.clientWidth,
             // Room for some of the name before the dots.
             shown: head?.getBoundingClientRect().width ?? 0,
         };
     }));
+    // Of the 32 digits after the name of the workload, those that tell the replicas apart.
+    const shortened = (name: string) => name.replace(/[0-9a-f]{24}(?=[0-9a-f]{8}$)/, '…');
     const long = async () => (await measured()).filter(item => item.title.length > 12);
     expect((await long()).length).toBeGreaterThanOrEqual(2);
     for (const width of [900, 390]) {
         await page.setViewportSize({ width, height: 900 });
         for (const item of await long()) {
             expect(item, `at ${width} px`).toMatchObject({
-                text: item.title, tail: item.title.slice(-8), inside: true, cut: true,
+                text: shortened(item.title), tail: item.title.slice(-8), inside: true,
             });
             expect(item.shown, `at ${width} px`).toBeGreaterThanOrEqual(40);
         }
-        for (const item of await measured()) expect(item.text).toBe(item.title);
+        for (const item of await measured()) expect(item.text).toBe(shortened(item.title));
         // At 900 px all the columns are still in sight; a phone scrolls the table.
         if (width === 900) {
             expect(await page.getByRole('table').evaluate(table =>
@@ -701,9 +707,9 @@ test.describe('with a Job that never ran', () => {
 
     test('says so and runs it', async ({ page, console }) => {
         await page.goto(console.url);
-        const row = page.getByRole('link', { name: /on-demand/ });
+        const row = page.locator('[data-workload="on-demand"]');
         await expect(row).toContainText('Never run');
-        await row.click();
+        await row.getByRole('link').click();
         await fact(page, 'Never run');
         await expect(note(page)).toHaveText('');
         await expect(page.locator('aside button')).toHaveText(['Run']);
@@ -795,7 +801,7 @@ test.describe('with an odd name', () => {
 
     test('opens from its link and after a reload', async ({ page, console }) => {
         await page.goto(console.url);
-        await page.locator('aside').getByRole('link', { name: /a\/b/ }).click();
+        await overview(page).getByRole('link', { name: /a\/b/ }).click();
         await expect(heading(page)).toHaveText(ODD);
         await fact(page, '1 of 1 ready');
         await page.getByRole('button', { name: '1 h' }).click();
@@ -809,7 +815,7 @@ test.describe('with an odd name', () => {
 
     test('its whole name goes to the logs', async ({ page, console }) => {
         await page.goto(console.url);
-        await page.locator('aside').getByRole('link', { name: /a\/b/ }).click();
+        await overview(page).getByRole('link', { name: /a\/b/ }).click();
         await page.getByRole('main').getByRole('link', { name: 'Logs', exact: true }).click();
         await expect(page.getByRole('combobox', { name: 'Workload' })).toHaveValue(ODD);
         const lines = page.getByRole('log').locator('li');
@@ -824,7 +830,7 @@ async function watchTransitions(page: Page) {
         const seen: string[] = [];
         Object.assign(window, { seen });
         const real = document.startViewTransition.bind(document);
-        const named = () => [...document.querySelectorAll('h1, aside span, main a')]
+        const named = () => [...document.querySelectorAll('h1, main span')]
             .filter(element => getComputedStyle(element).viewTransitionName === 'workload-name')
             .map(element => element.tagName).join();
         document.startViewTransition = (update: never) => {
@@ -852,7 +858,7 @@ for (const name of ['collector', 'nightly-report', ODD]) {
             });
             const seen = await watchTransitions(page);
             await page.goto(console.url);
-            const link = page.locator('aside').getByRole('link')
+            const link = overview(page).getByRole('link')
                 .filter({ hasText: name });
             await link.click();
             await expect(heading(page)).toHaveText(name);
@@ -865,27 +871,6 @@ for (const name of ['collector', 'nightly-report', ODD]) {
         });
     });
 }
-
-test('the name pressed over the lines is the one that becomes the title', async (
-    { page, console },
-) => {
-    const seen = await watchTransitions(page);
-    await page.goto(console.url);
-    const link = page.getByRole('region', { name: 'Runs over time' })
-        .getByRole('link', { name: 'collector', exact: true });
-    await link.click();
-    await expect(heading(page)).toHaveText('collector');
-    await expect.poll(seen).toEqual(['A>H1']);
-    await expect.poll(() => sharedNames(page)).toBe(0);
-    await page.getByRole('navigation').getByRole('link', { name: 'Overview' }).click();
-    await expect.poll(seen).toEqual(['A>H1', 'H1>SPAN']);
-    // Opened in another tab, the name stays here: the row pressed next takes its own.
-    const [other] = await Promise.all([
-        page.context().waitForEvent('page'), link.click({ modifiers: ['ControlOrMeta'] })]);
-    await other.close();
-    await page.locator('aside').getByRole('link').filter({ hasText: 'collector' }).click();
-    await expect.poll(seen).toEqual(['A>H1', 'H1>SPAN', 'SPAN>H1']);
-});
 
 test.describe('with a history cut short', () => {
     test.use({ options: { historyMaxEvents: 20 } });
@@ -915,7 +900,7 @@ test('with reduced motion the page just changes', async ({ page, console }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const seen = await watchTransitions(page);
     await page.goto(console.url);
-    await page.locator('aside').getByRole('link').filter({ hasText: 'collector' }).click();
+    await overview(page).getByRole('link').filter({ hasText: 'collector' }).click();
     await expect(heading(page)).toHaveText('collector');
     await page.getByRole('navigation').getByRole('link', { name: 'Overview' }).click();
     await expect(heading(page)).toHaveText('Overview');
@@ -928,7 +913,7 @@ test.describe('with two names that differ only in case', () => {
     test('the page still changes, with nothing moving', async ({ page, console }) => {
         const seen = await watchTransitions(page);
         await page.goto(console.url);
-        await page.locator('aside').getByRole('link').filter({ hasText: /twin/i }).first().click();
+        await overview(page).getByRole('link').filter({ hasText: /twin/i }).first().click();
         await expect(heading(page)).toHaveText(/^twin$/i);
         // Only the title takes the name: the transition is not given up.
         await expect.poll(seen).toEqual(['>H1']);
@@ -966,7 +951,7 @@ test.describe('with a name that reads like the address of another', () => {
         const seen = await watchTransitions(page);
         await page.goto(console.url);
         for (const [name, count] of [['a%2Fb', 2], ['a/b', 1]] as const) {
-            await page.locator('aside').getByRole('link')
+            await overview(page).getByRole('link')
                 .filter({ has: page.getByText(name, { exact: true }) }).click();
             await expect(heading(page)).toHaveText(name);
             await expect(page).toHaveTitle(`${name} | PyOrchestrate`);

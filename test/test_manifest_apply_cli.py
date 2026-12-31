@@ -13,18 +13,20 @@ import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, Orchestrator
 from PyOrchestrate.client import request
+from test.submitting import free_port
 from test.test_manifest_cli import (
     EXAMPLE_AGENTS,
     ROOT,
     WORKER,
     example_copy,
     first_line,
-    free_port,
     run_cli,
     running,
     wait_ready,
 )
 from test.test_rollout import Server
+
+pytestmark = pytest.mark.slow
 
 AGENTS = """
 import time
@@ -276,7 +278,19 @@ def test_unusable_file_or_address_exits_1(tmp_path):
     address = f"tcp://127.0.0.1:{free_port()}"
     result = run_cli("apply", "-f", str(manifest), "--socket", address)
     assert result.returncode == 1
-    assert f"Cannot connect to ZMQ address {address}" in result.stderr
+    assert f"No orchestrator answers at {address} (from --socket)" in result.stderr
+
+
+def test_the_port_is_the_one_of_the_file_applied(tmp_path):
+    manifest = tmp_path / "app.yaml"
+    port = free_port()
+    commands = f"orchestrator: {{commands: {{port: {port}}}}}\n"
+    manifest.write_text(f"version: 1\n{commands}")
+
+    result = run_cli("apply", "-f", str(manifest))
+
+    assert result.returncode == 1
+    assert f"No orchestrator answers at tcp://127.0.0.1:{port}" in result.stderr
 
 
 @pytest.mark.parametrize("option", ["--wait=0", "--wait=nan", "--if-generation=0"])

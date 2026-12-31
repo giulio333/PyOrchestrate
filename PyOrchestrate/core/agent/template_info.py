@@ -4,13 +4,11 @@ The sentences are written for a person looking at an agent class; the docstrings
 of the templates are for whoever writes one.
 """
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from multiprocessing.process import BaseProcess
 import os
 from pathlib import Path
 import sys
-from types import FunctionType
 from typing import Generic, Protocol
 
 _FRAMEWORK = "PyOrchestrate"
@@ -32,7 +30,8 @@ class Template:
     """The methods of a template, in the order they run."""
 
     key: str
-    """``base``, ``looping``, ``periodic`` or ``pool``."""
+    """``async``, ``base``, ``consumer``, ``looping``, ``periodic``, ``pool`` or
+    ``program``."""
     label: str
     hooks: tuple[Hook, ...]
     managed: tuple[str, ...]
@@ -43,7 +42,7 @@ _RELEASE = "Override it to release what setup() opened"
 _SETUP = Hook(
     "setup",
     "Called once, before the work starts. Override it to initialize what the agent "
-    "needs, calling super().setup() first.",
+    "needs.",
 )
 _ON_CLOSE = Hook("on_close", f"Called last, in the agent itself. {_RELEASE}.")
 _ON_STOP = {
@@ -58,9 +57,40 @@ _ON_STOP = {
     ),
 }
 _WORK = {
+    "async": (
+        _SETUP,
+        Hook(
+            "routine",
+            "The work of the agent, in the event loop of its other methods. A stop "
+            "cancels it.",
+            required=True,
+        ),
+    ),
     "base": (
         _SETUP,
         Hook("execute", "The work of the agent, done once.", required=True),
+    ),
+    "consumer": (
+        _SETUP,
+        Hook(
+            "receive",
+            "Waits for a message, for receive_timeout seconds at most, and returns it.",
+            required=True,
+            repeats=True,
+        ),
+        Hook(
+            "handle",
+            "The work of the agent, done for every message until it stops or reaches "
+            "limit.",
+            required=True,
+            repeats=True,
+        ),
+        Hook("done", "Called after a message was handled.", repeats=True),
+        Hook(
+            "failed",
+            "Called after handle() raised an exception. The agent then goes on.",
+            repeats=True,
+        ),
     ),
     "looping": (
         _SETUP,
@@ -93,22 +123,42 @@ _WORK = {
             repeats=True,
         ),
     ),
+    "program": (
+        _SETUP,
+        Hook(
+            "command",
+            "The program to run and its arguments. The agent ends with it.",
+            required=True,
+        ),
+    ),
 }
 _CLOSES = {
     "pool": Hook(
         "on_close",
-        f"Stops the inner orchestrator. {_RELEASE}, calling super().on_close().",
+        f"Called last, in the agent itself. {_RELEASE}: the inner orchestrator is "
+        "stopped after it.",
     )
 }
 _MANAGED = ("run", "stop", "execute", "cycle", "runner")
-_MANAGED_COUNT = {"base": 2, "looping": 3, "periodic": 4, "pool": 5}
+_MANAGED_COUNT = {
+    "async": 3,
+    "base": 2,
+    "consumer": 3,
+    "looping": 3,
+    "periodic": 4,
+    "pool": 5,
+    "program": 3,
+}
 # By name: importing the pool agent here would import the orchestrator, which
 # imports the agents.
 _TEMPLATES = {
+    "AsyncAgent": "async",
     "BaseAgent": "base",
+    "ConsumerAgent": "consumer",
     "LoopingAgent": "looping",
     "PeriodicAgent": "periodic",
     "PoolAgent": "pool",
+    "ProgramAgent": "program",
 }
 
 
@@ -175,16 +225,3 @@ def user_classes(cls: type) -> tuple[type, ...]:
         and base not in (Generic, Protocol)
         and not _is_standard(base)
     )
-
-
-def framework_method(cls: type, name: str) -> tuple[type, Callable] | None:
-    """Return the method of the framework a class inherits, and where it is.
-
-    Args:
-        cls: The agent class.
-        name: The method, whether or not the user overrides it.
-    """
-    for base in cls.__mro__:
-        if is_framework(base) and isinstance(vars(base).get(name), FunctionType):
-            return base, vars(base)[name]
-    return None

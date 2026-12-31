@@ -34,10 +34,16 @@ PyOrchestrate.agent
 .. automodule:: PyOrchestrate.agent
    :no-members:
 
+- :class:`~PyOrchestrate.core.agent.async_agent.AsyncAgent`
+- :class:`~PyOrchestrate.core.agent.async_agent.AsyncProcessAgent`
+- :class:`~PyOrchestrate.core.agent.async_agent.AsyncThreadAgent`
 - :class:`~PyOrchestrate.core.agent.base_agent.BaseAgent`
 - :class:`~PyOrchestrate.core.agent.base_agent.BaseProcessAgent`
 - :class:`~PyOrchestrate.core.agent.base_agent.BaseThreadAgent`
 - :exc:`~PyOrchestrate.core.capabilities.errors.CapabilityError`
+- :class:`~PyOrchestrate.core.agent.consumer_agent.ConsumerAgent`
+- :class:`~PyOrchestrate.core.agent.consumer_agent.ConsumerProcessAgent`
+- :class:`~PyOrchestrate.core.agent.consumer_agent.ConsumerThreadAgent`
 - :class:`~PyOrchestrate.core.agent.looping_agent.LoopingAgent`
 - :class:`~PyOrchestrate.core.agent.looping_agent.LoopingProcessAgent`
 - :class:`~PyOrchestrate.core.agent.looping_agent.LoopingThreadAgent`
@@ -47,6 +53,9 @@ PyOrchestrate.agent
 - :class:`~PyOrchestrate.core.agent.periodic_agent.PeriodicThreadAgent`
 - :class:`~PyOrchestrate.core.agent.pool_agent.PoolProcessAgent`
 - :class:`~PyOrchestrate.core.agent.pool_agent.PoolThreadAgent`
+- :class:`~PyOrchestrate.core.agent.program_agent.ProgramAgent`
+- :class:`~PyOrchestrate.core.agent.program_agent.ProgramProcessAgent`
+- :class:`~PyOrchestrate.core.agent.program_agent.ProgramThreadAgent`
 - :exc:`~PyOrchestrate.core.capabilities.errors.ServiceError`
 - :func:`~PyOrchestrate.core.capabilities.capability`
 

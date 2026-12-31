@@ -6,6 +6,7 @@ name that disappears or moves must fail here, not in the project of a reader.
 
 import importlib
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -18,10 +19,13 @@ _SPEC = "PyOrchestrate.core.workloads.spec"
 _STATE = "PyOrchestrate.core.workloads.state"
 _ORCHESTRATOR = "PyOrchestrate.core.orchestrator.orchestrator"
 _GATEWAY = "PyOrchestrate.web_interface.gateway_routes"
+_ASYNC = "PyOrchestrate.core.agent.async_agent"
 _BASE = "PyOrchestrate.core.agent.base_agent"
+_CONSUMER = "PyOrchestrate.core.agent.consumer_agent"
 _LOOPING = "PyOrchestrate.core.agent.looping_agent"
 _PERIODIC = "PyOrchestrate.core.agent.periodic_agent"
 _POOL = "PyOrchestrate.core.agent.pool_agent"
+_PROGRAM = "PyOrchestrate.core.agent.program_agent"
 _ERRORS = "PyOrchestrate.core.capabilities.errors"
 _COM = "PyOrchestrate.core.plugins.com"
 _HEARTBEAT = "PyOrchestrate.core.plugins.heartbeat"
@@ -52,10 +56,16 @@ PUBLIC: dict[str, dict[str, str]] = {
         "WorkloadSpec": _SPEC,
     },
     "PyOrchestrate.agent": {
+        "AsyncAgent": _ASYNC,
+        "AsyncProcessAgent": _ASYNC,
+        "AsyncThreadAgent": _ASYNC,
         "BaseAgent": _BASE,
         "BaseProcessAgent": _BASE,
         "BaseThreadAgent": _BASE,
         "CapabilityError": _ERRORS,
+        "ConsumerAgent": _CONSUMER,
+        "ConsumerProcessAgent": _CONSUMER,
+        "ConsumerThreadAgent": _CONSUMER,
         "LoopingAgent": _LOOPING,
         "LoopingProcessAgent": _LOOPING,
         "LoopingThreadAgent": _LOOPING,
@@ -65,6 +75,9 @@ PUBLIC: dict[str, dict[str, str]] = {
         "PeriodicThreadAgent": _PERIODIC,
         "PoolProcessAgent": _POOL,
         "PoolThreadAgent": _POOL,
+        "ProgramAgent": _PROGRAM,
+        "ProgramProcessAgent": _PROGRAM,
+        "ProgramThreadAgent": _PROGRAM,
         "ServiceError": _ERRORS,
         "capability": "PyOrchestrate.core.capabilities.declaration",
     },
@@ -200,17 +213,23 @@ def test_the_imports_page_lists_every_public_name(language):
     assert missing == []
 
 
-@every_module
-def test_a_type_checker_reports_a_wrong_name(module, tmp_path):
+@pytest.mark.slow
+def test_a_type_checker_reports_a_wrong_name(tmp_path):
     pytest.importorskip("mypy")
-    wrong = tmp_path / "wrong.py"
-    wrong.write_text(f"from {module} import NoSuchName\n")
+    files = []
+    for number, module in enumerate(PUBLIC):
+        files.append(tmp_path / f"wrong_{number}.py")
+        files[-1].write_text(f"from {module} import NoSuchName\n")
 
+    # One run for all of them: each one reads the whole package again.
     result = subprocess.run(
-        [sys.executable, "-m", "mypy", "--no-incremental", str(wrong)],
+        [sys.executable, "-m", "mypy", "--no-incremental", *map(str, files)],
         capture_output=True,
         text=True,
         cwd=pathlib.Path(__file__).parents[1],
     )
 
-    assert 'has no attribute "NoSuchName"' in result.stdout, result.stdout
+    reported = set(
+        re.findall(r'"([\w.]+)" has no attribute "NoSuchName"', result.stdout)
+    )
+    assert reported == set(PUBLIC), result.stdout + result.stderr

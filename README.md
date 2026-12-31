@@ -28,7 +28,7 @@ Open [localhost:3000](http://localhost:3000). See [Contributing](CONTRIBUTING.md
 
 - **Centralized Management**: the **Orchestrator** provides unified control over all agents
 - **Flexible Execution Models**: every agent comes in a process and a thread flavour
-- **Multiple Agent Types**: base, looping, periodic and pool agents for different execution patterns
+- **Multiple Agent Types**: base, consumer, looping, periodic, async, pool and program agents for different execution patterns
 - **Configuration-First Design**: inner `Config` classes with type hints and validation
 - **Plugin System**: inner `Plugin` classes extend an agent without subclassing it
 - **Inter-Agent Communication**: ZeroMQ plugins (Pair, PubSub, PushPull, ReqRep, RouterDealer) plus a Poller for watching several sockets at once
@@ -66,7 +66,7 @@ environment, dev tools included — see [CONTRIBUTING.md](CONTRIBUTING.md):
 
 ``` bash
 uv sync --extra web
-uv run pytest
+uv run pytest -n auto
 ```
 
 * * *
@@ -78,7 +78,7 @@ an `Orchestrator`. Here is a `FileWriter` that logs a message every second and
 stops after five cycles ([`examples/single_file/agents/example_periodic_agent.py`](examples/single_file/agents/example_periodic_agent.py)):
 
 ``` python
-from PyOrchestrate import AgentTemplate, JobSpec, Orchestrator
+from PyOrchestrate import JobSpec, Orchestrator
 from PyOrchestrate.agent import PeriodicProcessAgent
 
 
@@ -90,12 +90,11 @@ class FileWriter(PeriodicProcessAgent):
 
         limit = 5
         execution_interval = 1
-        directory = "/tmp"
+        directory: str = "/tmp"
 
     config: Config
 
     def setup(self):
-        super().setup()
         self.logger.info(f"FileWriter {self.name} initialized. pid={self.pid}")
         self.logger.info(f"Working with directory: {self.config.directory}")
 
@@ -104,16 +103,11 @@ class FileWriter(PeriodicProcessAgent):
 
 
 if __name__ == "__main__":
-    orchestrator = Orchestrator()
-
-    orchestrator.start()
-    orchestrator.apply(JobSpec("FileWriter", FileWriter))
-    # an AgentTemplate adds a configuration to the class
-    custom = FileWriter.Config(execution_interval=0.2, directory="/tmp2")
-    orchestrator.apply(JobSpec("FileWriter2", AgentTemplate(FileWriter, custom)))
-
-    # wait for agent to complete
-    orchestrator.join()
+    with Orchestrator() as orchestrator:
+        orchestrator.apply(JobSpec("FileWriter", FileWriter))
+        # the same agent, with another configuration
+        custom = FileWriter.Config(execution_interval=0.2, directory="/tmp2")
+        orchestrator.apply(JobSpec("FileWriter2", FileWriter, config=custom))
 ```
 
 Agents log to `logs/<AgentName>.log` in the working directory, one file per agent. To
@@ -121,14 +115,13 @@ choose another directory, call `LoggerFactory.set_defaults(log_path=...)` before
 create the orchestrator; to write no log file at all, pass `to_file=False`. See
 [Logging](https://pyorchestrate.mintlify.app/learn/config_and_validation#logging).
 
-Two conventions are worth learning early:
+One convention is worth learning early: **re-declare the annotation**
+(`config: Config`, `plugin: Plugin`) below the inner class. The framework finds the
+inner class without it, but the annotation is what gives type checkers and editors
+your own settings on `self.config` instead of the base class's.
 
-- **Call `super()` first in every lifecycle hook.** `setup`, `execute` and
-  `runner` do bookkeeping in the base class — counters, limits, plugin wiring.
-- **Re-declare the annotation** (`config: Config`, `plugin: Plugin`) below the
-  inner class. The framework finds the inner class without it, but the
-  annotation is what gives type checkers and editors your own settings on
-  `self.config` instead of the base class's.
+The hooks, such as `setup` and `runner`, do not have to call `super()`. Code that
+calls it works too.
 
 → [Getting started](https://pyorchestrate.mintlify.app/learn/agents/index) ·
 [Configuration and validation](https://pyorchestrate.mintlify.app/learn/config_and_validation)
@@ -143,15 +136,18 @@ CPU-bound, isolated work, a thread for I/O-bound work that shares memory.
 | Type | Hook to implement | Use it for |
 | --- | --- | --- |
 | [`BaseAgent`](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/baseagent) | `execute` | a task that runs once |
+| [`ConsumerAgent`](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/consumeragent) | `receive`, `handle` | messages from a queue, a socket or a folder, one at a time |
 | [`LoopingAgent`](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/loopingagent) | `cycle` | continuous processing, as fast as it can go |
 | [`PeriodicAgent`](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/periodicagent) | `runner` | work on a schedule, with delay compensation |
+| [`AsyncAgent`](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/asyncagent) | `async def routine` | many connections at once, with libraries that use `async` |
 | [`PoolAgent`](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/poolagent) | `setup` | a *group* of collaborating agents supervised by an inner orchestrator |
+| [`ProgramAgent`](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/programagent) | `command` | a program that is not written in Python |
 
 Every type drives your hook from a `@final` method you must not override —
-`LoopingAgent.execute`, `PeriodicAgent.cycle`, `PoolAgent.runner` — so
-implement the one named in the table. A `PoolAgent` applies its child workloads in
-`setup` and can observe each supervision pass through `pre_runner` and
-`post_runner`.
+`ConsumerAgent.execute`, `LoopingAgent.execute`, `PeriodicAgent.cycle`,
+`AsyncAgent.execute`, `PoolAgent.runner`, `ProgramAgent.execute` — so implement
+the one named in the table. A `PoolAgent` applies its child workloads in `setup`
+and can observe each supervision pass through `pre_runner` and `post_runner`.
 
 * * *
 
@@ -163,7 +159,7 @@ plugins wrap the ZeroMQ patterns — `ZeroMQPair`, `ZeroMQPubSub`,
 for serving several sockets at once.
 
 ``` python
-from PyOrchestrate.agent import LoopingProcessAgent, PeriodicProcessAgent
+from PyOrchestrate.agent import ConsumerProcessAgent, PeriodicProcessAgent
 from PyOrchestrate.plugins import SocketType, ZeroMQPubSub
 
 
@@ -181,31 +177,27 @@ class Publisher(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        super().runner()
-
         self.plugin.zmq.send(f"Message {self.config.counter}".encode())
         self.config.counter += 1
 
     def on_close(self):
-        super().on_close()
-
         self.plugin.zmq.send(b"END")
 
 
-class Subscriber(LoopingProcessAgent):
+class Subscriber(ConsumerProcessAgent[bytes]):
 
-    class Plugin(LoopingProcessAgent.Plugin):
+    class Plugin(ConsumerProcessAgent.Plugin):
         zmq = ZeroMQPubSub("tcp://localhost:5556", SocketType.SUB)
 
     plugin: Plugin
 
-    def cycle(self):
-        super().cycle()
+    def receive(self, timeout):
+        return self.plugin.zmq.recv(timeout=timeout)
 
-        message = self.plugin.zmq.recv().decode()
-        self.logger.info(f"Received: {message}")
+    def handle(self, message):
+        self.logger.info(f"Received: {message.decode()}")
 
-        if message == "END":
+        if message == b"END":
             self.stop()
 ```
 

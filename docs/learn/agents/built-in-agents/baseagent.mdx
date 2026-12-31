@@ -21,17 +21,6 @@ You can create a custom agent by inheriting from the `BaseProcessAgent` or `Base
 | [on_stop](#on_stop) | Implement custom logic during external shutdown request. | Optional :orange_circle: |
 | [on_close](#on_close) | Implement custom logic during the agent’s shutdown. | Optional :orange_circle: |
 
-<Tip title="Important">
-Make sure to call the parent method **for each overridden** method.
-
-```python{3}
-class CustomAgent(BaseProcessAgent):
-    def setup(self):
-        super().setup()
-        # Custom setup logic
-```
-</Tip>
-
 ## Inheritance
 
 The `BaseProcessAgent` and `BaseThreadAgent` classes inherit from the `BaseAgent` class.
@@ -167,11 +156,7 @@ Marked as `@final` to prevent overriding in derived class ensuring that the core
 This method is called before the agent starts running. It can be overridden to perform any setup operations required by the agent.
 
 <Tip title="Control Events">
-The setup method waits for the `control_events.setup_event` to be triggered, giving external systems the ability to manage when the setup phase starts.
-</Tip>
-
-<Tip>
-Be sure to call the parent method if you override it.
+The setup phase waits for the `control_events.setup_event` to be triggered, giving external systems the ability to manage when the setup phase starts.
 </Tip>
 
 ### execute
@@ -181,10 +166,6 @@ Be sure to call the parent method if you override it.
 ```
 
 This method is called by the `run()` method to execute the core logic of the agent. It must be overridden by the derived class to define the agent's behavior.
-
-<Tip>
-Be sure to call the parent method.
-</Tip>
 
 ### stop
 
@@ -213,9 +194,9 @@ To implement custom logic during the agent’s shutdown, override the [on_stop](
 This method is called when the agent is stopped. It can be overridden to implement custom logic during the agent’s shutdown.
 
 <Warning title="It does not run inside the agent">
-`on_stop()` is called by whoever calls `stop()`, which on the orchestrator path is the orchestrator itself — a different **thread** for a thread agent, and a different **process** for a process agent. In the process case it runs against a copy: closing a handle or setting an attribute on `self` there has no effect on the agent that is actually running.
+`on_stop()` is called by whoever calls `stop()`, which on the orchestrator path is the orchestrator itself — a different **thread** for a thread agent, and a different **process** for a process agent. In the process case it runs against a copy: closing a handle or setting an attribute on `self` there has no effect on the agent that is actually running, and what it sends with `report_progress()` or `send_message()` is dropped, with a warning on the console. Send it from `on_close()`.
 
-Put cleanup that must happen inside the agent in [on_close](#on_close), which runs in the agent's own context at the end of its lifecycle, or have the agent react to `control_events.stop_event` itself.
+Put cleanup that must happen inside the agent in [on_close](#on_close), which runs in the agent's own context at the end of its lifecycle, or have the agent look at `self.stopping`.
 </Warning>
 
 ### on_close
@@ -293,7 +274,6 @@ class TemperatureMonitorAgent(BaseProcessAgent):
         """
         Ensure the CSV data file exists. If not, create it with sample data.
         """
-        super().setup()
 
         if not os.path.exists(self.config.data_file):
             self.logger.warning("File not found. Creating an empty file.")
@@ -306,7 +286,6 @@ class TemperatureMonitorAgent(BaseProcessAgent):
         """
         Monitor the CSV file for temperature values exceeding the threshold.
         """
-        super().execute()
 
         temp = random.uniform(20.0, 40.0)
         with open(self.config.data_file, "a", newline="") as csvfile:
@@ -325,7 +304,7 @@ class TemperatureMonitorAgent(BaseProcessAgent):
 ## Check your agent
 
 While it runs, `pyorchestrate agents` shows which of these methods a class uses and what
-to correct in it, such as a `super()` that is missing. See
+to correct in it. See
 [`agents`](/cli/runtime-commands#agents).
 
 ## Advanced Usage

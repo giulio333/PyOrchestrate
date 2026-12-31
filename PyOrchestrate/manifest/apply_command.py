@@ -3,10 +3,16 @@
 import argparse
 from collections.abc import Mapping
 import json
-import sys
 from time import monotonic, sleep
 from typing import Any
 
+from PyOrchestrate._cli_address import (
+    answers,
+    find_address,
+    show_unreachable,
+    warn_of_manifest,
+)
+from PyOrchestrate._cli_screen import show_failure
 from PyOrchestrate.client import OrchestratorUnavailable, request
 from PyOrchestrate.manifest.yaml_loader import load_manifest
 
@@ -28,8 +34,7 @@ def _send(address: str, document: Mapping[str, object], options: dict) -> dict:
         request(address, "commands", sender="cli", timeout=_ANSWER_TIMEOUT)
     except OrchestratorUnavailable as error:
         raise RuntimeError(
-            f"Cannot connect to ZMQ address {address}. "
-            "Is the orchestrator running with command interface enabled?"
+            f"No answer from {address} within {_ANSWER_TIMEOUT:g} s"
         ) from error
     try:
         return _call(address, "apply_manifest", [document, options], _APPLY_TIMEOUT)
@@ -96,21 +101,26 @@ def execute_apply(args: argparse.Namespace) -> int:
     """Carry out ``apply`` and return the exit status."""
     try:
         document = load_manifest(args.file)
+        address = find_address(args.socket, args.file)
+        warn_of_manifest(address)
+        if not answers(address.url):
+            show_unreachable(address, error=True)
+            return 1
         options = {
             "dry_run": args.dry_run,
             "prune": args.prune,
             "expected_generation": args.if_generation,
         }
-        result = _send(args.socket, document, options)
+        result = _send(address.url, document, options)
         table = args.format == "table"
         print(_format(result) if table else json.dumps(result, indent=2), flush=True)
         if args.wait is not None and not args.dry_run:
             deployments = document.get("deployments", {})
             assert isinstance(deployments, dict)  # accepted by the orchestrator
-            _wait(args.socket, list(deployments), args.wait)
+            _wait(address.url, list(deployments), args.wait)
             if table and deployments:
                 print("Every Deployment is ready")
     except Exception as error:
-        print(f"Error: {error}", file=sys.stderr)
+        show_failure(str(error), error=True)
         return 1
     return 0

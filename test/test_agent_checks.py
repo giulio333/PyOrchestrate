@@ -10,19 +10,26 @@ from pathlib import Path
 import sys
 from threading import Thread
 import time
+from types import FunctionType
 
 import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, Orchestrator
 from PyOrchestrate.core.agent import (
+    AsyncProcessAgent,
+    AsyncThreadAgent,
     BaseProcessAgent,
     BaseThreadAgent,
+    ConsumerProcessAgent,
+    ConsumerThreadAgent,
     LoopingProcessAgent,
     LoopingThreadAgent,
     PeriodicProcessAgent,
     PeriodicThreadAgent,
     PoolProcessAgent,
     PoolThreadAgent,
+    ProgramProcessAgent,
+    ProgramThreadAgent,
 )
 from PyOrchestrate.core.agent.base_agent import BaseAgent
 from PyOrchestrate.core.agent.checks import (
@@ -41,7 +48,22 @@ from test.test_workload_lifecycle import wait_for
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 FINAL = "final-overridden"
-SUPER = "super-not-called"
+TEMPLATES = [
+    AsyncThreadAgent,
+    BaseThreadAgent,
+    ConsumerThreadAgent,
+    LoopingThreadAgent,
+    PeriodicThreadAgent,
+    PoolThreadAgent,
+    ProgramThreadAgent,
+    AsyncProcessAgent,
+    BaseProcessAgent,
+    ConsumerProcessAgent,
+    LoopingProcessAgent,
+    PeriodicProcessAgent,
+    PoolProcessAgent,
+    ProgramProcessAgent,
+]
 
 
 def bare(function):
@@ -68,9 +90,21 @@ def works(self) -> None:
     BaseAgent.execute(self)
 
 
+def like(template: type, name: str, function: FunctionType) -> object:
+    """The function, as a coroutine if the template wants that method so."""
+    if not inspect.iscoroutinefunction(getattr(template, name)):
+        return function
+
+    async def method(self) -> None: ...
+
+    method.__doc__ = function.__doc__
+    return method
+
+
 def agent(template: type, **members: object) -> type:
     """An agent of a template with these members, and the work it has to have."""
-    work = {hook.name: works for hook in template_of(template).hooks if hook.required}
+    needed = [hook.name for hook in template_of(template).hooks if hook.required]
+    work = {name: like(template, name, works) for name in needed}
     return type("Made", (template,), {**work, **members})
 
 
@@ -83,82 +117,41 @@ def only(cls: type) -> Check:
     return check
 
 
-@pytest.mark.parametrize(
-    ("template", "method", "required"),
-    [
-        (PeriodicThreadAgent, "setup", True),
-        (PoolThreadAgent, "setup", True),
-        (LoopingThreadAgent, "setup", True),
-        (BaseThreadAgent, "setup", True),
-        (BaseThreadAgent, "execute", True),
-        (PoolThreadAgent, "on_close", True),
-        (PeriodicThreadAgent, "on_close", False),
-        (PeriodicThreadAgent, "on_stop", False),
-        (PeriodicThreadAgent, "runner", False),
-        (LoopingThreadAgent, "cycle", False),
-        (PoolThreadAgent, "pre_runner", False),
-        (PoolThreadAgent, "post_runner", False),
-    ],
-)
-def test_super_is_required_only_where_the_template_does_something(
-    template, method, required
-):
-    cls = agent(template, **{method: silent})
-    assert found(cls) == ([("mistake", SUPER)] if required else [])
-
-
-@pytest.mark.parametrize(
-    "template",
-    [
-        BaseProcessAgent,
-        LoopingProcessAgent,
-        PeriodicProcessAgent,
-        PoolProcessAgent,
-    ],
-)
-def test_setup_requires_super_in_a_process_too(template):
-    assert found(agent(template, setup=silent)) == [("mistake", SUPER)]
-
-
-def test_the_text_says_that_the_call_is_required():
-    check = only(agent(PeriodicThreadAgent, setup=silent))
-    assert check.title == "setup() does not call super().setup()"
-    assert check.text == "The call is required: the template does its part in setup()."
-    assert check.method == "setup"
-    assert (check.file, check.line) == (
-        "test_agent_checks.py",
-        silent.__code__.co_firstlineno,
-    )
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_a_hook_does_not_have_to_call_super(template):
+    for hook in template_of(template).hooks:
+        method = like(template, hook.name, silent)
+        assert found(agent(template, **{hook.name: method})) == []
 
 
 class CallsSuper(PeriodicThreadAgent):
-    def setup(self) -> None:
-        super().setup()
+    def cycle(self) -> None:  # type: ignore[misc]
+        super().cycle()
 
     def runner(self) -> None:
         super().runner()
 
 
 class CallsByName(PeriodicThreadAgent):
-    def setup(self) -> None:
-        PeriodicAgent.setup(self)
+    def cycle(self) -> None:  # type: ignore[misc]
+        PeriodicAgent.cycle(self)
 
     def runner(self) -> None:
         super().runner()
 
 
 class CallsWithGetattr(PeriodicThreadAgent):
-    def setup(self) -> None:
-        getattr(super(), "setup")()
+    def cycle(self) -> None:  # type: ignore[misc]
+        getattr(super(), "cycle")()
 
     def runner(self) -> None:
         super().runner()
 
 
 class CallsInside(PeriodicThreadAgent):
-    def setup(self) -> None:
+    def cycle(self) -> None:  # type: ignore[misc]
         def later() -> None:
-            super(CallsInside, self).setup()
+            super(CallsInside, self).cycle()
 
         later()
 
@@ -169,8 +162,8 @@ class CallsInside(PeriodicThreadAgent):
 class CallsUnderDecorators(PeriodicThreadAgent):
     @bare
     @wrapped
-    def setup(self) -> None:
-        super().setup()
+    def cycle(self) -> None:  # type: ignore[misc]
+        super().cycle()
 
     def runner(self) -> None:
         super().runner()
@@ -181,42 +174,42 @@ class CallsUnderDecorators(PeriodicThreadAgent):
     [CallsSuper, CallsByName, CallsWithGetattr, CallsInside, CallsUnderDecorators],
 )
 def test_a_call_is_found_however_it_is_written(cls):
-    assert found(cls) == []
+    assert found(cls) == [("warning", FINAL)]
 
 
 @pytest.mark.parametrize("decorator", [bare, wrapped])
 def test_a_missing_call_is_seen_under_a_decorator(decorator):
-    cls = agent(PeriodicThreadAgent, setup=decorator(silent))
-    assert found(cls) == [("mistake", SUPER)]
+    cls = agent(PeriodicThreadAgent, cycle=decorator(silent))
+    assert found(cls) == [("mistake", FINAL)]
 
 
 def test_a_docstring_that_names_the_method_is_not_a_call():
     class Says(CallsSuper):
-        def setup(self) -> None:
-            "Call setup of the template, later."
+        def cycle(self) -> None:  # type: ignore[misc]
+            "Call cycle of the template, later."
 
-    assert found(Says) == [("mistake", SUPER)]
+    assert found(Says) == [("mistake", FINAL)]
 
 
 def test_what_is_not_a_plain_function_is_not_judged():
-    cls = agent(PeriodicThreadAgent, setup=functools.partialmethod(silent))
+    cls = agent(PeriodicThreadAgent, cycle=functools.partialmethod(silent))
     assert found(cls) == []
 
 
 def test_the_chain_is_followed_to_where_it_breaks():
-    broken = agent(PeriodicThreadAgent, setup=silent)
+    broken = agent(PeriodicThreadAgent, cycle=silent)
 
     class Leaf(broken):  # type: ignore[misc, valid-type]
-        def setup(self) -> None:
-            super().setup()
+        def cycle(self) -> None:
+            super().cycle()
 
     assert only(Leaf).line == silent.__code__.co_firstlineno
 
     class Covers(CallsSuper):
-        def setup(self) -> None:
+        def cycle(self) -> None:  # type: ignore[misc]
             self.ready = True
 
-    assert only(Covers).line == Covers.setup.__code__.co_firstlineno
+    assert only(Covers).line == Covers.cycle.__code__.co_firstlineno
 
 
 def test_a_final_method_overridden():
@@ -246,8 +239,11 @@ def test_a_final_method_overridden():
     [
         (PeriodicThreadAgent, "validate_config", "a @check method on Config"),
         (PeriodicThreadAgent, "stop", "on_stop()"),
+        (AsyncThreadAgent, "execute", "routine()"),
+        (ConsumerThreadAgent, "execute", "handle()"),
         (LoopingThreadAgent, "execute", "cycle()"),
         (PoolThreadAgent, "runner", "pre_runner()"),
+        (ProgramThreadAgent, "execute", "command()"),
     ],
 )
 def test_a_final_method_says_where_the_code_goes(template, method, hint):
@@ -312,17 +308,14 @@ def test_config_texts():
     )
 
 
-def test_config_of_a_base_agent_loses_nothing():
+@pytest.mark.parametrize(
+    "template", [AsyncThreadAgent, BaseThreadAgent, ProgramThreadAgent]
+)
+def test_config_of_a_template_without_settings_loses_nothing(template):
     class Plain(BaseClass.Config):
         zone: str = "a"
 
-    class Works(BaseThreadAgent):
-        Config = Plain
-
-        def execute(self) -> None:
-            super().execute()
-
-    assert found(Works) == []
+    assert found(agent(template, Config=Plain)) == []
 
 
 class Bare(PeriodicThreadAgent):
@@ -395,7 +388,7 @@ def test_config_and_plugin_are_to_be_annotated():
 
 
 def test_worst_first_and_part_of_the_description():
-    cls = agent(PeriodicThreadAgent, setup=silent, Config=Complete)
+    cls = agent(PeriodicThreadAgent, cycle=silent, Config=Complete)
     levels = [check.level for check in check_agent_class(cls)]
     assert levels == ["mistake", "warning", "tip", "tip"]
     assert describe_agent_class(cls).checks == check_agent_class(cls)
@@ -449,14 +442,6 @@ class NeverWorks(PeriodicThreadAgent):
         NeverWorks.worked = True
 
 
-class NoTimer(PeriodicThreadAgent):
-    def setup(self) -> None:
-        return None
-
-    def runner(self) -> None:
-        super().runner()
-
-
 class CycleWithSuper(PeriodicThreadAgent):
     class Config(PeriodicThreadAgent.Config):
         execution_interval: float = 0.01
@@ -481,6 +466,16 @@ class NoSettings(PeriodicThreadAgent):
 class Quick(PeriodicThreadAgent.Config):
     execution_interval: float = 0.01
     limit: int = 1
+
+
+class NeverCallsSuper(PeriodicThreadAgent):
+    Config = Quick
+
+    def setup(self) -> None:
+        self.net = "open"
+
+    def runner(self) -> None:
+        assert self.net == "open"
 
 
 class NetMixin:
@@ -596,6 +591,7 @@ class MixinAfter(PeriodicThreadAgent, NeverUsed):
 
 
 CORRECT = [
+    NeverCallsSuper,
     CallsBothParents,
     SkipsABase,
     CallsFromItsOwnMethod,
@@ -612,7 +608,6 @@ def engine() -> Iterator[Orchestrator]:
         Orchestrator.Config(
             run_mode=RunMode.DAEMON,
             max_workers=8,
-            check_interval=0.1,
             enable_command_interface=False,
         )
     )
@@ -704,13 +699,10 @@ def test_engine_agrees(engine):
     assert [c.level for c in check_agent_class(NeverWorks)][0] == "mistake"
     engine.apply(DeploymentSpec("never-works", NeverWorks, 1))
     engine.apply(DeploymentSpec("no-settings", NoSettings, 1))
-    engine.apply(JobSpec("no-timer", NoTimer))
     engine.apply(JobSpec("with-super", CycleWithSuper))
     wait_for(lambda: engine.workload("never-works").ready == 1)
-    wait_for(lambda: engine.workload("no-timer").result is not None)
     wait_for(lambda: engine.workload("with-super").result is not None)
     wait_for(lambda: engine.workload("no-settings").attempts_started >= 2)
-    assert engine.workload("no-timer").result is OutcomeKind.FAILED
     assert engine.workload("with-super").result is OutcomeKind.SUCCEEDED
     assert "execution_interval" in (engine.workload("no-settings").reason or "")
     assert not NeverWorks.worked

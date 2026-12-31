@@ -4,8 +4,8 @@
     python examples/single_file/interfaces/web_interface_example.py --port 8001   # if 8000 is taken
 
 It needs the web extra, and the manifest one for the settings and the Manifest
-page: ``pip install "PyOrchestrate[web,manifest]"``. Open the address
-it prints, and stop both with Ctrl-C.
+page: ``pip install "PyOrchestrate[web,manifest] @ git+https://github.com/giulio333/PyOrchestrate.git"``.
+Open the address it prints, and stop both with Ctrl-C.
 """
 
 import argparse
@@ -22,16 +22,14 @@ class Collector(BaseThreadAgent):
     """A replica that works until it is told to stop."""
 
     def execute(self):
-        super().execute()
-        self.control_events.stop_event.wait()
+        self.wait_for_stop()
 
 
 class Sensor(BaseThreadAgent):
     """A replica that loses its connection now and then, and is replaced."""
 
     def execute(self):
-        super().execute()
-        if not self.control_events.stop_event.wait(random.uniform(20, 60)):
+        if not self.wait_for_stop(random.uniform(20, 60)):
             raise RuntimeError("connection lost")
 
 
@@ -39,16 +37,14 @@ class Report(BaseThreadAgent):
     """A Job that succeeds after a few seconds."""
 
     def execute(self):
-        super().execute()
-        self.control_events.stop_event.wait(5)
+        self.wait_for_stop(5)
 
 
 class Cleanup(BaseThreadAgent):
     """A Job that fails."""
 
     def execute(self):
-        super().execute()
-        self.control_events.stop_event.wait(3)
+        self.wait_for_stop(3)
         raise RuntimeError("disk full")
 
 
@@ -65,14 +61,12 @@ def main() -> None:
     port = parser.parse_args().port
 
     engine = Orchestrator(
-        Orchestrator.Config(
-            # Stay up also with no workload left, until Ctrl-C.
-            run_mode=RunMode.DAEMON,
-            command_zmq_address=ORCHESTRATOR_ADDRESS,
-            max_workers=12,
-            # Every command, so the console can scale and cancel.
-            allowed_commands="development",
-        )
+        # Stay up also with no workload left, until Ctrl-C.
+        run_mode=RunMode.DAEMON,
+        command_zmq_address=ORCHESTRATOR_ADDRESS,
+        max_workers=12,
+        # Every command, so the console can scale and cancel.
+        allowed_commands="development",
     )
     server = PyOrchestrateWebServer(
         WebServerConfig(port=port, socket_path=ORCHESTRATOR_ADDRESS, allow_control=True)

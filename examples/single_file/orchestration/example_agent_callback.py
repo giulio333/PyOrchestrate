@@ -25,7 +25,6 @@ class APIFetchAgent(BaseProcessAgent):
         """
         Agent initialization: logs the setup.
         """
-        super().setup()
         self.logger.info(f"Initializing APIFetchAgent with API: {self.config.api_url}")
         time.sleep(1)
 
@@ -34,7 +33,6 @@ class APIFetchAgent(BaseProcessAgent):
         Polls the external API and, if the keyword is found in the data,
         logs a warning.
         """
-        super().execute()
         self.logger.info(
             f"Starting API polling every {self.config.poll_interval} seconds for keyword: '{self.config.keyword}'"
         )
@@ -65,7 +63,6 @@ class APIFetchAgent(BaseProcessAgent):
         """
         Logs the termination of the agent.
         """
-        super().on_stop()
         self.logger.info("APIFetchAgent terminated.")
 
 
@@ -111,9 +108,6 @@ if __name__ == "__main__":
     orchestrator.register_event(OrchestratorEvent.AGENT_READY, on_agent_ready)
     orchestrator.register_event(OrchestratorEvent.AGENT_TERMINATED, on_agent_close)
 
-    # Apply workloads.
-    orchestrator.start()
-    orchestrator.apply(JobSpec("APIFetchAgent", APIFetchAgent))
-
-    # Waiting for agents to terminate
-    orchestrator.join()
+    # Apply workloads. The block ends when the agents have terminated.
+    with orchestrator:
+        orchestrator.apply(JobSpec("APIFetchAgent", APIFetchAgent))

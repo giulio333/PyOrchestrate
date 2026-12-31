@@ -1,4 +1,5 @@
 import hidden from '../../ui/hidden.module.css';
+import { Summary } from '../../ui/Summary';
 import styles from './Agents.module.css';
 import { firstParagraph, type Line, outline, spans } from './words';
 
@@ -40,7 +41,7 @@ export function Doc({ doc, of, otherwise, told = false }: {
             )}
             {rest && (
                 <details className={styles.more}>
-                    <summary aria-label={`More about ${of}`}>More</summary>
+                    <Summary name={`More about ${of}`}>More</Summary>
                     <div className={styles.rest}><Lines lines={outline(rest)} /></div>
                 </details>
             )}

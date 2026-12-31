@@ -9,13 +9,15 @@ import type { NodeId } from './model';
 import type { Part } from './parts';
 import type { Sentence } from './sentences';
 
-export function PartMark({ mark }: Pick<Part, 'mark'>) {
+export function PartMark({ mark, progress }: Pick<Part, 'mark' | 'progress'>) {
     if (mark === undefined) return null;
-    return typeof mark === 'string' ? <JobMark state={mark} /> : <ReplicaRing {...mark} />;
+    return typeof mark === 'string'
+        ? <JobMark state={mark} progress={progress} /> : <ReplicaRing {...mark} />;
 }
 
-function stateOf(mark: Part['mark']): string {
-    return typeof mark === 'object' ? `${mark.ready} of ${mark.desired} ready. ` : '';
+function stateOf({ mark, bad }: Part): string {
+    if (typeof mark !== 'object') return '';
+    return `${bad ? 'Failing, ' : ''}${mark.ready} of ${mark.desired} ready. `;
 }
 
 /** Two names where they are short, else one, and how many are left. */
@@ -31,7 +33,7 @@ function Offers({ names }: { names: string[] }) {
 }
 
 /** What is written on it. A part that leaves is drawn a little longer with this alone. */
-function Written({ part: { kind, name, more, mark, offers } }: { part: Part }) {
+function Written({ part: { kind, name, more, bad, mark, progress, offers } }: { part: Part }) {
     if (kind === 'service') {
         return (
             <>
@@ -44,12 +46,12 @@ function Written({ part: { kind, name, more, mark, offers } }: { part: Part }) {
         <>
             {mark !== undefined && (
                 <span className={typeof mark === 'string' ? styles.job : styles.ring}>
-                    <PartMark mark={mark} />
+                    <PartMark mark={mark} progress={progress} />
                 </span>
             )}
             <span className={styles.text}>
                 <span className={styles.words}>{name}</span>
-                {more && <span className={styles.more}>{more}</span>}
+                {more && <span className={`${styles.more} ${bad ? styles.bad : ''}`}>{more}</span>}
                 {offers && offers.length > 0 && <Offers names={offers} />}
             </span>
         </>
@@ -80,7 +82,7 @@ interface PartNodeProps {
 export const PartNode = memo(function PartNode(
     { part, says, href, lit, kept, onPoint, onKeep }: PartNodeProps,
 ) {
-    const { id, called, mark, more } = part;
+    const { id, called, more } = part;
     // One that was already there when the page was opened does not come in.
     const [arrives] = useState(useSettled());
     const shared = {
@@ -88,7 +90,7 @@ export const PartNode = memo(function PartNode(
         style: placeOf(part),
         'data-lit': lit || undefined,
         'aria-label': called,
-        'aria-description': `${stateOf(mark) || (more && `${more}. `)}${says.title} ${says.more}`.trim()
+        'aria-description': `${stateOf(part) || (more && `${more}. `)}${says.title} ${says.more}`.trim()
             + (part.offers?.length ? ` Offers ${part.offers.join(', ')}.` : ''),
         onPointerEnter: ({ clientX, clientY }: { clientX: number; clientY: number }) =>
             onPoint(id, 'pointer', `${clientX} ${clientY}`),

@@ -16,14 +16,23 @@ Each built-in agent has a single page, under Learn. They are the canonical refer
   <Card title="BaseAgent" icon="box" href="/learn/agents/built-in-agents/baseagent">
     The foundation of every agent: lifecycle, `run()`, and the methods you override.
   </Card>
+  <Card title="ConsumerAgent" icon="inbox" href="/learn/agents/built-in-agents/consumeragent">
+    One message at a time, with a wait that a stop can end.
+  </Card>
   <Card title="LoopingAgent" icon="repeat" href="/learn/agents/built-in-agents/loopingagent">
     Continuous execution until stopped or until a limit is reached.
   </Card>
   <Card title="PeriodicAgent" icon="timer" href="/learn/agents/built-in-agents/periodicagent">
     A LoopingAgent on a fixed interval, with optional delay compensation.
   </Card>
+  <Card title="AsyncAgent" icon="cable" href="/learn/agents/built-in-agents/asyncagent">
+    A coroutine in an event loop, cancelled when the agent is asked to stop.
+  </Card>
   <Card title="PoolAgent" icon="network" href="/learn/agents/built-in-agents/poolagent">
     An agent that owns an orchestrator of its own and supervises a group of child agents.
+  </Card>
+  <Card title="ProgramAgent" icon="terminal" href="/learn/agents/built-in-agents/programagent">
+    Runs a program that is not written in Python, and ends with it.
   </Card>
 </CardGroup>
 

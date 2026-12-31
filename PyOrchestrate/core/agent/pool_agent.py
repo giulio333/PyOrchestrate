@@ -77,7 +77,7 @@ class PoolAgent(PeriodicAgent):
     """
     Pool agent class.
 
-    This agent is an orchestrator of BaseThreadAgent instances.
+    This agent supervises the workloads of its config through an orchestrator of its own.
     """
 
     Config: TypeAlias = PoolAgentConfig
@@ -86,10 +86,11 @@ class PoolAgent(PeriodicAgent):
         super().__init__(name=name, **kwargs)
 
         self._orchestrator: Orchestrator | None = None
+        self._pyorchestrate_closed = False
 
-    def setup(self):
+    def _pyorchestrate_open(self) -> None:
         """
-        Set up the PoolAgent.
+        Start the inner orchestrator, with the child workloads.
 
         Notes:
             The inner engine publishes its ConfigMaps before applying child
@@ -99,12 +100,10 @@ class PoolAgent(PeriodicAgent):
             one, the command interface is disabled: its default address is the same the
             parent orchestrator already binds, and every pool would die on startup with
             "Address already in use".
-
-        Warnings:
-            You can override this method to add custom setup logic but remember to call super().setup() to ensure the
-            agent is correctly initialized.
         """
-        super().setup()
+        super()._pyorchestrate_open()
+        if self._orchestrator is not None:
+            return
 
         self._orchestrator = Orchestrator(
             name=self.name,
@@ -131,7 +130,7 @@ class PoolAgent(PeriodicAgent):
             return
         self.post_runner()
 
-    def on_close(self):
+    def _pyorchestrate_close(self) -> None:
         """
         Shut the inner orchestrator down when the pool itself is closing.
 
@@ -142,16 +141,13 @@ class PoolAgent(PeriodicAgent):
             non-daemon threads in the same process, so they outlived the whole
             application, and the inner message router, event executor and
             sockets were never released either.
-
-        Warnings:
-            When overriding, call `super().on_close()` or the pool's agents are
-            left behind.
         """
-        super().on_close()
+        super()._pyorchestrate_close()
 
-        if self._orchestrator is None:
-            # setup() never got far enough to build one.
+        if self._orchestrator is None or self._pyorchestrate_closed:
+            # setup() never got far enough to build one, or on_close() did it.
             return
+        self._pyorchestrate_closed = True
 
         try:
             survivors = self._orchestrator.shutdown()
@@ -181,6 +177,9 @@ class PoolAgent(PeriodicAgent):
 
     @property
     def orchestrator(self) -> Orchestrator:
+        """The inner orchestrator, from `setup()` on."""
+        if self._pyorchestrate_in_setup:
+            self._pyorchestrate_open()
         if self._orchestrator is None:
             raise RuntimeError("Orchestrator is not initialized")
         return self._orchestrator

@@ -4,7 +4,6 @@ import { Link } from 'react-router';
 import { useStatus } from '../../api/queries';
 import type { EngineState } from '../../api/state';
 import type { ClassEntry, ClassesAnswer, EngineStatus } from '../../api/types';
-import { Chip } from '../../ui/Chip';
 import { Headline } from '../../ui/Headline';
 import { WorkloadRow } from '../../ui/WorkloadRow';
 import { HowToStart } from '../HowToStart';
@@ -13,7 +12,7 @@ import pages from '../Overview.module.css';
 import workload from '../Workload.module.css';
 import styles from './Agents.module.css';
 import {
-    agentHref, classesNote, connections, firstParagraph, namedAmong, orderClasses, outcome,
+    agentHref, classesNote, firstParagraph, namedAmong, orderClasses, outcome,
 } from './words';
 
 export function ClassRow({ entry, name, alone }: {
@@ -41,47 +40,6 @@ function Classes({ classes }: { classes: ClassEntry[] }) {
                     <ClassRow key={entry.id} entry={entry} name={named(entry)}
                         alone={alone(entry.id)} />
                 ))}
-            </div>
-        </section>
-    );
-}
-
-function Connections({ answer }: { answer: ClassesAnswer }) {
-    const named = namedAmong(answer.classes);
-    const rows = connections(answer).map(item => ({
-        ...item, cells: [
-            item.route, item.service, item.workload, item.entry ? named(item.entry) : '',
-        ],
-    }));
-    // Without Routes, or Services either, the columns for them say nothing.
-    const columns = ['Route', 'Service', 'Workload', 'Class']
-        .map((title, at) => ({ title, at }))
-        .filter(({ at }) => at > 1 || rows.some(row => row.cells[at]));
-    return (
-        <section className={styles.section} aria-labelledby="connections">
-            <h2 id="connections" className={pages.heading}>How they are connected</h2>
-            <div className={styles.scroll}>
-                <table className={styles.paths} aria-labelledby="connections">
-                    <thead>
-                        <tr>
-                            {columns.map(({ title }) => <th key={title} scope="col">{title}</th>)}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {rows.map(({ cells, older, missing }) => (
-                            <tr key={JSON.stringify([cells, older])}>
-                                {columns.map(({ title, at }) => (
-                                    <td key={title} className={
-                                        cells[at] && cells[at - 1] ? styles.reached : undefined}>
-                                        <span className={missing && !cells[at + 1]
-                                            ? styles.soft : undefined}>{cells[at]}</span>
-                                        {older && at === 3 && <> <Chip>{older}</Chip></>}
-                                    </td>
-                                ))}
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
             </div>
         </section>
     );
@@ -146,7 +104,14 @@ export function List({ data, answer, error }: {
         below = <HowToStart />;
     } else if (answer) {
         fact = `${classes.length} ${classes.length === 1 ? 'class' : 'classes'} in use`;
-        below = <><Classes classes={classes} /><Connections answer={answer} /></>;
+        below = (
+            <>
+                <Classes classes={classes} />
+                <p className={styles.map}>
+                    <Link className={workload.edit} to="/map">See how they are connected</Link>
+                </p>
+            </>
+        );
     }
     return (
         <div className={pages.columns}>

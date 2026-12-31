@@ -26,20 +26,17 @@ class EmptyReport(Exception):
 
 class Report(BaseThreadAgent):
     def execute(self) -> None:
-        super().execute()
         raise EmptyReport("no rows to write")
 
 
-orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-orchestrator.start()
-orchestrator.apply(JobSpec("report", Report, max_attempts=2))
-orchestrator.join()
+with Orchestrator(enable_command_interface=False) as orchestrator:
+    orchestrator.apply(JobSpec("report", Report, max_attempts=2))
 
 job = orchestrator.workload("report")
 print(job.result, job.attempts_started, job.reason)
 ```
 
-`join()` returns normally: it does not raise the exception of the agent. The last
+The `with` block ends normally: it does not raise the exception of the agent. The last
 line prints:
 
 ```text
@@ -67,7 +64,6 @@ from PyOrchestrate.agent import PeriodicThreadAgent
 
 class Sensor(PeriodicThreadAgent):
     def runner(self) -> None:
-        super().runner()
         try:
             self.read()
         except ConnectionError as error:
@@ -94,12 +90,11 @@ from PyOrchestrate.agent import BaseProcessAgent, NonRecoverableException
 
 class Import(BaseProcessAgent):
     def setup(self) -> None:
-        super().setup()
         if not Path("data.csv").exists():
             raise NonRecoverableException("data.csv is missing")
 
     def execute(self) -> None:
-        super().execute()
+        """Import the rows here."""
 ```
 
 A Job with this agent fails at its first attempt, whatever `max_attempts` says.
@@ -111,7 +106,9 @@ Deployment replaces the replica, as after any failure.
 | Method | Effect of the exception |
 | --- | --- |
 | `__init__()` | The attempt fails before the agent starts. |
-| `setup()`, `execute()`, `cycle()`, `runner()`, `pre_runner()`, `post_runner()` | The attempt fails. |
+| `setup()`, `execute()`, `cycle()`, `runner()`, `routine()`, `pre_runner()`, `post_runner()` | The attempt fails. |
+| `receive()`, `done()`, `failed()` of a [ConsumerAgent](/learn/agents/built-in-agents/consumeragent#when-something-goes-wrong) | The attempt fails. |
+| `handle()` of a ConsumerAgent | The error is logged and the agent goes on with the next message. A `NonRecoverableException` fails the attempt. |
 | `on_close()` | An attempt that had succeeded fails. After a failure, `reason` keeps the first exception. |
 | `on_stop()` | When the orchestrator stops the agent, the error is logged and the stop goes on. |
 | A [capability](/learn/agents/capabilities) | The caller gets the error and the agent keeps running. |

@@ -54,13 +54,16 @@ test.describe('agents that report a state', () => {
         expect(found).toEqual([]);
     });
 
-    test('have the columns of the replicas, above', async ({ page, console }) => {
+    test('start where the replicas do, and end there', async ({ page, console }) => {
         await page.goto(`${console.url}/workloads/lone`);
         await expect(rows(page)).toHaveCount(1);
-        const lefts = (name: string) => page.getByRole('table', { name })
-            .locator('thead th').evaluateAll(cells =>
-                cells.map(cell => Math.round(cell.getBoundingClientRect().left)));
-        expect(await lefts('Reported state')).toEqual(await lefts('Replicas'));
+        const ends = (name: string) => page.getByRole('table', { name })
+            .locator('thead th').evaluateAll(cells => {
+                const [first, last] = [cells[0]!, cells.at(-1)!];
+                return [first.getBoundingClientRect().left, last.getBoundingClientRect().right]
+                    .map(Math.round);
+            });
+        expect(await ends('Reported state')).toEqual(await ends('Replicas'));
     });
 
     test('fit the page, without a figure on two lines', async ({ page, console }) => {

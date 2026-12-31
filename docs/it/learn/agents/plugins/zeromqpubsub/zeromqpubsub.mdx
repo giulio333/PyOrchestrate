@@ -28,7 +28,6 @@ class MyAgent(BaseProcessAgent):
     plugin: Plugin
 
     def execute(self):
-        super().execute()
         self.plugin.zmq.send("Hello, World!".encode())
 ```
 
@@ -49,19 +48,20 @@ Passare il topic come secondo argomento posizionale, `send(message, b"alerts")`,
 ### Esempio di subscriber
 
 ```python
-from PyOrchestrate.agent import PeriodicProcessAgent
+from PyOrchestrate.agent import ConsumerProcessAgent
 from PyOrchestrate.plugins import SocketType, ZeroMQPubSub
-import zmq
 
-class SubscriberAgent(PeriodicProcessAgent):
+class SubscriberAgent(ConsumerProcessAgent[bytes]):
 
-    class Plugin(PeriodicProcessAgent.Plugin):
+    class Plugin(ConsumerProcessAgent.Plugin):
         zmq = ZeroMQPubSub("tcp://localhost:5555", SocketType.SUB)
 
     plugin: Plugin
 
-    def runner(self):
-        message = self.plugin.zmq.recv()
+    def receive(self, timeout):
+        return self.plugin.zmq.recv(timeout=timeout)
+
+    def handle(self, message):
         self.logger.info(f"Received message: {message.decode()}")
 ```
 

@@ -84,7 +84,7 @@ function useRows(
     const others = ownCalls ? ownCalls.length : kept;
     const counts = useMemo(() => typeCounts(ofAgent, type, others), [ofAgent, type, others]);
     const rows = useMemo<Row[]>(() => (all
-        ? (ownCalls ?? matching(ofAgent, '', type)).map(item => ({ seq: item.seq, events: [item] }))
+        ? (ownCalls ?? matching(ofAgent, '', type)).map(item => ({ seq: item.seq, place: item.seq, events: [item] }))
         : about(told, agent)), [all, ofAgent, ownCalls, type, told, agent]);
     const size = useMemo(() => rows.reduce((sum, row) => sum + row.events.length, 0), [rows]);
     return { rows, size, counts, any: all ? kept > 0 || events.length > 0 : told.length > 0 };

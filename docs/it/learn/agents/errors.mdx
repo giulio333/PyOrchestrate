@@ -26,20 +26,17 @@ class EmptyReport(Exception):
 
 class Report(BaseThreadAgent):
     def execute(self) -> None:
-        super().execute()
         raise EmptyReport("no rows to write")
 
 
-orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-orchestrator.start()
-orchestrator.apply(JobSpec("report", Report, max_attempts=2))
-orchestrator.join()
+with Orchestrator(enable_command_interface=False) as orchestrator:
+    orchestrator.apply(JobSpec("report", Report, max_attempts=2))
 
 job = orchestrator.workload("report")
 print(job.result, job.attempts_started, job.reason)
 ```
 
-`join()` termina normalmente: non rilancia l'eccezione dell'agent. L'ultima riga
+Il blocco `with` termina normalmente: non rilancia l'eccezione dell'agent. L'ultima riga
 stampa:
 
 ```text
@@ -67,7 +64,6 @@ from PyOrchestrate.agent import PeriodicThreadAgent
 
 class Sensor(PeriodicThreadAgent):
     def runner(self) -> None:
-        super().runner()
         try:
             self.read()
         except ConnectionError as error:
@@ -94,12 +90,11 @@ from PyOrchestrate.agent import BaseProcessAgent, NonRecoverableException
 
 class Import(BaseProcessAgent):
     def setup(self) -> None:
-        super().setup()
         if not Path("data.csv").exists():
             raise NonRecoverableException("data.csv is missing")
 
     def execute(self) -> None:
-        super().execute()
+        """Import the rows here."""
 ```
 
 Un Job con questo agent fallisce al primo tentativo, qualunque sia `max_attempts`.
@@ -111,7 +106,9 @@ Un Deployment sostituisce la replica, come dopo qualsiasi fallimento.
 | Metodo | Effetto dell'eccezione |
 | --- | --- |
 | `__init__()` | Il tentativo fallisce prima che l'agent parta. |
-| `setup()`, `execute()`, `cycle()`, `runner()`, `pre_runner()`, `post_runner()` | Il tentativo fallisce. |
+| `setup()`, `execute()`, `cycle()`, `runner()`, `routine()`, `pre_runner()`, `post_runner()` | Il tentativo fallisce. |
+| `receive()`, `done()`, `failed()` di un [ConsumerAgent](/it/learn/agents/built-in-agents/consumeragent#quando-qualcosa-va-storto) | Il tentativo fallisce. |
+| `handle()` di un ConsumerAgent | L'errore va nel log e l'agent prosegue con il messaggio successivo. Una `NonRecoverableException` fa fallire il tentativo. |
 | `on_close()` | Un tentativo riuscito diventa fallito. Dopo un fallimento, `reason` conserva la prima eccezione. |
 | `on_stop()` | Quando è l'orchestrator a fermare l'agent, l'errore va nel log e l'arresto prosegue. |
 | Una [capability](/it/learn/agents/capabilities) | Il chiamante riceve l'errore e l'agent continua a funzionare. |

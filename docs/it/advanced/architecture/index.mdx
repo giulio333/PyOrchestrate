@@ -38,7 +38,8 @@ Per le singole responsabilità e i casi di errore, vedi i
 ## Configurazione e revisioni
 
 Un `AgentTemplate` indica la classe di agent, la configurazione e i plugin. Una spec che riceve
-solo la classe ne ricava un template, con i valori predefiniti della classe.
+la classe ne ricava un template, con `config`, `plugin` e `config_refs` passati accanto, o con i
+valori predefiniti della classe.
 Può collegare valori presi dalle [ConfigMap](/it/learn/orchestrator/config-maps). Applicare un
 workload risolve quei valori in una revisione del template; cambiare solo una ConfigMap non
 riavvia le istanze in esecuzione. Le istanze mantengono la revisione assegnata, anche mentre sono
@@ -104,7 +105,6 @@ flowchart TB
 
     T <--> LT <--> O <--> LB <--> B
 
-    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
     class LT,LB line
 ```
 
@@ -134,7 +134,9 @@ strada, così nulla può trattenerlo.
 ### Più chiamate da un solo chiamante
 
 `call_service` blocca il thread che la chiama finché non arriva il risultato. Per avere più
-chiamate in corso, un agent le fa da più thread.
+chiamate in corso, un agent le fa da più thread. In un
+[`AsyncAgent`](/it/learn/agents/built-in-agents/asyncagent) la chiamata si attende con `await`,
+quindi sono più task di un solo thread.
 
 Tutte le risposte tornano sulla linea dell'agent, e ognuna va alla chiamata che la attende, in
 qualunque ordine arrivino. In un agent basato su processo un thread legge la linea e le consegna; a
@@ -161,7 +163,6 @@ flowchart LR
     O --> R1[("<b>LINEA</b><br/>del barista 1")] --> B1["<b>barista 1</b><br/>al lavoro"]
     O --> R2[("<b>LINEA</b><br/>del barista 2")] --> B2["<b>barista 2</b><br/>al lavoro"]
 
-    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
     class S,R1,R2 line
 ```
 
@@ -179,8 +180,6 @@ flowchart LR
     O --> L[("<b>IN ATTESA</b><br/>richiesta della cassa 2")]
     L -.->|"quando il barista è libero"| R1
 
-    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
-    classDef waiting fill:#e5e7eb,stroke:#4b5563,color:#1f2937
     class S1,S2,R1 line
     class L waiting
 ```
@@ -203,7 +202,6 @@ flowchart LR
     O --> R2[("<b>LINEA</b><br/>del barista 2")] --> B2["<b>barista 2</b><br/>al lavoro"]
     O --> RN[("<b>LINEA</b><br/>del barista N")] --> BN["<b>barista N</b><br/>al lavoro"]
 
-    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
     class S1,S2,SN,R1,R2,RN line
 ```
 
@@ -219,7 +217,6 @@ flowchart LR
     O --> P2[("<b>LINEA</b><br/>della cassa 2")] --> T2["<b>cassa 2</b>"]
     O --> PN[("<b>LINEA</b><br/>della cassa N")] --> TN["<b>cassa N</b>"]
 
-    classDef line fill:#fde68a,stroke:#b45309,color:#1f2937
     class S1,S2,SN,P1,P2,PN line
 ```
 

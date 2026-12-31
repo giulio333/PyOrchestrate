@@ -24,7 +24,6 @@ class FileSendAgent(PeriodicProcessAgent):
     config: Config
 
     def setup(self) -> None:
-        super().setup()
         # Configure the ZeroMQ plugin in PUB mode and bind it to tcp://0.0.0.0:5555
         self.socket = ZeroMQPubSub("tcp://0.0.0.0:5555", zmq.PUB)
         self.socket.initialize()
@@ -39,7 +38,6 @@ class FileSendAgent(PeriodicProcessAgent):
         self.finished = False
 
     def runner(self) -> None:
-        super().runner()
         # If the file is not opened or we have finished reading it, do nothing
         if self.file is None or self.finished:
             return
@@ -82,7 +80,6 @@ class FileReceiveAgent(PeriodicProcessAgent):
     config: Config
 
     def setup(self) -> None:
-        super().setup()
         # Configure the ZeroMQ plugin in SUB mode and connect to the publisher
         self.socket = ZeroMQPubSub("tcp://localhost:5555", zmq.SUB)
         self.socket.initialize()
@@ -95,14 +92,11 @@ class FileReceiveAgent(PeriodicProcessAgent):
             self.file = None
 
     def runner(self) -> None:
-        super().runner()
         if self.file is None:
             return
 
-        try:
-            message = self.socket.recv()
-        except zmq.Again:
-            message = None
+        # Not without a limit: the agent could not stop while it waits.
+        message = self.socket.recv(timeout=0.5)
 
         if message is not None:
             # If the file complete signal is received, close the file and log
@@ -142,12 +136,7 @@ if __name__ == "__main__":
     multiprocessing.set_start_method("spawn")
 
     # Orchestrator initialization
-    orchestrator = Orchestrator(Orchestrator.Config(enable_command_interface=False))
-
-    # Apply workloads.
-    orchestrator.start()
-    orchestrator.apply(JobSpec("FileSendAgent", FileSendAgent))
-    orchestrator.apply(JobSpec("FileReceiveAgent", FileReceiveAgent))
-
-    # Waiting for agents to terminate
-    orchestrator.join()
+    with Orchestrator(enable_command_interface=False) as orchestrator:
+        # Apply workloads.
+        orchestrator.apply(JobSpec("FileSendAgent", FileSendAgent))
+        orchestrator.apply(JobSpec("FileReceiveAgent", FileReceiveAgent))

@@ -1,0 +1,111 @@
+---
+title: "ProgramAgent"
+description: "Run a program that is not written in Python as a Job or a Deployment."
+---
+
+A ProgramAgent runs a program that is not written in Python, such as `ffmpeg`, a Node
+script or a server in Go, and ends when the program does. The program gets what every
+workload has: attempts, dependencies, logs and a clean stop.
+
+Write one method, `command()`, which returns the program and its arguments:
+
+```python title="ping.py"
+from PyOrchestrate import JobSpec, Orchestrator
+from PyOrchestrate.agent import ProgramProcessAgent
+
+
+class Ping(ProgramProcessAgent):
+    class Config(ProgramProcessAgent.Config):
+        host: str = "127.0.0.1"
+        count: int = 3
+
+    config: Config
+
+    def command(self) -> list[str]:
+        return ["ping", "-c", str(self.config.count), self.config.host]
+
+
+if __name__ == "__main__":
+    with Orchestrator() as orchestrator:
+        orchestrator.apply(JobSpec("ping", Ping))
+```
+
+Each line that the program prints is a line in the log of the agent:
+
+```text
+INFO     | ping | PING 127.0.0.1 (127.0.0.1): 56 data bytes
+INFO     | ping | 64 bytes from 127.0.0.1: icmp_seq=0 ttl=64 time=0.039 ms
+```
+
+`command()` is called once for each attempt, after `setup()`. No shell reads the list: an
+argument needs no quotes, and `|`, `>` or `*` have no special meaning.
+
+<Warning>
+  Write the program in `command()`, never in a field of `Config`. A
+  [manifest](/cli/configuration#run-from-a-yaml-manifest) can set every plain field, so
+  who writes one could run any program.
+</Warning>
+
+## How an attempt ends
+
+| The program | The attempt |
+| --- | --- |
+| Ends with exit code 0 | Succeeds |
+| Ends with another exit code | Fails, with the code in `reason` |
+| Cannot start | Fails, with the cause in `reason` |
+| Is running when the agent is asked to stop | Is cancelled, whatever the exit code |
+
+After that it is an agent like the others: a [Job](/learn/orchestrator/jobs) with
+`max_attempts` tries again when it fails, and a
+[Deployment](/learn/orchestrator/deployments) replaces a replica however it ended.
+
+The agent is ready before its program starts. A workload that
+[depends on it](/learn/orchestrator/dependencies) may find that a server does not answer
+yet.
+
+## Stop the program
+
+A stop sends `SIGTERM` to the program and to the processes it started, so that they can
+close what they have open. Those still running after half of `agent_stop_timeout`, 5
+seconds by default, are ended with `SIGKILL`.
+[Raise it](/cli/configuration#long-running-orchestrators) for a program that needs longer.
+`on_close()` runs when they are gone.
+
+What a program leaves running when it ends by itself is ended in the same way. A process
+that starts a session of its own, as a daemon does, is left alone: send its output to a
+file, because nobody reads it any more.
+
+## Output and input
+
+Standard output and standard error go together to `self.logger`, at level `INFO`, and so to
+the [Logs page](/cli/web-interface#logs) of the web console.
+
+Many programs hold back what they print when it does not go to a terminal, so the lines
+arrive late and all together. Look for an option that prevents it, such as `python -u`.
+
+The program has no input: one that reads it finds the end at once.
+
+## Process or thread
+
+Use `ProgramProcessAgent`. If the orchestrator is killed, its process agents
+[stop by themselves](/cli/configuration#when-the-orchestrator-dies) and take their
+programs with them. So they do when the terminal closes. The program of a
+`ProgramThreadAgent` goes on in both cases, with nobody to stop it.
+
+`ProgramThreadAgent` starts faster and takes less memory, because it has no Python process
+of its own. It suits many short programs, for which one left behind does no harm.
+
+If only the process of a `ProgramProcessAgent` is killed, for instance by the system for
+lack of memory, its program goes on too.
+
+On Windows a stop ends the program at once, without `SIGTERM`, and does not reach what the
+program started. ProgramAgent has not been tried there.
+
+## Check your agent
+
+While it runs, `pyorchestrate agents` shows which methods a class uses and what to correct
+in it. See [`agents`](/cli/runtime-commands#agents).
+
+A longer example, with a program that fails, is in
+[`example_program_agent.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/agents/example_program_agent.py).
+For signatures see the [Agent API](/api/agent).

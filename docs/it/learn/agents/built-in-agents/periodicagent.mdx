@@ -23,17 +23,6 @@ Puoi creare un `PeriodicAgent` personalizzato ereditando da `PeriodicProcessAgen
 | [on_stop](#on_stop) | Implementa logica personalizzata alla richiesta esterna di arresto. | Facoltativa :orange_circle: |
 | [on_close](#on_close) | Implementa logica personalizzata durante la chiusura dell’agent. | Facoltativa :orange_circle: |
 
-<Tip title="Importante">
-Assicurati di chiamare il metodo della classe genitore **per ogni metodo ridefinito**.
-
-```python{3}
-class CustomAgent(PeriodicProcessAgent):
-    def setup(self):
-        super().setup()
-        # Custom setup logic
-```
-</Tip>
-
 ## Ereditarietà
 
 Le classi `PeriodicProcessAgent` e `PeriodicThreadAgent` ereditano da `PeriodicAgent`.
@@ -99,8 +88,10 @@ sequenceDiagram
     loop
         Agent->>Agent: cycle()
         Agent->>Agent: runner()
-        Agent->>Timer: wait(stop_event)
-        Timer-->>Agent: interval elapsed or stop requested
+        opt segue un altro ciclo
+            Agent->>Timer: wait(stop_event)
+            Timer-->>Agent: interval elapsed or stop requested
+        end
     end
     Agent->>Agent: on_close()
     Agent->>Line: send(AgentClosing)
@@ -108,7 +99,7 @@ sequenceDiagram
     Agent->>StateEvents: close_event.set()
 ```
 
-Un limite finito conta le iterazioni. Un’eccezione che esce da `runner()` fa fallire subito il tentativo, senza attendere `execution_interval`: intercetta in `runner()` ciò che l’agent deve superare, vedi [Errori ed eccezioni](/it/learn/agents/errors). Un arresto cooperativo prima del limite registra una cancellazione. Consulta il [runtime monitor](/it/advanced/orchestrator-internals/runtime-monitor).
+Un limite finito conta le iterazioni e l’agent termina subito dopo l’ultima. Un’eccezione che esce da `runner()` fa fallire subito il tentativo, senza attendere `execution_interval`: intercetta in `runner()` ciò che l’agent deve superare, vedi [Errori ed eccezioni](/it/learn/agents/errors). Un arresto cooperativo prima del limite registra una cancellazione. Consulta il [runtime monitor](/it/advanced/orchestrator-internals/runtime-monitor).
 
 ## Configurazione
 
@@ -153,11 +144,7 @@ Fornisce il metodo [execute](#execute), che la classe derivata può ridefinire p
 Questo metodo viene chiamato prima dell’avvio dell’agent. Può essere ridefinito per eseguire le operazioni di setup necessarie.
 
 <Tip title="Eventi di controllo">
-Il metodo setup attende l’attivazione di `control_events.setup_event`, permettendo ai sistemi esterni di controllare l’inizio della fase di setup.
-</Tip>
-
-<Tip>
-Se lo ridefinisci, assicurati di chiamare il metodo della classe genitore.
+La fase di setup attende l’attivazione di `control_events.setup_event`, permettendo ai sistemi esterni di controllare l’inizio della fase di setup.
 </Tip>
 
 ### execute
@@ -178,7 +165,7 @@ Questo metodo viene chiamato da `run()` e gestisce il ciclo, chiamando [cycle](#
 @final
 ```
 
-Questo metodo definisce il lavoro dell’agent a ogni iterazione. Chiama `runner()` e gestisce la temporizzazione tramite `PeriodicTimer`.
+Questo metodo definisce il lavoro dell’agent a ogni iterazione. Chiama `runner()`. Se segue un’altra iterazione, il ciclo la attende poi tramite `PeriodicTimer`.
 
 <Warning title="Non ridefinire">
 È marcato `@final` e non può essere ridefinito nelle classi derivate. Implementa invece [runner](#runner).
@@ -223,9 +210,9 @@ Per aggiungere logica personalizzata alla richiesta di arresto, ridefinisci [on_
 Questo metodo viene chiamato quando viene richiesto l’arresto dell’agent. Può essere ridefinito per aggiungere logica personalizzata.
 
 <Warning title="Non viene eseguito all’interno dell’agent">
-`on_stop()` viene chiamato da chi invoca `stop()`; nel percorso gestito è l’orchestrator, quindi un **thread** diverso per un agent basato su thread e un **processo** diverso per un agent basato su processo. Nel secondo caso opera su una copia: chiudere una risorsa o impostare un attributo su `self` non ha effetto sull’agent effettivamente in esecuzione.
+`on_stop()` viene chiamato da chi invoca `stop()`; nel percorso gestito è l’orchestrator, quindi un **thread** diverso per un agent basato su thread e un **processo** diverso per un agent basato su processo. Nel secondo caso opera su una copia: chiudere una risorsa o impostare un attributo su `self` non ha effetto sull’agent effettivamente in esecuzione, e ciò che invia con `report_progress()` o `send_message()` viene scartato, con un avviso sulla console. Invialo da `on_close()`.
 
-Inserisci la pulizia che deve avvenire nell’agent in [on_close](#on_close), eseguito nel contesto dell’agent alla fine del suo ciclo di vita, oppure fai reagire l’agent a `control_events.stop_event`.
+Inserisci la pulizia che deve avvenire nell’agent in [on_close](#on_close), eseguito nel contesto dell’agent alla fine del suo ciclo di vita, oppure fai controllare all’agent `self.stopping`.
 </Warning>
 
 ### on_close
@@ -300,7 +287,6 @@ class CPUMonitorAgent(PeriodicProcessAgent):
         """
         Initialize CPU monitoring.
         """
-        super().setup()
         self.logger.info("CPUMonitorAgent initialized")
         self.logger.info(f"CPU threshold: {self.config.cpu_threshold}%")
         self.logger.info(f"Check interval: {self.config.execution_interval}s")
@@ -328,14 +314,13 @@ class CPUMonitorAgent(PeriodicProcessAgent):
         """
         Log the agent's shutdown.
         """
-        super().on_close()
         self.logger.info("CPUMonitorAgent stopped.")
 ```
 
 ## Controlla il tuo agent
 
 Mentre è in esecuzione, `pyorchestrate agents` mostra quali di questi metodi usa una
-classe e cosa correggere, per esempio un `super()` mancante. Consulta
+classe e cosa correggere. Consulta
 [`agents`](/it/cli/runtime-commands#agents).
 
 ## Uso avanzato

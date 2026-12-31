@@ -20,7 +20,7 @@ Il poller non è un plugin di comunicazione: non invia né riceve. Osserva i soc
 Il poller lavora con oggetti `zmq.Socket`, esposti dagli altri plugin tramite la proprietà `.socket`.
 
 <Warning title="Registra i socket in setup, non nella classe Plugin">
-Dichiarare il poller nella classe `Plugin` lo inizializza insieme all'agent, ma **non puoi registrare lì i socket**: `.socket` solleva `RuntimeError` finché il plugin proprietario non è inizializzato. Registrali in `setup()`, dopo aver chiamato `super().setup()`.
+Dichiarare il poller nella classe `Plugin` lo inizializza insieme all'agent, ma **non puoi registrare lì i socket**: `.socket` solleva `RuntimeError` finché il plugin proprietario non è inizializzato. Registrali in `setup()`.
 </Warning>
 
 ```python
@@ -49,15 +49,11 @@ class PollingAgent(LoopingProcessAgent):
     plugin: Plugin
 
     def setup(self):
-        super().setup()
-
         self.plugin.poller.register(self.plugin.sub_socket.socket, zmq.POLLIN)
         self.plugin.poller.register(self.plugin.rep_socket.socket, zmq.POLLIN)
         self.plugin.poller.register(self.plugin.pair_socket.socket, zmq.POLLIN)
 
     def cycle(self):
-        super().cycle()
-
         # Timeout in milliseconds: returns an empty list if nothing is ready
         events = self.plugin.poller.poll(timeout=100)
 
@@ -74,6 +70,8 @@ class PollingAgent(LoopingProcessAgent):
 | `None` | Si blocca indefinitamente finché un socket non è pronto. |
 | `0` | Ritorna immediatamente, senza bloccare. |
 | *n* | Attende fino a *n* millisecondi. |
+
+Sono millisecondi, mentre [`recv(timeout=...)`](/it/learn/agents/plugins/communication-plugins#attendere-un-messaggio) degli altri plugin usa i secondi.
 
 <Tip>
 Nel ciclo di un agent preferisci un timeout finito a `None`. Una `poll()` bloccata ignora l'evento di arresto: l'agent si chiude solo all'arrivo del messaggio successivo, che potrebbe non arrivare mai. Un timeout breve mantiene reattivo il ciclo con un costo trascurabile.

@@ -139,9 +139,9 @@ def _check_run_flavour(agent_class: Type[AgentProtocol]) -> None:
         f"Agent class '{getattr(agent_class, '__name__', agent_class)}' has no run "
         f"flavour: it does not provide {', '.join(f'{name}()' for name in missing)}. "
         "Derive from a process or thread agent -- BaseProcessAgent, "
-        "BaseThreadAgent, or one of the Looping, Periodic and Pool flavours -- "
-        "rather than from BaseAgent, which defines the lifecycle hooks but no way "
-        "to run them."
+        "BaseThreadAgent, or one of the Async, Consumer, Looping, Periodic, Pool "
+        "and Program flavours -- rather than from BaseAgent, which defines the "
+        "lifecycle hooks but no way to run them."
     )
 
 
@@ -149,8 +149,8 @@ def _runs_in_a_thread(agent_class: Type[AgentProtocol]) -> bool:
     """
     Tell whether an instance of the class shares the memory of the orchestrator.
 
-    The Looping, Periodic and Pool flavours set `a_type` per instance, not on
-    the class, so the base class is what tells them apart. What is made for a
+    The Async, Consumer, Looping, Periodic, Pool and Program flavours set `a_type` per
+    instance, not on the class, so the base class is what tells them apart. What is made for a
     process also works between threads, so it is the fallback for anything else.
 
     Args:
@@ -249,6 +249,8 @@ class AgentEntry:
         """Where what the agent writes goes. None when it is not collected."""
         self.log_pool: LogSource | None = None
         """The pool this agent is a child of."""
+        self.stop_timeout: float | None = None
+        """Seconds a process agent has to stop, once the orchestrator has died."""
 
         self.control_events = control_events
         self.state_events = state_events
@@ -529,11 +531,6 @@ class AgentEntry:
         instance.join(timeout=timeout)
         return True
 
-    @property
-    def start_cancel_requested(self) -> bool:
-        """Return whether startup cancellation was requested."""
-        return self._start_cancel_requested.is_set()
-
     def is_alive(self, attempt: AgentStartAttempt | None = None) -> bool:
         """
         Check if the agent instance is alive.
@@ -661,6 +658,7 @@ class AgentEntry:
                     process=instance.a_type == "process"
                 )
                 instance._attempt_key = attempt.key
+                instance._pyorchestrate_stop_timeout = self.stop_timeout
                 if self.log_target is not None:
                     instance._pyorchestrate_logs = logs_for(
                         self.log_target,

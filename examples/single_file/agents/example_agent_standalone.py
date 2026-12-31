@@ -15,7 +15,6 @@ class SimpleCounterAgent(PeriodicProcessAgent):
         """
         Agent initialization: logs the setup information.
         """
-        super().setup()
 
         self.count = 0
 
@@ -23,7 +22,6 @@ class SimpleCounterAgent(PeriodicProcessAgent):
         """
         Counts up to the configured maximum number with regular intervals.
         """
-        super().runner()
 
         self.count += 1
         self.logger.info(f"Count: {self.count} of {self.config.limit}")

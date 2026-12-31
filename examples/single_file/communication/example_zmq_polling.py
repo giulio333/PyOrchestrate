@@ -50,8 +50,6 @@ class PollingAgent(LoopingProcessAgent):
     plugin: Plugin
 
     def setup(self):
-        super().setup()
-
         # Initialize all sockets
         self.plugin.sub_socket.initialize()
         self.plugin.rep_socket.initialize()
@@ -64,8 +62,6 @@ class PollingAgent(LoopingProcessAgent):
         self.plugin.poller.register(self.plugin.pair_socket.socket, zmq.POLLIN)
 
     def cycle(self):
-        super().cycle()
-
         # Poll for events with a timeout
         events = self.plugin.poller.poll(timeout=100)  # 100ms timeout
 
@@ -135,8 +131,6 @@ class PublisherAgent(LoopingProcessAgent):
     plugin: Plugin
 
     def cycle(self):
-        super().cycle()
-
         if self.config.counter > self.config.max_messages:
             self.stop()
             return
@@ -168,8 +162,6 @@ class RequesterAgent(LoopingProcessAgent):
     plugin: Plugin
 
     def cycle(self):
-        super().cycle()
-
         if self.config.counter > self.config.max_messages:
             self.stop()
             return
@@ -180,11 +172,11 @@ class RequesterAgent(LoopingProcessAgent):
         self.plugin.zmq.send(request.encode())
 
         # A REQ socket cannot send again until it has received the reply
-        if not self.plugin.zmq.socket.poll(timeout=5000):
+        reply = self.plugin.zmq.recv(timeout=5)
+        if reply is None:
             self.logger.warning("No reply received")
             self.stop()
             return
-        reply = self.plugin.zmq.recv()
         self.logger.info(f"Received reply: {reply.decode()}")
 
         self.config.counter += 1
@@ -209,8 +201,6 @@ class PairCommunicatorAgent(LoopingProcessAgent):
     plugin: Plugin
 
     def cycle(self):
-        super().cycle()
-
         if self.config.counter > self.config.max_messages:
             self.stop()
             return
@@ -233,16 +223,11 @@ class PairCommunicatorAgent(LoopingProcessAgent):
 
 
 if __name__ == "__main__":
-    orchestrator = Orchestrator()
+    with Orchestrator() as orchestrator:
+        # Register the polling agent (central receiver)
+        orchestrator.apply(JobSpec("PollingAgent", PollingAgent))
 
-    # Register the polling agent (central receiver)
-    orchestrator.start()
-    orchestrator.apply(JobSpec("PollingAgent", PollingAgent))
-
-    # Register sender agents
-    orchestrator.apply(JobSpec("PublisherAgent", PublisherAgent))
-    orchestrator.apply(JobSpec("RequesterAgent", RequesterAgent))
-    orchestrator.apply(JobSpec("PairCommunicatorAgent", PairCommunicatorAgent))
-
-    # Wait for agents to complete
-    orchestrator.join()
+        # Register sender agents
+        orchestrator.apply(JobSpec("PublisherAgent", PublisherAgent))
+        orchestrator.apply(JobSpec("RequesterAgent", RequesterAgent))
+        orchestrator.apply(JobSpec("PairCommunicatorAgent", PairCommunicatorAgent))

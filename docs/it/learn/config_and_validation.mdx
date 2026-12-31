@@ -22,7 +22,8 @@ Una classe `Config` è sempre definita all'interno del proprio agent o orchestra
 
 - **Valori predefiniti:** gli attributi di classe definiscono i valori iniziali.
 - **Sostituzione nella classe:** puoi creare una sottoclasse e ridefinire i valori predefiniti.
-- **Sostituzione a runtime:** puoi passare i valori direttamente al costruttore.  
+- **Sostituzione a runtime:** puoi passare i valori al costruttore, o assegnarli prima di
+  applicare il workload. L'agent usa l'ultimo valore impostato.
 
 ```python
 class MyAgent(PeriodicProcessAgent):
@@ -32,7 +33,7 @@ class MyAgent(PeriodicProcessAgent):
         limit = 5
 
         # User-defined attribute
-        output_directory = "output"
+        output_directory: str = "output"
 
     config: Config
 
@@ -50,12 +51,30 @@ di quelli della classe base. PyOrchestrate include il marcatore
 [PEP 561](https://peps.python.org/pep-0561/), quindi questo vale anche per una
 copia installata del pacchetto, non solo all'interno del repository.
 
+Scrivi anche il tipo dei tuoi attributi, come in `output_directory: str`. Un type checker
+controlla allora ciò che passi al costruttore, nomi compresi, e un editor lo suggerisce:
+
+```text
+Argument "limit" to "Config" has incompatible type "str"; expected "int"
+```
+
+Un orchestrator accetta le impostazioni anche direttamente: `Orchestrator(max_workers=50)`
+equivale a `Orchestrator(Orchestrator.Config(max_workers=50))`.
+
 ## Attributi integrati e definiti dall'utente
 
 - **Attributi integrati**: forniti dalla classe base, controllano il comportamento fondamentale.
 - **Attributi definiti dall'utente**: definiti da te per la tua logica personalizzata.
 
 Il framework li tratta allo stesso modo, quindi puoi combinarli liberamente.  
+
+Dichiara un attributo nella classe prima di passarlo al costruttore, con un valore
+predefinito o solo con il suo tipo, come `url: str`. Il costruttore rifiuta ogni altro nome:
+
+```python
+MyAgent.Config(limt=10)
+# TypeError: unknown setting 'limt', did you mean 'limit'?
+```
 
 <Tip>
 Gli **attributi integrati** sono documentati. Per esempio, consulta la [configurazione di LoopingAgent](/it/learn/agents/built-in-agents/loopingagent#configurazione):
@@ -96,17 +115,14 @@ class Report(BaseProcessAgent):
     config: Config
 
     def execute(self):
-        super().execute()
         self.logger.trace("Written to logs/report.log")
 
 
 if __name__ == "__main__":
     LoggerFactory.set_defaults(log_path="logs", retention="30 days")
 
-    orchestrator = Orchestrator()
-    orchestrator.start()
-    orchestrator.apply(JobSpec("report", Report))
-    orchestrator.join()
+    with Orchestrator() as orchestrator:
+        orchestrator.apply(JobSpec("report", Report))
 ```
 
 Chiama `set_defaults()` prima di creare l'orchestrator, che apre subito il suo file: un
@@ -144,9 +160,10 @@ ha un agent in un processo e uno in un thread.
 ### Leggere i log da un client
 
 L'orchestrator raccoglie anche in memoria ciò che i suoi agent scrivono con `self.logger`.
-Leggilo nella [pagina Logs](/it/cli/web-interface#logs) della console web, o con il
-[comando `logs`](/it/advanced/orchestrator-internals/command-interface#leggere-i-log-degli-agent).
-Negli agent non c'è nulla da cambiare.
+Leggilo con [`pyorchestrate logs`](/it/cli/runtime-commands#logs), nella
+[pagina Logs](/it/cli/web-interface#logs) della console web, o con il
+[comando `logs`](/it/advanced/orchestrator-internals/command-interface#leggere-i-log-degli-agent)
+del protocollo. Negli agent non c'è nulla da cambiare.
 
 - Raccoglie da `DEBUG` in su. Imposta `logs_collect_level` in `Orchestrator.Config` per avere meno
   righe; un agent con un proprio `level` più alto ne invia meno.
@@ -159,7 +176,7 @@ Negli agent non c'è nulla da cambiare.
 ```python
 from PyOrchestrate import Orchestrator
 
-config = Orchestrator.Config(logs_collect_level="INFO", logs_lines_per_agent=5000)
+orchestrator = Orchestrator(logs_collect_level="INFO", logs_lines_per_agent=5000)
 ```
 
 Non viene raccolto nulla se nessun client può chiederlo: consulta

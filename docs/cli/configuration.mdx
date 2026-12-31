@@ -11,14 +11,14 @@ Runtime CLI commands communicate with the orchestrator through a ZeroMQ ROUTER/D
 ```python
 from PyOrchestrate import Orchestrator, RunMode
 
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     enable_command_interface=True,
     command_zmq_address="tcp://127.0.0.1:5555",
     run_mode=RunMode.DAEMON,
 )
-
-orchestrator = Orchestrator(config=config)
 ```
+
+The same settings can go in an `Orchestrator.Config(...)`, passed to `Orchestrator`.
 
 `RunMode.DAEMON` is useful for an orchestrator that must remain available for runtime commands even when no agents are running.
 
@@ -32,15 +32,17 @@ orchestrator = Orchestrator(config=config)
 | `run_mode` | `RunMode` | `RunMode.STOP_ON_EMPTY` | Decide whether the orchestrator exits when no work remains |
 | `history_max_events` | `int` | `5000` | Event history capacity |
 | `history_max_calls` | `int` | `5000` | How many [calls to the Services](/learn/agents/capabilities#history) the history keeps, apart from the other events; `0` records none |
-| `history_payload_bytes` | `int` | `256` | Maximum stored payload size for each event |
+| `history_payload_bytes` | `int` | `256` | Maximum bytes of each value in the `data` of an event, at least `7`; a longer value is cut and ends in `...` |
 | `service_max_pending` | `int` | `16` | [Service calls](/learn/agents/capabilities#calling-a-service-from-an-agent) one agent may have in progress or waiting for a replica at once; one more is refused with `429`. For `invoke` it counts the calls of one kind of client to one Service |
 | `logs_collect_level` | `str` | `"DEBUG"` | Lowest level collected of [what the agents write](/learn/config_and_validation#read-the-logs-from-a-client) with their logger |
 | `logs_lines_per_agent` | `int` | `1000` | Log lines kept in memory of each agent |
 
-The CLI client connects to `tcp://127.0.0.1:5555` by default. Its `--socket` option accepts a ZeroMQ address:
+The CLI client connects to `tcp://127.0.0.1:5555` by default. The `--socket` option and the
+variable `PYORCHESTRATE_SOCKET` give it another address, and in the directory of a manifest it
+reads the port there: see [Which orchestrator](/cli/runtime-commands#which-orchestrator).
 
 ```bash
-pyorchestrate status --socket tcp://127.0.0.1:5555
+pyorchestrate status --socket tcp://127.0.0.1:5560
 ```
 
 ## Run From a YAML Manifest
@@ -137,6 +139,7 @@ names, pass `-f` and `--agents`: `pyorchestrate run -f prod.yaml --agents my_age
 | `--agents MODULE:ATTRIBUTE` | A mapping of names to agent classes in that module, for names that survive a class rename |
 | `--app-dir` | Directory `MODULE` is imported from. Defaults to the current one |
 | `--command-port` | `run` only. Port of the command interface, in place of the one in the manifest. It also opens the interface when the manifest has no `commands` section |
+| `--verbose` | `run` only. Show the messages of the framework too, not only those of the agents |
 
 Both commands import the module, so it must not start the application at import
 time, and both run the agents' `Config` validators.
@@ -147,12 +150,33 @@ module and `2` for wrong command-line usage. Free ports and the `web` extra are
 only checked by `run`.
 
 `run` makes the same checks, then keeps an orchestrator in the foreground until
-Ctrl+C, `SIGTERM` or an allowed `shutdown` command. `Manifest started` means that
-the resources were admitted: replicas may still be starting, and the gateway
-answers `409` until one is ready. With a `commands` section you can follow them from another terminal:
+Ctrl+C, `SIGTERM` or an allowed `shutdown` command. On a terminal it says what it starts, then
+shows what the agents write and a line for each workload that gets ready, ends or fails:
+
+```text
+PyOrchestrate  orchestrator.yaml
+
+  system-disk  Deployment  1 replica
+  temp-disk    Deployment  1 replica
+
+  Commands  tcp://127.0.0.1:5555 (development)
+  Gateway   http://127.0.0.1:8001
+  Ctrl+C to stop, --verbose for the internal messages
+
+14:43:45  WARNING   system-disk  Low space on /: 7.7% free
+14:43:49  ✓ Ready   system-disk
+14:43:49  ✓ Ready   temp-disk
+```
+
+The messages of the framework below `WARNING` are only in the
+[log files](/learn/config_and_validation#logging): `--verbose` shows them here too.
+
+In a pipe or a service, stdout has only `Manifest started`. It means that the resources were
+admitted: replicas may still be starting, and the gateway answers `409` until one is ready.
+With a `commands` section you can follow them from another terminal:
 
 ```bash
-pyorchestrate workload-status system-disk
+pyorchestrate status --watch
 ```
 
 Changes made with commands such as `scale` are not written to the file: they last
@@ -241,7 +265,7 @@ changes from a form.
 | Option | Description |
 |---|---|
 | `-f`, `--file` | The complete manifest, not only the part that changed. Defaults to `orchestrator.yaml` |
-| `--socket` | Address of the command interface, `tcp://127.0.0.1:5555` by default |
+| `--socket` | Address of the command interface. Without it, `PYORCHESTRATE_SOCKET` or the port in the manifest |
 | `--dry-run` | Show the changes without applying them |
 | `--prune` | Remove the resources that are no longer in the file. Without it, a file that removes something is refused and the resources are listed |
 | `--wait SECONDS` | Wait until every Deployment has all its replicas on the current settings, ready for at least 3 seconds. When the time is over it exits with `1` and undoes nothing. It does not wait for Jobs |
@@ -273,7 +297,7 @@ back. A failure that comes later is not noticed by the rollout.
 
 A replaced or removed process agent that ignores its stop is terminated after 10
 seconds. A thread agent cannot be: until it returns it keeps its worker slot and
-holds the rollout, so make it honor `control_events.stop_event`.
+holds the rollout, so make it look at `self.stopping`.
 
 If the resources change while the file is being checked, the file is refused and
 nothing is applied. If the orchestrator refuses a change halfway, for example
@@ -365,7 +389,7 @@ The default binds the loopback interface, which is what local CLI and web
 clients connect to. Nothing outside the machine can reach it:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     command_zmq_address="tcp://127.0.0.1:5555",
 )
 ```
@@ -373,7 +397,7 @@ config = Orchestrator.Config(
 For access through another network interface:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     command_zmq_address="tcp://*:5555",
 )
 ```
@@ -402,7 +426,7 @@ The permissions are enforced by the orchestrator on every request, whichever cli
 | `"monitoring"` | Status, statistics, agent classes, connections, reported state, history, command inspection and the list of capabilities, without calling them |
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     command_zmq_address="tcp://127.0.0.1:5555",
     allowed_commands="monitoring",
 )
@@ -411,7 +435,7 @@ config = Orchestrator.Config(
 Or provide an explicit set:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     command_zmq_address="tcp://127.0.0.1:5555",
     allowed_commands={"ps", "status", "commands"},
 )
@@ -451,6 +475,8 @@ collected.
 
 The set also accepts `invoke-control`, which is a permission rather than a command: together with `invoke` it allows calling the capabilities declared with side effects. `None` includes it. See [Capabilities — Permissions](/learn/agents/capabilities#permissions).
 
+Any other name in the set raises `ValueError` when you create the orchestrator.
+
 Unknown names in a custom set are ignored. Passing a list is invalid; use a `set`.
 
 Two permissions reach further than their name. `get_manifest`, which every preset
@@ -471,23 +497,20 @@ pyorchestrate commands
 ```python
 from PyOrchestrate import Orchestrator, RunMode
 
-config = Orchestrator.Config(
+with Orchestrator(
     enable_command_interface=True,
     command_zmq_address="tcp://127.0.0.1:5555",
     allowed_commands="development",
     run_mode=RunMode.DAEMON,
-)
-
-orchestrator = Orchestrator(config=config)
-orchestrator.start()
-orchestrator.join()
+) as orchestrator:
+    ...  # Apply your workloads here.
 ```
 
 ```bash
 pyorchestrate shutdown
 ```
 
-`join()` returns once the agents have been stopped and joined. Raise
+The block ends once the agents have been stopped and joined. Raise
 `agent_stop_timeout` (default `10.0` seconds) when agents need longer to finish
 the work in flight before shutdown escalates.
 
@@ -500,10 +523,12 @@ have not stopped yet.
 
 The signal does not interrupt the code of the agents. They are asked to stop, so
 `on_stop()` and `on_close()` run as in any other shutdown. The programs that an
-agent starts, with `subprocess` for instance, do receive it.
+agent starts, with `subprocess` for instance, do receive it. The one of a
+[ProgramAgent](/learn/agents/built-in-agents/programagent) is stopped with its agent.
 
 A program that waits somewhere else than in `join()` gets the `KeyboardInterrupt`
-itself. Call `shutdown()` in a `finally`:
+itself. Work in a [`with` block](/learn/orchestrator/index#start-and-stop), which stops
+the agents and lets the exception go on, or call `shutdown()` in a `finally`:
 
 ```python
 import time
@@ -556,6 +581,22 @@ survivors = orchestrator.shutdown()
   Both are one-way. The worker pool stops accepting starts, so an orchestrator
   that has been stopped cannot be restarted — build a new one.
 </Warning>
+
+### When the Orchestrator Dies
+
+`SIGKILL`, or a `SIGTERM` or `SIGHUP` that the program does not handle, ends the
+orchestrator before it can stop its agents. Thread agents end with it. Each process
+agent notices within about a second and stops by itself: `on_close()` runs and its
+plugins are finalized. `on_stop()` does not run, because it belongs to the process
+that is gone, and what the agent still sends to the orchestrator is lost.
+
+An agent that has not stopped after `agent_stop_timeout` is ended, without
+`on_close()`. The programs it started, with `subprocess` for instance, are not. The one of
+a [ProgramAgent](/learn/agents/built-in-agents/programagent) ends with its process agent.
+
+A `SIGTERM` or a `SIGHUP` that reaches the agents too, as when a terminal closes, ends
+them at once, without `on_close()`. The program of a ProgramAgent in a process ends as
+well.
 
 ## Validation
 

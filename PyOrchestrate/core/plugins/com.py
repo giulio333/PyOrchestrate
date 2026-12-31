@@ -1,14 +1,19 @@
+import math
+import time
 import warnings
 
 import zmq
 from abc import abstractmethod
+from collections.abc import Callable
 from enum import IntEnum
-from typing import Any
+from typing import Any, TypeVar, overload
 from PyOrchestrate.core.plugins.plugin_protocols import PluginProtocol
 
 # How long finalize() lets undelivered messages leave the queue. ZeroMQ's own
 # default is to wait forever.
 _FINALIZE_LINGER_MS = 1000
+
+_Read = TypeVar("_Read")
 
 
 def _caller_context_error(plugin: PluginProtocol) -> ValueError:
@@ -51,10 +56,10 @@ class ZeroMQSocketPlugin(PluginProtocol):
 
     Every ZeroMQ plugin in this module holds one socket, hands it out only once
     `initialize()` has run, sends and receives whole messages with an optional
-    non-blocking flag, and closes both socket and context on `finalize()`. Only
-    `initialize()` genuinely differs between them — which socket type to create,
-    whether to bind or connect, which options to set — so that is the one method
-    subclasses must implement.
+    non-blocking flag, or time limit when receiving, and closes both socket and
+    context on `finalize()`. Only `initialize()` genuinely differs between them —
+    which socket type to create, whether to bind or connect, which options to set
+    — so that is the one method subclasses must implement.
 
     Subclass it to support a socket type this module does not cover:
 
@@ -216,27 +221,74 @@ class ZeroMQSocketPlugin(PluginProtocol):
         else:
             self.socket.send(message, zmq.NOBLOCK)
 
-    def recv(self, blocking: bool = True) -> bytes:
+    @overload
+    def recv(self, blocking: bool = True, *, timeout: None = None) -> bytes: ...
+
+    @overload
+    def recv(self, blocking: bool = True, *, timeout: float) -> bytes | None: ...
+
+    def recv(
+        self, blocking: bool = True, *, timeout: float | None = None
+    ) -> bytes | None:
         """
         Receives a message using ZeroMQ.
 
-        - If blocking is True, the receive operation blocks until a message arrives.
-        - If blocking is False, the receive returns immediately and may raise zmq.error.Again
-          if no message is available.
+        Without arguments it waits until a message arrives, and nothing interrupts
+        it: an agent that waits here does not notice that it is asked to stop. With
+        `timeout` it gives up after that time.
+
+        On a REQ socket a wait that ends without the reply leaves the socket unable
+        to send: ZeroMQ still expects that reply. Receive again, because it may be
+        late, or set `zmq.REQ_RELAXED` and `zmq.REQ_CORRELATE` before the first
+        request to be able to send another one.
 
         Args:
-            blocking (bool, optional): Whether to block or not. Defaults to True.
+            blocking (bool, optional): If False, returns immediately and raises
+                zmq.error.Again if no message is available. Defaults to True.
+            timeout (float, optional): The most seconds to wait. 0 does not wait.
+                `ZeroMQPoller.poll()` takes milliseconds instead. Defaults to None,
+                which leaves `blocking` in charge.
 
         Returns:
-            bytes: The received message.
+            bytes | None: The received message, which may be empty, or None if
+                nothing arrived within `timeout`.
 
         Raises:
+            ValueError: If `timeout` is negative or not finite, or given together
+                with `blocking=False`.
             zmq.error.Again: If no message is available and blocking is False.
+            zmq.error.ZMQError: If the socket may not receive now, such as a REQ
+                socket that has not sent a request.
         """
-        if blocking:
-            return self.socket.recv()
-        else:
-            return self.socket.recv(zmq.NOBLOCK)
+        return self._recv_waiting(self._recv_with_flags, blocking, timeout)
+
+    def _recv_with_flags(self, flags: int) -> bytes:
+        """Read one message from the socket: what `recv()` returns."""
+        return self.socket.recv(flags)
+
+    def _recv_waiting(
+        self, read: Callable[[int], _Read], blocking: bool, timeout: float | None
+    ) -> _Read | None:
+        """Call `read` with the flags of ZeroMQ, waiting as `recv()` was asked to."""
+        if timeout is None:
+            return read(0 if blocking else zmq.NOBLOCK)
+        if not blocking:
+            raise ValueError(
+                "timeout does not go with blocking=False: timeout=0 does not wait"
+            )
+        if not 0 <= timeout < math.inf:
+            raise ValueError(f"timeout must be 0 or more seconds, not {timeout}")
+        deadline = time.monotonic() + timeout
+        while True:
+            # Read first: a poll does not tell a socket that may not receive now
+            # from one that has no message.
+            try:
+                return read(zmq.NOBLOCK)
+            except zmq.Again:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    return None
+                self.socket.poll(math.ceil(left * 1000))
 
     def finalize(self):
         """
@@ -370,27 +422,8 @@ class ZeroMQPubSub(ZeroMQSocketPlugin):
 
         self._initialized = True
 
-    def recv(self, blocking: bool = True) -> bytes:
-        """
-        Receives a message using ZeroMQ, discarding the topic frame.
-
-        - If blocking is True, the receive operation blocks until a message arrives.
-        - If blocking is False, the receive returns immediately and may raise zmq.error.Again
-          if no message is available.
-
-        Args:
-            blocking (bool, optional): Whether to block or not. Defaults to True.
-
-        Returns:
-            bytes: The received message.
-
-        Raises:
-            zmq.error.Again: If no message is available and blocking is False.
-        """
-        if blocking:
-            topic, message = self.socket.recv_multipart()
-        else:
-            topic, message = self.socket.recv_multipart(zmq.NOBLOCK)
+    def _recv_with_flags(self, flags: int) -> bytes:
+        _topic, message = self.socket.recv_multipart(flags)
         return message
 
     def send(
@@ -598,28 +631,11 @@ class ZeroMQPushPull(ZeroMQSocketPlugin):
 
         super().send(message, blocking)
 
-    def recv(self, blocking: bool = True) -> bytes:
-        """
-        Receives a message using ZeroMQ PULL.
-
-        - If blocking is True, the receive operation blocks until a message arrives.
-        - If blocking is False, the receive returns immediately and may raise zmq.error.Again
-          if no message is available.
-
-        Args:
-            blocking (bool, optional): Whether to block or not. Defaults to True.
-
-        Returns:
-            bytes: The received message.
-
-        Raises:
-            RuntimeError: If used with a PUSH socket.
-            zmq.error.Again: If no message is available and blocking is False.
-        """
+    def _recv_with_flags(self, flags: int) -> bytes:
         if self.socket_type != SocketType.PULL:
             raise RuntimeError("Cannot receive with a SocketType.PUSH socket.")
 
-        return super().recv(blocking)
+        return super()._recv_with_flags(flags)
 
 
 class ZeroMQRouterDealer(ZeroMQSocketPlugin):
@@ -734,7 +750,19 @@ class ZeroMQRouterDealer(ZeroMQSocketPlugin):
         else:
             self.socket.send_multipart(message_parts, zmq.NOBLOCK)
 
-    def recv_multipart(self, blocking: bool = True) -> list[bytes]:
+    @overload
+    def recv_multipart(
+        self, blocking: bool = True, *, timeout: None = None
+    ) -> list[bytes]: ...
+
+    @overload
+    def recv_multipart(
+        self, blocking: bool = True, *, timeout: float
+    ) -> list[bytes] | None: ...
+
+    def recv_multipart(
+        self, blocking: bool = True, *, timeout: float | None = None
+    ) -> list[bytes] | None:
         """
         Receives a multipart message using ZeroMQ.
 
@@ -745,17 +773,19 @@ class ZeroMQRouterDealer(ZeroMQSocketPlugin):
             blocking (bool, optional): If True, the receive operation blocks until a
                 message arrives. If False, the receive returns immediately and may
                 raise zmq.error.Again if no message is available. Defaults to True.
+            timeout (float, optional): The most seconds to wait, as in `recv()`.
+                0 does not wait. Defaults to None, which leaves `blocking` in charge.
 
         Returns:
-            list[bytes]: The list of received message parts.
+            list[bytes] | None: The received message parts, or None if nothing
+                arrived within `timeout`.
 
         Raises:
+            ValueError: If `timeout` is negative or not finite, or given together
+                with `blocking=False`.
             zmq.error.Again: If no message is available and blocking is False.
         """
-        if blocking:
-            return self.socket.recv_multipart()
-        else:
-            return self.socket.recv_multipart(zmq.NOBLOCK)
+        return self._recv_waiting(self.socket.recv_multipart, blocking, timeout)
 
 
 class ZeroMQPair(ZeroMQSocketPlugin):
@@ -957,7 +987,8 @@ class ZeroMQPoller(PluginProtocol):
         Polls for events on registered sockets.
 
         Args:
-            timeout (int, optional): The timeout in milliseconds. If None, blocks indefinitely.
+            timeout (int, optional): The timeout in milliseconds, while `recv()` of the
+                                   other plugins takes seconds. If None, blocks indefinitely.
                                    If 0, returns immediately (non-blocking).
                                    Defaults to None.
 

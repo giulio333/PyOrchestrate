@@ -22,8 +22,8 @@ class PeriodicAgentConfig(LoopingAgentConfig):
         Class attributes store default values for the configuration parameters. If you want to change the default
         values, you can override them in the derived class or pass them as arguments to the constructor.
 
-        User-defined attributes follow the same pattern. They can be passed as arguments to the constructor or
-        overridden in the derived class.
+        User-defined attributes follow the same pattern: a derived class declares them, then constructor
+        arguments can override them.
 
     Examples:
         Creating a custom configuration for a PeriodicAgent:
@@ -92,7 +92,7 @@ class PeriodicAgent(LoopingAgent):
 
     Notes:
         Derived classes must implement the `runner` method to define the logic to be executed. You can also implement the
-        `setup` method to initialize some agent attributes before the cycle method (use super().setup()).
+        `setup` method to initialize some agent attributes before the cycle method.
 
     Warnings:
         The `cycle` method must not be implemented in the derived class.
@@ -106,23 +106,25 @@ class PeriodicAgent(LoopingAgent):
 
         self.interval = self.config.execution_interval
         self.compensate_delay = self.config.delay_compensation
-        # Created by setup(). Declared here so that reading `timer` before it
-        # raises the error naming setup(), not an AttributeError on `_timer`.
+        # Created by _pyorchestrate_open(). Declared here so that reading `timer`
+        # before it raises the error naming setup(), not one on `_timer`.
         self._timer: PeriodicTimer | None = None
 
-    def setup(self):
-        super().setup()
-        self.timer = PeriodicTimer(
-            interval=self.interval,
-            compensate_delay=self.compensate_delay,
-        )
+    def _pyorchestrate_open(self) -> None:
+        super()._pyorchestrate_open()
+        if self._timer is None:
+            self.timer = PeriodicTimer(
+                interval=self.interval,
+                compensate_delay=self.compensate_delay,
+            )
 
     @final
     def cycle(self):
         """
         @final
 
-        Call `runner` once, then wait for the next execution or for a stop.
+        Call `runner` once. The loop then waits for the next execution or for a
+        stop, unless this was the last one of `limit`.
 
         Notes:
             An exception raised by `runner` ends the loop, without waiting, and
@@ -132,7 +134,11 @@ class PeriodicAgent(LoopingAgent):
             Do not override this method.
         """
         self.runner()
+
+    def _wait_next_cycle(self, started: float) -> None:
+        """Wait for the next execution, or for a stop."""
         self.timer.wait(self.control_events.stop_event)
+        super()._wait_next_cycle(started)
 
     @abstractmethod
     def runner(self) -> None:
@@ -141,7 +147,7 @@ class PeriodicAgent(LoopingAgent):
 
         Notes:
             The base implementation does nothing, so calling `super().runner()`
-            first, as every lifecycle hook does, is safe.
+            is safe.
         """
         # Not `pass`: a type checker refuses `super().runner()` in an annotated
         # override when the abstract body is trivial (mypy's `safe-super`).
@@ -156,7 +162,8 @@ class PeriodicAgent(LoopingAgent):
     def timer(self) -> PeriodicTimer:
         if not self._timer:
             raise RuntimeError(
-                "Timer is not initialized. Did you forget to call setup()?"
+                "Timer is not initialized. It is created right after setup(): to "
+                "use it there, call super().setup() first."
             )
 
         return self._timer

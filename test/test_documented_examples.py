@@ -117,7 +117,7 @@ class TestPeriodicAgentExample(unittest.TestCase):
 
     def test_agent_classes_are_not_subscriptable(self):
         """
-        The agent classes are not generic.
+        These agent classes are not generic: a consumer is, in its message.
 
         ``PeriodicProcessAgent[WCConfig]`` raised ``TypeError`` at class
         definition time, which is why the annotation was removed from the page.
@@ -242,7 +242,7 @@ class TestCustomSocketPluginExample(unittest.TestCase):
 
                 self._initialized = True
 
-        plugin = ZeroMQXPubXSub("tcp://127.0.0.1:5701")
+        plugin = ZeroMQXPubXSub("tcp://127.0.0.1:*")
         plugin.initialize()
 
         # Inherited, and never declared by the subclass.

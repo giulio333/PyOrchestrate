@@ -65,13 +65,17 @@ each running in its own process or thread. Its internals live in
 | `OMemory` | runtime entries and their lifecycle state |
 
 Agents live in `PyOrchestrate/core/agent/`, each in a `Process` and a `Thread`
-flavour: `BaseAgent` (`setup` / `execute` / `on_stop`), `LoopingAgent`
-(`cycle`, continuous), `PeriodicAgent` (`runner`, on a schedule), `PoolAgent`
+flavour: `BaseAgent` (`setup` / `execute` / `on_stop`), `ConsumerAgent`
+(`receive` / `handle`, one message at a time, generic in its type), `LoopingAgent`
+(`cycle`, continuous), `PeriodicAgent` (`runner`, on a schedule), `AsyncAgent`
+(`async def routine`, cancelled at a stop), `PoolAgent`
 (supervises child agents through an inner orchestrator; custom work goes in
-`pre_runner` / `post_runner`). The loop behind each hook is `@final` and must
-not be overridden: `LoopingAgent.execute`, `PeriodicAgent.cycle`,
-`PoolAgent.runner`. `@final` is only enforced by a type checker — at runtime an
-override silently replaces the limits, the timer or the pool supervision.
+`pre_runner` / `post_runner`), `ProgramAgent` (`command`, a program that is not
+written in Python; `running_program.py` holds it and its process group). What runs
+behind each hook is `@final` and must not be overridden: `ConsumerAgent.execute`,
+`LoopingAgent.execute`, `PeriodicAgent.cycle`, `AsyncAgent.execute`,
+`PoolAgent.runner`, `ProgramAgent.execute`. `@final` is only enforced by a type checker —
+at runtime an override silently replaces the limits, the timer or the pool supervision.
 What `agents` and the Agents pages of the console tell of a class comes from
 `description.py` and `checks.py`, which read the class without running it; the hooks of
 each template and what they do are listed in `template_info.py`, and a test fails when a
@@ -88,12 +92,12 @@ Conventions that silently break things when ignored:
 
 - **A plugin follows `docs/learn/agents/plugins/writing-a-plugin.mdx`**; one shipped in
   `PyOrchestrate/core/plugins/` also the requirements in `CONTRIBUTING.md`.
-- **Call `super()` first in every lifecycle hook.** `BaseAgent.setup` and
-  `BaseAgent.execute` wait on the control events the orchestrator uses to
-  gate an agent, `PeriodicAgent.setup` creates the timer (without it the agent
-  dies on its first cycle) and `PoolAgent.setup` builds the inner
-  orchestrator; skipping the call, or making it last, breaks them. The abstract
-  `runner` and `cycle` do nothing in the base, but are called the same way.
+- **A hook works with or without `super()`, wherever the call is.** What a template
+  does in `setup` and `on_close`, such as the timer of `PeriodicAgent` and the inner
+  orchestrator of `PoolAgent`, goes in `_pyorchestrate_open` and
+  `_pyorchestrate_close`: they run once, called by the hook of the base class or,
+  after the hook, by `run()`. Never put it in the hook itself.
+  `test/test_hooks_without_super.py` checks both forms.
 - **Configuration goes in the inner `Config` class, plugins in the inner
   `Plugin` class**, both re-declared with their type annotation
   (`config: Config`, `plugin: Plugin`). This is the framework's public shape,
@@ -110,10 +114,14 @@ Conventions that silently break things when ignored:
   in a user's project reads them: a wrong one is their error, not just ours.
   `uv run mypy` must stay clean, and it is a required check in CI.
 
-The CLI (`pyorchestrate`, `PyOrchestrate/cli.py`) exposes `create`, `ps`,
-`status`, `workloads`, `workload-status`, `scale`, `cancel`, `run-job`, `reported-state`,
-`commands`, `shutdown`, `history`,
-`history-stats`, `stats` and `agents`, all speaking to `CommandInterface` over ZeroMQ.
+The CLI (`pyorchestrate`, `PyOrchestrate/cli.py`) exposes `create`, `status`, `logs`, `ps`,
+`workloads`, `workload-status`, `scale`, `cancel`, `run-job`, `reported-state`,
+`commands`, `capabilities`, `invoke`, `shutdown`, `history`,
+`history-stats`, `stats` and `agents`, all but `create` speaking to `CommandInterface` over
+ZeroMQ. Its parts are the `_cli_*.py` modules beside it. What a command prints goes through
+`show()` of `_cli_screen.py`, never `print()`: it has the colors, which only tell a state,
+and the plain text of a pipe. A new command needs an entry in `COMMANDS` of `_cli_help.py`,
+with examples that a test parses.
 `validate` and `run` are local: they compile a YAML manifest into the public
 specs (`PyOrchestrate/manifest/`) and run it in the foreground. `apply` sends a
 changed manifest to that process, where `ManifestRuntime` applies the difference.
@@ -132,7 +140,7 @@ must never depend on state or traffic, which `layout.test.ts` checks.
 
 ```bash
 uv sync --extra web      # dependencies, web extra and dev group into .venv
-uv run pytest
+uv run pytest -n auto
 ```
 
 Before pushing, run what CI runs — the four of them, in this order:
@@ -141,7 +149,7 @@ Before pushing, run what CI runs — the four of them, in this order:
 uv run black --check --diff .    # CI verifies formatting, it does not fix it
 uv run flake8 . --count --select=E9,F63,F7,F82,F401,F811,F841 --show-source --statistics
 uv run mypy                      # reads [tool.mypy]: the package must stay clean
-uv run pytest
+uv run pytest -n auto
 ```
 
 `black --check` fails the build; the style is pinned in `[tool.black]` (line
@@ -161,6 +169,11 @@ host: `uv run` does it by itself in the project venv.
 
 Prefer integration tests over mocks: start a real orchestrator with real agents
 and assert on the observable outcome.
+
+While working, run only the files of what you touched; `-n auto -m "not slow"` is the
+quick group, and the whole suite runs once, before pushing. Tests run in parallel: no
+fixed port (use the `address` fixture), no `sleep` that is only usually enough. The
+rules, and when to mark a test `slow`, are in "Tests" of `CONTRIBUTING.md`.
 
 ## Web console
 
@@ -219,15 +232,15 @@ at zero warnings.
 ## Dependencies
 
 - **Core** (`[project.dependencies]`): only what the package actually imports —
-  `loguru`, `psutil`, `pyzmq`. Before adding one, check whether it belongs in
-  an extra instead.
+  `loguru`, `psutil`, `pyzmq`, and `rich` for the CLI: nothing under `core/` or
+  `utilities/` imports it, so a program with agents does not load it. Before adding one, check whether it belongs in an extra instead.
 - **Extra `web`**: `fastapi`, `uvicorn`, `pydantic`, used solely by
   `PyOrchestrate/web_interface/`. Without the extra the web interface is not
   importable: if you add a test or a module touching it, remember CI installs
   `pip install -e ".[web,mcp,manifest]"`.
 - **Extra `manifest`**: `pyyaml`, used solely by `PyOrchestrate/manifest/` and
   imported only when YAML is read or written, by the CLI or by the `/manifest` page.
-- **Group `dev`** (`[dependency-groups]`, PEP 735): pytest, black, flake8,
+- **Group `dev`** (`[dependency-groups]`, PEP 735): pytest, pytest-xdist, black, flake8,
   mypy, pylint, coverage, sphinx. `uv` installs it by default, so `uv run pytest`
   needs no flags. It replaced `requirements-dev.txt`.
 - `requirements.txt` is **generated**, never hand-edited. Regenerate it after

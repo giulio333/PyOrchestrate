@@ -157,7 +157,7 @@ test.describe('without the manifest extra', () => {
 
     test('the page says what to install, and the others work', async ({ page, console }) => {
         await page.goto(`${console.url}/manifest`);
-        await expect(shown(page, /pip install 'PyOrchestrate\[web,manifest\]'/)).toBeVisible();
+        await expect(shown(page, /pip install "PyOrchestrate\[web,manifest\] @ git\+https:/)).toBeVisible();
         await expect(page.getByRole('heading', { level: 1 })).toHaveText('Manifest');
         await expect(previewButton(page)).toHaveCount(0);
         await pageLink(page, 'Overview').click();
@@ -251,7 +251,7 @@ test.describe('with values set in code', () => {
         const title = field(page, 'reporter title');
         await expect(title).toBeEditable();
         await expect(title).toBeFocused();
-        await press(page, 'Take reporter title from a ConfigMap');
+        await press(page, 'Use a ConfigMap for reporter title');
         const source = field(page, 'ConfigMap for reporter title');
         await expect(source).toBeFocused();
         await source.selectOption({ label: 'shared.title' });

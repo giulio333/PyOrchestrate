@@ -82,31 +82,28 @@ se tutte le repliche sono occupate. Una capability con effetti collaterali che l
 
 ## Configurare le Route
 
-Passa un `GatewayConfig` a `Orchestrator.Config` per abilitare il listener HTTP.
-L'orchestrator apre l'indirizzo configurato durante `start()`. La chiamata a
+Passa un `GatewayConfig` a `Orchestrator` per abilitare il listener HTTP.
+L'orchestrator apre l'indirizzo configurato quando parte. La chiamata a
 `stop()` richiede l'arresto del listener e `shutdown()` ne attende la terminazione.
 L'indirizzo predefinito è `127.0.0.1:8001`.
 
 ```python
 from PyOrchestrate import GatewayConfig, Orchestrator, RouteSpec, RunMode, ServiceSpec
 
-orchestrator = Orchestrator(
-    Orchestrator.Config(
-        run_mode=RunMode.DAEMON,
-        gateway=GatewayConfig(
-            routes=[
-                RouteSpec("reports", path="/reports", capabilities=["summarize"]),
-                RouteSpec(
-                    "reports",
-                    hostname="reports.example.com",
-                    capabilities=["summarize"],
-                ),
-            ],
-        ),
-    )
-)
-orchestrator.apply_service(ServiceSpec("reports", "report-workers"))
-orchestrator.start()
+with Orchestrator(
+    run_mode=RunMode.DAEMON,
+    gateway=GatewayConfig(
+        routes=[
+            RouteSpec("reports", path="/reports", capabilities=["summarize"]),
+            RouteSpec(
+                "reports",
+                hostname="reports.example.com",
+                capabilities=["summarize"],
+            ),
+        ],
+    ),
+) as orchestrator:
+    orchestrator.apply_service(ServiceSpec("reports", "report-workers"))
 ```
 
 L'[API reference](/api/web) (in inglese) descrive ogni impostazione di
@@ -114,7 +111,7 @@ L'[API reference](/api/web) (in inglese) descrive ogni impostazione di
 
 Imposta `host` e `port` su `GatewayConfig` per scegliere un altro indirizzo. Con
 `port=0`, il sistema operativo sceglie una porta libera, disponibile tramite
-`orchestrator.gateway_address` dopo l'avvio. Usa la modalità daemon con `join()`
+`orchestrator.gateway_address` dopo l'avvio. Usa la modalità daemon
 se il listener deve rimanere attivo mentre i workload scalano a zero.
 
 Ogni Route usa un selettore. Le Route basate sul percorso richiedono una

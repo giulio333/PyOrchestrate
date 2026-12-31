@@ -13,25 +13,19 @@ Use daemon mode when the orchestrator should remain available after its agents f
 ```python
 from PyOrchestrate import Orchestrator, RunMode
 
-config = Orchestrator.Config(
+with Orchestrator(
     enable_command_interface=True,
     command_zmq_address="tcp://127.0.0.1:5555",
     run_mode=RunMode.DAEMON,
-)
-
-orchestrator = Orchestrator(config=config)
-
-# Register agents here.
-
-orchestrator.start()
-orchestrator.join()
+) as orchestrator:
+    ...  # Apply your workloads here.
 ```
 
 In another terminal:
 
 ```bash
 pyorchestrate status
-pyorchestrate ps
+pyorchestrate logs --follow
 pyorchestrate commands
 ```
 
@@ -40,46 +34,50 @@ pyorchestrate commands
 Configure the orchestrator:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     command_zmq_address="tcp://127.0.0.1:5560",
 )
 ```
 
-Pass the same endpoint to every client:
+Give the same endpoint to every client. The commands of `pyorchestrate` read it from a
+variable too:
 
 ```bash
-pyorchestrate ps --socket tcp://127.0.0.1:5560
+export PYORCHESTRATE_SOCKET=tcp://127.0.0.1:5560
+pyorchestrate status
 pyorchestrate-web --socket tcp://127.0.0.1:5560
 ```
 
 ## Inspect Agents
 
 ```bash
-# List every registered agent
+# What is going on, again every 2 seconds
+pyorchestrate status --watch
+
+# One workload, with its replicas and latest events
+pyorchestrate status worker
+
+# What its agents write, live
+pyorchestrate logs worker --follow
+
+# Warnings and errors of every agent
+pyorchestrate logs --level warning
+
+# Every agent, with its whole name
 pyorchestrate ps
-
-# Inspect the orchestrator
-pyorchestrate status
-
-# Inspect a single agent
-pyorchestrate status Worker
-
-# List Deployments and Jobs
-pyorchestrate workloads
 ```
 
 ## Control Workloads
 
 ```bash
-pyorchestrate workload-status worker
 pyorchestrate scale worker 0
 pyorchestrate cancel report
 pyorchestrate run-job report
 ```
 
 Scale sets the desired replica count for a Deployment. Cancel records intent
-for a Job. `run-job` starts a run of a Job that is not running. Status shows the
-resulting snapshot while attempts finish stopping.
+for a Job. `run-job` starts a run of a Job that is not running. `status worker` shows how
+it goes while attempts finish stopping.
 
 ## Query Event History
 

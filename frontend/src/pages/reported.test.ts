@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { ReportedField, ReportedReplica } from '../api/types';
-import { cellOf, columnsOf, saidAt } from './reported';
+import { cellOf, columnsOf, isFigure, saidAt } from './reported';
 
 const field = (name: string, description: string | null = null): ReportedField =>
     ({ name, schema: { type: 'integer' }, description });
@@ -43,6 +43,13 @@ describe('a cell', () => {
         expect(cellOf(replica({ pending: 1 }), 'failed')).toBe('');
         expect(cellOf(replica({ pending: 1 }), 'constructor')).toBe('');
     });
+});
+
+test('a field is of figures if a replica has one there', () => {
+    const replicas = [replica({ pending: null, state: 'busy' }), replica({ pending: 3 })];
+    expect(isFigure(replicas, 'pending')).toBe(true);
+    expect(isFigure(replicas, 'state')).toBe(false);
+    expect(isFigure(replicas, 'constructor')).toBe(false);
 });
 
 test('the age is in one unit, and tells the last words of an attempt', () => {

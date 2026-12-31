@@ -21,7 +21,7 @@ const GATEWAY_PORT = 8001;
 
 const PAGES = [
     {
-        name: 'overview', path: '/', height: 1212,
+        name: 'overview', path: '/', height: 1232,
         shows: (page: Page) => page.getByText('cleanup failed at'),
     },
     {
@@ -35,7 +35,7 @@ const PAGES = [
         shows: (page: Page) => page.getByRole('cell', { name: /MB$/ }).first(),
     },
     {
-        name: 'agents', path: '/agents', height: 1300,
+        name: 'agents', path: '/agents', height: 950,
         // The settings of the orchestrator are read on their own.
         shows: (page: Page) => page.getByText('Run mode', { exact: true }),
     },
@@ -136,6 +136,9 @@ async function shoot(url: string): Promise<void> {
             await page.evaluate(() => document.fonts.ready);
             for (const colorScheme of ['light', 'dark'] as const) {
                 await page.emulateMedia({ colorScheme });
+                // On a page that moves the colors take a moment to become those of the theme.
+                await page.waitForFunction(() => !document.getAnimations()
+                    .some(item => item instanceof CSSTransition));
                 const file = join(IMAGES, `console-${name}-${colorScheme}.png`);
                 await page.screenshot({ path: file });
                 console.log(file);

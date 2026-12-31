@@ -38,22 +38,6 @@
     text-overflow: ellipsis;
 }
 
-/* The name of a workload that has a page, as wide as its words. */
-a.title {
-    color: inherit;
-    text-decoration: none;
-}
-
-a.title:hover,
-a.title:focus-visible {
-    text-decoration: underline;
-}
-
-/* Or the ring of the focus would be cut; only opening and closing need the clip. */
-.name:focus-within {
-    overflow: visible;
-}
-
 .since {
     margin: var(--space-3) 0 0;
     color: var(--ink-soft);
@@ -417,4 +401,39 @@ a.title:focus-visible {
 .empty {
     margin: 0;
     color: var(--ink-soft);
+}
+
+/* The lines of a workload in little room: `--pitch` from one to the next. */
+.dense .row:not(.leaving) {
+    height: var(--pitch);
+}
+
+.dense .run {
+    height: var(--pitch);
+    padding: calc((var(--pitch) - var(--thick, 2px)) / 2) 0;
+}
+
+.dense .line {
+    height: var(--thick, 2px);
+}
+
+.dense[data-thin] {
+    --thick: 1px;
+}
+
+.dense .wait {
+    top: calc(var(--pitch) / 2 - 1px);
+}
+
+.dense .end.done {
+    top: calc(var(--pitch) / 2 - 3px);
+}
+
+.dense .end.failed {
+    top: calc(var(--pitch) / 2 - 6px);
+}
+
+/* One sign of now stands for them all. */
+.dense .dot {
+    display: none;
 }

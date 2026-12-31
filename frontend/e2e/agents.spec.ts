@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { complaints } from './complaints';
-import { CODE_WITH_ROUTES, EXAMPLE } from './manifest-page';
+import { CODE_WITH_ROUTES } from './manifest-page';
 import { type Console, expect, test } from './server';
 
 const REFUSED =
@@ -17,11 +17,6 @@ const link = (page: Page, name: string) =>
     page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name });
 const red = (page: Page) => page.evaluate(
     () => getComputedStyle(document.documentElement).getPropertyValue('--bad').trim());
-
-/** The cells of the paths, row by row. */
-const paths = (page: Page) => box(page, 'How they are connected').locator('tbody tr')
-    .evaluateAll(rows => rows.map(
-        row => [...row.children].map(cell => cell.textContent)));
 
 async function open(page: Page, console: Console, path = '/agents') {
     await page.goto(`${console.url}${path}`);
@@ -46,7 +41,7 @@ test.describe('the classes in use', () => {
         await expect(classes(page).first()).toContainText('Periodic, thread');
         await expect(classes(page).first()).toContainText('Reads the sensors of a floor.');
         await expect(classes(page).first()).toContainText('1 mistake');
-        await expect(classes(page).nth(3)).toContainText('Nothing found');
+        await expect(classes(page).nth(3)).toContainText('No mistakes');
         await page.waitForLoadState('networkidle');
         expect(found).toEqual([]);
         await classes(page).first().click();
@@ -55,17 +50,12 @@ test.describe('the classes in use', () => {
         await expect(heading(page)).toBeFocused();
     });
 
-    test('how they are connected, without a column that nothing fills', async ({ page, console }) => {
+    test('leads to the map for how they are connected', async ({ page, console }) => {
         await open(page, console);
-        const table = box(page, 'How they are connected').getByRole('table');
-        await expect(table.getByRole('columnheader')).toHaveText(['Service', 'Workload', 'Class']);
-        expect(await paths(page)).toEqual([
-            ['collector', 'collector', 'Collector'],
-            ['', 'cleanup', 'Cleanup'],
-            ['', 'nightly-report', 'Report'],
-            ['', 'publisher', 'Publisher'],
-            ['', 'sampler', 'Sampler'],
-        ]);
+        await page.getByRole('main').getByRole('link', { name: 'See how they are connected' }).click();
+        await expect(page).toHaveURL(`${console.url}/map`);
+        await expect(heading(page)).toHaveText('Map');
+        await expect(heading(page)).toBeFocused();
     });
 
     test('the settings of the orchestrator', async ({ page, console }) => {
@@ -103,8 +93,7 @@ test.describe('the classes in use', () => {
         await expect(fact(page)).toHaveText('5 classes in use');
         console.tell('replace publisher');
         await expect(fact(page)).toHaveText('6 classes in use');
-        await expect.poll(() => paths(page)).toEqual(expect.arrayContaining([
-            ['', 'publisher', 'Lingering'], ['', 'publisher', 'Publisher Older revision']]));
+        await expect(classes(page).filter({ hasText: 'Lingering' })).toHaveCount(1);
     });
 
     test('on a phone, and in the dark', async ({ page, console }) => {
@@ -121,34 +110,10 @@ test.describe('the classes in use', () => {
 test.describe('with a gateway', () => {
     test.use({ options: { program: CODE_WITH_ROUTES } });
 
-    test('a path starts from its Route', async ({ page, console }) => {
+    test('says where it answers', async ({ page, console }) => {
         await open(page, console);
-        const table = box(page, 'How they are connected').getByRole('table');
-        await expect(table.getByRole('columnheader'))
-            .toHaveText(['Route', 'Service', 'Workload', 'Class']);
-        expect(await paths(page)).toEqual([
-            ['/status', 'reporter', 'reporter', 'Reporter'],
-            ['reporter.localhost', 'reporter', 'reporter', 'Reporter'],
-            ['', '', 'nightly', 'Reporter'],
-        ]);
         await expect(fact(page)).toHaveText('1 class in use');
         await expect(box(page, 'Orchestrator')).toContainText(/Gateway127\.0\.0\.1:\d+/);
-    });
-});
-
-test.describe('from a manifest', () => {
-    test.use({ options: { program: EXAMPLE } });
-
-    test('on a phone the table scrolls, and breaks no name', async ({ page, console }) => {
-        await page.setViewportSize({ width: 390, height: 844 });
-        await open(page, console);
-        const names = box(page, 'How they are connected').locator('td span')
-            .filter({ hasText: /disk|Disk/ });
-        await expect(names).toHaveCount(8);
-        for (const name of await names.all()) {
-            expect((await name.boundingBox())!.height).toBeLessThan(30);
-        }
-        expect(await noSideways(page)).toBeLessThanOrEqual(0);
     });
 });
 
@@ -578,22 +543,6 @@ test.describe('the page of a class in a process', () => {
             expect(await noSideways(page)).toBeLessThanOrEqual(0);
         });
     }
-});
-
-test.describe('the page of a class that forgets a call to its template', () => {
-    test.use({ options: { extras: ['hasty'] } });
-
-    test('says so beside the method, and among the checks', async ({ page, console }) => {
-        await page.emulateMedia({ colorScheme: 'light' });
-        await open(page, console, '/agents/__main__.Hasty');
-        const words = step(page, 'setup').getByText('super() not called', { exact: true });
-        await expect(words).toBeVisible();
-        await expect(words).toHaveCSS('color', 'rgb(217, 45, 32)');
-        await expect(step(page, 'cycle')).not.toContainText('not called');
-        const check = box(page, 'Checks').getByRole('listitem');
-        await expect(check).toContainText('Mistake');
-        await expect(check).toContainText('setup() does not call super().setup()');
-    });
 });
 
 test.describe('the page of a pool', () => {

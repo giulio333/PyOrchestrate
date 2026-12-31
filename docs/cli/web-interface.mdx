@@ -76,12 +76,12 @@ pyorchestrate-web --socket tcp://127.0.0.1:6000
 
 <img
   src="/images/console-overview-light.png"
-  alt="The Overview: the number of running agents, a timeline of their runs and the list of workloads"
+  alt="The Overview: the number of running agents and one row for each workload, with its state and a timeline of its runs"
   className="block dark:hidden"
 />
 <img
   src="/images/console-overview-dark.png"
-  alt="The Overview: the number of running agents, a timeline of their runs and the list of workloads"
+  alt="The Overview: the number of running agents and one row for each workload, with its state and a timeline of its runs"
   className="hidden dark:block"
 />
 
@@ -104,16 +104,29 @@ address of the console, and the other open tabs follow.
 
 ### Overview
 
-The heading counts the agents that run, with one line under it: the latest open
-failure, else what is changing (replicas starting, waiting for a free worker slot
+The heading counts the agents that run, with one line under it: the workloads with an
+open failure, each a link to its page, else what is changing (replicas starting, waiting for a free worker slot
 or for [another workload](/learn/orchestrator/dependencies), or stopping, a rollout), else
-how many Jobs failed, else `All workloads are fine`. Below it are the
-[timeline](#read-the-timeline) and the latest events. On the right, each
-Deployment shows its ready replicas as a ring, its revision and its state, each
-Job its result or what it is waiting for, and the worker slots show how many are
-in use. A name opens the page of the workload.
-A running Job that [reports its progress](/learn/orchestrator/jobs#report-progress)
+how many Jobs failed, else `All workloads are fine`. Beside the time range is how many
+worker slots are in use, and how many replicas and Jobs wait for one.
+
+Each workload has one row: its sign, its name, its runs on the
+[timeline](#read-the-timeline) and its state. The sign of a Deployment is a ring of its
+ready replicas; under the name is its revision, from the second on, or what it waits for.
+Under the name of a Job are when it started or ended and how long it ran. A press on a row
+opens the page of the workload. A running Job that [reports its progress](/learn/orchestrator/jobs#report-progress)
 shows the percentage in place of `Running`, in a ring that fills.
+
+**Needs attention** comes first, when there is something in it: the Deployments and the Jobs
+that failed, with the whole reason, how many failures there were in a row and since when. A
+workload goes there from its own section, and goes back by itself. **Removed**, at the end,
+has the runs of workloads that are no longer there.
+
+A Deployment is `Failing` when a replica failed twice in a row or
+when nothing has taken the place of one that failed. It stays so while the replicas are
+up between two failures, until a retry has lasted five minutes. After a single failure
+that it recovered from it is `Ready`, and only the line under the title tells of it, for
+five minutes.
 
 Jobs that are going on come first, then those that never ran, then the ended ones,
 the latest first: beyond five, the older ones are folded, but never one that failed in the last hour or at
@@ -125,16 +138,16 @@ when the console saw it end, and if it did not, the time is not known.
 Time runs from left to right and ends at now, on the right edge. Choose how far
 back it goes: 15 minutes, 1 hour, 6 hours or 24 hours. The range stays in the
 address and is kept from the Overview to the workload pages and back, whatever page
-you open in between. Each workload has a
-group of rows, and each line is one run of one agent, from its start to its end.
-A retry stays on the row of the run that failed.
+you open in between. The lines of a workload are its replicas, close together on the
+Overview and one under the other on its page. Each line is one run of one agent, from its
+start to its end, and a retry goes on with the line of the run that failed.
 
 | Mark | Meaning |
 |---|---|
 | Green line | A replica of a Deployment, on the current revision |
 | Grey line | A run of a Deployment on an older revision, an earlier run of a Job that was [run again](/learn/orchestrator/jobs#run-a-job-again), or a run of a workload since replaced by another with the same name |
 | Black line (white in the dark theme) | A run of a Job |
-| Dot at the right edge | The agent is running now. It has a green halo only for a replica of a Deployment on the current revision |
+| Dot at the right edge | The agent is running now. It has a green halo only for a replica of a Deployment on the current revision. On the Overview one sign stands for all the lines of the workload |
 | Cross | The run failed |
 | Small dot | The run succeeded |
 | Line that just ends | The run was stopped |
@@ -144,12 +157,11 @@ Point at a line, or move to it with Tab and the arrow keys, and the heading of
 the page tells its workload (on a workload page, its agent), its revision, when
 it started or ended, and why it failed.
 
-Next to the name, `2 waiting for a slot` counts the replicas that
-[`max_workers`](/api/orchestrator) has no room for. `and 3 more` counts rows left
-out: a workload shows 12 at most and the page 40, rows with a failure or a newer
-revision first. Runs too short to be told apart are drawn once, the failed one
+`2 waiting for a slot` counts the replicas that
+[`max_workers`](/api/orchestrator) has no room for. `and 3 more` counts lines left
+out: a workload shows 12 at most, those with a failure or a newer revision first. Runs too short to be told apart are drawn once, the failed one
 if there is one. `Nothing ran in the last 15 minutes` (or `hour`, `6 hours`,
-`24 hours`) stands in place of the rows when the range holds no run, unless the
+`24 hours`) says that the range holds no run, unless the
 [history starts](#limits) within that range.
 
 ### Workload Page
@@ -166,9 +178,10 @@ if there is one. `Nothing ran in the last 15 minutes` (or `hour`, `6 hours`,
 />
 
 The page of a Deployment says how many replicas are ready, shows its runs on the
-same timeline, and lists the replicas with their process id (`Thread` for a thread
-agent), uptime, CPU and memory; a thread has no CPU or memory of its own, so both
-read `Not measured`. The page of a Job says how it ended, since when it runs, or `Never run`.
+same timeline, and lists the replicas with their process id, uptime, CPU and memory.
+Threads have none of their own but the uptime, and a line says so. With an open failure
+the line under the title is its reason, and under it is how many there were in a row:
+`14 failures since 21:52, last at 21:55`. The page of a Job says how it ended, since when it runs, or `Never run`.
 When the Job reports its progress, a running one reads `Running, 63%` with a bar under
 it, and the line of a failed one says how far it got.
 A workload that cannot start yet says why: `Waiting: db is not ready, migrate has not ended`.
@@ -280,7 +293,8 @@ are not there: they need no repair.
 
 Point at a part, or move to it with Tab, and only what is connected to it stays lit. The
 sentence at the bottom tells what it calls, the file and the line where that is written,
-why a call was refused and what the last error said. Under the name of a workload are the names of its capabilities,
+why a call was refused and what the last error said. A Deployment that the
+[Overview](#overview) calls `Failing` is so here too, in place of its class. Under the name of a workload are the names of its capabilities,
 and pointing at it lists them with their descriptions and marks those with side effects. A click opens the page of a workload, the
 [Manifest](#edit-the-running-configuration) for a Route, a Service, a ConfigMap or the
 gateway, and [Agents](#agents) for the command interface. A client has no page: a click
@@ -326,9 +340,8 @@ What the Map does not know:
 `/agents` tells what the workloads are made of. It lists the agent classes in use, with
 their template, the first paragraph of their docstring and the worst thing found in how
 they use the template: first the classes with a mistake, then those with a warning. The
-line under the title says the most important of these. **How they are connected** goes
-from a [Route](/learn/agents/gateway) to its Service, workload and class; a Route or a
-Service that leads nowhere says so. **Orchestrator** shows the worker slots and the
+line under the title says the most important of these. **See how they are connected**
+leads to the [Map](#map). **Orchestrator** shows the worker slots and the
 settings that [`status`](/cli/runtime-commands#status) tells. Of these only the worker
 slots can be changed while it runs, on the
 [Manifest page](#edit-the-running-configuration).
@@ -349,8 +362,7 @@ The page of a class lets you understand an agent without opening its code:
 - **Methods PyOrchestrate calls**, in two groups, each in the order they run. **Used by
   this agent** has the ones with your code, with the file and the line. **You can also
   write** has the optional ones that are left to the template. A cross is a method that
-  must not be overridden, and `super() not called` one that forgets a call the template
-  needs. Every method except those that must not be overridden is marked `Required` or
+  must not be overridden. Every method except those that must not be overridden is marked `Required` or
   `Optional`. The sign of the method that repeats is green while an agent of the class
   runs, unless a mistake takes the place of what repeats it. Point at a sign to read what
   it means.
@@ -428,13 +440,18 @@ Until the stop it goes with has come, a start is told as a start.
 
 What other Deployments and Jobs do in between separates nothing: two Deployments
 rolled out together, as after a change of the ConfigMap they both read, are two
-lines, each in the place of its first event. A failure and a Job always have a line
-of their own, and a Job that was run again has those of each run. The latest events
-of the Overview are the same lines.
+lines, each in the place of its first event. A Job always has a line of its own, and
+one that was run again has those of each run. The latest events of the Overview are
+the same lines.
+
+A Deployment that fails again and again for the same reason is one line, with the starts
+between its failures: `checkout failed 20 times since 22:03, Exception: Unknown Error`.
+It is in the place of its last failure, so it goes back to the top at each one. Another
+reason, or a run that lasted five minutes, begins a new line.
 
 Open a line to read the data its event carries. One that joins several lists them
-first, each with its time and its agent, and in a rollout with `started` or
-`stopped`. `Every event of this agent` goes from there to all that agent did, and
+first, each with its time and its agent, and in a rollout or a series of failures with
+`started`, `stopped` or `failed`. `Every event of this agent` goes from there to all that agent did, and
 `Logs of this agent` to [what it wrote](#logs). Going back to **What happened**
 then takes that name out of the field, unless a workload has the same one.
 
@@ -623,9 +640,10 @@ pyorchestrate-web --allow-control
 The line under the title says where things stand: that a draft changes nothing
 until you apply it, what is wrong with it, that it was applied, or why the page is
 read only. Beside a field, `Was 1.0` marks a change of the draft, `From a
-ConfigMap`, `Class default` and `Set in code` say where a value comes from, and
-`3 ready` or `1 of 3 ready` how the replicas are. **Use a value instead** writes a
-value in place of the one of a ConfigMap. **Take from a ConfigMap** does the
+ConfigMap` and `Set in code` say where a value comes from, and
+`3 ready` or `1 of 3 ready` how the replicas are. An empty field that reads
+`Class default` has the value written in the class. **Use a value instead** writes a
+value in place of the one of a ConfigMap. **Use a ConfigMap** does the
 opposite: pick one and press **Take this value**, or go back with **Write it here**.
 
 Under Deployments, ConfigMaps, Services, Routes and Jobs, and in each ConfigMap, a button such as **Add Deployment** or

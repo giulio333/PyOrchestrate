@@ -3,18 +3,32 @@ title: Ciclo di vita degli agent
 description: Inizializzazione, readiness, arresto cooperativo e pulizia delle risorse.
 ---
 
-Ogni tentativo di un workload valida la configurazione, inizializza i plugin e chiama `setup()`. Al termine del setup segnala la propria readiness ed entra in `execute()`. Gli agent looping e periodic chiamano `cycle()` o `runner()` dal ciclo di esecuzione integrato.
+Ogni tentativo di un workload valida la configurazione, inizializza i plugin e chiama `setup()`. Al termine del setup segnala la propria readiness ed entra in `execute()`. Gli agent consumer, looping e periodic chiamano `handle()`, `cycle()` o `runner()` dal ciclo di esecuzione integrato, mentre un agent async esegue `routine()` in un event loop.
 
 <img src="/learn/introduction/agents/lifecycle_l.svg" alt="" className="block dark:hidden" />
 <img src="/learn/introduction/agents/lifecycle_d.svg" alt="" className="hidden dark:block" />
 
 ## Hook del ciclo di vita
 
-- Usa `setup()` per acquisire risorse o inizializzare lo stato. Chiama `super().setup()` prima della tua logica di inizializzazione.
-- Implementa l'attività nell'hook previsto dal [tipo di agent](/it/learn/agents/types). Quando implementi `BaseThreadAgent.execute()` o `BaseProcessAgent.execute()`, chiama `super().execute()` per rispettare il controllo di avvio dell'esecuzione.
+- Usa `setup()` per acquisire risorse o inizializzare lo stato.
+- Implementa l'attività nell'hook previsto dal [tipo di agent](/it/learn/agents/types).
 - Usa `on_close()` per rilasciare le risorse alla fine del tentativo. La pulizia viene eseguita anche se il setup o l'esecuzione falliscono: gestisci quindi anche un'inizializzazione parziale. Vedi [Errori ed eccezioni](/it/learn/agents/errors).
 
-L'orchestrator richiede un arresto cooperativo quando annulli un Job, riduci le repliche di un Deployment o arresti il motore. I cicli integrati controllano la richiesta tra un'iterazione e l'altra. Il codice personalizzato di lunga durata dovrebbe controllare `self.control_events.stop_event.is_set()` e terminare quando è possibile farlo in sicurezza.
+Un hook non è obbligato a chiamare `super()`. Anche il codice che lo chiama funziona: ciò che serve al tipo di agent, come il timer di un agent periodico, viene creato da quella chiamata oppure, se manca, subito dopo l'hook. Tra due classi tue la chiamata serve, come in qualsiasi classe Python.
+
+L'orchestrator richiede un arresto cooperativo quando annulli un Job, riduci le repliche di un Deployment o arresti il motore. I cicli integrati controllano la richiesta tra un'iterazione e l'altra, mentre la `routine()` di un [agent async](/it/learn/agents/built-in-agents/asyncagent#come-termina) viene cancellata. Il codice personalizzato di lunga durata dovrebbe controllare `self.stopping` e terminare quando è possibile farlo in sicurezza. `self.wait_for_stop()` attende la richiesta: è tutto ciò che fa un agent che offre solo [capability](/it/learn/agents/capabilities). Con un timeout è una pausa che un arresto interrompe, e restituisce se l'agent deve fermarsi:
+
+```python
+from PyOrchestrate.agent import BaseThreadAgent
+
+
+class Watcher(BaseThreadAgent):
+    def execute(self) -> None:
+        while not self.wait_for_stop(timeout=5):
+            self.logger.info("Looking around")
+```
+
+In un [agent async](/it/learn/agents/built-in-agents/asyncagent) si attende con `await`: `await self.wait_for_stop(timeout=5)`.
 
 <img src="/learn/introduction/agents/events_l.svg" alt="" className="block dark:hidden" />
 <img src="/learn/introduction/agents/events_d.svg" alt="" className="hidden dark:block" />

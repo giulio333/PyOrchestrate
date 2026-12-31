@@ -20,28 +20,26 @@ Reach for it when you are building a broker, a proxy, or any server that must ke
 The ROUTER side must use `recv_multipart()` and `send_multipart()`: the first frame is the client identity, the rest is your payload.
 
 ```python
-from PyOrchestrate.agent import LoopingProcessAgent
+from PyOrchestrate.agent import ConsumerProcessAgent
 from PyOrchestrate.plugins import SocketType, ZeroMQRouterDealer
 
 
-class RouterAgent(LoopingProcessAgent):
+class RouterAgent(ConsumerProcessAgent[list[bytes]]):
 
-    class Plugin(LoopingProcessAgent.Plugin):
+    class Plugin(ConsumerProcessAgent.Plugin):
         zmq = ZeroMQRouterDealer("tcp://*:5555", SocketType.ROUTER)
 
     plugin: Plugin
 
-    def cycle(self):
-        super().cycle()
+    def receive(self, timeout):
+        return self.plugin.zmq.recv_multipart(timeout=timeout)
 
-        message_parts = self.plugin.zmq.recv_multipart()
-        client_identity = message_parts[0]
-        message = message_parts[1].decode()
-
-        self.logger.info(f"Router received from {client_identity.decode()}: {message}")
+    def handle(self, message):
+        client_identity, text = message[0], message[1].decode()
+        self.logger.info(f"Router received from {client_identity.decode()}: {text}")
 
         # The identity must be the first frame of the reply
-        self.plugin.zmq.send_multipart([client_identity, f"ACK: {message}".encode()])
+        self.plugin.zmq.send_multipart([client_identity, f"ACK: {text}".encode()])
 ```
 
 ### Client Example (DEALER)
@@ -67,10 +65,10 @@ class DealerAgent(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        super().runner()
-
         self.plugin.zmq.send(b"Hello router")
-        self.logger.info(f"Reply: {self.plugin.zmq.recv().decode()}")
+        reply = self.plugin.zmq.recv(timeout=0.5)
+        if reply is not None:
+            self.logger.info(f"Reply: {reply.decode()}")
 ```
 
 <Tip title="Set an explicit identity">
@@ -91,14 +89,11 @@ A `ROUTER` silently discards a message addressed to an identity it does not know
 
 ### Non-blocking operation
 
-Both `recv_multipart()` and `recv()` accept `blocking=False` and raise `zmq.error.Again` when nothing is available. In a `cycle()` that runs continuously this is usually what you want, so the agent stays responsive to its stop event:
+Both `recv_multipart()` and `recv()` take a `timeout` in seconds, and return `None` when nothing arrives in that time. In a `cycle()` that runs continuously this is usually what you want, so the agent stays responsive to its stop event. With `blocking=False` they do not wait, and raise `zmq.error.Again`.
 
 ```python
-import zmq
-
-try:
-    parts = self.plugin.zmq.recv_multipart(blocking=False)
-except zmq.error.Again:
+parts = self.plugin.zmq.recv_multipart(timeout=0.5)
+if parts is None:
     return
 ```
 

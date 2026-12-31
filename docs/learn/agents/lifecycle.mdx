@@ -5,28 +5,47 @@ description: "Understand initialization, readiness, cooperative stop, and cleanu
 
 Each workload attempt validates its configuration, initializes its plugins,
 and calls `setup()`. Once setup completes, it reports readiness and enters
-`execute()`. Looping and periodic agents call `cycle()` or `runner()` from
-their built-in execution loop.
+`execute()`. Consumer, looping and periodic agents call `handle()`, `cycle()` or `runner()` from
+their built-in execution loop, and an async agent runs `routine()` in an event loop.
 
 <img src="/learn/introduction/agents/lifecycle_l.svg" alt="" className="block dark:hidden" />
 <img src="/learn/introduction/agents/lifecycle_d.svg" alt="" className="hidden dark:block" />
 
 ## Lifecycle hooks
 
-- Use `setup()` to acquire resources or initialize state. Call
-  `super().setup()` before your initialization logic.
+- Use `setup()` to acquire resources or initialize state.
 - Implement the work in the hook for your [agent type](/learn/agents/types).
-  When implementing `BaseThreadAgent.execute()` or
-  `BaseProcessAgent.execute()`, call `super().execute()` to honor the execution
-  gate.
 - Use `on_close()` to release resources at the end of the attempt. Cleanup
   also runs after setup or execution fails, so handle partial initialization.
   See [Errors and exceptions](/learn/agents/errors).
 
+A hook does not have to call `super()`. Code that calls it works too: what
+the agent type needs, such as the timer of a periodic agent, is made by that call or,
+without it, right after the hook. Between two classes of your own the call is needed,
+as in any Python class.
+
 The orchestrator requests cooperative stop when you cancel a Job, scale down
 a Deployment, or shut down the engine. Built-in loops check for stop between
-iterations. Custom long-running execution code should check
-`self.control_events.stop_event.is_set()` and return when it is safe to do so.
+iterations, and the `routine()` of an [async
+agent](/learn/agents/built-in-agents/asyncagent#how-it-ends) is cancelled. Custom
+long-running execution code should check `self.stopping` and return when it is safe to
+do so. `self.wait_for_stop()` waits for the request: it is
+all that an agent which only serves [capabilities](/learn/agents/capabilities) does.
+With a timeout it is a pause that a stop interrupts, and it returns whether the agent
+has to stop:
+
+```python
+from PyOrchestrate.agent import BaseThreadAgent
+
+
+class Watcher(BaseThreadAgent):
+    def execute(self) -> None:
+        while not self.wait_for_stop(timeout=5):
+            self.logger.info("Looking around")
+```
+
+In an [async agent](/learn/agents/built-in-agents/asyncagent) it is awaited:
+`await self.wait_for_stop(timeout=5)`.
 
 <img src="/learn/introduction/agents/events_l.svg" alt="" className="block dark:hidden" />
 <img src="/learn/introduction/agents/events_d.svg" alt="" className="hidden dark:block" />

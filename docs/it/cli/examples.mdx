@@ -12,25 +12,19 @@ Usa la modalità daemon quando l'orchestrator deve restare disponibile dopo la c
 ```python
 from PyOrchestrate import Orchestrator, RunMode
 
-config = Orchestrator.Config(
+with Orchestrator(
     enable_command_interface=True,
     command_zmq_address="tcp://127.0.0.1:5555",
     run_mode=RunMode.DAEMON,
-)
-
-orchestrator = Orchestrator(config=config)
-
-# Register agents here.
-
-orchestrator.start()
-orchestrator.join()
+) as orchestrator:
+    ...  # Apply your workloads here.
 ```
 
 In un altro terminale:
 
 ```bash
 pyorchestrate status
-pyorchestrate ps
+pyorchestrate logs --follow
 pyorchestrate commands
 ```
 
@@ -39,46 +33,50 @@ pyorchestrate commands
 Configura l'orchestrator:
 
 ```python
-config = Orchestrator.Config(
+orchestrator = Orchestrator(
     command_zmq_address="tcp://127.0.0.1:5560",
 )
 ```
 
-Passa lo stesso indirizzo a ogni client:
+Dai lo stesso indirizzo a ogni client. I comandi di `pyorchestrate` lo leggono anche da una
+variabile:
 
 ```bash
-pyorchestrate ps --socket tcp://127.0.0.1:5560
+export PYORCHESTRATE_SOCKET=tcp://127.0.0.1:5560
+pyorchestrate status
 pyorchestrate-web --socket tcp://127.0.0.1:5560
 ```
 
 ## Ispezionare gli agent
 
 ```bash
-# List every registered agent
+# What is going on, again every 2 seconds
+pyorchestrate status --watch
+
+# One workload, with its replicas and latest events
+pyorchestrate status worker
+
+# What its agents write, live
+pyorchestrate logs worker --follow
+
+# Warnings and errors of every agent
+pyorchestrate logs --level warning
+
+# Every agent, with its whole name
 pyorchestrate ps
-
-# Inspect the orchestrator
-pyorchestrate status
-
-# Inspect a single agent
-pyorchestrate status Worker
-
-# List Deployments and Jobs
-pyorchestrate workloads
 ```
 
 ## Controllare i workload
 
 ```bash
-pyorchestrate workload-status worker
 pyorchestrate scale worker 0
 pyorchestrate cancel report
 pyorchestrate run-job report
 ```
 
 `scale` imposta il numero desiderato di repliche di un Deployment. `cancel` registra la
-richiesta di annullare un Job. `run-job` avvia un'esecuzione di un Job che non è in corso. Lo
-stato mostra lo snapshot risultante mentre i tentativi finiscono di arrestarsi.
+richiesta di annullare un Job. `run-job` avvia un'esecuzione di un Job che non è in corso.
+`status worker` mostra come procede mentre i tentativi finiscono di arrestarsi.
 
 ## Interrogare lo storico degli eventi
 

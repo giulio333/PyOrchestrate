@@ -183,6 +183,23 @@
     margin: 10px 0 10px -14px;
 }
 
+/* What is said of the value is in the field: the one thing to do is where that would be. */
+@media (min-width: 600.02px) {
+    .beside {
+        position: relative;
+    }
+
+    .beside > .actions {
+        position: absolute;
+        top: 0;
+        right: 0;
+        align-items: center;
+        width: 118px;
+        min-height: var(--size-field);
+        margin: 0;
+    }
+}
+
 .actions:empty {
     display: none;
 }
@@ -221,11 +238,7 @@
 
 /* What a workload depends on, over the others there are. */
 .folded summary {
-    width: fit-content;
-    max-width: 100%;
     min-height: var(--space-8);
-    cursor: pointer;
-    line-height: var(--space-8);
 }
 
 .adder {

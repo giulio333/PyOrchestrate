@@ -2,8 +2,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-3) var(--space-8);
-    margin-bottom: var(--space-18);
+    gap: var(--space-3) var(--space-6);
+    margin-bottom: 48px;
 }
 
 .mark {
@@ -18,23 +18,30 @@
 }
 
 .search {
-    flex: 1 1 180px;
-    max-width: 420px;
+    flex: 1 1 120px;
+    max-width: 240px;
 }
 
 .pages {
     display: flex;
     flex-wrap: wrap;
-    /* All of them on one line of a phone. */
-    gap: 0 clamp(14px, 4vw, 26px);
-    margin-left: auto;
+    gap: 0 var(--space-1);
 }
 
 .pages a {
-    padding: var(--space-3) 0;
+    position: relative;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-choice);
     color: var(--ink-soft);
     font-weight: 700;
     text-decoration: none;
+}
+
+/* It answers over a field of height, as the choices of a page do. */
+.pages a::before {
+    content: '';
+    position: absolute;
+    inset: calc((100% - var(--size-field)) / 2) 0;
 }
 
 /* Six names in the 327px that a phone has for them. */
@@ -46,6 +53,7 @@
     }
 
     .pages a {
+        padding: var(--space-3) 0;
         font-size: 14px;
     }
 }
@@ -55,12 +63,50 @@
     color: var(--ink);
 }
 
+/* As every other choice of the console; six names of a phone have no room for it. */
+@media (min-width: 480px) {
+    .pages a[aria-current] {
+        background: var(--surface);
+    }
+}
+
+/* Two lines: the pages are the second one, their first word in line with the mark. */
+@media (min-width: 480px) and (max-width: 899.98px) {
+    .pages {
+        order: 1;
+        flex: 1 1 100%;
+        margin-left: calc(-1 * var(--space-3));
+    }
+}
+
+/* On one line: the search gives way first, then the address. */
+@media (min-width: 900px) {
+    .header {
+        flex-wrap: nowrap;
+    }
+
+    .search {
+        flex: 0 100 240px;
+        min-width: 100px;
+    }
+
+    .pages {
+        flex: none;
+    }
+
+    /* A part of a pixel less would cut the address. */
+    .side {
+        flex-shrink: 0.001;
+    }
+}
+
 /* On one line, also where they go under the pages. */
 .side {
     display: flex;
     align-items: center;
     gap: var(--space-6);
     min-width: 0;
+    margin-left: auto;
 }
 
 .link {

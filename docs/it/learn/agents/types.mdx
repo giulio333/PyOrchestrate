@@ -8,16 +8,29 @@ Scegli l'agent integrato più adatto all'attività da eseguire.
 | Agent | Quando usarlo | Dove inserire il codice |
 | --- | --- | --- |
 | [Base](/it/learn/agents/built-in-agents/baseagent) | Una singola operazione o un ciclo di esecuzione personalizzato | Implementa `execute()` |
-| [Looping](/it/learn/agents/built-in-agents/loopingagent) | Attività ripetute, come il consumo di una coda | Implementa `cycle()` |
+| [Consumer](/it/learn/agents/built-in-agents/consumeragent) | Messaggi da una coda, un socket o una cartella | Implementa `receive()` e `handle()` |
+| [Looping](/it/learn/agents/built-in-agents/loopingagent) | Attività ripetute senza pause | Implementa `cycle()` |
 | [Periodic](/it/learn/agents/built-in-agents/periodicagent) | Attività a intervalli regolari, con un limite opzionale di iterazioni | Implementa `runner()` |
+| [Async](/it/learn/agents/built-in-agents/asyncagent) | Molte connessioni seguite insieme, con le librerie che usano `async` | Implementa `async def routine()` |
 | [Pool](/it/learn/agents/built-in-agents/poolagent) | Job e Deployment gestiti da un orchestrator interno | Specifica i workload nella configurazione del pool |
+| [Program](/it/learn/agents/built-in-agents/programagent) | Un programma non scritto in Python | Implementa `command()` |
 
 ```mermaid
 graph TD
+    BaseAgent --> ConsumerAgent
     BaseAgent --> LoopingAgent
     LoopingAgent --> PeriodicAgent
     PeriodicAgent --> PoolAgent
+    BaseAgent --> AsyncAgent
+    BaseAgent --> ProgramAgent
 ```
+
+## Consumer o async
+
+Entrambi possono leggere messaggi. Cambia quante cose fanno insieme:
+
+- Scegli un **consumer** per gestire un messaggio alla volta, da una libreria le cui chiamate sono bloccanti, come i plugin ZeroMQ. Un messaggio che non può essere gestito non ferma l'agent, e un arresto gli lascia finire quello che ha. Per più messaggi insieme, esegui più repliche.
+- Scegli un agent **async** quando la libreria usa `async`, o quando un solo agent deve seguire molte connessioni insieme. Il ciclo e i suoi errori sono tuoi: un'eccezione che esce da `routine()` fa fallire il tentativo, e un arresto la annulla nel punto in cui attende.
 
 ## Thread o processo
 
@@ -37,8 +50,8 @@ from PyOrchestrate import Orchestrator
 
 if __name__ == "__main__":
     multiprocessing.set_start_method("spawn")
-    orchestrator = Orchestrator()
-    orchestrator.start()
+    with Orchestrator() as orchestrator:
+        ...  # apply your workloads
 ```
 
 ```mermaid

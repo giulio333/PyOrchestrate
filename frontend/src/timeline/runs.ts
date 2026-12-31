@@ -266,20 +266,17 @@ function notable(rows: Row[]): Set<Row> {
         run.outcome === 'failed' || (run.revision !== null && run.revision > oldest))));
 }
 
-/** Leave out the rows beyond the limits, counting them in `folded`. */
-export function collapse(
-    groups: Group[],
-    limits: { perGroup: number; total: number } = { perGroup: 12, total: 40 },
-): Group[] {
-    const important = new Set<Row>();
-    for (const group of groups) for (const row of notable(group.rows)) important.add(row);
-    const first = (rows: Row[]) => [
-        ...rows.filter(row => important.has(row)),
-        ...rows.filter(row => !important.has(row)),
-    ];
-    const candidates = groups.flatMap(group => first(group.rows).slice(0, limits.perGroup));
-    const kept = new Set(first(candidates).slice(0, limits.total));
+// More lines than these of one workload are not told apart.
+const MOST_ROWS = 12;
+
+/** Leave out the rows beyond the most, counting them in `folded`. */
+export function collapse(groups: Group[]): Group[] {
     return groups.map(group => {
+        const important = notable(group.rows);
+        const kept = new Set([
+            ...group.rows.filter(row => important.has(row)),
+            ...group.rows.filter(row => !important.has(row)),
+        ].slice(0, MOST_ROWS));
         const rows = group.rows.filter(row => kept.has(row));
         return { ...group, rows, folded: group.rows.length - rows.length };
     });
