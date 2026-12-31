@@ -24,6 +24,7 @@ _BASE = "PyOrchestrate.core.agent.base_agent"
 _LOOPING = "PyOrchestrate.core.agent.looping_agent"
 _PERIODIC = "PyOrchestrate.core.agent.periodic_agent"
 _POOL = "PyOrchestrate.core.agent.pool_agent"
+_PROGRAM = "PyOrchestrate.core.agent.program_agent"
 _ERRORS = "PyOrchestrate.core.capabilities.errors"
 _COM = "PyOrchestrate.core.plugins.com"
 _HEARTBEAT = "PyOrchestrate.core.plugins.heartbeat"
@@ -70,6 +71,9 @@ PUBLIC: dict[str, dict[str, str]] = {
         "PeriodicThreadAgent": _PERIODIC,
         "PoolProcessAgent": _POOL,
         "PoolThreadAgent": _POOL,
+        "ProgramAgent": _PROGRAM,
+        "ProgramProcessAgent": _PROGRAM,
+        "ProgramThreadAgent": _PROGRAM,
         "ServiceError": _ERRORS,
         "capability": "PyOrchestrate.core.capabilities.declaration",
     },

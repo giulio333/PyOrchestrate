@@ -138,6 +138,8 @@ def _final_overridden(
 
 # The template works without these: see LoopingAgent._min_interval.
 _OPTIONAL_SETTINGS = {"min_interval"}
+# The templates whose Config adds nothing of its own.
+_NO_SETTINGS = ("async", "base", "program")
 
 
 def _config(cls: type, template: Template) -> Iterator[Check]:
@@ -158,7 +160,7 @@ def _config(cls: type, template: Template) -> Iterator[Check]:
         title = f"Config lacks settings of the {template.label} template"
         text = f"Missing: {', '.join(missing)}. {extend}"
         yield Check("mistake", "config-settings-missing", title, text, *place)
-    elif template.key not in ("async", "base"):  # Their Config adds nothing.
+    elif template.key not in _NO_SETTINGS:
         title = "Config does not extend the one of the template"
         text = f"It has every setting, but not their validation. {extend}"
         yield Check("warning", "config-not-extended", title, text, *place)

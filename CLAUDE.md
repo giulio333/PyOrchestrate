@@ -69,9 +69,11 @@ flavour: `BaseAgent` (`setup` / `execute` / `on_stop`), `LoopingAgent`
 (`cycle`, continuous), `PeriodicAgent` (`runner`, on a schedule), `AsyncAgent`
 (`async def routine`, cancelled at a stop), `PoolAgent`
 (supervises child agents through an inner orchestrator; custom work goes in
-`pre_runner` / `post_runner`). The loop behind each hook is `@final` and must
-not be overridden: `LoopingAgent.execute`, `PeriodicAgent.cycle`, `AsyncAgent.execute`,
-`PoolAgent.runner`. `@final` is only enforced by a type checker — at runtime an
+`pre_runner` / `post_runner`), `ProgramAgent` (`command`, a program that is not
+written in Python; `running_program.py` holds it and its process group). What runs
+behind each hook is `@final` and must not be overridden: `LoopingAgent.execute`,
+`PeriodicAgent.cycle`, `AsyncAgent.execute`, `PoolAgent.runner`,
+`ProgramAgent.execute`. `@final` is only enforced by a type checker — at runtime an
 override silently replaces the limits, the timer or the pool supervision.
 What `agents` and the Agents pages of the console tell of a class comes from
 `description.py` and `checks.py`, which read the class without running it; the hooks of

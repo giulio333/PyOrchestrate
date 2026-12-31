@@ -658,8 +658,7 @@ class AgentEntry:
                     process=instance.a_type == "process"
                 )
                 instance._attempt_key = attempt.key
-                if instance.a_type == "process":
-                    instance._pyorchestrate_stop_timeout = self.stop_timeout
+                instance._pyorchestrate_stop_timeout = self.stop_timeout
                 if self.log_target is not None:
                     instance._pyorchestrate_logs = logs_for(
                         self.log_target,

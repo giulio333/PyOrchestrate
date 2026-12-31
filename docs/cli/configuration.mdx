@@ -523,7 +523,8 @@ have not stopped yet.
 
 The signal does not interrupt the code of the agents. They are asked to stop, so
 `on_stop()` and `on_close()` run as in any other shutdown. The programs that an
-agent starts, with `subprocess` for instance, do receive it.
+agent starts, with `subprocess` for instance, do receive it. The one of a
+[ProgramAgent](/learn/agents/built-in-agents/programagent) is stopped with its agent.
 
 A program that waits somewhere else than in `join()` gets the `KeyboardInterrupt`
 itself. Work in a [`with` block](/learn/orchestrator/index#start-and-stop), which stops
@@ -590,10 +591,12 @@ plugins are finalized. `on_stop()` does not run, because it belongs to the proce
 that is gone, and what the agent still sends to the orchestrator is lost.
 
 An agent that has not stopped after `agent_stop_timeout` is ended, without
-`on_close()`. The programs it started, with `subprocess` for instance, are not.
+`on_close()`. The programs it started, with `subprocess` for instance, are not. The one of
+a [ProgramAgent](/learn/agents/built-in-agents/programagent) ends with its process agent.
 
 A `SIGTERM` or a `SIGHUP` that reaches the agents too, as when a terminal closes, ends
-them at once, without `on_close()`.
+them at once, without `on_close()`. The program of a ProgramAgent in a process ends as
+well.
 
 ## Validation
 

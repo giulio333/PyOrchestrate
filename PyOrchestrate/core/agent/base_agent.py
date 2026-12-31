@@ -526,8 +526,9 @@ class BaseAgent(BaseClass, ABC):
             if self._pyorchestrate_logs is not None:
                 level = _logging_level(self.config.logger_config.level)
                 self.logger = self._pyorchestrate_logs.attach(self.logger, level)
-            if self._pyorchestrate_stop_timeout is not None:
-                watch_parent(self, self._pyorchestrate_stop_timeout)
+            stop_timeout = self._pyorchestrate_stop_timeout
+            if stop_timeout is not None and self.a_type == "process":
+                watch_parent(self, stop_timeout)
             self._handle_start()
             if self._attempt_key is not None:
                 self._pyorchestrate_state.open(self.send_message)
