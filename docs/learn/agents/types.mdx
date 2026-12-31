@@ -23,6 +23,17 @@ graph TD
     BaseAgent --> AsyncAgent
 ```
 
+## Consumer or async
+
+Both can read messages. What differs is how many things they do at once:
+
+- Choose a **consumer** to handle one message at a time, from a library whose calls block,
+  such as the ZeroMQ plugins. A message that cannot be handled does not stop the agent, and
+  a stop lets it finish the one it has. For more messages at once, run more replicas.
+- Choose an **async** agent when the library uses `async`, or when one agent has to follow
+  many connections at once. The loop and its errors are yours: an exception that leaves
+  `routine()` fails the attempt, and a stop cancels it where it is waiting.
+
 ## Thread or process
 
 - Choose a **thread** for tasks that spend much of their time waiting on I/O

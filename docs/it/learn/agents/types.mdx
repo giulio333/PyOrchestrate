@@ -23,6 +23,13 @@ graph TD
     BaseAgent --> AsyncAgent
 ```
 
+## Consumer o async
+
+Entrambi possono leggere messaggi. Cambia quante cose fanno insieme:
+
+- Scegli un **consumer** per gestire un messaggio alla volta, da una libreria le cui chiamate sono bloccanti, come i plugin ZeroMQ. Un messaggio che non può essere gestito non ferma l'agent, e un arresto gli lascia finire quello che ha. Per più messaggi insieme, esegui più repliche.
+- Scegli un agent **async** quando la libreria usa `async`, o quando un solo agent deve seguire molte connessioni insieme. Il ciclo e i suoi errori sono tuoi: un'eccezione che esce da `routine()` fa fallire il tentativo, e un arresto la annulla nel punto in cui attende.
+
 ## Thread o processo
 
 - Scegli un **thread** per attività che trascorrono molto tempo in attesa di I/O o devono condividere oggetti Python in memoria. Sincronizza lo stato mutabile condiviso quando più thread possono accedervi.
