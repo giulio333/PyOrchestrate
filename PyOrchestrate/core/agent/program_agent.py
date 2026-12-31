@@ -36,8 +36,9 @@ class ProgramAgent(BaseAgent):
         `Orchestrator.Config.agent_stop_timeout`. What the program leaves running when
         it ends by itself is ended in the same way.
 
-        On Windows there are no such groups: a stop ends the program at once, and
-        what it started goes on.
+        On Windows there are no such groups: a stop ends the program at once, and what
+        it started ends with the process of the agent. For an agent in a thread, it
+        goes on.
 
     Examples:
         ```python

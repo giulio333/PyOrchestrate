@@ -33,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Deployments and 8 Jobs, with calls between agents, an HTTP gateway, a workload that keeps
   failing, Jobs that fail or try again, a scale and a rollout.
 
+- On Windows the program of a `ProgramProcessAgent`, with what it started, ends when the
+  process of its agent ends, also by force. The program could go on after a shutdown that had
+  terminated its agent, with nobody to stop it. See
+  [ProgramAgent](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/programagent#process-or-thread).
+
 - On Windows the last messages of a process agent, such as its last reported state, are no
   longer lost when it ends before the orchestrator has read them. Nothing told of the loss.
 

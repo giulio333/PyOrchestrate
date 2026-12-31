@@ -131,8 +131,9 @@ What a program leaves running when it ends by itself is ended in the same way. A
 that starts a session of its own, as a daemon does, is left alone: send its output to a
 file, because nobody reads it any more.
 
-On Windows a stop ends the program at once, without `SIGTERM`, and does not reach what the
-program started. ProgramAgent has not been tried there.
+On Windows a stop ends the program at once, without `SIGTERM`. What the program started ends
+together with the process of its agent, unless it is a daemon started with
+`CREATE_BREAKAWAY_FROM_JOB`. If the agent runs in a thread, it goes on.
 
 ## Output and input
 
@@ -155,7 +156,7 @@ programs with them. So they do when the terminal closes. The program of a
 of its own. It suits many short programs, for which one left behind does no harm.
 
 If only the process of a `ProgramProcessAgent` is killed, for instance by the system for
-lack of memory, its program goes on too.
+lack of memory, its program goes on too. On Windows it ends, with what it started.
 
 ## Configuration
 
