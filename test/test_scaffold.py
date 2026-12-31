@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import re
-import signal
 import subprocess
 import sys
 import tomllib
@@ -21,6 +20,7 @@ from PyOrchestrate.scaffold.project import (
     render,
     write_project,
 )
+from test.processes import interrupt, interruptible
 from test.submitting import free_port
 from test.test_manifest_cli import ROOT, cli, environment, wait_status
 
@@ -137,8 +137,7 @@ def started(project: Path, template: str) -> Iterator[subprocess.Popen[bytes]]:
             env=env,
             stdout=output,
             stderr=output,
-            # A shell makes what it runs in the background ignore Ctrl+C.
-            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+            **interruptible(),
         )
     try:
         yield process
@@ -177,7 +176,7 @@ def test_generated_project_runs(tmp_path, template, agent, gateway):
             with urllib.request.urlopen(call, timeout=5) as answer:
                 assert json.load(answer) == {"result": "Hello, world!"}
         assert process.poll() is None
-        process.send_signal(signal.SIGINT)
+        interrupt(process)
         assert process.wait(20) == 0
     log = (tmp_path / "output.log").read_text()
     assert "Hello, world!" in log and "Traceback" not in log

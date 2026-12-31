@@ -1,6 +1,7 @@
 """What the orchestrator remembers of the resources it was given."""
 
 from dataclasses import replace
+import json
 from pathlib import Path
 from threading import Event, Lock, Thread
 from uuid import uuid4
@@ -28,6 +29,9 @@ from PyOrchestrate.core.workloads.spec import (
 )
 from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
 from test.test_workload_lifecycle import wait_for
+
+Y_TEXT = json.dumps(str(Path("/y")))
+"""How `Path("/y")` is described: on Windows its slash is another."""
 
 validating, release = Event(), Event()
 
@@ -112,7 +116,7 @@ DECLARED = [
     (Sample.Config(limit=2), {"limit": 2}, {}),
     (Sample.Config(limit=1), {"limit": 1}, {}),
     (assigned(), {"limit": 9}, {}),
-    (Sample.Config(path=Path("/y"), loose=4), {}, {"path": '"/y"', "loose": "4"}),
+    (Sample.Config(path=Path("/y"), loose=4), {}, {"path": Y_TEXT, "loose": "4"}),
     (Sample.Config(ratio=5), {}, {"ratio": "5"}),
 ]
 

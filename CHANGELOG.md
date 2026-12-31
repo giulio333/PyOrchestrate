@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- On Windows the `cd` that `pyorchestrate create` suggests works in the command prompt too, for
+  a project inside another directory. It had single quotes, which the prompt does not know.
+
+- On Windows Ctrl+C ends `Orchestrator.join()`, and the `with` block of an orchestrator. The
+  main program did not notice it, and went on until it was killed.
+
+- On Windows a command whose output nobody reads any more, as in
+  `pyorchestrate logs | select -First 1`, ends silently with exit code 1, as on Linux and
+  macOS. It ended with a traceback and exit code 120.
+
 - On the Manifest page of the web console each resource is one line, with its agent, its
   replicas and the values it sets, and opens in its place. The line follows the draft and
   says `Added`, `Edited` or `Refused`. A resource opens by itself when a value in it is

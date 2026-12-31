@@ -1,5 +1,6 @@
 """Opens the shop of examples/projects/online_shop, empties it and fills it again."""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -72,7 +73,7 @@ def test_the_shop_reports_a_failed_order_and_sells_again(tmp_path, address):
     result = subprocess.run(
         [sys.executable, str(driver), address],
         cwd=tmp_path,
-        env={"PYTHONPATH": str(PROJECT)},
+        env={**os.environ, "PYTHONPATH": str(PROJECT)},
         capture_output=True,
         text=True,
         timeout=120,

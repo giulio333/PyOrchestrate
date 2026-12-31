@@ -161,7 +161,7 @@ def test_pages_and_examples_use_the_public_paths():
     examples = sorted((ROOT / "examples").rglob("*.py"))
     assert len(examples) > 20
     for path in examples:
-        for node in ast.walk(ast.parse(path.read_text())):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 where = path.relative_to(ROOT)
                 failures += [f"{where}: {w}" for w in _not_public(node, False)]
@@ -182,7 +182,7 @@ def test_every_complete_snippet_type_checks(tmp_path):
     files = {}
     for number, snippet in enumerate(complete):
         path = tmp_path / f"snippet_{number:03d}.py"
-        path.write_text(snippet.code)
+        path.write_text(snippet.code, encoding="utf-8")
         files[path.name] = snippet
 
     result = subprocess.run(

@@ -2,7 +2,6 @@
 
 import os
 from pathlib import Path
-import pty
 import re
 import select
 import shutil
@@ -22,6 +21,7 @@ from PyOrchestrate._cli_complete import SHELLS, candidates, script
 from PyOrchestrate._cli_help import COMMANDS
 from PyOrchestrate.cli import ArgumentParser, CLIApplication
 from PyOrchestrate.core.capabilities import capability
+from test.processes import WINDOWS, pty
 from test.submitting import free_address
 from test.test_agent_classes_command import running
 from test.test_cli_tables import Waits
@@ -120,7 +120,7 @@ def test_a_line_that_makes_no_sense_is_silent(words, capfd):
 
 @pytest.mark.parametrize("shell", SHELLS)
 def test_the_script_is_accepted_by_the_shell(shell, tmp_path):
-    if shutil.which(shell) is None:
+    if WINDOWS or shutil.which(shell) is None:
         pytest.skip(f"{shell} is not installed")
     path = tmp_path / "script"
     path.write_text(script(shell))
@@ -128,8 +128,9 @@ def test_the_script_is_accepted_by_the_shell(shell, tmp_path):
     assert (result.returncode, result.stderr) == (0, "")
 
 
+# On Windows `bash` may be the one of WSL, another system: it sees no path of the tests.
 needs_bash = pytest.mark.skipif(
-    shutil.which("bash") is None, reason="bash is not installed"
+    WINDOWS or shutil.which("bash") is None, reason="bash is not installed"
 )
 
 

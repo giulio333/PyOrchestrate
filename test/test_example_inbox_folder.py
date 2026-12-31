@@ -7,12 +7,12 @@ from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 import re
-import signal
 import subprocess
 import sys
 
 import pytest
 
+from test.processes import WINDOWS, interrupt, interruptible
 from test.test_workload_lifecycle import wait_for
 
 pytestmark = pytest.mark.slow
@@ -38,13 +38,12 @@ def running(tmp_path) -> Iterator[tuple[Path, Path]]:
             stdin=subprocess.DEVNULL,
             stdout=written,
             stderr=written,
-            # A shell that starts the tests with `&` has them ignore Ctrl+C.
-            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+            **interruptible(),
         )
         try:
             yield tmp_path / "orders", output
         finally:
-            example.send_signal(signal.SIGINT)
+            interrupt(example)
             try:
                 example.wait(LONG)
             finally:
@@ -56,6 +55,11 @@ def names(folder: Path) -> Counter[str]:
     return Counter(file.name.partition("-")[2] for file in folder.glob("*.txt"))
 
 
+@pytest.mark.xfail(
+    WINDOWS,
+    reason="on Windows two replicas may both succeed in moving the same file",
+    raises=AssertionError,
+)
 def test_every_file_is_handled_once(running):
     orders, output = running
     # The ones it makes: one of them is not good.

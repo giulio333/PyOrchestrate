@@ -1,4 +1,5 @@
 import argparse
+import errno
 from functools import partial
 import io
 import math
@@ -920,9 +921,9 @@ class CLIApplication:
             router = CommandRouter(client, self.formatter)
             router.route_command(args)
 
-        except BrokenPipeError:
-            raise
         except Exception as e:
+            if _nobody_reads(e):
+                raise
             show_failure(str(e))
             sys.exit(1)
 
@@ -997,6 +998,20 @@ class OutputFormatter:
         return f"{told}\n{json.dumps(data, indent=2, ensure_ascii=False)}"
 
 
+def _nobody_reads(error: Exception) -> bool:
+    """Tell whether an error is a write to a pipe that has closed.
+
+    Windows reports it as an invalid argument, as it does for the name of a file that
+    cannot exist: only there the error has a file.
+    """
+    return isinstance(error, BrokenPipeError) or (
+        sys.platform == "win32"
+        and isinstance(error, OSError)
+        and error.errno == errno.EINVAL
+        and error.filename is None
+    )
+
+
 def main() -> None:
     """Entry point for the CLI application."""
     for stream in (sys.stdout, sys.stderr):
@@ -1011,7 +1026,9 @@ def main() -> None:
             sys.stdout.flush()  # Here, where a pipe that has closed can be told.
     except KeyboardInterrupt:
         sys.exit(130)
-    except BrokenPipeError:
+    except OSError as error:
+        if not _nobody_reads(error):
+            raise
         # Who was reading is gone, as in `logs | head`. What is left in the buffer has
         # nowhere to go, and the interpreter would complain when it exits.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())

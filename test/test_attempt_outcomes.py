@@ -13,6 +13,7 @@ from PyOrchestrate.core.agent import BaseProcessAgent, BaseThreadAgent
 from PyOrchestrate.core.agent.looping_agent import LoopingProcessAgent
 from PyOrchestrate.core.agent.periodic_agent import PeriodicThreadAgent
 from PyOrchestrate.core.base.exceptions import NonRecoverableException
+from test.processes import KILLED
 
 
 class RecordingWriter:
@@ -294,7 +295,7 @@ def test_every_failure_of_a_process_is_told_once():
     killed = "failed: Process exited unexpectedly with exit code"
     assert sorted(told) == [
         f"Orchestrator | Agent 'exits' {killed} 7",
-        f"Orchestrator | Agent 'killed' {killed} -9",
+        f"Orchestrator | Agent 'killed' {killed} {KILLED}",
         "Orchestrator | Agent 'never-starts' startup acknowledgement timed out "
         "after 0.5s.",
         "exits-from-python | [exits-from-python] Lifecycle failed: SystemExit: 3",

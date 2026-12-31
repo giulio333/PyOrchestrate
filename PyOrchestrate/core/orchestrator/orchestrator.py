@@ -86,6 +86,8 @@ if TYPE_CHECKING:
 
 _SHUTDOWN_CHECK_INTERVAL = 0.05
 """Seconds between two checks of the agents, at most, once admissions are closed."""
+_CTRL_C_CHECK_INTERVAL = 0.2 if sys.platform == "win32" else None
+"""Seconds that `join()` waits at a time: Windows notices Ctrl+C only between two waits."""
 
 
 class RunMode(Enum):
@@ -1279,7 +1281,8 @@ class Orchestrator(BaseClass):
             self.start()
         self._arm_auto_exit()
         try:
-            self._controller.closed.wait()
+            while not self._controller.closed.wait(_CTRL_C_CHECK_INTERVAL):
+                pass
         except KeyboardInterrupt:
             self.logger.info("Interrupted. Press Ctrl+C again not to wait for agents.")
         self._shutdown_interruptibly()

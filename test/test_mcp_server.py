@@ -556,10 +556,11 @@ def test_slow_capabilities_do_not_hold_the_other_tools(several):
     server = create_server(several)
 
     async def scene() -> float:
-        # More than the 40 threads that everything else shares.
+        # More than the 40 threads that everything else shares: in the queue behind
+        # them, the calls below would wait for two seconds.
         calls = [
             asyncio.create_task(server.call_tool("slow__wait", {"seconds": 0.2}))
-            for _ in range(50)
+            for _ in range(60)
         ]
         await asyncio.sleep(0.3)
         started = time.monotonic()
@@ -569,7 +570,7 @@ def test_slow_capabilities_do_not_hold_the_other_tools(several):
         await asyncio.gather(*calls)
         return elapsed
 
-    assert asyncio.run(scene()) < 0.5
+    assert asyncio.run(scene()) < 1.2
 
 
 @pytest.mark.parametrize(

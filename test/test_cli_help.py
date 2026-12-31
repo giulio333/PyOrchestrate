@@ -77,7 +77,9 @@ def test_the_examples_are_commands_that_work(name, capsys):
 
 
 def anchors(page: str) -> set[str]:
-    titles = re.findall(r"^#+ (.+)$", (DOCS / f"{page}.mdx").read_text(), re.M)
+    titles = re.findall(
+        r"^#+ (.+)$", (DOCS / f"{page}.mdx").read_text(encoding="utf-8"), re.M
+    )
     return {re.sub(r"[^a-z0-9 -]", "", t.lower()).replace(" ", "-") for t in titles}
 
 

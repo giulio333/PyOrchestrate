@@ -6,6 +6,7 @@ from importlib.util import find_spec
 import os
 from pathlib import Path
 import shlex
+from subprocess import list2cmdline
 import sys
 
 from PyOrchestrate.scaffold.project import (
@@ -123,7 +124,9 @@ def _report(directory: Path, options: ProjectOptions, kept: list[str]) -> None:
             '  [tool.pytest.ini_options]\n  pythonpath = ["."]'
         )
     if directory.resolve() != Path.cwd():
-        print(f"\nGo to its directory:\n  cd {shlex.quote(str(directory))}")
+        # The prompt of Windows takes a single quote as part of the name.
+        quoted = list2cmdline if os.name == "nt" else shlex.join
+        print(f"\nGo to its directory:\n  cd {quoted([str(directory)])}")
     if any(find_spec(_MODULES[extra]) is None for extra in options.extras):
         print(
             f'\nInstall what it needs, with pip:\n  pip install "{options.requirement}"'

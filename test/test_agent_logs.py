@@ -4,7 +4,6 @@ import errno
 import logging
 import os
 from pathlib import Path
-import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -30,6 +29,7 @@ from PyOrchestrate.core.logs.store import LogQuery
 from PyOrchestrate.core.orchestrator import orchestrator as orchestrator_module
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
 from PyOrchestrate.utilities.logguru import LoggerFactory
+from test.processes import KILL, KILLED
 from test.submitting import TEMPORARY, socket_address
 from test.test_agent_classes_command import refusal, running, send
 from test.test_workload_lifecycle import wait_for
@@ -556,7 +556,7 @@ def test_a_constructor_that_fails_is_an_error(engine, agent):
 
 @both(SpeakingProcess, SpeakingThread)
 def test_an_agent_that_cannot_open_its_file_is_an_error(engine, agent):
-    config = agent.Config(logger_config=LoggerConfig(filename="/dev/null/x"))
+    config = agent.Config(logger_config=LoggerConfig(filename=f"{__file__}/x"))
     run_job(engine, "speaking", AgentTemplate(agent, config))
     wait_for(lambda: lines(engine) != [])
 
@@ -586,12 +586,13 @@ def test_a_killed_process_is_an_error(engine):
     engine.apply(DeploymentSpec("sleeping", SleepingProcess, 1))
     wait_for(lambda: "asleep" in messages(engine))
     entry = engine.memory.get_agent("sleeping")
-    os.kill(entry.instance.pid, signal.SIGKILL)
+    os.kill(entry.instance.pid, KILL)
     wait_for(lambda: lines(engine, min_level_no=40) != [])
 
     line = lines(engine, min_level_no=40)[0]
     assert line.message == (
-        "Process exited unexpectedly with exit code -9 (its last lines may be missing)"
+        f"Process exited unexpectedly with exit code {KILLED} "
+        "(its last lines may be missing)"
     )
     assert (line.by_orchestrator, line.source.generation) == (True, 1)
 

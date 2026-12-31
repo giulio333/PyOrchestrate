@@ -3,10 +3,8 @@
 from collections.abc import Callable
 import os
 from pathlib import Path
-import pty
 import re
 import select
-import signal
 import subprocess
 import sys
 import time
@@ -15,6 +13,7 @@ from loguru import logger
 import pytest
 
 from PyOrchestrate.utilities.logguru import _agent_format
+from test.processes import ask_to_end, interrupt, interruptible, needs_pty, pty
 from test.submitting import free_port
 from test.test_manifest_cli import (
     ask,
@@ -186,6 +185,7 @@ def test_a_program_of_its_own_writes_as_before(project):
     assert "Config: check_interval" in result.stderr
 
 
+@needs_pty
 @pytest.mark.parametrize("colors", [True, False])
 def test_a_terminal_sees_what_was_started_and_how_it_goes(project, colors):
     terminal, theirs = pty.openpty()
@@ -202,7 +202,7 @@ def test_a_terminal_sees_what_was_started_and_how_it_goes(project, colors):
         stdin=theirs,
         stdout=theirs,
         stderr=theirs,
-        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+        **interruptible(),
     )
     os.close(theirs)
     output = b""
@@ -238,7 +238,7 @@ def test_a_terminal_sees_what_was_started_and_how_it_goes(project, colors):
         assert (b"\x1b[31m" in output) is colors
         assert b"\x1b[2J" not in output, "an agent cannot clear the terminal"
 
-        process.send_signal(signal.SIGINT)
+        interrupt(process)
         wait_for_text(read, "Stopping the agents")
         assert process.wait(20) == 0
         _, stopping, ending = read().partition("Stopping the agents")
@@ -252,7 +252,9 @@ def test_a_terminal_sees_what_was_started_and_how_it_goes(project, colors):
 
 @pytest.mark.slow
 @pytest.mark.parametrize("end", ["a signal", "the command"])
-@pytest.mark.parametrize("output", ["a terminal", "a pipe"])
+@pytest.mark.parametrize(
+    "output", [pytest.param("a terminal", marks=needs_pty), "a pipe"]
+)
 def test_the_agents_go_on_when_nobody_reads_any_more(project, output, end):
     port = free_port()
     commands = f"{{port: {port}, allow: development}}"
@@ -269,6 +271,7 @@ def test_the_agents_go_on_when_nobody_reads_any_more(project, output, end):
         stdout=theirs,
         stderr=theirs,
         start_new_session=True,
+        **interruptible(),
     )
     os.close(theirs)
     try:
@@ -284,7 +287,7 @@ def test_the_agents_go_on_when_nobody_reads_any_more(project, output, end):
         assert process.poll() is None
 
         if end == "a signal":
-            process.send_signal(signal.SIGTERM)
+            ask_to_end(process)
         else:
             ask(port, "shutdown")
         assert process.wait(20) == 0
