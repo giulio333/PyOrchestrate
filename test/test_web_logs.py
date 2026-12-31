@@ -9,6 +9,7 @@ from PyOrchestrate import Orchestrator
 from PyOrchestrate.core.logs.line import LogSource
 from PyOrchestrate.core.utilities.command_handler import CommandPermissions
 from PyOrchestrate.web_interface import server
+from test.submitting import TEMPORARY
 from test.test_agent_classes_command import running, send
 from test.test_logs_command import REPORT, add
 from test.test_web_console import web
@@ -102,7 +103,7 @@ def test_logs_of_an_earlier_orchestrator(monkeypatch):
 
 def test_an_orchestrator_that_collects_nothing_says_why():
     """Not as one that does not answer: a 503 would hide the reason."""
-    with TemporaryDirectory(prefix="pyo-", dir="/tmp") as directory:
+    with TemporaryDirectory(prefix="pyo-", dir=TEMPORARY) as directory:
         address = f"ipc://{directory}/command"
         engine = Orchestrator(Orchestrator.Config(command_zmq_address=address))
         try:

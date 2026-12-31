@@ -4,12 +4,16 @@ import itertools
 import os
 import random
 import socket
+import tempfile
 import time
 from typing import Any
 
 from PyOrchestrate import Orchestrator
 from PyOrchestrate.core.orchestrator.call_ledger import Caller
 from PyOrchestrate.core.orchestrator.service_call import ServiceCall, WaitingReply
+
+TEMPORARY = "/tmp" if os.name == "posix" else tempfile.gettempdir()
+"""Where a socket of `ipc://` has a path short enough: that of macOS is too long."""
 
 # With `-n` each worker has a block of these ports for itself, so that one found free
 # stays so until its test listens on it. They are below the ports of

@@ -15,6 +15,7 @@ from PyOrchestrate.core.utilities.command_handler import (
     CommandPermissions,
 )
 from PyOrchestrate.core.workloads.state import RevisionCount
+from test.submitting import TEMPORARY
 from test.test_rollout import Server
 from test.test_workload_lifecycle import Finite, wait_for
 
@@ -22,7 +23,7 @@ from test.test_workload_lifecycle import Finite, wait_for
 @pytest.fixture
 def engine() -> Iterator[Orchestrator]:
     """A running engine with two replicas of `web` and a finished Job `once`."""
-    with TemporaryDirectory(prefix="pyo-", dir="/tmp") as directory:
+    with TemporaryDirectory(prefix="pyo-", dir=TEMPORARY) as directory:
         orchestrator = Orchestrator(
             Orchestrator.Config(
                 command_zmq_address=f"ipc://{directory}/command",
@@ -334,7 +335,7 @@ def test_workload_readers_publish_the_same_revision_metadata(tmp_path):
         class Config(Worker.Config):
             label: str = ""
 
-    with TemporaryDirectory(prefix="pyo-", dir="/tmp") as directory:
+    with TemporaryDirectory(prefix="pyo-", dir=TEMPORARY) as directory:
         address = f"ipc://{directory}/command"
         engine = Orchestrator(
             Orchestrator.Config(command_zmq_address=address, max_workers=1)
