@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- An agent that is stopped while its `call_service()` waits for a free replica is recorded as
+  cancelled, as one stopped during the call already was. It was recorded as failed, with
+  `CapabilityError: The calling agent is stopping`.
+
 - **Breaking**: the CLI has a new look, the same for every command, with the words and the
   colors of the web console: a color only tells a state. `status` answers what is going on,
   with the failure that matters most and every Deployment and Job, and `status NAME` shows a

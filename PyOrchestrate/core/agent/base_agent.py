@@ -546,11 +546,9 @@ class BaseAgent(BaseClass, ABC):
             ):
                 outcome = AttemptOutcome(OutcomeKind.CANCELLED)
         except BaseException as error:
-            if (
-                isinstance(error, AgentStoppingError)
-                and self.control_events.stop_event.is_set()
-            ):
-                # The stop itself ended a Service call nobody caught.
+            if isinstance(error, AgentStoppingError):
+                # The stop itself ended a Service call nobody caught. The event of the
+                # stop may still be to come.
                 outcome = AttemptOutcome(OutcomeKind.CANCELLED)
             else:
                 outcome = AttemptOutcome.failure(error)

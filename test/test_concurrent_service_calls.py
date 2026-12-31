@@ -172,6 +172,11 @@ class UncaughtCaller(BaseThreadAgent):
         self.call_service("reports", "hold", {"key": "a"}, timeout=20)
 
 
+class SlowToStopCaller(UncaughtCaller):
+    def on_stop(self):
+        time.sleep(0.3)  # The event of the stop is set after it.
+
+
 class ClosingCaller(BaseThreadAgent):
     """Call a Service from `on_close`, after a natural end or a stop."""
 
@@ -668,6 +673,24 @@ def test_uncaught_stop_error_is_a_cancellation(tmp_path):
         wait_until(lambda: engine.workload("caller").result is not None, 3)
         assert engine.workload("caller").result is OutcomeKind.CANCELLED
         wait_until(lambda: engine.memory.get_agent("caller") is None, 5)
+    # The engine has shut down: every event has been published.
+    assert errors == []
+
+
+def test_uncaught_stop_error_in_line_is_a_cancellation(tmp_path, pool):
+    """The orchestrator refuses the call before the agent knows that it has to stop."""
+    with reports_service(tmp_path, replicas=1) as engine:
+        errors = []
+        engine.register_event(
+            OrchestratorEvent.AGENT_ERROR, lambda **data: errors.append(data)
+        )
+        hold(pool, start_caller(engine), tmp_path, "first")
+        engine.apply(JobSpec("late", AgentTemplate(SlowToStopCaller)))
+        wait_until(lambda: engine.capability_broker._queued, 5)
+        wait_until(lambda: engine.workload("late").ready, 5)
+        engine.cancel("late")
+        wait_until(lambda: engine.memory.get_agent("late") is None, 5)
+        release(tmp_path, "all")
     # The engine has shut down: every event has been published.
     assert errors == []
 

@@ -14,7 +14,7 @@ from PyOrchestrate.core.capabilities.errors import (
     CapabilityError,
     received_error,
 )
-from PyOrchestrate.core.messages import ServiceReply, ServiceRequest
+from PyOrchestrate.core.messages import CallError, ServiceReply, ServiceRequest
 
 if TYPE_CHECKING:
     from PyOrchestrate.core.agent.base_agent import BaseAgent
@@ -44,6 +44,17 @@ def valid_timeout(value: object) -> bool:
         and not isinstance(value, bool)
         and 0 < value <= MAX_SERVICE_TIMEOUT
     )
+
+
+def _error_told(told: CallError) -> CapabilityError:
+    """Make the error of a reply.
+
+    The orchestrator refuses the calls in line of an agent that it is about to stop,
+    before the agent knows: it is the stop all the same.
+    """
+    if told.code == 503 and told.interrupted:
+        return AgentStoppingError()
+    return received_error(told)
 
 
 def _line_closed() -> CapabilityError:
@@ -167,7 +178,7 @@ class ServiceClient:
         if reply.error is None:
             waiting.set_result(reply.result)
         else:
-            waiting.set_exception(received_error(reply.error))
+            waiting.set_exception(_error_told(reply.error))
 
     def _refuse_calls(self, reason: Callable[[], CapabilityError]) -> None:
         """Fail the waiting calls and refuse the next ones."""
