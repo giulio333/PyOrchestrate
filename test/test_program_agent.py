@@ -67,13 +67,16 @@ class Programs:
         return len(list(self.folder.glob("pid-*")))
 
     def alive(self) -> list[psutil.Process]:
-        # By the folder among their arguments: one may not have said its pid yet.
-        return [
-            process
-            for process in psutil.process_iter(["cmdline", "status"])
-            if process.info["status"] != psutil.STATUS_ZOMBIE
-            and str(self.folder) in (process.info["cmdline"] or ())
-        ]
+        found = []
+        for process in psutil.process_iter():
+            # Any process of the computer may end while it is looked at: on macOS
+            # psutil then raises a SystemError.
+            with suppress(psutil.Error, SystemError):
+                # By an argument: one may not have said its pid yet.
+                ours = str(self.folder) in process.cmdline()
+                if ours and process.status() != psutil.STATUS_ZOMBIE:
+                    found.append(process)
+        return found
 
     def check_none_is_left(self) -> None:
         # For some milliseconds macOS still shows a process that is ending.
@@ -498,6 +501,23 @@ def test_the_program_of_a_terminated_agent_ends_too(engine, programs, before):
     assert engine.shutdown(timeout=0) == []
 
     programs.check_none_is_left()
+
+
+@pytest.mark.skipif("fork" not in METHODS, reason="needs a fork")
+@pytest.mark.parametrize(
+    "moment",
+    ["start", "wait", "wait_over", "finish", "finish after a stop", "leave", "after"],
+)
+def test_a_signal_that_python_does_not_notice_is_not_lost(programs, moment):
+    runner = Path(__file__).with_name("lost_signal_runner.py")
+    ended = subprocess.run(
+        [sys.executable, "-W", "ignore", str(runner), moment, str(programs.folder)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert (ended.stdout, ended.stderr) == (f"ended with {-signal.SIGTERM}\n", "")
 
 
 def test_a_termination_while_the_program_starts_ends_it(programs):
