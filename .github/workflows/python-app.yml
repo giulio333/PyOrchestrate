@@ -94,16 +94,19 @@ jobs:
           path: junit/test-results-${{ matrix.python-version }}.xml
         if: ${{ always() }}
 
-  # The same suite on Windows, where processes start with `spawn` and there are no
-  # POSIX signals. A job of its own, not an entry of the matrix above: the names of
-  # those checks are required by the rules of main.
-  windows:
-    runs-on: windows-latest
+  # The same suite on Windows and macOS, where processes start with `spawn`; Windows
+  # has no POSIX signals either. These checks inform and are not required to merge. A
+  # job of its own, not entries of the matrix above, whose names the rules of main
+  # require.
+  other-systems:
+    name: ${{ matrix.system }} (${{ matrix.python-version }})
+    runs-on: ${{ matrix.system }}-latest
     timeout-minutes: 30
     strategy:
-      # A failure on one version must not hide those of the other.
+      # A failure in one must not hide those of the others.
       fail-fast: false
       matrix:
+        system: [windows, macos]
         # The oldest and the newest: what is between them is tested on Linux.
         python-version: ["3.11", "3.13"]
 
@@ -128,13 +131,13 @@ jobs:
       - name: Test with pytest
         run: >-
           pytest -n logical --durations=20
-          --junitxml=junit/test-results-windows-${{ matrix.python-version }}.xml
+          --junitxml=junit/test-results-${{ matrix.system }}-${{ matrix.python-version }}.xml
 
       - name: Upload pytest test results
         uses: actions/upload-artifact@v4
         with:
-          name: pytest-results-windows-${{ matrix.python-version }}
-          path: junit/test-results-windows-${{ matrix.python-version }}.xml
+          name: pytest-results-${{ matrix.system }}-${{ matrix.python-version }}
+          path: junit/test-results-${{ matrix.system }}-${{ matrix.python-version }}.xml
         if: ${{ always() }}
 
   # The web console: its own checks, and the committed build against a new one.
