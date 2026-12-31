@@ -707,9 +707,9 @@ test.describe('with a Job that never ran', () => {
 
     test('says so and runs it', async ({ page, console }) => {
         await page.goto(console.url);
-        const row = page.getByRole('link', { name: /on-demand/ });
+        const row = page.locator('[data-workload="on-demand"]');
         await expect(row).toContainText('Never run');
-        await row.click();
+        await row.getByRole('link').click();
         await fact(page, 'Never run');
         await expect(note(page)).toHaveText('');
         await expect(page.locator('aside button')).toHaveText(['Run']);
