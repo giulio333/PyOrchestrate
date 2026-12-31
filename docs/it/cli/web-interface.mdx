@@ -192,7 +192,9 @@ esecuzione, o `Never run` se non è mai stato eseguito. Se il Job riporta l'avan
 in esecuzione si legge `Running, 63%` con una barra sotto, e la riga di un Job fallito dice fin
 dove è arrivato. Un workload che non può ancora partire dice perché:
 `Waiting: db is not ready, migrate has not ended`. Vedi
-[Dipendenze](/it/learn/orchestrator/dependencies). **Logs**, accanto all'intervallo di tempo, porta a
+[Dipendenze](/it/learn/orchestrator/dependencies). Sotto tutto questo c'è
+[a cosa serve il workload](/it/learn/orchestrator/deployments#dire-a-cosa-serve-un-workload), se ha
+una descrizione. **Logs**, accanto all'intervallo di tempo, porta a
 [ciò che scrivono i suoi agent](#logs), e il nome di una replica a ciò che scrive quella.
 
 **Reported state**, sotto le repliche, è ciò che gli agent dicono del proprio lavoro con
@@ -657,6 +659,10 @@ contrario: scegline una e premi **Take this value**, o torna indietro con **Writ
 Sotto Deployments, ConfigMaps, Services, Routes e Jobs, e in una ConfigMap che apri, un pulsante
 come **Add Deployment** o **Add value** apre il modulo per crearne uno nuovo. **Cancel** lo chiude e
 scarta ciò che avevi scritto.
+
+**Description** dice
+[a cosa serve il workload](/it/learn/orchestrator/deployments#dire-a-cosa-serve-un-workload). Svuota
+il campo per toglierla.
 
 **Depends on** dice quali workload un Deployment o un Job
 [aspetta](/it/cli/configuration#dichiarare-le-dipendenze). Aprilo per spuntarne altri. L'anteprima

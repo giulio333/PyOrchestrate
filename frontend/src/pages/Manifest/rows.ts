@@ -40,8 +40,10 @@ export function described(row: SettingRow | undefined, plain = false): string {
 
 // Each with what it is when it is left out.
 const PLAIN: Record<Workloads, Record<string, unknown>> = {
-    deployments: { agent: undefined, replicas: undefined, dependsOn: [] },
-    jobs: { agent: undefined, maxAttempts: 1, start: 'auto', dependsOn: [] },
+    deployments: { agent: undefined, replicas: undefined, dependsOn: [], description: 'none' },
+    jobs: {
+        agent: undefined, maxAttempts: 1, start: 'auto', dependsOn: [], description: 'none',
+    },
 };
 
 const said = (value: unknown) =>
@@ -92,10 +94,13 @@ function fieldsOf(
 
 /** The words of the server, without the values that the fields have told already. */
 function effectOf(change: ManifestChange, fields: ChangedField[], live: ManifestState): string {
-    const isTold = (part: string) => (part.startsWith('depends on ')
-        ? fields.some(({ field }) => field === 'dependsOn')
-        : part.includes(' -> ')
-            && fields.some(({ field }) => part.startsWith(field ? `${field} ` : '')));
+    const has = (name: string) => fields.some(({ field }) => field === name);
+    const isTold = (part: string) => {
+        if (part.startsWith('depends on ')) return has('dependsOn');
+        if (part.startsWith('description ')) return has('description');
+        return part.includes(' -> ')
+            && fields.some(({ field }) => part.startsWith(field ? `${field} ` : ''));
+    };
     const left = change.detail.split(', ').filter(part => !isTold(part));
     const detail = left.join(', ');
     if (change.action !== 'rollout') return detail;

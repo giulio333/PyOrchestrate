@@ -3,6 +3,7 @@ import type { ManifestState, ManifestView, Workload } from '../../api/types';
 import pages from '../Overview.module.css';
 import { Adder } from './Adder';
 import { DependsOn } from './Dependencies';
+import { Description } from './Description';
 import { lookUp, number, removeDeployment, setString, setText } from './edits';
 import { placeOf } from './entries';
 import { Action, Resource, Row, Section, TextField } from './Parts';
@@ -28,6 +29,7 @@ function Deployment({ live, view, name, workload }: {
                     Remove Deployment
                 </Action>
             )}>
+            <Description {...of} />
             <AgentField {...of} />
             <Row>
                 <TextField path={path} label="Replicas" name={`${name} replicas`}

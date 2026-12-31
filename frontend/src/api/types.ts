@@ -29,6 +29,8 @@ export interface Workload {
     depends_on?: string[];
     /** Those that keep it from starting now, each with why. */
     waiting_for?: { name: string; reason: string }[];
+    /** What it is for, null when nobody wrote it. Not told by an older orchestrator. */
+    description?: string | null;
 }
 
 interface AgentState {
@@ -89,6 +91,7 @@ export interface SettingsView {
     config?: Record<string, Setting>;
     configRefs?: Record<string, { configMap?: unknown; key?: unknown }>;
     dependsOn?: unknown[];
+    description?: unknown;
 }
 
 export interface DeploymentView extends SettingsView { replicas?: unknown }

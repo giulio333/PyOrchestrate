@@ -144,6 +144,12 @@ def _dependency_details(
     return [f"depends on {names}" if names else "depends on nothing"]
 
 
+def _description_details(old: str | None, new: DeploymentSpec | JobSpec) -> list[str]:
+    if old == new.description:
+        return []
+    return ["description changed" if new.description else "description removed"]
+
+
 def _touched(jobs: list[str]) -> ManifestConflict:
     return ManifestConflict(
         "these Jobs were created, changed or removed meanwhile: "
@@ -496,6 +502,7 @@ class ManifestRuntime:
                         details += [*edits, "used by the next run"]
                     # Also what an open run waits for, unlike the rest.
                     details += _dependency_details(old.depends_on, item.spec)
+                    details += _description_details(old.description, item.spec)
             if not details:
                 continue
             run = (
@@ -554,6 +561,7 @@ class ManifestRuntime:
                 if old.replicas != replicas:
                     details.append(f"replicas {old.replicas} -> {replicas}")
                 details += _dependency_details(old.depends_on, item.spec)
+                details += _description_details(old.description, item.spec)
                 assert item.declaration is not None
                 if not rollout and (
                     _sources(old.declaration, lost) != _sources(item.declaration, lost)

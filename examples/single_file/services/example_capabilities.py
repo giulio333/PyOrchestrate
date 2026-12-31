@@ -121,8 +121,15 @@ def build_orchestrator(address: str = ADDRESS) -> Orchestrator:
     # Clients call a Service, and the orchestrator picks a replica that is free.
     orchestrator.apply_service(ServiceSpec("sensors", workload="sensors"))
     orchestrator.apply_service(ServiceSpec("valve", workload="valve"))
-    orchestrator.apply(DeploymentSpec("sensors", Sensors))
-    orchestrator.apply(DeploymentSpec("valve", Valve))
+    # An AI model reads what each workload is for, beside what its capabilities do.
+    orchestrator.apply(
+        DeploymentSpec(
+            "sensors", Sensors, description="Reads the sensors of the garden."
+        )
+    )
+    orchestrator.apply(
+        DeploymentSpec("valve", Valve, description="Waters the garden, by zone.")
+    )
     return orchestrator
 
 

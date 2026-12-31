@@ -335,6 +335,9 @@ da un Job nell'ultimo tentativo, `null` se non ne ha riportata nessuna e per un 
 impediscono di partire, ognuno con `name` e `reason`, come `is not ready` o `failed`. È vuoto
 quando non c'è nulla da far partire.
 
+`description` dice [a cosa serve il workload](/it/learn/orchestrator/deployments#dire-a-cosa-serve-un-workload),
+`null` se nessuno l'ha scritta.
+
 I nomi dei comandi usati nel trasporto e nei permessi sono `list_workloads`,
 `workload_status`, `scale_workload`, `cancel_job` e `run_job`.
 
@@ -539,7 +542,7 @@ CAPABILITY  EXPECTED ERROR  MEANING
 take        out_of_stock    There are fewer pieces than asked.
 ```
 
-L'output JSON contiene, per ogni Service, `name`, `workload`, le sue `replicas` e le sue `capabilities`, ciascuna di queste con `name`, `description`, `side_effects`, `timeout`, `input_schema`, `output_schema` ed `errors`. `without_service` c'è solo quando non è stato indicato un Service:
+L'output JSON contiene, per ogni Service, `name`, `workload`, la `description` di quel workload o `null`, le sue `replicas` e le sue `capabilities`, ciascuna di queste con `name`, `description`, `side_effects`, `timeout`, `input_schema`, `output_schema` ed `errors`. `without_service` c'è solo quando non è stato indicato un Service:
 
 ```json
 {
@@ -547,6 +550,7 @@ L'output JSON contiene, per ogni Service, `name`, `workload`, le sue `replicas` 
     {
       "name": "sensors",
       "workload": "sensors",
+      "description": "Reads the sensors of the garden.",
       "replicas": [
         {"name": "sensors", "state": "running", "ready": true, "busy": false}
       ],

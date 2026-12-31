@@ -88,16 +88,19 @@ class DeploymentSpec:
         config: The configuration of the agent. The defaults of the class if None.
         plugin: The plugins of the agent. Those of the class if None.
         config_refs: The ConfigMap key that each of these Config fields is taken from.
+        description: What the workload is for, in a few words, for the people and the
+            AI clients that read it. It changes nothing in how the workload runs.
 
     Raises:
-        ValueError: If an `AgentTemplate` comes with one of the last three: it has
-            its own.
+        ValueError: If an `AgentTemplate` comes with a ``config``, a ``plugin`` or
+            ``config_refs``: it has its own.
     """
 
     name: str
     template: AgentTemplate
     replicas: int = 1
     depends_on: tuple[str, ...] = ()
+    description: str | None = None
 
     def __init__(
         self,
@@ -109,12 +112,14 @@ class DeploymentSpec:
         config: BaseClass.Config | None = None,
         plugin: BaseClass.Plugin | None = None,
         config_refs: Mapping[str, ConfigMapRef] | None = None,
+        description: str | None = None,
     ) -> None:
         object.__setattr__(self, "name", name)
         owned = _as_template(template, config, plugin, config_refs)
         object.__setattr__(self, "template", owned)
         object.__setattr__(self, "replicas", replicas)
         object.__setattr__(self, "depends_on", _as_names(depends_on))
+        object.__setattr__(self, "description", description)
 
 
 @dataclass(frozen=True, init=False)
@@ -134,6 +139,7 @@ class JobSpec:
         config: The configuration of the agent, as in a `DeploymentSpec`.
         plugin: The plugins of the agent, as in a `DeploymentSpec`.
         config_refs: The ConfigMap references, as in a `DeploymentSpec`.
+        description: What the Job is for, as in a `DeploymentSpec`.
 
     Raises:
         ValueError: As in a `DeploymentSpec`.
@@ -144,6 +150,7 @@ class JobSpec:
     max_attempts: int = 1
     start: JobStart = "auto"
     depends_on: tuple[str, ...] = ()
+    description: str | None = None
 
     def __init__(
         self,
@@ -156,6 +163,7 @@ class JobSpec:
         config: BaseClass.Config | None = None,
         plugin: BaseClass.Plugin | None = None,
         config_refs: Mapping[str, ConfigMapRef] | None = None,
+        description: str | None = None,
     ) -> None:
         object.__setattr__(self, "name", name)
         owned = _as_template(template, config, plugin, config_refs)
@@ -163,6 +171,7 @@ class JobSpec:
         object.__setattr__(self, "max_attempts", max_attempts)
         object.__setattr__(self, "start", start)
         object.__setattr__(self, "depends_on", _as_names(depends_on))
+        object.__setattr__(self, "description", description)
 
 
 WorkloadSpec: TypeAlias = DeploymentSpec | JobSpec
@@ -722,6 +731,15 @@ def _check_depends_on(names: object) -> tuple[str, ...]:
     return tuple(dict.fromkeys(names))
 
 
+def _check_description(text: object) -> str | None:
+    """Return what a workload is for, without the space around it."""
+    if text is None:
+        return None
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("description must be a nonempty text, or None")
+    return text.strip()
+
+
 def _prepare_template(
     template: AgentTemplate,
     cls: type[BaseAgent],
@@ -773,7 +791,11 @@ def prepare_spec(
         validate_count("max_attempts", spec.max_attempts, 1)
         if spec.start not in get_args(JobStart):
             raise ValueError("start must be 'auto' or 'manual'")
-    spec = replace(spec, depends_on=_check_depends_on(spec.depends_on))
+    spec = replace(
+        spec,
+        depends_on=_check_depends_on(spec.depends_on),
+        description=_check_description(spec.description),
+    )
     if not isinstance(spec.template, AgentTemplate):
         raise ValueError("template must be an agent class or an AgentTemplate")
     cls = spec.template.agent_class

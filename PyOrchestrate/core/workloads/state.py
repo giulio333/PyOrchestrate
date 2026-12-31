@@ -92,6 +92,8 @@ class WorkloadSnapshot:
 
     Empty when nothing has to start, even if a dependency is down.
     """
+    description: str | None = None
+    """What the workload is for, as its author wrote it."""
 
 
 @dataclass(frozen=True)
@@ -112,6 +114,7 @@ class AcceptedDeployment:
     outdated: bool
     """Whether replicas stay on an older revision until a rollout."""
     depends_on: tuple[str, ...] = ()
+    description: str | None = None
 
 
 @dataclass(frozen=True)
@@ -134,6 +137,7 @@ class AcceptedJob:
     version: str = field(compare=False)
     """Another one after each edit, and for a Job removed and defined again."""
     depends_on: tuple[str, ...] = ()
+    description: str | None = None
 
     @property
     def agent_class(self) -> type[AgentProtocol]:
@@ -301,6 +305,7 @@ class WorkloadState:
             and previous.max_attempts == current.max_attempts
             and previous.start == current.start
             and previous.depends_on == current.depends_on
+            and previous.description == current.description
         ):
             # New values in a ConfigMap are read by the next run.
             if redeclare:
@@ -327,9 +332,9 @@ class WorkloadState:
             current, DeploymentSpec
         )
         changed = prepared.template_key != self.revision.template_key
-        if changed or (previous.replicas, previous.depends_on) != (
-            current.replicas,
-            current.depends_on,
+        if changed or (
+            (previous.replicas, previous.depends_on, previous.description)
+            != (current.replicas, current.depends_on, current.description)
         ):
             self.spec_version += 1
         # Also when nothing changed: equal settings may come from another source.
@@ -352,6 +357,7 @@ class WorkloadState:
             self.minimum_revision < number
             and any(item.revision.number < number for item in self.instances.values()),
             spec.depends_on,
+            spec.description,
         )
 
     def accepted_job(self) -> AcceptedJob:
@@ -368,6 +374,7 @@ class WorkloadState:
             declaration,
             f"{self._definition_id}.{self.spec_version}",
             source.depends_on,
+            source.description,
         )
 
     def classes(self) -> tuple[ClassInUse, ...]:

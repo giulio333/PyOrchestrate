@@ -194,6 +194,8 @@ When the Job reports its progress, a running one reads `Running, 63%` with a bar
 it, and the line of a failed one says how far it got.
 A workload that cannot start yet says why: `Waiting: db is not ready, migrate has not ended`.
 See [Dependencies](/learn/orchestrator/dependencies).
+Under all this is [what the workload is for](/learn/orchestrator/deployments#say-what-a-workload-is-for),
+if it has a description.
 **Logs**, beside the time range, leads to [what its agents write](#logs), and the
 name of a replica to what that one writes.
 
@@ -673,6 +675,10 @@ opposite: pick one and press **Take this value**, or go back with **Write it her
 Under Deployments, ConfigMaps, Services, Routes and Jobs, and in a ConfigMap you open, a
 button such as **Add Deployment** or **Add value** opens the form for a new one. **Cancel**
 closes it and drops what you wrote.
+
+**Description** says
+[what the workload is for](/learn/orchestrator/deployments#say-what-a-workload-is-for). Empty
+the field to remove it.
 
 **Depends on** says which workloads a Deployment or a Job
 [waits for](/cli/configuration#declare-dependencies). Open it to tick others. The preview

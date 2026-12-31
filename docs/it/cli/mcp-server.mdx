@@ -95,7 +95,7 @@ Usa `--allow-control` per esporre la modifica delle repliche dei Deployment, l'a
 |---|---|---|
 | `list_agents` | `ps` | Agent registrati, con tipo, stato e configurazione |
 | `agent_status` | `status` | Stato di un agent, o dell'orchestrator se non indichi un nome |
-| `list_workloads` | `list_workloads` | Deployment e Job accettati |
+| `list_workloads` | `list_workloads` | Deployment e Job accettati, con [ciò a cui serve ognuno](/it/learn/orchestrator/deployments#dire-a-cosa-serve-un-workload) |
 | `workload_status` | `workload_status` | Snapshot del workload indicato |
 | `reported_state` | `reported_state` | Ciò che gli agent [riportano sul loro lavoro](/it/learn/agents/reported-state), di tutti i workload o di uno |
 | `stats` | `stats` | CPU, memoria, thread e tempo di attività di ogni agent |
@@ -122,7 +122,7 @@ L'arresto è asincrono. L'orchestrator segue il tentativo finché il [runtime mo
 
 ## Tool delle capability
 
-Ogni [capability](/it/learn/agents/capabilities) di un Service diventa un tool chiamato `<service>__<capability>`: per l'[esempio del giardino](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/services/example_capabilities.py), `sensors__moisture` e `valve__open`. La descrizione del tool è la `description` della capability, seguita dai suoi [errori previsti](/it/learn/agents/expected-errors), e il suo schema di input è quello generato dalle annotazioni del metodo. Chiamarlo invia `invoke` all'orchestrator, che sceglie una replica libera, e restituisce il risultato della capability come testo JSON. Il tool è uno solo, qualunque sia il numero di repliche.
+Ogni [capability](/it/learn/agents/capabilities) di un Service diventa un tool chiamato `<service>__<capability>`: per l'[esempio del giardino](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/services/example_capabilities.py), `sensors__moisture` e `valve__open`. La descrizione del tool è la `description` della capability, seguita da quella del workload dietro il Service, se ne ha una, e dagli [errori previsti](/it/learn/agents/expected-errors). Così il modello distingue due Service i cui workload usano la stessa classe. Lo schema di input è quello generato dalle annotazioni del metodo. Chiamarlo invia `invoke` all'orchestrator, che sceglie una replica libera, e restituisce il risultato della capability come testo JSON. Il tool è uno solo, qualunque sia il numero di repliche.
 
 - **Nomi.** Ogni carattere fuori da `[A-Za-z0-9_-]` diventa `_`. Un nome più lungo di 64 caratteri, o già usato da un tool fisso o da una capability precedente, viene saltato con un avviso su stderr.
 - **Quali Service.** Tutti, o quelli indicati con `--service`. L'opzione limita ciò che il modello vede, non ciò che si può chiamare: l'interfaccia di comando non verifica chi chiama. Un workload senza Service non ha tool.

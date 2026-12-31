@@ -123,6 +123,15 @@ export const takeFrom = (
     ];
 };
 
+/** Emptied, the workload has no description: an empty one is refused. */
+export const describeAs = (section: Workloads, name: string, text: string): Build => view => {
+    const path = [section, name, 'description'];
+    // It would be made anew, with this alone.
+    const { description } = workloadOf(view, section, name);
+    if (text.trim()) return [setString(path, text)];
+    return description === undefined ? [] : [remove(path)];
+};
+
 /** The settings the other class does not have would make the draft invalid. */
 export const changeAgent = (
     section: Workloads, name: string, agent: string, agents: Record<string, AgentClass>,
@@ -175,6 +184,8 @@ export const jobEdits = ({ name, view: job }: JobDefinition): Build => view => {
     if (lookUp(view.jobs, name)) return [];  // The YAML names it by now.
     const at = (...rest: Path): Path => ['jobs', name, ...rest];
     return [
+        ...(job.description === undefined
+            ? [] : [setString(at('description'), String(job.description))]),
         setString(at('agent'), String(job.agent)),
         ...Object.entries(job.config ?? {}).map(([field, value]): Edit =>
             ({ op: 'set', path: at('config', field), ...value })),

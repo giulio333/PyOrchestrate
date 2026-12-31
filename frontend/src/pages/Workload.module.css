@@ -5,6 +5,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2) var(--space-6);
+    margin: var(--space-6) 0 28px;
 }
 
 /* One more line of the headline, in its type. */
@@ -17,6 +18,15 @@
 
 .edited.more {
     color: var(--ink-soft);
+}
+
+/* What the workload is for, in the words and the lines of its author. */
+.purpose {
+    max-width: 64ch;
+    margin: var(--space-4) 0 0;
+    color: var(--ink-soft);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
 }
 
 .replicas {
