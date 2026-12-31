@@ -26,6 +26,8 @@ export interface Part {
     off: boolean;
     box: Box;
     mark?: { desired: number; ready: number } | JobLine['mark'];
+    /** Of a Job that tells it: from 0 to 100. */
+    progress?: number;
 }
 
 export interface Told {
@@ -85,7 +87,7 @@ export function workloadPart(name: string, { connections, workloads, runs, failu
     if (workload.workload_type === 'job') {
         const { mark, state, progress } = jobRow(workload, runs, now);
         const told = progress === undefined ? state.toLowerCase() : `${progress}%`;
-        return { ...common, mark, called: `Job ${name}`, more: `Job, ${told}` };
+        return { ...common, mark, progress, called: `Job ${name}`, more: `Job, ${told}` };
     }
     const { desired, ready, chip } = deploymentRow(workload);
     const bad = failures.some(failure => failure.name === name && failure.failing);

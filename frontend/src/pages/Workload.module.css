@@ -273,8 +273,18 @@
 
 .settings a,
 .edit {
+    position: relative;
     color: var(--ink);
     font-weight: 700;
+}
+
+/* It answers a finger over the height of a field. */
+@media (pointer: coarse) {
+    .edit::before {
+        content: '';
+        position: absolute;
+        inset: calc((20px - var(--size-field)) / 2) 0;
+    }
 }
 
 .offered {

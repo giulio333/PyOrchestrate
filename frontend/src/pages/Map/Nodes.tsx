@@ -9,9 +9,10 @@ import type { NodeId } from './model';
 import type { Part } from './parts';
 import type { Sentence } from './sentences';
 
-export function PartMark({ mark }: Pick<Part, 'mark'>) {
+export function PartMark({ mark, progress }: Pick<Part, 'mark' | 'progress'>) {
     if (mark === undefined) return null;
-    return typeof mark === 'string' ? <JobMark state={mark} /> : <ReplicaRing {...mark} />;
+    return typeof mark === 'string'
+        ? <JobMark state={mark} progress={progress} /> : <ReplicaRing {...mark} />;
 }
 
 function stateOf({ mark, bad }: Part): string {
@@ -32,7 +33,7 @@ function Offers({ names }: { names: string[] }) {
 }
 
 /** What is written on it. A part that leaves is drawn a little longer with this alone. */
-function Written({ part: { kind, name, more, bad, mark, offers } }: { part: Part }) {
+function Written({ part: { kind, name, more, bad, mark, progress, offers } }: { part: Part }) {
     if (kind === 'service') {
         return (
             <>
@@ -45,7 +46,7 @@ function Written({ part: { kind, name, more, bad, mark, offers } }: { part: Part
         <>
             {mark !== undefined && (
                 <span className={typeof mark === 'string' ? styles.job : styles.ring}>
-                    <PartMark mark={mark} />
+                    <PartMark mark={mark} progress={progress} />
                 </span>
             )}
             <span className={styles.text}>
