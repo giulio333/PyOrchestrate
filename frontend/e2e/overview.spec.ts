@@ -336,7 +336,7 @@ test('rings the heading for the keyboard only, also where a click gives no focus
 interface Payload {
     agents: { agent_name: string }[];
     workloads: { name: string }[];
-    events: { data: { workload?: string } | null }[];
+    events: { data: { workload?: string; [name: string]: unknown } | null }[];
     now: number;
 }
 
