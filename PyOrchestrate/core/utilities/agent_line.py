@@ -260,6 +260,11 @@ class ProcessLink(AgentLink):
             self._unwritten.put(None)
         if writer is not None:
             writer.join()
+        if os.name != "posix":
+            # A process that ends on Windows resets the sockets it has left open, and
+            # what the orchestrator has not read yet is lost with the connection.
+            with suppress(OSError):
+                self._line.shutdown(socket.SHUT_WR)
 
     def _write(self) -> None:
         while (frame := self._unwritten.get()) is not None:

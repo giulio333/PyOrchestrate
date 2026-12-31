@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- On Windows the last messages of a process agent, such as its last reported state, are no
+  longer lost when it ends before the orchestrator has read them. Nothing told of the loss.
+
 - A thread agent releases its log file after `on_close()`, even if it finishes
   after the stop timeout. Every finished Job in a thread left its file open,
   until the orchestrator reached the system limit on open files. Agents that

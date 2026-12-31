@@ -200,9 +200,8 @@ def test_message_larger_than_the_line_arrives_whole(hub):
 def test_half_a_message_does_not_hold_up_the_others(hub):
     key = new_key()
     cut_short, other = hub.open(key), hub.open(new_key())
-    cut_short.send(message("cut short"))
-    cut_short.close()
-    cut_short._line.sendall(struct.pack("!Q", 1000) + b"half")
+    whole = agent_line._frame(message("cut short"))
+    cut_short._line.sendall(whole + struct.pack("!Q", 1000) + b"half")
     other.send(message("other"))
     hub.open(new_key(), process=False).send(message("thread"))
 
