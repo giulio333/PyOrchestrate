@@ -8,7 +8,7 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
-from threading import Thread
+from threading import Event, Thread
 import time
 
 import psutil
@@ -116,6 +116,7 @@ def test_frozen_replica_does_not_slow_down_the_others():
 @pytest.mark.parametrize("talker", [ProcessTalker, ThreadTalker])
 def test_last_words_count_while_the_orchestrator_waits_for_them(talker, monkeypatch):
     heard: list[str] = []
+    waited = Event()
     with running_engine() as engine:
         engine.register_event(
             OrchestratorEvent.AGENT_HEARTBEAT,
@@ -123,14 +124,21 @@ def test_last_words_count_while_the_orchestrator_waits_for_them(talker, monkeypa
         )
         router = engine.message_router._channel_handler
         assert router is not None
-        handle = router.message_handler
+        handle, finish = router.message_handler, engine.msg_channel.finish
 
-        def handle_slowly(received: tuple[AttemptKey, object]) -> None:
+        def wait_in_vain_once(key: AttemptKey) -> None:
+            # Two parts of the orchestrator wait, one after the other. The time of the
+            # first is over before a heartbeat is handled; the second has all it needs.
+            finish(key, timeout=20 if waited.is_set() else 0.1)
+            waited.set()
+
+        def handle_late(received: tuple[AttemptKey, object]) -> None:
             if isinstance(received[1], Heartbeat):
-                time.sleep(0.3)  # Five take longer than one wait, less than two.
+                assert waited.wait(20)
             handle(received)
 
-        monkeypatch.setattr(router, "message_handler", handle_slowly)
+        monkeypatch.setattr(engine.msg_channel, "finish", wait_in_vain_once)
+        monkeypatch.setattr(router, "message_handler", handle_late)
 
         engine.apply(JobSpec("talker", AgentTemplate(talker)))
 
