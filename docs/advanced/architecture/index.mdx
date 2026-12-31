@@ -136,7 +136,9 @@ another way, so that nothing can hold it up.
 ### Several calls from one caller
 
 `call_service` blocks the thread that calls it until the result arrives. To have
-several calls in progress, an agent makes them from several threads.
+several calls in progress, an agent makes them from several threads. In an
+[`AsyncAgent`](/learn/agents/built-in-agents/asyncagent) the call is awaited, so they are
+several tasks of one thread.
 
 All their answers come back on the line of the agent, and each one goes to the call
 waiting for it, in whatever order they arrive. In a process agent one thread reads the

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `AsyncProcessAgent` and `AsyncThreadAgent` are for libraries that use `async`. The work goes
+  in `async def routine()`; `setup()`, `on_close()` and the capabilities are `async def` too,
+  and all of them run in one `asyncio` event loop, where `call_service()` and
+  `wait_for_stop()` are awaited. When the agent is asked to stop, `routine()` is cancelled and
+  `on_close()` closes what `setup()` opened. `example_thumbnails.py` shares a long list of
+  work among several processes with it. See
+  [AsyncAgent](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/asyncagent).
+
+- An agent that is stopped while its `call_service()` waits for a free replica is recorded as
+  cancelled, as one stopped during the call already was. It was recorded as failed, with
+  `CapabilityError: The calling agent is stopping`.
+
 - **Breaking**: the CLI has a new look, the same for every command, with the words and the
   colors of the web console: a color only tells a state. `status` answers what is going on,
   with the failure that matters most and every Deployment and Job, and `status NAME` shows a

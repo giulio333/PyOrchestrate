@@ -9,9 +9,11 @@ import os
 import signal
 import time
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from typing import (
     TYPE_CHECKING,
     Any,
+    ClassVar,
     Literal,
     Optional,
     Protocol,
@@ -205,6 +207,8 @@ class BaseAgent(BaseClass, ABC):
     """
 
     a_type: str = ""
+    _pyorchestrate_async: ClassVar[bool] = False
+    """Whether the capabilities are coroutines."""
 
     Config: TypeAlias = AgentConfig
     Plugin: TypeAlias = AgentPlugin
@@ -483,10 +487,13 @@ class BaseAgent(BaseClass, ABC):
         When the agent is asked to stop, the calls in progress fail at once with
         503, and so does any call made later; the capability may still complete.
         """
-        client = self._service_client
-        if client is None:
-            raise CapabilityError("Service calls require a running managed agent", 503)
+        client = self._pyorchestrate_services()
         return client.call(service, capability, args, timeout=timeout)
+
+    def _pyorchestrate_services(self) -> ServiceClient:
+        if self._service_client is None:
+            raise CapabilityError("Service calls require a running managed agent", 503)
+        return self._service_client
 
     @final
     def run(self) -> None:
@@ -546,11 +553,9 @@ class BaseAgent(BaseClass, ABC):
             ):
                 outcome = AttemptOutcome(OutcomeKind.CANCELLED)
         except BaseException as error:
-            if (
-                isinstance(error, AgentStoppingError)
-                and self.control_events.stop_event.is_set()
-            ):
-                # The stop itself ended a Service call nobody caught.
+            if isinstance(error, AgentStoppingError):
+                # The stop itself ended a Service call nobody caught. The event of the
+                # stop may still be to come.
                 outcome = AttemptOutcome(OutcomeKind.CANCELLED)
             else:
                 outcome = AttemptOutcome.failure(error)
@@ -578,8 +583,8 @@ class BaseAgent(BaseClass, ABC):
         client = self._service_client
         # Stop capability work before the resources it may still be using.
         cleanup = (
-            server.stop if server is not None else None,
-            self.on_close,
+            partial(self._pyorchestrate_stop_server, server) if server else None,
+            partial(self._pyorchestrate_call, self.on_close),
             self._pyorchestrate_close,
             self._pyorchestrate_state.close,
             client.close if client is not None else None,
@@ -665,10 +670,26 @@ class BaseAgent(BaseClass, ABC):
         self.control_events.setup_event.wait()
         self._pyorchestrate_in_setup = True
         try:
-            self.setup()
+            self._pyorchestrate_call(self.setup)
         finally:
             self._pyorchestrate_in_setup = False
         self._pyorchestrate_open()
+
+    # What runs the code of the user: a template with coroutines overrides them.
+
+    def _pyorchestrate_call(self, hook: Callable[[], Any]) -> None:
+        """Call `setup` or `on_close`."""
+        hook()
+
+    def _pyorchestrate_answer(
+        self, method: Callable[..., Any], arguments: dict[str, Any]
+    ) -> Any:
+        """Call a capability, from the thread that serves them."""
+        return method(**arguments)
+
+    def _pyorchestrate_stop_server(self, server: CapabilityServer) -> None:
+        """Stop serving capabilities, once the call in progress has ended."""
+        server.stop()
 
     def _pyorchestrate_open(self) -> None:
         """Open what the template needs to work, unless it is open already."""
@@ -893,7 +914,7 @@ class AgentProtocol(Protocol):
 
     def run(self) -> None: ...
 
-    def setup(self) -> None: ...
+    def setup(self) -> object: ...  # A coroutine, in an AsyncAgent.
 
     def execute(self) -> None: ...
 

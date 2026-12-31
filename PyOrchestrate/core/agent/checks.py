@@ -158,7 +158,7 @@ def _config(cls: type, template: Template) -> Iterator[Check]:
         title = f"Config lacks settings of the {template.label} template"
         text = f"Missing: {', '.join(missing)}. {extend}"
         yield Check("mistake", "config-settings-missing", title, text, *place)
-    elif template.key != "base":  # Its Config adds nothing of its own.
+    elif template.key not in ("async", "base"):  # Their Config adds nothing.
         title = "Config does not extend the one of the template"
         text = f"It has every setting, but not their validation. {extend}"
         yield Check("warning", "config-not-extended", title, text, *place)

@@ -14,6 +14,8 @@ trivial makes that call a `safe-super` error in annotated code.
 from typing import TYPE_CHECKING
 
 from PyOrchestrate.agent import (
+    AsyncProcessAgent,
+    AsyncThreadAgent,
     BaseProcessAgent,
     BaseThreadAgent,
     LoopingProcessAgent,
@@ -22,6 +24,7 @@ from PyOrchestrate.agent import (
     PeriodicThreadAgent,
     PoolProcessAgent,
     PoolThreadAgent,
+    capability,
 )
 from PyOrchestrate.core.agent import AgentProtocol
 from PyOrchestrate.core.agent.base_agent import AgentPlugin
@@ -72,6 +75,37 @@ class ThreadListener(LoopingThreadAgent):
         super().cycle()
 
 
+class Feed(AsyncProcessAgent):
+    class Config(AsyncProcessAgent.Config):
+        host: str = "localhost"
+
+    class Plugin(AsyncProcessAgent.Plugin):
+        sensor: SensorPlugin = SensorPlugin()
+
+    config: Config
+    plugin: Plugin
+
+    async def setup(self) -> None:
+        await super().setup()
+
+    async def routine(self) -> None:
+        await super().routine()
+        await self.call_service("shop", "update", {"price": 1})
+        stopped: bool = await self.wait_for_stop(timeout=5)
+        assert not stopped
+
+    async def on_close(self) -> None:
+        await super().on_close()
+
+    @capability(description="Follow one more product.")
+    async def follow(self, product: str) -> None: ...
+
+
+class ThreadFeed(AsyncThreadAgent):
+    async def routine(self) -> None:
+        await super().routine()
+
+
 class Job(BaseProcessAgent):
     class Plugin(BaseProcessAgent.Plugin):
         sensor: SensorPlugin = SensorPlugin()
@@ -100,6 +134,8 @@ if TYPE_CHECKING:
         ThreadSensor,
         Listener,
         ThreadListener,
+        Feed,
+        ThreadFeed,
         Job,
         ThreadJob,
         Pool,
@@ -113,6 +149,7 @@ if TYPE_CHECKING:
         DeploymentSpec(name="template", template=AgentTemplate(Pool), replicas=1),
         JobSpec("inputs", Job, config=Job.Config(), plugin=Job.Plugin()),
         DeploymentSpec("inputs", Sensor, config=Sensor.Config(threshold=5)),
+        DeploymentSpec("inputs", Feed, config=Feed.Config(host="localhost")),
     ]
     # A spec made from a class still reads as a template.
     template: AgentTemplate = JobSpec("class", Sensor).template

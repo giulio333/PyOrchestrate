@@ -19,6 +19,7 @@ _SPEC = "PyOrchestrate.core.workloads.spec"
 _STATE = "PyOrchestrate.core.workloads.state"
 _ORCHESTRATOR = "PyOrchestrate.core.orchestrator.orchestrator"
 _GATEWAY = "PyOrchestrate.web_interface.gateway_routes"
+_ASYNC = "PyOrchestrate.core.agent.async_agent"
 _BASE = "PyOrchestrate.core.agent.base_agent"
 _LOOPING = "PyOrchestrate.core.agent.looping_agent"
 _PERIODIC = "PyOrchestrate.core.agent.periodic_agent"
@@ -53,6 +54,9 @@ PUBLIC: dict[str, dict[str, str]] = {
         "WorkloadSpec": _SPEC,
     },
     "PyOrchestrate.agent": {
+        "AsyncAgent": _ASYNC,
+        "AsyncProcessAgent": _ASYNC,
+        "AsyncThreadAgent": _ASYNC,
         "BaseAgent": _BASE,
         "BaseProcessAgent": _BASE,
         "BaseThreadAgent": _BASE,
