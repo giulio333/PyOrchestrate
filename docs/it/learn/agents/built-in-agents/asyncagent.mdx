@@ -3,11 +3,350 @@ title: "AsyncAgent"
 description: "Segui molte connessioni insieme, con le librerie che usano async."
 ---
 
-Un `AsyncAgent` esegue il tuo codice in un event loop di
-[`asyncio`](https://docs.python.org/3/library/asyncio.html). Usalo con le librerie scritte
-per `async`, come i client WebSocket e HTTP, o per attendere molte cose insieme.
+L'**AsyncAgent** è un `BaseAgent` che esegue il tuo codice in un event loop di
+[`asyncio`](https://docs.python.org/3/library/asyncio.html). Il lavoro va in una sola
+coroutine, `routine()`, e l'agent termina quando questa ritorna.
 
-Il lavoro va in `routine()`, che qui segue tre feed insieme:
+Per vederne uno al lavoro, vai all'[esempio](#esempio).
+
+## Perché usare AsyncAgent?
+
+Usalo con le librerie scritte per `async`, come i client WebSocket e HTTP, o per attendere
+molte cose insieme: un solo agent segue molte connessioni senza un thread per ognuna. I tuoi
+metodi, capability comprese, condividono un solo event loop, e un arresto cancella
+`routine()` nel punto in cui è in attesa.
+
+## Utilizzo
+
+Puoi creare un `AsyncAgent` personalizzato ereditando da `AsyncProcessAgent` o
+`AsyncThreadAgent`: vedi [come scegliere](/it/learn/agents/types#thread-o-processo).
+
+| Metodo | Descrizione | Ridefinizione |
+|--------|-------------| ---------|
+| [routine](#routine) | Implementa il lavoro dell'agent, come `async def`. | Obbligatoria |
+| [setup](#setup) | Apre ciò che serve all'agent, come `async def`. | Facoltativa |
+| [on_stop](#on_stop) | Implementa logica personalizzata alla richiesta esterna di arresto, come normale `def`. | Facoltativa |
+| [on_close](#on_close) | Chiude ciò che `setup()` ha aperto, come `async def`. | Facoltativa |
+
+Un metodo scritto nel modo sbagliato, `def` al posto di `async def` o il contrario, viene
+rifiutato con un errore. Anche le [capability](#capability) sono `async def`.
+
+## Ereditarietà
+
+Le classi `AsyncProcessAgent` e `AsyncThreadAgent` ereditano da `AsyncAgent`.
+
+Questa è la struttura condivisa dalle due classi.
+
+```mermaid
+classDiagram
+    class BaseAgent {
+    }
+
+    class AsyncAgent {
+        +execute()
+        +async setup()
+        +async routine()
+        +async on_close()
+        +async call_service()
+        +async wait_for_stop()
+    }
+
+    class AsyncProcessAgent {
+    }
+    class AsyncThreadAgent {
+    }
+
+    BaseAgent <|-- AsyncAgent
+    AsyncAgent <|-- AsyncProcessAgent
+    AsyncAgent <|-- AsyncThreadAgent
+```
+
+Per approfondire consulta [BaseAgent](/it/learn/agents/built-in-agents/baseagent).
+
+## Diagramma di sequenza
+
+Il diagramma seguente illustra il ciclo di vita di `AsyncAgent` dopo l'avvio.
+
+```mermaid
+sequenceDiagram
+    participant Agent as AsyncAgent
+    participant Config as Config
+    participant StateEvents as StateEvents
+    participant ControlEvents as ControlEvents
+    participant AgentLink as AgentLink
+    participant Orchestrator as Orchestrator
+
+    Agent->>AgentLink: send(AgentStarted)
+    AgentLink->>Orchestrator: inoltra il messaggio
+    Agent->>Config: validate_config()
+    Agent->>ControlEvents: setup_event.wait()
+    activate ControlEvents
+    ControlEvents-->>Agent: evento di controllo attivato
+    deactivate ControlEvents
+    Agent->>Agent: await setup()
+    Agent->>AgentLink: send(AgentReady)
+    AgentLink->>Orchestrator: inoltra il messaggio
+    Agent->>StateEvents: ready_event.set()
+    Agent->>ControlEvents: execute_event.wait()
+    activate ControlEvents
+    ControlEvents-->>Agent: evento di controllo attivato
+    deactivate ControlEvents
+    Agent->>Agent: execute()
+    Agent->>Agent: await routine()
+    opt arresto richiesto prima che routine() ritorni
+        ControlEvents-->>Agent: stop_event è attivo
+        Agent->>Agent: cancella routine()
+    end
+    Agent->>Agent: await on_close()
+    Agent->>AgentLink: send(AgentClosing)
+    AgentLink->>Orchestrator: inoltra il messaggio
+    Agent->>StateEvents: close_event.set()
+```
+
+## Come termina
+
+| `routine()` | Il tentativo |
+| --- | --- |
+| Ritorna | Riesce |
+| Solleva un'eccezione | Fallisce, con l'eccezione in `reason` |
+| Viene cancellata perché l'agent deve fermarsi | Risulta annullato, che non è un fallimento |
+
+Quando all'agent viene chiesto di fermarsi, `asyncio.CancelledError` viene sollevato
+nell'`await` in cui `routine()` è in attesa, entro un decimo di secondo. Usa `finally` o
+`async with` per chiudere ciò che `routine()` ha aperto, e non intercettare l'errore per
+proseguire: l'agent non si fermerebbe.
+
+Un arresto non interrompe gli altri metodi. Una capability in corso risponde comunque a chi
+l'ha chiamata. Un `setup()` in corso arriva alla fine, e `routine()` non viene poi chiamata.
+Metti un limite a una connessione che potrebbe non rispondere mai, con `asyncio.timeout()`:
+dopo `cancel()` o `scale()`, l'agent mantiene il suo slot finché non termina da solo.
+
+Un `TaskGroup` racchiude gli errori dei suoi task in un `ExceptionGroup`. Se l'errore è uno
+solo, conta come se il gruppo non ci fosse: una `NonRecoverableException`
+[ferma i retry](/it/learn/agents/errors#fermare-i-retry), e un
+[errore previsto](/it/learn/agents/expected-errors) di una capability arriva a chi l'ha
+chiamata.
+
+## Configurazione
+
+La classe `AsyncAgent` non aggiunge impostazioni a quelle di `BaseAgent`. Dichiara le tue
+nella classe `Config`.
+
+| Attributo | Predefinito | Descrizione |
+|-----------|---------|-------------|
+| logger_config | `LoggerConfig()` | Definisce la configurazione del logger. |
+| validation_policy | `ValidationPolicy()` | Definisce la policy di validazione. |
+
+Per approfondire, consulta la [configurazione e validazione](/it/learn/config_and_validation).
+
+## Chiamare codice bloccante
+
+<Warning>
+Il codice che attende senza un `await` blocca tutto l'agent: gli altri task, le capability
+e l'arresto. Lo fa `time.sleep()`, e così anche il `recv()` di un plugin.
+</Warning>
+
+Esegui una chiamata bloccante in un thread, con `asyncio.to_thread()`:
+
+```python
+import asyncio
+from pathlib import Path
+
+from PyOrchestrate.agent import AsyncProcessAgent
+
+
+class Importer(AsyncProcessAgent):
+    async def routine(self) -> None:
+        while True:
+            text = await asyncio.to_thread(Path("data.csv").read_text)
+            self.logger.info(f"{len(text.splitlines())} rows")
+            await asyncio.sleep(5)
+```
+
+Un arresto non interrompe quel thread: l'agent attende che la chiamata ritorni prima di
+terminare. Non eseguire quindi in questo modo una chiamata che potrebbe non ritornare mai:
+dai a [`recv()`](/it/learn/agents/plugins/communication-plugins#attendere-un-messaggio) un
+`timeout`.
+
+## Caso d'uso
+
+Quando un agent passa il tempo ad attendere, i messaggi di molte connessioni o le risposte
+di altri servizi, `AsyncAgent` è la scelta ideale.
+
+Il lavoro che tiene occupata la CPU va in altri processi: un Deployment di agent basati su
+processo con una capability, che un `AsyncAgent` chiama per ogni elemento.
+[Questo esempio](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/services/example_thumbnails.py)
+divide quaranta immagini fra quattro processi.
+
+## Metodi
+
+### run
+
+```python
+@final
+```
+
+Questo è il punto di ingresso degli agent: gestisce l'intero ciclo di vita e la logica di esecuzione a basso livello. Il metodo `run()` di AsyncAgent ridefinisce quello di `threading.Thread` o `multiprocessing.Process`.
+
+<Warning title="Non ridefinire">
+È marcato `@final` per impedirne la ridefinizione nelle classi derivate e mantenere coerente la logica principale degli agent.
+</Warning>
+
+### setup
+
+```python
+@template
+async
+```
+
+Questo metodo apre ciò che serve all'agent, nello stesso event loop di `routine()`. L'agent è
+pronto quando termina, quindi chi lo indica in
+[`depends_on`](/it/learn/orchestrator/dependencies) trova la connessione aperta.
+
+<Tip title="Eventi di controllo">
+La fase di setup attende l'attivazione di `control_events.setup_event`, permettendo ai sistemi esterni di controllare l'inizio della fase di setup.
+</Tip>
+
+### execute
+
+```python
+@final
+```
+
+Questo metodo viene chiamato da `run()`. Esegue [routine](#routine) nell'event loop e la
+cancella quando all'agent viene chiesto di fermarsi.
+
+<Warning title="Non ridefinire">
+È marcato `@final` e non può essere ridefinito nelle classi derivate. Implementa invece [routine](#routine).
+</Warning>
+
+### routine
+
+```python
+@abstractmethod
+async
+```
+
+Questo metodo deve essere implementato nelle classi derivate per definire il lavoro
+dell'agent. Viene chiamato una volta: per proseguire fino a un arresto, scrivi un ciclo al suo
+interno.
+
+<Tip>
+Questo è l'unico metodo che DEVI implementare creando un AsyncAgent personalizzato.
+</Tip>
+
+### call_service
+
+```python
+async
+```
+
+Questo metodo chiama una capability di un
+[Service](/it/learn/agents/capabilities#chiamare-un-service-da-un-agent). Scrivi
+`await self.call_service()`: gli altri task restano liberi mentre attende. Gli argomenti e gli
+errori sono gli stessi di ogni altro agent.
+
+### wait_for_stop
+
+```python
+async
+```
+
+Questo metodo attende che all'agent venga chiesto di fermarsi. `await self.wait_for_stop()` è
+l'intera `routine()` di un agent che ha solo capability.
+
+### Capability
+
+```python
+@capability
+async
+```
+
+Una [capability](/it/learn/agents/capabilities) è un `async def` nello stesso event loop. Le
+capability rispondono a una chiamata alla volta e si alternano con `routine()` a ogni `await`:
+tra un `await` e il successivo non serve un lock.
+
+### stop
+
+```python
+@final
+```
+
+Questo metodo viene chiamato dai sistemi esterni per arrestare l'agent.
+
+Gli agent non si arrestano immediatamente. `routine()` viene cancellata nell'`await` in cui è in attesa: vedi [Come termina](#come-termina).
+
+<Warning title="Non ridefinire">
+È marcato `@final` per impedirne la ridefinizione nelle classi derivate e mantenere coerente la logica principale degli agent.
+</Warning>
+
+<Tip>
+Per aggiungere logica personalizzata alla richiesta di arresto, ridefinisci [on_stop](#on_stop) nella classe derivata.
+</Tip>
+
+### on_stop
+
+```python
+@optional
+```
+
+Questo metodo viene chiamato quando viene richiesto l'arresto dell'agent. Può essere ridefinito per aggiungere logica personalizzata. È un normale `def`, perché viene eseguito dove viene chiamato `stop()`, fuori dall'event loop.
+
+<Warning title="Non viene eseguito all'interno dell'agent">
+`on_stop()` viene chiamato da chi invoca `stop()`; nel percorso gestito è l'orchestrator, quindi un **thread** diverso per un agent basato su thread e un **processo** diverso per un agent basato su processo. Nel secondo caso opera su una copia: chiudere una risorsa o impostare un attributo su `self` non ha effetto sull'agent effettivamente in esecuzione, e ciò che invia con `report_progress()` o `send_message()` viene scartato, con un avviso sulla console. Invialo da `on_close()`.
+
+Inserisci la pulizia che deve avvenire nell'agent in [on_close](#on_close), eseguito nel contesto dell'agent alla fine del suo ciclo di vita.
+</Warning>
+
+### on_close
+
+```python
+@optional
+async
+```
+
+Questo metodo chiude ciò che `setup()` ha aperto. Viene eseguito sempre, anche dopo un errore
+e dopo un arresto: se `setup()` può fallire a metà, controlla che cosa c'è prima di chiuderlo.
+
+## Attributi
+
+### Logger
+
+```python
+logger: Logger
+```
+
+L'oggetto logger dell'agent. I livelli disponibili sono `TRACE`, `DEBUG`, `INFO`, `SUCCESS`, `WARNING`, `ERROR` e `CRITICAL`. Consulta [Log](/it/learn/config_and_validation#log).
+
+### Eventi di stato
+
+```python
+state_events: AsyncAgent.StateEvents
+```
+
+L'oggetto degli eventi di stato dell'agent.
+
+### Eventi di controllo
+
+```python
+control_events: AsyncAgent.ControlEvents
+```
+
+L'oggetto degli eventi di controllo dell'agent.
+
+### Config
+
+```python
+config: AsyncAgent.Config
+```
+
+L'oggetto di configurazione dell'agent.
+
+## Esempio
+
+### Seguire molti feed insieme
+
+In questo esempio un solo agent segue tre feed insieme.
 
 ```python
 import asyncio
@@ -42,15 +381,10 @@ print(orchestrator.workload("feeds").result)
 Scrive nel log sei messaggi in due secondi, non in sei, poi stampa
 `OutcomeKind.SUCCEEDED`.
 
-`AsyncThreadAgent` viene eseguito in un thread e `AsyncProcessAgent` in un processo: vedi
-[come scegliere](/it/learn/agents/types#thread-o-processo).
+### Aprire una connessione e usarla
 
-## Aprire una connessione e usarla
-
-In un `AsyncAgent` tutto ciò che scrivi è `async def` e viene eseguito nello stesso event
-loop. Questo agent legge i prezzi da una connessione, manda ognuno a un
-[Service](/it/learn/agents/capabilities#chiamare-un-service-da-un-agent) e ha una
-[capability](/it/learn/agents/capabilities) che scrive sulla stessa connessione:
+Questo agent legge i prezzi da una connessione, manda ognuno a un Service e ha una capability
+che scrive sulla stessa connessione:
 
 ```python
 import asyncio
@@ -84,82 +418,15 @@ class Prices(AsyncProcessAgent):
         await self.writer.drain()
 ```
 
-- **`setup()`** apre ciò che serve all'agent. L'agent è pronto quando termina, quindi chi
-  lo indica in [`depends_on`](/it/learn/orchestrator/dependencies) trova la connessione
-  aperta.
-- **`routine()`** è il lavoro.
-- **`on_close()`** chiude ciò che `setup()` ha aperto. Viene eseguito sempre, anche dopo un
-  errore: se `setup()` può fallire a metà, controlla che cosa c'è prima di chiuderlo.
-- **`await self.call_service()`** lascia liberi gli altri task mentre attende. Gli argomenti
-  e gli errori sono gli stessi di ogni altro agent.
-- **Le capability** rispondono a una chiamata alla volta e si alternano con `routine()` a
-  ogni `await`: tra un `await` e il successivo non serve un lock.
+## Controlla il tuo agent
 
-Anche `wait_for_stop()` si attende: `await self.wait_for_stop()` è l'intera `routine()` di un
-agent che ha solo capability. `on_stop()` fa eccezione: è un normale `def`, perché viene
-eseguito dove viene chiamato `stop()`, fuori dal loop. Un metodo scritto nel modo sbagliato
-viene rifiutato con un errore.
+Mentre è in esecuzione, `pyorchestrate agents` mostra quali di questi metodi usa una
+classe e cosa correggere. Consulta
+[`agents`](/it/cli/runtime-commands#agents).
 
-## Come termina
-
-| `routine()` | Il tentativo |
-| --- | --- |
-| Ritorna | Riesce |
-| Solleva un'eccezione | Fallisce, con l'eccezione in `reason` |
-| Viene cancellata perché l'agent deve fermarsi | Risulta annullato, che non è un fallimento |
-
-Quando all'agent viene chiesto di fermarsi, `asyncio.CancelledError` viene sollevato
-nell'`await` in cui `routine()` è in attesa, entro un decimo di secondo. Usa `finally` o
-`async with` per chiudere ciò che `routine()` ha aperto, e non intercettare l'errore per
-proseguire: l'agent non si fermerebbe.
-
-Un arresto non interrompe gli altri metodi. Una capability in corso risponde comunque a chi
-l'ha chiamata. Un `setup()` in corso arriva alla fine, e `routine()` non viene poi chiamata.
-Metti un limite a una connessione che potrebbe non rispondere mai, con `asyncio.timeout()`:
-dopo `cancel()` o `scale()`, l'agent mantiene il suo slot finché non termina da solo.
-
-Un `TaskGroup` racchiude gli errori dei suoi task in un `ExceptionGroup`. Se l'errore è uno
-solo, conta come se il gruppo non ci fosse: una `NonRecoverableException`
-[ferma i retry](/it/learn/agents/errors#fermare-i-retry), e un
-[errore previsto](/it/learn/agents/expected-errors) di una capability arriva a chi l'ha
-chiamata.
-
-## Chiamare codice bloccante
-
-<Warning>
-Il codice che attende senza un `await` blocca tutto l'agent: gli altri task, le capability
-e l'arresto. Lo fa `time.sleep()`, e così anche il `recv()` di un plugin.
-</Warning>
-
-Esegui una chiamata bloccante in un thread, con `asyncio.to_thread()`:
-
-```python
-import asyncio
-from pathlib import Path
-
-from PyOrchestrate.agent import AsyncProcessAgent
-
-
-class Importer(AsyncProcessAgent):
-    async def routine(self) -> None:
-        while True:
-            text = await asyncio.to_thread(Path("data.csv").read_text)
-            self.logger.info(f"{len(text.splitlines())} rows")
-            await asyncio.sleep(5)
-```
-
-Un arresto non interrompe quel thread: l'agent attende che la chiamata ritorni prima di
-terminare. Non eseguire quindi in questo modo una chiamata che potrebbe non ritornare mai:
-dai a [`recv()`](/it/learn/agents/plugins/communication-plugins#attendere-un-messaggio) un
-`timeout`.
-
-Il lavoro che tiene occupata la CPU va in altri processi: un Deployment di agent basati su
-processo con una capability, che un `AsyncAgent` chiama per ogni elemento.
-[Questo esempio](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/services/example_thumbnails.py)
-divide quaranta immagini fra quattro processi.
-
-## Approfondire
+## Uso avanzato
 
 - [Ciclo di vita degli agent](/it/learn/agents/lifecycle): quando viene eseguito ogni metodo.
 - [Errori ed eccezioni](/it/learn/agents/errors): i retry e come fermarli.
+- [Agent avanzati](/it/advanced/built-in-agents/index): come funzionano gli agent all'interno.
 - [API reference](/api/agent): tutte le classi e i metodi.

@@ -16,10 +16,10 @@ Puoi creare un agent personalizzato ereditando da `BaseProcessAgent` o `BaseThre
 
 | Metodo | Descrizione | Ridefinizione |
 |--------|-------------| ---------|
-| [execute](#execute) | Definisce la logica principale dell’agent. | Obbligatoria :green_circle: |
-| [setup](#setup) | Esegue le operazioni di setup richieste dall’agent. | Facoltativa :orange_circle: |
-| [on_stop](#on_stop) | Implementa logica personalizzata alla richiesta esterna di arresto. | Facoltativa :orange_circle: |
-| [on_close](#on_close) | Implementa logica personalizzata durante la chiusura dell’agent. | Facoltativa :orange_circle: |
+| [execute](#execute) | Definisce la logica principale dell’agent. | Obbligatoria |
+| [setup](#setup) | Esegue le operazioni di setup richieste dall’agent. | Facoltativa |
+| [on_stop](#on_stop) | Implementa logica personalizzata alla richiesta esterna di arresto. | Facoltativa |
+| [on_close](#on_close) | Implementa logica personalizzata durante la chiusura dell’agent. | Facoltativa |
 
 ## Ereditarietà
 
@@ -64,19 +64,19 @@ sequenceDiagram
     participant Config as Config
     participant StateEvents as StateEvents
     participant ControlEvents as ControlEvents
-    participant Line as Linea
+    participant AgentLink as AgentLink
     participant Orchestrator as Orchestrator
 
-    Agent->>Line: send(AgentStarted)
-    Line->>Orchestrator: forward message
+    Agent->>AgentLink: send(AgentStarted)
+    AgentLink->>Orchestrator: forward message
     Agent->>Config: validate_config()
     Agent->>ControlEvents: setup_event.wait()
     activate ControlEvents
     ControlEvents-->>Agent: control event triggered
     deactivate ControlEvents
     Agent->>Agent: setup()
-    Agent->>Line: send(AgentReady)
-    Line->>Orchestrator: forward message
+    Agent->>AgentLink: send(AgentReady)
+    AgentLink->>Orchestrator: forward message
     Agent->>StateEvents: ready_event.set()
     Agent->>ControlEvents: execute_event.wait()
     activate ControlEvents
@@ -84,8 +84,8 @@ sequenceDiagram
     deactivate ControlEvents
     Agent->>Agent: execute()
     Agent->>Agent: on_close()
-    Agent->>Line: send(AgentClosing)
-    Line->>Orchestrator: forward message
+    Agent->>AgentLink: send(AgentClosing)
+    AgentLink->>Orchestrator: forward message
     Agent->>StateEvents: close_event.set()
 ```
 

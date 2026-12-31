@@ -3,11 +3,317 @@ title: "ProgramAgent"
 description: "Run a program that is not written in Python as a Job or a Deployment."
 ---
 
-A ProgramAgent runs a program that is not written in Python, such as `ffmpeg`, a Node
-script or a server in Go, and ends when the program does. The program gets what every
-workload has: attempts, dependencies, logs and a clean stop.
+The **ProgramAgent** is a `BaseAgent` that runs a program that is not written in Python,
+such as `ffmpeg`, a Node script or a server in Go, and ends when the program does.
 
-Write one method, `command()`, which returns the program and its arguments:
+To see one at work, go to the [example](#example).
+
+## Why use ProgramAgent?
+
+The program gets what every workload has: attempts, dependencies, logs and a clean stop. You
+write one method, which says what to run. Starting the program, reading what it prints and
+ending it with everything it started is done for you.
+
+## Usage
+
+You can create a custom `ProgramAgent` by inheriting from the `ProgramProcessAgent` or
+`ProgramThreadAgent` class: see [Process or thread](#process-or-thread).
+
+| Method | Description | Override |
+|--------|-------------| ---------|
+| [command](#command) | Return the program to run and its arguments. | Required |
+| [setup](#setup) | Perform any setup operations required by the agent. | Optional |
+| [on_stop](#on_stop) | Implement custom logic during external shutdown request. | Optional |
+| [on_close](#on_close) | Implement custom logic during the agent's shutdown. | Optional |
+
+## Inheritance
+
+The `ProgramProcessAgent` and `ProgramThreadAgent` classes inherit from the `ProgramAgent` class.
+
+This is the shared structure of both classes.
+
+```mermaid
+classDiagram
+    class BaseAgent {
+    }
+
+    class ProgramAgent {
+        +execute()
+        +setup()
+        +command()
+    }
+
+    class ProgramProcessAgent {
+    }
+    class ProgramThreadAgent {
+    }
+
+    BaseAgent <|-- ProgramAgent
+    ProgramAgent <|-- ProgramProcessAgent
+    ProgramAgent <|-- ProgramThreadAgent
+```
+
+To learn more about `BaseAgent` click [here](/learn/agents/built-in-agents/baseagent).
+
+## Sequence Diagram
+
+The sequence diagram below illustrates the lifecycle of the `ProgramAgent` after it is started.
+
+```mermaid
+sequenceDiagram
+    participant Program as Program
+    participant Agent as ProgramAgent
+    participant Config as Config
+    participant StateEvents as StateEvents
+    participant ControlEvents as ControlEvents
+    participant AgentLink as AgentLink
+    participant Orchestrator as Orchestrator
+
+    Agent->>AgentLink: send(AgentStarted)
+    AgentLink->>Orchestrator: forward message
+    Agent->>Config: validate_config()
+    Agent->>ControlEvents: setup_event.wait()
+    activate ControlEvents
+    ControlEvents-->>Agent: control event triggered
+    deactivate ControlEvents
+    Agent->>Agent: setup()
+    Agent->>AgentLink: send(AgentReady)
+    AgentLink->>Orchestrator: forward message
+    Agent->>StateEvents: ready_event.set()
+    Agent->>ControlEvents: execute_event.wait()
+    activate ControlEvents
+    ControlEvents-->>Agent: control event triggered
+    deactivate ControlEvents
+    Agent->>Agent: execute()
+    Agent->>Agent: command()
+    Agent->>Program: start
+    loop each line it prints
+        Program-->>Agent: logger.info(line)
+    end
+    alt the program ends
+        Program-->>Agent: exit code
+    else the agent is asked to stop
+        ControlEvents-->>Agent: stop_event is set
+        Agent->>Program: SIGTERM, then<br/>SIGKILL if needed
+    end
+    Agent->>Agent: on_close()
+    Agent->>AgentLink: send(AgentClosing)
+    AgentLink->>Orchestrator: forward message
+    Agent->>StateEvents: close_event.set()
+```
+
+The agent is ready before its program starts. A workload that
+[depends on it](/learn/orchestrator/dependencies) may find that a server does not answer
+yet.
+
+## How an attempt ends
+
+| The program | The attempt |
+| --- | --- |
+| Ends with exit code 0 | Succeeds |
+| Ends with another exit code | Fails, with the code in `reason` |
+| Cannot start | Fails, with the cause in `reason` |
+| Is running when the agent is asked to stop | Is cancelled, whatever the exit code |
+
+After that it is an agent like the others: a [Job](/learn/orchestrator/jobs) with
+`max_attempts` tries again when it fails, and a
+[Deployment](/learn/orchestrator/deployments) replaces a replica however it ended.
+
+## Stop the program
+
+A stop sends `SIGTERM` to the program and to the processes it started, so that they can
+close what they have open. Those still running after half of `agent_stop_timeout`, 5
+seconds by default, are ended with `SIGKILL`.
+[Raise it](/cli/configuration#long-running-orchestrators) for a program that needs longer.
+`on_close()` runs when they are gone.
+
+What a program leaves running when it ends by itself is ended in the same way. A process
+that starts a session of its own, as a daemon does, is left alone: send its output to a
+file, because nobody reads it any more.
+
+On Windows a stop ends the program at once, without `SIGTERM`, and does not reach what the
+program started. ProgramAgent has not been tried there.
+
+## Output and input
+
+Standard output and standard error go together to `self.logger`, at level `INFO`, and so to
+the [Logs page](/cli/web-interface#logs) of the web console.
+
+Many programs hold back what they print when it does not go to a terminal, so the lines
+arrive late and all together. Look for an option that prevents it, such as `python -u`.
+
+The program has no input: one that reads it finds the end at once.
+
+## Process or thread
+
+Use `ProgramProcessAgent`. If the orchestrator is killed, its process agents
+[stop by themselves](/cli/configuration#when-the-orchestrator-dies) and take their
+programs with them. So they do when the terminal closes. The program of a
+`ProgramThreadAgent` goes on in both cases, with nobody to stop it.
+
+`ProgramThreadAgent` starts faster and takes less memory, because it has no Python process
+of its own. It suits many short programs, for which one left behind does no harm.
+
+If only the process of a `ProgramProcessAgent` is killed, for instance by the system for
+lack of memory, its program goes on too.
+
+## Configuration
+
+The `ProgramAgent` class adds no settings to those of `BaseAgent`. Declare in the `Config`
+class what the arguments of the program need.
+
+| Attribute | Default | Description |
+|-----------|---------|-------------|
+| logger_config | `LoggerConfig()` | Defines configuration for the logger. |
+| validation_policy | `ValidationPolicy()` | Defines the validation policy. |
+
+To learn more about the configuration object, click [here](/learn/config_and_validation).
+
+<Warning title="Never the program itself">
+Write the program in `command()`, never in a field of `Config`. A
+[manifest](/cli/configuration#run-from-a-yaml-manifest) can set every plain field, so
+who writes one could run any program.
+</Warning>
+
+## Use Case
+
+When the work is done by a program that already exists, a converter, a script in another
+language or a server, the `ProgramAgent` is the ideal choice. For work written in Python,
+use one of the [other agents](/learn/agents/types).
+
+## Methods
+
+### run
+
+```python
+@final
+```
+
+This is the entry point for all agents, encapsulating their entire lifecycle and handling the low-level execution logic. In essence, the `run()` method in ProgramAgent overrides the run method from `threading.Thread` or `multiprocessing.Process`.
+
+<Warning title="Do not override">
+Marked as `@final` to prevent overriding in derived class ensuring that the core logic remains consistent across all agents.
+</Warning>
+
+### setup
+
+```python
+@template
+```
+
+This method is called before the program starts. It can be overridden to perform any setup operations required by the agent.
+
+<Tip title="Control Events">
+The setup phase waits for the `control_events.setup_event` to be triggered, giving external systems the ability to manage when the setup phase starts.
+</Tip>
+
+### execute
+
+```python
+@final
+```
+
+This method is called by the `run()` method. It calls [command](#command), runs the program
+and waits until it ends or the agent is asked to stop.
+
+<Warning title="Do not override">
+Marked as `@final` to prevent overriding in derived class. Implement the [command](#command) method instead.
+</Warning>
+
+### command
+
+```python
+@abstractmethod
+```
+
+This is the method that must be implemented in derived classes. It returns a list: the
+program, by name or path, then one string for each argument.
+
+It is called once for each attempt, after `setup()`. No shell reads the list: an argument
+needs no quotes, and `|`, `>` or `*` have no special meaning.
+
+<Tip>
+This is the only method you MUST implement when creating a custom ProgramAgent.
+</Tip>
+
+### stop
+
+```python
+@final
+```
+
+This method is called to stop the agent from external systems.
+
+Keep in mind that agents will not stop immediately. The program has time to close what it has open: see [Stop the program](#stop-the-program).
+
+<Warning title="Do not override">
+Marked as `@final` to prevent overriding in derived class ensuring that the core logic remains consistent across all agents.
+</Warning>
+
+<Tip>
+To implement custom logic during the agent's shutdown, override the [on_stop](#on_stop) method in your derived class.
+</Tip>
+
+### on_stop
+
+```python
+@optional
+```
+
+This method is called when the agent is stopped. It can be overridden to implement custom logic during the agent's shutdown.
+
+<Warning title="It does not run inside the agent">
+`on_stop()` is called by whoever calls `stop()`, which on the orchestrator path is the orchestrator itself — a different **thread** for a thread agent, and a different **process** for a process agent. In the process case it runs against a copy: closing a handle or setting an attribute on `self` there has no effect on the agent that is actually running, and what it sends with `report_progress()` or `send_message()` is dropped, with a warning on the console. Send it from `on_close()`.
+
+Put cleanup that must happen inside the agent in [on_close](#on_close), which runs in the agent's own context at the end of its lifecycle.
+</Warning>
+
+### on_close
+
+```python
+@optional
+```
+
+This method is called when the agent is closed, after its program has ended. It can be overridden to implement custom logic during the agent's shutdown.
+
+## Attributes
+
+### Logger
+
+```python
+logger: Logger
+```
+
+The logger object for the agent, which also gets what the program prints. Available levels are `TRACE`, `DEBUG`, `INFO`, `SUCCESS`, `WARNING`, `ERROR`, and `CRITICAL`. See [Logging](/learn/config_and_validation#logging).
+
+### State Events
+
+```python
+state_events: ProgramAgent.StateEvents
+```
+
+The state events object for the agent.
+
+### Control Events
+
+```python
+control_events: ProgramAgent.ControlEvents
+```
+
+The control events object for the agent.
+
+### Config
+
+```python
+config: ProgramAgent.Config
+```
+
+The configuration object for the agent.
+
+## Example
+
+In this example, we create a custom agent that runs `ping`, with the host and the number of
+packets in its configuration.
 
 ```python title="ping.py"
 from PyOrchestrate import JobSpec, Orchestrator
@@ -37,75 +343,18 @@ INFO     | ping | PING 127.0.0.1 (127.0.0.1): 56 data bytes
 INFO     | ping | 64 bytes from 127.0.0.1: icmp_seq=0 ttl=64 time=0.039 ms
 ```
 
-`command()` is called once for each attempt, after `setup()`. No shell reads the list: an
-argument needs no quotes, and `|`, `>` or `*` have no special meaning.
-
-<Warning>
-  Write the program in `command()`, never in a field of `Config`. A
-  [manifest](/cli/configuration#run-from-a-yaml-manifest) can set every plain field, so
-  who writes one could run any program.
-</Warning>
-
-## How an attempt ends
-
-| The program | The attempt |
-| --- | --- |
-| Ends with exit code 0 | Succeeds |
-| Ends with another exit code | Fails, with the code in `reason` |
-| Cannot start | Fails, with the cause in `reason` |
-| Is running when the agent is asked to stop | Is cancelled, whatever the exit code |
-
-After that it is an agent like the others: a [Job](/learn/orchestrator/jobs) with
-`max_attempts` tries again when it fails, and a
-[Deployment](/learn/orchestrator/deployments) replaces a replica however it ended.
-
-The agent is ready before its program starts. A workload that
-[depends on it](/learn/orchestrator/dependencies) may find that a server does not answer
-yet.
-
-## Stop the program
-
-A stop sends `SIGTERM` to the program and to the processes it started, so that they can
-close what they have open. Those still running after half of `agent_stop_timeout`, 5
-seconds by default, are ended with `SIGKILL`.
-[Raise it](/cli/configuration#long-running-orchestrators) for a program that needs longer.
-`on_close()` runs when they are gone.
-
-What a program leaves running when it ends by itself is ended in the same way. A process
-that starts a session of its own, as a daemon does, is left alone: send its output to a
-file, because nobody reads it any more.
-
-## Output and input
-
-Standard output and standard error go together to `self.logger`, at level `INFO`, and so to
-the [Logs page](/cli/web-interface#logs) of the web console.
-
-Many programs hold back what they print when it does not go to a terminal, so the lines
-arrive late and all together. Look for an option that prevents it, such as `python -u`.
-
-The program has no input: one that reads it finds the end at once.
-
-## Process or thread
-
-Use `ProgramProcessAgent`. If the orchestrator is killed, its process agents
-[stop by themselves](/cli/configuration#when-the-orchestrator-dies) and take their
-programs with them. So they do when the terminal closes. The program of a
-`ProgramThreadAgent` goes on in both cases, with nobody to stop it.
-
-`ProgramThreadAgent` starts faster and takes less memory, because it has no Python process
-of its own. It suits many short programs, for which one left behind does no harm.
-
-If only the process of a `ProgramProcessAgent` is killed, for instance by the system for
-lack of memory, its program goes on too.
-
-On Windows a stop ends the program at once, without `SIGTERM`, and does not reach what the
-program started. ProgramAgent has not been tried there.
+A longer example, with a program that fails, is in
+[`example_program_agent.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/agents/example_program_agent.py).
 
 ## Check your agent
 
-While it runs, `pyorchestrate agents` shows which methods a class uses and what to correct
-in it. See [`agents`](/cli/runtime-commands#agents).
+While it runs, `pyorchestrate agents` shows which of these methods a class uses and what
+to correct in it. See
+[`agents`](/cli/runtime-commands#agents).
 
-A longer example, with a program that fails, is in
-[`example_program_agent.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/agents/example_program_agent.py).
-For signatures see the [Agent API](/api/agent).
+## Advanced Usage
+
+- [Agent lifecycle](/learn/agents/lifecycle): when each method runs.
+- [Errors and exceptions](/learn/agents/errors): retries, and how to stop them.
+- [Advanced Agents](/advanced/built-in-agents/index): how agents work inside.
+- [API reference](/api/agent): every class and method.
