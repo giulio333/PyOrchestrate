@@ -146,8 +146,8 @@ class Importer(AsyncProcessAgent):
 ```
 
 A stop does not interrupt that thread: the agent waits for the call to return before it
-ends. So do not run there a call that may never return, such as a `recv()` with nothing to
-receive.
+ends. So do not run there a call that may never return: give
+[`recv()`](/learn/agents/plugins/communication-plugins#wait-for-a-message) a `timeout`.
 
 Work that keeps the CPU busy goes in other processes: a Deployment of process agents with
 a capability, which an `AsyncAgent` calls for each item.

@@ -11,6 +11,11 @@ PyOrchestrate.core.agent.async_agent
 
 .. automodule:: PyOrchestrate.core.agent.async_agent
 
+PyOrchestrate.core.agent.consumer_agent
+---------------------------------------
+
+.. automodule:: PyOrchestrate.core.agent.consumer_agent
+
 PyOrchestrate.core.agent.looping_agent
 --------------------------------------
 

@@ -107,6 +107,8 @@ Deployment replaces the replica, as after any failure.
 | --- | --- |
 | `__init__()` | The attempt fails before the agent starts. |
 | `setup()`, `execute()`, `cycle()`, `runner()`, `routine()`, `pre_runner()`, `post_runner()` | The attempt fails. |
+| `receive()`, `done()`, `failed()` of a [ConsumerAgent](/learn/agents/built-in-agents/consumeragent#when-something-goes-wrong) | The attempt fails. |
+| `handle()` of a ConsumerAgent | The error is logged and the agent goes on with the next message. A `NonRecoverableException` fails the attempt. |
 | `on_close()` | An attempt that had succeeded fails. After a failure, `reason` keeps the first exception. |
 | `on_stop()` | When the orchestrator stops the agent, the error is logged and the stop goes on. |
 | A [capability](/learn/agents/capabilities) | The caller gets the error and the agent keeps running. |

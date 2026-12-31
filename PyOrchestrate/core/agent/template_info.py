@@ -30,7 +30,8 @@ class Template:
     """The methods of a template, in the order they run."""
 
     key: str
-    """``async``, ``base``, ``looping``, ``periodic``, ``pool`` or ``program``."""
+    """``async``, ``base``, ``consumer``, ``looping``, ``periodic``, ``pool`` or
+    ``program``."""
     label: str
     hooks: tuple[Hook, ...]
     managed: tuple[str, ...]
@@ -68,6 +69,28 @@ _WORK = {
     "base": (
         _SETUP,
         Hook("execute", "The work of the agent, done once.", required=True),
+    ),
+    "consumer": (
+        _SETUP,
+        Hook(
+            "receive",
+            "Waits for a message, for receive_timeout seconds at most, and returns it.",
+            required=True,
+            repeats=True,
+        ),
+        Hook(
+            "handle",
+            "The work of the agent, done for every message until it stops or reaches "
+            "limit.",
+            required=True,
+            repeats=True,
+        ),
+        Hook("done", "Called after a message was handled.", repeats=True),
+        Hook(
+            "failed",
+            "Called after handle() raised an exception. The agent then goes on.",
+            repeats=True,
+        ),
     ),
     "looping": (
         _SETUP,
@@ -120,6 +143,7 @@ _MANAGED = ("run", "stop", "execute", "cycle", "runner")
 _MANAGED_COUNT = {
     "async": 3,
     "base": 2,
+    "consumer": 3,
     "looping": 3,
     "periodic": 4,
     "pool": 5,
@@ -130,6 +154,7 @@ _MANAGED_COUNT = {
 _TEMPLATES = {
     "AsyncAgent": "async",
     "BaseAgent": "base",
+    "ConsumerAgent": "consumer",
     "LoopingAgent": "looping",
     "PeriodicAgent": "periodic",
     "PoolAgent": "pool",

@@ -5,7 +5,7 @@ description: "Understand initialization, readiness, cooperative stop, and cleanu
 
 Each workload attempt validates its configuration, initializes its plugins,
 and calls `setup()`. Once setup completes, it reports readiness and enters
-`execute()`. Looping and periodic agents call `cycle()` or `runner()` from
+`execute()`. Consumer, looping and periodic agents call `handle()`, `cycle()` or `runner()` from
 their built-in execution loop, and an async agent runs `routine()` in an event loop.
 
 <img src="/learn/introduction/agents/lifecycle_l.svg" alt="" className="block dark:hidden" />

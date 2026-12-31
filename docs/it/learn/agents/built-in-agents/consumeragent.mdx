@@ -1,0 +1,148 @@
+---
+title: ConsumerAgent
+description: Attendi un messaggio, gestiscilo e fermati senza problemi mentre aspetti il successivo.
+---
+
+Un **ConsumerAgent** attende un messaggio, lo gestisce e attende il successivo. Usalo
+quando il lavoro arriva da una coda, da un socket o da una cartella. Si può fermare mentre
+attende, e un messaggio che non può essere gestito non lo ferma.
+
+Scrivi due metodi: `receive()` attende un messaggio, `handle()` fa il lavoro.
+
+```python
+from PyOrchestrate import JobSpec, Orchestrator
+from PyOrchestrate.agent import BaseProcessAgent, ConsumerProcessAgent
+from PyOrchestrate.plugins import SocketType, ZeroMQPushPull
+
+
+class Worker(ConsumerProcessAgent[bytes]):
+    class Plugin(ConsumerProcessAgent.Plugin):
+        zmq = ZeroMQPushPull("tcp://127.0.0.1:5560", SocketType.PULL)
+
+    plugin: Plugin
+
+    def receive(self, timeout: float) -> bytes | None:
+        return self.plugin.zmq.recv(timeout=timeout)
+
+    def handle(self, message: bytes) -> None:
+        self.logger.info(f"Received {message!r}")
+
+
+class Producer(BaseProcessAgent):
+    class Plugin(BaseProcessAgent.Plugin):
+        zmq = ZeroMQPushPull("tcp://127.0.0.1:5560", SocketType.PUSH)
+
+    plugin: Plugin
+
+    def execute(self) -> None:
+        for number in range(1, 4):
+            self.plugin.zmq.send(f"order {number}".encode())
+
+
+if __name__ == "__main__":
+    with Orchestrator(enable_command_interface=False) as orchestrator:
+        orchestrator.apply(JobSpec("producer", Producer))
+        # Ends after three messages. Leave limit out to go on until it is stopped.
+        config = Worker.Config(limit=3)
+        orchestrator.apply(JobSpec("worker", Worker, config=config))
+```
+
+Il log del worker ha una riga per ogni messaggio, da `Received b'order 1'` a
+`Received b'order 3'`.
+
+`[bytes]` è il tipo dei messaggi: un type checker verifica che `handle()` accetti ciò che
+`receive()` restituisce. `ConsumerThreadAgent` è lo stesso agent in un thread.
+
+## Come procede
+
+```mermaid
+flowchart LR
+    stop{"deve fermarsi?"} -->|no| receive["receive()"]
+    receive -->|None| stop
+    receive -->|un messaggio| handle["handle()"]
+    handle -->|termina| done["done()"]
+    handle -->|solleva un errore| failed["failed()"]
+    done --> stop
+    failed --> stop
+```
+
+- `receive()` restituisce un messaggio, oppure `None` se non ne è arrivato nessuno entro
+  `timeout` secondi. Solo `None` ha questo significato: `b""` è un messaggio.
+- L'agent controlla se deve fermarsi tra un messaggio e l'altro, quindi finisce quello che
+  ha. All'arresto dell'orchestrator, però, un processo viene chiuso dopo
+  `agent_stop_timeout`, 10 secondi se non lo cambi, anche a metà di `handle()`.
+- `done()` e `failed()` sono facoltativi. Scrivili quando la sorgente deve sapere com'è
+  finito un messaggio.
+
+## Quando qualcosa va storto
+
+| Che cosa solleva un'eccezione | Che cosa succede |
+| --- | --- |
+| `handle()` | L'errore finisce nel log con il traceback, viene chiamato `failed(message, error)` e l'agent prosegue con il messaggio successivo. |
+| `handle()`, con [`NonRecoverableException`](/it/learn/agents/errors#fermare-i-retry) | Viene chiamato `failed()`, poi il tentativo fallisce. Un Job non riprova. |
+| `receive()`, `done()` o `failed()` | La sorgente non funziona: il tentativo fallisce. Un Job riprova finché ha tentativi, un Deployment sostituisce la replica. |
+
+L'agent non riprova un messaggio: spetta alla sorgente. Quando un arresto interrompe una
+`call_service()` dentro `handle()`, `failed()` riceve una `CapabilityError` con
+`error.interrupted` vero: il messaggio non ha nulla che non va.
+
+## Leggere da una cartella
+
+Alcune sorgenti non hanno nulla su cui attendere. In quel caso `receive()` può guardare una
+volta e restituire: l'agent attende da solo il resto di `timeout`, e un arresto interrompe
+l'attesa. Qui una replica prende un file spostandolo, così due repliche non importano mai
+lo stesso:
+
+```python
+def receive(self, timeout: float) -> Path | None:
+    for file in sorted(self.inbox.glob("*.txt")):
+        taken = self.working / f"{time.time_ns()}-{file.name}"
+        try:
+            file.rename(taken)
+        except FileNotFoundError:
+            continue  # another replica was faster
+        return taken
+    return None
+
+def done(self, message: Path) -> None:
+    message.rename(self.imported / message.name)
+
+def failed(self, message: Path, error: Exception) -> None:
+    message.rename(self.rejected / message.name)
+```
+
+Se una replica va in crash mentre importa un file, il file resta nella cartella di lavoro
+finché non lo rimetti a posto tu. L'[esempio
+completo](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/agents/example_inbox_folder.py)
+esegue due repliche.
+
+## Impostazioni
+
+| Impostazione | Valore predefinito | Che cosa fa |
+| --- | --- | --- |
+| `receive_timeout` | 0.5 | I secondi passati a `receive()`. L'agent può impiegare altrettanto ad accorgersi di un arresto: tienilo ben sotto `agent_stop_timeout`. |
+| `limit` | -1 | I messaggi dopo i quali l'agent termina, gestiti o falliti. Con -1 non c'è limite. |
+
+## Gestire più messaggi insieme
+
+Un agent gestisce un messaggio alla volta. Per gestirne di più, esegui più repliche:
+
+```python
+orchestrator.apply(DeploymentSpec("worker", Worker, replicas=4))
+```
+
+Con [PUSH/PULL](/it/learn/agents/plugins/zeromqpushpull/zeromqpushpull) ogni messaggio va a
+una sola di loro, con [PUB/SUB](/it/learn/agents/plugins/zeromqpubsub/zeromqpubsub) a tutte.
+
+ZeroMQ manda avanti i messaggi, che attendono nella memoria della replica: quelli non
+ancora gestiti si perdono quando si ferma o va in crash. Un
+[`hwm`](/it/learn/agents/plugins/zeromqpushpull/zeromqpushpull#controllo-della-pressione)
+più basso ne tiene pochi.
+
+## Vedi anche
+
+- [Tipi di agent ed esecuzione](/it/learn/agents/types): quale agent scegliere, thread o processo.
+- [Ciclo di vita degli agent](/it/learn/agents/lifecycle): `setup()`, `on_close()` e l'arresto.
+- [Attendere un messaggio](/it/learn/agents/plugins/communication-plugins#attendere-un-messaggio):
+  `recv()` con un limite di tempo.
+- [Riferimento API](/api/agent) per le firme.

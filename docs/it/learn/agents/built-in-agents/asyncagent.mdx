@@ -149,8 +149,9 @@ class Importer(AsyncProcessAgent):
 ```
 
 Un arresto non interrompe quel thread: l'agent attende che la chiamata ritorni prima di
-terminare. Non eseguire quindi in questo modo una chiamata che potrebbe non ritornare mai,
-come un `recv()` senza nulla da ricevere.
+terminare. Non eseguire quindi in questo modo una chiamata che potrebbe non ritornare mai:
+dai a [`recv()`](/it/learn/agents/plugins/communication-plugins#attendere-un-messaggio) un
+`timeout`.
 
 Il lavoro che tiene occupata la CPU va in altri processi: un Deployment di agent basati su
 processo con una capability, che un `AsyncAgent` chiama per ogni elemento.

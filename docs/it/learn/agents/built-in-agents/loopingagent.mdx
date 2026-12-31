@@ -8,6 +8,8 @@ Il **LoopingAgent** è un `BaseAgent` che ripete la propria logica principale fi
 
 Per impostazione predefinita un ciclo inizia appena finisce il precedente. Per limitarne la frequenza imposta [`min_interval`](#limitare-la-frequenza-del-ciclo) invece di chiamare `time.sleep()` in `cycle()`.
 
+Per leggere messaggi e gestirli uno alla volta usa un [ConsumerAgent](/it/learn/agents/built-in-agents/consumeragent).
+
 ## Perché usare LoopingAgent?
 
 LoopingAgent offre un meccanismo **thread-safe** per attività ripetitive. Sia come processo sia come thread usa eventi di controllo per gestire l’esecuzione. Supporta cicli **finiti** e **infiniti**; il metodo `stop` consente di arrestarlo in sicurezza.
@@ -110,7 +112,8 @@ Per approfondire, consulta la [configurazione e validazione](/it/learn/config_an
 ## Limitare la frequenza del ciclo
 
 Un agent che aspetta messaggi in `cycle()` non usa la CPU finché non ne arrivano, ma sotto
-un carico pesante gira senza pause. `min_interval` mette un limite:
+un carico pesante gira senza pause. `min_interval` mette un limite. Il limite di tempo di
+`recv()` permette all’agent di accorgersi che deve fermarsi:
 
 ```python
 from PyOrchestrate.agent import LoopingProcessAgent
@@ -128,7 +131,9 @@ class Subscriber(LoopingProcessAgent):
     plugin: Plugin
 
     def cycle(self) -> None:
-        message = self.plugin.zmq.recv()
+        message = self.plugin.zmq.recv(timeout=0.5)
+        if message is None:
+            return
         self.logger.info(f"Received {message!r}")
 ```
 

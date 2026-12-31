@@ -61,7 +61,9 @@ class PairAgentB(PeriodicProcessAgent):
     plugin: Plugin
 
     def runner(self):
-        message = self.plugin.zmq.recv()
+        message = self.plugin.zmq.recv(timeout=0.5)
+        if message is None:
+            return
         self.logger.info(f"Peer B received: {message.decode()}")
         self.plugin.zmq.send(b"ACK from B")
 ```
@@ -76,18 +78,16 @@ Se entrambi passano `bind=True`, il secondo fallisce in `initialize()` con `zmq.
 
 ### Lettura e scrittura nello stesso ciclo
 
-`PAIR` è bidirezionale: inviare e ricevere subito nello stesso `runner()` può sembrare naturale, ma una `recv()` bloccante ferma l'agent fino alla risposta del peer. Usa `blocking=False` e gestisci l'assenza di messaggi:
+`PAIR` è bidirezionale: inviare e ricevere subito nello stesso `runner()` può sembrare naturale, ma una semplice `recv()` ferma l'agent fino alla risposta del peer. Passale un `timeout`, in secondi, e gestisci l'assenza di messaggi:
 
 ```python
-import zmq
-
 self.plugin.zmq.send(b"ping")
 
-try:
-    response = self.plugin.zmq.recv(blocking=False)
-    self.logger.info(f"Received: {response.decode()}")
-except zmq.error.Again:
+response = self.plugin.zmq.recv(timeout=0.5)
+if response is None:
     self.logger.debug("No response yet")
+else:
+    self.logger.info(f"Received: {response.decode()}")
 ```
 
 ### Nessuna riconnessione automatica
