@@ -13,8 +13,9 @@ import { type Lit, lit as litBy } from './lighting';
 import { Lines } from './Lines';
 import styles from './Map.module.css';
 import type { MapModel, NodeId } from './model';
+import { AloneTitle } from './List';
 import { type How, Leaving, PartNode } from './Nodes';
-import { partsOf, type Told } from './parts';
+import { type Part, partsOf, type Told } from './parts';
 import { sentence } from './sentences';
 import { useLeaving } from './useLeaving';
 import { useMeasure } from './useMeasure';
@@ -114,10 +115,18 @@ export function Drawing({ model, slots, older, classes, ...told }: Told & {
         [id, sentence(id, model, connections, connections.now)])), [parts, model, connections]);
     const now = (active !== null && says.get(active))
         || sentence(null, model, connections, connections.now);
+    const drawn = (where: Part['where']) => parts.filter(part => part.where === where).map(part => (
+        <PartNode key={part.id} part={part} says={says.get(part.id)!}
+            href={part.kind === 'workload' ? address(part.href!) : part.href}
+            lit={lit?.nodes.has(part.id) ?? false} kept={kept === part.id}
+            onPoint={point} onKeep={keep} />
+    ));
+    // Wider than the page around it, in the middle of the window.
+    const wide = { width, marginLeft: `calc(50% - ${width / 2}px)` };
     return (
         <>
             <section className={styles.map} data-lit={lit ? true : undefined}
-                aria-label="Connections" style={{ width, height: placed.height }}>
+                aria-label="Connections" style={{ ...wide, height: placed.height }}>
                 <Lines model={model} placed={placed} lit={lit} width={width} />
                 <div className={styles.name} style={{ left: placed.orchestrator.x + 60 }}>
                     Orchestrator
@@ -126,12 +135,19 @@ export function Drawing({ model, slots, older, classes, ...told }: Told & {
                 {placed.columns.map(({ title, x }) => (
                     <div key={title} className={styles.column} style={{ left: x }}>{title}</div>
                 ))}
-                {parts.map(part => (
-                    <PartNode key={part.id} part={part} says={says.get(part.id)!}
-                        href={part.kind === 'workload' ? address(part.href!) : part.href}
-                        lit={lit?.nodes.has(part.id) ?? false} kept={kept === part.id}
-                        onPoint={point} onKeep={keep} />
-                ))}
+                {drawn(undefined)}
+                {placed.list && (
+                    <div className={styles.alone} style={{ left: placed.list.x, top: placed.list.y }}>
+                        <AloneTitle count={placed.list.count} />
+                    </div>
+                )}
+                {drawn('list')}
+                {placed.older && (
+                    <div className={styles.older} style={{ left: placed.older.x, top: placed.older.y }}>
+                        {older}
+                    </div>
+                )}
+                {drawn('below')}
                 {leaving.map(part => <Leaving key={part.id} part={part} />)}
                 <Labels model={model} placed={placed} lit={lit}
                     open={!active?.startsWith('workload:') && !active?.startsWith('service:')} />
@@ -140,15 +156,9 @@ export function Drawing({ model, slots, older, classes, ...told }: Told & {
                         width={width}
                         height={placed.height} onPoint={point} />
                 )}
-                {placed.older && (
-                    <div className={styles.older} style={{ left: placed.older.x, top: placed.older.y }}>
-                        {older}
-                    </div>
-                )}
             </section>
             {/* Already the description of the part: it is not announced again. */}
-            <div className={styles.bar}
-                style={{ width, marginLeft: `calc(50% - ${width / 2}px)` }}>
+            <div className={styles.bar} style={wide}>
                 <div className={styles.says} data-testid="sentence">
                     <p className={styles.title}>{now.title}</p>
                     <p className={styles.detail}>{now.more}</p>

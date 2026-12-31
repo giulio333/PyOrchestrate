@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import {
     CODE, EXAMPLE, WORDS, applyButton, cannotApply, change, changes, discardButton, expect,
     expectYaml, field, holdDrafts, holdReadings, open, press, pressThroughAnEdit, preview,
-    previewButton, replicas, running, scale, set, shown, test, typeOver, yaml, openAdder,
+    previewButton, replicas, running, scale, set, shown, test, typeOver, unfold, yaml, openAdder,
 } from './manifest-page';
 
 const CONTROL = ['--allow-control'];
@@ -131,6 +131,7 @@ test.describe('with a token', () => {
     }) => {
         await page.goto(`${console.url}/manifest`);
         await enter(page, 'sesame');
+        await unfold(page);
         await set(page, 'system-disk replicas', '2');
         await expect(discardButton(page)).toBeVisible();
         await typeOver(page, 'system-disk execution_interval', '7');

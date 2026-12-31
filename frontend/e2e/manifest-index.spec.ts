@@ -3,7 +3,7 @@
 import type { Locator, Page } from '@playwright/test';
 import {
     applyButton, applyElsewhere, changes, discard, discardButton, expect, expectYaml, field,
-    LONG, open, press, preview, previewButton, set, test, typeOver, yaml, openAdder,
+    line, LONG, open, press, preview, previewButton, set, test, typeOver, yaml, openAdder,
 } from './manifest-page';
 
 test.describe.configure({ timeout: 60_000 });
@@ -250,7 +250,9 @@ test('with the keys', async ({ page, console }) => {
     expect(await title(page, 'disk-01').evaluate(h3 => h3.matches(':focus-visible'))).toBe(true);
     // On from there, into the form.
     await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Remove Deployment disk-01' })).toBeFocused();
+    await expect(line(page, 'disk-01')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(field(page, 'disk-01 agent')).toBeFocused();
 });
 
 test.describe('on a short window', () => {
@@ -316,12 +318,12 @@ test.describe('on a phone', () => {
         await expect(index(page)).toBeHidden();
         await expect(menu(page).locator('option:checked')).toHaveText('Deployments');
         await menu(page).selectOption('disk-07');
-        // Below the line, which stays.
-        const line = async () => (await menu(page).boundingBox())!;
-        await expect.poll(async () => (await line()).y).toBe(0);
+        // Below the bar, which stays.
+        const bar = async () => (await menu(page).boundingBox())!;
+        await expect.poll(async () => (await bar()).y).toBe(0);
         await expect(title(page, 'disk-07')).toBeFocused();
         await expect.poll(async () => await top(title(page, 'disk-07')))
-            .toBeGreaterThanOrEqual((await line()).height);
+            .toBeGreaterThanOrEqual((await bar()).height);
         await expect.poll(async () => await top(title(page, 'disk-07'))).toBeLessThan(90);
         await expect(menu(page).locator('option:checked')).toHaveText('disk-07');
 

@@ -2,7 +2,8 @@
 import type { Locator, Page } from '@playwright/test';
 import {
     applyButton, change, changes, discardButton, download, expect, expectYaml, field, JOBS,
-    JOBS_FILE, open, press, preview, previewButton, running, set, shown, test, together, yaml, openAdder,
+    JOBS_FILE, line, open, press, preview, previewButton, running, set, shown, test, together, yaml,
+    openAdder,
 } from './manifest-page';
 import type { Console } from './server';
 
@@ -296,6 +297,7 @@ test('a start that is no choice of the form is shown as none, and can be correct
     await openYaml(page, console);
     await yaml(page).fill(`${await yaml(page).inputValue()}${RIGHT}    start: later\n`);
     await press(page, 'Form');
+    await line(page, 'download', 'Jobs').click();
     await expect(field(page, 'download attempts')).toBeVisible();
     for (const option of ['Automatic', 'Manual']) {
         await expect(start(page, 'download', option)).toHaveAttribute('aria-pressed', 'false');
@@ -317,6 +319,19 @@ test('a Job is left to the program again before anything is applied', async ({
     await press(page, 'Remove Job download');
     await expect(page.getByRole('button', { name: 'Manage Job download here' })).toBeVisible();
     await expect(discardButton(page)).toBeHidden();
+});
+
+test('only the button of a Job of the program takes it over, not its line', async ({
+    page, console,
+}) => {
+    await openForm(page, console);
+    const job = jobs(page).getByRole('group', { name: 'download', exact: true });
+    await job.getByText('download', { exact: true }).click();
+    await job.getByText('Failed', { exact: true }).click();
+    // A click that takes one over has it in the draft by then.
+    await edit(page, 'export');
+    await expect(title(page, 'export')).toBeVisible();
+    await expect(title(page, 'download')).toHaveCount(0);
 });
 
 test('an Edit without an answer says why beside its button', async ({ page, console }) => {

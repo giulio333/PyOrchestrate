@@ -6,7 +6,7 @@ import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { freePort } from './ports';
 import { type Console, type Program, expect as baseExpect, test as base } from './server';
 
@@ -195,6 +195,12 @@ export const yaml = (page: Page) => page.getByRole('textbox', { name: 'Manifest 
 /** A text that can be seen, wherever the page puts it. */
 export const shown = (page: Page, text: string | RegExp) =>
     page.getByText(text).filter({ visible: true });
+/** What opens a resource: the button in its title. It is in `within`, or anywhere in the form. */
+export const line = (page: Page, name: string, within?: string) => {
+    const place: Page | Locator = within
+        ? page.getByRole('region', { name: within, exact: true }) : page.getByRole('main');
+    return place.getByRole('heading', { level: 3, name, exact: true }).getByRole('button');
+};
 export const discardButton = (page: Page) => button(page, 'Discard draft');
 export const previewButton = (page: Page) => button(page, WORDS.preview);
 export const applyButton = (page: Page) => button(page, WORDS.apply);
@@ -222,8 +228,31 @@ export const cannotApply = (page: Page) => cannot(page, WORDS.apply);
 
 // ---------------------------------------------------------------- what a person does
 
-export async function open(page: Page, console: Console, first = 'system-disk replicas') {
+const foldedLines = (page: Page) => page.getByRole('main')
+    .getByRole('heading', { level: 3 }).getByRole('button', { expanded: false });
+
+/** The page as it opens, with every resource folded. */
+export async function visit(page: Page, console: Console) {
     await page.goto(`${console.url}/manifest`);
+    await expect(foldedLines(page).first()).toBeVisible();
+}
+
+/** Opens every resource there is by now, for a test of the fields. Nothing keeps the focus. */
+export async function unfold(page: Page) {
+    await expect(page.getByRole('main').getByRole('heading', { level: 3 }).first()).toBeVisible();
+    // Not one real click after the other: fourteen Deployments would take seconds.
+    await foldedLines(page).evaluateAll(lines => {
+        for (const line of lines) (line as HTMLElement).click();
+        (document.activeElement as HTMLElement).blur();
+        scrollTo(0, 0);
+    });
+    await expect(foldedLines(page)).toHaveCount(0);
+}
+
+/** The page with every resource open. */
+export async function open(page: Page, console: Console, first = 'system-disk replicas') {
+    await visit(page, console);
+    await unfold(page);
     await expect(field(page, first)).toBeVisible();
 }
 

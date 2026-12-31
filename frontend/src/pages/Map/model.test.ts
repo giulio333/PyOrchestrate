@@ -194,16 +194,18 @@ describe('the calls that ended with an error', () => {
 
 describe('Services', () => {
     test.each([
-        ['in the code', { written_calls: [written('archive')] }, []],
-        ['refused', {}, [refused(collector, 'archive', 404)]],
-    ])('one that is not registered, %s', (_, code, refusals) => {
+        ['in the code', { written_calls: [written('archive')] }, [], 'rows'],
+        ['refused', {}, [refused(collector, 'archive', 404)], 'asked'],
+    ])('one that is not registered, %s', (_, code, refusals, where) => {
         const model = modelOf(given({
             services: [{ name: 'store', workload: 'publisher' }],
             workloads: [deployment('collector', code), deployment('publisher'), aJob('last')],
             refused: refusals,
         }));
-        expect(model.rows.at(-1)).toEqual(
-            { workload: null, services: [{ name: 'archive', registered: false }] });
+        const row = { workload: null, services: [{ name: 'archive', registered: false }] };
+        expect(model.rows.filter(({ workload: name }) => name === null))
+            .toEqual(where === 'rows' ? [row] : []);
+        expect(model.asked).toEqual(where === 'asked' ? ['archive'] : []);
         expect(model.lines.map(item => item.to)).toContain('service:archive');
     });
 
@@ -364,13 +366,24 @@ describe('the order', () => {
     });
 
     test('Routes first, then Services, then the others, then the Jobs', () => {
-        expect(modelOf(many()).rows.map(row => row.workload)).toEqual(
-            ['w-zeta', 'w-beta', 'w-alpha', 'w-gamma', 'a-alone', 'b-alone', 'a-job']);
+        const model = modelOf(many());
+        expect(model.rows.map(row => row.workload))
+            .toEqual(['w-zeta', 'w-beta', 'w-alpha', 'w-gamma']);
+        expect(model.alone).toEqual(['workload:a-alone', 'workload:b-alone', 'workload:a-job']);
+        const callers = modelOf(many({
+            services: [],
+            workloads: [
+                aJob('a-job', { written_calls: [written('beta')] }),
+                deployment('c', { config_maps: ['m'] }),
+                deployment('b', { written_calls: [written('beta')] }),
+            ],
+        }));
+        expect(callers.rows.map(row => row.workload)).toEqual(['b', 'c', 'a-job', null, null]);
     });
 
     test('nothing that happens changes it', () => {
-        const places = ({ rows, routes, configMaps }: ReturnType<typeof modelOf>) =>
-            ({ rows, routes, configMaps });
+        const places = ({ rows, alone, routes, configMaps }: ReturnType<typeof modelOf>) =>
+            ({ rows, alone, routes, configMaps });
         const quiet = places(modelOf(many()));
         const busy = many({
             clients: [{ name: 'other', last: NOW }],
@@ -388,9 +401,9 @@ describe('the order', () => {
     });
 
     test('a name asked for at run time comes after all the rest', () => {
-        const before = modelOf(many()).rows;
+        const before = modelOf(many());
         const after = modelOf(many({ refused: [refused(from('a-alone'), 'archive', 404)] }));
-        expect(after.rows.slice(0, -1)).toEqual(before);
+        expect(after).toMatchObject({ rows: before.rows, alone: before.alone, asked: ['archive'] });
     });
 });
 
@@ -401,10 +414,64 @@ test('Services that are not registered stay in the order they were first asked f
     });
     const order = (connections: Connections, asked: string[]) => mapModel({
         connections, workloads: listed(connections), runs: [], endedSeen: {}, now: NOW, asked,
-    }).rows.slice(1).map(row => row.services[0]!.name);
-    expect(order(asking('later'), [])).toEqual(['written', 'later']);
-    expect(order(asking('early', 'later'), ['written', 'later']))
-        .toEqual(['written', 'later', 'early']);
+    });
+    const inCode = { workload: null, services: [{ name: 'written', registered: false }] };
+    expect(order(asking('later'), []).rows.at(-1)).toEqual(inCode);
+    expect(order(asking('later'), []).asked).toEqual(['later']);
+    expect(order(asking('early', 'later'), ['later']).asked).toEqual(['later', 'early']);
+});
+
+describe('what is not connected', () => {
+    test('is what has nothing declared: the Deployments, the ConfigMaps, then the Jobs', () => {
+        const model = modelOf(pair({
+            config_maps: ['unused', 'values'],
+            workloads: [
+                aJob('nightly'), deployment('z-idle'), deployment('idle'),
+                deployment('taker', { config_maps: ['values'] }),
+                deployment('at-run-time', { written_calls: [written(null)] }),
+                deployment('lost', { written_calls: [written('nowhere')] }),
+                deployment('publisher', { capabilities: ['save'] }),
+            ],
+        }));
+        expect(model.rows.map(row => row.workload))
+            .toEqual(['publisher', 'at-run-time', 'lost', 'taker', null]);
+        expect(model.alone).toEqual(
+            ['workload:idle', 'workload:z-idle', 'config:unused', 'workload:nightly']);
+        expect(model.configMaps).toEqual(['values']);
+    });
+
+    test('a call to a Service chosen at run time has its place before it is made', () => {
+        const [quiet, busy] = [[], [called(from('chooser'), 'store', 'publisher')]].map(calls =>
+            modelOf(pair({
+                workloads: [
+                    deployment('chooser', { written_calls: [written(null)] }), deployment('publisher'),
+                ],
+                calls,
+            })));
+        const linesOf = (model: typeof quiet) =>
+            model!.lines.filter(item => item.from === 'workload:chooser').map(item => item.to);
+        expect(quiet!.rows.map(row => row.workload)).toEqual(['publisher', 'chooser']);
+        expect(busy).toMatchObject({ rows: quiet!.rows, alone: quiet!.alone });
+        expect([linesOf(quiet), linesOf(busy)]).toEqual([[], ['service:store']]);
+    });
+
+    test('a call that is in no code draws a line and connects nothing', () => {
+        const idle = [deployment('idle'), deployment('publisher')];
+        const model = modelOf(pair({
+            workloads: idle, calls: [called(from('idle'), 'store', 'publisher', { running: 1 })],
+        }));
+        expect(model.alone).toEqual(['workload:idle']);
+        expect(model.lines.find(item => item.from === 'workload:idle')).toMatchObject(
+            { to: 'service:store', state: 'live' });
+    });
+
+    test('a Service that only a Route has is declared', () => {
+        const model = modelOf(pair({
+            routes: [{ address: '/a', service: 'archive', capabilities: [] }],
+        }));
+        expect(model.rows.at(-1)!.services).toEqual([{ name: 'archive', registered: false }]);
+        expect(model.asked).toEqual([]);
+    });
 });
 
 test('the Jobs are those of the Overview, and those behind a Service', () => {
@@ -431,6 +498,7 @@ test('a workload that only one of the two answers knows', () => {
         connections: given({ workloads: [deployment('gone', { config_maps: ['m'] })] }),
         workloads: [workload('new')], runs: [], endedSeen: {}, now: NOW,
     });
-    expect(model.rows).toEqual([{ workload: 'new', services: [] }]);
+    expect(model.rows).toEqual([]);
+    expect(model.alone).toEqual(['workload:new', 'config:m']);
     expect(model.lines.filter(item => item.kind !== 'way')).toEqual([]);
 });

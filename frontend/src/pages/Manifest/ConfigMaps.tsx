@@ -6,6 +6,7 @@ import { addValue, lookUp, newValue, type ReadAs, remove, valueEdits } from './e
 import { placeOf } from './entries';
 import { textOf } from './fields';
 import { Action, Removable, Resource, Row, Section, TextField } from './Parts';
+import { ofConfigMap } from './summaries';
 import { useDraft } from './useDraft';
 import { wasHint } from './words';
 
@@ -36,12 +37,13 @@ export function ConfigMaps({ live, view }: { live: ManifestState; view: Manifest
     return (
         <Section title="ConfigMaps" place={placeOf('configMaps')}>
             {Object.entries(maps).map(([map, values]) => (
-                <Resource key={map} name={map} place={placeOf('configMaps', map)} action={(
-                    <Action name={`Remove ConfigMap ${map}`}
-                        onPress={() => void store.edit(() => [remove(['configMaps', map])])}>
-                        Remove
-                    </Action>
-                )}>
+                <Resource key={map} name={map} summary={ofConfigMap(values)}
+                    place={placeOf('configMaps', map)} action={(
+                        <Action name={`Remove ConfigMap ${map}`}
+                            onPress={() => void store.edit(() => [remove(['configMaps', map])])}>
+                            Remove ConfigMap
+                        </Action>
+                    )}>
                     {Object.entries(values).map(([name, value]) => (
                         <Value key={name} map={map} name={name} value={value}
                             was={lookUp(lookUp(live.view.configMaps, map), name)} />

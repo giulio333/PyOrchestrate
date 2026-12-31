@@ -26,7 +26,7 @@ const PAGES = [
     },
     {
         // With the dots that run along the lines.
-        name: 'map', path: '/map', height: 1330, moves: true,
+        name: 'map', path: '/map', height: 1050, moves: true,
         shows: (page: Page) => page.getByLabel('Service sensors'),
     },
     {
@@ -59,11 +59,19 @@ const PAGES = [
     },
 ];
 
-/** The page of the manifest with a change previewed, and nothing applied. */
-async function previewed(page: Page) {
+/** Another value in a ConfigMap, which is opened for it and stays so in the picture. */
+async function editSite(page: Page) {
+    await page.getByRole('heading', { name: 'site', exact: true }).getByRole('button').click();
     const source = page.getByRole('textbox', { name: 'site source' });
     await source.fill('floor-4');
     await source.blur();
+    // Over its line, the name would be underlined.
+    await page.mouse.move(0, 0);
+}
+
+/** The page of the manifest with a change previewed, and nothing applied. */
+async function previewed(page: Page) {
+    await editSite(page);
     await page.getByRole('button', { name: 'Preview changes' }).click();
     // The button waits a moment before it can be pressed, and the edit has scrolled the
     // page to the field.
@@ -74,9 +82,7 @@ async function previewed(page: Page) {
 
 /** The same page with an edit and no preview: what is beside the form is its index. */
 async function edited(page: Page) {
-    const source = page.getByRole('textbox', { name: 'site source' });
-    await source.fill('floor-4');
-    await source.blur();
+    await editSite(page);
     const index = page.getByRole('navigation', { name: 'On this page' });
     await index.getByText('1 edited').waitFor();
     await page.evaluate(() => scrollTo(0, 0));

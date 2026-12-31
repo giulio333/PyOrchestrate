@@ -33,8 +33,11 @@ function Offers({ names }: { names: string[] }) {
 }
 
 /** What is written on it. A part that leaves is drawn a little longer with this alone. */
-function Written({ part: { kind, name, more, bad, mark, progress, offers } }: { part: Part }) {
-    if (kind === 'service') {
+function Written({ part }: { part: Part }) {
+    const { kind, name, more, bad, mark, progress, where } = part;
+    // In the list there is no room for them: they are in the card.
+    const offers = where === 'list' ? [] : part.offers;
+    if (kind === 'service' || kind === 'config') {
         return (
             <>
                 <span className={styles.words}>{name}</span>
@@ -59,8 +62,8 @@ function Written({ part: { kind, name, more, bad, mark, progress, offers } }: { 
 }
 
 const placeOf = ({ box: { x, y, width, height } }: Part) => ({ left: x, top: y, width, height });
-const classOf = ({ kind, off }: Part, more = '') =>
-    `${styles.part} ${styles[kind]} ${off ? styles.off : ''} ${more}`;
+const classOf = ({ kind, off, where }: Part, more = '') =>
+    `${styles.part} ${styles[kind]} ${off ? styles.off : ''} ${where === 'list' ? styles.small : ''} ${more}`;
 
 /** What moved onto a part. */
 export type How = 'pointer' | 'focus';
@@ -82,7 +85,9 @@ interface PartNodeProps {
 export const PartNode = memo(function PartNode(
     { part, says, href, lit, kept, onPoint, onKeep }: PartNodeProps,
 ) {
-    const { id, called, more } = part;
+    const { id, kind, called } = part;
+    // That it is a ConfigMap is in its name already.
+    const more = kind === 'config' ? '' : part.more;
     // One that was already there when the page was opened does not come in.
     const [arrives] = useState(useSettled());
     const shared = {

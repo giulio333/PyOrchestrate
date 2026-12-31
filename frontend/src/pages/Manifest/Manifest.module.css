@@ -67,8 +67,9 @@
             'top'
             'changes'
             'body';
-        /* Room to scroll, for what is at the end to stay where it is when they swap. */
-        padding-bottom: 50vh;
+        /* Room to scroll, for what is at the end to stay where it is when they swap. Not
+           a padding, which is the room for what is closed. */
+        margin-bottom: 50vh;
     }
 
     /* The line over the form has its own room. */
@@ -97,7 +98,15 @@
 .form {
     display: flex;
     flex-direction: column;
-    gap: var(--space-14);
+    gap: 44px;
+    min-width: 0;
+}
+
+/* What edits the draft, in one piece for being disabled together. */
+.controls {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
     min-width: 0;
     margin: 0;
     padding: 0;
@@ -105,44 +114,170 @@
     transition: opacity var(--time-slide);
 }
 
-.off {
+/* The names stay as they are: a resource can still be opened. */
+.off :is(.controls, .summary) {
     opacity: 0.35;
+}
+
+.off .controls .controls {
+    opacity: 1;
 }
 
 .section {
     display: flex;
     flex-direction: column;
-    gap: var(--space-8);
     min-width: 0;
 }
+
+.section > h2 {
+    margin-bottom: var(--space-2);
+}
+
+/* ---- A resource: its line, then its fields ---- */
 
 .resource {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
     min-width: 0;
 }
 
-.head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0 var(--space-3);
+.resource > .controls {
+    padding: var(--space-2) 0 var(--space-8);
 }
 
-.head h3 {
+.line {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0 var(--space-4);
+    min-height: var(--size-field);
+}
+
+.line h3,
+.name {
+    flex: 0 0 min(218px, 34%);
     min-width: 0;
     margin: 0;
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 700;
+}
+
+.name {
+    color: var(--ink-soft);
     overflow-wrap: anywhere;
 }
 
-/* Beside the name, with the actions at the other end. */
-.head .state {
-    margin-right: auto;
+.line h3 button {
+    display: block;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+}
+
+/* Open, there is room for the whole of a long name. */
+.line h3 button[aria-expanded='false'] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.line h3 button[aria-expanded='true'] {
+    overflow-wrap: anywhere;
+}
+
+/* The whole line opens it, and has the ring. */
+.line h3 button::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+}
+
+.line:has(h3 button:hover) h3 button,
+.line h3 button:focus-visible {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.line h3 button:focus-visible {
+    outline: none;
+}
+
+.line h3 button:focus-visible::after {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: var(--radius-line);
+}
+
+.said {
+    display: flex;
+    flex: 1 1 0;
     color: var(--ink-soft);
+    align-items: center;
+    gap: 0 var(--space-4);
+    min-width: 0;
+}
+
+.said > * {
+    flex: none;
+}
+
+.said > .summary {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    transition: opacity var(--time-slide);
+}
+
+.what {
+    margin-right: var(--space-2);
+    color: var(--ink);
+}
+
+.state {
+    font-size: 14px;
+}
+
+.refused {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--bad);
+    font-size: 14px;
+}
+
+.line > svg {
+    transform: rotate(90deg);
+}
+
+.line:has([aria-expanded='true']) > svg {
+    transform: rotate(-90deg);
+}
+
+/* The summary goes under the name, over the whole width. */
+@media (max-width: 600px) {
+    .line {
+        flex-wrap: wrap;
+        padding: 6px 0;
+    }
+
+    .line h3,
+    .name {
+        flex: 1 1 0;
+    }
+
+    .said {
+        display: contents;
+    }
+
+    .said > .summary {
+        flex-basis: 100%;
+        order: 1;
+        font-size: 14px;
+    }
 }
 
 .row {
@@ -154,6 +289,12 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+    margin-top: var(--space-6);
+}
+
+/* As close as the lines of the others. */
+.others > .controls {
+    gap: 0;
 }
 
 .others h3 {
@@ -245,6 +386,7 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+    margin-top: var(--space-3);
 }
 
 /* One that adds to a resource, after what the resource has. */

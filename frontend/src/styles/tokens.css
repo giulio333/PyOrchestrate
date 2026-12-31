@@ -37,12 +37,13 @@
     --radius-button: 24px;
     --radius-line: 1px;
     --time-press: 160ms;
-    --time-page: 280ms;
+    --time-page: 360ms;
     --time-slide: 320ms;
     --time-row: 400ms;
     --time-figure: 550ms;
     --time-flow: 2600ms;
     --ease-settle: cubic-bezier(0.2,0.8,0.2,1);
+    --ease-travel: cubic-bezier(0.4,0,0.1,1);
     --ease-pop: cubic-bezier(0.3,1.6,0.5,1);
     --ease-clock: linear;
 }

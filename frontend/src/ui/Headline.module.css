@@ -2,6 +2,8 @@
 .headline h1 {
     width: fit-content;
     max-width: 100%;
+    /* For the rules of base.css, which tell which way the name goes. */
+    view-transition-class: title;
 }
 
 /* What is below needs the room more than the fact does. */

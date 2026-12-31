@@ -3,11 +3,320 @@ title: "ProgramAgent"
 description: "Esegui come Job o Deployment un programma non scritto in Python."
 ---
 
-Un ProgramAgent esegue un programma non scritto in Python, come `ffmpeg`, uno script Node o
-un server in Go, e termina quando termina il programma. Il programma ottiene ciò che ha ogni
-workload: tentativi, dipendenze, log e un arresto pulito.
+Il **ProgramAgent** è un `BaseAgent` che esegue un programma non scritto in Python, come
+`ffmpeg`, uno script Node o un server in Go, e termina quando termina il programma.
 
-Scrivi un solo metodo, `command()`, che restituisce il programma e i suoi argomenti:
+Per vederne uno al lavoro, vai all'[esempio](#esempio).
+
+## Perché usare ProgramAgent?
+
+Il programma ottiene ciò che ha ogni workload: tentativi, dipendenze, log e un arresto pulito.
+Tu scrivi un solo metodo, che dice che cosa eseguire. Avviare il programma, leggere ciò che
+stampa e terminarlo con tutto ciò che ha avviato è già fatto per te.
+
+## Utilizzo
+
+Puoi creare un `ProgramAgent` personalizzato ereditando da `ProgramProcessAgent` o
+`ProgramThreadAgent`: vedi [Processo o thread](#processo-o-thread).
+
+| Metodo | Descrizione | Ridefinizione |
+|--------|-------------| ---------|
+| [command](#command) | Restituisce il programma da eseguire e i suoi argomenti. | Obbligatoria |
+| [setup](#setup) | Esegue le operazioni di setup richieste dall'agent. | Facoltativa |
+| [on_stop](#on_stop) | Implementa logica personalizzata alla richiesta esterna di arresto. | Facoltativa |
+| [on_close](#on_close) | Implementa logica personalizzata durante la chiusura dell'agent. | Facoltativa |
+
+## Ereditarietà
+
+Le classi `ProgramProcessAgent` e `ProgramThreadAgent` ereditano da `ProgramAgent`.
+
+Questa è la struttura condivisa dalle due classi.
+
+```mermaid
+classDiagram
+    class BaseAgent {
+    }
+
+    class ProgramAgent {
+        +execute()
+        +setup()
+        +command()
+    }
+
+    class ProgramProcessAgent {
+    }
+    class ProgramThreadAgent {
+    }
+
+    BaseAgent <|-- ProgramAgent
+    ProgramAgent <|-- ProgramProcessAgent
+    ProgramAgent <|-- ProgramThreadAgent
+```
+
+Per approfondire consulta [BaseAgent](/it/learn/agents/built-in-agents/baseagent).
+
+## Diagramma di sequenza
+
+Il diagramma seguente illustra il ciclo di vita di `ProgramAgent` dopo l'avvio.
+
+```mermaid
+sequenceDiagram
+    participant Program as Programma
+    participant Agent as ProgramAgent
+    participant Config as Config
+    participant StateEvents as StateEvents
+    participant ControlEvents as ControlEvents
+    participant AgentLink as AgentLink
+    participant Orchestrator as Orchestrator
+
+    Agent->>AgentLink: send(AgentStarted)
+    AgentLink->>Orchestrator: inoltra il messaggio
+    Agent->>Config: validate_config()
+    Agent->>ControlEvents: setup_event.wait()
+    activate ControlEvents
+    ControlEvents-->>Agent: evento di controllo attivato
+    deactivate ControlEvents
+    Agent->>Agent: setup()
+    Agent->>AgentLink: send(AgentReady)
+    AgentLink->>Orchestrator: inoltra il messaggio
+    Agent->>StateEvents: ready_event.set()
+    Agent->>ControlEvents: execute_event.wait()
+    activate ControlEvents
+    ControlEvents-->>Agent: evento di controllo attivato
+    deactivate ControlEvents
+    Agent->>Agent: execute()
+    Agent->>Agent: command()
+    Agent->>Program: avvio
+    loop ogni riga che stampa
+        Program-->>Agent: logger.info(line)
+    end
+    alt il programma termina
+        Program-->>Agent: codice di uscita
+    else all'agent viene chiesto di fermarsi
+        ControlEvents-->>Agent: stop_event è attivo
+        Agent->>Program: SIGTERM, poi<br/>SIGKILL se serve
+    end
+    Agent->>Agent: on_close()
+    Agent->>AgentLink: send(AgentClosing)
+    AgentLink->>Orchestrator: inoltra il messaggio
+    Agent->>StateEvents: close_event.set()
+```
+
+L'agent è pronto prima che il suo programma parta. Un workload che
+[dipende da lui](/it/learn/orchestrator/dependencies) può trovare un server che non risponde
+ancora.
+
+## Come termina un tentativo
+
+| Il programma | Il tentativo |
+| --- | --- |
+| Termina con codice di uscita 0 | Riesce |
+| Termina con un altro codice di uscita | Fallisce, con il codice in `reason` |
+| Non può partire | Fallisce, con la causa in `reason` |
+| È in esecuzione quando all'agent viene chiesto di fermarsi | Viene annullato, qualunque sia il codice di uscita |
+
+Da lì in poi è un agent come gli altri: un [Job](/it/learn/orchestrator/jobs) con
+`max_attempts` riprova quando fallisce e un
+[Deployment](/it/learn/orchestrator/deployments) sostituisce una replica comunque sia
+terminata.
+
+## Fermare il programma
+
+Un arresto invia `SIGTERM` al programma e ai processi che ha avviato, perché possano chiudere
+ciò che hanno aperto. Quelli ancora in esecuzione dopo metà di `agent_stop_timeout`, 5 secondi
+per impostazione predefinita, vengono terminati con `SIGKILL`.
+[Aumentalo](/it/cli/configuration#orchestrator-di-lunga-durata) per un programma che ha
+bisogno di più tempo. `on_close()` viene eseguito quando non ci sono più.
+
+Ciò che un programma lascia in esecuzione quando termina da solo viene terminato nello stesso
+modo. Un processo che avvia una sessione propria, come fa un daemon, non viene toccato:
+manda il suo output in un file, perché nessuno lo legge più.
+
+Su Windows un arresto termina subito il programma, senza `SIGTERM`. Ciò che il programma ha
+avviato termina insieme al processo del suo agent, a meno che sia un daemon avviato con
+`CREATE_BREAKAWAY_FROM_JOB`. Se l'agent è in un thread, continua.
+
+## Output e input
+
+Lo standard output e lo standard error vanno insieme a `self.logger`, a livello `INFO`, e
+quindi alla [pagina Logs](/it/cli/web-interface#logs) della console web.
+
+Molti programmi trattengono ciò che stampano quando non va a un terminale, quindi le righe
+arrivano tardi e tutte insieme. Cerca un'opzione che lo eviti, come `python -u`.
+
+Il programma non ha input: uno che lo legge ne trova subito la fine.
+
+## Processo o thread
+
+Usa `ProgramProcessAgent`. Se l'orchestrator viene ucciso, i suoi agent basati su processo
+[si fermano da soli](/it/cli/configuration#quando-l’orchestrator-muore) e portano con sé i
+loro programmi. Lo stesso vale quando si chiude il terminale. Il programma di un
+`ProgramThreadAgent` continua in entrambi i casi, senza nessuno che lo fermi.
+
+`ProgramThreadAgent` parte prima e occupa meno memoria, perché non ha un processo Python
+proprio. È adatto a molti programmi brevi, per i quali uno rimasto in esecuzione non fa danni.
+
+Se viene ucciso solo il processo di un `ProgramProcessAgent`, per esempio dal sistema per
+mancanza di memoria, anche il suo programma continua. Su Windows invece termina, insieme a ciò
+che ha avviato.
+
+## Configurazione
+
+La classe `ProgramAgent` non aggiunge impostazioni a quelle di `BaseAgent`. Dichiara nella
+classe `Config` ciò che serve agli argomenti del programma.
+
+| Attributo | Predefinito | Descrizione |
+|-----------|---------|-------------|
+| logger_config | `LoggerConfig()` | Definisce la configurazione del logger. |
+| validation_policy | `ValidationPolicy()` | Definisce la policy di validazione. |
+
+Per approfondire, consulta la [configurazione e validazione](/it/learn/config_and_validation).
+
+<Warning title="Mai il programma stesso">
+Scrivi il programma in `command()`, mai in un campo di `Config`. Un
+[manifest](/it/cli/configuration#eseguire-un-manifest-yaml) può impostare ogni campo
+semplice, quindi chi ne scrive uno potrebbe eseguire qualsiasi programma.
+</Warning>
+
+## Caso d'uso
+
+Quando il lavoro lo fa un programma che esiste già, un convertitore, uno script in un altro
+linguaggio o un server, `ProgramAgent` è la scelta ideale. Per un lavoro scritto in Python usa
+uno degli [altri agent](/it/learn/agents/types).
+
+## Metodi
+
+### run
+
+```python
+@final
+```
+
+Questo è il punto di ingresso degli agent: gestisce l'intero ciclo di vita e la logica di esecuzione a basso livello. Il metodo `run()` di ProgramAgent ridefinisce quello di `threading.Thread` o `multiprocessing.Process`.
+
+<Warning title="Non ridefinire">
+È marcato `@final` per impedirne la ridefinizione nelle classi derivate e mantenere coerente la logica principale degli agent.
+</Warning>
+
+### setup
+
+```python
+@template
+```
+
+Questo metodo viene chiamato prima dell'avvio del programma. Può essere ridefinito per eseguire le operazioni di setup necessarie.
+
+<Tip title="Eventi di controllo">
+La fase di setup attende l'attivazione di `control_events.setup_event`, permettendo ai sistemi esterni di controllare l'inizio della fase di setup.
+</Tip>
+
+### execute
+
+```python
+@final
+```
+
+Questo metodo viene chiamato da `run()`. Chiama [command](#command), esegue il programma e
+attende che termini o che all'agent venga chiesto di fermarsi.
+
+<Warning title="Non ridefinire">
+È marcato `@final` e non può essere ridefinito nelle classi derivate. Implementa invece [command](#command).
+</Warning>
+
+### command
+
+```python
+@abstractmethod
+```
+
+Questo metodo deve essere implementato nelle classi derivate. Restituisce una lista: il
+programma, per nome o percorso, poi una stringa per ogni argomento.
+
+Viene chiamato una volta per ogni tentativo, dopo `setup()`. Nessuna shell legge la lista: un
+argomento non ha bisogno di virgolette e `|`, `>` o `*` non hanno un significato speciale.
+
+<Tip>
+Questo è l'unico metodo che DEVI implementare creando un ProgramAgent personalizzato.
+</Tip>
+
+### stop
+
+```python
+@final
+```
+
+Questo metodo viene chiamato dai sistemi esterni per arrestare l'agent.
+
+Gli agent non si arrestano immediatamente. Il programma ha il tempo di chiudere ciò che ha aperto: vedi [Fermare il programma](#fermare-il-programma).
+
+<Warning title="Non ridefinire">
+È marcato `@final` per impedirne la ridefinizione nelle classi derivate e mantenere coerente la logica principale degli agent.
+</Warning>
+
+<Tip>
+Per aggiungere logica personalizzata alla richiesta di arresto, ridefinisci [on_stop](#on_stop) nella classe derivata.
+</Tip>
+
+### on_stop
+
+```python
+@optional
+```
+
+Questo metodo viene chiamato quando viene richiesto l'arresto dell'agent. Può essere ridefinito per aggiungere logica personalizzata.
+
+<Warning title="Non viene eseguito all'interno dell'agent">
+`on_stop()` viene chiamato da chi invoca `stop()`; nel percorso gestito è l'orchestrator, quindi un **thread** diverso per un agent basato su thread e un **processo** diverso per un agent basato su processo. Nel secondo caso opera su una copia: chiudere una risorsa o impostare un attributo su `self` non ha effetto sull'agent effettivamente in esecuzione, e ciò che invia con `report_progress()` o `send_message()` viene scartato, con un avviso sulla console. Invialo da `on_close()`.
+
+Inserisci la pulizia che deve avvenire nell'agent in [on_close](#on_close), eseguito nel contesto dell'agent alla fine del suo ciclo di vita.
+</Warning>
+
+### on_close
+
+```python
+@optional
+```
+
+Questo metodo viene chiamato alla chiusura dell'agent, dopo che il suo programma è terminato. Può essere ridefinito per aggiungere logica personalizzata.
+
+## Attributi
+
+### Logger
+
+```python
+logger: Logger
+```
+
+L'oggetto logger dell'agent, che riceve anche ciò che il programma stampa. I livelli disponibili sono `TRACE`, `DEBUG`, `INFO`, `SUCCESS`, `WARNING`, `ERROR` e `CRITICAL`. Consulta [Log](/it/learn/config_and_validation#log).
+
+### Eventi di stato
+
+```python
+state_events: ProgramAgent.StateEvents
+```
+
+L'oggetto degli eventi di stato dell'agent.
+
+### Eventi di controllo
+
+```python
+control_events: ProgramAgent.ControlEvents
+```
+
+L'oggetto degli eventi di controllo dell'agent.
+
+### Config
+
+```python
+config: ProgramAgent.Config
+```
+
+L'oggetto di configurazione dell'agent.
+
+## Esempio
+
+In questo esempio creiamo un agent personalizzato che esegue `ping`, con l'host e il numero di
+pacchetti nella sua configurazione.
 
 ```python title="ping.py"
 from PyOrchestrate import JobSpec, Orchestrator
@@ -37,79 +346,18 @@ INFO     | ping | PING 127.0.0.1 (127.0.0.1): 56 data bytes
 INFO     | ping | 64 bytes from 127.0.0.1: icmp_seq=0 ttl=64 time=0.039 ms
 ```
 
-`command()` viene chiamato una volta per ogni tentativo, dopo `setup()`. Nessuna shell legge
-la lista: un argomento non ha bisogno di virgolette e `|`, `>` o `*` non hanno un significato
-speciale.
-
-<Warning>
-  Scrivi il programma in `command()`, mai in un campo di `Config`. Un
-  [manifest](/it/cli/configuration#eseguire-un-manifest-yaml) può impostare ogni campo
-  semplice, quindi chi ne scrive uno potrebbe eseguire qualsiasi programma.
-</Warning>
-
-## Come termina un tentativo
-
-| Il programma | Il tentativo |
-| --- | --- |
-| Termina con codice di uscita 0 | Riesce |
-| Termina con un altro codice di uscita | Fallisce, con il codice in `reason` |
-| Non può partire | Fallisce, con la causa in `reason` |
-| È in esecuzione quando all'agent viene chiesto di fermarsi | Viene annullato, qualunque sia il codice di uscita |
-
-Da lì in poi è un agent come gli altri: un [Job](/it/learn/orchestrator/jobs) con
-`max_attempts` riprova quando fallisce e un
-[Deployment](/it/learn/orchestrator/deployments) sostituisce una replica comunque sia
-terminata.
-
-L'agent è pronto prima che il suo programma parta. Un workload che
-[dipende da lui](/it/learn/orchestrator/dependencies) può trovare un server che non risponde
-ancora.
-
-## Fermare il programma
-
-Un arresto invia `SIGTERM` al programma e ai processi che ha avviato, perché possano chiudere
-ciò che hanno aperto. Quelli ancora in esecuzione dopo metà di `agent_stop_timeout`, 5 secondi
-per impostazione predefinita, vengono terminati con `SIGKILL`.
-[Aumentalo](/it/cli/configuration#orchestrator-di-lunga-durata) per un programma che ha
-bisogno di più tempo. `on_close()` viene eseguito quando non ci sono più.
-
-Ciò che un programma lascia in esecuzione quando termina da solo viene terminato nello stesso
-modo. Un processo che avvia una sessione propria, come fa un daemon, non viene toccato:
-manda il suo output in un file, perché nessuno lo legge più.
-
-## Output e input
-
-Lo standard output e lo standard error vanno insieme a `self.logger`, a livello `INFO`, e
-quindi alla [pagina Logs](/it/cli/web-interface#logs) della console web.
-
-Molti programmi trattengono ciò che stampano quando non va a un terminale, quindi le righe
-arrivano tardi e tutte insieme. Cerca un'opzione che lo eviti, come `python -u`.
-
-Il programma non ha input: uno che lo legge ne trova subito la fine.
-
-## Processo o thread
-
-Usa `ProgramProcessAgent`. Se l'orchestrator viene ucciso, i suoi agent basati su processo
-[si fermano da soli](/it/cli/configuration#quando-l’orchestrator-muore) e portano con sé i
-loro programmi. Lo stesso vale quando si chiude il terminale. Il programma di un
-`ProgramThreadAgent` continua in entrambi i casi, senza nessuno che lo fermi.
-
-`ProgramThreadAgent` parte prima e occupa meno memoria, perché non ha un processo Python
-proprio. È adatto a molti programmi brevi, per i quali uno rimasto in esecuzione non fa danni.
-
-Se viene ucciso solo il processo di un `ProgramProcessAgent`, per esempio dal sistema per
-mancanza di memoria, anche il suo programma continua. Su Windows invece termina, insieme a ciò
-che ha avviato.
-
-Su Windows un arresto termina subito il programma, senza `SIGTERM`. Ciò che il programma ha
-avviato termina insieme al processo del suo agent, a meno che sia un daemon avviato con
-`CREATE_BREAKAWAY_FROM_JOB`. Se l'agent è in un thread, continua.
+Un esempio più lungo, con un programma che fallisce, è in
+[`example_program_agent.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/agents/example_program_agent.py).
 
 ## Controlla il tuo agent
 
-Mentre è in esecuzione, `pyorchestrate agents` mostra quali metodi usa una classe e cosa
-correggere. Consulta [`agents`](/it/cli/runtime-commands#agents).
+Mentre è in esecuzione, `pyorchestrate agents` mostra quali di questi metodi usa una
+classe e cosa correggere. Consulta
+[`agents`](/it/cli/runtime-commands#agents).
 
-Un esempio più lungo, con un programma che fallisce, è in
-[`example_program_agent.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/agents/example_program_agent.py).
-Per le firme consulta l'[API Agent](/api/agent).
+## Uso avanzato
+
+- [Ciclo di vita degli agent](/it/learn/agents/lifecycle): quando viene eseguito ogni metodo.
+- [Errori ed eccezioni](/it/learn/agents/errors): i retry e come fermarli.
+- [Agent avanzati](/it/advanced/built-in-agents/index): come funzionano gli agent all'interno.
+- [API reference](/api/agent): tutte le classi e i metodi.

@@ -10,6 +10,7 @@ import { type Part, valuesOf } from './adding';
 import { viewOf } from './draft';
 import type { Build } from './edits';
 import styles from './Manifest.module.css';
+import { Controls } from './Parts';
 import { useDraft } from './useDraft';
 
 interface AdderProps {
@@ -82,7 +83,7 @@ function useOpen(written: string[]) {
     return { open, box, toggle, stay };
 }
 
-export function Adder(props: AdderProps) {
+function Fields(props: AdderProps) {
     const { title, label, name, parts } = props;
     const { written, values, refused, write, send, clear } = useAdder(props);
     const { open, box, toggle, stay } = useOpen(written);
@@ -123,3 +124,5 @@ export function Adder(props: AdderProps) {
         </div>
     );
 }
+
+export const Adder = (props: AdderProps) => <Controls><Fields {...props} /></Controls>;

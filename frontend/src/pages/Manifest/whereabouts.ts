@@ -66,6 +66,8 @@ export class Whereabouts {
     /** What was gone to is what is read, also when it cannot reach the line. */
     private jump: Jump | null = null;
     private frame = 0;
+    /** Opens what is at a place, which is then drawn as high as it is. */
+    reveal: (place: string) => void = () => {};
     private readonly listeners = new Set<() => void>();
 
     readonly subscribe = (listener: () => void) => {
@@ -115,6 +117,8 @@ export class Whereabouts {
     };
 
     readonly go = (key: string) => {
+        // First: near the end of the page, whether it can get on top depends on it.
+        this.reveal(key);
         const element = this.places().find(({ dataset }) => dataset.place === key);
         if (!element) return;
         const isNear = Math.abs(element.getBoundingClientRect().top) <= NEAR * innerHeight;

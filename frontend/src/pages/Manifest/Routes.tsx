@@ -10,8 +10,9 @@ import {
 import { placeOf } from './entries';
 import { capabilitiesOf } from './fields';
 import styles from './Manifest.module.css';
-import { Action, ChoiceField, Resource, Row, Section, TextField } from './Parts';
+import { Action, ChoiceField, InCode, Resource, Row, Section, TextField } from './Parts';
 import { type Known, matched } from './routeIds';
+import { ofRoute } from './summaries';
 import { useDraft } from './useDraft';
 import { useKept } from './useSent';
 import { wasHint } from './words';
@@ -46,12 +47,13 @@ function Route({ live, view, route, known }: {
     const { chosen, names } = capabilitiesOf(live, view, route);
     const path = (field: string) => ['gateway', 'routes', id, field];
     return (
-        <Resource name={address} place={placeOf('gateway', 'routes', id)} action={(
-            <Action name={`Remove Route ${address}`}
-                onPress={() => void store.edit(removeRoute(known, live))}>
-                Remove
-            </Action>
-        )}>
+        <Resource name={address} summary={ofRoute(route)} place={placeOf('gateway', 'routes', id)}
+            action={(
+                <Action name={`Remove Route ${address}`}
+                    onPress={() => void store.edit(removeRoute(known, live))}>
+                    Remove Route
+                </Action>
+            )}>
             <Row>
                 <TextField path={path('path')} label="Path" name={`Route ${address} path`}
                     value={address} build={text => renameRoute(known, text)} />
@@ -90,7 +92,7 @@ export function Routes({ live, view }: { live: ManifestState; view: ManifestView
                 <Route key={known[i]!.id} live={live} view={view} route={route} known={known[i]!} />
             ))}
             {inCode.map(({ path, text }) => (
-                <Fact key={path.join()} label={path[2] ?? ''} hint="Set in code">Calls {text}</Fact>
+                <InCode key={path.join()} name={path[2] ?? ''}>Calls {text}</InCode>
             ))}
             {gateway && services.length > 0 && (
                 <Adder title="New Route" label="Add Route"
