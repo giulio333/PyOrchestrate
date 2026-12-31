@@ -15,6 +15,9 @@ const BOOLEANS = [
     { value: 'false', label: 'false' },
 ];
 
+/** What the field does not say already by itself. */
+const beyond = (hint: string) => (hint === 'Class default' ? '' : hint);
+
 /** The Deployment or the Job a setting is of. */
 interface Owner { section: Workloads; name: string }
 
@@ -34,9 +37,11 @@ function ValueField({ owner, row, hint }: {
     if (kind === 'boolean' && (!value || ['true', 'false'].includes(textOf(value)))) {
         // What the select says already is not said again beside it.
         return <ChoiceField {...common} options={BOOLEANS}
-            hint={hint === 'Class default' ? '' : hint} />;
+            hint={beyond(hint)} />;
     }
-    return <TextField {...common} placeholder={value && 'Empty'} />;
+    // Without a value, and nothing in the code either, it would look like one to fill in.
+    const empty = value ? 'Empty' : row.inCode ? undefined : 'Class default';
+    return <TextField {...common} hint={beyond(hint)} placeholder={empty} />;
 }
 
 /** What is done to where the value comes from; the control it brings gets the focus. */
@@ -120,7 +125,7 @@ function Editable({ owner, row, hint, origin }: {
     const takes = canTake(viewOf(useDraft().state), row);
     if (origin.picking) return <Picker field={row.field} label={label} origin={origin} />;
     return (
-        <Row actions={<>
+        <Row beside={!row.inCode && !beyond(hint)} actions={<>
             {row.inCode && (
                 <Action name={`Keep the value of ${label}`}
                     onPress={() => void origin.keep(row.kind)}>
@@ -128,8 +133,8 @@ function Editable({ owner, row, hint, origin }: {
                 </Action>
             )}
             {takes && (
-                <Action name={`Take ${label} from a ConfigMap`} onPress={origin.open}>
-                    Take from a ConfigMap
+                <Action name={`Use a ConfigMap for ${label}`} onPress={origin.open}>
+                    Use a ConfigMap
                 </Action>
             )}
         </>}>

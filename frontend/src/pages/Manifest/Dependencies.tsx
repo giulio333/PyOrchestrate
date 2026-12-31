@@ -2,6 +2,7 @@
 import type { ManifestState, ManifestView } from '../../api/types';
 import { Check } from '../../ui/Check';
 import { Fact } from '../../ui/Fact';
+import { Summary } from '../../ui/Summary';
 import { dependOn, type Workloads } from './edits';
 import { dependenciesOf } from './fields';
 import styles from './Manifest.module.css';
@@ -36,7 +37,7 @@ export function DependsOn({ live, view, section, name }: Of) {
             <Fact label="Depends on" name={`${name} depends on`}
                 hint={wasHint(was && listed(was), said)}>
                 <details className={styles.folded}>
-                    <summary aria-label={`${name} depends on: ${said}`}>{said}</summary>
+                    <Summary name={`${name} depends on: ${said}`}>{said}</Summary>
                     <span className={styles.checks}>
                         {names.map(on => (
                             <Dependency key={on} section={section} name={name} on={on}

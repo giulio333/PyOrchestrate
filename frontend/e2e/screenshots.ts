@@ -136,6 +136,9 @@ async function shoot(url: string): Promise<void> {
             await page.evaluate(() => document.fonts.ready);
             for (const colorScheme of ['light', 'dark'] as const) {
                 await page.emulateMedia({ colorScheme });
+                // On a page that moves the colors take a moment to become those of the theme.
+                await page.waitForFunction(() => !document.getAnimations()
+                    .some(item => item instanceof CSSTransition));
                 const file = join(IMAGES, `console-${name}-${colorScheme}.png`);
                 await page.screenshot({ path: file });
                 console.log(file);

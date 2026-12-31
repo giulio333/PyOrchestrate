@@ -10,6 +10,10 @@
     color: var(--ink-soft);
 }
 
+.map {
+    margin: var(--space-8) 0 0;
+}
+
 .scroll {
     margin-top: var(--space-6);
     overflow-x: auto;
@@ -40,46 +44,6 @@
     padding-top: 0;
     color: var(--ink-soft);
     font-size: 13px;
-}
-
-/* Room for the dash that leads from one column to the next. */
-.scroll .paths {
-    table-layout: fixed;
-}
-
-/* Room for the names of all four, which a phone scrolls to. */
-.scroll .paths:has(th:nth-child(4)) {
-    min-width: 660px;
-}
-
-/* Workloads and classes alone have room on a phone. */
-.scroll .paths:not(:has(th:nth-child(3))) {
-    min-width: 0;
-}
-
-.scroll .paths th,
-.scroll .paths td {
-    padding-right: 48px;
-}
-
-.scroll .paths th:last-child,
-.scroll .paths td:last-child {
-    padding-right: 0;
-}
-
-.reached {
-    position: relative;
-}
-
-/* Decoration: the order of the columns says the same. */
-.reached::before {
-    content: '';
-    position: absolute;
-    top: calc(var(--space-3) + 9px);
-    left: -36px;
-    width: 24px;
-    height: 2px;
-    background: var(--track);
 }
 
 .small,
@@ -139,9 +103,7 @@
 }
 
 .more summary {
-    width: fit-content;
     min-height: var(--size-field);
-    cursor: pointer;
     color: var(--ink-soft);
     font-size: 14px;
     font-weight: 700;

@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- In the web console a Deployment that keeps failing says `Failing`, with the reason, on the
+  Overview, on the Map and on the page of its agent class. It said `Ready` whenever its
+  replicas were up between two failures, and `All workloads are fine` when the pause before
+  a retry had got to five minutes. The line under the title of the Overview tells of every
+  workload with an open failure, not only of the latest, and each name is a link. See
+  [Overview](https://pyorchestrate.mintlify.app/cli/web-interface#overview).
+
+- The page of a Deployment in the web console says why it failed, how many times in a row and
+  since when. In History, and in the latest events of the Overview, the failures one after the
+  other for the same reason are one line, as `checkout failed 20 times since 22:03`, that opens
+  on each attempt. See [History](https://pyorchestrate.mintlify.app/cli/web-interface#history).
+
+- The web console is easier to read. The replicas of thread agents have no columns that said
+  `Not measured` for each. The Logs show the whole name of a workload. In the Manifest an empty
+  field says `Class default` in itself, and the ConfigMap is beside the field. Buttons with
+  nothing to send are light, the header marks the page that is open, the worker slots have a
+  bar also above 32, and a Job on the Map shows its progress as a ring. The Agents page leads
+  to the Map in place of the table **How they are connected**.
+
 - `ConsumerProcessAgent` and `ConsumerThreadAgent`, a new template for an agent that waits
   for messages and handles them one at a time. You write `receive(timeout)` and
   `handle(message)`. The agent can be stopped while it waits, where one that called `recv()`

@@ -28,7 +28,7 @@ const Line = memo(function Line({ line }: { line: LogLine }) {
         <li className={`${styles.line} ${styles[toneOf(line)]}`}>
             <time>{stamp(line.t)}</time>
             <span className={styles.level}><span>{line.level}</span></span>
-            <span className={styles.agent}><AgentName name={line.agent} /></span>
+            <span className={styles.agent}><AgentName name={line.agent} short /></span>
             <div className={styles.said}>
                 <p>{line.message}</p>
                 {line.trace && <p className={styles.trace}>{line.trace}</p>}

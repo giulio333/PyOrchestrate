@@ -44,6 +44,19 @@ a.title {
     text-decoration: none;
 }
 
+/* A finger finds it over the space above too; under it are the lines. */
+@media (pointer: coarse) {
+    .name {
+        height: calc(20px + var(--space-4));
+        margin-top: calc(-1 * var(--space-4));
+        align-items: flex-end;
+    }
+
+    a.title {
+        padding-top: var(--space-4);
+    }
+}
+
 a.title:hover,
 a.title:focus-visible {
     text-decoration: underline;
@@ -298,6 +311,7 @@ a.title:focus-visible {
 .group.leaving > .name,
 .group.leaving > .more {
     height: 0;
+    margin-top: 0;
     overflow: hidden;
     opacity: 0;
 }
@@ -311,6 +325,7 @@ a.title:focus-visible {
 .timeline[data-settled] .row {
     transition:
         height var(--time-row) var(--ease-settle),
+        margin-top var(--time-row) var(--ease-settle),
         opacity var(--time-row) var(--ease-settle);
 }
 

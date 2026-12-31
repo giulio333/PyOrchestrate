@@ -1,6 +1,6 @@
 // The right column of the History page: the name and the type to show.
 import { useRef, useState } from 'react';
-import { Chevron } from '../ui/Chevron';
+import { Summary } from '../ui/Summary';
 import { Field } from '../ui/Field';
 import { useMedia } from '../ui/motion';
 import { useDraft, type useFilters } from './filters';
@@ -45,10 +45,9 @@ function FoldedTypes({ onPress, ...types }: TypesProps) {
     return (
         <details ref={box} className={styles.folded}
             onToggle={toggled => setOpen(toggled.currentTarget.open)}>
-            <summary>
+            <Summary>
                 {open || types.type === null ? 'Filter by type' : `Type: ${types.type}`}
-                <Chevron />
-            </summary>
+            </Summary>
             <Types {...types} onPress={press} />
         </details>
     );

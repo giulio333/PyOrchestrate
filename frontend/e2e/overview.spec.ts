@@ -85,6 +85,24 @@ test('tells what runs and what failed', async ({ page, console }) => {
         .toContainText(console.engine.address.replace('tcp://', ''));
 });
 
+test.describe('with a Deployment that keeps failing', () => {
+    test.use({ options: { extras: ['lookup'] } });
+
+    test('says so also while its replica is up', async ({ page, console }) => {
+        await page.goto(console.url);
+        const row = aside(page).getByRole('link', { name: /^1 of 1 ready.*lookup/ });
+        // Up again after the second failure: before, the row said Ready.
+        await expect(row.filter({ hasText: 'Failing' })).toBeVisible({ timeout: 30_000 });
+        await expect(row).toContainText('ConnectionError: database lost');
+        await expect(note(page)).toHaveText('2 workloads need attention: cleanup, lookup');
+        await page.goto(`${console.url}/map`);
+        await expect(page.getByRole('link', { name: 'Deployment lookup' })).toContainText('×1 Failing');
+        await page.goto(console.url);
+        await note(page).getByRole('link', { name: 'lookup' }).click();
+        await expect(heading(page)).toHaveText('lookup');
+    });
+});
+
 test('the headline tells the run under the pointer or the focus', async ({ page, console }) => {
     await open(page, console.url);
     const before = await note(page).textContent();

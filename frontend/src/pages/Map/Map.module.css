@@ -216,6 +216,10 @@
     line-height: 18px;
 }
 
+.more.bad {
+    color: var(--bad);
+}
+
 .client .words {
     font-size: 15px;
 }

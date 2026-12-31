@@ -103,10 +103,10 @@ export function Drawing({ model, slots, older, classes, ...told }: Told & {
     const placed = useMemo(() => layout(model, width, measure), [model, width, measure]);
     const { active, kept, point, keep } = usePointed(placed.boxes);
     const lit = useMemo(() => (active === null ? null : litBy(model, active)), [model, active]);
-    const { connections, workloads, runs, now: at } = told;
+    const { connections, workloads, runs, failures, now: at } = told;
     const parts = useMemo(
-        () => partsOf(model, placed, { connections, workloads, runs, now: at }),
-        [model, placed, connections, workloads, runs, at]);
+        () => partsOf(model, placed, { connections, workloads, runs, failures, now: at }),
+        [model, placed, connections, workloads, runs, failures, at]);
     const leaving = useLeaving(parts);
     const carded = parts.find(part => part.id === active && part.offers?.length);
     const address = useKeptRange();

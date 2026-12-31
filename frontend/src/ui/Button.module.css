@@ -14,6 +14,7 @@
     transition:
         transform var(--time-press) var(--ease-settle),
         background-color var(--time-press),
+        color var(--time-press),
         opacity var(--time-press);
 }
 
@@ -30,6 +31,14 @@
 .main {
     background: var(--action);
     color: var(--on-action);
+}
+
+/* Often it says what is going on, so it is read; and with nothing to send it is not to stand out. */
+.main:disabled,
+.main[aria-disabled='true'] {
+    background: var(--surface);
+    color: var(--ink-soft);
+    opacity: 1;
 }
 
 .quiet {

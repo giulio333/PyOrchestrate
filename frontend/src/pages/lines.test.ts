@@ -13,7 +13,7 @@ const web = (changes: Partial<Workload> = {}) => workload('web', {
 });
 
 test('a settled Deployment is ready', () => {
-    expect(deploymentRow(web(), false)).toEqual({
+    expect(deploymentRow(web())).toEqual({
         desired: 3, ready: 3, chip: '×3', detail: 'Revision 5', state: 'Ready', tone: 'good',
     });
 });
@@ -21,19 +21,37 @@ test('a settled Deployment is ready', () => {
 test('says what runs, pinned replicas and mixes included', () => {
     const at = (...revisions: number[]) => deploymentRow(web({
         instance_revisions: revisions.map(revision => ({ revision, instances: 1 })),
-    }), false).detail;
+    })).detail;
     expect(at(4)).toBe('Revision 4');
     expect(at(4, 5)).toBe('Revisions 4 and 5');
     expect(at(3, 4, 5)).toBe('Revisions 3, 4 and 5');
 });
 
+const failed = (failing: boolean, reason: string | null = 'OSError: no\nroute') =>
+    ({ name: 'web', at: T, reason, count: 1, since: T, failing });
+
+test('a Deployment that keeps failing says so and why, with every replica up too', () => {
+    expect(deploymentRow(web(), failed(true))).toEqual({
+        desired: 3, ready: 3, chip: '×3', detail: 'OSError: no route', state: 'Failing',
+        tone: 'bad',
+    });
+    expect(deploymentRow(web({ ready: 0, available: 0 }), failed(true, null)))
+        .toMatchObject({ detail: 'Revision 5', state: 'Failing' });
+});
+
+test('a Deployment that recovered from a failure is ready, and one scaled to 0 stopped', () => {
+    expect(deploymentRow(web(), failed(false))).toMatchObject({ state: 'Ready', tone: 'good' });
+    expect(deploymentRow(web({ desired_replicas: 0 }), failed(true)))
+        .toMatchObject({ state: 'Stopped' });
+});
+
 test('a Deployment on its way counts what is ready, bad with an open failure', () => {
     const moving = web({ ready: 1, available: 1 });
-    expect(deploymentRow(moving, false)).toMatchObject({ state: '1 of 3', tone: 'moving' });
-    expect(deploymentRow(moving, true)).toMatchObject({ state: '1 of 3', tone: 'bad' });
-    expect(deploymentRow({ ...moving, queued: 2 }, false).detail).toBe('2 waiting for a slot');
+    expect(deploymentRow(moving)).toMatchObject({ state: '1 of 3', tone: 'moving' });
+    expect(deploymentRow(moving, failed(false))).toMatchObject({ state: '1 of 3', tone: 'bad' });
+    expect(deploymentRow({ ...moving, queued: 2 }).detail).toBe('2 waiting for a slot');
     // Replicas in a backoff count as queued, but no slot is what they wait for.
-    expect(deploymentRow({ ...moving, queued: 2, next_retry_delay: 4 }, false).detail)
+    expect(deploymentRow({ ...moving, queued: 2, next_retry_delay: 4 }).detail)
         .toBe('Revision 5');
 });
 
@@ -41,7 +59,7 @@ test('a Deployment scaled to 0 is stopped', () => {
     const none = web({
         desired_replicas: 0, ready: 0, active: 0, available: 0, instance_revisions: [],
     });
-    expect(deploymentRow(none, false)).toEqual({
+    expect(deploymentRow(none)).toEqual({
         desired: 0, ready: 0, chip: '×0', detail: 'Revision 5', state: 'Stopped', tone: 'plain',
     });
 });

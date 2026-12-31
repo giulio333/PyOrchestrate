@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, expectTypeOf, test, vi } from 'vitest';
-import { openFailure } from '../pages/headline';
+import { openFailures } from '../pages/headline';
 import { jobRow } from '../pages/lines';
 import { runName } from '../timeline/runName';
 import { arrange, buildRuns, visible } from '../timeline/runs';
@@ -291,7 +291,7 @@ test.each([
         .toBe(`collector, revision 1, running since ${time(started, now)}`);
     // What failed days ago is history, not a failure to tell, nor a line.
     const groups = arrange(runs, state.workloads);
-    expect(openFailure(state.workloads, groups, now)).toBeNull();
+    expect(openFailures(state.workloads, groups, now)).toEqual([]);
     expect(visible(groups, now, 86_400).map(group => group.name)).not.toContain('cleanup');
 });
 

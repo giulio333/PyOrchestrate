@@ -3,9 +3,9 @@ import { ApiError } from '../api/client';
 import type { Workload } from '../api/types';
 import { type Group, type Row, type Run, sameId, slotWaiters } from '../timeline/runs';
 import { time } from '../ui/format';
-import { headline, type Note, openFailure, settled } from './headline';
+import { type Failure, headline, type Note, openFailures, settled } from './headline';
 import { isOpen, neverRan } from './jobs';
-import { jobRow, revisions } from './lines';
+import { jobRow, oneLine, revisions } from './lines';
 import { awaited, onTheirWay, whyWaiting } from './waiting';
 
 const plural = (count: number) => `${count} ${count === 1 ? 'replica' : 'replicas'}`;
@@ -47,17 +47,32 @@ function revisionNote(rows: Row[], workload: Workload, now: number): Note {
 export const noReplicas = (workload: Workload) =>
     workload.desired_replicas === 0 && workload.active + workload.stopping === 0;
 
-export function deploymentNote(group: Group | undefined, workload: Workload, now: number): Note {
+/** How many times it failed, and when: `6 failures since 14:02, last at 14:09`. */
+function times({ count, since, at }: Failure, now: number): string {
+    const [first, last] = [time(since, now), time(at, now)];
+    if (count === 1) return `Failed at ${last}`;
+    return first === last ? `${count} failures at ${last}`
+        : `${count} failures since ${first}, last at ${last}`;
+}
+
+/** `more` goes under the note, in grey. */
+export function deploymentNote(
+    group: Group | undefined, workload: Workload, now: number,
+): Note & { more?: string } {
     const rows = group?.rows ?? [];
     if (noReplicas(workload)) return { note: `Revision ${workload.template_revision}` };
-    const failure = openFailure([workload], group ? [group] : [], now);
-    const told = headline({ workloads: [workload], failure, now });
+    const [failure] = openFailures([workload], group ? [group] : [], now);
     const why = whyWaiting(workload);
-    if (why) {
-        const waiting = `Waiting: ${why}`;
-        return failure ? { ...told, note: `${told.note}. ${waiting}` } : { note: waiting };
+    const waiting = why && `Waiting: ${why}`;
+    if (failure) {
+        const told = [times(failure, now), waiting].filter(Boolean);
+        // Without a reason the times are all there is to say.
+        const note = failure.reason ? oneLine(failure.reason) : told.shift()!;
+        return { note, tone: 'bad', ...(told.length > 0 && { more: told.join('. ') }) };
     }
-    // Anything but "all is fine" is a failure or something going on.
+    if (waiting) return { note: waiting };
+    const told = headline({ workloads: [workload], failures: [], now });
+    // Anything but "all is fine" is something going on.
     return told.tone === 'good' ? revisionNote(rows, workload, now) : told;
 }
 
@@ -79,7 +94,7 @@ export function jobWords(
         return words(done && `D${done.slice(1)}`);
     }
     // The row of the Overview has the reason of a failure only.
-    const why = detail ?? workload.reason?.replace(/\s+/g, ' ');
+    const why = detail ?? (workload.reason ? oneLine(workload.reason) : undefined);
     const reached = state === 'Failed' && workload.progress != null
         && `reached ${workload.progress}%`;
     const end = [why, chip && `at ${chip}`, reached].filter(Boolean).join(', ');

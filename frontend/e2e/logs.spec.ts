@@ -509,7 +509,8 @@ test.describe('the names of the agents', () => {
     test('a long one is cut, and widens nothing', async ({ page, console }) => {
         await page.setViewportSize({ width: 375, height: 667 });
         await open(page, console);
-        const named = line(page, 'e'.repeat(120)).first();
+        const long = page.locator(`span[title*="${'e'.repeat(120)}"]`);
+        const named = page.getByRole('log').locator('li').filter({ has: long }).first();
         await expect(named).toBeAttached();
         expect(await noSideways(page)).toBe(0);
         const name = await named.locator('span[title]').boundingBox();

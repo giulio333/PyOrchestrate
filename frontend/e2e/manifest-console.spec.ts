@@ -251,7 +251,7 @@ test.describe('with values set in code', () => {
         const title = field(page, 'reporter title');
         await expect(title).toBeEditable();
         await expect(title).toBeFocused();
-        await press(page, 'Take reporter title from a ConfigMap');
+        await press(page, 'Use a ConfigMap for reporter title');
         const source = field(page, 'ConfigMap for reporter title');
         await expect(source).toBeFocused();
         await source.selectOption({ label: 'shared.title' });

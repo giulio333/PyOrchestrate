@@ -78,6 +78,15 @@ class Cleanup(BaseThreadAgent):
         raise RuntimeError("disk full")
 
 
+class Lookup(BaseThreadAgent):
+    """Works for a while, then fails, every time."""
+
+    def execute(self):
+        super().execute()
+        if not self.control_events.stop_event.wait(3):
+            raise ConnectionError("database lost")
+
+
 class Markup(BaseThreadAgent):
     """Fails with a reason that a page must not read as HTML."""
 
@@ -321,6 +330,9 @@ EXTRAS: dict[str, Callable[[Orchestrator], object]] = {
     "twins": lambda engine: [
         engine.apply(JobSpec(name, AgentTemplate(Report))) for name in ("Twin", "twin")
     ],
+    "lookup": lambda engine: engine.apply(
+        DeploymentSpec("lookup", AgentTemplate(Lookup), 1)
+    ),
     "markup": lambda engine: engine.apply(JobSpec("markup", AgentTemplate(Markup))),
     "manual": lambda engine: engine.apply(
         JobSpec("on-demand", AgentTemplate(Report), start="manual")

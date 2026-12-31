@@ -25,6 +25,17 @@
     color: var(--ink);
 }
 
+/* In the line under the title, of its color. */
+.failed {
+    color: inherit;
+    text-decoration: none;
+}
+
+.failed:hover,
+.failed:focus-visible {
+    text-decoration: underline;
+}
+
 /* The "section" type style. */
 .heading {
     margin: 0;
@@ -67,7 +78,6 @@
 
 .older summary {
     min-height: var(--size-field);
-    cursor: pointer;
     color: var(--ink-soft);
     font-size: 14px;
     font-weight: 700;

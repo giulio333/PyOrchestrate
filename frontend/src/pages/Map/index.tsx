@@ -6,7 +6,9 @@ import type { EngineState } from '../../api/state';
 import type { Connections } from '../../api/types';
 import { Headline } from '../../ui/Headline';
 import { useMedia } from '../../ui/motion';
+import { arrange } from '../../timeline/runs';
 import { useHeadingAfter } from '../focus';
+import { openFailures } from '../headline';
 import { HowToStart } from '../HowToStart';
 import pages from '../Overview.module.css';
 import { useKeptRange, useRuns } from '../runsOfEngine';
@@ -38,11 +40,14 @@ function Loaded({ data, connections }: { data: EngineState; connections: Connect
     const model = useMemo(
         () => mapModel({ connections, workloads, runs, endedSeen, now: connections.now, asked }),
         [connections, workloads, runs, endedSeen, asked]);
+    const failures = useMemo(
+        () => openFailures(workloads, arrange(runs, workloads), data.clock.engine),
+        [workloads, runs, data.clock]);
     // The next ones go after these, whatever their names.
     const added = model.rows.flatMap(row => row.services)
         .filter(({ name, registered }) => !registered && !asked.includes(name));
     if (added.length) setAsked([...asked, ...added.map(({ name }) => name)]);
-    const told = { model, connections, workloads, runs, now: data.clock.engine };
+    const told = { model, connections, workloads, runs, failures, now: data.clock.engine };
     const older = model.olderJobs > 0 && (
         <Link to={home}>{model.olderJobs} more {model.olderJobs === 1 ? 'job' : 'jobs'}</Link>
     );

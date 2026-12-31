@@ -29,10 +29,10 @@ test('what waits for a workload does not wait for a slot', () => {
 });
 
 test('a Deployment says it everywhere', () => {
-    expect(deploymentRow(api, false)).toMatchObject({
+    expect(deploymentRow(api)).toMatchObject({
         detail: 'Waiting for db and migrate', state: '0 of 1',
     });
-    expect(headline({ workloads: [api], failure: null, now: T }))
+    expect(headline({ workloads: [api], failures: [], now: T }))
         .toEqual({ note: 'api is waiting for db and migrate' });
     expect(deploymentNote(undefined, api, T))
         .toEqual({ note: 'Waiting: db is not ready, migrate has not ended' });
@@ -45,7 +45,7 @@ test('a Deployment says it everywhere', () => {
 
 test('a replica that starts meanwhile is told first', () => {
     const more = workload('api', { desired_replicas: 3, queued: 1, starting: 1, waiting_for: [db] });
-    expect(headline({ workloads: [more], failure: null, now: T }).note).toMatch(/is starting/);
+    expect(headline({ workloads: [more], failures: [], now: T }).note).toMatch(/is starting/);
 });
 
 test('a failure does not hide why it does not start again', () => {
@@ -53,8 +53,9 @@ test('a failure does not hide why it does not start again', () => {
     past.start(T - 20, 'api', api);
     past.end(T - 10, 'api', api, 'failed');
     const group = arrange(buildRuns(past.events, []), [api])[0]!;
-    const { note, tone } = deploymentNote(group, api, T);
-    expect(note).toMatch(/^api failed at .*\. Waiting: db is not ready, migrate has not ended$/);
+    const { note, tone, more } = deploymentNote(group, api, T);
+    expect(note).toBe('boom');
+    expect(more).toMatch(/^Failed at .*\. Waiting: db is not ready, migrate has not ended$/);
     expect(tone).toBe('bad');
 });
 

@@ -104,8 +104,8 @@ address of the console, and the other open tabs follow.
 
 ### Overview
 
-The heading counts the agents that run, with one line under it: the latest open
-failure, else what is changing (replicas starting, waiting for a free worker slot
+The heading counts the agents that run, with one line under it: the workloads with an
+open failure, each a link to its page, else what is changing (replicas starting, waiting for a free worker slot
 or for [another workload](/learn/orchestrator/dependencies), or stopping, a rollout), else
 how many Jobs failed, else `All workloads are fine`. Below it are the
 [timeline](#read-the-timeline) and the latest events. On the right, each
@@ -114,6 +114,12 @@ Job its result or what it is waiting for, and the worker slots show how many are
 in use. A name opens the page of the workload.
 A running Job that [reports its progress](/learn/orchestrator/jobs#report-progress)
 shows the percentage in place of `Running`, in a ring that fills.
+
+A Deployment is `Failing`, with the reason, when a replica failed twice in a row or
+when nothing has taken the place of one that failed. It stays so while the replicas are
+up between two failures, until a retry has lasted five minutes. After a single failure
+that it recovered from it is `Ready`, and only the line under the title tells of it, for
+five minutes.
 
 Jobs that are going on come first, then those that never ran, then the ended ones,
 the latest first: beyond five, the older ones are folded, but never one that failed in the last hour or at
@@ -166,9 +172,10 @@ if there is one. `Nothing ran in the last 15 minutes` (or `hour`, `6 hours`,
 />
 
 The page of a Deployment says how many replicas are ready, shows its runs on the
-same timeline, and lists the replicas with their process id (`Thread` for a thread
-agent), uptime, CPU and memory; a thread has no CPU or memory of its own, so both
-read `Not measured`. The page of a Job says how it ended, since when it runs, or `Never run`.
+same timeline, and lists the replicas with their process id, uptime, CPU and memory.
+Threads have none of their own but the uptime, and a line says so. With an open failure
+the line under the title is its reason, and under it is how many there were in a row:
+`14 failures since 21:52, last at 21:55`. The page of a Job says how it ended, since when it runs, or `Never run`.
 When the Job reports its progress, a running one reads `Running, 63%` with a bar under
 it, and the line of a failed one says how far it got.
 A workload that cannot start yet says why: `Waiting: db is not ready, migrate has not ended`.
@@ -280,7 +287,8 @@ are not there: they need no repair.
 
 Point at a part, or move to it with Tab, and only what is connected to it stays lit. The
 sentence at the bottom tells what it calls, the file and the line where that is written,
-why a call was refused and what the last error said. Under the name of a workload are the names of its capabilities,
+why a call was refused and what the last error said. A Deployment that the
+[Overview](#overview) calls `Failing` is so here too, in place of its class. Under the name of a workload are the names of its capabilities,
 and pointing at it lists them with their descriptions and marks those with side effects. A click opens the page of a workload, the
 [Manifest](#edit-the-running-configuration) for a Route, a Service, a ConfigMap or the
 gateway, and [Agents](#agents) for the command interface. A client has no page: a click
@@ -326,9 +334,8 @@ What the Map does not know:
 `/agents` tells what the workloads are made of. It lists the agent classes in use, with
 their template, the first paragraph of their docstring and the worst thing found in how
 they use the template: first the classes with a mistake, then those with a warning. The
-line under the title says the most important of these. **How they are connected** goes
-from a [Route](/learn/agents/gateway) to its Service, workload and class; a Route or a
-Service that leads nowhere says so. **Orchestrator** shows the worker slots and the
+line under the title says the most important of these. **See how they are connected**
+leads to the [Map](#map). **Orchestrator** shows the worker slots and the
 settings that [`status`](/cli/runtime-commands#status) tells. Of these only the worker
 slots can be changed while it runs, on the
 [Manifest page](#edit-the-running-configuration).
@@ -427,13 +434,18 @@ Until the stop it goes with has come, a start is told as a start.
 
 What other Deployments and Jobs do in between separates nothing: two Deployments
 rolled out together, as after a change of the ConfigMap they both read, are two
-lines, each in the place of its first event. A failure and a Job always have a line
-of their own, and a Job that was run again has those of each run. The latest events
-of the Overview are the same lines.
+lines, each in the place of its first event. A Job always has a line of its own, and
+one that was run again has those of each run. The latest events of the Overview are
+the same lines.
+
+A Deployment that fails again and again for the same reason is one line, with the starts
+between its failures: `checkout failed 20 times since 22:03, Exception: Unknown Error`.
+It is in the place of its last failure, so it goes back to the top at each one. Another
+reason, or a run that lasted five minutes, begins a new line.
 
 Open a line to read the data its event carries. One that joins several lists them
-first, each with its time and its agent, and in a rollout with `started` or
-`stopped`. `Every event of this agent` goes from there to all that agent did, and
+first, each with its time and its agent, and in a rollout or a series of failures with
+`started`, `stopped` or `failed`. `Every event of this agent` goes from there to all that agent did, and
 `Logs of this agent` to [what it wrote](#logs). Going back to **What happened**
 then takes that name out of the field, unless a workload has the same one.
 
@@ -622,9 +634,10 @@ pyorchestrate-web --allow-control
 The line under the title says where things stand: that a draft changes nothing
 until you apply it, what is wrong with it, that it was applied, or why the page is
 read only. Beside a field, `Was 1.0` marks a change of the draft, `From a
-ConfigMap`, `Class default` and `Set in code` say where a value comes from, and
-`3 ready` or `1 of 3 ready` how the replicas are. **Use a value instead** writes a
-value in place of the one of a ConfigMap. **Take from a ConfigMap** does the
+ConfigMap` and `Set in code` say where a value comes from, and
+`3 ready` or `1 of 3 ready` how the replicas are. An empty field that reads
+`Class default` has the value written in the class. **Use a value instead** writes a
+value in place of the one of a ConfigMap. **Use a ConfigMap** does the
 opposite: pick one and press **Take this value**, or go back with **Write it here**.
 
 Under Deployments, ConfigMaps, Services, Routes and Jobs, and in each ConfigMap, a button such as **Add Deployment** or

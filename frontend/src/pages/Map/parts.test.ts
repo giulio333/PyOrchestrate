@@ -1,13 +1,17 @@
 import { expect, test } from 'vitest';
-import type { Connections } from '../../api/types';
+import type { Connections, Workload } from '../../api/types';
+import type { Failure } from '../headline';
 import { deployment, given, listed, mockup, modelOf, NOW, written } from './fake';
 import { layout } from './layout';
 import { partsOf } from './parts';
 
-const parts = (connections: Connections) => {
+const parts = (
+    connections: Connections, failures: Failure[] = [], more: Partial<Workload> = {},
+) => {
     const model = modelOf(connections);
     return partsOf(model, layout(model, 1440, text => text.length * 8), {
-        connections, workloads: listed(connections), runs: [], now: NOW,
+        connections, workloads: listed(connections).map(item => ({ ...item, ...more })),
+        runs: [], failures, now: NOW,
     });
 };
 const part = (connections: Connections, id: string) =>
@@ -34,6 +38,23 @@ test('say what there is to know at a glance', () => {
     expect(part(mockup(), 'workload:sensor'))
         .toMatchObject({ more: '×1 Agent', mark: { desired: 1, ready: 1 } });
     expect(part(mockup(), 'workload:cleanup')).toMatchObject({ more: 'Job, running' });
+});
+
+test('a Job that tells how far it is has it in its mark too', () => {
+    const cleanup = (progress: number | null) => parts(mockup(), [], { progress })
+        .find(item => item.id === 'workload:cleanup');
+    expect(cleanup(55)).toMatchObject({ more: 'Job, 55%', progress: 55 });
+    expect(cleanup(null)?.progress).toBeUndefined();
+});
+
+test('a Deployment that keeps failing says so in place of its class', () => {
+    const of = (failing: boolean) =>
+        parts(mockup(), [{
+            name: 'sensor', at: NOW, reason: 'boom', count: 1, since: NOW, failing,
+        }])
+            .find(item => item.id === 'workload:sensor');
+    expect(of(true)).toMatchObject({ more: '×1 Failing', bad: true });
+    expect(of(false)).toMatchObject({ more: '×1 Agent', bad: false });
 });
 
 test('a Service that leads nowhere says so', () => {

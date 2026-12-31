@@ -6,7 +6,7 @@ import { AgentName } from '../ui/AgentName';
 import { Explained } from '../ui/Explained';
 import { logsHref } from './Logs/filters';
 import pages from './Overview.module.css';
-import { cellOf, type Column, columnsOf, saidAt } from './reported';
+import { cellOf, type Column, columnsOf, isFigure, saidAt } from './reported';
 import styles from './Workload.module.css';
 
 // A longer one goes on more lines: a figure, or a word or two, never does.
@@ -14,15 +14,17 @@ const LINE = 24;
 // With no more fields than this the columns are those of the replicas, above.
 const ALIGNED = 3;
 
-function Cell({ replica, name }: { replica: ReportedReplica; name: string }) {
+function Cell({ replica, name, figure }: {
+    replica: ReportedReplica; name: string; figure: boolean;
+}) {
     const text = cellOf(replica, name);
     const style = replica.values[name] === null ? styles.soft
-        : text.length > LINE ? styles.long : undefined;
-    return <td className={style}>{text}</td>;
+        : text.length > LINE ? styles.long : '';
+    return <td className={`${style} ${figure ? styles.figure : ''}`}>{text}</td>;
 }
 
-function Said({ replica, columns, now }: {
-    replica: ReportedReplica; columns: Column[]; now: number;
+function Said({ replica, columns, figures, now }: {
+    replica: ReportedReplica; columns: Column[]; figures: Set<string>; now: number;
 }) {
     const { agent } = replica;
     return (
@@ -35,7 +37,9 @@ function Said({ replica, columns, now }: {
                     </Link>
                 </span>
             </th>
-            {columns.map(({ name }) => <Cell key={name} replica={replica} name={name} />)}
+            {columns.map(({ name }) => (
+                <Cell key={name} replica={replica} name={name} figure={figures.has(name)} />
+            ))}
             <td className={styles.soft}>{saidAt(replica, now)}</td>
         </tr>
     );
@@ -50,9 +54,14 @@ export function ReportedState({ workload, data }: { workload: Workload; data: En
     // Most agents report nothing: there is no section for them.
     if (refusal === null && !replicas.length) return null;
     const columns = columnsOf(replicas);
+    const figures = new Set(
+        columns.map(({ name }) => name).filter(name => isFigure(replicas, name)));
     return (
         <section className={styles.replicas} aria-labelledby="reported-state">
             <h2 id="reported-state" className={pages.heading}>Reported state</h2>
+            {refusal === null && (
+                <p className={styles.about}>What the agents say of their own work.</p>
+            )}
             {refusal !== null ? <p className={styles.why}>{refusal}</p> : (
                 <div className={styles.scroll}>
                     <table aria-labelledby="reported-state" className={columns.length > ALIGNED
@@ -61,7 +70,8 @@ export function ReportedState({ workload, data }: { workload: Workload; data: En
                             <tr>
                                 <th scope="col">Name</th>
                                 {columns.map(({ name, description }) => (
-                                    <th key={name} scope="col">
+                                    <th key={name} scope="col"
+                                        className={figures.has(name) ? styles.figure : undefined}>
                                         {description
                                             ? <Explained meaning={description}>{name}</Explained>
                                             : name}
@@ -73,7 +83,7 @@ export function ReportedState({ workload, data }: { workload: Workload; data: En
                         <tbody>
                             {replicas.map(item => (
                                 <Said key={item.agent} replica={item} columns={columns}
-                                    now={clock.engine} />
+                                    figures={figures} now={clock.engine} />
                             ))}
                         </tbody>
                     </table>

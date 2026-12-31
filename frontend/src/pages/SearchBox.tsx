@@ -78,7 +78,8 @@ export function SearchBox({ workloads, agents }: { workloads: Workload[]; agents
             keys(event);
         }}>
             <input type="text" role="combobox" aria-label="Search" autoComplete="off"
-                spellCheck={false} placeholder="Search workloads and agents" value={query}
+                spellCheck={false} placeholder="Search" title="Workloads and agents"
+                value={query}
                 aria-autocomplete="list" aria-expanded={shown && found.length > 0}
                 aria-controls={`${id}list`}
                 aria-activedescendant={active < 0 ? undefined : `${id}${active}`}
