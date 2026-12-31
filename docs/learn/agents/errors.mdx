@@ -106,7 +106,7 @@ Deployment replaces the replica, as after any failure.
 | Method | Effect of the exception |
 | --- | --- |
 | `__init__()` | The attempt fails before the agent starts. |
-| `setup()`, `execute()`, `cycle()`, `runner()`, `pre_runner()`, `post_runner()` | The attempt fails. |
+| `setup()`, `execute()`, `cycle()`, `runner()`, `routine()`, `pre_runner()`, `post_runner()` | The attempt fails. |
 | `on_close()` | An attempt that had succeeded fails. After a failure, `reason` keeps the first exception. |
 | `on_stop()` | When the orchestrator stops the agent, the error is logged and the stop goes on. |
 | A [capability](/learn/agents/capabilities) | The caller gets the error and the agent keeps running. |

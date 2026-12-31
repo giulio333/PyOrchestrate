@@ -10,11 +10,14 @@ from pathlib import Path
 import sys
 from threading import Thread
 import time
+from types import FunctionType
 
 import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, Orchestrator
 from PyOrchestrate.core.agent import (
+    AsyncProcessAgent,
+    AsyncThreadAgent,
     BaseProcessAgent,
     BaseThreadAgent,
     LoopingProcessAgent,
@@ -23,6 +26,8 @@ from PyOrchestrate.core.agent import (
     PeriodicThreadAgent,
     PoolProcessAgent,
     PoolThreadAgent,
+    ProgramProcessAgent,
+    ProgramThreadAgent,
 )
 from PyOrchestrate.core.agent.base_agent import BaseAgent
 from PyOrchestrate.core.agent.checks import (
@@ -42,14 +47,18 @@ from test.test_workload_lifecycle import wait_for
 EXAMPLES = Path(__file__).parent.parent / "examples"
 FINAL = "final-overridden"
 TEMPLATES = [
+    AsyncThreadAgent,
     BaseThreadAgent,
     LoopingThreadAgent,
     PeriodicThreadAgent,
     PoolThreadAgent,
+    ProgramThreadAgent,
+    AsyncProcessAgent,
     BaseProcessAgent,
     LoopingProcessAgent,
     PeriodicProcessAgent,
     PoolProcessAgent,
+    ProgramProcessAgent,
 ]
 
 
@@ -77,9 +86,21 @@ def works(self) -> None:
     BaseAgent.execute(self)
 
 
+def like(template: type, name: str, function: FunctionType) -> object:
+    """The function, as a coroutine if the template wants that method so."""
+    if not inspect.iscoroutinefunction(getattr(template, name)):
+        return function
+
+    async def method(self) -> None: ...
+
+    method.__doc__ = function.__doc__
+    return method
+
+
 def agent(template: type, **members: object) -> type:
     """An agent of a template with these members, and the work it has to have."""
-    work = {hook.name: works for hook in template_of(template).hooks if hook.required}
+    needed = [hook.name for hook in template_of(template).hooks if hook.required]
+    work = {name: like(template, name, works) for name in needed}
     return type("Made", (template,), {**work, **members})
 
 
@@ -95,7 +116,8 @@ def only(cls: type) -> Check:
 @pytest.mark.parametrize("template", TEMPLATES)
 def test_a_hook_does_not_have_to_call_super(template):
     for hook in template_of(template).hooks:
-        assert found(agent(template, **{hook.name: silent})) == []
+        method = like(template, hook.name, silent)
+        assert found(agent(template, **{hook.name: method})) == []
 
 
 class CallsSuper(PeriodicThreadAgent):
@@ -213,8 +235,10 @@ def test_a_final_method_overridden():
     [
         (PeriodicThreadAgent, "validate_config", "a @check method on Config"),
         (PeriodicThreadAgent, "stop", "on_stop()"),
+        (AsyncThreadAgent, "execute", "routine()"),
         (LoopingThreadAgent, "execute", "cycle()"),
         (PoolThreadAgent, "runner", "pre_runner()"),
+        (ProgramThreadAgent, "execute", "command()"),
     ],
 )
 def test_a_final_method_says_where_the_code_goes(template, method, hint):
@@ -279,17 +303,14 @@ def test_config_texts():
     )
 
 
-def test_config_of_a_base_agent_loses_nothing():
+@pytest.mark.parametrize(
+    "template", [AsyncThreadAgent, BaseThreadAgent, ProgramThreadAgent]
+)
+def test_config_of_a_template_without_settings_loses_nothing(template):
     class Plain(BaseClass.Config):
         zone: str = "a"
 
-    class Works(BaseThreadAgent):
-        Config = Plain
-
-        def execute(self) -> None:
-            super().execute()
-
-    assert found(Works) == []
+    assert found(agent(template, Config=Plain)) == []
 
 
 class Bare(PeriodicThreadAgent):

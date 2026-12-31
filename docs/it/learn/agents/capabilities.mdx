@@ -3,7 +3,7 @@ title: Capability
 description: Metodi degli agent che CLI, script e client AI possono chiamare tramite l'orchestrator mentre l'agent è in esecuzione.
 ---
 
-Una **capability** è un metodo di un agent che client e altri agent gestiti possono chiamare mentre l'agent è in esecuzione. L'agent continua a svolgere il proprio lavoro in `execute`, `cycle` o `runner`; la capability è un secondo punto di accesso, utilizzabile su richiesta.
+Una **capability** è un metodo di un agent che client e altri agent gestiti possono chiamare mentre l'agent è in esecuzione. L'agent continua a svolgere il proprio lavoro in `execute`, `cycle`, `runner` o `routine`; la capability è un secondo punto di accesso, utilizzabile su richiesta.
 
 Ogni chiamata indica un **Service**, il nome stabile di un workload, e l'orchestrator sceglie una replica libera. I client esterni usano l'[interfaccia di comando](/it/advanced/orchestrator-internals/command-interface) dell'orchestrator:
 
@@ -45,6 +45,8 @@ with ThreadPoolExecutor(max_workers=4) as pool:
     ]
     summaries = [call.result() for call in calls]
 ```
+
+In un [`AsyncAgent`](/it/learn/agents/built-in-agents/asyncagent) la chiamata si attende con `await self.call_service(...)`, e più task fanno più chiamate.
 
 Quando tutte le repliche compatibili sono occupate, la chiamata aspetta il suo turno, in ordine di arrivo, insieme alle chiamate della CLI e dei client AI. `timeout` comprende anche l'attesa: se nessuna replica si libera in tempo, la chiamata finisce con `504` e la capability non viene eseguita. Aumentalo quando le chiamate davanti possono essere lunghe. Due Service che si chiamano a vicenda possono aspettarsi così, fino al timeout.
 
@@ -185,7 +187,7 @@ Il resto deriva dal metodo:
 
 La dichiarazione viene controllata da `apply()`, che solleva un `ValueError` con classe, metodo e motivo quando una capability:
 
-- non è un normale metodo `def` (un `async def` viene rifiutato);
+- non è un normale metodo `def` oppure, in un [`AsyncAgent`](/it/learn/agents/built-in-agents/asyncagent), non è un `async def`;
 - accetta `*args`, `**kwargs` o un parametro esclusivamente posizionale;
 - non annota un parametro o il tipo restituito, oppure usa un tipo non supportato;
 - ha una `description` vuota o un `timeout` non positivo;
@@ -239,7 +241,7 @@ Qualsiasi altro tipo, come `Any`, una union diversa da `T | None`, un `dict` con
 
 ## Quando le capability sono disponibili
 
-Un agent risponde alle chiamate alle proprie capability **mentre è in esecuzione**: dalla fine di `setup()` fino al ritorno di `execute()`. Per un `LoopingAgent` o un `PeriodicAgent` questo avviene fino all'arresto; un `BaseAgent` il cui `execute()` termina smette allora di rispondere, mentre il runtime può ancora completare la pulizia delle risorse.
+Un agent risponde alle chiamate alle proprie capability **mentre è in esecuzione**: dalla fine di `setup()` fino al ritorno di `execute()`. Per un `LoopingAgent` o un `PeriodicAgent` questo avviene fino all'arresto, per un `AsyncAgent` fino al termine di `routine()`; un `BaseAgent` il cui `execute()` termina smette allora di rispondere, mentre il runtime può ancora completare la pulizia delle risorse.
 
 - L'agent inizia a rispondere prima di segnalarsi come pronto, quindi un agent pronto risponde subito e lo stato preparato da `setup()` esiste già.
 - Una chiamata a un Service senza repliche pronte viene rifiutata con `409`. `pyorchestrate capabilities SERVICE` mostra lo stato e la disponibilità di ogni replica.
@@ -252,6 +254,8 @@ Un agent risponde alle chiamate alle proprie capability **mentre è in esecuzion
 <Warning title="Le capability vengono eseguite in concorrenza con il lavoro dell'agent">
 Un metodo di capability viene eseguito in un thread dedicato dell'agent (`<agent>-capabilities`), **contemporaneamente** a `execute`, `cycle` o `runner`. Qualsiasi stato condiviso deve essere protetto, ad esempio con un `threading.Lock`, come fanno `Garden` e `Valve` sopra, oppure con una struttura thread-safe come `queue.Queue`.
 </Warning>
+
+In un [`AsyncAgent`](/it/learn/agents/built-in-agents/asyncagent) una capability viene invece eseguita nell'event loop di `routine()`: le due si alternano a ogni `await`, e tra un `await` e il successivo non serve un lock. Una capability che si blocca, senza un `await`, ferma anche `routine()`.
 
 Una replica serve **una chiamata alla volta**: due capability dello stesso agent non vengono mai eseguite contemporaneamente tra loro, ma possono esserlo rispetto al ciclo dell'agent. Repliche diverse lavorano in parallelo, quindi più repliche servono più chiamate insieme.
 

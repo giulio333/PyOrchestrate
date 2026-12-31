@@ -6,7 +6,7 @@ description: "Understand initialization, readiness, cooperative stop, and cleanu
 Each workload attempt validates its configuration, initializes its plugins,
 and calls `setup()`. Once setup completes, it reports readiness and enters
 `execute()`. Looping and periodic agents call `cycle()` or `runner()` from
-their built-in execution loop.
+their built-in execution loop, and an async agent runs `routine()` in an event loop.
 
 <img src="/learn/introduction/agents/lifecycle_l.svg" alt="" className="block dark:hidden" />
 <img src="/learn/introduction/agents/lifecycle_d.svg" alt="" className="hidden dark:block" />
@@ -26,8 +26,10 @@ as in any Python class.
 
 The orchestrator requests cooperative stop when you cancel a Job, scale down
 a Deployment, or shut down the engine. Built-in loops check for stop between
-iterations. Custom long-running execution code should check `self.stopping` and
-return when it is safe to do so. `self.wait_for_stop()` waits for the request: it is
+iterations, and the `routine()` of an [async
+agent](/learn/agents/built-in-agents/asyncagent#how-it-ends) is cancelled. Custom
+long-running execution code should check `self.stopping` and return when it is safe to
+do so. `self.wait_for_stop()` waits for the request: it is
 all that an agent which only serves [capabilities](/learn/agents/capabilities) does.
 With a timeout it is a pause that a stop interrupts, and it returns whether the agent
 has to stop:
@@ -41,6 +43,9 @@ class Watcher(BaseThreadAgent):
         while not self.wait_for_stop(timeout=5):
             self.logger.info("Looking around")
 ```
+
+In an [async agent](/learn/agents/built-in-agents/asyncagent) it is awaited:
+`await self.wait_for_stop(timeout=5)`.
 
 <img src="/learn/introduction/agents/events_l.svg" alt="" className="block dark:hidden" />
 <img src="/learn/introduction/agents/events_d.svg" alt="" className="hidden dark:block" />

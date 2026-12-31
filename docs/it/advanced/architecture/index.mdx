@@ -134,7 +134,9 @@ strada, così nulla può trattenerlo.
 ### Più chiamate da un solo chiamante
 
 `call_service` blocca il thread che la chiama finché non arriva il risultato. Per avere più
-chiamate in corso, un agent le fa da più thread.
+chiamate in corso, un agent le fa da più thread. In un
+[`AsyncAgent`](/it/learn/agents/built-in-agents/asyncagent) la chiamata si attende con `await`,
+quindi sono più task di un solo thread.
 
 Tutte le risposte tornano sulla linea dell'agent, e ognuna va alla chiamata che la attende, in
 qualunque ordine arrivino. In un agent basato su processo un thread legge la linea e le consegna; a

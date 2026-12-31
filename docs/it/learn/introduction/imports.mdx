@@ -20,11 +20,13 @@ from PyOrchestrate.plugins import SocketType, ZeroMQPubSub
   `UnmetDependency`, `ReportedState`, `StateField`, `ConfigMapSnapshot`, `WorkloadSpec`,
   `ConfigValue`.
 - **`PyOrchestrate.agent`** serve per scrivere un [agent](/it/learn/agents/index). Le
-  [classi degli agent](/it/learn/agents/types): `BaseAgent`, `BaseProcessAgent`,
+  [classi degli agent](/it/learn/agents/types): `AsyncAgent`, `AsyncProcessAgent`,
+  `AsyncThreadAgent`, `BaseAgent`, `BaseProcessAgent`,
   `BaseThreadAgent`, `LoopingAgent`, `LoopingProcessAgent`, `LoopingThreadAgent`,
   `PeriodicAgent`, `PeriodicProcessAgent`, `PeriodicThreadAgent`, `PoolProcessAgent`,
-  `PoolThreadAgent`. Ciò che le accompagna: `capability`, `CapabilityError`,
-  `ServiceError`, `NonRecoverableException`.
+  `PoolThreadAgent`, `ProgramAgent`, `ProgramProcessAgent`, `ProgramThreadAgent`. Ciò che
+  le accompagna: `capability`, `CapabilityError`, `ServiceError`,
+  `NonRecoverableException`.
 - **`PyOrchestrate.config`** imposta [log e validazione](/it/learn/config_and_validation),
   per agent e orchestrator: `LoggerConfig`, `LoggerFactory`, `ValidationPolicy`, `check`,
   `ConfigValidationError`, `ConfigValidationWarning`.
