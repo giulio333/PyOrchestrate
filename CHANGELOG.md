@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in `async def routine()`; `setup()`, `on_close()` and the capabilities are `async def` too,
   and all of them run in one `asyncio` event loop, where `call_service()` and
   `wait_for_stop()` are awaited. When the agent is asked to stop, `routine()` is cancelled and
-  `on_close()` closes what `setup()` opened. See
+  `on_close()` closes what `setup()` opened. `example_thumbnails.py` shares a long list of
+  work among several processes with it. See
   [AsyncAgent](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/asyncagent).
 
 - An agent that is stopped while its `call_service()` waits for a free replica is recorded as

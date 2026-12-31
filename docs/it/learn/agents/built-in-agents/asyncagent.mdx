@@ -152,6 +152,11 @@ Un arresto non interrompe quel thread: l'agent attende che la chiamata ritorni p
 terminare. Non eseguire quindi in questo modo una chiamata che potrebbe non ritornare mai,
 come un `recv()` senza nulla da ricevere.
 
+Il lavoro che tiene occupata la CPU va in altri processi: un Deployment di agent basati su
+processo con una capability, che un `AsyncAgent` chiama per ogni elemento.
+[Questo esempio](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/services/example_thumbnails.py)
+divide quaranta immagini fra quattro processi.
+
 ## Approfondire
 
 - [Ciclo di vita degli agent](/it/learn/agents/lifecycle): quando viene eseguito ogni metodo.
