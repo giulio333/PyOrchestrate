@@ -408,11 +408,10 @@ while not (folder / 'speak').exists():
 print('too late')
 tell('spoken')
 """
-    leaving = (
-        "creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB"
-        if sys.platform == "win32"
-        else "start_new_session=True"
-    )
+    leaving = "start_new_session=True"
+    if sys.platform == "win32" and agent is RunsInProcess:
+        # A program of a thread has no job to leave, and Windows may refuse the flag.
+        leaving = "creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB"
     code = f"""
 start({child!r}, {leaving})
 while not (folder / 'child').exists(): time.sleep(0.01)

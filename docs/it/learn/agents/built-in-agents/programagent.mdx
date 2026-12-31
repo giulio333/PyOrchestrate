@@ -102,8 +102,8 @@ mancanza di memoria, anche il suo programma continua. Su Windows invece termina,
 che ha avviato.
 
 Su Windows un arresto termina subito il programma, senza `SIGTERM`. Ciò che il programma ha
-avviato termina insieme al processo del suo agent, e continua se l'agent è in un thread. Un
-daemon continua in entrambi i casi se viene avviato con `CREATE_BREAKAWAY_FROM_JOB`.
+avviato termina insieme al processo del suo agent, a meno che sia un daemon avviato con
+`CREATE_BREAKAWAY_FROM_JOB`. Se l'agent è in un thread, continua.
 
 ## Controlla il tuo agent
 
