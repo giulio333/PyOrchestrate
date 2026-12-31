@@ -74,7 +74,7 @@ La gestione automatica tramite `Plugin` è consigliata nella maggior parte dei c
 
 ## Funzionalità comuni ai plugin
 
-[PubSub](/it/learn/agents/plugins/zeromqpubsub/zeromqpubsub), [ReqRep](/it/learn/agents/plugins/zeromqreqrep/zeromqreqrep), [PushPull](/it/learn/agents/plugins/zeromqpushpull/zeromqpushpull), [RouterDealer](/it/learn/agents/plugins/zeromqrouterdealer/zeromqrouterdealer) e [Pair](/it/learn/agents/plugins/zeromqpair/zeromqpair) possiedono ciascuno esattamente un socket ZeroMQ ed ereditano il comportamento da `ZeroMQSocketPlugin`: la proprietà `socket`, che solleva un'eccezione fino all'esecuzione di `initialize()`; `send()` e `recv()` con il flag `blocking`; `setsockopt()`; e `finalize()`, che chiude il socket e termina il contesto creato dal plugin.
+[PubSub](/it/learn/agents/plugins/zeromqpubsub/zeromqpubsub), [ReqRep](/it/learn/agents/plugins/zeromqreqrep/zeromqreqrep), [PushPull](/it/learn/agents/plugins/zeromqpushpull/zeromqpushpull), [RouterDealer](/it/learn/agents/plugins/zeromqrouterdealer/zeromqrouterdealer) e [Pair](/it/learn/agents/plugins/zeromqpair/zeromqpair) possiedono ciascuno esattamente un socket ZeroMQ ed ereditano il comportamento da `ZeroMQSocketPlugin`: la proprietà `socket`, che solleva un'eccezione fino all'esecuzione di `initialize()`; `send()` e `recv()`; `setsockopt()`; e `finalize()`, che chiude il socket e termina il contesto creato dal plugin.
 
 Ogni plugin aggiunge il proprio comportamento specifico:
 
@@ -89,6 +89,36 @@ Ogni plugin aggiunge il proprio comportamento specifico:
 [ZeroMQPoller](/it/learn/agents/plugins/zeromqpoller/zeromqpoller) non compare nella tabella perché non possiede un socket: osserva quelli esposti dagli altri plugin.
 
 Consulta [/api/plugins](/api/plugins) per le firme complete.
+
+## Attendere un messaggio
+
+`recv()` attende finché non arriva un messaggio. Nulla la interrompe, quindi un agent che
+attende lì non si accorge della richiesta di fermarsi. Indica quanti secondi attendere al
+massimo:
+
+```python
+message = self.plugin.zmq.recv(timeout=0.5)
+if message is None:
+    return  # nothing arrived
+```
+
+| Chiamata | Quando non ci sono messaggi |
+| --- | --- |
+| `recv()` | Attende senza limite |
+| `recv(timeout=0.5)` | Attende mezzo secondo, poi restituisce `None` |
+| `recv(timeout=0)` | Restituisce subito `None` |
+| `recv(blocking=False)` | Solleva subito `zmq.error.Again` |
+
+Un messaggio può essere vuoto, `b""`: confronta con `is None`. `recv_multipart()` di
+`ZeroMQRouterDealer` accetta lo stesso argomento. Il tempo è in secondi, mentre
+[`ZeroMQPoller.poll()`](/it/learn/agents/plugins/zeromqpoller/zeromqpoller#scegliere-un-timeout)
+lo vuole in millisecondi.
+
+Un agent che legge i messaggi e li gestisce uno alla volta non deve scrivere questo ciclo:
+usa un [ConsumerAgent](/it/learn/agents/built-in-agents/consumeragent).
+
+Dopo un'attesa finita senza la risposta, un socket `REQ` non può inviare: vedi
+[Timeout della richiesta](/it/learn/agents/plugins/zeromqreqrep/zeromqreqrep#timeout-della-richiesta).
 
 ## Quando un plugin non riesce a partire
 

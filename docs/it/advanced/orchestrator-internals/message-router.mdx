@@ -159,9 +159,9 @@ direbbe troppo poco:
 from PyOrchestrate.agent import LoopingProcessAgent
 from PyOrchestrate.core.messages import Heartbeat
 
-class Consumer(LoopingProcessAgent):
+class Indexer(LoopingProcessAgent):
     def cycle(self):
-        # ... handle one item ...
+        # ... index one batch ...
         self.send_message(Heartbeat())
 ```
 

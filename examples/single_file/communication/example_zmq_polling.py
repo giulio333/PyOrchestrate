@@ -172,11 +172,11 @@ class RequesterAgent(LoopingProcessAgent):
         self.plugin.zmq.send(request.encode())
 
         # A REQ socket cannot send again until it has received the reply
-        if not self.plugin.zmq.socket.poll(timeout=5000):
+        reply = self.plugin.zmq.recv(timeout=5)
+        if reply is None:
             self.logger.warning("No reply received")
             self.stop()
             return
-        reply = self.plugin.zmq.recv()
         self.logger.info(f"Received reply: {reply.decode()}")
 
         self.config.counter += 1

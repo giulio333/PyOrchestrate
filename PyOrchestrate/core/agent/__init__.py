@@ -12,6 +12,9 @@ __all__ = [
     "AsyncAgent",
     "AsyncProcessAgent",
     "AsyncThreadAgent",
+    "ConsumerAgent",
+    "ConsumerProcessAgent",
+    "ConsumerThreadAgent",
     "LoopingAgent",
     "LoopingProcessAgent",
     "LoopingThreadAgent",
@@ -35,6 +38,11 @@ from PyOrchestrate.core.agent.async_agent import (
     AsyncAgent,
     AsyncProcessAgent,
     AsyncThreadAgent,
+)
+from PyOrchestrate.core.agent.consumer_agent import (
+    ConsumerAgent,
+    ConsumerProcessAgent,
+    ConsumerThreadAgent,
 )
 from PyOrchestrate.core.agent.looping_agent import (
     LoopingAgent,

@@ -95,10 +95,8 @@ class FileReceiveAgent(PeriodicProcessAgent):
         if self.file is None:
             return
 
-        try:
-            message = self.socket.recv()
-        except zmq.Again:
-            message = None
+        # Not without a limit: the agent could not stop while it waits.
+        message = self.socket.recv(timeout=0.5)
 
         if message is not None:
             # If the file complete signal is received, close the file and log

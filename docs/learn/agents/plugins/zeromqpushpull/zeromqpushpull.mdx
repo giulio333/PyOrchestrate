@@ -53,24 +53,26 @@ class PushAgent(PeriodicProcessAgent):
 ### Worker Example (PULL)
 
 ```python
-from PyOrchestrate.agent import LoopingProcessAgent
+from PyOrchestrate.agent import ConsumerProcessAgent
 from PyOrchestrate.plugins import SocketType, ZeroMQPushPull
 
 
-class PullAgent(LoopingProcessAgent):
+class PullAgent(ConsumerProcessAgent[bytes]):
 
-    class Plugin(LoopingProcessAgent.Plugin):
+    class Plugin(ConsumerProcessAgent.Plugin):
         zmq = ZeroMQPushPull("tcp://localhost:5555", SocketType.PULL)
 
     plugin: Plugin
 
-    def cycle(self):
-        task = self.plugin.zmq.recv()
-        if task == b"END":
+    def receive(self, timeout):
+        return self.plugin.zmq.recv(timeout=timeout)
+
+    def handle(self, message):
+        if message == b"END":
             self.stop()
             return
 
-        self.logger.info(f"Processing: {task.decode()}")
+        self.logger.info(f"Processing: {message.decode()}")
 ```
 
 <Warning title="Who binds and who connects is fixed">
@@ -83,7 +85,7 @@ For constructor arguments — including the `hwm` high water mark and a shared `
 
 ### Stopping the workers
 
-A `PULL` socket has no way of knowing the producer is done: it simply blocks on the next `recv()`. Send an explicit sentinel, **one per worker**, since each message is consumed by a single worker:
+A `PULL` socket has no way of knowing the producer is done: it simply waits for the next message. Send an explicit sentinel, **one per worker**, since each message is consumed by a single worker:
 
 ```python
 def on_close(self):
@@ -93,14 +95,11 @@ def on_close(self):
 
 ### Non-blocking receives
 
-Pass `blocking=False` to return immediately when no task is queued. The call raises `zmq.error.Again` instead of waiting, so handle it:
+Pass `timeout=0` to return immediately when no task is queued: the call returns `None`. With a longer time, in seconds, it waits that much first. `blocking=False` does not wait either, but raises `zmq.error.Again`.
 
 ```python
-import zmq
-
-try:
-    task = self.plugin.zmq.recv(blocking=False)
-except zmq.error.Again:
+task = self.plugin.zmq.recv(timeout=0)
+if task is None:
     return  # nothing to do this cycle
 ```
 

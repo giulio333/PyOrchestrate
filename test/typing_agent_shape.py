@@ -18,6 +18,8 @@ from PyOrchestrate.agent import (
     AsyncThreadAgent,
     BaseProcessAgent,
     BaseThreadAgent,
+    ConsumerProcessAgent,
+    ConsumerThreadAgent,
     LoopingProcessAgent,
     LoopingThreadAgent,
     PeriodicProcessAgent,
@@ -108,6 +110,36 @@ class ThreadFeed(AsyncThreadAgent):
         await super().routine()
 
 
+class Consumer(ConsumerProcessAgent[str]):
+    class Config(ConsumerProcessAgent.Config):
+        queue: str = "orders"
+
+    class Plugin(ConsumerProcessAgent.Plugin):
+        sensor: SensorPlugin = SensorPlugin()
+
+    config: Config
+    plugin: Plugin
+
+    def receive(self, timeout: float) -> str | None:
+        return super().receive(timeout)
+
+    def handle(self, message: str) -> None:
+        super().handle(message)
+
+    def done(self, message: str) -> None:
+        super().done(message)
+
+    def failed(self, message: str, error: Exception) -> None:
+        super().failed(message, error)
+
+
+class ThreadConsumer(ConsumerThreadAgent[bytes]):
+    def receive(self, timeout: float) -> bytes | None:
+        return b""
+
+    def handle(self, message: bytes) -> None: ...
+
+
 class Ping(ProgramProcessAgent):
     class Config(ProgramProcessAgent.Config):
         host: str = "127.0.0.1"
@@ -153,6 +185,8 @@ if TYPE_CHECKING:
         ThreadListener,
         Feed,
         ThreadFeed,
+        Consumer,
+        ThreadConsumer,
         Ping,
         ThreadPing,
         Job,
@@ -169,6 +203,7 @@ if TYPE_CHECKING:
         JobSpec("inputs", Job, config=Job.Config(), plugin=Job.Plugin()),
         DeploymentSpec("inputs", Sensor, config=Sensor.Config(threshold=5)),
         DeploymentSpec("inputs", Feed, config=Feed.Config(host="localhost")),
+        DeploymentSpec("inputs", Consumer, config=Consumer.Config(queue="a", limit=1)),
     ]
     # A spec made from a class still reads as a template.
     template: AgentTemplate = JobSpec("class", Sensor).template

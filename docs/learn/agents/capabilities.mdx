@@ -3,7 +3,7 @@ title: Capabilities
 description: Agent methods that the CLI, scripts and AI clients can call through the orchestrator while the agent runs.
 ---
 
-A **capability** is an agent method that clients and other managed agents can call while the agent runs. The agent keeps doing its own work in `execute`, `cycle`, `runner` or `routine`; a capability is a second, on-demand entry point into it.
+A **capability** is an agent method that clients and other managed agents can call while the agent runs. The agent keeps doing its own work in `execute`, `handle`, `cycle`, `runner` or `routine`; a capability is a second, on-demand entry point into it.
 
 Every call names a **Service**, the stable name of a workload, and the orchestrator picks a replica that is free. External clients use the orchestrator's [command interface](/advanced/orchestrator-internals/command-interface):
 
@@ -269,7 +269,7 @@ Anything else — `Any`, a union other than `T | None`, a `dict` with non-`str` 
 
 ## When Capabilities Are Served
 
-An agent serves its capabilities **while it runs**: from the end of `setup()` until `execute()` returns. For a `LoopingAgent` or a `PeriodicAgent` that is until it is stopped, and for an `AsyncAgent` until `routine()` ends; a `BaseAgent` whose `execute()` returns stops serving then, while the runtime may still be completing cleanup.
+An agent serves its capabilities **while it runs**: from the end of `setup()` until `execute()` returns. For a `ConsumerAgent`, a `LoopingAgent` or a `PeriodicAgent` that is until it is stopped, and for an `AsyncAgent` until `routine()` ends; a `BaseAgent` whose `execute()` returns stops serving then, while the runtime may still be completing cleanup.
 
 - The agent starts serving before it reports itself ready, so a ready agent answers at once, and the state its `setup()` prepares already exists.
 - A call to a Service with no ready replica is refused with `409`. `pyorchestrate capabilities SERVICE` shows the state and the readiness of each replica.
