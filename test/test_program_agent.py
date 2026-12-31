@@ -503,6 +503,17 @@ def test_the_program_of_a_terminated_agent_ends_too(engine, programs, before):
     programs.check_none_is_left()
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="elsewhere the program goes on")
+def test_a_killed_agent_takes_its_program_and_the_children_with_it(engine, programs):
+    child = "tell('child'); time.sleep(600)"
+    engine.apply(programs.job(RunsInProcess, f"start({child!r}); {WAIT}"))
+    wait_for(lambda: programs.told("waiting") and programs.told("child"))
+
+    engine.memory.get_agent("job").instance.kill()
+
+    programs.check_none_is_left()
+
+
 @pytest.mark.skipif("fork" not in METHODS, reason="needs a fork")
 @pytest.mark.parametrize(
     "moment",

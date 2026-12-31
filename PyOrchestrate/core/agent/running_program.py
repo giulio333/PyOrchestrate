@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import sys
 from threading import Thread, current_thread, main_thread
 import time
 from typing import Protocol, TextIO
@@ -78,10 +79,75 @@ def _belongs(stat: Path, group: int) -> bool:
     return int(its_group) == group and state not in (b"Z", b"X")
 
 
+if sys.platform == "win32":
+    import ctypes
+    from ctypes import wintypes
+
+    _KILL_ON_JOB_CLOSE = 0x2000
+    _EXTENDED_LIMITS = 9
+
+    class _BasicLimits(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", wintypes.LARGE_INTEGER),
+            ("PerJobUserTimeLimit", wintypes.LARGE_INTEGER),
+            ("LimitFlags", wintypes.DWORD),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    class _ExtendedLimits(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", _BasicLimits),
+            ("IoInfo", ctypes.c_ulonglong * 6),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    _kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    _kernel32.SetInformationJobObject.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+    ]
+    _kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+
+    def _end_when_this_process_does(program: subprocess.Popen[bytes]) -> None:
+        """Have Windows end a program, and what it starts from now on, with us.
+
+        A process that is terminated there runs no other code, so it cannot do it by
+        itself. The program is put in a job, which ends its processes when its last
+        handle closes. Ours is never closed: Windows does it, however we end.
+
+        Raises:
+            OSError: If Windows refuses, as for a program that has already ended.
+        """
+        limits = _ExtendedLimits()
+        limits.BasicLimitInformation.LimitFlags = _KILL_ON_JOB_CLOSE
+        size = ctypes.sizeof(limits)
+        job = _kernel32.CreateJobObjectW(None, None)
+        if not (
+            job
+            and _kernel32.SetInformationJobObject(
+                job, _EXTENDED_LIMITS, ctypes.byref(limits), size
+            )
+            and _kernel32.AssignProcessToJobObject(job, int(program._handle))
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
 class RunningProgram:
     """A program in a process group of its own, which it shares with what it starts.
 
-    On Windows there are no such groups: only the program itself is ended.
+    On Windows there are no such groups: a stop ends only the program itself.
     """
 
     def __init__(self) -> None:
@@ -94,6 +160,8 @@ class RunningProgram:
         self._ending: int | None = None
         """The signal that is ending the process of the agent."""
         self._handlers: dict[int, signal._HANDLER] = {}
+        self._ends_with_process = False
+        """Whether the program must not outlive the process of the agent."""
 
     def start(self, command: list[str], say: Callable[[str], object]) -> int:
         """Start the program, with no input.
@@ -125,6 +193,9 @@ class RunningProgram:
             _notice_signals()
             if self._ending is not None:
                 self._end_with_the_process(self._ending)
+            if sys.platform == "win32" and self._ends_with_process:
+                with suppress(OSError):  # It may have ended already.
+                    _end_when_this_process_does(self._process)
             reader.start()
         except BaseException:
             output.close()
@@ -245,7 +316,7 @@ class RunningProgram:
 
     @contextmanager
     def ended_with_its_agent(self) -> Iterator[None]:
-        """End the program too when a signal ends this process.
+        """End the program too when a signal ends this process; on Windows, when anything does.
 
         `SIGTERM` is how the orchestrator terminates a process agent that does not
         stop in time, and `SIGHUP` comes from a terminal that closes. The program
@@ -255,6 +326,7 @@ class RunningProgram:
         if current_thread() is not main_thread():
             yield
             return
+        self._ends_with_process = True
 
         def end(number: int, frame: object) -> None:
             self._ending = number

@@ -96,10 +96,10 @@ programs with them. So they do when the terminal closes. The program of a
 of its own. It suits many short programs, for which one left behind does no harm.
 
 If only the process of a `ProgramProcessAgent` is killed, for instance by the system for
-lack of memory, its program goes on too.
+lack of memory, its program goes on too. On Windows it ends, with what it started.
 
-On Windows a stop ends the program at once, without `SIGTERM`, and does not reach what the
-program started. ProgramAgent has not been tried there.
+On Windows a stop ends the program at once, without `SIGTERM`. What the program started ends
+together with the process of its agent, and goes on if the agent runs in a thread.
 
 ## Check your agent
 
