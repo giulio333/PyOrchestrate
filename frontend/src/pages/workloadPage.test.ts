@@ -203,9 +203,24 @@ describe('deploymentNote', () => {
         const failed = group([[run({ to: NOW - 60, outcome: 'failed' })]]);
         const starting = deployment({ ready: 2, available: 2 });
         expect(deploymentNote(failed, starting, NOW))
-            .toEqual({ note: 'collector failed at 14:11', tone: 'bad' });
+            .toEqual({ note: 'Failed at 14:11', tone: 'bad' });
         expect(deploymentNote(undefined, starting, NOW))
             .toEqual({ note: 'collector is starting 1 replica' });
+    });
+
+    it('says why it failed, and under it how many times in a row', () => {
+        const runs = [
+            run({ from: NOW - 600, to: NOW - 580, outcome: 'failed', reason: 'OSError: no\nroute' }),
+            run({ agent: 'b', from: NOW - 570, to: NOW - 550, outcome: 'failed',
+                reason: 'OSError: no\nroute' }),
+            run({ agent: 'c', from: NOW - 100, to: NOW - 60, outcome: 'failed',
+                reason: 'OSError: no\nroute' }),
+        ];
+        expect(deploymentNote(group([runs]), deployment(), NOW)).toEqual({
+            note: 'OSError: no route', tone: 'bad', more: '3 failures since 14:02, last at 14:11',
+        });
+        expect(deploymentNote(group([runs.slice(2)]), deployment(), NOW))
+            .toMatchObject({ note: 'OSError: no route', more: 'Failed at 14:11' });
     });
 });
 

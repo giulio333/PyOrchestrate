@@ -54,13 +54,13 @@ test('counts the types in alphabetical order, the chosen one also when it has no
 });
 
 test('keeps what was shown when newer events arrive, and goes back 200 at a time', () => {
-    const many = Array.from({ length: 450 }, (_, i) => told(i + 1, 'agent_ready', null));
+    const many = Array.from({ length: 450 }, (_, i) => ({ place: i + 1 }));
     expect(shownFrom(many, null)).toBe(250);
     expect(shownFrom(many.slice(0, 3), null)).toBe(0);
-    const from = many[250]!.seq;
-    expect(shownFrom([...many, told(451, 'agent_ready', null)], from)).toBe(250);
+    const from = many[250]!.place;
+    expect(shownFrom([...many, { place: 451 }], from)).toBe(250);
     // Forgotten since: the next one takes its place.
-    expect(shownFrom(many.filter(item => item.seq !== from), from)).toBe(250);
+    expect(shownFrom(many.filter(item => item.place !== from), from)).toBe(250);
     expect(older(many, 250)).toBe(51);
     expect(older(many, 50)).toBe(1);
 });

@@ -69,7 +69,18 @@ describe('a Deployment is failing', () => {
         expect(failing(past, last + 1)).toBe(true);
         past.start(last + 2, 'web', web);
         expect(open(past, last + 10, web))
-            .toEqual([{ name: 'web', at: last, reason: 'boom', failing: true }]);
+            .toEqual([{
+                name: 'web', at: last, reason: 'boom', count: 2, since: T + 20, failing: true,
+            }]);
+    });
+
+    it('counts a series from its first failure, and a run that lasted closes it', () => {
+        const { past, last } = looping(0, 1, 2);
+        expect(open(past, last + 1, web)[0]).toMatchObject({ count: 3, since: T + 20 });
+        past.start(last + 10, 'web', web);
+        past.end(last + 310, 'web', web, 'failed');
+        expect(open(past, last + 311, web)[0])
+            .toMatchObject({ count: 1, since: last + 310, at: last + 310 });
     });
 
     it('not after one failure that it recovered from', () => {

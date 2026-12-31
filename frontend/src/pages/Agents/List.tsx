@@ -41,9 +41,6 @@ function Classes({ classes }: { classes: ClassEntry[] }) {
                         alone={alone(entry.id)} />
                 ))}
             </div>
-            <p className={styles.map}>
-                <Link className={workload.edit} to="/map">See how they are connected</Link>
-            </p>
         </section>
     );
 }
@@ -107,7 +104,14 @@ export function List({ data, answer, error }: {
         below = <HowToStart />;
     } else if (answer) {
         fact = `${classes.length} ${classes.length === 1 ? 'class' : 'classes'} in use`;
-        below = <Classes classes={classes} />;
+        below = (
+            <>
+                <Classes classes={classes} />
+                <p className={styles.map}>
+                    <Link className={workload.edit} to="/map">See how they are connected</Link>
+                </p>
+            </>
+        );
     }
     return (
         <div className={pages.columns}>

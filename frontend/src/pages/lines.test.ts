@@ -28,7 +28,7 @@ test('says what runs, pinned replicas and mixes included', () => {
 });
 
 const failed = (failing: boolean, reason: string | null = 'OSError: no\nroute') =>
-    ({ name: 'web', at: T, reason, failing });
+    ({ name: 'web', at: T, reason, count: 1, since: T, failing });
 
 test('a Deployment that keeps failing says so and why, with every replica up too', () => {
     expect(deploymentRow(web(), failed(true))).toEqual({

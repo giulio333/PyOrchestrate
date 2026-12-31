@@ -146,7 +146,8 @@ test('leads to the logs of the workload, and to those of each replica', async ({
     await expect(page.getByRole('combobox', { name: 'Agent' })).toHaveValue(longest);
     const lines = page.getByRole('log').locator('li');
     await expect(lines.first()).toBeVisible();
-    await expect(lines.filter({ hasNotText: longest })).toHaveCount(0);
+    const others = lines.filter({ hasNot: page.locator(`span[title="${longest}"]`) });
+    await expect(others).toHaveCount(0);
 });
 
 test('leads to the logs of a Job that has ended', async ({ page, console }) => {
@@ -159,13 +160,14 @@ test('leads to the logs of a Job that has ended', async ({ page, console }) => {
     await expect(page.getByRole('log')).not.toContainText('collector');
 });
 
-test('measures nothing of a replica in a thread', async ({ page, console }) => {
+test('says that a replica in a thread is not measured', async ({ page, console }) => {
     await open(page, console, 'publisher');
-    await expect(rows(page).locator('td')).toHaveText(
-        ['Thread', /^\d+ (s|min)/, 'Not measured', 'Not measured']);
+    await expect(rows(page).locator('td')).toHaveText([/^\d+ (s|min)/]);
+    await expect(page.getByText('It runs in a thread, so its CPU and memory are not measured.'))
+        .toBeVisible();
 });
 
-test('cuts a long name of a replica in the middle, and only when it has to', async ({
+test('shortens the name of a replica in the middle, and keeps its end', async ({
     page, console,
 }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -182,22 +184,23 @@ test('cuts a long name of a replica in the middle, and only when it has to', asy
             tail: tail?.textContent ?? null,
             inside: !box || (box.left >= cell.left && box.right <= cell.right + 0.5
                 && tail!.scrollWidth <= tail!.clientWidth + 1),
-            cut: !!head && head.scrollWidth > head.clientWidth,
             // Room for some of the name before the dots.
             shown: head?.getBoundingClientRect().width ?? 0,
         };
     }));
+    // Of the 32 digits after the name of the workload, those that tell the replicas apart.
+    const shortened = (name: string) => name.replace(/[0-9a-f]{24}(?=[0-9a-f]{8}$)/, '…');
     const long = async () => (await measured()).filter(item => item.title.length > 12);
     expect((await long()).length).toBeGreaterThanOrEqual(2);
     for (const width of [900, 390]) {
         await page.setViewportSize({ width, height: 900 });
         for (const item of await long()) {
             expect(item, `at ${width} px`).toMatchObject({
-                text: item.title, tail: item.title.slice(-8), inside: true, cut: true,
+                text: shortened(item.title), tail: item.title.slice(-8), inside: true,
             });
             expect(item.shown, `at ${width} px`).toBeGreaterThanOrEqual(40);
         }
-        for (const item of await measured()) expect(item.text).toBe(item.title);
+        for (const item of await measured()) expect(item.text).toBe(shortened(item.title));
         // At 900 px all the columns are still in sight; a phone scrolls the table.
         if (width === 900) {
             expect(await page.getByRole('table').evaluate(table =>

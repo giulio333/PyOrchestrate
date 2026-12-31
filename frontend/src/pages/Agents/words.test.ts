@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { LifeCycleStep } from '../../api/types';
 import { ANSWER, described, failed, sampler } from './fake';
 import {
-    agentHref, classesNote, classNote, connections, currentClass, explained, firstParagraph, kindOf, lastPart,
+    agentHref, classesNote, classNote, currentClass, explained, firstParagraph, kindOf, lastPart,
     isRunning, lifeGroups, listed, loopReplaced, namedAmong, notYet, orderClasses, outcome,
     outline, place, revisionWord, signMeans, spans,
 } from './words';
@@ -38,7 +38,7 @@ test('the outcome is the worst level alone', () => {
     expect(outcome(made('A', 'mistake', 'warning', 'tip'))).toEqual({ state: '1 mistake', tone: 'bad' });
     expect(outcome(made('A', 'warning', 'warning', 'tip'))).toEqual({ state: '2 warnings', tone: 'plain' });
     expect(outcome(made('A', 'tip'))).toEqual({ state: '1 tip', tone: 'moving' });
-    expect(outcome(made('A'))).toEqual({ state: 'Nothing found', tone: 'moving' });
+    expect(outcome(made('A'))).toEqual({ state: 'No mistakes', tone: 'moving' });
     expect(outcome(failed())).toEqual({ state: 'Cannot be described', tone: 'bad' });
 });
 
@@ -87,59 +87,6 @@ test('where something is written', () => {
 const used = (...names: string[]) =>
     names.map(name => ({ name, type: 'deployment' as const, current: true }));
 const old = (name: string) => ({ name, type: 'deployment' as const, current: false });
-const lines = (changes: Partial<typeof ANSWER>) =>
-    connections({ instance: 'x', classes: [], services: [], routes: [], ...changes })
-        .map(({ route, service, workload, missing, older, entry }) =>
-            [route, service, workload, entry?.name ?? '', missing && 'missing', older && 'older']
-                .filter(item => item !== false));
-
-test('a path goes from the Route to the class, the Routes first', () => {
-    const classes = [
-        { ...made('Alone'), workloads: used('zeta', 'alone') },
-        { ...made('Api'), workloads: used('api') },
-        { ...made('Inner'), workloads: used('inner') },
-    ];
-    expect(lines({
-        classes,
-        services: [{ name: 'inner', workload: 'inner' }, { name: 'front', workload: 'api' }],
-        routes: [{ address: '/status', service: 'front', capabilities: ['status'] }],
-    })).toEqual([
-        ['/status', 'front', 'api', 'Api'],
-        ['', 'inner', 'inner', 'Inner'],
-        ['', '', 'alone', 'Alone'],
-        ['', '', 'zeta', 'Alone'],
-    ]);
-});
-
-test('two Routes to a Service are two paths', () => {
-    const routes = ['/a', '/b'].map(address => ({ address, service: 'front', capabilities: [] }));
-    expect(lines({
-        classes: [{ ...made('Api'), workloads: used('api') }],
-        services: [{ name: 'front', workload: 'api' }], routes,
-    })).toEqual([['/a', 'front', 'api', 'Api'], ['/b', 'front', 'api', 'Api']]);
-});
-
-test('a path that leads nowhere says where it breaks', () => {
-    expect(lines({
-        services: [{ name: 'front', workload: 'gone' }],
-        routes: [{ address: '/lost', service: 'ghost', capabilities: [] }],
-    })).toEqual([
-        ['/lost', 'No Service', '', '', 'missing'],
-        ['', 'front', 'No workload', '', 'missing'],
-    ]);
-});
-
-test('during a rollout the older class has a row of its own, after the new one', () => {
-    const classes = [
-        { ...made('Before'), workloads: [old('api')] },
-        { ...made('After'), workloads: used('api') },
-    ];
-    expect(lines({ classes, services: [{ name: 'front', workload: 'api' }] })).toEqual([
-        ['', 'front', 'api', 'After'],
-        ['', 'front', 'api', 'Before', 'older'],
-    ]);
-    expect(lines({ classes })).toEqual([['', '', 'api', 'After'], ['', '', 'api', 'Before', 'older']]);
-});
 
 test('the class of a workload is the one it has now', () => {
     const classes = [

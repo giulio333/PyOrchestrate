@@ -53,8 +53,9 @@ test('a failure does not hide why it does not start again', () => {
     past.start(T - 20, 'api', api);
     past.end(T - 10, 'api', api, 'failed');
     const group = arrange(buildRuns(past.events, []), [api])[0]!;
-    const { note, tone } = deploymentNote(group, api, T);
-    expect(note).toMatch(/^api failed at .*\. Waiting: db is not ready, migrate has not ended$/);
+    const { note, tone, more } = deploymentNote(group, api, T);
+    expect(note).toBe('boom');
+    expect(more).toMatch(/^Failed at .*\. Waiting: db is not ready, migrate has not ended$/);
     expect(tone).toBe('bad');
 });
 
