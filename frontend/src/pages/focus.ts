@@ -21,7 +21,8 @@ export function moveFocus(to: HTMLElement | null, options?: FocusOptions): void 
     to?.focus({ ...options, focusVisible: byKeys });
 }
 
-export const focusHeading = () => moveFocus(document.querySelector('h1'));
+export const focusHeading = (options?: FocusOptions) =>
+    moveFocus(document.querySelector('h1'), options);
 
 /** Nothing has it: what did is gone, or never took it. */
 export function focusLost(): boolean {

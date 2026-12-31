@@ -63,12 +63,70 @@ h1 {
     overflow-wrap: anywhere;
 }
 
-/* From one page to another: the name of a workload becomes the title. */
-::view-transition-group(*),
-::view-transition-old(*),
-::view-transition-new(*) {
+/*
+ * From one page to another: the old one leaves, the name of a workload goes to where the
+ * title is, and the new one comes. One after the other, or two pages are read at once.
+ */
+@keyframes page-out {
+    to { opacity: 0; }
+}
+
+@keyframes page-in {
+    from { opacity: 0; }
+}
+
+::view-transition-group(*) {
     animation-duration: var(--time-page);
-    animation-timing-function: var(--ease-settle);
+    animation-timing-function: var(--ease-travel);
+}
+
+::view-transition-old(*) {
+    animation: page-out calc(var(--time-page) * 0.3) linear both;
+}
+
+::view-transition-new(*) {
+    animation: page-in calc(var(--time-page) * 0.5) linear calc(var(--time-page) * 0.4) both;
+}
+
+/* The header is the same on every page: it stays, wherever the page was scrolled to. */
+::view-transition-group(header),
+::view-transition-new(header) {
+    animation: none;
+}
+
+::view-transition-old(header) {
+    display: none;
+}
+
+/* Of the two pictures of the name only that of the title is shown: it is the larger one,
+   and stays sharp. */
+::view-transition-old(workload-name) {
+    animation: none;
+}
+
+::view-transition-new(workload-name) {
+    display: none;
+}
+
+/* The class says that it goes to the title. It weighs nothing: these come after. */
+::view-transition-old(workload-name.title) {
+    display: none;
+}
+
+::view-transition-new(workload-name.title) {
+    display: block;
+    animation: none;
+}
+
+/* The other is out of the page, or is not there. */
+::view-transition-old(workload-name):only-child {
+    display: block;
+    animation: page-out calc(var(--time-page) * 0.3) linear both;
+}
+
+::view-transition-new(workload-name):only-child {
+    display: block;
+    animation: page-in calc(var(--time-page) * 0.5) linear calc(var(--time-page) * 0.4) both;
 }
 
 /* The content is at most width-page wide; the margins at the sides come on top. */
