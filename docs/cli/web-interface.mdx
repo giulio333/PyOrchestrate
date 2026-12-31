@@ -107,8 +107,16 @@ address of the console, and the other open tabs follow.
 The heading counts the agents that run, with one line under it: the workloads with an
 open failure, each a link to its page, else what is changing (replicas starting, waiting for a free worker slot
 or for [another workload](/learn/orchestrator/dependencies), or stopping, a rollout), else
-how many Jobs failed, else `All workloads are fine`. Beside the time range is how many
-worker slots are in use, and how many replicas and Jobs wait for one.
+how many Jobs failed, else `All workloads are fine`.
+
+The small drawing beside the title shows the whole system over the time range: the line is
+how many agents ran, and each red mark under it is a failure, longer when there were more
+together. When the orchestrator is younger than the range, the drawing starts with its first
+run. Move over it, or reach it with Tab and use the arrow keys, and the title tells that
+moment: `42 agents at 14:09`, and what failed or changed then. The words next to it count
+the worker slots in use, the replicas and Jobs that wait for one, the failures, and the
+changes: what started, stopped, was replaced or ended, one for each row of
+[History](#history).
 
 Each workload has one row: its sign, its name, its runs on the
 [timeline](#read-the-timeline) and its state. The sign of a Deployment is a ring of its
@@ -450,8 +458,8 @@ Until the stop it goes with has come, a start is told as a start.
 What other Deployments and Jobs do in between separates nothing: two Deployments
 rolled out together, as after a change of the ConfigMap they both read, are two
 lines, each in the place of its first event. A Job always has a line of its own, and
-one that was run again has those of each run. The latest events of the Overview are
-the same lines.
+one that was run again has those of each run. The changes that the Overview counts are
+these lines, all but those of a failure.
 
 A Deployment that fails again and again for the same reason is one line, with the starts
 between its failures: `checkout failed 20 times since 22:03, Exception: Unknown Error`.

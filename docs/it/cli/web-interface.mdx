@@ -105,8 +105,15 @@ altre schede aperte si adeguano.
 Il titolo conta gli agent in esecuzione, con una riga sotto: i workload con un errore ancora
 aperto, ognuno con il link alla sua pagina, altrimenti ciò che sta cambiando (repliche in avvio, in attesa di uno slot worker libero o di
 [un altro workload](/it/learn/orchestrator/dependencies), o in arresto, un rollout), altrimenti quanti Job sono falliti, altrimenti `All workloads are fine`.
-Accanto all'intervallo di tempo c'è quanti slot worker sono in uso, e quante repliche e quanti Job
-ne aspettano uno.
+
+Il piccolo grafico accanto al titolo mostra tutto il sistema nell'intervallo di tempo: la linea è
+quanti agent erano in esecuzione, e ogni segno rosso sotto è un errore, più lungo se ce n'è stato
+più di uno insieme. Quando l'orchestrator è più giovane dell'intervallo, il grafico parte dalla sua
+prima esecuzione. Passaci sopra, oppure raggiungilo con Tab e usa le frecce, e il titolo racconta
+quel momento: `42 agents at 14:09`, e che cosa è fallito o cambiato allora. Le parole accanto
+contano gli slot worker in uso, le repliche e i Job che ne aspettano uno, gli errori e i
+cambiamenti: ciò che è partito, si è fermato, è stato sostituito o è terminato, uno per ogni riga di
+[History](#history).
 
 Ogni workload ha una riga: il suo segno, il nome, le sue esecuzioni sulla
 [timeline](#leggere-la-timeline) e lo stato. Il segno di un Deployment è un anello con le repliche
@@ -441,7 +448,8 @@ Finché non arriva l'arresto corrispondente, un avvio è raccontato come un avvi
 Ciò che nel frattempo fanno altri Deployment e Job non separa nulla: due Deployment con un rollout
 contemporaneo, come dopo una modifica della ConfigMap che leggono entrambi, sono due righe, ciascuna
 al posto del suo primo evento. Un Job ha sempre una riga propria, e un Job rieseguito ha quelle di
-ogni esecuzione. Gli ultimi eventi della pagina Overview sono le stesse righe.
+ogni esecuzione. I cambiamenti contati nella pagina Overview sono queste righe, tranne quelle di un
+errore.
 
 Un Deployment che continua a fallire per lo stesso motivo è una sola riga, con gli avvii tra un errore
 e l'altro: `checkout failed 20 times since 22:03, Exception: Unknown Error`. Sta al posto dell'ultimo
