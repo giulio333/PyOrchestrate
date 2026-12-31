@@ -21,7 +21,7 @@ const GATEWAY_PORT = 8001;
 
 const PAGES = [
     {
-        name: 'overview', path: '/', height: 1232,
+        name: 'overview', path: '/', height: 884,
         shows: (page: Page) => page.getByText('cleanup failed at'),
     },
     {
