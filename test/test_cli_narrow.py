@@ -1,7 +1,6 @@
 """Real commands on a terminal of 60 columns, with long names."""
 
 import os
-import pty
 import re
 import select
 import subprocess
@@ -10,11 +9,14 @@ import time
 import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, ServiceSpec
+from test.processes import needs_pty, pty
 from test.test_agent_classes_command import running
 from test.test_cli_complete import Stock
 from test.test_cli_live import cli
 from test.test_cli_tables import Breaks, Waits
 from test.test_workload_lifecycle import wait_for
+
+pytestmark = needs_pty
 
 LONG = "temperature-sensor-of-the-north-garden-zone"
 

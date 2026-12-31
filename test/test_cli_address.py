@@ -1,7 +1,6 @@
 """Which orchestrator the CLI talks to, and what it says when there is none."""
 
 import json
-import signal
 import socket
 import subprocess
 import sys
@@ -14,6 +13,7 @@ from PyOrchestrate import _cli_address
 from PyOrchestrate._cli_address import Address, answers, find_address
 from PyOrchestrate.cli import CLIApplication
 from test import submitting
+from test.processes import interrupt, interruptible
 from PyOrchestrate import AgentTemplate, DeploymentSpec
 from test.test_agent_classes_command import running
 from test.test_cli_tables import Waits
@@ -150,10 +150,10 @@ def test_ctrl_c_while_it_looks_for_the_orchestrator_is_silent(here, free_port):
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
-        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+        **interruptible(),
     )
     time.sleep(0.6)
-    process.send_signal(signal.SIGINT)
+    interrupt(process)
     assert process.communicate(timeout=10) == ("", "")
     assert process.returncode == 130
 

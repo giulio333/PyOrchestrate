@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- On Windows a command whose output nobody reads any more, as in
+  `pyorchestrate logs | select -First 1`, ends silently with exit code 1, as on Linux and
+  macOS. It ended with a traceback and exit code 120.
+
 - On Windows the program of a `ProgramProcessAgent`, with what it started, ends when the
   process of its agent ends, also by force. The program could go on after a shutdown that had
   terminated its agent, with nobody to stop it. See

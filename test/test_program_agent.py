@@ -27,6 +27,7 @@ from PyOrchestrate.core.agent.running_program import RunningProgram, is_alive
 from PyOrchestrate.core.attempt import AttemptOutcome
 from PyOrchestrate.core.logs.line import TEXT_LIMIT
 from PyOrchestrate.core.logs.store import LogQuery
+from test.processes import KILL, WINDOWS, end_group, needs_groups, needs_signals
 from test.program_agent_runner import WAIT, RunsInProcess, RunsInThread
 from test.test_agent_classes_command import running
 from test.test_agent_logs import messages
@@ -204,10 +205,10 @@ def test_a_program_that_does_not_exist_says_so(engine, programs):
     job = end_of(engine)
 
     assert job.result is OutcomeKind.FAILED
-    assert job.reason == (
-        "RuntimeError: the program cannot start: "
-        "[Errno 2] No such file or directory: 'no-such-program'"
-    )
+    why = "[Errno 2] No such file or directory: 'no-such-program'"
+    if WINDOWS:
+        why = "[WinError 2] The system cannot find the file specified"
+    assert job.reason == f"RuntimeError: the program cannot start: {why}"
 
 
 class RunsNothing(ProgramThreadAgent):
@@ -228,6 +229,7 @@ def test_a_command_that_is_not_a_list_says_so(engine, command):
     )
 
 
+@needs_signals
 def test_a_signal_that_ends_the_program_has_its_name(engine, programs):
     code = "os.kill(os.getpid(), signal.SIGKILL)"
     engine.apply(programs.job(RunsInThread, code))
@@ -326,6 +328,7 @@ _DEAF = f"{IGNORE}; tell('child'); time.sleep(600)"
 DEAF_CHILD = f"start({_DEAF!r})"
 
 
+@needs_signals
 @both
 def test_a_program_that_ignores_the_stop_is_killed_with_its_child(programs, agent):
     code = f"{IGNORE}; {DEAF_CHILD}; {WAIT}"
@@ -340,6 +343,7 @@ def test_a_program_that_ignores_the_stop_is_killed_with_its_child(programs, agen
         assert "The program did not end in 1 s: killed" in messages(engine)
 
 
+@needs_groups
 def test_a_child_that_ignores_the_stop_is_killed_too(programs):
     code = f"{DEAF_CHILD}; {WAIT}"
     with running(agent_stop_timeout=2) as engine:
@@ -352,6 +356,7 @@ def test_a_child_that_ignores_the_stop_is_killed_too(programs):
         programs.check_none_is_left()
 
 
+@needs_groups
 def test_a_child_has_the_time_to_end_after_its_program(engine, programs):
     child = """
 def tidy(*_):
@@ -374,7 +379,13 @@ time.sleep(600)
     assert programs.told("tidy")
 
 
-@both
+@pytest.mark.parametrize(
+    "agent",
+    [
+        pytest.param(RunsInProcess, id="process"),
+        pytest.param(RunsInThread, id="thread", marks=needs_groups),
+    ],
+)
 def test_what_a_program_leaves_running_ends_with_it(engine, programs, agent):
     code = f"start({WAIT!r})\nwhile not (folder / 'waiting').exists(): time.sleep(0.01)"
     engine.apply(programs.job(agent, code))
@@ -383,6 +394,7 @@ def test_what_a_program_leaves_running_ends_with_it(engine, programs, agent):
     programs.check_none_is_left()
 
 
+@needs_groups
 def test_the_last_words_of_a_child_are_logged(engine, programs):
     child = """
 parent = os.getppid()
@@ -409,7 +421,7 @@ print('too late')
 tell('spoken')
 """
     leaving = "start_new_session=True"
-    if sys.platform == "win32" and agent is RunsInProcess:
+    if WINDOWS and agent is RunsInProcess:
         # A program of a thread has no job to leave, and Windows may refuse the flag.
         leaving = "creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB"
     code = f"""
@@ -458,6 +470,7 @@ class Outcomes(list[AttemptOutcome]):
         pass
 
 
+@needs_groups
 @pytest.mark.parametrize(
     "code, expected", [(0, OutcomeKind.SUCCEEDED), (3, OutcomeKind.CANCELLED)]
 )
@@ -507,7 +520,7 @@ def test_the_program_of_a_terminated_agent_ends_too(engine, programs, before):
     programs.check_none_is_left()
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="elsewhere the program goes on")
+@pytest.mark.skipif(not WINDOWS, reason="elsewhere the program goes on")
 def test_a_killed_agent_takes_its_program_and_the_children_with_it(engine, programs):
     child = "tell('child'); time.sleep(600)"
     engine.apply(programs.job(RunsInProcess, f"start({child!r}); {WAIT}"))
@@ -535,7 +548,7 @@ def test_a_signal_that_python_does_not_notice_is_not_lost(programs, moment):
     assert (ended.stdout, ended.stderr) == (f"ended with {-signal.SIGTERM}\n", "")
 
 
-@pytest.mark.skipif(os.name != "posix", reason="there os.kill() ends this very process")
+@needs_signals
 def test_a_termination_while_the_program_starts_ends_it(programs):
     received: list[int] = []
     before = signal.signal(signal.SIGTERM, lambda number, _: received.append(number))
@@ -584,20 +597,20 @@ def orchestrator_of(programs: Programs, method: str, agent: str) -> Iterator[int
         wait_for(lambda: programs.told("waiting"), 60)
         yield process.pid
     finally:
-        with suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, signal.SIGKILL)
+        end_group(process)
         process.communicate()
 
 
 @pytest.mark.parametrize("method", METHODS)
 def test_a_killed_orchestrator_takes_the_program_of_a_process_with_it(programs, method):
     with orchestrator_of(programs, method, "process") as pid:
-        os.kill(pid, signal.SIGKILL)
+        os.kill(pid, KILL)
 
         # Before the half of the stop timeout after which it would be killed.
         programs.check_none_is_left()
 
 
+@needs_signals
 @pytest.mark.parametrize("name", ["SIGHUP", "SIGTERM"])
 def test_a_signal_to_everybody_ends_the_program_too(programs, name):
     """As a terminal that closes does, or systemd when it stops a unit."""
@@ -610,7 +623,7 @@ def test_a_signal_to_everybody_ends_the_program_too(programs, name):
 def test_a_killed_orchestrator_leaves_the_program_of_a_thread(programs):
     """What the page of the agent warns of."""
     with orchestrator_of(programs, METHODS[0], "thread") as pid:
-        os.kill(pid, signal.SIGKILL)
+        os.kill(pid, KILL)
         wait_for(lambda: len(programs.alive()) == 1)
 
         time.sleep(2)  # The program of a process would have ended by now.
@@ -618,6 +631,7 @@ def test_a_killed_orchestrator_leaves_the_program_of_a_thread(programs):
         program.kill()
 
 
+@needs_groups
 def test_a_group_of_which_nobody_has_waited_for_the_end_is_over():
     ended = subprocess.Popen([sys.executable, "-c", ""], start_new_session=True)
     try:

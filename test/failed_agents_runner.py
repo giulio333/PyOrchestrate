@@ -13,10 +13,12 @@ from PyOrchestrate import DeploymentSpec, JobSpec, Orchestrator, RunMode
 from PyOrchestrate.agent import BaseProcessAgent
 from PyOrchestrate.utilities.logguru import LoggerFactory
 
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)  # On Windows any signal kills.
+
 
 class Killed(BaseProcessAgent):
     def execute(self) -> None:
-        os.kill(os.getpid(), signal.SIGKILL)
+        os.kill(os.getpid(), KILL)
 
 
 class Exits(BaseProcessAgent):

@@ -4,7 +4,6 @@ from collections.abc import Callable, Iterator
 from itertools import islice
 import json
 import re
-import signal
 import subprocess
 import sys
 
@@ -23,6 +22,7 @@ from PyOrchestrate.agent import BaseThreadAgent
 from PyOrchestrate.cli import CLIApplication
 from PyOrchestrate.core.utilities.command_handler import CommandHandler
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
+from test.processes import interrupt, interruptible
 from test.test_agent_classes_command import running
 from test.test_workload_lifecycle import wait_for
 
@@ -303,12 +303,11 @@ def test_ctrl_c_ends_following_without_a_traceback(engine):
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
-        # A shell makes what it runs in the background ignore it.
-        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+        **interruptible(),
     )
     assert process.stdout is not None
     process.stdout.readline()
-    process.send_signal(signal.SIGINT)
+    interrupt(process)
 
     _, errors = process.communicate(timeout=10)
     assert (process.returncode, errors) == (0, "")

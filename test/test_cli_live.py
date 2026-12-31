@@ -1,10 +1,8 @@
 """The commands that go on until Ctrl+C: `stats`, and `--watch`."""
 
 import os
-import pty
 import re
 import select
-import signal
 import subprocess
 import sys
 import time
@@ -15,6 +13,7 @@ from PyOrchestrate import AgentTemplate, DeploymentSpec, Orchestrator
 from PyOrchestrate._cli_screen import plain_text
 from PyOrchestrate._cli_tables import renderable
 from PyOrchestrate.cli import ArgumentParser, CLIApplication
+from test.processes import interrupt, interruptible, needs_pty, pty
 from test.test_agent_classes_command import running
 from test.test_cli_tables import Waits
 from test.test_workload_lifecycle import wait_for
@@ -33,10 +32,6 @@ def cli(engine: Orchestrator, *args: str) -> list[str]:
     return [*command, "--socket", engine.config.command_zmq_address]
 
 
-def default_interrupt() -> None:
-    signal.signal(signal.SIGINT, signal.SIG_DFL)
-
-
 # The cursor goes back up, and the agent is drawn again. Counting its name would not do:
 # `ps` has it twice in one drawing.
 REDRAWN = re.compile(r"\x1b\[\d*A.*sensor", re.DOTALL)
@@ -51,7 +46,7 @@ def redrawn_on_a_terminal(engine: Orchestrator, *args: str) -> str:
         stdout=theirs,
         stderr=theirs,
         env={**os.environ, "TERM": "xterm-256color", "COLUMNS": "100"},
-        preexec_fn=default_interrupt,
+        **interruptible(),
     )
     os.close(theirs)
     output, deadline = b"", time.monotonic() + 15
@@ -60,7 +55,7 @@ def redrawn_on_a_terminal(engine: Orchestrator, *args: str) -> str:
             assert time.monotonic() < deadline, output.decode(errors="ignore")
             if select.select([terminal], [], [], 0.1)[0]:
                 output += os.read(terminal, 4096)
-        process.send_signal(signal.SIGINT)
+        interrupt(process)
         # To the end, however long it takes to react.
         while select.select([terminal], [], [], 10)[0]:
             try:
@@ -79,6 +74,7 @@ def redrawn_on_a_terminal(engine: Orchestrator, *args: str) -> str:
     return output.decode()
 
 
+@needs_pty
 @pytest.mark.parametrize(
     "args", [("stats", "--interval", "0.2"), ("status", "--watch"), ("ps", "--watch")]
 )
@@ -96,7 +92,7 @@ def test_a_pipe_keeps_every_refresh(engine):
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
-        preexec_fn=default_interrupt,
+        **interruptible(),
     )
     assert process.stdout is not None
     seen: list[str] = []
@@ -104,7 +100,7 @@ def test_a_pipe_keeps_every_refresh(engine):
         line = process.stdout.readline()
         assert line, process.communicate()
         seen.append(line)
-    process.send_signal(signal.SIGINT)
+    interrupt(process)
     _, errors = process.communicate(timeout=10)
 
     assert "\x1b" not in "".join(seen)

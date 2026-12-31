@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from copy import deepcopy
+import json
 from pathlib import Path
 from threading import Event
 from typing import Any
@@ -24,6 +25,9 @@ from PyOrchestrate.manifest.runtime import ManifestConflict, runtime_of
 from PyOrchestrate.manifest.yaml_loader import ManifestError
 from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
 from test.test_workload_lifecycle import wait_for
+
+Y_TEXT = json.dumps(str(Path("/y")))
+"""How `Path("/y")` is described: on Windows its slash is another."""
 
 
 class Download(BaseThreadAgent):
@@ -368,7 +372,7 @@ def test_the_settings_of_a_job_made_in_code_are_kept(start):
     ended(engine)
     described = runtime_of(engine).describe()
     assert described["code_only"] == [
-        {"path": ["jobs", "job", "config", "path"], "text": '"/y"'},
+        {"path": ["jobs", "job", "config", "path"], "text": Y_TEXT},
         {"path": ["jobs", "job", "plugin"], "text": None},
     ]
     document = document_of(engine)
@@ -484,7 +488,7 @@ def test_taking_over_with_changes_says_both(start):
     assert rows(result) == [("job", "job", "update", detail)]
     assert engine.workload("job").runs_started == 1
     assert runtime_of(engine).describe()["code_only"] == [
-        {"path": ["jobs", "job", "config", "path"], "text": '"/y"'}
+        {"path": ["jobs", "job", "config", "path"], "text": Y_TEXT}
     ]
     engine.run_job("job")
     assert ended(engine).result.value == "succeeded"
@@ -717,7 +721,7 @@ def test_a_job_with_code_settings_is_applied_back_on_another_day(start, tomorrow
     assert rows(apply(engine, document)) == []
     assert document_of(engine)["jobs"]["job"]["config"] == {"url": "z"}
     assert runtime_of(engine).describe()["code_only"] == [
-        {"path": ["jobs", "job", "config", "path"], "text": '"/y"'}
+        {"path": ["jobs", "job", "config", "path"], "text": Y_TEXT}
     ]
 
 
@@ -843,7 +847,7 @@ def test_a_job_of_a_program_is_read_by_name(start):
             "start": "manual",
         },
         "code_only": [
-            {"path": ["jobs", "job", "config", "path"], "text": '"/y"'},
+            {"path": ["jobs", "job", "config", "path"], "text": Y_TEXT},
             {"path": ["jobs", "job", "plugin"], "text": None},
         ],
     }

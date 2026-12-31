@@ -1,12 +1,11 @@
 """`pyorchestrate validate` and `run`, as real processes on real ports."""
 
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 import json
 import multiprocessing
 import os
 from pathlib import Path
-import signal
 import socket
 import subprocess
 import sys
@@ -14,12 +13,22 @@ import time
 import urllib.error
 import urllib.request
 
+import psutil
 import pytest
 
 from PyOrchestrate.client import request
 from PyOrchestrate.manifest.commands import load_agents
 from PyOrchestrate.manifest.yaml_loader import ManifestError
-from test.submitting import free_port
+from test.processes import (
+    ask_to_end,
+    end_group,
+    family,
+    interrupt,
+    interrupt_group,
+    interruptible,
+    kill_all,
+)
+from test.submitting import TEMPORARY, free_port
 from test.test_workload_lifecycle import wait_for
 
 pytestmark = pytest.mark.slow
@@ -180,19 +189,22 @@ def running(
             stderr=stderr,
             text=True,
             start_new_session=True,
+            **interruptible(),
         )
+    left: list[psutil.Process] = []
     try:
         yield process
     finally:
         if process.poll() is None:
-            process.send_signal(signal.SIGTERM)
+            left = family(process)
+            ask_to_end(process)
             try:
                 process.wait(20)
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
-        with suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, signal.SIGKILL)  # agents left by a failure
+        end_group(process)  # agents left by a failure
+        kill_all(left)
         assert process.stdout is not None
         process.stdout.close()
 
@@ -243,6 +255,7 @@ def example_copy(tmp_path: Path, gateway_port: int) -> Path:
     text = EXAMPLE.read_text()
     assert "port: 8001" in text and "min_free_percent: 10.0" in text
     text = text.replace("port: 8001", f"port: {gateway_port}")
+    text = text.replace("path: /tmp", f"path: {json.dumps(TEMPORARY)}")
     path = tmp_path / "app.yaml"
     path.write_text(text.replace("min_free_percent: 10.0", "min_free_percent: 100.0"))
     return path
@@ -377,7 +390,7 @@ def test_run_starts_a_process_agent_of_a_package(tmp_path):
     ) as process:
         assert first_line(process) == "Manifest started"
         wait_ready(port, "workers", 1)
-        process.send_signal(signal.SIGINT)
+        interrupt(process)
         assert process.wait(20) == 0
 
 
@@ -471,7 +484,7 @@ def test_agents_are_loaded_from_app_dir(tmp_path):
     ) as process:
         assert first_line(process) == "Manifest started"
         wait_ready(port, "workers", 1)
-        process.send_signal(signal.SIGINT)
+        interrupt(process)
         assert process.wait(20) == 0
 
 
@@ -498,7 +511,7 @@ def test_example_manifest_starts_gateway_and_shuts_down(tmp_path):
         again = run_cli("apply", "-f", example, "--socket", f"tcp://127.0.0.1:{port}")
         assert again.stdout == "No changes (generation 1)\n", again.stderr
 
-        for route, path in (("system", "/"), ("temp", "/tmp")):
+        for route, path in (("system", "/"), ("temp", TEMPORARY)):
             call = urllib.request.Request(
                 f"http://127.0.0.1:{gateway_port}/disk/{route}",
                 json.dumps({"capability": "status", "arguments": {}}).encode(),
@@ -509,7 +522,7 @@ def test_example_manifest_starts_gateway_and_shuts_down(tmp_path):
             # The path is set in each Deployment, the threshold in the ConfigMap.
             assert reading["path"] == path and reading["low"] is True
 
-        process.send_signal(signal.SIGTERM)
+        ask_to_end(process)
         assert process.wait(20) == 0
     assert_bindable(port)
     assert_bindable(gateway_port)
@@ -540,7 +553,7 @@ def test_forked_agent_that_ignores_the_stop_is_still_terminated(tmp_path):
     ) as process:
         assert first_line(process) == "Manifest started"
         wait_ready(port, "workers", 1)
-        process.send_signal(signal.SIGTERM)
+        ask_to_end(process)
         # Past the cooperative wait, the engine sends SIGTERM to the agent.
         assert process.wait(30) == 0
 
@@ -562,7 +575,7 @@ def test_ctrl_c_in_a_terminal_lets_process_agents_stop(tmp_path, monkeypatch, me
         # The agent has reached the wait on its stop event.
         wait_for((folder / "waiting").exists, timeout=30)
         # A terminal signals the whole foreground group, agents included.
-        os.killpg(process.pid, signal.SIGINT)
+        interrupt_group(process)
         assert process.wait(20) == 0
     assert (folder / "stopped").exists()
     # on_stop() runs in the engine: only this tells that the agent was not killed.
@@ -579,7 +592,7 @@ def test_surviving_agent_makes_run_exit_with_an_error(tmp_path):
     ) as process:
         assert first_line(process) == "Manifest started"
         wait_ready(port, "workers", 1)
-        process.send_signal(signal.SIGTERM)
+        ask_to_end(process)
         assert process.wait(25) == 1
 
 
@@ -637,7 +650,7 @@ def test_run_of_jobs_only_runs_them_and_stays_up(tmp_path):
         wait_status(port, "later", result="succeeded", runs_started=1)
         time.sleep(0.5)
         assert process.poll() is None
-        process.send_signal(signal.SIGTERM)
+        ask_to_end(process)
         assert process.wait(20) == 0
     assert "Warning: " not in (tmp_path / "errors").read_text()
 
@@ -660,7 +673,7 @@ def test_run_warns_of_the_jobs_nobody_can_run(tmp_path, commands, with_port, why
     options = ("--command-port", str(port)) if with_port else ()
     with running(*JOBS_ARGS, *options, cwd=folder, errors=errors) as process:
         assert first_line(process) == "Manifest started"
-        process.send_signal(signal.SIGTERM)
+        ask_to_end(process)
         assert process.wait(20) == 0
     lines = [ln for ln in errors.read_text().splitlines() if "Warning: " in ln]
     assert lines == [f"Warning: {why}, so nobody can run these Jobs: later, other"]

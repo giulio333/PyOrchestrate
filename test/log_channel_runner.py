@@ -21,6 +21,7 @@ from PyOrchestrate.core.logs.outlet import logs_for
 from PyOrchestrate.core.logs.store import LogQuery, MemoryLogStore
 
 ROUNDS = 8
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)  # On Windows any signal kills.
 FLOOD = 20_000
 
 
@@ -105,7 +106,7 @@ def kill(collector: LogCollector, store: GatedStore) -> object:
     for number in range(ROUNDS):
         victim = start(forever, collector, f"victim-{number}")
         wait_until(lambda: received(store, victim.name) > 500)
-        os.kill(victim.pid, signal.SIGKILL)
+        os.kill(victim.pid, KILL)
         victim.join()
         start(once, collector, f"next-{number}").join(10)
         heard += wait_until(lambda: received(store, f"next-{number}") == 1, 3)

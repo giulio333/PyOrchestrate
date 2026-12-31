@@ -4,19 +4,19 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 import json
 from pathlib import Path
-import signal
 import subprocess
 import time
 import urllib.request
 
+import psutil
 import pytest
 
 from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, Orchestrator
 from PyOrchestrate.client import request
+from test.processes import ask_to_end, interrupt
 from test.submitting import free_port
 from test.test_manifest_cli import (
     EXAMPLE_AGENTS,
-    ROOT,
     WORKER,
     example_copy,
     first_line,
@@ -112,7 +112,7 @@ def test_run_and_apply_use_the_default_files(tmp_path):
         result = run_cli("apply", "--socket", f"tcp://127.0.0.1:{port}", cwd=tmp_path)
         assert result.returncode == 0, result.stderr
         wait_ready(port, "workers", 2)
-        process.send_signal(signal.SIGINT)
+        interrupt(process)
         assert process.wait(20) == 0
 
 
@@ -312,7 +312,7 @@ def test_sigterm_during_a_rollout_exits_cleanly(tmp_path):
             timeout=5,
         )["data"]
         assert len(status["instance_revisions"]) == 2  # still rolling
-        app.process.send_signal(signal.SIGTERM)
+        ask_to_end(app.process)
         assert app.process.wait(20) == 0
         deadline = time.monotonic() + 5
         while alive(pids) and time.monotonic() < deadline:
@@ -327,10 +327,4 @@ def agent_pids(port: int) -> set[int]:
 
 
 def alive(pids: set[int]) -> set[int]:
-    listed = subprocess.run(
-        ["ps", "-o", "pid=", "-p", ",".join(map(str, pids))],
-        capture_output=True,
-        text=True,
-        cwd=ROOT,
-    )
-    return {int(line) for line in listed.stdout.split()}
+    return {pid for pid in pids if psutil.pid_exists(pid)}

@@ -14,6 +14,7 @@ from PyOrchestrate import AgentTemplate, DeploymentSpec, Orchestrator, RunMode
 from PyOrchestrate.core.agent import BaseProcessAgent
 
 REPLICAS = 5
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)  # On Windows any signal kills.
 
 
 class Waiter(BaseProcessAgent):
@@ -40,7 +41,7 @@ def main(method: str, action: str) -> None:
     for agent in orchestrator.memory.agents:
         pid = agent.instance.pid
         assert pid is not None
-        os.kill(pid, signal.SIGKILL)
+        os.kill(pid, KILL)
     # Dead by now, and most likely not yet noticed by the runtime monitor.
     time.sleep(0.006)
     if action == "scale":

@@ -14,6 +14,7 @@ from PyOrchestrate.core.plugins.com import (
     ZeroMQSocketPlugin,
     SocketType,
 )
+from test.processes import WINDOWS
 from test.submitting import free_address
 
 
@@ -686,7 +687,8 @@ class TestContextOwnership(unittest.TestCase):
         # is held for the lifetime of the process, so nothing ever collected
         # them.
         process = psutil.Process()
-        before = process.num_fds()
+        opened = process.num_handles if WINDOWS else process.num_fds
+        before = opened()
 
         pollers = [ZeroMQPoller() for _ in range(32)]
         for poller in pollers:
@@ -696,7 +698,7 @@ class TestContextOwnership(unittest.TestCase):
         # A descriptor from an earlier test being reaped shifts the count
         # either way, so the assertion is on the order of magnitude rather
         # than on equality: the leak grew it by one per poller.
-        self.assertLess(process.num_fds() - before, len(pollers) // 4)
+        self.assertLess(opened() - before, len(pollers) // 4)
 
     def test_poller_context_survives_finalize(self):
         # A context handed to the poller is the caller's, exactly as it is for

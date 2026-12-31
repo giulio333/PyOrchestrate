@@ -40,6 +40,9 @@ from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
 from test.submitting import free_port
 from test.test_workload_lifecycle import wait_for
 
+Y_TEXT = json.dumps(str(Path("/y")))
+"""How `Path("/y")` is described: on Windows its slash is another."""
+
 TOKEN = "MANIFEST_TEST_TOKEN"
 
 
@@ -288,7 +291,7 @@ def test_code_only_parts_are_listed_and_survive_a_change(start):
     engine = start(PLAIN, *CODE_ROUTES, min_ready_time=0.5)
     services_of_every_kind(engine)
     expected = {
-        ("deployments", "app", "config", "path"): '"/y"',
+        ("deployments", "app", "config", "path"): Y_TEXT,
         ("deployments", "app", "config", "ratio"): "5",
         ("deployments", "app", "config", "loose"): "4",
         ("deployments", "app", "plugin"): None,
@@ -683,7 +686,9 @@ def test_a_lost_value_of_any_type_is_described(start):
     refs = {"target": ConfigMapRef("shared", "target")}
     engine.apply(DeploymentSpec("app", AgentTemplate(Loose, config_refs=refs), 1))
     engine.remove_config_map("shared")
-    assert code_only(engine) == {("deployments", "app", "config", "target"): '"/data"'}
+    assert code_only(engine) == {
+        ("deployments", "app", "config", "target"): json.dumps(str(Path("/data")))
+    }
     assert runtime_of(engine).apply(document_of(engine)).changes == ()
 
 
