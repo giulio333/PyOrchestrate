@@ -20,6 +20,7 @@ from PyOrchestrate.client import request
 from PyOrchestrate.manifest.commands import load_agents
 from PyOrchestrate.manifest.yaml_loader import ManifestError
 from test.processes import (
+    WINDOWS,
     ask_to_end,
     end_group,
     family,
@@ -558,6 +559,12 @@ def test_forked_agent_that_ignores_the_stop_is_still_terminated(tmp_path):
         assert process.wait(30) == 0
 
 
+@pytest.mark.xfail(
+    WINDOWS,
+    reason="on Windows Ctrl+C interrupts the process agents too, as the docs say",
+    raises=AssertionError,
+    strict=True,
+)
 @pytest.mark.parametrize("method", ["spawn", "fork"])
 def test_ctrl_c_in_a_terminal_lets_process_agents_stop(tmp_path, monkeypatch, method):
     if method not in multiprocessing.get_all_start_methods():

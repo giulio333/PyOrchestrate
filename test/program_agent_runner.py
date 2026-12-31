@@ -59,8 +59,9 @@ class RunsInThread(ProgramThreadAgent):
 
 
 def main(method: str, flavour: str, folder: str) -> None:
-    for number in (signal.SIGTERM, signal.SIGHUP):  # Ignored under nohup.
-        signal.signal(number, signal.SIG_DFL)
+    if sys.platform != "win32":
+        for number in (signal.SIGTERM, signal.SIGHUP):  # Ignored under nohup.
+            signal.signal(number, signal.SIG_DFL)
     multiprocessing.set_start_method(method)
     agent = {"process": RunsInProcess, "thread": RunsInThread}[flavour]
     config = Orchestrator.Config(

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- On Windows Ctrl+C ends `Orchestrator.join()`, and the `with` block of an orchestrator. The
+  main program did not notice it, and went on until it was killed.
+
 - On Windows a command whose output nobody reads any more, as in
   `pyorchestrate logs | select -First 1`, ends silently with exit code 1, as on Linux and
   macOS. It ended with a traceback and exit code 120.

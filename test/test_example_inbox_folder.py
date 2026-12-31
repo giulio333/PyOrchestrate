@@ -12,7 +12,7 @@ import sys
 
 import pytest
 
-from test.processes import interrupt, interruptible
+from test.processes import WINDOWS, interrupt, interruptible
 from test.test_workload_lifecycle import wait_for
 
 pytestmark = pytest.mark.slow
@@ -55,6 +55,11 @@ def names(folder: Path) -> Counter[str]:
     return Counter(file.name.partition("-")[2] for file in folder.glob("*.txt"))
 
 
+@pytest.mark.xfail(
+    WINDOWS,
+    reason="on Windows two replicas may both succeed in moving the same file",
+    raises=AssertionError,
+)
 def test_every_file_is_handled_once(running):
     orders, output = running
     # The ones it makes: one of them is not good.

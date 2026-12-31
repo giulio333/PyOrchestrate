@@ -214,7 +214,7 @@ def test_arguments_reach_the_project(tmp_path):
         *("demo", "python", "looping", True, "read_only", 5560), full=False
     )
     assert contents(tmp_path / "apps" / "demo") == render(chosen)
-    assert "cd apps/demo\n" in result.stdout
+    assert f"cd {Path('apps/demo')}\n" in result.stdout
     assert "python starter.py\n" in result.stdout
 
 
