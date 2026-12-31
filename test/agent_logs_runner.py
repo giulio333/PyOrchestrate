@@ -5,6 +5,7 @@ import sys
 
 from PyOrchestrate import JobSpec, Orchestrator
 from PyOrchestrate.utilities.logguru import LoggerFactory
+from test.submitting import socket_address
 from test.test_agent_logs import BreakingProcess, BreakingThread, SpeakingProcess
 
 
@@ -13,7 +14,7 @@ def main(allowed: str, folder: str) -> None:
     LoggerFactory.set_defaults(log_path=folder)
     engine = Orchestrator(
         Orchestrator.Config(
-            command_zmq_address=f"ipc://{folder}/command", allowed_commands={allowed}
+            command_zmq_address=socket_address(folder), allowed_commands={allowed}
         )
     )
     engine.start()

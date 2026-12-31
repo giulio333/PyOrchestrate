@@ -16,7 +16,7 @@ from PyOrchestrate.core.utilities.command_handler import (
     CommandPermissions,
 )
 from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
-from test.submitting import TEMPORARY
+from test.submitting import TEMPORARY, socket_address
 from test.test_rollout import Server
 from test.test_workload_lifecycle import Finite, wait_for
 
@@ -44,7 +44,7 @@ def running(**options: object) -> Iterator[Orchestrator]:
             Orchestrator.Config(
                 run_mode=RunMode.DAEMON,
                 command_zmq_address=settings.pop(
-                    "command_zmq_address", f"ipc://{directory}/command"
+                    "command_zmq_address", socket_address(directory)
                 ),
                 **settings,
             )

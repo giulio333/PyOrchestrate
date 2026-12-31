@@ -13,7 +13,7 @@ from PyOrchestrate.core.orchestrator.call_ledger import Caller
 from PyOrchestrate.core.orchestrator.service_call import ServiceCall, WaitingReply
 
 TEMPORARY = "/tmp" if os.name == "posix" else tempfile.gettempdir()
-"""Where a socket of `ipc://` has a path short enough: that of macOS is too long."""
+"""Where the path of a socket of `ipc://` is short enough: that of macOS is too long."""
 
 # With `-n` each worker has a block of these ports for itself, so that one found free
 # stays so until its test listens on it. They are below the ports of
@@ -40,6 +40,13 @@ def free_port() -> int:
                 continue
         return port
     raise RuntimeError("no free port")
+
+
+def socket_address(folder: str, name: str = "command") -> str:
+    """An address in a folder, or a free port on Windows, which has no `ipc://`."""
+    if os.name == "posix":
+        return f"ipc://{folder}/{name}"
+    return free_address()
 
 
 def free_address() -> str:
