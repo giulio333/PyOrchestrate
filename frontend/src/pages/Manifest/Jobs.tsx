@@ -6,6 +6,7 @@ import { focusLost } from '../focus';
 import pages from '../Overview.module.css';
 import { Adder } from './Adder';
 import { DependsOn } from './Dependencies';
+import { Description } from './Description';
 import { isOnlyDrafted } from './draft';
 import { jobAttempts, lookUp, removeJob, setString, setText } from './edits';
 import { placeOf } from './entries';
@@ -43,6 +44,7 @@ function Job({ live, view, name, workload }: {
                     Remove Job
                 </Action>
             )}>
+            <Description {...of} />
             <AgentField {...of} />
             <Row>
                 <SwitchField path={path('start')} label="Start" name={`${name} start`} value={start}

@@ -172,6 +172,7 @@ def workload_fields(workload: Data) -> RenderableType:
     runs = workload.get("runs_started")
     return fields(
         {
+            "Description": workload.get("description"),
             "Type": workload["workload_type"].capitalize(),
             "Replicas": "" if job else replicas,
             "Revision": revisions or workload["template_revision"],

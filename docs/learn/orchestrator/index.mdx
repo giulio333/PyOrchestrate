@@ -72,6 +72,7 @@ These calls refer to workloads already applied to a running orchestrator. An acc
 When the time is over it raises `TimeoutError`, with the reason if it is known.
 
 To start a workload only when others are ready or done, use [`depends_on`](/learn/orchestrator/dependencies).
+To say what it is for, give it a [`description`](/learn/orchestrator/deployments#say-what-a-workload-is-for).
 
 To share non-sensitive configuration values between agents, use a [ConfigMap](/learn/orchestrator/config-maps). The guide explains how to bind its values to a template.
 

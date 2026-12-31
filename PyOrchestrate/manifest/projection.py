@@ -127,6 +127,10 @@ def _set_in_code(path: tuple[str, ...], declaration: Declaration) -> list[CodeOn
     return found
 
 
+def _about(description: str | None) -> _Document:
+    return {} if description is None else {"description": description}
+
+
 def _deployment(
     item: AcceptedDeployment,
     agent: str,
@@ -148,7 +152,7 @@ def _deployment(
         ]
         base = base or AgentTemplate(item.agent_class)
         base = replace(base, config=with_settings(item.agent_class, lost, base.config))
-    entry: _Document = {"agent": agent, "replicas": item.replicas}
+    entry = _about(item.description) | {"agent": agent, "replicas": item.replicas}
     if declaration.values:
         entry["config"] = deepcopy(dict(declaration.values))
     if usable:
@@ -167,7 +171,7 @@ def _job(item: AcceptedJob, agent: str) -> _Document:
     Job must not use an old value in silence.
     """
     declaration = item.declaration
-    entry: _Document = {"agent": agent}
+    entry = _about(item.description) | {"agent": agent}
     if declaration.values:
         entry["config"] = deepcopy(dict(declaration.values))
     if declaration.refs:

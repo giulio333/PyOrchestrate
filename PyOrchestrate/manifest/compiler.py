@@ -307,12 +307,32 @@ def _deployment(
 ) -> tuple[DeploymentSpec, PreparedSpec]:
     path = f"deployments.{name}"
     entry = _fields(
-        value, path, ("agent", "replicas"), ("config", "configRefs", "dependsOn")
+        value,
+        path,
+        ("agent", "replicas"),
+        ("config", "configRefs", "dependsOn", "description"),
     )
     template = _template(entry, path, agents, base, opaque)
     replicas = _integer(entry["replicas"], f"{path}.replicas", 0)
-    spec = DeploymentSpec(name, template, replicas, _depends_on(entry, path))
+    spec = DeploymentSpec(
+        name,
+        template,
+        replicas,
+        _depends_on(entry, path),
+        description=_description(entry, path),
+    )
     return spec, _prepare(spec, path, maps)
+
+
+def _description(entry: Mapping[str, object], path: str) -> str | None:
+    """Read what a workload is for, without the newline a YAML block ends with."""
+    if "description" not in entry:
+        return None
+    where = f"{path}.description"
+    text = _string(entry["description"], where).strip()
+    if not text:
+        raise ManifestError(f"{where}: must not be empty")
+    return text
 
 
 def _depends_on(entry: Mapping[str, object], path: str) -> tuple[str, ...]:
@@ -395,7 +415,7 @@ def _job(
         value,
         path,
         ("agent",),
-        ("config", "configRefs", "maxAttempts", "start", "dependsOn"),
+        ("config", "configRefs", "maxAttempts", "start", "dependsOn", "description"),
     )
     old = running.jobs.get(name) if running is not None else None
     base, opaque = (
@@ -407,6 +427,7 @@ def _job(
     attempts = _integer(entry.get("maxAttempts", 1), f"{path}.maxAttempts", 1)
     start = _start(entry.get("start", "auto"), f"{path}.start")
     depends_on = _depends_on(entry, path)
+    description = _description(entry, path)
     # What the entry says, never worked out from the Config: a default may be the date.
     values = _config_values(entry.get("config", {}), f"{path}.config")
     refs = dict(template.config_refs or {})
@@ -417,7 +438,9 @@ def _job(
         or old.declaration.refs != refs
         or not same_values(old.declaration.values, values)
     ):
-        spec = JobSpec(name, template, attempts, start, depends_on)
+        spec = JobSpec(
+            name, template, attempts, start, depends_on, description=description
+        )
         ready = _prepare(spec, path, maps)
         assert ready.declaration is not None
         return _CompiledJob(
@@ -425,9 +448,18 @@ def _job(
         )
     # As applied: built again it may count as edited without being so.
     spec = replace(
-        old.source, max_attempts=attempts, start=start, depends_on=depends_on
+        old.source,
+        max_attempts=attempts,
+        start=start,
+        depends_on=depends_on,
+        description=description,
     )
-    if (attempts, start, depends_on) != (old.max_attempts, old.start, old.depends_on):
+    if (attempts, start, depends_on, description) != (
+        old.max_attempts,
+        old.start,
+        old.depends_on,
+        old.description,
+    ):
         ready = _prepare(spec, path, maps)
         return _CompiledJob(spec, replace(ready, declaration=old.declaration))
     # What is wrong with a Job already must not block the other changes.

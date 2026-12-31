@@ -96,7 +96,7 @@ Enable `--allow-control` to expose Deployment scaling, running and cancelling Jo
 |---|---|---|
 | `list_agents` | `ps` | Registered agents with their type, state and configuration |
 | `agent_status` | `status` | One agent's status, or the orchestrator's when no name is given |
-| `list_workloads` | `list_workloads` | Accepted Deployments and Jobs |
+| `list_workloads` | `list_workloads` | Accepted Deployments and Jobs, with [what each is for](/learn/orchestrator/deployments#say-what-a-workload-is-for) |
 | `workload_status` | `workload_status` | Snapshot for a named workload |
 | `reported_state` | `reported_state` | What the agents [report about their work](/learn/agents/reported-state), of all workloads or of one |
 | `stats` | `stats` | CPU, memory, threads and uptime per agent |
@@ -123,7 +123,7 @@ Stopping is asynchronous. The orchestrator tracks the attempt until the [runtime
 
 ## Capability Tools
 
-Each [capability](/learn/agents/capabilities) of a Service becomes a tool named `<service>__<capability>` — for the [garden example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/services/example_capabilities.py), `sensors__moisture` and `valve__open`. The tool's description is the capability's `description`, followed by its [expected errors](/learn/agents/expected-errors), and its input schema is the schema generated from the method's annotations. Calling it sends `invoke` to the orchestrator, which picks a free replica, and returns the capability's result as JSON text. There is one tool however many replicas run.
+Each [capability](/learn/agents/capabilities) of a Service becomes a tool named `<service>__<capability>` — for the [garden example](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/services/example_capabilities.py), `sensors__moisture` and `valve__open`. The tool's description is the capability's `description`, followed by the one of the workload behind the Service, if it has one, and by the [expected errors](/learn/agents/expected-errors). With it the model can tell apart two Services whose workloads run the same class. The input schema is the one generated from the method's annotations. Calling it sends `invoke` to the orchestrator, which picks a free replica, and returns the capability's result as JSON text. There is one tool however many replicas run.
 
 - **Names.** Every character outside `[A-Za-z0-9_-]` becomes `_`. A name longer than 64 characters, or one already taken — by a fixed tool or by an earlier capability — is skipped, with a warning on stderr.
 - **Which Services.** All of them, or those named with `--service`. The option limits what the model sees, not what can be called: the command interface does not check who calls. A workload without a Service has no tool.
@@ -134,7 +134,7 @@ Each [capability](/learn/agents/capabilities) of a Service becomes a tool named 
 The server asks the orchestrator for its capabilities every time the client lists the tools. If the orchestrator does not answer, or refuses the `capabilities` command, only the fixed tools are listed and a warning is written on stderr.
 
 <Note>
-MCP clients usually read the tool list once, when they connect. Reconnect the client to discover the tools of a Service registered after that. More or fewer replicas change nothing in the list. After a [rollout](/learn/orchestrator/deployments), a tool already listed uses the new timeout, and is refused if it now has side effects and the server runs without `--allow-control`.
+MCP clients usually read the tool list once, when they connect. Reconnect the client to discover the tools of a Service registered after that, or a new description. More or fewer replicas change nothing in the list. After a [rollout](/learn/orchestrator/deployments), a tool already listed uses the new timeout, and is refused if it now has side effects and the server runs without `--allow-control`.
 </Note>
 
 ## Permissions

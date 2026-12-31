@@ -26,11 +26,25 @@ with Orchestrator(enable_command_interface=False) as orchestrator:
 
 `apply()` imposta il numero desiderato e il template. Senza `replicas` il numero è 1. Usa `scale(name, replicas)` per cambiare solo il numero di repliche. Riducendolo a zero, le partenze in sospeso vengono revocate e ai tentativi ammessi viene richiesto un arresto cooperativo. Usa `RunMode.DAEMON` se il motore deve rimanere disponibile per successive richieste di scaling anche quando è inattivo.
 
+## Dire a cosa serve un workload
+
+Un Deployment e un Job accettano una `description` facoltativa:
+
+```python
+orchestrator.apply(
+    DeploymentSpec("workers", Worker, description="Resizes the uploaded pictures.")
+)
+```
+
+La mostrano l'[interfaccia web](/it/cli/web-interface) e `workload-status`. Il [server MCP](/it/cli/mcp-server) la dà a un modello di AI, che altrimenti ha solo un nome per scegliere quale Deployment scalare o quale Job eseguire. La docstring della classe dice cosa fa l'agent. La descrizione dice a cosa serve questo workload, e conta quando più workload usano la stessa classe.
+
+Una nuova descrizione non riavvia nulla. Non metterci segreti: può leggerla ogni client dell'orchestrator.
+
 ## Revisioni del template
 
 L'aggiornamento di una [ConfigMap](/it/learn/orchestrator/config-maps) pubblica i valori per la successiva applicazione esplicita. Un `apply` del Deployment che modifica il template effettivo crea una nuova revisione. Le istanze esistenti, comprese quelle in coda o in attesa di retry, mantengono la revisione originale e continuano a contare rispetto al numero desiderato. Le nuove istanze usano la revisione corrente. Per portare alla revisione corrente anche quelle esistenti, richiedi un rollout.
 
-Ogni workload parte con `spec_version=1` e `template_revision=1`. Una modifica al numero desiderato incrementa la versione della specifica. Una modifica al template incrementa entrambi i numeri. Modificare insieme numero e template incrementa la versione della specifica una sola volta. Riapplicare un template equivalente con lo stesso numero di repliche mantiene invariati entrambi. Lo snapshot riporta anche `instance_revisions` in ordine di revisione, comprese le istanze in coda, in avvio, attive, in arresto e in attesa di retry.
+Ogni workload parte con `spec_version=1` e `template_revision=1`. Una modifica al numero desiderato, o una nuova descrizione, incrementa la versione della specifica. Una modifica al template incrementa entrambi i numeri. Modificare insieme numero e template incrementa la versione della specifica una sola volta. Riapplicare un template equivalente con lo stesso numero di repliche mantiene invariati entrambi. Lo snapshot riporta anche `instance_revisions` in ordine di revisione, comprese le istanze in coda, in avvio, attive, in arresto e in attesa di retry.
 
 ## Distribuire una revisione
 

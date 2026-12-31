@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `DeploymentSpec` and `JobSpec` take a `description`, and so do the Deployments and Jobs of a
+  manifest: what the workload is for, for whoever reads it. The web console shows it on the
+  page of the workload and edits it on the Manifest page, `pyorchestrate workload-status`
+  prints it, and the snapshots and the answer of `capabilities` have it. The MCP server gives
+  it to the model with the workloads and with each capability, which tells apart two Services
+  whose workloads run the same class. A new description restarts nothing. See
+  [Say what a workload is for](https://pyorchestrate.mintlify.app/learn/orchestrator/deployments#say-what-a-workload-is-for).
+
 - On Windows the `cd` that `pyorchestrate create` suggests works in the command prompt too, for
   a project inside another directory. It had single quotes, which the prompt does not know.
 

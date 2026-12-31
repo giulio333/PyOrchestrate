@@ -31,6 +31,25 @@ change the target alone. Scaling to zero revokes pending starts and requests
 cooperative stop for admitted attempts. Use `RunMode.DAEMON` if the engine
 should stay available for later scale requests while idle.
 
+## Say what a workload is for
+
+A Deployment and a Job take an optional `description`:
+
+```python
+orchestrator.apply(
+    DeploymentSpec("workers", Worker, description="Resizes the uploaded pictures.")
+)
+```
+
+The [web interface](/cli/web-interface) and `workload-status` show it. The
+[MCP server](/cli/mcp-server) gives it to an AI model, which otherwise has only a name to
+choose which Deployment to scale or which Job to run. The docstring of the class says what
+the agent does. The description says what this workload is for, which counts when several
+run the same class.
+
+A new description restarts nothing. Keep secrets out of it: every client of the
+orchestrator can read it.
+
 ## Template revisions
 
 Updating a [ConfigMap](/learn/orchestrator/config-maps) publishes values for the next explicit apply. A
@@ -41,7 +60,7 @@ New instances use the current revision. To move the existing ones too, request a
 rollout.
 
 Each workload starts at `spec_version=1` and `template_revision=1`. A target
-change increments the spec version. A template change increments both numbers.
+change, or a new description, increments the spec version. A template change increments both numbers.
 Changing the target and template together increments the spec version once.
 Reapplying an equivalent template at the same target preserves both numbers.
 The snapshot also reports `instance_revisions` in revision order, including

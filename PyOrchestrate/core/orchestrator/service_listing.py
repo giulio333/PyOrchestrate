@@ -37,9 +37,10 @@ def list_services(
         name: The only Service to tell of, or None for all.
 
     Returns:
-        ``services``, each with its ``name``, ``workload``, ``replicas`` and
-        ``capabilities``. Without a name also ``without_service``: the workloads whose
-        capabilities nobody can call, as no Service leads to them.
+        ``services``, each with its ``name``, ``workload``, the ``description`` of that
+        workload or None, ``replicas`` and ``capabilities``. Without a name also
+        ``without_service``: the workloads whose capabilities nobody can call, as no
+        Service leads to them.
 
     Raises:
         KeyError: If no Service has this name.
@@ -51,6 +52,7 @@ def list_services(
         for item in orchestrator._controller.classes_in_use
         if item.current
     }
+    about = {item.name: item.description for item in orchestrator.workloads()}
     chosen = sorted(services) if name is None else [services[name].name]
     told = []
     for service in chosen:
@@ -60,6 +62,7 @@ def list_services(
             {
                 "name": service,
                 "workload": workload,
+                "description": about.get(workload),
                 "replicas": [
                     {
                         "name": item.entry.name,

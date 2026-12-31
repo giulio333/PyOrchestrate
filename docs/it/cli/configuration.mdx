@@ -255,7 +255,8 @@ Every Deployment is ready
 Per un Job l'ultima colonna dice che cosa gli succede: `starts now` (parte ora),
 `waits to be run` (aspetta di essere eseguito), `used by the next run` (vale dalla prossima
 esecuzione) o `stops the current run` (ferma quella in corso). Per un `dependsOn` cambiato
-dice `depends on db and migrate`, o `depends on nothing` (non dipende da nulla).
+dice `depends on db and migrate`, o `depends on nothing` (non dipende da nulla), e per una
+`description` cambiata `description changed` o `description removed` (tolta).
 
 `apply` richiede `orchestrator.commands` con `allow: development`; il preset predefinito
 `production` lo rifiuta. Non accetta `--agents`: il processo in esecuzione controlla il
@@ -282,6 +283,7 @@ errato della riga di comando.
 | `deployments.NAME.replicas` | Avvia o arresta repliche, e prevale su uno `scale` precedente |
 | `deployments.NAME.agent`, `config`, `configRefs` | [Rollout](/it/learn/orchestrator/deployments#distribuire-una-revisione): le repliche vengono sostituite una alla volta. Con una sola replica c'è una breve interruzione |
 | `deployments.NAME.dependsOn`, `jobs.NAME.dependsOn` | Vale subito per ciò che non è ancora partito. Nessun rollout |
+| `deployments.NAME.description`, `jobs.NAME.description` | Si vede subito. Nulla viene riavviato |
 | `jobs.NAME` aggiunto | Parte subito, o aspetta di essere eseguito con `start: manual` |
 | `jobs.NAME`, qualsiasi altro campo | Vale dalla prossima esecuzione. Non parte nulla, e un'esecuzione in corso finisce com'era partita. `start` conta solo quando il Job viene aggiunto |
 | `jobs.NAME` rimosso | La sua esecuzione in corso viene fermata |
@@ -367,11 +369,12 @@ altrimenti conserva il valore dell'host predefinito.
 | `deployments.NAME.config` | Valori per i campi della `Config` dell'agent, per nome di campo. Gli altri campi mantengono il valore predefinito della classe |
 | `deployments.NAME.configRefs` | Campi che prendono il valore da una ConfigMap: `FIELD: {configMap: NAME}`. La chiave è il nome del campo; aggiungi `key: KEY` quando è diversa. Un campo non può essere anche in `config` |
 | `deployments.NAME.dependsOn` | Nomi dei Deployment e dei Job da [aspettare](#dichiarare-le-dipendenze). Nessuno per impostazione predefinita |
+| `deployments.NAME.description` | [A cosa serve il Deployment](/it/learn/orchestrator/deployments#dire-a-cosa-serve-un-workload), come testo non vuoto. Nessuna per impostazione predefinita. Non metterci segreti |
 | `jobs.NAME` | `agent` è obbligatorio |
 | `jobs.NAME.config`, `configRefs` | Come per un Deployment. Un riferimento a una ConfigMap che non c'è più resta, e il Job non si può eseguire finché non torna |
 | `jobs.NAME.maxAttempts` | Quanti tentativi fa un'esecuzione, `1` per impostazione predefinita |
 | `jobs.NAME.start` | `auto`, il valore predefinito, o `manual` |
-| `jobs.NAME.dependsOn` | Come per un Deployment |
+| `jobs.NAME.dependsOn`, `description` | Come per un Deployment |
 | `services.NAME.workload` | Il Deployment dietro il Service. Non può essere un Job |
 | `gateway.port` | Porta HTTP su `127.0.0.1`, `8001` per impostazione predefinita; `0` ne sceglie una libera |
 | `gateway.routes` | Ogni Route richiede `path`, `service` e `capabilities`. Da un manifest non si possono esporre capability con effetti collaterali |

@@ -756,4 +756,5 @@ class WorkloadController:
                 if any(item.key is None for item in instances)
                 else ()
             ),
+            spec.description,
         )

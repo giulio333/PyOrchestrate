@@ -335,6 +335,9 @@ in its last attempt, `null` when it reported none and for a Deployment.
 starting now, each with `name` and `reason`, such as `is not ready` or `failed`. It is
 empty when nothing has to start.
 
+`description` is [what the workload is for](/learn/orchestrator/deployments#say-what-a-workload-is-for),
+`null` when nobody wrote it.
+
 The command names used on the transport and in permissions are
 `list_workloads`, `workload_status`, `scale_workload`, `cancel_job` and `run_job`.
 
@@ -538,7 +541,7 @@ CAPABILITY  EXPECTED ERROR  MEANING
 take        out_of_stock    There are fewer pieces than asked.
 ```
 
-JSON output carries, for each Service, `name`, `workload`, its `replicas` and its `capabilities`, each of these with `name`, `description`, `side_effects`, `timeout`, `input_schema`, `output_schema` and `errors`. `without_service` is there only when no Service was given:
+JSON output carries, for each Service, `name`, `workload`, the `description` of that workload or `null`, its `replicas` and its `capabilities`, each of these with `name`, `description`, `side_effects`, `timeout`, `input_schema`, `output_schema` and `errors`. `without_service` is there only when no Service was given:
 
 ```json
 {
@@ -546,6 +549,7 @@ JSON output carries, for each Service, `name`, `workload`, its `replicas` and it
     {
       "name": "sensors",
       "workload": "sensors",
+      "description": "Reads the sensors of the garden.",
       "replicas": [
         {"name": "sensors", "state": "running", "ready": true, "busy": false}
       ],

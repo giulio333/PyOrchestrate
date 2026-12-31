@@ -253,7 +253,8 @@ Every Deployment is ready
 
 For a Job the last column says what happens to it: `starts now`, `waits to be run`,
 `used by the next run` or `stops the current run`. For a changed `dependsOn` it says
-`depends on db and migrate`, or `depends on nothing`.
+`depends on db and migrate`, or `depends on nothing`, and for a changed `description`
+`description changed` or `description removed`.
 
 `apply` needs `orchestrator.commands` with `allow: development`; the default
 `production` preset refuses it. It does not take `--agents`: the running process
@@ -281,6 +282,7 @@ command-line usage.
 | `deployments.NAME.replicas` | Starts or stops replicas, and overrides an earlier `scale` |
 | `deployments.NAME.agent`, `config`, `configRefs` | [Rollout](/learn/orchestrator/deployments#roll-out-a-revision): the replicas are replaced one at a time. With a single replica there is a short interruption |
 | `deployments.NAME.dependsOn`, `jobs.NAME.dependsOn` | Counts at once for what has not started yet. No rollout |
+| `deployments.NAME.description`, `jobs.NAME.description` | Shown at once. Nothing is restarted |
 | `jobs.NAME` added | Runs at once, or waits to be run with `start: manual` |
 | `jobs.NAME`, any other field | Used by the next run. Nothing starts, and an open run ends as it started. `start` counts only when the Job is added |
 | `jobs.NAME` removed | Its open run is stopped |
@@ -365,11 +367,12 @@ computes a field from another, such as a URL from a host, compute it in the agen
 | `deployments.NAME.config` | Values for the fields of the agent's `Config`, by field name. Other fields keep the class default |
 | `deployments.NAME.configRefs` | Fields that take their value from a ConfigMap: `FIELD: {configMap: NAME}`. The key is the field name; add `key: KEY` when it differs. A field cannot be in `config` too |
 | `deployments.NAME.dependsOn` | Names of the Deployments and Jobs to [wait for](#declare-dependencies). None by default |
+| `deployments.NAME.description` | [What the Deployment is for](/learn/orchestrator/deployments#say-what-a-workload-is-for), as text that is not empty. None by default. Keep secrets out of it |
 | `jobs.NAME` | `agent` is required |
 | `jobs.NAME.config`, `configRefs` | As for a Deployment. A reference to a ConfigMap that is gone stays, and the Job cannot run until it is back |
 | `jobs.NAME.maxAttempts` | How many attempts a run makes, `1` by default |
 | `jobs.NAME.start` | `auto`, the default, or `manual` |
-| `jobs.NAME.dependsOn` | As for a Deployment |
+| `jobs.NAME.dependsOn`, `description` | As for a Deployment |
 | `services.NAME.workload` | The Deployment behind the Service. It cannot be a Job |
 | `gateway.port` | HTTP port on `127.0.0.1`, `8001` by default; `0` picks a free one |
 | `gateway.routes` | Each Route requires `path`, `service` and `capabilities`. Capabilities with side effects cannot be exposed from a manifest |

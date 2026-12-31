@@ -242,14 +242,17 @@ class _CapabilityServer(MCPServer[Any]):
                     )
                     continue
                 seen.add(name)
-                tools.append(_capability_tool(name, spec))
+                tools.append(_capability_tool(name, spec, service))
                 targets[name] = _Target(service["name"], spec["name"])
         return tools, targets
 
 
-def _capability_tool(name: str, spec: Dict[str, Any]) -> Tool:
-    """Describe one capability as an MCP tool."""
+def _capability_tool(name: str, spec: Dict[str, Any], service: Dict[str, Any]) -> Tool:
+    """Describe one capability of a Service as an MCP tool."""
     description = spec.get("description")
+    # Two Services of the same class have the same capabilities: this tells them apart.
+    if about := service.get("description"):
+        description = f"{description}\n\nService {service['name']}: {about}"
     if errors := spec.get("errors"):
         listed = "\n".join(f"- {told_error(error)}" for error in errors)
         description = f"{description}\n\nExpected errors:\n{listed}"
@@ -283,8 +286,9 @@ def create_server(
     answer, only the fixed tools are listed. A capability with side effects is
     listed only with ``allow_control``. A name that is too long, or already
     taken, is skipped with a warning logged on stderr. The orchestrator chooses the
-    replica that answers. Calling a capability tool waits for the longer of
-    ``timeout`` and twice the capability's own timeout plus five seconds: the time to
+    replica that answers. The description of the workload behind a Service, if it has
+    one, follows that of each capability. Calling a capability tool waits for the longer
+    of ``timeout`` and twice the capability's own timeout plus five seconds: the time to
     find a free replica, and the time to run.
 
     Args:
@@ -360,12 +364,12 @@ def create_server(
 
     @server.tool(name="list_workloads", annotations=_READ_ONLY)
     def list_workloads() -> Dict[str, Any]:
-        """List the accepted Deployments and Jobs."""
+        """List the accepted Deployments and Jobs, with their descriptions."""
         return send("list_workloads")
 
     @server.tool(name="workload_status", annotations=_READ_ONLY)
     def workload_status(name: str) -> Dict[str, Any]:
-        """Return a workload's desired state, execution status and template revisions."""
+        """Return a workload's description, desired state, status and revisions."""
         return send("workload_status", [name])
 
     @server.tool(name="reported_state", annotations=_READ_ONLY)

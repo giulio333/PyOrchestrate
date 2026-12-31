@@ -51,6 +51,7 @@ function Title({ workload, runs, group, read, now }: {
             </Headline>
             {more && <p className={`${styles.edited} ${styles.more}`}>{more}</p>}
             {edited && <p className={styles.edited}>{edited}</p>}
+            {workload.description && <p className={styles.purpose}>{workload.description}</p>}
         </>
     );
 }
@@ -78,7 +79,7 @@ function Loaded({ data, live, workload }: {
             <main>
                 <Title workload={workload} runs={runs} group={group} read={run}
                     now={clock.engine} />
-                <div className={`${pages.range} ${styles.above}`}>
+                <div className={styles.above}>
                     <Choice label="Time range" options={RANGES} value={range.value}
                         onChange={choose} />
                     <Link className={styles.edit} to={logsHref({ workload: workload.name })}>

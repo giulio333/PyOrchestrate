@@ -225,6 +225,16 @@ describe('a row of a Job', () => {
             change('job', 'download', 'update', effect))[0]).toMatchObject({ fields: [], effect });
     });
 
+    test('tells a new description by its words, once', () => {
+        const effect = 'description changed';
+        expect(rows(withJob({}), withJob({ description: 'Gets the file.' }),
+            change('job', 'download', 'update', effect))[0]).toMatchObject({
+            fields: [{ field: 'description', before: 'none', after: 'Gets the file.' }], effect: '',
+        });
+        expect(rows(withJob(null), withJob({ description: 'Gets the file.' }),
+            change('job', 'download', 'update', effect))[0]).toMatchObject({ fields: [], effect });
+    });
+
     test('says whether a new one starts, and that one goes', () => {
         const effects = (...changes: ManifestChange[]) =>
             rows(withJob({}), withJob(null), ...changes)
