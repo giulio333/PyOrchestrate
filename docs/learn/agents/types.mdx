@@ -12,6 +12,7 @@ Choose the built-in agent that matches the work you need to run.
 | [Periodic](/learn/agents/built-in-agents/periodicagent) | Work on a timer, with an optional iteration limit | Implement `runner()` |
 | [Async](/learn/agents/built-in-agents/asyncagent) | Many connections followed at once, with libraries that use `async` | Implement `async def routine()` |
 | [Pool](/learn/agents/built-in-agents/poolagent) | Jobs and Deployments managed by an inner orchestrator | Supply workloads in the pool configuration |
+| [Program](/learn/agents/built-in-agents/programagent) | A program that is not written in Python | Implement `command()` |
 
 ```mermaid
 graph TD
@@ -19,6 +20,7 @@ graph TD
     LoopingAgent --> PeriodicAgent
     PeriodicAgent --> PoolAgent
     BaseAgent --> AsyncAgent
+    BaseAgent --> ProgramAgent
 ```
 
 ## Thread or process

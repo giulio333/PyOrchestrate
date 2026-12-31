@@ -20,6 +20,9 @@ from PyOrchestrate.core.agent import (
     PeriodicAgent,
     PeriodicProcessAgent,
     PeriodicThreadAgent,
+    ProgramAgent,
+    ProgramProcessAgent,
+    ProgramThreadAgent,
 )
 from PyOrchestrate.core.base.exceptions import NonRecoverableException
 from PyOrchestrate.core.capabilities import CapabilityError, ServiceError, capability
@@ -42,6 +45,9 @@ __all__ = [
     "PeriodicThreadAgent",
     "PoolProcessAgent",
     "PoolThreadAgent",
+    "ProgramAgent",
+    "ProgramProcessAgent",
+    "ProgramThreadAgent",
     "capability",
     "CapabilityError",
     "ServiceError",

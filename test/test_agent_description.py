@@ -34,6 +34,8 @@ from PyOrchestrate.core.agent import (
     PeriodicThreadAgent,
     PoolProcessAgent,
     PoolThreadAgent,
+    ProgramProcessAgent,
+    ProgramThreadAgent,
 )
 from PyOrchestrate.core.agent.description import (
     NamedType,
@@ -56,6 +58,8 @@ TEMPLATES = [
     PeriodicThreadAgent,
     PoolProcessAgent,
     PoolThreadAgent,
+    ProgramProcessAgent,
+    ProgramThreadAgent,
 ]
 
 

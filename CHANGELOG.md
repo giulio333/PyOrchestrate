@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- A program that is not written in Python runs as an agent: extend `ProgramProcessAgent` or
+  `ProgramThreadAgent` and return the program and its arguments from `command()`. What it
+  prints goes to the log of the agent, an exit code other than 0 fails the attempt with the
+  code in `reason`, and a stop ends the program with the processes it started. See
+  [ProgramAgent](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/programagent)
+  and `examples/single_file/agents/example_program_agent.py`.
+
 - `AsyncProcessAgent` and `AsyncThreadAgent` are for libraries that use `async`. The work goes
   in `async def routine()`; `setup()`, `on_close()` and the capabilities are `async def` too,
   and all of them run in one `asyncio` event loop, where `call_service()` and
