@@ -24,6 +24,8 @@ export interface Part {
     offers?: string[];
     /** It is not there: turned off, never seen, not registered. */
     off: boolean;
+    /** Not in the columns: in the list under them, or under that. */
+    where?: 'list' | 'below';
     box: Box;
     mark?: { desired: number; ready: number } | JobLine['mark'];
     /** Of a Job that tells it: from 0 to 100. */
@@ -44,9 +46,10 @@ const CLIENTS: Record<string, string> = {
     'client:web_interface': 'This console', 'client:other': 'Other client',
 };
 
-type Placed = Omit<Part, 'box'>;
+/** A part before it has a place. */
+export type PartText = Omit<Part, 'box'>;
 
-function clientsOf({ clients }: MapModel, now: number): Placed[] {
+function clientsOf({ clients }: MapModel, now: number): PartText[] {
     return clients.map(({ id, seen }) => {
         const name = CLIENTS[id] ?? nameOf(id);
         const when = ago(seen, now);
@@ -58,7 +61,7 @@ function clientsOf({ clients }: MapModel, now: number): Placed[] {
 /** `:5555`; an address without a port as it is. */
 const portOf = (address: string) => /:\d+$/.exec(address)?.[0] ?? address;
 
-const doorsOf = ({ gateway, commands }: MapModel): Placed[] => [
+const doorsOf = ({ gateway, commands }: MapModel): PartText[] => [
     {
         id: 'door:gateway', kind: 'door', name: DOORS.gateway, called: DOORS.gateway,
         more: gateway === null ? 'Off' : portOf(gateway), href: '/manifest', off: gateway === null,
@@ -69,14 +72,24 @@ const doorsOf = ({ gateway, commands }: MapModel): Placed[] => [
     },
 ];
 
-const servicesOf = ({ rows }: MapModel): Placed[] => rows.flatMap(({ workload, services }) =>
-    services.map(({ name, registered }) => ({
-        id: `service:${name}`, kind: 'service' as const, name, called: `Service ${name}`,
-        more: !registered ? 'Not registered' : workload === null ? 'No workload' : '',
-        href: '/manifest', off: !registered,
-    })));
+const servicePart = (name: string, more: string, off = false): PartText => ({
+    id: `service:${name}`, kind: 'service', name, called: `Service ${name}`, more, off,
+    href: '/manifest',
+});
 
-export function workloadPart(name: string, { connections, workloads, runs, failures, now }: Told): Placed {
+const NOT_REGISTERED = 'Not registered';
+
+const servicesOf = ({ rows }: MapModel): PartText[] => rows.flatMap(({ workload, services }) =>
+    services.map(({ name, registered }) => (registered
+        ? servicePart(name, workload === null ? 'No workload' : '')
+        : servicePart(name, NOT_REGISTERED, true))));
+
+const configPart = (name: string, more = ''): PartText => ({
+    id: `config:${name}`, kind: 'config', name, called: `ConfigMap ${name}`, more, off: false,
+    href: '/manifest',
+});
+
+export function workloadPart(name: string, { connections, workloads, runs, failures, now }: Told): PartText {
     const workload = workloads.find(item => item.name === name)!;
     const id = `workload:${name}`;
     const connected = connections.workloads.find(item => item.name === name);
@@ -98,22 +111,35 @@ export function workloadPart(name: string, { connections, workloads, runs, failu
     };
 }
 
-/** From left to right and from top to bottom, as the keyboard goes through them. */
+/** Those of the list, in its order. Out of its column a ConfigMap has to say what it is. */
+export const listedOf = ({ alone }: MapModel, told: Told): PartText[] => alone.map(id => ({
+    ...(id.startsWith('config:')
+        ? configPart(nameOf(id), 'ConfigMap') : workloadPart(nameOf(id), told)),
+    where: 'list',
+}));
+
+/**
+ * From left to right and from top to bottom, as the keyboard goes through them: the
+ * columns one after the other, then the list by its rows.
+ */
 export function partsOf(model: MapModel, { boxes }: Layout, told: Told): Part[] {
-    const inOrder = (parts: Placed[]) => parts
-        .map(part => ({ ...part, box: boxes[part.id]! }))
-        .sort((a, b) => a.box.y - b.box.y);
-    const manifest = { href: '/manifest', more: '', off: false };
-    return [
+    const boxed = (parts: PartText[]): Part[] =>
+        parts.map(part => ({ ...part, box: boxes[part.id]! }));
+    const inOrder = (parts: PartText[]) => boxed(parts).sort((a, b) => a.box.y - b.box.y);
+    const columns: PartText[][] = [
         clientsOf(model, told.connections.now), doorsOf(model),
         model.routes.map(name => ({
-            id: `route:${name}`, kind: 'route' as const, name, called: `Route ${name}`, ...manifest,
+            id: `route:${name}`, kind: 'route' as const, name, called: `Route ${name}`,
+            href: '/manifest', more: '', off: false,
         })),
         servicesOf(model),
         model.rows.flatMap(({ workload }) => (workload === null ? [] : [workloadPart(workload, told)])),
-        model.configMaps.map(name => ({
-            id: `config:${name}`, kind: 'config' as const, name, called: `ConfigMap ${name}`,
-            ...manifest,
-        })),
-    ].flatMap(inOrder);
+        model.configMaps.map(name => configPart(name)),
+    ];
+    return [
+        ...columns.flatMap(inOrder),
+        ...boxed(listedOf(model, told)),
+        ...boxed(model.asked.map(name =>
+            ({ ...servicePart(name, NOT_REGISTERED, true), where: 'below' as const }))),
+    ];
 }

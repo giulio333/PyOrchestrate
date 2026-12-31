@@ -4,7 +4,7 @@ import {
     useState, useSyncExternalStore,
 } from 'react';
 
-/** The one `view-transition-name`: of the name of a workload, while pages change. */
+/** The `view-transition-name` of the name of a workload, while pages change. */
 export const MORPH = 'workload-name';
 
 const REDUCED = '(prefers-reduced-motion: reduce)';

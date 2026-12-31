@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Connections, Workload } from '../../api/types';
 import type { Failure } from '../headline';
-import { deployment, given, listed, mockup, modelOf, NOW, written } from './fake';
+import { aJob, deployment, from, given, listed, mockup, modelOf, NOW, refused, written } from './fake';
 import { layout } from './layout';
 import { partsOf } from './parts';
 
@@ -22,9 +22,27 @@ test('go from left to right, each column from the top', () => {
         'HTTP clients', 'AI assistant', 'CLI', 'This console', 'Gateway', 'Command interface',
         'Route /reports', 'Service reports', 'Service store', 'Service sensors',
         'Deployment report-workers', 'Deployment publisher', 'Deployment sensor',
-        'Deployment collector', 'Job cleanup', 'Job nightly-report', 'ConfigMap limits',
-        'ConfigMap site',
+        'Deployment collector', 'Job nightly-report', 'ConfigMap limits', 'ConfigMap site',
+        'Job cleanup',
     ]);
+});
+
+test('go through the list by its rows, and end with the names of run time', () => {
+    const connections = given({
+        services: [{ name: 'store', workload: 'publisher' }], config_maps: ['unused'],
+        workloads: [
+            aJob('nightly'), ...['f', 'e', 'd', 'c', 'b', 'a'].map(name => deployment(name)),
+            deployment('publisher'),
+        ],
+        refused: [refused(from('a'), 'archive', 404)],
+    });
+    const found = parts(connections).filter(({ where }) => where !== undefined);
+    expect(found.map(item => item.called)).toEqual([
+        ...['a', 'b', 'c', 'd', 'e', 'f'].map(name => `Deployment ${name}`),
+        'ConfigMap unused', 'Job nightly', 'Service archive',
+    ]);
+    expect(part(connections, 'config:unused')).toMatchObject({ more: 'ConfigMap' });
+    expect(part(connections, 'service:archive')).toMatchObject({ more: 'Not registered', off: true });
 });
 
 test('say what there is to know at a glance', () => {
@@ -55,6 +73,10 @@ test('a Deployment that keeps failing says so in place of its class', () => {
             .find(item => item.id === 'workload:sensor');
     expect(of(true)).toMatchObject({ more: '×1 Failing', bad: true });
     expect(of(false)).toMatchObject({ more: '×1 Agent', bad: false });
+    const alone = parts(given({ workloads: [deployment('sensor')] }), [{
+        name: 'sensor', at: NOW, reason: 'boom', count: 1, since: NOW, failing: true,
+    }]).find(item => item.id === 'workload:sensor');
+    expect(alone).toMatchObject({ more: '×1 Failing', bad: true, where: 'list' });
 });
 
 test('a Service that leads nowhere says so', () => {

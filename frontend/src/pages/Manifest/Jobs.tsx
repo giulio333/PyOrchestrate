@@ -1,9 +1,7 @@
 // The Jobs: which agent, when they start, how many attempts, and with what configuration.
 // Those that only the program manages come last, each with the button that takes it over.
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ManifestState, ManifestView, Workload } from '../../api/types';
-import { Fact } from '../../ui/Fact';
-import { Problem } from '../../ui/Labelled';
 import { focusLost } from '../focus';
 import pages from '../Overview.module.css';
 import { Adder } from './Adder';
@@ -12,8 +10,9 @@ import { isOnlyDrafted } from './draft';
 import { jobAttempts, lookUp, removeJob, setString, setText } from './edits';
 import { placeOf } from './entries';
 import styles from './Manifest.module.css';
-import { Action, Resource, Row, Section, SwitchField, TextField } from './Parts';
+import { Action, Controls, InCode, Resource, Row, Section, SwitchField, TextField } from './Parts';
 import { AgentField, options, Settings } from './Settings';
+import { ofJob } from './summaries';
 import { useDraft } from './useDraft';
 import type { Whereabouts } from './whereabouts';
 import { codeJobs, jobState, namesInUse, wasHint } from './words';
@@ -37,11 +36,11 @@ function Job({ live, view, name, workload }: {
     const path = (field: string) => ['jobs', name, field];
     const of = { live, view, section: 'jobs', name } as const;
     return (
-        <Resource name={name} place={placeOf('jobs', name)}
+        <Resource name={name} summary={ofJob(item)} place={placeOf('jobs', name)}
             state={workload && jobState(workload)} action={(
                 <Action name={`Remove Job ${name}`}
                     onPress={() => void store.edit(removeJob(name, stays))}>
-                    Remove
+                    Remove Job
                 </Action>
             )}>
             <AgentField {...of} />
@@ -63,20 +62,18 @@ function Job({ live, view, name, workload }: {
 
 /** One of the program: how it is doing, and its button. */
 function CodeJob({ job, onEdit }: { job: Workload; onEdit: (name: string) => void }) {
-    const id = useId();
     const { name } = job;
     const opening = lookUp(useDraft().state.opening, name);
     const failed = opening?.failed;
     return (
-        <Fact label={name} error={failed && <Problem id={id}>{failed}</Problem>}
-            hint={(
-                <Action name={`Manage Job ${name} here`} blocked={opening && failed === undefined}
-                    onPress={() => onEdit(name)}>
-                    Manage here
-                </Action>
-            )}>
+        <InCode name={name} error={failed} beside={(
+            <Action name={`Manage Job ${name} here`} blocked={opening && failed === undefined}
+                onPress={() => onEdit(name)}>
+                Manage here
+            </Action>
+        )}>
             {jobState(job)}
-        </Fact>
+        </InCode>
     );
 }
 
@@ -130,9 +127,11 @@ export function Jobs({ live, view, workloads, whereabouts }: {
                         Your program applied these Jobs. The manifest leaves them alone until
                         you choose to manage one here.
                     </p>
-                    {others.map(job => (
-                        <CodeJob key={job.name} job={job} onEdit={name => void edit(name)} />
-                    ))}
+                    <Controls>
+                        {others.map(job => (
+                            <CodeJob key={job.name} job={job} onEdit={name => void edit(name)} />
+                        ))}
+                    </Controls>
                 </div>
             )}
         </Section>

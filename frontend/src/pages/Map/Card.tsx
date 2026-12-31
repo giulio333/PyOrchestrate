@@ -16,11 +16,14 @@ export function Card({ part, connections, classes, width, height, onPoint }: {
     height: number;
     onPoint: (id: NodeId | null, how: How, where?: string) => void;
 }) {
-    const { id, name, box, offers = [] } = part;
+    const { id, name, box, where, offers = [] } = part;
     const described = offeredBy(classes, name);
     const services = servicesOf(connections, name);
-    // Beside it, or under it where there is no room. It touches it, to be reached.
-    const beside = box.x + box.width + WIDE <= width;
+    // Beside it, or under it where there is no room. It touches it, to be reached. In the
+    // list the next one is beside: there the card leaves the row in sight, and the pointer
+    // goes through it to the others.
+    const isListed = where === 'list';
+    const beside = !isListed && box.x + box.width + WIDE <= width;
     const lower = box.y > height / 2;
     const place = {
         width: WIDE,
@@ -30,7 +33,7 @@ export function Card({ part, connections, classes, width, height, onPoint }: {
             : { top: beside ? box.y : box.y + box.height }),
     };
     return (
-        <div className={styles.card} style={place}
+        <div className={`${styles.card} ${isListed ? styles.over : ''}`} style={place}
             onPointerEnter={({ clientX, clientY }) =>
                 onPoint(id, 'pointer', `${clientX} ${clientY}`)}
             onPointerLeave={() => onPoint(null, 'pointer')}>

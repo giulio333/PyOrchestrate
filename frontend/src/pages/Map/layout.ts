@@ -1,8 +1,9 @@
 // Where the parts of the map go, and the way of each line between them, in pixels.
+import { type List, placeList, waysOfList } from './alone';
 import type { Line, MapModel, NodeId, Row } from './model';
+import { type Point, Way } from './way';
 
 export interface Box { x: number; y: number; width: number; height: number }
-interface Point { x: number; y: number }
 
 /** How wide a text comes out, in the type of what it is written on. */
 export type Measure = (text: string, style: 'pill' | 'route' | 'name') => number;
@@ -16,6 +17,8 @@ export interface Layout {
     /** The bars between a workload and its Services. */
     stems: { workload: string; path: string }[];
     lines: Record<string, { path: string; label: Point }>;
+    /** The title over what is not connected, and how many there are. */
+    list: List['title'] | null;
     /** Where the Jobs that are not drawn are told. */
     older: Point | null;
 }
@@ -25,10 +28,11 @@ export const DOORS = { gateway: 'Gateway', commands: 'Command interface' } as co
 /** Half of a ring. */
 export const RING = 26;
 const FIRST_ROW = 114;
-const ROW = 112;
-/** With more rows than these they get closer. */
-const AIRY_ROWS = 12;
-const CLOSE_ROW = 92;
+/** The top of the list where there are no columns. */
+const FIRST_LIST = 56;
+/** From the side of the orchestrator to what is in it. */
+const SIDE = 60;
+const ROW = 88;
 /** Between two Services of one workload. */
 const SERVICE_STEP = 40;
 const PILL = { height: 30, padding: 24 };
@@ -39,10 +43,11 @@ const WORKLOAD = { height: 76, text: 66, least: 210 };
 const CLIENT = { width: 104, height: 44, step: 76 };
 /** From the gateway down to the first client of the command interface. */
 const CLIENTS_BELOW = 180;
+/** Between two Services that are only asked for. */
+const ASKED_STEP = 48;
 /** The head of an arrow takes this from the end of a line. */
 const HEAD = 11;
 
-const round = (value: number) => Math.round(value * 10) / 10;
 const middle = ({ y, height }: Box) => y + height / 2;
 const right = ({ x, width }: Box) => x + width;
 const around = (x: number, y: number, width: number, height: number): Box =>
@@ -61,14 +66,12 @@ type Columns = ReturnType<typeof columnsOf>;
 
 interface Placed { middle: number; half: number }
 
-/** A Job that starts, or a call, adds a row below: it is not to draw the others closer. */
-function placeRows(rows: Row[], steady: number): { rows: Placed[]; bottom: number } {
-    const step = steady > AIRY_ROWS ? CLOSE_ROW : ROW;
+function placeRows(rows: Row[]): { rows: Placed[]; bottom: number } {
     let top = FIRST_ROW;
     const placed = rows.map(({ services }) => {
         const extra = SERVICE_STEP * Math.max(0, services.length - 1);
-        const found = { middle: top + (step + extra) / 2, half: (PILL.height + extra) / 2 };
-        top += step + extra;
+        const found = { middle: top + (ROW + extra) / 2, half: (PILL.height + extra) / 2 };
+        top += ROW + extra;
         return found;
     });
     return { rows: placed, bottom: top };
@@ -84,17 +87,13 @@ function stack<T extends { at: number }>(items: T[], step: number): (T & { y: nu
     });
 }
 
-/** Everything the boxes are made from; `lines` only tells what is declared. */
-function placeBoxes(model: MapModel, columns: Columns, width: number, measure: Measure) {
+/** What is in the columns; `lines` only tells what is declared. */
+function placeColumns(model: MapModel, columns: Columns, width: number, measure: Measure) {
     const boxes: Record<NodeId, Box> = {};
-    const { rows, bottom } = placeRows(model.rows, model.steady);
-    const doorHalf = (measure(DOORS.commands, 'pill') + DOOR.padding) / 2;
-
-    const serviceMost = 2 * Math.min(110, columns.ring - RING - 20 - columns.service);
+    const { rows, bottom } = placeRows(model.rows);
     model.rows.forEach(({ services }, i) => services.forEach(({ name }, j) => {
         const y = rows[i]!.middle + (j - (services.length - 1) / 2) * SERVICE_STEP;
-        const wide = Math.min(measure(name, 'pill') + PILL.padding, serviceMost);
-        boxes[`service:${name}`] = around(columns.service, y, wide, PILL.height);
+        boxes[`service:${name}`] = serviceAt(name, y, columns, measure);
     }));
 
     // A ConfigMap goes by its first workload: a Job that ends does not move it.
@@ -103,16 +102,13 @@ function placeBoxes(model: MapModel, columns: Columns, width: number, measure: M
     const firstUser = (name: string) => Math.min(...model.lines
         .filter(line => line.from === `config:${name}`)
         .map(line => rows[rowOf.get(line.to)!]!.middle));
-    const lowest = (rows[model.steady - 1] ?? rows[0])?.middle ?? FIRST_ROW;
     const configMost = Math.min(180, width * 0.13);
     const configWidth = (name: string) =>
         Math.min(measure(name, 'pill') + CONFIG.padding, configMost);
     const configX = Math.min(columns.config,
         width - 40 - Math.max(0, ...model.configMaps.map(configWidth)) / 2);
-    const configs = stack(model.configMaps.map(name => {
-        const at = firstUser(name);
-        return { name, at: at === Infinity ? lowest : at };
-    }), CONFIG.step);
+    const configs = stack(
+        model.configMaps.map(name => ({ name, at: firstUser(name) })), CONFIG.step);
     for (const { name, y } of configs) {
         boxes[`config:${name}`] = around(configX, y, configWidth(name), CONFIG.height);
     }
@@ -129,7 +125,8 @@ function placeBoxes(model: MapModel, columns: Columns, width: number, measure: M
         };
     });
 
-    const routeMost = Math.min(ROUTE.most, 2 * (columns.route - columns.door - doorHalf - 12));
+    const routeMost = Math.min(
+        ROUTE.most, 2 * (columns.route - columns.door - doorHalf(measure) - 12));
     const target = (route: string) => {
         const line = model.lines.find(item => item.from === `route:${route}` && item.kind === 'call');
         return line ? middle(boxes[line.to]!) : rows[0]!.middle;
@@ -141,14 +138,50 @@ function placeBoxes(model: MapModel, columns: Columns, width: number, measure: M
     }
 
     const last = placeOutside(boxes, model, columns, {
-        first: rows[0]?.middle ?? FIRST_ROW, routes: routes.map(item => item.y), measure,
+        first: rows[0]?.middle ?? FIRST_ROW + ROW / 2, routes: routes.map(item => item.y), measure,
     });
-    const lower = Math.max(bottom + (model.olderJobs ? 40 : 0), last,
-        ...[...routes, ...configs].map(({ y }) => y + 40));
-    return { boxes, rows, rowOf, configX, bottom, lower };
+    const beside = Math.max(0, ...[...routes, ...configs].map(({ y }) => y));
+    return { boxes, rows, rowOf, configX, bottom, beside, last };
 }
 
-/** The clients and the doors. Their places depend on the Routes only. */
+const doorHalf = (measure: Measure) => (measure(DOORS.commands, 'pill') + DOOR.padding) / 2;
+
+function serviceAt(name: string, y: number, { ring, service }: Columns, measure: Measure): Box {
+    const most = 2 * Math.min(110, ring - RING - 20 - service);
+    return around(service, y, Math.min(measure(name, 'pill') + PILL.padding, most), PILL.height);
+}
+
+/**
+ * Under the columns: the list, then the Jobs that are not drawn, and last the Services
+ * that only calls tell of. Each is lower than all that it could move.
+ */
+function placeBelow(
+    boxes: Record<NodeId, Box>, model: MapModel, columns: Columns,
+    { width, bottom, beside, before, measure }:
+    { width: number; bottom: number; beside: number; before: number; measure: Measure },
+) {
+    // With nothing connected the list takes the place of the columns, beside the doors.
+    const isAll = !model.rows.length;
+    const door = boxes['door:commands']!;
+    const list = placeList(model.alone, {
+        left: isAll ? right(door) + SIDE : columns.door + SIDE, right: width - 48,
+        top: isAll ? FIRST_LIST : Math.max(bottom, beside + 28, door.y + door.height + 8),
+    });
+    Object.assign(boxes, list?.boxes);
+    let end = list?.bottom ?? bottom;
+    const older = model.olderJobs
+        ? { x: list?.left ?? columns.ring - RING, y: end + 16 } : null;
+    if (older) end += 40;
+    for (const name of model.asked) {
+        const box = serviceAt(name, end + ASKED_STEP / 2, columns, measure);
+        // A long one goes further right: the lines of the others turn where they did.
+        boxes[`service:${name}`] = { ...box, x: Math.max(box.x, before + HEAD) };
+        end += ASKED_STEP;
+    }
+    return { list, older, end };
+}
+
+/** The clients and the doors. Their places depend on the first row and the Routes only. */
 function placeOutside(
     boxes: Record<NodeId, Box>, model: MapModel, { door }: Columns,
     { first, routes, measure }: { first: number; routes: number[]; measure: Measure },
@@ -171,55 +204,6 @@ function placeOutside(
     return gateway + CLIENTS_BELOW + (others.length - 1) * CLIENT.step + 60;
 }
 
-/** A path under way, that knows where it is. */
-class Way {
-    readonly #parts: string[];
-    #at: Point;
-    #label: Point;
-
-    constructor(x: number, y: number) {
-        this.#at = { x, y };
-        this.#label = this.#at;
-        this.#parts = [`M${round(x)} ${round(y)}`];
-    }
-
-    /** Straight on, or nothing if it is already there. */
-    across(x: number): this {
-        if (round(x) !== round(this.#at.x)) this.#parts.push(`H${round(x)}`);
-        this.#at = { x, y: this.#at.y };
-        return this;
-    }
-
-    curve(a: Point, b: Point, to: Point): this {
-        this.#parts.push(`C${[a, b, to].map(({ x, y }) => `${round(x)} ${round(y)}`).join(' ')}`);
-        this.#at = to;
-        return this;
-    }
-
-    /** To another height, leaving and arriving level; straight at the same one. */
-    slope(x: number, y: number): this {
-        if (round(y) === round(this.#at.y)) return this.across(x);
-        const { x: x0, y: y0 } = this.#at;
-        const half = (x0 + x) / 2;
-        return this.curve({ x: half, y: y0 }, { x: half, y }, { x, y });
-    }
-
-    /** Out to the left by `reach`, and back at another height. */
-    around(reach: number, y: number): this {
-        const { x, y: y0 } = this.#at;
-        return this.curve({ x: x - reach, y: y0 }, { x: x - reach, y }, { x, y });
-    }
-
-    label(x: number, y: number): this {
-        this.#label = { x: round(x), y: round(y) };
-        return this;
-    }
-
-    get done() {
-        return { path: this.#parts.join(''), label: this.#label };
-    }
-}
-
 interface Ground {
     boxes: Record<NodeId, Box>;
     columns: Columns;
@@ -232,13 +216,13 @@ interface Ground {
 }
 
 /** What a workload calls leaves its ring one above the other, without crossing. */
-function leaving(lines: Line[], boxes: Record<NodeId, Box>): Map<string, { i: number; of: number }> {
+function leaving(lines: Line[], boxes: Record<NodeId, Box>): Map<string, Place> {
     const byCaller = new Map<NodeId, Line[]>();
     for (const line of lines) {
         if (line.kind !== 'call' || !line.from.startsWith('workload:')) continue;
         byCaller.set(line.from, [...byCaller.get(line.from) ?? [], line]);
     }
-    const places = new Map<string, { i: number; of: number }>();
+    const places = new Map<string, Place>();
     for (const [from, own] of byCaller) {
         const y = middle(boxes[from]!);
         const height = (line: Line) => middle(boxes[line.to]!);
@@ -249,11 +233,11 @@ function leaving(lines: Line[], boxes: Record<NodeId, Box>): Map<string, { i: nu
     return places;
 }
 
-function callOfWorkload(line: Line, ground: Ground, { i, of }: { i: number; of: number }) {
-    const { boxes, columns, before, after, row } = ground;
+interface Place { i: number; of: number }
+
+/** From the ring of a workload in the columns, and the height at which it goes left. */
+function leave(line: Line, { columns, row }: Ground, { i, of }: Place): { way: Way; y: number } {
     const own = row(line.from);
-    const service = boxes[line.to]!;
-    const to = middle(service);
     // Under its own Services, or straight from the ring if it has none.
     const served = own.half > 0;
     const step = Math.min(served ? 8 : 12, 30 / Math.max(1, of - 1));
@@ -262,6 +246,14 @@ function callOfWorkload(line: Line, ground: Ground, { i, of }: { i: number; of: 
     const way = served
         ? new Way(columns.ring - 20, own.middle + 22).slope(columns.ring - 90, y)
         : new Way(columns.ring - RING - 8, y);
+    return { way, y };
+}
+
+function callOfWorkload(line: Line, ground: Ground, place: Place) {
+    const { boxes, before, after } = ground;
+    const service = boxes[line.to]!;
+    const to = middle(service);
+    const { way, y } = leave(line, ground, place);
     const room = Math.max(40, (before - after - 14) * 4 / 3);
     const reach = 40 + (room - 40) * (1 - Math.exp(-Math.abs(to - y) / 350));
     return way.across(before).around(reach, to).across(service.x - HEAD)
@@ -295,7 +287,7 @@ function values(line: Line, { boxes }: Ground) {
     return new Way(config.x - 6, middle(config)).slope(right(workload) + 8, middle(workload)).done;
 }
 
-function wayOf(line: Line, ground: Ground, places: Map<string, { i: number; of: number }>) {
+function wayOf(line: Line, ground: Ground, places: Map<string, Place>) {
     if (line.kind === 'values') return values(line, ground);
     if (line.kind === 'open') return openTo(line, ground);
     if (line.kind === 'way') return through(line, ground);
@@ -303,30 +295,65 @@ function wayOf(line: Line, ground: Ground, places: Map<string, { i: number; of: 
     return place ? callOfWorkload(line, ground, place) : callOfRoute(line, ground);
 }
 
+/** Where the lines turn, before the Services: those that only calls tell of do not count. */
+function turnOf({ rows }: MapModel, { ring, service }: Columns, boxes: Record<NodeId, Box>): number {
+    const lefts = rows.flatMap(row => row.services)
+        .map(({ name }) => boxes[`service:${name}`]!.x - HEAD);
+    return lefts.length ? Math.min(ring - 100, ...lefts) : service - 60;
+}
+
+function groundOf(
+    model: MapModel, columns: Columns, boxes: Record<NodeId, Box>, before: number,
+    { rows, rowOf }: { rows: Placed[]; rowOf: Map<NodeId, number> },
+): Ground {
+    const routes = model.routes.map(name => boxes[`route:${name}`]!);
+    return {
+        boxes, columns, before,
+        row: id => {
+            const i = rowOf.get(id)!;
+            return { middle: rows[i]!.middle, half: model.rows[i]!.services.length ? rows[i]!.half : 0 };
+        },
+        after: Math.max(right(boxes['door:commands']!), ...routes.map(box => right(box) + 8)),
+        entrance: Math.min(columns.route, ...routes.map(box => box.x - 6)),
+    };
+}
+
+function waysOf(model: MapModel, ground: Ground, list: List | null): Layout['lines'] {
+    const { boxes, before, after } = ground;
+    const asked = new Set(model.asked.map(name => `service:${name}`));
+    const places = leaving(model.lines, boxes);
+    const isBelow = ({ from, to }: Line) => list !== null && (from in list.boxes || asked.has(to));
+    const below = list && waysOfList(model.lines.filter(isBelow), {
+        boxes, list, asked, before, after, head: HEAD,
+        leave: line => leave(line, ground, places.get(line.id)!),
+    });
+    return Object.fromEntries(model.lines.map(line =>
+        [line.id, below?.get(line.id) ?? wayOf(line, ground, places)]));
+}
+
+const stemsOf = ({ rows }: MapModel, boxes: Record<NodeId, Box>): Layout['stems'] =>
+    rows.flatMap(({ workload, services }) => (workload === null ? [] : services.map(({ name }) => {
+        const box = boxes[`service:${name}`]!;
+        const ring = boxes[`workload:${workload}`]!;
+        return {
+            workload,
+            path: new Way(right(box), middle(box)).slope(ring.x, middle(ring)).done.path,
+        };
+    })));
+
 /**
  * The same model in the same width always comes out the same, whatever goes on: only
  * names and what is declared count. Nothing is scaled, so the text stays as it is.
  */
 export function layout(model: MapModel, width: number, measure: Measure): Layout {
     const columns = columnsOf(width);
-    const { boxes, rows, rowOf, configX, bottom, lower } =
-        placeBoxes(model, columns, width, measure);
-    const lefts = (kind: string) => Object.entries(boxes)
-        .filter(([id]) => id.startsWith(`${kind}:`)).map(([, box]) => box);
-    const door = right(boxes['door:commands']!);
-    const routes = lefts('route');
-    const ground: Ground = {
-        boxes, columns,
-        row: id => {
-            const i = rowOf.get(id)!;
-            return { middle: rows[i]!.middle, half: model.rows[i]!.services.length ? rows[i]!.half : 0 };
-        },
-        before: Math.min(columns.ring - 100, ...lefts('service').map(box => box.x - HEAD)),
-        after: Math.max(door, ...routes.map(box => right(box) + 8)),
-        entrance: Math.min(columns.route, ...routes.map(box => box.x - 6)),
-    };
-    const places = leaving(model.lines, boxes);
-    const height = Math.round(lower + 24);
+    const { boxes, rows, rowOf, configX, bottom, beside, last } =
+        placeColumns(model, columns, width, measure);
+    const before = turnOf(model, columns, boxes);
+    const { list, older, end } =
+        placeBelow(boxes, model, columns, { width, bottom, beside, before, measure });
+    const ground = groundOf(model, columns, boxes, before, { rows, rowOf });
+    const height = Math.round(Math.max(end, last, beside + 40) + 24);
     const titles = [
         { title: 'Routes', x: columns.route, shown: model.routes.length > 0 },
         { title: 'Services', x: columns.service, shown: model.rows.some(row => row.services.length) },
@@ -337,17 +364,9 @@ export function layout(model: MapModel, width: number, measure: Measure): Layout
         height, boxes,
         orchestrator: { x: columns.door, y: 8, width: width - columns.door - 1, height: height - 16 },
         columns: titles.filter(item => item.shown).map(({ title, x }) => ({ title, x })),
-        stems: model.rows.flatMap(({ workload, services }) => (workload === null ? []
-            : services.map(({ name }) => {
-                const box = boxes[`service:${name}`]!;
-                const ring = boxes[`workload:${workload}`]!;
-                return {
-                    workload,
-                    path: new Way(right(box), middle(box)).slope(ring.x, middle(ring)).done.path,
-                };
-            }))),
-        lines: Object.fromEntries(
-            model.lines.map(line => [line.id, wayOf(line, ground, places)])),
-        older: model.olderJobs ? { x: columns.ring - RING, y: bottom + 16 } : null,
+        stems: stemsOf(model, boxes),
+        lines: waysOf(model, ground, list),
+        list: list && list.title,
+        older,
     };
 }

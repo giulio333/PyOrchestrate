@@ -40,7 +40,7 @@ function placeOf(box: Element, at: string, filters: string): Place | null {
 }
 
 /** Scroll by `delta`, first making room if the page ends before that, on top or below. */
-function shift(page: HTMLElement, delta: number): void {
+export function shift(page: HTMLElement, delta: number): void {
     if (!delta) return;
     // Where to scroll to without the room made on top.
     const target = window.scrollY + delta - room(page, 'paddingTop');
@@ -59,7 +59,7 @@ function anchor(value: '' | 'none'): void {
 }
 
 /** Take back what of that room is off the screen. */
-function trim(page: HTMLElement): void {
+export function trim(page: HTMLElement): void {
     const bottom = room(page, 'paddingBottom');
     if (bottom) {
         const below = Math.max(0, height() - window.innerHeight - window.scrollY);

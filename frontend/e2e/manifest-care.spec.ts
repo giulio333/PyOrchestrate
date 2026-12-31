@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import {
     CODE, CODE_WITH_ROUTES, CODE_WITHOUT_ROUTES, EXAMPLE, WORDS, applyButton, applyElsewhere,
     cannotApply, cannotPreview, change, changed, changes, discardButton, download, elsewhere, expect,
-    expectYaml, field, holdReadings, open, press, preview, previewButton, replicas, running,
+    expectYaml, field, holdReadings, line, open, press, preview, previewButton, replicas, running,
     scale, set, shown, stays, test, together, yaml, openAdder,
 } from './manifest-page';
 import type { Console } from './server';
@@ -45,7 +45,7 @@ test.describe('what the page takes care of', () => {
         await expect(page.getByText('Reading the configuration')).toBeVisible();
         await expect(title).toBeFocused();
         read();
-        await expect(replicas(page)).toBeVisible();
+        await expect(line(page, 'system-disk', 'Deployments')).toBeVisible();
         await expect(title).toBeFocused();
     });
 

@@ -15,6 +15,7 @@ import { lastPart } from './Agents/words';
 import { focusHeading, useHeadingAfter } from './focus';
 import { useBusy } from './Manifest/useDraft';
 import { useKeptRange } from './runsOfEngine';
+import { usePlaceOnPage } from './scroll';
 import { nameIn } from './search';
 import { SearchBox } from './SearchBox';
 import styles from './Shell.module.css';
@@ -39,7 +40,8 @@ function usePageName() {
     useEffect(() => {
         if (at.current === pathname) return;
         at.current = pathname;
-        focusHeading();
+        // Where the page is scrolled to is for usePlaceOnPage to say.
+        focusHeading({ preventScroll: true });
     }, [pathname]);
     return current;
 }
@@ -97,6 +99,7 @@ export function Shell() {
     const { data, error } = useEngine();
     const info = useConsoleInfo().data;
     const current = usePageName();
+    usePlaceOnPage();
     const home = useKeptRange()('/');
     const gate = useTokenGate(data, error);
     useFocusAfter(gate.asking);

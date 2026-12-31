@@ -241,12 +241,12 @@ pyorchestrate-web --allow-control
 
 <img
   src="/images/console-map-light.png"
-  alt="La pagina Map: i client fuori dall'orchestrator, i suoi due punti di ingresso e, all'interno, Route, Service, workload e ConfigMap con le linee che li collegano"
+  alt="La pagina Map: i client fuori dall'orchestrator, i suoi due punti di ingresso e, all'interno, Route, Service, workload e ConfigMap con le linee che li collegano, sopra l'elenco di ciò che non è collegato"
   className="block dark:hidden"
 />
 <img
   src="/images/console-map-dark.png"
-  alt="La pagina Map: i client fuori dall'orchestrator, i suoi due punti di ingresso e, all'interno, Route, Service, workload e ConfigMap con le linee che li collegano"
+  alt="La pagina Map: i client fuori dall'orchestrator, i suoi due punti di ingresso e, all'interno, Route, Service, workload e ConfigMap con le linee che li collegano, sopra l'elenco di ciò che non è collegato"
   className="hidden dark:block"
 />
 
@@ -258,6 +258,12 @@ l'[interfaccia di comando](/it/advanced/orchestrator-internals/command-interface
 sinistra a destra, ci sono le Route, i
 [Service](/it/learn/agents/capabilities#chiamare-un-service-da-un-agent), i workload e le
 [ConfigMap](/it/learn/orchestrator/config-maps).
+
+Nelle colonne c'è solo ciò che è collegato: un workload con un Service, con valori presi da una
+ConfigMap o con una chiamata nel suo codice. Il resto è in un elenco sotto, **Not connected**, con il
+suo numero: i Deployment, le ConfigMap che nessun workload sulla mappa usa, poi i Job. Alcune
+chiamate non sono nel codice dell'agent, come quella fatta da una funzione di un altro modulo. Un
+workload che ha solo chiamate così resta nell'elenco, e la sua linea parte da lì.
 
 Una linea va da chi chiama al Service chiamato. Proviene dal codice dell'agent, dove la chiamata è
 scritta con i suoi nomi, e dalle chiamate fatte davvero:
@@ -285,8 +291,9 @@ basso riporta ancora i numeri e l'ultimo messaggio. Una chiamata finita perché 
 o aggiornato uno dei suoi agent non è fallita, e non viene contata.
 
 La riga sotto il titolo segnala una chiamata rifiutata, quelle fallite, o un Service che il codice
-chiama e che nessuno ha registrato. Un Service di questo tipo ha il contorno tratteggiato. Gli errori
-previsti non compaiono lì: non c'è niente da riparare.
+chiama e che nessuno ha registrato. Un Service di questo tipo ha il contorno tratteggiato, ed è in
+fondo alla mappa quando il suo nome non è nel codice. Gli errori previsti non compaiono lì: non c'è
+niente da riparare.
 
 Punta un elemento, o raggiungilo con Tab, e resta in evidenza solo ciò che gli è collegato. La
 frase in basso dice cosa chiama, il file e la riga in cui è scritto, perché una chiamata è stata
@@ -304,8 +311,9 @@ sbagliato il nome non viene disegnato.
 
 I Job sono quelli elencati nella pagina [Overview](#overview), più quelli dietro un Service.
 Nessun elemento cambia posto perché qualcosa è stato chiamato. Solo un Job che inizia o finisce
-sposta ciò che sta sotto: gli altri Job e i Service non registrati. In una finestra sotto i 1200
-pixel non c'è spazio per il disegno, e la pagina elenca i workload con le stesse frasi.
+sposta ciò che sta sotto: gli altri Job e i Service non registrati. Se il Job è collegato, si sposta
+anche l'elenco. In una finestra sotto i 1200 pixel non c'è spazio per il disegno, e la pagina elenca
+i workload con le stesse frasi, e per ultimo ciò che non è collegato.
 
 Ciò che la pagina Map non sa:
 
@@ -586,12 +594,12 @@ La console non usa `history-stats`.
 
 <img
   src="/images/console-manifest-light.png"
-  alt="La pagina Manifest: il modulo e, accanto, le modifiche in anteprima, il pulsante che le applica e Download YAML"
+  alt="La pagina Manifest: le risorse, una riga ciascuna, e accanto le modifiche in anteprima, il pulsante che le applica e Download YAML"
   className="block dark:hidden"
 />
 <img
   src="/images/console-manifest-dark.png"
-  alt="La pagina Manifest: il modulo e, accanto, le modifiche in anteprima, il pulsante che le applica e Download YAML"
+  alt="La pagina Manifest: le risorse, una riga ciascuna, e accanto le modifiche in anteprima, il pulsante che le applica e Download YAML"
   className="hidden dark:block"
 />
 
@@ -623,6 +631,13 @@ pyorchestrate-web --allow-control
    che hai visto in anteprima. Se l'anteprima rimuove qualcosa, devi prima spuntare
    `Remove 1 resource`.
 
+Ogni risorsa è una riga: il nome, poi ciò che ne dice il manifest, come `Checkout ×2` e le
+impostazioni a cui dà un valore. Premi la riga per aprire i campi, e di nuovo per chiuderli: ciò che
+hai scritto resta. La riga indica `Added` o `Edited` quando la bozza cambia la risorsa, `Refused`
+quando ha un valore non accettato. Una risorsa si apre da sola quando un valore viene rifiutato, e
+quando l'hai appena aggiunta dal modulo. L'ultimo pulsante al suo interno, come
+**Remove Deployment**, la toglie dalla bozza.
+
 La riga sotto il titolo dice a che punto sei: che una bozza non cambia nulla finché non la applichi,
 cosa non va nella bozza, che è stata applicata, o perché la pagina è in sola lettura. Accanto a un
 campo, `Was 1.0` segnala una modifica della bozza, `From a ConfigMap` e `Set in code` dicono
@@ -631,8 +646,9 @@ si legge `Class default` ha il valore scritto nella classe. **Use a value
 instead** scrive un valore al posto di quello di una ConfigMap. **Use a ConfigMap** fa il
 contrario: scegline una e premi **Take this value**, o torna indietro con **Write it here**.
 
-Sotto Deployments, ConfigMaps, Services, Routes e Jobs, e in ogni ConfigMap, un pulsante come **Add Deployment** o **Add value** apre il
-modulo per crearne uno nuovo. **Cancel** lo chiude e scarta ciò che avevi scritto.
+Sotto Deployments, ConfigMaps, Services, Routes e Jobs, e in una ConfigMap che apri, un pulsante
+come **Add Deployment** o **Add value** apre il modulo per crearne uno nuovo. **Cancel** lo chiude e
+scarta ciò che avevi scritto.
 
 **Depends on** dice quali workload un Deployment o un Job
 [aspetta](/it/cli/configuration#dichiarare-le-dipendenze). Aprilo per spuntarne altri. L'anteprima
@@ -640,8 +656,8 @@ rifiuta le dipendenze che formano un ciclo. Togliere un workload dal modulo lo t
 da cui dipendono gli altri.
 
 **On this page**, accanto al modulo, elenca le sue sezioni e i nomi in quella che stai leggendo. Premi
-una voce per raggiungerla. Accanto, `Edited` o `Added` segnala ciò che la bozza cambia, e una croce
-rossa un valore rifiutato; una sezione dice quante delle sue risorse sono diverse, `2 edited`. Quando
+una voce per raggiungerla: una risorsa si apre. Accanto, `Edited` o `Added` segnala ciò che la bozza
+cambia, e una croce rossa un valore rifiutato; una sezione dice quante delle sue risorse sono diverse, `2 edited`. Quando
 ci sono modifiche da applicare, il loro elenco prende il posto dell'indice, e anche i loro nomi portano
 al modulo. Una pagina stretta ha invece una riga sopra il modulo, con la sezione e la risorsa che stai
 leggendo: premila per avere lo stesso elenco come menu. Una finestra troppo bassa per i nomi mostra
@@ -649,12 +665,12 @@ solo le sezioni.
 
 <img
   src="/images/console-manifest-index-light.png"
-  alt="La pagina Manifest con una modifica: accanto al modulo, On this page elenca le sezioni, i nomi dei Deployment e 1 edited"
+  alt="La pagina Manifest con una modifica: le risorse, una riga ciascuna, e accanto On this page, con le sezioni, i nomi dei Deployment e 1 edited"
   className="block dark:hidden"
 />
 <img
   src="/images/console-manifest-index-dark.png"
-  alt="La pagina Manifest con una modifica: accanto al modulo, On this page elenca le sezioni, i nomi dei Deployment e 1 edited"
+  alt="La pagina Manifest con una modifica: le risorse, una riga ciascuna, e accanto On this page, con le sezioni, i nomi dei Deployment e 1 edited"
   className="hidden dark:block"
 />
 
@@ -703,8 +719,8 @@ applicarla.
 
 Un [Job](/it/cli/configuration#dichiarare-i-job) è fallito perché un'impostazione è sbagliata:
 
-1. In **Jobs**, correggi l'impostazione. Puoi cambiare anche **Attempts** (i tentativi), **Start**
-   (l'avvio) e **Depends on** (le dipendenze).
+1. In **Jobs**, apri il Job e correggi l'impostazione. Puoi cambiare anche **Attempts** (i
+   tentativi), **Start** (l'avvio) e **Depends on** (le dipendenze).
 2. Chiedi l'anteprima e applica. Applicare non fa mai partire un Job che c'è già.
 3. Premi **Run again** nella pagina del Job.
 
@@ -714,7 +730,7 @@ l'anteprima dice quale dei due.
 I Job applicati da un programma Python sono in fondo, sotto `Set in code`. **Manage here** ne mette uno nella
 bozza con le impostazioni che ha. Una volta applicata,
 [lo gestisce il manifest](/it/cli/configuration#orchestrator-avviati-da-python). Per lasciarlo al
-programma, premi **Remove** prima di applicare: dopo, **Remove** rimuove il Job.
+programma, premi **Remove Job** prima di applicare: dopo, lo stesso pulsante lo rimuove.
 
 Un Job la cui ConfigMap non c'è più non può essere eseguito, e il riferimento indica `No longer there`:
 **Use a value instead** gli dà un valore proprio.

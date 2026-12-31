@@ -21,10 +21,10 @@ You can create a custom `LoopingAgent` by inheriting from the `LoopingProcessAge
 
 | Method | Description | Override |
 |--------|-------------| ---------|
-| [cycle](#cycle) | Implement the repeated logic of the agent. | Required :green_circle: |
-| [setup](#setup) | Perform any setup operations required by the agent. | Optional :orange_circle: |
-| [on_stop](#on_stop) | Implement custom logic during external shutdown request. | Optional :orange_circle: |
-| [on_close](#on_close) | Implement custom logic during the agent’s shutdown. | Optional :orange_circle: |
+| [cycle](#cycle) | Implement the repeated logic of the agent. | Required |
+| [setup](#setup) | Perform any setup operations required by the agent. | Optional |
+| [on_stop](#on_stop) | Implement custom logic during external shutdown request. | Optional |
+| [on_close](#on_close) | Implement custom logic during the agent’s shutdown. | Optional |
 
 ## Inheritance
 
@@ -65,19 +65,19 @@ sequenceDiagram
     participant Config as Config
     participant StateEvents as StateEvents
     participant ControlEvents as ControlEvents
-    participant Line as Line
+    participant AgentLink as AgentLink
     participant Orchestrator as Orchestrator
 
-    Agent->>Line: send(AgentStarted)
-    Line->>Orchestrator: forward message
+    Agent->>AgentLink: send(AgentStarted)
+    AgentLink->>Orchestrator: forward message
     Agent->>Config: validate_config()
     Agent->>ControlEvents: setup_event.wait()
     activate ControlEvents
     ControlEvents-->>Agent: control event triggered
     deactivate ControlEvents
     Agent->>Agent: setup()
-    Agent->>Line: send(AgentReady)
-    Line->>Orchestrator: forward message
+    Agent->>AgentLink: send(AgentReady)
+    AgentLink->>Orchestrator: forward message
     Agent->>StateEvents: ready_event.set()
     Agent->>ControlEvents: execute_event.wait()
     activate ControlEvents
@@ -88,8 +88,8 @@ sequenceDiagram
         Agent-->Agent: cycle()
     end
     Agent->>Agent: on_close()
-    Agent->>Line: send(AgentClosing)
-    Line->>Orchestrator: forward message
+    Agent->>AgentLink: send(AgentClosing)
+    AgentLink->>Orchestrator: forward message
     Agent->>StateEvents: close_event.set()
 ```
 

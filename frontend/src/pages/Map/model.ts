@@ -43,10 +43,14 @@ export interface Row {
 }
 
 export interface MapModel {
+    /** What is declared to be connected: only this is in the columns. */
     rows: Row[];
-    /** How many of the rows, the first ones, neither a Job nor a call can add. */
-    steady: number;
+    /** The rest: the Deployments, the ConfigMaps, then the Jobs, which come and go. */
+    alone: NodeId[];
+    /** Services that are not registered and in nothing declared: only calls tell of them. */
+    asked: string[];
     routes: string[];
+    /** Those that a workload on the map takes values from. */
     configMaps: string[];
     clients: { id: NodeId; seen: number | null }[];
     gateway: string | null;
@@ -62,7 +66,7 @@ export interface MapData {
     endedSeen: Record<string, number>;
     /** On the clock of the orchestrator. */
     now: number;
-    /** The Services that were not registered in the drawings before, in their order. */
+    /** The `asked` of the drawings before, in their order. */
     asked?: string[];
 }
 
@@ -242,10 +246,20 @@ function valuesTaken({ workloads }: Connections): Line[] {
 }
 
 /**
+ * The workloads that take values from a ConfigMap, or have a call in their code: also one
+ * to a Service chosen at run time, which has no line before it is made.
+ */
+const linkedOf = ({ workloads }: Connections) => new Set(workloads
+    .filter(({ config_maps, written_calls }) => config_maps.length > 0 || written_calls.length > 0)
+    .map(({ name }) => name));
+
+/**
  * Only names and what is declared give the places, so that nothing moves because
  * something was called. A Job goes with the others, below, unless it has a Service.
  */
-function rowsOf({ routes, services }: Connections, workloads: Workload[], jobs: Workload[]): Row[] {
+function rowsOf(connections: Connections, workloads: Workload[], jobs: Workload[]): Row[] {
+    const { routes, services } = connections;
+    const linked = linkedOf(connections);
     const known = new Set(workloads.map(item => item.name));
     const place = new Map<string, number>();
     routes.forEach(({ service }, i) => { if (!place.has(service)) place.set(service, i); });
@@ -265,31 +279,60 @@ function rowsOf({ routes, services }: Connections, workloads: Workload[], jobs: 
         row.services.sort((a, b) => at(a.name) - at(b.name) || compare(a.name, b.name));
     }
     rows.sort((a, b) => first(a) - first(b) || compare(called(a), called(b)));
-    const alone = workloads
-        .filter(item => item.workload_type !== 'job' && !served.has(`workload:${item.name}`))
-        .map(item => item.name).sort();
-    const jobsAlone = jobs.map(item => item.name).filter(name => !served.has(`workload:${name}`));
-    return [...rows, ...[...alone, ...jobsAlone].map(name => ({ workload: name, services: [] }))];
+    const calling = (items: Workload[]) => items.map(item => item.name)
+        .filter(name => linked.has(name) && !served.has(`workload:${name}`));
+    return [
+        ...rows,
+        ...[...calling(deploymentsOf(workloads)), ...calling(jobs)]
+            .map(name => ({ workload: name, services: [] })),
+    ];
+}
+
+const deploymentsOf = (workloads: Workload[]) => workloads
+    .filter(item => item.workload_type !== 'job').sort((a, b) => compare(a.name, b.name));
+
+/** The Jobs last, and before them the ConfigMaps of those that are not drawn. */
+function aloneOf(
+    { workloads: told }: Connections, workloads: Workload[], jobs: Workload[], rows: Row[],
+    unused: string[],
+): NodeId[] {
+    const connected = new Set(rows.map(row => row.workload));
+    const left = (items: Workload[]) => items.map(item => item.name)
+        .filter(name => !connected.has(name)).map(name => `workload:${name}`);
+    const taken = new Set(told.flatMap(item => item.config_maps));
+    const maps = [...unused].sort((a, b) => Number(taken.has(a)) - Number(taken.has(b)));
+    return [
+        ...left(deploymentsOf(workloads)), ...maps.map(name => `config:${name}`), ...left(jobs),
+    ];
 }
 
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
- * The Services that are only asked for. They come last, those in the code first and the
- * others in the order in which they were seen: a new one is to move nothing.
+ * The Services that are asked for and not registered: `written` in what is declared of
+ * the parts on the map, and the others in the order in which they were seen, as a new one
+ * is to move nothing.
  */
-function notRegistered({ services, workloads }: Connections, lines: Line[], asked: string[]): Row[] {
+function notRegistered(
+    { services, workloads, routes }: Connections, lines: Line[], drawn: Set<string>, before: string[],
+): { written: Row[]; asked: string[] } {
     const registered = new Set(services.map(({ name }) => name));
     const missing = sorted(lines.map(line => line.to).filter(id => id.startsWith('service:'))
         .map(nameOf)).filter(name => !registered.has(name));
-    const inCode = new Set(workloads.flatMap(item => item.written_calls).map(call => call.service));
+    const declared = new Set([
+        ...routes.map(({ service }) => service),
+        ...workloads.filter(({ name }) => drawn.has(name))
+            .flatMap(item => item.written_calls).map(call => call.service),
+    ]);
     const place = (name: string) => {
-        if (inCode.has(name)) return -1;
-        const at = asked.indexOf(name);
-        return at < 0 ? asked.length : at;
+        const at = before.indexOf(name);
+        return at < 0 ? before.length : at;
     };
-    return missing.sort((a, b) => place(a) - place(b))
-        .map(name => ({ workload: null, services: [{ name, registered: false }] }));
+    return {
+        written: missing.filter(name => declared.has(name))
+            .map(name => ({ workload: null, services: [{ name, registered: false }] })),
+        asked: missing.filter(name => !declared.has(name)).sort((a, b) => place(a) - place(b)),
+    };
 }
 
 export function mapModel(
@@ -312,16 +355,22 @@ export function mapModel(
         ...valuesTaken(connections),
     ].filter(line => isDrawn(line.from) && isDrawn(line.to));
 
+    const missing = notRegistered(connections, lines, drawn, asked);
+    const maps = sorted([
+        ...connections.config_maps, ...connections.workloads.flatMap(item => item.config_maps),
+    ]);
+    const used = new Set(lines.filter(line => line.kind === 'values').map(line => nameOf(line.from)));
+
     const http = [...connections.calls, ...connections.refused]
         .filter(item => item.from.kind === 'route').map(item => item.last);
     const seen = new Map(connections.clients.map(({ name, last }) => [name, last]));
     return {
-        rows: [...rows, ...notRegistered(connections, lines, asked)],
-        steady: rows.length - shown.filter(item => !behind.has(item.name)).length,
+        rows: [...rows, ...missing.written],
+        alone: aloneOf(
+            connections, workloads, shown, rows, maps.filter(name => !used.has(name))),
+        asked: missing.asked,
         routes: routes.map(({ address }) => address),
-        configMaps: sorted([
-            ...connections.config_maps, ...connections.workloads.flatMap(item => item.config_maps),
-        ]),
+        configMaps: maps.filter(name => used.has(name)),
         clients: [
             { id: 'client:http', seen: http.length ? Math.max(...http) : null },
             ...sortedClients(seen.keys())

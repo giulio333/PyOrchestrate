@@ -6,6 +6,11 @@
     margin-bottom: 48px;
 }
 
+/* Only while pages change: always, it would put the names found under the page. */
+:root:active-view-transition .header {
+    view-transition-name: header;
+}
+
 .mark {
     display: flex;
     justify-content: center;
