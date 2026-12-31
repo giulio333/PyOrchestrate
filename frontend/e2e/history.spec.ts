@@ -1036,7 +1036,7 @@ test.describe('while replicas come and go', () => {
         });
     });
 
-    test('a scale is one row in both pages', async ({ page, console }) => {
+    test('a scale is one row, and one change of the Overview', async ({ page, console }) => {
         await openTold(page, console);
         // Later than that they are no longer of the scale that started the first three.
         await page.waitForTimeout(5000);
@@ -1047,8 +1047,14 @@ test.describe('while replicas come and go', () => {
         await expect(rows(page).first()).toContainText('collector stopped 5 replicas',
             { timeout: 15_000 });
         await page.goto(console.url);
-        await expect(page.getByText('collector stopped 5 replicas')).toBeVisible();
-        await expect(page.getByText('collector started 5 replicas')).toBeVisible();
+        const drawing = page.getByRole('slider', { name: 'Agents over time' });
+        await drawing.focus();
+        // Back from now, to the moment that has it.
+        await expect.poll(async () => {
+            const told = await drawing.getAttribute('aria-valuetext');
+            await drawing.press('ArrowLeft');
+            return told;
+        }, { timeout: 20_000 }).toContain('collector stopped 5 replicas');
     });
 });
 

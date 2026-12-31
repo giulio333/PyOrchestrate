@@ -55,7 +55,7 @@ export function OverviewHeadline(props: Told | { count: null }) {
     const told = props.failures.length > 0
         ? <Attention failures={props.failures} now={props.now} /> : note;
     return (
-        <Headline title="Overview" note={told} tone={tone} 
+        <Headline title="Overview" note={told} tone={tone}
             reading={props.moment ?? (run && { fact: run.group, note: run.note, tone: run.tone })}>
             {agents(props.count)}
         </Headline>

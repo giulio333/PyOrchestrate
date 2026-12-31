@@ -175,6 +175,28 @@ test('the arrows walk the moments, from a single stop of Tab', async ({ page, co
     await running(page, 4);
 });
 
+test.describe('on a phone', () => {
+    test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+    test('a finger that goes along the drawing reads it, until it is lifted', async ({ page, console }) => {
+        await open(page, console.url);
+        const box = (await drawing(page).boundingBox())!;
+        const touch = await page.context().newCDPSession(page);
+        const at = (type: string, part?: number) => touch.send('Input.dispatchTouchEvent', {
+            type: type as 'touchStart',
+            touchPoints: part === undefined ? [] : [{ x: box.x + box.width * part, y: box.y + 40 }],
+        });
+        await at('touchStart', 0.02);
+        await expect(note(page)).toHaveText(/started/);
+        await expect(drawing(page)).toHaveAttribute('aria-valuenow', '0');
+        for (const part of [0.2, 0.5, 0.8, 1]) await at('touchMove', part);
+        await expect(fact(page)).toHaveText(timed('^4 agents at <time>$'));
+        await expect(drawing(page)).not.toHaveAttribute('aria-valuenow', '0');
+        await at('touchEnd');
+        await running(page, 4);
+    });
+});
+
 test('a moment that goes out of the range is no longer told', async ({ page, console }) => {
     await open(page, console.url);
     const box = (await drawing(page).boundingBox())!;
