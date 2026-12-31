@@ -84,6 +84,7 @@ if sys.platform == "win32":
     from ctypes import wintypes
 
     _KILL_ON_JOB_CLOSE = 0x2000
+    _BREAKAWAY_OK = 0x0800
     _EXTENDED_LIMITS = 9
 
     class _BasicLimits(ctypes.Structure):
@@ -125,13 +126,14 @@ if sys.platform == "win32":
 
         A process that is terminated there runs no other code, so it cannot do it by
         itself. The program is put in a job, which ends its processes when its last
-        handle closes. Ours is never closed: Windows does it, however we end.
+        handle closes. Ours is never closed: Windows does it, however we end. Who is
+        started with `CREATE_BREAKAWAY_FROM_JOB` is not in it, as a daemon wants.
 
         Raises:
             OSError: If Windows refuses, as for a program that has already ended.
         """
         limits = _ExtendedLimits()
-        limits.BasicLimitInformation.LimitFlags = _KILL_ON_JOB_CLOSE
+        limits.BasicLimitInformation.LimitFlags = _KILL_ON_JOB_CLOSE | _BREAKAWAY_OK
         size = ctypes.sizeof(limits)
         job = _kernel32.CreateJobObjectW(None, None)
         if not (

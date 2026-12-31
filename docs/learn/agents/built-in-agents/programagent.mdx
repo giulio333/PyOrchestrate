@@ -99,7 +99,8 @@ If only the process of a `ProgramProcessAgent` is killed, for instance by the sy
 lack of memory, its program goes on too. On Windows it ends, with what it started.
 
 On Windows a stop ends the program at once, without `SIGTERM`. What the program started ends
-together with the process of its agent, and goes on if the agent runs in a thread.
+together with the process of its agent, and goes on if the agent runs in a thread. A daemon
+goes on in both cases if it is started with `CREATE_BREAKAWAY_FROM_JOB`.
 
 ## Check your agent
 
