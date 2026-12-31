@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- On Windows the `cd` that `pyorchestrate create` suggests works in the command prompt too, for
+  a project inside another directory. It had single quotes, which the prompt does not know.
+
 - On Windows Ctrl+C ends `Orchestrator.join()`, and the `with` block of an orchestrator. The
   main program did not notice it, and went on until it was killed.
 
