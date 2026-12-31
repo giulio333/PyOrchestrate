@@ -34,6 +34,9 @@ PyOrchestrate.agent
 .. automodule:: PyOrchestrate.agent
    :no-members:
 
+- :class:`~PyOrchestrate.core.agent.async_agent.AsyncAgent`
+- :class:`~PyOrchestrate.core.agent.async_agent.AsyncProcessAgent`
+- :class:`~PyOrchestrate.core.agent.async_agent.AsyncThreadAgent`
 - :class:`~PyOrchestrate.core.agent.base_agent.BaseAgent`
 - :class:`~PyOrchestrate.core.agent.base_agent.BaseProcessAgent`
 - :class:`~PyOrchestrate.core.agent.base_agent.BaseThreadAgent`

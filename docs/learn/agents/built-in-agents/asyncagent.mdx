@@ -1,0 +1,156 @@
+---
+title: "AsyncAgent"
+description: "Follow many connections at once, with libraries that use async."
+---
+
+An `AsyncAgent` runs your code in an
+[`asyncio`](https://docs.python.org/3/library/asyncio.html) event loop. Use it with
+libraries written for `async`, such as WebSocket and HTTP clients, or to wait for many
+things at once.
+
+The work goes in `routine()`, which here follows three feeds at once:
+
+```python
+import asyncio
+
+from PyOrchestrate import JobSpec, Orchestrator
+from PyOrchestrate.agent import AsyncThreadAgent
+
+
+class Feeds(AsyncThreadAgent):
+    class Config(AsyncThreadAgent.Config):
+        names: list[str] = ["prices", "news", "weather"]
+
+    config: Config
+
+    async def routine(self) -> None:
+        async with asyncio.TaskGroup() as group:
+            for name in self.config.names:
+                group.create_task(self.follow(name))
+
+    async def follow(self, name: str) -> None:
+        for number in range(1, 3):
+            await asyncio.sleep(1)  # in place of a message to wait for
+            self.logger.info(f"{name}: message {number}")
+
+
+with Orchestrator(enable_command_interface=False) as orchestrator:
+    orchestrator.apply(JobSpec("feeds", Feeds))
+
+print(orchestrator.workload("feeds").result)
+```
+
+It logs six messages in two seconds, not in six, then prints `OutcomeKind.SUCCEEDED`.
+
+`AsyncThreadAgent` runs in a thread and `AsyncProcessAgent` in a process: see
+[how to choose](/learn/agents/types#thread-or-process).
+
+## Open a connection and use it
+
+In an `AsyncAgent` everything you write is `async def`, and runs in the same event loop.
+This agent reads prices from a connection, sends each one to a
+[Service](/learn/agents/capabilities#calling-a-service-from-an-agent), and has a
+[capability](/learn/agents/capabilities) that writes on the same connection:
+
+```python
+import asyncio
+
+from PyOrchestrate.agent import AsyncProcessAgent, capability
+
+
+class Prices(AsyncProcessAgent):
+    class Config(AsyncProcessAgent.Config):
+        host: str = "127.0.0.1"
+        port: int = 7000
+
+    config: Config
+
+    async def setup(self) -> None:
+        self.reader, self.writer = await asyncio.open_connection(
+            self.config.host, self.config.port
+        )
+
+    async def routine(self) -> None:
+        while line := await self.reader.readline():
+            price = line.decode().strip()
+            await self.call_service("shop", "update", {"price": price})
+
+    async def on_close(self) -> None:
+        self.writer.close()
+
+    @capability(description="Follow one more product.", side_effects=True)
+    async def follow(self, product: str) -> None:
+        self.writer.write(f"{product}\n".encode())
+        await self.writer.drain()
+```
+
+- **`setup()`** opens what the agent needs. The agent is ready when it ends, so what lists
+  it in [`depends_on`](/learn/orchestrator/dependencies) finds the connection open.
+- **`routine()`** is the work.
+- **`on_close()`** closes what `setup()` opened. It always runs, after an error too: if
+  `setup()` may fail halfway, look at what is there before you close it.
+- **`await self.call_service()`** leaves the other tasks free while it waits. The arguments
+  and the errors are those of every agent.
+- **Capabilities** answer one call at a time, and take turns with `routine()` at each
+  `await`: between one `await` and the next no lock is needed.
+
+`wait_for_stop()` is awaited too: `await self.wait_for_stop()` is the whole `routine()` of
+an agent that only has capabilities. `on_stop()` is the exception: it is a plain `def`,
+because it runs where `stop()` is called, outside of the loop. A method written in the
+wrong way is refused with an error.
+
+## How it ends
+
+| `routine()` | The attempt |
+| --- | --- |
+| Returns | Succeeds |
+| Raises an exception | Fails, with the exception in `reason` |
+| Is cancelled because the agent has to stop | Is cancelled, which is not a failure |
+
+When the agent is asked to stop, `asyncio.CancelledError` is raised at the `await` where
+`routine()` is waiting, within a tenth of a second. Use `finally` or `async with` to close
+what `routine()` opened, and do not catch the error to go on: the agent would not stop.
+
+A stop does not interrupt the other methods. A capability in progress still answers its
+caller. A `setup()` in progress goes to its end, and `routine()` is then not called. Put a
+limit on a connection that may never answer, with `asyncio.timeout()`: after `cancel()` or
+`scale()`, the agent keeps its worker slot until it ends by itself.
+
+A `TaskGroup` wraps the errors of its tasks in an `ExceptionGroup`. If there is only one,
+it counts as if there were no group: a `NonRecoverableException`
+[stops the retries](/learn/agents/errors#stop-the-retries), and an
+[expected error](/learn/agents/expected-errors) of a capability reaches its caller.
+
+## Call code that blocks
+
+<Warning>
+Code that waits without an `await` holds up the whole agent: its other tasks, its
+capabilities and its stop. `time.sleep()` does it, and so does the `recv()` of a plugin.
+</Warning>
+
+Run a call that blocks in a thread, with `asyncio.to_thread()`:
+
+```python
+import asyncio
+from pathlib import Path
+
+from PyOrchestrate.agent import AsyncProcessAgent
+
+
+class Importer(AsyncProcessAgent):
+    async def routine(self) -> None:
+        while True:
+            text = await asyncio.to_thread(Path("data.csv").read_text)
+            self.logger.info(f"{len(text.splitlines())} rows")
+            await asyncio.sleep(5)
+```
+
+A stop does not interrupt that thread: the agent waits for the call to return before it
+ends. So do not run there a call that may never return, such as a `recv()` with nothing to
+receive.
+
+## Learn more
+
+- [Agent lifecycle](/learn/agents/lifecycle): when each method runs.
+- [Errors and exceptions](/learn/agents/errors): retries, and how to stop them.
+- [API reference](/api/agent): every class and method.

@@ -93,6 +93,7 @@
                   "learn/agents/built-in-agents/baseagent",
                   "learn/agents/built-in-agents/loopingagent",
                   "learn/agents/built-in-agents/periodicagent",
+                  "learn/agents/built-in-agents/asyncagent",
                   "learn/agents/built-in-agents/poolagent"
                 ]
               },
@@ -265,6 +266,7 @@
                   "it/learn/agents/built-in-agents/baseagent",
                   "it/learn/agents/built-in-agents/loopingagent",
                   "it/learn/agents/built-in-agents/periodicagent",
+                  "it/learn/agents/built-in-agents/asyncagent",
                   "it/learn/agents/built-in-agents/poolagent"
                 ]
               },

@@ -6,6 +6,11 @@ PyOrchestrate.core.agent.base_agent
 
 .. automodule:: PyOrchestrate.core.agent.base_agent
 
+PyOrchestrate.core.agent.async_agent
+------------------------------------
+
+.. automodule:: PyOrchestrate.core.agent.async_agent
+
 PyOrchestrate.core.agent.looping_agent
 --------------------------------------
 

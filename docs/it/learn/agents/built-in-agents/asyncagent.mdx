@@ -1,0 +1,159 @@
+---
+title: "AsyncAgent"
+description: "Segui molte connessioni insieme, con le librerie che usano async."
+---
+
+Un `AsyncAgent` esegue il tuo codice in un event loop di
+[`asyncio`](https://docs.python.org/3/library/asyncio.html). Usalo con le librerie scritte
+per `async`, come i client WebSocket e HTTP, o per attendere molte cose insieme.
+
+Il lavoro va in `routine()`, che qui segue tre feed insieme:
+
+```python
+import asyncio
+
+from PyOrchestrate import JobSpec, Orchestrator
+from PyOrchestrate.agent import AsyncThreadAgent
+
+
+class Feeds(AsyncThreadAgent):
+    class Config(AsyncThreadAgent.Config):
+        names: list[str] = ["prices", "news", "weather"]
+
+    config: Config
+
+    async def routine(self) -> None:
+        async with asyncio.TaskGroup() as group:
+            for name in self.config.names:
+                group.create_task(self.follow(name))
+
+    async def follow(self, name: str) -> None:
+        for number in range(1, 3):
+            await asyncio.sleep(1)  # in place of a message to wait for
+            self.logger.info(f"{name}: message {number}")
+
+
+with Orchestrator(enable_command_interface=False) as orchestrator:
+    orchestrator.apply(JobSpec("feeds", Feeds))
+
+print(orchestrator.workload("feeds").result)
+```
+
+Scrive nel log sei messaggi in due secondi, non in sei, poi stampa
+`OutcomeKind.SUCCEEDED`.
+
+`AsyncThreadAgent` viene eseguito in un thread e `AsyncProcessAgent` in un processo: vedi
+[come scegliere](/it/learn/agents/types#thread-o-processo).
+
+## Aprire una connessione e usarla
+
+In un `AsyncAgent` tutto ciò che scrivi è `async def` e viene eseguito nello stesso event
+loop. Questo agent legge i prezzi da una connessione, manda ognuno a un
+[Service](/it/learn/agents/capabilities#chiamare-un-service-da-un-agent) e ha una
+[capability](/it/learn/agents/capabilities) che scrive sulla stessa connessione:
+
+```python
+import asyncio
+
+from PyOrchestrate.agent import AsyncProcessAgent, capability
+
+
+class Prices(AsyncProcessAgent):
+    class Config(AsyncProcessAgent.Config):
+        host: str = "127.0.0.1"
+        port: int = 7000
+
+    config: Config
+
+    async def setup(self) -> None:
+        self.reader, self.writer = await asyncio.open_connection(
+            self.config.host, self.config.port
+        )
+
+    async def routine(self) -> None:
+        while line := await self.reader.readline():
+            price = line.decode().strip()
+            await self.call_service("shop", "update", {"price": price})
+
+    async def on_close(self) -> None:
+        self.writer.close()
+
+    @capability(description="Follow one more product.", side_effects=True)
+    async def follow(self, product: str) -> None:
+        self.writer.write(f"{product}\n".encode())
+        await self.writer.drain()
+```
+
+- **`setup()`** apre ciò che serve all'agent. L'agent è pronto quando termina, quindi chi
+  lo indica in [`depends_on`](/it/learn/orchestrator/dependencies) trova la connessione
+  aperta.
+- **`routine()`** è il lavoro.
+- **`on_close()`** chiude ciò che `setup()` ha aperto. Viene eseguito sempre, anche dopo un
+  errore: se `setup()` può fallire a metà, controlla che cosa c'è prima di chiuderlo.
+- **`await self.call_service()`** lascia liberi gli altri task mentre attende. Gli argomenti
+  e gli errori sono gli stessi di ogni altro agent.
+- **Le capability** rispondono a una chiamata alla volta e si alternano con `routine()` a
+  ogni `await`: tra un `await` e il successivo non serve un lock.
+
+Anche `wait_for_stop()` si attende: `await self.wait_for_stop()` è l'intera `routine()` di un
+agent che ha solo capability. `on_stop()` fa eccezione: è un normale `def`, perché viene
+eseguito dove viene chiamato `stop()`, fuori dal loop. Un metodo scritto nel modo sbagliato
+viene rifiutato con un errore.
+
+## Come termina
+
+| `routine()` | Il tentativo |
+| --- | --- |
+| Ritorna | Riesce |
+| Solleva un'eccezione | Fallisce, con l'eccezione in `reason` |
+| Viene cancellata perché l'agent deve fermarsi | Risulta annullato, che non è un fallimento |
+
+Quando all'agent viene chiesto di fermarsi, `asyncio.CancelledError` viene sollevato
+nell'`await` in cui `routine()` è in attesa, entro un decimo di secondo. Usa `finally` o
+`async with` per chiudere ciò che `routine()` ha aperto, e non intercettare l'errore per
+proseguire: l'agent non si fermerebbe.
+
+Un arresto non interrompe gli altri metodi. Una capability in corso risponde comunque a chi
+l'ha chiamata. Un `setup()` in corso arriva alla fine, e `routine()` non viene poi chiamata.
+Metti un limite a una connessione che potrebbe non rispondere mai, con `asyncio.timeout()`:
+dopo `cancel()` o `scale()`, l'agent mantiene il suo slot finché non termina da solo.
+
+Un `TaskGroup` racchiude gli errori dei suoi task in un `ExceptionGroup`. Se l'errore è uno
+solo, conta come se il gruppo non ci fosse: una `NonRecoverableException`
+[ferma i retry](/it/learn/agents/errors#fermare-i-retry), e un
+[errore previsto](/it/learn/agents/expected-errors) di una capability arriva a chi l'ha
+chiamata.
+
+## Chiamare codice bloccante
+
+<Warning>
+Il codice che attende senza un `await` blocca tutto l'agent: gli altri task, le capability
+e l'arresto. Lo fa `time.sleep()`, e così anche il `recv()` di un plugin.
+</Warning>
+
+Esegui una chiamata bloccante in un thread, con `asyncio.to_thread()`:
+
+```python
+import asyncio
+from pathlib import Path
+
+from PyOrchestrate.agent import AsyncProcessAgent
+
+
+class Importer(AsyncProcessAgent):
+    async def routine(self) -> None:
+        while True:
+            text = await asyncio.to_thread(Path("data.csv").read_text)
+            self.logger.info(f"{len(text.splitlines())} rows")
+            await asyncio.sleep(5)
+```
+
+Un arresto non interrompe quel thread: l'agent attende che la chiamata ritorni prima di
+terminare. Non eseguire quindi in questo modo una chiamata che potrebbe non ritornare mai,
+come un `recv()` senza nulla da ricevere.
+
+## Approfondire
+
+- [Ciclo di vita degli agent](/it/learn/agents/lifecycle): quando viene eseguito ogni metodo.
+- [Errori ed eccezioni](/it/learn/agents/errors): i retry e come fermarli.
+- [API reference](/api/agent): tutte le classi e i metodi.

@@ -7,6 +7,8 @@ import pytest
 
 from PyOrchestrate import AgentTemplate, JobSpec, OutcomeKind
 from PyOrchestrate.agent import (
+    AsyncProcessAgent,
+    AsyncThreadAgent,
     BaseProcessAgent,
     BaseThreadAgent,
     LoopingProcessAgent,
@@ -41,6 +43,17 @@ class BaseWork(Writes):
         self.say("work")
 
 
+class AsyncWork(Writes):
+    async def setup(self) -> None:  # type: ignore[override]
+        self.say("setup")
+
+    async def routine(self) -> None:
+        self.say("work")
+
+    async def on_close(self) -> None:  # type: ignore[override]
+        self.say("on_close")
+
+
 class LoopingWork(Writes):
     def cycle(self) -> None:
         self.say("work")
@@ -68,6 +81,8 @@ def silent(work: type, template: type) -> type:
 
 
 SILENT = [
+    silent(AsyncWork, AsyncThreadAgent),
+    silent(AsyncWork, AsyncProcessAgent),
     silent(BaseWork, BaseThreadAgent),
     silent(BaseWork, BaseProcessAgent),
     silent(LoopingWork, LoopingThreadAgent),
@@ -100,6 +115,28 @@ def test_an_agent_works_without_super(agent, tmp_path):
     assert (job.result, job.reason) == (OutcomeKind.SUCCEEDED, None)
     work = ["work"] * limit.get("limit", 1)
     assert file.read_text().split() == ["setup", *work, "on_close"]
+
+
+class CallsSuper(AsyncThreadAgent):
+    """Calls the template before, after and around its own work."""
+
+    async def setup(self) -> None:
+        DONE.append("setup")
+        await super().setup()
+
+    async def routine(self) -> None:
+        await super().routine()
+        DONE.append("work")
+        await super().routine()
+
+    async def on_close(self) -> None:
+        await super().on_close()
+        DONE.append("on_close")
+
+
+def test_an_async_agent_works_with_super():
+    assert run(CallsSuper).result is OutcomeKind.SUCCEEDED
+    assert DONE == ["setup", "work", "on_close"]
 
 
 # What the thread agents below did, in order: each test clears it.

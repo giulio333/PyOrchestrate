@@ -10,6 +10,7 @@ Choose the built-in agent that matches the work you need to run.
 | [Base](/learn/agents/built-in-agents/baseagent) | A single operation or a custom execution loop | Implement `execute()` |
 | [Looping](/learn/agents/built-in-agents/loopingagent) | Repeated work, such as consuming a queue | Implement `cycle()` |
 | [Periodic](/learn/agents/built-in-agents/periodicagent) | Work on a timer, with an optional iteration limit | Implement `runner()` |
+| [Async](/learn/agents/built-in-agents/asyncagent) | Many connections followed at once, with libraries that use `async` | Implement `async def routine()` |
 | [Pool](/learn/agents/built-in-agents/poolagent) | Jobs and Deployments managed by an inner orchestrator | Supply workloads in the pool configuration |
 
 ```mermaid
@@ -17,6 +18,7 @@ graph TD
     BaseAgent --> LoopingAgent
     LoopingAgent --> PeriodicAgent
     PeriodicAgent --> PoolAgent
+    BaseAgent --> AsyncAgent
 ```
 
 ## Thread or process

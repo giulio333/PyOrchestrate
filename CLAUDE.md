@@ -66,10 +66,11 @@ each running in its own process or thread. Its internals live in
 
 Agents live in `PyOrchestrate/core/agent/`, each in a `Process` and a `Thread`
 flavour: `BaseAgent` (`setup` / `execute` / `on_stop`), `LoopingAgent`
-(`cycle`, continuous), `PeriodicAgent` (`runner`, on a schedule), `PoolAgent`
+(`cycle`, continuous), `PeriodicAgent` (`runner`, on a schedule), `AsyncAgent`
+(`async def routine`, cancelled at a stop), `PoolAgent`
 (supervises child agents through an inner orchestrator; custom work goes in
 `pre_runner` / `post_runner`). The loop behind each hook is `@final` and must
-not be overridden: `LoopingAgent.execute`, `PeriodicAgent.cycle`,
+not be overridden: `LoopingAgent.execute`, `PeriodicAgent.cycle`, `AsyncAgent.execute`,
 `PoolAgent.runner`. `@final` is only enforced by a type checker — at runtime an
 override silently replaces the limits, the timer or the pool supervision.
 What `agents` and the Agents pages of the console tell of a class comes from

@@ -28,7 +28,7 @@ Open [localhost:3000](http://localhost:3000). See [Contributing](CONTRIBUTING.md
 
 - **Centralized Management**: the **Orchestrator** provides unified control over all agents
 - **Flexible Execution Models**: every agent comes in a process and a thread flavour
-- **Multiple Agent Types**: base, looping, periodic and pool agents for different execution patterns
+- **Multiple Agent Types**: base, looping, periodic, async and pool agents for different execution patterns
 - **Configuration-First Design**: inner `Config` classes with type hints and validation
 - **Plugin System**: inner `Plugin` classes extend an agent without subclassing it
 - **Inter-Agent Communication**: ZeroMQ plugins (Pair, PubSub, PushPull, ReqRep, RouterDealer) plus a Poller for watching several sockets at once
@@ -138,13 +138,14 @@ CPU-bound, isolated work, a thread for I/O-bound work that shares memory.
 | [`BaseAgent`](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/baseagent) | `execute` | a task that runs once |
 | [`LoopingAgent`](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/loopingagent) | `cycle` | continuous processing, as fast as it can go |
 | [`PeriodicAgent`](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/periodicagent) | `runner` | work on a schedule, with delay compensation |
+| [`AsyncAgent`](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/asyncagent) | `async def routine` | many connections at once, with libraries that use `async` |
 | [`PoolAgent`](https://pyorchestrate.mintlify.app/learn/agents/built-in-agents/poolagent) | `setup` | a *group* of collaborating agents supervised by an inner orchestrator |
 
 Every type drives your hook from a `@final` method you must not override —
-`LoopingAgent.execute`, `PeriodicAgent.cycle`, `PoolAgent.runner` — so
-implement the one named in the table. A `PoolAgent` applies its child workloads in
-`setup` and can observe each supervision pass through `pre_runner` and
-`post_runner`.
+`LoopingAgent.execute`, `PeriodicAgent.cycle`, `AsyncAgent.execute`,
+`PoolAgent.runner` — so implement the one named in the table. A `PoolAgent`
+applies its child workloads in `setup` and can observe each supervision pass
+through `pre_runner` and `post_runner`.
 
 * * *
 

@@ -218,6 +218,7 @@ def _build_spec(
 ) -> CapabilitySpec:
     where = f"{agent_class.__name__}.{name}"
     try:
+        _check_form(method, getattr(agent_class, "_pyorchestrate_async", False))
         return _spec_from_function(name, method, options)
     except TypeError as exc:
         raise TypeError(f"Invalid capability {where}: {exc}") from None
@@ -227,11 +228,22 @@ def _build_spec(
         ) from None
 
 
-def _spec_from_function(name: str, method: Any, options: _Options) -> CapabilitySpec:
+def is_coroutine(function: Any) -> bool:
+    """Tell whether a function is an ``async def``, or a decorator hides one."""
+    return any(map(inspect.iscoroutinefunction, (function, inspect.unwrap(function))))
+
+
+def _check_form(method: Any, wants_async: bool) -> None:
+    """Refuse a method that the agent has no way to run."""
     if not inspect.isfunction(method):
         raise TypeError("a capability must be a plain method")
-    if inspect.iscoroutinefunction(method):
-        raise TypeError("async methods are not supported, use a plain 'def'")
+    if wants_async and not is_coroutine(method):
+        raise TypeError("in an AsyncAgent a capability is an 'async def'")
+    if not wants_async and inspect.iscoroutinefunction(method):
+        raise TypeError("only an AsyncAgent runs an 'async def', use a plain 'def'")
+
+
+def _spec_from_function(name: str, method: Any, options: _Options) -> CapabilitySpec:
     if not options.description.strip():
         raise TypeError("the description must not be empty")
     if not options.timeout > 0:

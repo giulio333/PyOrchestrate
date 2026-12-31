@@ -8,6 +8,9 @@ from PyOrchestrate.agent import PeriodicProcessAgent, capability
 from typing import TYPE_CHECKING, Any
 
 from PyOrchestrate.core.agent import (
+    AsyncAgent,
+    AsyncProcessAgent,
+    AsyncThreadAgent,
     BaseAgent,
     BaseProcessAgent,
     BaseThreadAgent,
@@ -25,6 +28,9 @@ if TYPE_CHECKING:
     from PyOrchestrate.core.agent import PoolProcessAgent, PoolThreadAgent
 
 __all__ = [
+    "AsyncAgent",
+    "AsyncProcessAgent",
+    "AsyncThreadAgent",
     "BaseAgent",
     "BaseProcessAgent",
     "BaseThreadAgent",
