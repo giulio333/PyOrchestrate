@@ -592,6 +592,7 @@ class BaseAgent(BaseClass, ABC):
             partial(self.plugin_manager.finalize_plugins, raise_errors=True),
             self._handle_stop,
             self._pyorchestrate_link.close,
+            self._release_log_file if self.a_type == "thread" else None,
         )
         fatal_error: BaseException | None = None
         for action in cleanup:

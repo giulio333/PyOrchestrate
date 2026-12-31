@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- A thread agent releases its log file after `on_close()`, even if it finishes
+  after the stop timeout. Every finished Job in a thread left its file open,
+  until the orchestrator reached the system limit on open files. Agents that
+  share a file keep it open until the last one finishes.
+  
 - In the web console a Deployment that keeps failing says `Failing`, with the reason, on the
   Overview, on the Map and on the page of its agent class. It said `Ready` whenever its
   replicas were up between two failures, and `All workloads are fine` when the pause before

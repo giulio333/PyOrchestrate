@@ -366,6 +366,7 @@ class BaseClass:
         """
         # store user-defined attributes
         self._custom_attr: dict[str, Any] = kwargs
+        self._pyorchestrate_log_file: tuple[str, int] | None = None
 
     def setup_logger(self):
         """
@@ -381,11 +382,16 @@ class BaseClass:
         logger_cfg = self.config.logger_config
         log_name = logger_cfg.filename or self.name
 
-        self.logger = LoggerFactory.create_logger(
+        self.logger, self._pyorchestrate_log_file = LoggerFactory._acquire(
             log_identifier=log_name,
             logger_name=log_name,
             level=_logging_level(logger_cfg.level),
         )
+
+    def _release_log_file(self) -> None:
+        if self._pyorchestrate_log_file is not None:
+            LoggerFactory._release(*self._pyorchestrate_log_file)
+            self._pyorchestrate_log_file = None
 
     @final
     def validate_config(self):

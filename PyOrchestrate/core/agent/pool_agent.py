@@ -149,7 +149,11 @@ class PoolAgent(PeriodicAgent):
             return
         self._pyorchestrate_closed = True
 
-        survivors = self._orchestrator.shutdown()
+        try:
+            survivors = self._orchestrator.shutdown()
+        finally:
+            # The inner orchestrator normally shares the pool's file.
+            self._orchestrator._release_log_file()
         if survivors:
             self.logger.critical(
                 f"Pool agents still alive after shutdown: {', '.join(survivors)}"
