@@ -20,11 +20,9 @@
     stroke-width: 6;
 }
 
-/* Wider than the page around it, in the middle of the window. */
+/* No transform here: the sentence goes over the map, and the card over the sentence. */
 .map {
     position: relative;
-    left: 50%;
-    transform: translateX(-50%);
 }
 
 .lines {
@@ -181,6 +179,27 @@
     font-size: 14px;
 }
 
+.alone {
+    position: absolute;
+}
+
+.aloneTitle {
+    margin: 0;
+    font-size: 17px;
+    line-height: 24px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+.aloneTitle span {
+    margin-left: var(--space-1);
+    color: var(--ink-soft);
+}
+
+.aloneListed {
+    margin-top: var(--space-8);
+}
+
 /* The parts: links, and buttons where there is nothing to open. */
 .part {
     position: absolute;
@@ -305,6 +324,28 @@
     white-space: nowrap;
 }
 
+/* In the list: the part takes the whole cell, and the sign of a ConfigMap is inside it. */
+.config.small {
+    justify-content: flex-start;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+}
+
+.config.small .words {
+    padding: 0 14px;
+    border-radius: var(--radius-chip);
+    background: var(--page);
+    box-shadow: inset 0 0 0 1.5px var(--track);
+    line-height: 38px;
+}
+
+.config.small .beside {
+    position: static;
+    flex: none;
+    margin-left: 10px;
+}
+
 .workload {
     border-radius: 38px;
 }
@@ -342,6 +383,34 @@
 .job svg {
     width: 42px;
     height: 42px;
+}
+
+.small :is(.ring, .job) {
+    width: 40px;
+    height: 40px;
+}
+
+.small .ring svg {
+    width: 40px;
+    height: 40px;
+}
+
+.small .ring svg circle {
+    stroke-width: 4;
+}
+
+.small .job svg {
+    width: 36px;
+    height: 36px;
+}
+
+.workload.small .text {
+    padding-left: 10px;
+}
+
+.workload.small .words {
+    font-size: 15px;
+    line-height: 20px;
 }
 
 .workload:hover :is(.ring, .job),
@@ -431,14 +500,14 @@
     background: var(--page);
 }
 
+/* It covers others that can be pointed at. */
+.card.over {
+    pointer-events: none;
+}
+
 .card p {
     margin: 0;
     overflow-wrap: anywhere;
-}
-
-/* Over the sentence under the map, which comes after it. */
-.map:has(.card) {
-    z-index: 1;
 }
 
 /* It stays while the list scrolls. */
@@ -579,6 +648,12 @@
     display: flex;
     align-items: flex-start;
     gap: 14px;
+}
+
+/* As wide as a mark, where there is none. */
+.noMark {
+    flex: none;
+    width: 34px;
 }
 
 .told {

@@ -387,6 +387,114 @@ test('with reduced motion nothing runs along the lines', async ({ page, console 
     expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
 });
 
+test.describe('what is not connected', () => {
+    const title = (page: Page) => page.getByRole('heading', { level: 2, name: /^Not connected/ });
+    const APART = ['Deployment idle', 'Deployment relay', 'ConfigMap spare', 'Job tidy'];
+    /** The parts by name, each with its place. */
+    const places = (page: Page) => map(page).locator('a, button').evaluateAll(all =>
+        Object.fromEntries(all.map(item => {
+            const { x, y } = item.getBoundingClientRect();
+            return [item.getAttribute('aria-label')!, [x, y + scrollY]];
+        })) as Record<string, [number, number]>);
+
+    async function openWithSome(page: Page, console: { url: string; tell: (line: string) => void }) {
+        await open(page, console.url);
+        await expect(title(page)).toHaveCount(0);
+        const before = await places(page);
+        console.tell('unconnected');
+        await expect(title(page)).toHaveText('Not connected 4');
+        return before;
+    }
+
+    test('is in a list under the rest, with its number', async ({ page, console }) => {
+        const before = await openWithSome(page, console);
+        const after = await places(page);
+        expect(after).toMatchObject(before);
+        const top = (await title(page).boundingBox())!.y;
+        const under = Object.keys(after).filter(name => after[name]![1] > top);
+        expect(under).toEqual(APART);
+        await expect(part(page, 'ConfigMap spare')).toHaveText('spareConfigMap');
+        await expect(part(page, 'Job tidy')).toContainText('Job, running');
+        await part(page, 'Job tidy').hover();
+        await expect(sentence(page)).toContainText('tidy is connected to nothing.');
+        await part(page, 'ConfigMap spare').hover();
+        await expect(sentence(page)).toContainText('No workload takes values from spare.');
+        expect(await litParts(page)).toEqual(['ConfigMap spare']);
+        await part(page, 'Deployment idle').hover();
+        await expect(map(page).getByText('idle has no Service, so nobody can call them')).toBeVisible();
+        await part(page, 'ConfigMap spare').click();
+        await expect(page).toHaveURL(`${console.url}/manifest`);
+    });
+
+    test('calls from the list, and nothing moves', async ({ page, console }) => {
+        await openWithSome(page, console);
+        const before = await places(page);
+        const dots = map(page).locator('circle[class*=dot]');
+        await expect(dots).toHaveCount(2);
+
+        console.tell('call relay');
+        await expect(dots).toHaveCount(4);
+        await expect(part(page, 'Deployment relay'))
+            .toHaveAccessibleDescription(/relay calls save of store\./);
+        await expect(title(page)).toHaveText('Not connected 4');
+        expect(await places(page)).toEqual(before);
+
+        console.tell('call relay 0');
+        await expect(note(page)).toHaveText('relay could not reach ledger');
+        await expect(part(page, 'Service ledger')).toContainText('Not registered');
+        const { 'Service ledger': ledger, ...others } = await places(page);
+        expect(others).toEqual(before);
+        expect(ledger![1]).toBeGreaterThan(before['Job tidy']![1]);
+        await part(page, 'Deployment relay').hover();
+        expect(await litParts(page)).toEqual(
+            ['Deployment publisher', 'Deployment relay', 'Service ledger', 'Service store']);
+    });
+
+    test('comes last with the keyboard, row by row', async ({ page, console }) => {
+        await page.setViewportSize({ width: 1440, height: 700 });
+        await openWithSome(page, console);
+        await part(page, 'ConfigMap site').focus();
+        for (const name of APART) {
+            await page.keyboard.press('Tab');
+            await expect(part(page, name)).toBeFocused();
+            expect(await litParts(page)).toEqual([name]);
+            const [item, bar] = [
+                await part(page, name).boundingBox(), await sentence(page).boundingBox()];
+            expect(item!.height).toBeGreaterThanOrEqual(44);
+            expect(item!.y + item!.height).toBeLessThanOrEqual(bar!.y);
+        }
+    });
+
+    test('on a phone comes after the rest, under the same title', async ({ page, console }) => {
+        await page.setViewportSize({ width: 390, height: 800 });
+        await page.goto(`${console.url}/map`);
+        const items = page.getByRole('main').getByRole('listitem');
+        await expect(items).toHaveCount(5);
+        await expect(title(page)).toHaveCount(0);
+        console.tell('unconnected');
+        await expect(title(page)).toHaveText('Not connected 4');
+        await expect(items.getByRole('link')).toHaveText([
+            'workers', 'publisher', 'collector', 'lost', 'nightly',
+            'idle', 'relay', 'spare', 'tidy',
+        ]);
+        await expect(items.nth(7)).toContainText('No workload takes values from spare.');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    });
+});
+
+test('the sentence stays in sight while a card is open', async ({ page, console }) => {
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await open(page, console.url);
+    await part(page, 'Deployment workers').hover();
+    await expect(map(page).getByText('What others can call on reports')).toBeVisible();
+    // What is drawn there: it lets the pointer through, so it is asked to take it.
+    expect(await sentence(page).evaluate(item => {
+        item.style.pointerEvents = 'auto';
+        const { x, y } = item.querySelector('p')!.getBoundingClientRect();
+        return [20, 400].map(right => item.contains(document.elementFromPoint(x + right, y + 10)));
+    })).toEqual([true, true]);
+});
+
 test('a workload that is removed goes, with its lines', async ({ page, console }) => {
     await open(page, console.url);
     await part(page, 'Deployment collector').hover();

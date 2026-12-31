@@ -31,6 +31,7 @@ from PyOrchestrate.web_interface.gateway_routes import GatewayConfig, RouteSpec
 ASKED: dict[str, queue.SimpleQueue[int]] = {
     "collector": queue.SimpleQueue(),
     "lost": queue.SimpleQueue(),
+    "relay": queue.SimpleQueue(),
 }
 
 
@@ -110,6 +111,20 @@ class Lost(OnRequest):
         self.call_service("archive", "save", {"value": value})
 
 
+def ask(agent: BaseThreadAgent, service: str) -> None:
+    """Outside every agent: nobody finds this call by reading the class."""
+    agent.call_service(service, "save", {})
+
+
+class Relay(OnRequest):
+    """Calls ``store``, or with 0 a Service that nobody has registered."""
+
+    asked = "relay"
+
+    def call(self, value: int) -> None:
+        ask(self, "store" if value else "ledger")
+
+
 class Nightly(BaseThreadAgent):
     """Would ask for a summary, on a day that never comes."""
 
@@ -148,9 +163,17 @@ def add_workloads(engine: Orchestrator) -> None:
     engine.apply(JobSpec("nightly", AgentTemplate(Nightly)))
 
 
+def add_unconnected(engine: Orchestrator) -> None:
+    """What has no Service, no ConfigMap and no call in its code."""
+    engine.apply_config_map(ConfigMapSpec("spare", {"source": "floor-3"}))
+    engine.apply(JobSpec("tidy", AgentTemplate(Waiting)))
+    engine.apply(DeploymentSpec("relay", AgentTemplate(Relay), 1))
+    engine.apply(DeploymentSpec("idle", AgentTemplate(Publisher), 1))
+
+
 def obey(engine: Orchestrator, line: str) -> None:
     """Do one of ``call <name> [value]``, ``fail <client>``, ``invoke <client>``, ``register-archive``,
-    ``remove <name>``, ``many``, ``talker`` and ``odd-names``.
+    ``remove <name>``, ``many``, ``talker``, ``odd-names`` and ``unconnected``.
     """
     command, _, name = line.partition(" ")
     if command == "call":
@@ -172,6 +195,8 @@ def obey(engine: Orchestrator, line: str) -> None:
             engine.apply(
                 DeploymentSpec(f"many-{number:02}", AgentTemplate(Collector), 0)
             )
+    elif command == "unconnected":
+        add_unconnected(engine)
     elif command == "talker":
         engine.apply(DeploymentSpec("talker", AgentTemplate(Talker), 0))
     elif command == "odd-names":

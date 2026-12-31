@@ -44,9 +44,8 @@ function Loaded({ data, connections }: { data: EngineState; connections: Connect
         () => openFailures(workloads, arrange(runs, workloads), data.clock.engine),
         [workloads, runs, data.clock]);
     // The next ones go after these, whatever their names.
-    const added = model.rows.flatMap(row => row.services)
-        .filter(({ name, registered }) => !registered && !asked.includes(name));
-    if (added.length) setAsked([...asked, ...added.map(({ name }) => name)]);
+    const added = model.asked.filter(name => !asked.includes(name));
+    if (added.length) setAsked([...asked, ...added]);
     const told = { model, connections, workloads, runs, failures, now: data.clock.engine };
     const older = model.olderJobs > 0 && (
         <Link to={home}>{model.olderJobs} more {model.olderJobs === 1 ? 'job' : 'jobs'}</Link>

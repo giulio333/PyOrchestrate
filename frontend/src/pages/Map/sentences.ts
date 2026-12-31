@@ -217,9 +217,11 @@ function aWorkload(name: string, known: Known): Sentence {
 
 /** The Jobs that have the Service in their code and are told of as `12 more jobs`. */
 function notDrawn(service: string, { model, connections }: Known): string[] {
-    const drawn = new Set(model.rows.map(row => row.workload));
+    const drawn = new Set([
+        ...model.rows.map(row => `workload:${row.workload}`), ...model.alone,
+    ]);
     return connections.workloads
-        .filter(({ name, type, written_calls }) => type === 'job' && !drawn.has(name)
+        .filter(({ name, type, written_calls }) => type === 'job' && !drawn.has(`workload:${name}`)
             && written_calls.some(call => call.service === service))
         .map(({ name }) => name);
 }
@@ -348,14 +350,17 @@ function aClient(id: NodeId, known: Known): Sentence {
 }
 
 /** Whether the map still has the part: it may go while it is pointed at. */
-function isThere(node: NodeId, { rows, routes, configMaps, clients }: MapModel): boolean {
+function isThere(
+    node: NodeId, { rows, alone, asked, routes, configMaps, clients }: MapModel,
+): boolean {
     const name = nameOf(node);
-    if (node.startsWith('door:')) return true;
+    if (node.startsWith('door:') || alone.includes(node)) return true;
     if (node.startsWith('client:')) return clients.some(({ id }) => id === node);
     if (node.startsWith('route:')) return routes.includes(name);
     if (node.startsWith('config:')) return configMaps.includes(name);
-    return rows.some(row => (node.startsWith('workload:')
-        ? row.workload === name : row.services.some(service => service.name === name)));
+    if (node.startsWith('workload:')) return rows.some(row => row.workload === name);
+    return asked.includes(name)
+        || rows.some(row => row.services.some(service => service.name === name));
 }
 
 export function sentence(
@@ -389,7 +394,7 @@ export function counted({ workloads, services }: Connections): string {
 }
 
 /** What to look at: a refused call, a failed one, or a Service that the code calls and is not there. */
-export function mapNote({ lines, rows }: MapModel): { note?: string; tone?: 'bad' } {
+export function mapNote({ lines, rows, asked: unknown }: MapModel): { note?: string; tone?: 'bad' } {
     const calls = lines.filter(line => line.kind === 'call');
     const tell = (found: Line[], words: (line: Line) => string) => {
         const others = found.length > 1 ? `, and ${found.length - 1} more like it` : '';
@@ -410,9 +415,12 @@ export function mapNote({ lines, rows }: MapModel): { note?: string; tone?: 'bad
             return `${count === 1 ? 'A call' : `${count} calls`} of ${nameOf(from)} to ${nameOf(to)} failed`;
         });
     }
-    const missing = new Set(rows.flatMap(row => row.services)
-        .filter(service => !service.registered).map(service => `service:${service.name}`));
-    const asked = calls.filter(line => missing.has(line.to));
+    const missing = new Set([
+        ...rows.flatMap(row => row.services)
+            .filter(service => !service.registered).map(({ name }) => name),
+        ...unknown,
+    ]);
+    const asked = calls.filter(line => missing.has(nameOf(line.to)));
     if (!asked.length) return {};
     return tell(asked, ({ from, to }) =>
         `${nameOf(from)} calls ${nameOf(to)}, which is not registered`);
