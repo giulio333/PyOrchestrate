@@ -1,5 +1,5 @@
 // The heading of the Overview: how many agents run and what is worth knowing,
-// or the run that is being read.
+// or the run or the moment that is being read.
 import { Fragment } from 'react';
 import { Link } from 'react-router';
 import type { Workload } from '../api/types';
@@ -11,11 +11,14 @@ import { attention, type Failure, headline } from './headline';
 import styles from './Overview.module.css';
 import { readRun } from './reading';
 import { useKeptRange } from './runsOfEngine';
+import type { momentOf } from './slices';
 import { workloadHref } from './search';
 
 type Told = {
     count: number; workloads: Workload[]; failures: Failure[]; groups: Group[];
     read: string | null; now: number;
+    /** What is read on the drawing beside it. */
+    moment: ReturnType<typeof momentOf> | null;
 };
 
 function agents(count: number) {
@@ -52,7 +55,8 @@ export function OverviewHeadline(props: Told | { count: null }) {
     const told = props.failures.length > 0
         ? <Attention failures={props.failures} now={props.now} /> : note;
     return (
-        <Headline title="Overview" note={told} tone={tone} reading={run && { fact: run.group, note: run.note, tone: run.tone }}>
+        <Headline title="Overview" note={told} tone={tone}
+            reading={props.moment ?? (run && { fact: run.group, note: run.note, tone: run.tone })}>
             {agents(props.count)}
         </Headline>
     );

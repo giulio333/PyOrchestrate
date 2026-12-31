@@ -5,7 +5,7 @@ import { createServer, type ViteDevServer } from 'vite';
 
 const FRONTEND = fileURLToPath(new URL('..', import.meta.url));
 const NAMES = ['Timeline', 'Header', 'Headline', 'Notice', 'WorkloadRow', 'ReplicaRing',
-    'JobMark', 'Chip', 'Digits', 'Slots', 'Stepper', 'EventList', 'Choice', 'Button',
+    'JobMark', 'Chip', 'Digits', 'Stepper', 'Choice', 'Button',
     'Field', 'Select', 'Check', 'Explained', 'Fact', 'ChangeRow', 'TimelineExtremes', 'Folding'];
 
 const test = base.extend<object, { gallery: string }>({
@@ -210,7 +210,7 @@ test('with reduced motion nothing moves at all', async ({ page, gallery }) => {
     await open(page, gallery);
     expect(await animations(page)).toBe(0);
     for (const name of ['Start a replica', 'Fail a replica', '1 h', 'Remove cleanup',
-        'Count down', 'Add an event']) {
+        'Count down']) {
         await press(page, name);
         expect(await animations(page), name).toBe(0);
     }
@@ -383,14 +383,14 @@ test('back from a hidden tab the present is there, without moving', async ({ pag
 
 test('nothing moves when the first data arrives', async ({ page, gallery }) => {
     await open(page, `${gallery}?late`);
-    const events = page.getByTestId('component-Timeline').getByRole('list');
+    const ring = page.getByTestId('component-Timeline').getByRole('img');
     await frames(page);
     await expect(timeline(page)).not.toHaveAttribute('data-settled');
-    await expect(events).not.toHaveAttribute('data-settled');
+    await expect(ring).not.toHaveAttribute('data-settled');
     await click(page, 'New reading');
     expect(await animations(page)).toBe(0);
     await settled(page);
-    await expect(events).toHaveAttribute('data-settled');
+    await expect(ring).toHaveAttribute('data-settled');
     expect(await animations(page)).toBe(0);
 });
 
@@ -573,25 +573,6 @@ test('a change is read from and to', async ({ page, gallery }) => {
     await open(page, gallery);
     await expect(page.getByTestId('component-ChangeRow').locator('p').first())
         .toHaveText('from 5.0 to 10.0');
-});
-
-test('events are read as they are seen, newest first', async ({ page, gallery }) => {
-    await open(page, gallery);
-    const list = page.getByTestId('component-EventList').getByRole('list').first();
-    const shown = list.getByRole('listitem');
-    await expect(shown).toHaveText([/cleanup started/, /cleanup failed/, /started a replica/]);
-    await expect(list).toHaveAttribute('data-settled');
-    await click(page, 'Add an event');
-    expect(await animations(page)).toBeGreaterThan(0);
-    for (let i = 0; i < 2; i += 1) await click(page, 'Add an event');
-    // The sixth is kept to be pushed out, and is not read.
-    await expect(shown).toHaveCount(5);
-    await expect(list.locator('li')).toHaveCount(6);
-    await expect(shown.first()).toHaveText(/event 6/);
-    await page.waitForTimeout(500);
-    const tops = await list.locator('li').evaluateAll(items =>
-        items.map(item => item.getBoundingClientRect().top));
-    expect(tops).toEqual([...tops].sort((a, b) => a - b));
 });
 
 test('nothing widens a narrow page, and dated ranges stay legible', async ({ page, gallery }) => {

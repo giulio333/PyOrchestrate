@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { said } from './said';
 import { type Console, expect, test } from './server';
 import { timed } from './times';
 
@@ -38,15 +39,6 @@ async function applyEdits(console: Console, edits: unknown[]) {
         console, 'manifest/draft', { yaml: live.yaml, edits });
     await api(console, 'manifest/apply',
         { yaml: draft.yaml, expected_generation: live.generation, prune: true });
-}
-
-/** What a screen reader is told of the element: the rolling figures are left out. */
-function said(locator: Locator) {
-    return locator.evaluate(element => {
-        const copy = element.cloneNode(true) as Element;
-        copy.querySelectorAll('[aria-hidden="true"]').forEach(hidden => hidden.remove());
-        return copy.textContent!.replace(/\s+/g, ' ').trim();
-    });
 }
 
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });

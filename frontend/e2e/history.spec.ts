@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { Locator, Page } from '@playwright/test';
 import { applyElsewhere, EXAMPLE } from './manifest-page';
+import { said as words } from './said';
 import { type Console, expect, test } from './server';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -729,11 +730,12 @@ test('tells what happened, in sentences', async ({ page, console }) => {
     await expect(types(page)).toHaveCount(0);
     await expect(agent(page)).toHaveCount(0);
     expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
-    // The Overview says the same.
-    const told = await rows(page).locator('> span').allTextContents();
+    // The Overview counts the same.
     await page.goto(console.url);
-    const latest = page.locator('section', { has: page.getByRole('heading', { name: 'Latest events' }) });
-    await expect(latest.getByRole('listitem').locator('span')).toHaveText(told.slice(0, 5));
+    const sums = page.getByRole('main').getByRole('listitem');
+    await expect(sums.filter({ hasText: 'changes' })).toBeVisible({ timeout: 20_000 });
+    expect(await words(sums.filter({ hasText: 'failure' }))).toBe('1 failure');
+    expect(await words(sums.filter({ hasText: 'changes' }))).toBe('5 changes');
 });
 
 test('tells a rollout in one line', async ({ page, console }) => {
@@ -748,9 +750,6 @@ test('tells a rollout in one line', async ({ page, console }) => {
     await expect(parts(page)).toHaveCount(6);
     await expect(parts(page).filter({ hasText: 'started' })).toHaveCount(3);
     await expect(parts(page).filter({ hasText: 'stopped' })).toHaveCount(3);
-    await page.goto(console.url);
-    const latest = page.locator('section', { has: page.getByRole('heading', { name: 'Latest events' }) });
-    await expect(latest).toContainText('collector replaced 3 replicas, now on revision 2');
 });
 
 test('an open row that becomes a rollout keeps what is open, and says which is which', async (
@@ -1037,7 +1036,7 @@ test.describe('while replicas come and go', () => {
         });
     });
 
-    test('a scale is one row in both pages', async ({ page, console }) => {
+    test('a scale is one row, and one change of the Overview', async ({ page, console }) => {
         await openTold(page, console);
         // Later than that they are no longer of the scale that started the first three.
         await page.waitForTimeout(5000);
@@ -1048,8 +1047,14 @@ test.describe('while replicas come and go', () => {
         await expect(rows(page).first()).toContainText('collector stopped 5 replicas',
             { timeout: 15_000 });
         await page.goto(console.url);
-        await expect(page.getByText('collector stopped 5 replicas')).toBeVisible();
-        await expect(page.getByText('collector started 5 replicas')).toBeVisible();
+        const drawing = page.getByRole('slider', { name: 'Agents over time' });
+        await drawing.focus();
+        // Back from now, to the moment that has it.
+        await expect.poll(async () => {
+            const told = await drawing.getAttribute('aria-valuetext');
+            await drawing.press('ArrowLeft');
+            return told;
+        }, { timeout: 20_000 }).toContain('collector stopped 5 replicas');
     });
 });
 
@@ -1113,8 +1118,8 @@ test('says that nothing started or stopped, where the rest was dropped', async (
     await expect(line).toBeVisible();
     await expect(button(page, 'Clear filters')).toHaveCount(0);
     await page.goto(console.url);
-    await expect(line).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Latest events' })).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: 'No changes' }))
+        .toBeVisible({ timeout: 20_000 });
 });
 
 test.describe('with agents that call each other', () => {

@@ -12,18 +12,19 @@
     }
 }
 
-.range {
-    margin: var(--space-6) 0 28px;
-}
-
-/* The range at one side, the worker slots at the other. */
-.bar {
+/* The title at one side, the drawing at the other, or under it without the room. */
+.top {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-end;
     justify-content: space-between;
-    gap: var(--space-3) var(--space-6);
+    gap: var(--space-6);
     margin-bottom: var(--space-4);
+}
+
+.top > :first-child {
+    flex: 1 1 300px;
+    min-width: 0;
 }
 
 .hint {
@@ -53,14 +54,6 @@
     line-height: 28px;
     font-weight: 800;
     letter-spacing: -0.01em;
-}
-
-.events {
-    margin-top: var(--space-18);
-}
-
-.events ul {
-    margin-top: var(--space-3);
 }
 
 .aside {

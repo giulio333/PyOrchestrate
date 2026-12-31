@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { Locator, Page } from '@playwright/test';
+import { said } from './said';
 import { type Console, expect, test } from './server';
 import { timed } from './times';
 
@@ -21,15 +22,6 @@ async function cancel(console: Console, job: string) {
         '--socket', console.engine.address], { cwd: ROOT });
 }
 
-/** What a screen reader is told of the element: the rolling figures are left out. */
-function said(locator: Locator) {
-    return locator.evaluate(element => {
-        const copy = element.cloneNode(true) as Element;
-        copy.querySelectorAll('[aria-hidden="true"]').forEach(hidden => hidden.remove());
-        return copy.textContent!.replace(/\s+/g, ' ');
-    });
-}
-
 const main = (page: Page) => page.locator('main');
 const fact = (page: Page) => page.getByTestId('fact');
 const note = (page: Page) => page.getByTestId('note');
@@ -47,6 +39,7 @@ const lines = (page: Page, workload: string) =>
     timeline(page).getByRole('button', { name: new RegExp(`^${workload},`) });
 const running = (page: Page, count: number, timeout = 5000) => expect.poll(
     () => said(fact(page)), { timeout }).toBe(`${count} agents running`);
+const drawing = (page: Page) => page.getByRole('slider', { name: 'Agents over time' });
 const animations = (page: Page) => page.evaluate(() => document.getAnimations().length);
 
 /** Wait for a line started a moment ago to show three pixels under the pointer. */
@@ -89,10 +82,11 @@ test('tells what runs and what failed', async ({ page, console }) => {
         .toHaveText(['Needs attention 1', 'Deployments 2', 'Jobs 1']);
     await expect(section(page, 'Needs attention').getByRole('link')).toHaveText(['cleanup']);
     await expect(section(page, 'Jobs').getByRole('link')).toHaveText(['nightly-report']);
-    await expect.poll(() => said(main(page))).toContain('4 of 12 worker slots in use');
-    await expect(page.getByRole('heading', { name: 'Latest events' })).toBeVisible();
-    await expect(main(page).getByRole('listitem').filter({ hasText: 'cleanup failed' }))
-        .toBeVisible();
+    await expect.poll(() => said(main(page))).toContain('4 of 12 slots');
+    const sums = main(page).getByRole('listitem');
+    // Nothing waits for a slot.
+    await expect(sums).toHaveCount(3);
+    expect(await said(sums.nth(1))).toBe('1 failure');
     await expect(page.getByRole('banner'))
         .toContainText(console.engine.address.replace('tcp://', ''));
 });
@@ -136,6 +130,117 @@ test('the headline tells the run under the pointer or the focus', async ({ page,
     await running(page, 4);
 });
 
+test('the title tells the moment under the pointer, and nothing moves', async ({ page, console }) => {
+    await open(page, console.url);
+    const before = await note(page).textContent();
+    const top = async () => (await timeline(page).boundingBox())!.y;
+    const place = await top();
+    const box = (await drawing(page).boundingBox())!;
+    await page.mouse.move(box.x + box.width - 1, box.y + 20);
+    await expect(fact(page)).toHaveText(timed('^4 agents at <time>$'));
+    await expect(note(page)).not.toHaveAttribute('role');
+    expect(await top()).toBe(place);
+    // From one end to the other everything has started.
+    await page.mouse.move(box.x + 1, box.y + 20);
+    await expect(note(page)).toHaveText(/started/);
+    expect(await top()).toBe(place);
+    await page.mouse.move(0, 0);
+    await running(page, 4);
+    await expect(note(page)).toHaveText(before!);
+});
+
+test('the arrows walk the moments, from a single stop of Tab', async ({ page, console }) => {
+    await open(page, console.url);
+    await note(page).getByRole('link', { name: 'cleanup' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(drawing(page)).toBeFocused();
+    await expect(fact(page)).toHaveText(timed('^4 agents at <time>$'));
+    await page.keyboard.press('Home');
+    await expect(drawing(page)).toHaveAttribute('aria-valuenow', '0');
+    await expect(note(page)).toHaveText(/started/);
+    // A screen reader is told what the title says.
+    expect(await main(page).evaluate(element => {
+        const words = (id: string) => element.querySelector(`[data-testid="${id}"]`)!.textContent;
+        return element.querySelector('[role="slider"]')!.getAttribute('aria-valuetext')
+            === `${words('fact')}. ${words('note')}`;
+    })).toBe(true);
+    await page.keyboard.press('ArrowLeft');
+    await expect(drawing(page)).toHaveAttribute('aria-valuenow', '0');
+    await page.keyboard.press('ArrowRight');
+    await expect(drawing(page)).not.toHaveAttribute('aria-valuenow', '0');
+    await page.keyboard.press('End');
+    await expect(fact(page)).toHaveText(timed('^4 agents at <time>$'));
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: '15 min' })).toBeFocused();
+    await running(page, 4);
+});
+
+test.describe('on a phone', () => {
+    test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+    test('a finger that goes along the drawing reads it, until it is lifted', async ({ page, console }) => {
+        await open(page, console.url);
+        const box = (await drawing(page).boundingBox())!;
+        const touch = await page.context().newCDPSession(page);
+        const at = (type: string, part?: number) => touch.send('Input.dispatchTouchEvent', {
+            type: type as 'touchStart',
+            touchPoints: part === undefined ? [] : [{ x: box.x + box.width * part, y: box.y + 40 }],
+        });
+        await at('touchStart', 0.02);
+        await expect(note(page)).toHaveText(/started/);
+        await expect(drawing(page)).toHaveAttribute('aria-valuenow', '0');
+        for (const part of [0.2, 0.5, 0.8, 1]) await at('touchMove', part);
+        await expect(fact(page)).toHaveText(timed('^4 agents at <time>$'));
+        await expect(drawing(page)).not.toHaveAttribute('aria-valuenow', '0');
+        await at('touchEnd');
+        await running(page, 4);
+    });
+});
+
+test('a moment that goes out of the range is no longer told', async ({ page, console }) => {
+    await open(page, console.url);
+    const box = (await drawing(page).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 20);
+    await expect(fact(page)).toHaveText(timed('agents? at <time>$'));
+    await rewrite(page, 'history', data => { data.now += 1000; });
+    await running(page, 4);
+});
+
+test('the drawing is beside the title, and under it in a narrow window', async ({ page, console }) => {
+    await open(page, console.url);
+    for (const [width, beside] of [[1440, true], [1000, true], [800, true], [390, false]] as const) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect.poll(async () => {
+            const title = (await heading(page).boundingBox())!;
+            const told = (await note(page).boundingBox())!;
+            const drawn = (await drawing(page).boundingBox())!;
+            return [drawn.y < told.y && drawn.x > title.x + title.width, drawn.y > told.y + told.height];
+        }, `at ${width} px`).toEqual([beside, !beside]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+});
+
+test('the range is chosen beside the times, and stays in sight with them', async ({ page, console }) => {
+    await page.setViewportSize({ width: 1440, height: 300 });
+    await open(page, console.url);
+    const choice = page.getByRole('group', { name: 'Time range' });
+    const axis = timeline(page).locator('[data-axis]');
+    const middles = async () => {
+        const boxes = [(await choice.boundingBox())!, (await axis.boundingBox())!];
+        return Math.abs(boxes[0]!.y + boxes[0]!.height / 2 - boxes[1]!.y - boxes[1]!.height / 2);
+    };
+    expect(await middles()).toBeLessThan(2);
+    await nameLink(page, 'nightly-report').scrollIntoViewIfNeeded();
+    await expect(choice).toBeInViewport({ ratio: 1 });
+    expect(await middles()).toBeLessThan(2);
+    // It answers there too, over the rows that go by under it.
+    await choice.getByRole('button', { name: '1 h' }).click();
+    await expect(page).toHaveURL(`${console.url}/?range=1h`);
+    await page.setViewportSize({ width: 999, height: 844 });
+    await expect.poll(async () => (await choice.boundingBox())!.y + 36)
+        .toBeLessThanOrEqual((await axis.boundingBox())!.y);
+});
+
 test('follows a scale made from the command line', async ({ page, console }) => {
     await open(page, console.url);
     await expect(lines(page, 'collector')).toHaveCount(3);
@@ -162,7 +267,7 @@ test('keeps the last data when the orchestrator stops', async ({ page, console }
     await expect(notice).toBeHidden();
     await expect(dimmed).toHaveCount(0);
     // Nothing of the orchestrator of before is left.
-    await expect(timeline(page).getByRole('button')).toHaveCount(6);
+    await expect(timeline(page).locator('[data-row]').getByRole('button')).toHaveCount(6);
 });
 
 test.describe('with a token', () => {
@@ -210,6 +315,7 @@ test.describe('without workloads', () => {
             .toHaveAttribute('href', '/manifest');
         await expect(timeline(page)).toHaveCount(0);
         await expect(page.getByRole('heading', { level: 2 })).toHaveCount(0);
+        await expect(drawing(page)).toHaveCount(0);
     });
 });
 
@@ -433,6 +539,8 @@ test('says that nothing ran, where no run is left to draw', async ({ page, conso
     await page.goto(console.url);
     await expect(timeline(page).getByText('Nothing ran in the last 15 minutes'))
         .toBeVisible({ timeout: 20_000 });
+    await expect(main(page).getByRole('listitem').filter({ hasText: 'No failures' })).toBeVisible();
+    await expect(drawing(page).locator('path').last()).toHaveAttribute('d', /^M0 100 C[\d. ]+ 100 100$/);
 });
 
 test('the lines go under the name in a narrow window, and nothing scrolls sideways', async (

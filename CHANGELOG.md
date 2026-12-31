@@ -59,17 +59,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   where the page drew 40 at most. See
   [Overview](https://pyorchestrate.mintlify.app/cli/web-interface#overview).
 
+- A small drawing beside the title of the Overview shows the whole system over the time range:
+  how many agents ran and when some failed, with the worker slots in use, the failures and the
+  changes in words. The title tells the moment under the pointer, a finger or the arrow keys.
+  It takes the place of **Latest events**, whose list is in History, and of the bar of the
+  worker slots. The time range is chosen beside the times, and stays in sight with them. See
+  [Overview](https://pyorchestrate.mintlify.app/cli/web-interface#overview).
+
 - The page of a Deployment in the web console says why it failed, how many times in a row and
-  since when. In History, and in the latest events of the Overview, the failures one after the
-  other for the same reason are one line, as `checkout failed 20 times since 22:03`, that opens
-  on each attempt. See [History](https://pyorchestrate.mintlify.app/cli/web-interface#history).
+  since when. In History the failures one after the other for the same reason are one line, as
+  `checkout failed 20 times since 22:03`, that opens on each attempt. See [History](https://pyorchestrate.mintlify.app/cli/web-interface#history).
 
 - The web console is easier to read. The replicas of thread agents have no columns that said
   `Not measured` for each. The Logs show the whole name of a workload. In the Manifest an empty
   field says `Class default` in itself, and the ConfigMap is beside the field. Buttons with
-  nothing to send are light, the header marks the page that is open, the worker slots have a
-  bar also above 32, and a Job on the Map shows its progress as a ring. The Agents page leads
-  to the Map in place of the table **How they are connected**.
+  nothing to send are light, the header marks the page that is open, and a Job on the Map
+  shows its progress as a ring. The Agents page leads to the Map in place of the table **How
+  they are connected**.
 
 - `ConsumerProcessAgent` and `ConsumerThreadAgent`, a new template for an agent that waits
   for messages and handles them one at a time. You write `receive(timeout)` and
