@@ -475,43 +475,6 @@ test('the nearest row of now takes the focus, not of when it came',
         await expect(timeline(page).getByRole('button', { name: /^forecaster,/ })).toBeFocused();
     });
 
-test('a name whose first row has closed gives the focus to a row of its own',
-    async ({ page, gallery }) => {
-        await open(page, `${gallery}?links`);
-        await settled(page);
-        await click(page, 'Add a pair');
-        const rows = timeline(page).locator('[data-row$=":pair"]');
-        await expect(rows).toHaveCount(2);
-        await timeline(page).getByRole('link', { name: 'pair' }).focus();
-        await click(page, 'Retire the first of the pair');
-        await expect(rows).toHaveCount(1);
-        await click(page, 'Forget the pair');
-        await expect(rows.getByRole('button')).toBeFocused();
-    });
-
-for (const rows of [false, true]) {
-    test(`a name with no rows keeps the focus in the drawing${rows ? ' once it has some' : ''}`,
-        async ({ page, gallery }) => {
-            await open(page, `${gallery}?links`);
-            await settled(page);
-            await click(page, 'Add a waiting workload');
-            await timeline(page).getByRole('link', { name: 'waiting' }).focus();
-            const own = timeline(page).locator('[data-row$=":waiting"]');
-            await expect(own).toHaveCount(0);
-            if (rows) {
-                await click(page, 'Give it a slot');
-                await expect(own).toHaveCount(1);
-                await click(page, 'Forget the waiting workload');
-                await expect(own.getByRole('button')).toBeFocused();
-            } else {
-                await click(page, 'Remove the waiting workload');
-                // The nearest row: the first of those below.
-                await expect(timeline(page).locator('[data-row="0:collector"] button').last())
-                    .toBeFocused();
-            }
-        });
-}
-
 test('only a row that opens ends with a chevron', async ({ page, gallery }) => {
     await open(page, gallery);
     const rows = page.getByTestId('component-WorkloadRow');

@@ -285,19 +285,12 @@ test('summarizes 13 replicas, keeping failures and changes of revision', () => {
     expect(collapse([rows(12, 'web')])[0]?.folded).toBe(0);
 });
 
-test('summarizes 41 rows, the important ones of every group first', () => {
-    const groups = [rows(12, 'a'), rows(12, 'b'), rows(12, 'c'), rows(5, 'd', [4])];
-    const kept = collapse(groups);
-    expect(kept.map(group => group.rows.length)).toEqual([12, 12, 12, 4]);
-    expect(placesOf(kept[3])).toEqual([0, 1, 2, 4]);
-    expect(kept.map(group => group.folded)).toEqual([0, 0, 0, 1]);
-});
-
-test('the limits hold for the important rows too', () => {
+test('every group has its own room, however many there are', () => {
     const all = Array.from({ length: 14 }, (_, i) => i);
-    const kept = collapse(['a', 'b', 'c', 'd'].map(name => rows(14, name, all)));
-    expect(kept.map(group => group.rows.length)).toEqual([12, 12, 12, 4]);
-    expect(kept.map(group => group.folded)).toEqual([2, 2, 2, 10]);
+    const names = ['a', 'b', 'c', 'd', 'e'];
+    const kept = collapse(names.map(name => rows(14, name, name === 'e' ? all : [])));
+    expect(kept.map(group => group.rows.length)).toEqual([12, 12, 12, 12, 12]);
+    expect(kept.map(group => group.folded)).toEqual([2, 2, 2, 2, 2]);
 });
 
 test('reads the recorded answers', () => {

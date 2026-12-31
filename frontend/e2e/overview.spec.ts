@@ -31,12 +31,18 @@ function said(locator: Locator) {
 }
 
 const main = (page: Page) => page.locator('main');
-const aside = (page: Page) => page.locator('aside');
 const fact = (page: Page) => page.getByTestId('fact');
 const note = (page: Page) => page.getByTestId('note');
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 const ringed = (page: Page) => heading(page).evaluate(h1 => h1.matches(':focus-visible'));
 const timeline = (page: Page) => page.getByRole('region', { name: 'Runs over time' });
+/** The row of a workload, and in it the link to its page. */
+const row = (page: Page, workload: string) =>
+    timeline(page).locator(`[data-workload="${workload}"]`);
+const nameLink = (page: Page, workload: string) => row(page, workload).getByRole('link');
+const section = (page: Page, title: string) => timeline(page).locator('section').filter({
+    has: page.getByRole('heading', { name: new RegExp(`^${title} \\d+$`) }),
+});
 const lines = (page: Page, workload: string) =>
     timeline(page).getByRole('button', { name: new RegExp(`^${workload},`) });
 const running = (page: Page, count: number, timeout = 5000) => expect.poll(
@@ -70,14 +76,20 @@ test('tells what runs and what failed', async ({ page, console }) => {
     await open(page, console.url);
     await expect(page).toHaveTitle('Overview | PyOrchestrate');
     await expect(main(page)).toContainText(timed('cleanup failed at <time>'));
-    const row = (name: string) => aside(page).getByRole('link', { name: new RegExp(name) });
-    await expect(row('collector')).toContainText('×3');
-    await expect(row('collector')).toContainText('Revision 1');
-    await expect(row('collector')).toContainText('Ready');
-    await expect(row('cleanup')).toContainText('Failed');
-    await expect(row('cleanup')).toContainText('disk full');
-    await expect(row('nightly-report')).toContainText('Done');
-    await expect.poll(() => said(aside(page))).toContain('4 of 12 in use');
+    await expect(row(page, 'collector')).toContainText('×3');
+    await expect(row(page, 'collector')).toContainText('Ready');
+    // The first revision is no news.
+    await expect(row(page, 'collector')).not.toContainText('Revision');
+    await expect(row(page, 'cleanup')).toContainText('Failed');
+    await expect(row(page, 'cleanup')).toContainText('RuntimeError: disk full');
+    await expect(row(page, 'cleanup')).toContainText(timed('Failed at <time>'));
+    await expect(row(page, 'nightly-report')).toContainText('Done');
+    // Each in one section alone, what needs attention first.
+    await expect(timeline(page).getByRole('heading', { level: 2 }))
+        .toHaveText(['Needs attention 1', 'Deployments 2', 'Jobs 1']);
+    await expect(section(page, 'Needs attention').getByRole('link')).toHaveText(['cleanup']);
+    await expect(section(page, 'Jobs').getByRole('link')).toHaveText(['nightly-report']);
+    await expect.poll(() => said(main(page))).toContain('4 of 12 worker slots in use');
     await expect(page.getByRole('heading', { name: 'Latest events' })).toBeVisible();
     await expect(main(page).getByRole('listitem').filter({ hasText: 'cleanup failed' }))
         .toBeVisible();
@@ -90,10 +102,12 @@ test.describe('with a Deployment that keeps failing', () => {
 
     test('says so also while its replica is up', async ({ page, console }) => {
         await page.goto(console.url);
-        const row = aside(page).getByRole('link', { name: /^1 of 1 ready.*lookup/ });
+        const lookup = section(page, 'Needs attention').locator('[data-workload="lookup"]');
         // Up again after the second failure: before, the row said Ready.
-        await expect(row.filter({ hasText: 'Failing' })).toBeVisible({ timeout: 30_000 });
-        await expect(row).toContainText('ConnectionError: database lost');
+        await expect(lookup.filter({ has: page.getByLabel('1 of 1 ready') })
+            .filter({ hasText: 'Failing' })).toBeVisible({ timeout: 30_000 });
+        await expect(lookup).toContainText('ConnectionError: database lost');
+        await expect(lookup).toContainText(/\d+ failures (since|at) /);
         await expect(note(page)).toHaveText('2 workloads need attention: cleanup, lookup');
         await page.goto(`${console.url}/map`);
         await expect(page.getByRole('link', { name: 'Deployment lookup' })).toContainText('×1 Failing');
@@ -108,7 +122,7 @@ test('the headline tells the run under the pointer or the focus', async ({ page,
     const before = await note(page).textContent();
     const line = lines(page, 'collector').first();
     await shows(line);
-    await line.hover({ force: true, position: { x: 1, y: 10 } });
+    await line.hover({ force: true, position: { x: 1, y: 3 } });
     await expect(fact(page)).toHaveText('collector');
     await expect(note(page)).toHaveText(timed('^Revision 1, running since <time>$'));
     await expect(note(page)).not.toHaveAttribute('role');
@@ -128,7 +142,7 @@ test('follows a scale made from the command line', async ({ page, console }) => 
     await scale(console, 5);
     await running(page, 6);
     await expect(lines(page, 'collector')).toHaveCount(5);
-    await expect(aside(page).getByRole('link', { name: /collector/ })).toContainText('×5');
+    await expect(row(page, 'collector')).toContainText('×5');
 });
 
 test('keeps the last data when the orchestrator stops', async ({ page, console }) => {
@@ -322,7 +336,7 @@ test('rings the heading for the keyboard only, also where a click gives no focus
 interface Payload {
     agents: { agent_name: string }[];
     workloads: { name: string }[];
-    events: { data: { workload?: string } | null }[];
+    events: { data: { workload?: string; [name: string]: unknown } | null }[];
     now: number;
 }
 
@@ -421,18 +435,54 @@ test('says that nothing ran, where no run is left to draw', async ({ page, conso
         .toBeVisible({ timeout: 20_000 });
 });
 
-test('a phone has one column and nothing to scroll sideways', async ({ page, console }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+test('the lines go under the name in a narrow window, and nothing scrolls sideways', async (
+    { page, console },
+) => {
     await open(page, console.url);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    const [left, right] = [await main(page).boundingBox(), await aside(page).boundingBox()];
-    expect(right!.y).toBeGreaterThan(left!.y + left!.height);
-    await page.setViewportSize({ width: 899, height: 844 });
-    const [first, second] = [await main(page).boundingBox(), await aside(page).boundingBox()];
-    expect(second!.y).toBeGreaterThan(first!.y + first!.height);
-    await page.setViewportSize({ width: 900, height: 844 });
-    const [a, b] = [await main(page).boundingBox(), await aside(page).boundingBox()];
-    expect(b!.x).toBeGreaterThan(a!.x + a!.width);
+    const places = async () => {
+        const name = (await nameLink(page, 'collector').boundingBox())!;
+        const line = (await lines(page, 'collector').first().boundingBox())!;
+        return { under: line.y > name.y + name.height, beside: line.x > name.x + name.width };
+    };
+    for (const [width, under] of [[390, true], [899, true], [900, false], [1440, false]] as const) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect.poll(async () => (await places()).under, `at ${width} px`).toBe(under);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+    expect((await places()).beside).toBe(true);
+});
+
+test('the times stay in sight, over the rows', async ({ page, console }) => {
+    await page.setViewportSize({ width: 1000, height: 300 });
+    await open(page, console.url);
+    await nameLink(page, 'nightly-report').scrollIntoViewIfNeeded();
+    const axis = timeline(page).locator('[data-axis]');
+    await expect(axis).toBeInViewport();
+    const track = (await row(page, 'collector').locator('[data-row]').first().boundingBox())!;
+    const times = (await axis.boundingBox())!;
+    expect(Math.abs(times.x - track.x)).toBeLessThan(1);
+});
+
+test('a workload that fails goes to the top with the focus it had', async ({ page, console }) => {
+    await open(page, console.url);
+    await nameLink(page, 'publisher').focus();
+    await rewrite(page, 'workloads', data => {
+        for (const item of data.workloads) {
+            if (item.name === 'publisher') Object.assign(item, { ready: 0, available: 0 });
+        }
+    });
+    const { data: before } = await (await page.request.get(`${console.url}/api/history`)).json();
+    const started = (before as Payload).events
+        .find(event => event.data?.workload === 'publisher')!;
+    await rewrite(page, 'history', data => {
+        const more = { seq: 1_000_000, event_name: 'agent_terminated', t_wall: data.now - 1 };
+        data.events.push({
+            ...started, ...more, data: { ...started.data, outcome: 'failed', reason: 'boom' },
+        });
+    });
+    const failing = section(page, 'Needs attention').locator('[data-workload="publisher"]');
+    await expect(failing).toContainText('boom');
+    await expect(failing.getByRole('link')).toBeFocused();
 });
 
 test('asks nothing while the tab is hidden', async ({ page, console }) => {
@@ -456,30 +506,29 @@ test('asks nothing while the tab is hidden', async ({ page, console }) => {
 
 const underline = (locator: Locator) => expect(locator).toHaveCSS('text-decoration-line', 'underline');
 const plain = (locator: Locator) => expect(locator).toHaveCSS('text-decoration-line', 'none');
-const nameLink = (page: Page, name: string) =>
-    timeline(page).getByRole('link', { name, exact: true });
 
 test('a row underlines its name under the pointer and the focus', async ({ page, console }) => {
     await open(page, console.url);
-    const row = aside(page).getByRole('link', { name: /collector/ });
-    const name = row.getByText('collector', { exact: true });
+    const name = nameLink(page, 'collector');
     await plain(name);
-    // Far from the name: the whole row answers.
-    await expect(row).toHaveCSS('cursor', 'pointer');
-    await row.getByText('Ready').hover();
+    // Far from the name: the whole row answers, and opens the page.
+    const state = (await row(page, 'collector').getByText('Ready').boundingBox())!;
+    await page.mouse.move(state.x + 5, state.y + 5);
     await underline(name);
     await page.mouse.move(0, 0);
     await plain(name);
     await page.getByRole('combobox', { name: 'Search' }).focus();
     for (let i = 0; i < 40; i += 1) {
         await page.keyboard.press('Tab');
-        if (await row.evaluate(element => element === document.activeElement)) break;
+        if (await name.evaluate(element => element === document.activeElement)) break;
     }
-    await expect(row).toBeFocused();
+    await expect(name).toBeFocused();
     await underline(name);
+    await page.mouse.click(state.x + 5, state.y + 5);
+    await expect(page).toHaveURL(`${console.url}/workloads/collector`);
 });
 
-test('a name over the lines is a link, a Tab stop of its own', async ({ page, console }) => {
+test('the name comes before the lines, with a Tab stop of its own', async ({ page, console }) => {
     await open(page, console.url);
     const link = nameLink(page, 'collector');
     await expect(link).toHaveAttribute('href', '/workloads/collector');
@@ -521,18 +570,16 @@ test.describe('with many jobs that have ended', () => {
 
     test('folds the older ones, never a recent failure', async ({ page, console }) => {
         await page.goto(console.url);
-        const jobs = aside(page).locator('section').filter({
-            has: page.getByRole('heading', { name: 'Jobs' }),
-        });
+        const jobs = section(page, 'Jobs');
         const shown = jobs.locator('a:visible');
-        // The one that runs, the five that ended last, and the failure of a moment ago.
-        await expect(shown).toHaveCount(7, { timeout: 20_000 });
-        await expect(shown.first()).toContainText('export');
-        await expect(shown.last()).toContainText('cleanup');
+        // The one that runs and the five that ended last; the failure is over them.
+        await expect(shown).toHaveCount(6, { timeout: 20_000 });
+        await expect(shown.first()).toHaveText('export');
+        await expect(section(page, 'Needs attention').getByRole('link')).toHaveText(['cleanup']);
         const older = jobs.locator('details');
         await expect(older).not.toHaveAttribute('open');
         await older.getByText('2 older jobs', { exact: true }).click();
-        await expect(shown).toHaveCount(9);
+        await expect(shown).toHaveCount(8);
         await expect(older.locator('a').last()).toContainText('nightly-report');
         // The readings that follow leave it open.
         await page.waitForTimeout(2500);
@@ -543,9 +590,8 @@ test.describe('with many jobs that have ended', () => {
         { page, console },
     ) => {
         await page.goto(console.url);
-        const older = aside(page).locator('details');
-        const row = aside(page).getByRole('link', { name: /done-2/ });
-        await row.focus({ timeout: 20_000 });
+        const older = timeline(page).locator('details');
+        await nameLink(page, 'done-2').focus({ timeout: 20_000 });
         await expect(older).not.toHaveAttribute('open');
         // One more end among the five that are shown: done-2 is the sixth now.
         await cancel(console, 'export');
@@ -584,13 +630,12 @@ test('takes the range of the address over the one it remembers', async ({ page, 
 
 test('keeps the range between the Overview and a workload', async ({ page, console }) => {
     await open(page, `${console.url}/?range=1h`);
-    const row = aside(page).getByRole('link', { name: /collector/ });
     const home = page.getByRole('navigation').getByRole('link', { name: 'Overview' });
-    await row.click();
+    await nameLink(page, 'collector').click();
     await expect(page).toHaveURL(`${console.url}/workloads/collector?range=1h`);
     await home.click();
     await expect(page).toHaveURL(`${console.url}/?range=1h`);
-    await timeline(page).getByRole('link', { name: 'collector' }).click();
+    await nameLink(page, 'collector').click();
     await expect(page).toHaveURL(`${console.url}/workloads/collector?range=1h`);
     await page.getByRole('link', { name: 'PyOrchestrate, overview' }).click();
     await expect(page).toHaveURL(`${console.url}/?range=1h`);
@@ -610,6 +655,6 @@ test('keeps the range between the Overview and a workload', async ({ page, conso
     await expect(page).toHaveURL(`${console.url}/?range=6h`);
     // The default is not written.
     await page.getByRole('button', { name: '15 min', exact: true }).click();
-    await row.click();
+    await nameLink(page, 'collector').click();
     await expect(page).toHaveURL(`${console.url}/workloads/collector`);
 });
