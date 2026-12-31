@@ -106,7 +106,7 @@ class PaymentWebhook(QueueWorker):
 class AuditWriter(QueueWorker):
     """Watches the queue of a Service that only its configuration names.
 
-    Nothing in the code says which one, so the Map learns of the call when it is made.
+    The code does not say which one: the Map draws the line when it is called.
     """
 
     class Config(QueueWorker.Config):

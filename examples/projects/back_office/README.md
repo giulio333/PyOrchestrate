@@ -32,7 +32,7 @@ uv run --extra web --extra manifest pyorchestrate-web --allow-control
 |---|---|
 | `geo-lookup` | Fails every 10 to 30 seconds and is started again each time |
 | `orders-ingest` | Calls `fraud` and `stock`. When there are not enough pieces the order is put aside with `out_of_stock`, an [expected error](https://pyorchestrate.mintlify.app/learn/agents/expected-errors) |
-| `audit-writer` | Calls a Service that only its configuration names, so the Map learns of it when it is called |
+| `audit-writer` | Calls a Service that only its configuration names, so its line on the Map comes with the first call |
 | `email-dispatcher` | Takes `batch_size` from the ConfigMap `limits`. Nobody uses the ConfigMap `site` |
 | `image-resizer` | Has 12 replicas |
 | `thumbnail-warmer` | One of its 8 replicas waits a few seconds for a worker slot |
