@@ -83,7 +83,7 @@ test('with the keys', async ({ page, console }) => {
     await expectOpen(second);
     await expect(second).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(field(page, 'temp-disk agent')).toBeFocused();
+    await expect(field(page, 'temp-disk description')).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Space');
     await expectOpen(second, false);

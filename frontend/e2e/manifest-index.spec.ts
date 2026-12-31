@@ -252,7 +252,7 @@ test('with the keys', async ({ page, console }) => {
     await page.keyboard.press('Tab');
     await expect(line(page, 'disk-01')).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(field(page, 'disk-01 agent')).toBeFocused();
+    await expect(field(page, 'disk-01 description')).toBeFocused();
 });
 
 test.describe('on a short window', () => {
