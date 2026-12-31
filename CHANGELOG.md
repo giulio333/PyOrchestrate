@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `examples/projects/back_office/` is a busy scene to explore in the web console: 15
+  Deployments and 8 Jobs, with calls between agents, an HTTP gateway, a workload that keeps
+  failing, Jobs that fail or try again, a scale and a rollout.
+
 - In the web console a Deployment that keeps failing says `Failing`, with the reason, on the
   Overview, on the Map and on the page of its agent class. It said `Ready` whenever its
   replicas were up between two failures, and `All workloads are fine` when the pause before
