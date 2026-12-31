@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
+import math
 import os
 from pathlib import Path
 import signal
@@ -35,6 +36,18 @@ def _pauses() -> Iterator[float]:
     while True:
         yield pause
         pause = min(pause * 2, _SLOWEST_LOOK)
+
+
+def _notice_signals() -> None:
+    """Run the handlers of the signals that have arrived.
+
+    Python does it by itself, but for a process forked by a thread that is not the main
+    one, as the orchestrator forks its agents: there 3.13 and 3.14 take note of a
+    signal that arrives while bytecode runs, and then forget it. A call to `signal`
+    looks for those too, and this one does nothing else.
+    """
+    if hasattr(signal, "pthread_sigmask"):  # Not on Windows, which does not fork.
+        signal.pthread_sigmask(signal.SIG_BLOCK, ())
 
 
 def is_alive(group: int) -> bool:
@@ -109,6 +122,7 @@ class RunningProgram:
                 stderr=subprocess.STDOUT,
                 start_new_session=True,  # Ignored on Windows.
             )
+            _notice_signals()
             if self._ending is not None:
                 self._end_with_the_process(self._ending)
             reader.start()
@@ -143,6 +157,7 @@ class RunningProgram:
             The exit code, or None if the stop came first.
         """
         for pause in _pauses():
+            _notice_signals()
             code = self.exit_code
             if code is not None or stop.wait(pause):
                 return code
@@ -163,9 +178,14 @@ class RunningProgram:
             # At the start of a line, in one piece whoever else is writing.
             os.write(self._write_end, f"\n{self._mark}".encode())
         os.close(self._write_end)
-        while self._output.is_alive() and not stop.wait(0):
-            self._output.join(_SLOWEST_LOOK)
-        self._output.join(limit)
+        deadline = math.inf
+        for pause in _pauses():
+            _notice_signals()
+            if stop.wait(0):
+                deadline = min(deadline, time.monotonic() + limit)
+            self._output.join(min(pause, max(0.0, deadline - time.monotonic())))
+            if not self._output.is_alive() or time.monotonic() >= deadline:
+                return
 
     @property
     def is_over(self) -> bool:
@@ -215,6 +235,7 @@ class RunningProgram:
         """
         deadline = time.monotonic() + timeout
         for pause in _pauses():
+            _notice_signals()
             if self.is_over:
                 return True
             if (left := deadline - time.monotonic()) <= 0:
