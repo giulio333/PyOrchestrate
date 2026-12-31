@@ -94,6 +94,52 @@ jobs:
           path: junit/test-results-${{ matrix.python-version }}.xml
         if: ${{ always() }}
 
+  # The same suite on Windows and macOS, where processes start with `spawn`; Windows
+  # has no POSIX signals either. These checks inform and are not required to merge. A
+  # job of its own, not entries of the matrix above, whose names the rules of main
+  # require.
+  other-systems:
+    name: ${{ matrix.system }} (${{ matrix.python-version }})
+    runs-on: ${{ matrix.system }}-latest
+    timeout-minutes: 30
+    strategy:
+      # A failure in one must not hide those of the others.
+      fail-fast: false
+      matrix:
+        system: [windows, macos]
+        # The oldest and the newest: what is between them is tested on Linux.
+        python-version: ["3.11", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest pytest-xdist uv "mypy==2.3.1"
+          # On its own: its hashes would be asked of the packages above too.
+          pip install -r requirements.txt
+
+      - name: Install repository
+        run: pip install -e ".[web,mcp,manifest]"
+
+      - name: Test with pytest
+        run: >-
+          pytest -n logical --durations=20
+          --junitxml=junit/test-results-${{ matrix.system }}-${{ matrix.python-version }}.xml
+
+      - name: Upload pytest test results
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-results-${{ matrix.system }}-${{ matrix.python-version }}
+          path: junit/test-results-${{ matrix.system }}-${{ matrix.python-version }}.xml
+        if: ${{ always() }}
+
   # The web console: its own checks, and the committed build against a new one.
   frontend:
     runs-on: ubuntu-latest

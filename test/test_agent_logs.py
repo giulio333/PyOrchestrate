@@ -30,6 +30,7 @@ from PyOrchestrate.core.logs.store import LogQuery
 from PyOrchestrate.core.orchestrator import orchestrator as orchestrator_module
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
 from PyOrchestrate.utilities.logguru import LoggerFactory
+from test.submitting import TEMPORARY, socket_address
 from test.test_agent_classes_command import refusal, running, send
 from test.test_workload_lifecycle import wait_for
 
@@ -359,8 +360,8 @@ def test_the_terminal_and_the_files_do_not_change():
         return found
 
     with (
-        TemporaryDirectory(prefix="pyo-", dir="/tmp") as one,
-        TemporaryDirectory(prefix="pyo-", dir="/tmp") as other,
+        TemporaryDirectory(prefix="pyo-", dir=TEMPORARY) as one,
+        TemporaryDirectory(prefix="pyo-", dir=TEMPORARY) as other,
     ):
         collected, plain = written("logs", one), written("ps", other)
 
@@ -673,8 +674,8 @@ def test_a_pool_inside_a_pool(engine):
 
 
 def test_the_command_interface_of_a_pool_does_not_collect(engine):
-    with TemporaryDirectory(prefix="pyo-", dir="/tmp") as folder:
-        inner = Orchestrator.Config(command_zmq_address=f"ipc://{folder}/command")
+    with TemporaryDirectory(prefix="pyo-", dir=TEMPORARY) as folder:
+        inner = Orchestrator.Config(command_zmq_address=socket_address(folder))
         config = SleepyPool.Config(orchestrator_config=inner)
         engine.apply(JobSpec("pool", AgentTemplate(SleepyPool, config)))
         wait_for(lambda: "asleep" in messages(engine, agent="pool/child"))
@@ -715,8 +716,8 @@ def test_a_pool_whose_logs_are_not_collected_has_silent_children():
 
 
 def test_a_pool_used_alone_collects_for_its_own_command_interface():
-    with TemporaryDirectory(prefix="pyo-", dir="/tmp") as folder:
-        inner = Orchestrator.Config(command_zmq_address=f"ipc://{folder}/command")
+    with TemporaryDirectory(prefix="pyo-", dir=TEMPORARY) as folder:
+        inner = Orchestrator.Config(command_zmq_address=socket_address(folder))
         pool = SleepyPool(
             name="pool", config=SleepyPool.Config(orchestrator_config=inner)
         )

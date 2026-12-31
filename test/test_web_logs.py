@@ -9,6 +9,7 @@ from PyOrchestrate import Orchestrator
 from PyOrchestrate.core.logs.line import LogSource
 from PyOrchestrate.core.utilities.command_handler import CommandPermissions
 from PyOrchestrate.web_interface import server
+from test.submitting import TEMPORARY, socket_address
 from test.test_agent_classes_command import running, send
 from test.test_logs_command import REPORT, add
 from test.test_web_console import web
@@ -102,8 +103,8 @@ def test_logs_of_an_earlier_orchestrator(monkeypatch):
 
 def test_an_orchestrator_that_collects_nothing_says_why():
     """Not as one that does not answer: a 503 would hide the reason."""
-    with TemporaryDirectory(prefix="pyo-", dir="/tmp") as directory:
-        address = f"ipc://{directory}/command"
+    with TemporaryDirectory(prefix="pyo-", dir=TEMPORARY) as directory:
+        address = socket_address(directory)
         engine = Orchestrator(Orchestrator.Config(command_zmq_address=address))
         try:
             with web(address) as client:
@@ -122,7 +123,7 @@ def test_no_answer_is_a_503(monkeypatch):
         "send_command",
         lambda self, command, args=None: patience(self, command, args, timeout=0.2),
     )
-    with web("ipc:///tmp/pyo-nobody") as client:
+    with web(socket_address(TEMPORARY, "pyo-nobody")) as client:
         response = client.get("/api/logs")
 
     assert response.status_code == 503
