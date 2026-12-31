@@ -1,5 +1,6 @@
 """Opens the back office of examples/projects/back_office and changes it as it does."""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -65,7 +66,8 @@ def test_the_back_office_opens_with_its_troubles_and_changes(tmp_path, address):
     result = subprocess.run(
         [sys.executable, str(driver), address, str(free_port())],
         cwd=tmp_path,
-        env={"PYTHONPATH": str(PROJECT)},
+        # With the rest: Windows opens no socket without some of it.
+        env={**os.environ, "PYTHONPATH": str(PROJECT)},
         capture_output=True,
         text=True,
         timeout=120,
