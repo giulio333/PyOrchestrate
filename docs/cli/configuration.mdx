@@ -616,27 +616,12 @@ for the validation policy.
 
 ## Containers
 
-TCP-based ZeroMQ does not require a shared socket volume. The orchestrator and its client need network connectivity and matching ports.
+[Docker](/learn/introduction/docker) shows how to run a project in the official image. The
+port of the commands stays closed there: the CLI and the MCP server run inside the container,
+with `docker exec`, and the web console is a second container that shares its network.
 
-For two containers on the same Compose network:
-
-```yaml
-services:
-  orchestrator:
-    build: .
-    command: python orchestrator.py
-
-  monitor:
-    build: .
-    command:
-      - pyorchestrate-web
-      - --host
-      - 0.0.0.0
-      - --socket
-      - tcp://orchestrator:5555
-```
-
-The default `tcp://127.0.0.1:5555` is not reachable from another container, so this composition needs the orchestrator to bind `tcp://*:5555` explicitly. Keep port `5555` unpublished so it stays on the Docker network: publishing it to the host puts an unauthenticated control port on the host's interfaces.
+Do not open the port to other containers either. It asks nobody who they are, and whoever
+reaches it can run every allowed command.
 
 ## Troubleshooting
 

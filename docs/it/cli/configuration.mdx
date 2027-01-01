@@ -618,27 +618,12 @@ descrive la policy.
 
 ## Container
 
-ZeroMQ su TCP non richiede un volume condiviso per il socket. L'orchestrator e il suo client hanno bisogno di connettività di rete e della stessa porta.
+[Docker](/it/learn/introduction/docker) mostra come eseguire un progetto nell'immagine
+ufficiale. Lì la porta dei comandi resta chiusa: la CLI e il server MCP girano dentro il
+container, con `docker exec`, e la console web è un secondo container che ne condivide la rete.
 
-Per due container sulla stessa rete Compose:
-
-```yaml
-services:
-  orchestrator:
-    build: .
-    command: python orchestrator.py
-
-  monitor:
-    build: .
-    command:
-      - pyorchestrate-web
-      - --host
-      - 0.0.0.0
-      - --socket
-      - tcp://orchestrator:5555
-```
-
-L'indirizzo predefinito `tcp://127.0.0.1:5555` non è raggiungibile da un altro container, quindi in questa composizione l'orchestrator deve fare il bind esplicito su `tcp://*:5555`. Non pubblicare la porta `5555`, così resta nella rete Docker: pubblicarla sull'host mette una porta di controllo senza autenticazione sulle sue interfacce.
+Non aprire la porta nemmeno agli altri container. Non chiede a nessuno chi è, e chi la
+raggiunge può eseguire ogni comando consentito.
 
 ## Risoluzione dei problemi
 
