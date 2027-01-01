@@ -222,3 +222,58 @@ jobs:
         working-directory: frontend
         env:
           PYTHON: python
+
+  # The official image, built and then tried with real projects. Not in the matrix of
+  # `build`, whose suite needs no Docker.
+  image:
+    name: image (${{ matrix.architecture }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      # A failure on one must not hide those of the other.
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ubuntu-latest
+          # Recent Macs download this one.
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Without `setup-buildx-action`: its builder does not see the images of this
+      # machine, and the tests build projects that start from this one.
+      # No provenance: it would make of each architecture an index of its own.
+      - name: Build the image
+        run: docker build --provenance=false --tag pyorchestrate:tested .
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # The tests are also clients, of the commands and of the MCP server.
+      - name: Install repository
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest pytest-xdist
+          pip install -r requirements.txt
+          pip install -e ".[web,mcp,manifest]"
+
+      - name: Test the image
+        run: pytest test/test_docker_image.py -v --durations=0 --junitxml=junit/image.xml
+        env:
+          PYORCHESTRATE_IMAGE: pyorchestrate:tested
+
+      # Skipped tests are green too, and here they would publish an image nobody tried.
+      - name: The tests were not skipped
+        run: |
+          python - <<'EOF'
+          from xml.etree import ElementTree
+
+          suite = ElementTree.parse("junit/image.xml").getroot().find("testsuite")
+          tests, skipped = int(suite.get("tests")), int(suite.get("skipped"))
+          raise SystemExit(f"{skipped} of {tests} skipped" if skipped or not tests else 0)
+          EOF
