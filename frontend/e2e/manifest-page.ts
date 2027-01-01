@@ -89,7 +89,7 @@ export const JOBS_FILE: Program = {
         await copyFile(`${ROOT}frontend/e2e/jobs_engine.py`, join(folder, 'agents.py'));
         await writeFile(join(folder, 'orchestrator.yaml'), `version: 1
 orchestrator:
-  commands: {port: ${port}, allow: development}
+  commands: {port: ${port}, allow: {cli: development, console: development}}
 jobs:
   download:
     agent: Download
@@ -121,7 +121,7 @@ export const DEPENDENT: Program = {
         await writeFile(join(folder, 'agents.py'), DEPENDENT_AGENTS);
         await writeFile(join(folder, 'orchestrator.yaml'), `version: 1
 orchestrator:
-  commands: {port: ${port}, allow: development}
+  commands: {port: ${port}, allow: {cli: development, console: development}}
 deployments:
   api: {agent: Server, replicas: 1, dependsOn: [migrate]}
   db: {agent: Server, replicas: 1}

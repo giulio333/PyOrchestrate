@@ -53,8 +53,8 @@ You can make the same changes in a browser. Start the web interface, then open
 uv run --extra manifest --extra web pyorchestrate-web --allow-control
 ```
 
-The `commands` section opens the port the CLI connects to, and `allow: development`
-lets it make changes. List the agents, add a replica and stop everything:
+The `commands` section opens the port the CLI and the web interface connect to, and
+`development` under `allow` lets each of them make changes. List the agents, add a replica and stop everything:
 
 ```bash
 uv run pyorchestrate ps

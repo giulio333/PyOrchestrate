@@ -150,6 +150,8 @@ def build_back_office(
         run_mode=RunMode.DAEMON,
         max_workers=WORKER_SLOTS,
         command_zmq_address=address,
+        # Without its name the web console can only look.
+        allowed_commands={"console": "development"},
         logger_config=LoggerConfig(level="INFO"),
         name="back_office",
         gateway=GatewayConfig(

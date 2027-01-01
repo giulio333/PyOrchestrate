@@ -449,10 +449,12 @@ def main() -> None:
     parser.add_argument("--extra", action="append", default=[])
     parser.add_argument("--empty", action="store_true", help="no workloads at all")
     parser.add_argument("--history", type=int, help="history_max_events")
-    parser.add_argument("--commands", help="allowed_commands: a preset, or names")
+    parser.add_argument(
+        "--commands", help="what the console may do: a preset, or names"
+    )
     args = parser.parse_args()
-    commands = args.commands
-    if commands and "," in commands:
+    commands = args.commands or "development"
+    if "," in commands:
         commands = set(commands.split(","))
     unknown = [name for name in args.extra if name not in EXTRAS]
     if unknown:
@@ -465,7 +467,7 @@ def main() -> None:
             history_max_events=args.history,
             # So that the steps of a rollout stay well within what the page joins.
             min_ready_time=0.5,
-            allowed_commands=commands,
+            allowed_commands={"console": commands},
         )
     )
     engine.start()

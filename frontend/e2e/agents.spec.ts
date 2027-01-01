@@ -62,7 +62,7 @@ test.describe('the classes in use', () => {
         await open(page, console);
         const settings = box(page, 'Orchestrator');
         await expect(settings.locator('dl > div')).toHaveText([
-            'Worker slots5 of 12 in use', 'Run modedaemon', 'Commandsall', 'GatewayOff',
+            'Worker slots5 of 12 in use', 'Run modedaemon', 'Commandsdevelopment', 'GatewayOff',
             'Start timeout30 s', 'Stop timeout10 s', 'Ready after0.5 s',
             'Event history5000 events, 5000 calls',
         ]);

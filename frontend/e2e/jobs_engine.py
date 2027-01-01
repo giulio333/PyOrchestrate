@@ -72,6 +72,7 @@ def main() -> None:
         Orchestrator.Config(
             run_mode=RunMode.DAEMON,
             command_zmq_address=f"tcp://127.0.0.1:{sys.argv[1]}",
+            allowed_commands={"console": "development"},
         )
     )
     engine.start()

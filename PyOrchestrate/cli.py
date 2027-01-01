@@ -474,7 +474,8 @@ class ArgumentParser:
         parser.add_argument(
             "--allow",
             choices=["development", "production", "monitoring", "read_only"],
-            help="What the CLI and the web console may do (default: development)",
+            help="What the CLI may do (default: development). The web console and AI "
+            "can only look until you name them",
         )
         parser.add_argument(
             "--port",

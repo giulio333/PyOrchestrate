@@ -198,6 +198,12 @@ def _readme(options: ProjectOptions) -> str:
         commands=_commands(options),
         gateway=_fill("README_gateway.md") if options.gateway else "",
         allow_field="`allow`" if manifest else "`allowed_commands`",
+        allow_console=(
+            f"allow: {{cli: {options.allow}, console: development}}"
+            if manifest
+            else f'allowed_commands={{"cli": "{options.allow}", '
+            '"console": "development"}'
+        ),
         new_port=(
             ", where\n  the commands above read it"
             if manifest

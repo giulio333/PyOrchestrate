@@ -252,6 +252,7 @@ def main() -> None:
         Orchestrator.Config(
             run_mode=RunMode.DAEMON,
             command_zmq_address=f"tcp://127.0.0.1:{int(sys.argv[1])}",
+            allowed_commands={"console": "development"},
             max_workers=12,
             gateway=GatewayConfig(routes=(route,), port=GATEWAY_PORT),
         )

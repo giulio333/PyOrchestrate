@@ -70,6 +70,7 @@ def main() -> None:
         Orchestrator.Config(
             run_mode=RunMode.DAEMON,
             command_zmq_address=f"tcp://127.0.0.1:{port}",
+            allowed_commands={"console": "development"},
             gateway=gateway(*gateway_options) if gateway_options else None,
         )
     )

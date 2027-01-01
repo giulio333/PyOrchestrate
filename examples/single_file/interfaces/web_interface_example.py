@@ -65,8 +65,9 @@ def main() -> None:
         run_mode=RunMode.DAEMON,
         command_zmq_address=ORCHESTRATOR_ADDRESS,
         max_workers=12,
-        # Every command, so the console can scale and cancel.
-        allowed_commands="development",
+        # Every command, so the console can scale and cancel: without its name it can
+        # only look.
+        allowed_commands={"cli": "development", "console": "development"},
     )
     server = PyOrchestrateWebServer(
         WebServerConfig(port=port, socket_path=ORCHESTRATOR_ADDRESS, allow_control=True)

@@ -755,9 +755,8 @@ test.describe('without control', () => {
 });
 
 for (const [commands, why] of [
-    ['production', 'The orchestrator does not allow scale, cancel and run: add '
-        + 'scale_workload, cancel_job and run_job to its command permissions, or use the '
-        + 'development preset.'],
+    ['production', 'The orchestrator does not allow the console to scale, cancel and run: name '
+        + "'console' in its allowed_commands, for instance with the development preset."],
     ['commands,list_workloads,workload_status,ps,history,cancel_job',
         'The orchestrator does not allow scaling: add scale_workload to its command permissions.'],
 ] as const) {

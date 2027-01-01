@@ -214,7 +214,7 @@ def free_port() -> int:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("port", type=int)
-    parser.add_argument("--commands", help="allowed_commands, with commas")
+    parser.add_argument("--commands", help="what the console may do, with commas")
     parser.add_argument("--no-gateway", action="store_true")
     args = parser.parse_args()
     route = RouteSpec(service="reports", capabilities=("summarize",), path="/reports")
@@ -223,7 +223,11 @@ def main() -> None:
             run_mode=RunMode.DAEMON,
             command_zmq_address=f"tcp://127.0.0.1:{args.port}",
             max_workers=20,
-            allowed_commands=set(args.commands.split(",")) if args.commands else None,
+            allowed_commands={
+                "console": (
+                    set(args.commands.split(",")) if args.commands else "development"
+                )
+            },
             gateway=(
                 None
                 if args.no_gateway

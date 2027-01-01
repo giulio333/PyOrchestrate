@@ -31,7 +31,7 @@ export interface ConsoleOptions {
     /** An orchestrator without workloads. */
     empty?: boolean;
     historyMaxEvents?: number;
-    /** allowed_commands of the orchestrator: a preset, or names with commas. */
+    /** What the console may do: a preset, or names with commas. */
     commands?: string;
     /** pyorchestrate-web as installed without the `manifest` extra. */
     withoutYaml?: boolean;
