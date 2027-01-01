@@ -190,6 +190,7 @@ class LoggerFactory:
         """
         Creates a new `logger`, or returns an existing one. It has a file of its
         own, unless `set_defaults(to_file=False)` was called.
+        A logged exception has its traceback, without the values of the variables.
 
         Args:
             log_identifier (str): Unique identifier for the logger (for example
@@ -242,7 +243,7 @@ class LoggerFactory:
                     level=level,
                     colorize=_colors(cls._console),
                     backtrace=True,
-                    diagnose=True,
+                    diagnose=False,  # As for the file, below.
                 )
                 cls._initialized = True
 
@@ -271,6 +272,9 @@ class LoggerFactory:
                     filter=lambda record: record["extra"].get("file") == log_identifier,
                     format=cls.dev_format,
                     level=level,
+                    # It is on by default, and writes the values of the variables
+                    # beside a traceback: they may be secrets.
+                    diagnose=False,
                 )
                 cls._sinks[log_identifier] = sink_id
             except Exception as e:
@@ -278,7 +282,7 @@ class LoggerFactory:
                 raise
 
             cls._users[sink_id] = 1
-            return log.bind(backtrace=True, diagnose=True), (log_identifier, sink_id)
+            return log, (log_identifier, sink_id)
 
     @classmethod
     def _release(cls, log_identifier: str, sink_id: int) -> None:

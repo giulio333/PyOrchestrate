@@ -193,8 +193,7 @@ precise than `alive`, which only reports whether the thread or process object
 is still running. The same field is present in `status AGENT_NAME` and in
 `stats`.
 
-An agent that is registered but not yet initialized reports its registered
-`config`, or `null` when none was supplied.
+The configuration of an agent is not in its entry, as any value in it may be a secret.
 
 Each entry also names what the instance belongs to: `workload`, the name of its
 Deployment or Job, and `revision`, the number of the template revision it was
@@ -389,7 +388,7 @@ name one. `jobs` has a version for each Job the manifest names, `null` for one t
 not there yet. To apply only what a dry run showed, pass its `jobs` as `expected_jobs`:
 if one of them was created, changed or removed since, the answer is `409`.
 
-`get_manifest`, which has no CLI command, reads what is running. Like `ps` it returns
+`get_manifest`, which has no CLI command, reads what is running. It returns
 configuration values, and every preset allows it:
 
 | Field | Meaning |

@@ -249,7 +249,10 @@ class CommandHandler:
             )
 
     def _cmd_list_agents(self) -> dict:
-        """List all registered agents with their status."""
+        """List all registered agents with their status.
+
+        Their configuration is left out: any value in it may be a secret.
+        """
         try:
             agents_info = []
             for agent in self.orchestrator.memory.agents:
@@ -260,15 +263,6 @@ class CommandHandler:
                         "class_name": agent.agent_class.__name__,
                         "workload": agent.workload_name,
                         "revision": agent.workload_revision,
-                        "config": (
-                            agent.instance.config.to_dict()
-                            if agent.is_initialized
-                            else (
-                                agent.config.to_dict()
-                                if agent.config is not None
-                                else None
-                            )
-                        ),
                         "alive": agent.is_alive(),
                         "lifecycle_state": agent.state.value,
                         "started": agent.state is AgentLifecycleState.RUNNING,

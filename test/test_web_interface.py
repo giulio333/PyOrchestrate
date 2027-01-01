@@ -1,5 +1,6 @@
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
 from PyOrchestrate import client as client_module
@@ -25,6 +26,11 @@ def orchestrator(address):
     yield result
 
     result.shutdown()
+
+
+def client_of(address, **config) -> TestClient:
+    app = create_app(WebServerConfig(socket_path=address, **config))
+    return TestClient(app, base_url="http://localhost")
 
 
 class SilentChannel:
@@ -103,21 +109,17 @@ def test_a_command_error_is_returned_as_a_payload_not_as_a_status_code(
 
 
 def test_web_scale_updates_the_shared_workload_snapshot(orchestrator, address):
-    from fastapi.testclient import TestClient
-
     from PyOrchestrate import AgentTemplate, DeploymentSpec
     from test.test_workload_lifecycle import Finite
 
     orchestrator.start()
     orchestrator.apply(DeploymentSpec("app", AgentTemplate(Finite), 0))
-    with TestClient(create_app(WebServerConfig(socket_path=address))) as reader:
+    with client_of(address) as reader:
         assert (
             reader.post("/api/workloads/app/scale", json={"replicas": 1}).status_code
             == 403
         )
-    with TestClient(
-        create_app(WebServerConfig(socket_path=address, allow_control=True))
-    ) as writer:
+    with client_of(address, allow_control=True) as writer:
         response = writer.post("/api/workloads/app/scale", json={"replicas": 1})
         assert response.status_code == 200
         assert response.json()["data"]["desired_replicas"] == 1
@@ -130,8 +132,6 @@ def test_web_scale_updates_the_shared_workload_snapshot(orchestrator, address):
 
 
 def test_web_run_needs_control_and_passes_on_a_refusal(orchestrator, address):
-    from fastapi.testclient import TestClient
-
     from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec
     from test.test_workload_lifecycle import Finite, wait_for
 
@@ -139,15 +139,13 @@ def test_web_run_needs_control_and_passes_on_a_refusal(orchestrator, address):
     orchestrator.apply(DeploymentSpec("app", AgentTemplate(Finite), 0))
     first = orchestrator.apply(JobSpec("job", AgentTemplate(Finite)))
     wait_for(lambda: orchestrator.workload("job").result is not None)
-    with TestClient(create_app(WebServerConfig(socket_path=address))) as reader:
+    with client_of(address) as reader:
         refused = reader.post("/api/workloads/job/run")
     assert refused.status_code == 403
     assert refused.json()["detail"] == "Workload control is disabled"
     assert orchestrator.workload("job").workload_id == first.workload_id
 
-    with TestClient(
-        create_app(WebServerConfig(socket_path=address, allow_control=True))
-    ) as writer:
+    with client_of(address, allow_control=True) as writer:
         accepted = writer.post("/api/workloads/job/run")
         assert accepted.status_code == 200, accepted.text
         assert accepted.json()["data"]["workload_id"] != str(first.workload_id)

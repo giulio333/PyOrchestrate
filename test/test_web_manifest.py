@@ -29,7 +29,8 @@ SENTINEL = "sentinel-value"
 
 
 def web(address, **config) -> TestClient:
-    return TestClient(create_app(WebServerConfig(socket_path=address, **config)))
+    app = create_app(WebServerConfig(socket_path=address, **config))
+    return TestClient(app, base_url="http://localhost")
 
 
 @contextmanager

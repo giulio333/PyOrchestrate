@@ -393,7 +393,8 @@ def test_workload_readers_publish_the_same_revision_metadata(tmp_path):
                 assert cli.returncode == 0, cli.stderr
                 assert json.loads(cli.stdout) == expected
 
-            with TestClient(create_app(WebServerConfig(socket_path=address))) as web:
+            app = create_app(WebServerConfig(socket_path=address))
+            with TestClient(app, base_url="http://localhost") as web:
                 assert web.get("/api/workloads/app").json()["data"] == status
                 assert web.get("/api/workloads?format=json").json()["data"] == {
                     "workloads": [status]

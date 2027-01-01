@@ -67,7 +67,8 @@ def running(allowed_commands: AllowedCommands = None) -> Iterator[Orchestrator]:
 
 
 def web(address: str, **config) -> TestClient:
-    return TestClient(create_app(WebServerConfig(socket_path=address, **config)))
+    app = create_app(WebServerConfig(socket_path=address, **config))
+    return TestClient(app, base_url="http://localhost")
 
 
 @pytest.mark.parametrize(

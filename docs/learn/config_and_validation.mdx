@@ -138,6 +138,9 @@ The same messages go to the console, with one level for the whole process: the l
 the first logger created there. For an agent in a thread it is the level of the
 orchestrator.
 
+With `self.logger.exception()` the traceback is written too, without the values of the
+variables, which may be secrets. What you put in a message is written as it is.
+
 ### Without log files
 
 To write no log on disk, neither of the orchestrator nor of its agents, turn the files off

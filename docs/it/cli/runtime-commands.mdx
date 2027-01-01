@@ -193,8 +193,8 @@ processo padre tiene per quella voce: `registered`, `starting`, `running`, `stop
 l'oggetto thread o processo è ancora in esecuzione. Lo stesso campo è presente in
 `status AGENT_NAME` e in `stats`.
 
-Un agent registrato ma non ancora inizializzato riporta la `config` con cui è stato
-registrato, o `null` se non ne è stata fornita una.
+La configurazione di un agent non è nella sua voce, perché ogni suo valore può essere un
+segreto.
 
 Ogni voce dice anche a cosa appartiene l'istanza: `workload`, il nome del suo Deployment o
 Job, e `revision`, il numero della revisione del template da cui è stata avviata, che
@@ -389,8 +389,8 @@ non c'è ancora. Per applicare solo ciò che ha mostrato un dry run, passa il su
 `expected_jobs`: se nel frattempo uno di loro è stato creato, modificato o rimosso, la risposta
 è `409`.
 
-`get_manifest`, che non ha un comando nella CLI, legge ciò che è in esecuzione. Come `ps`
-restituisce valori di configurazione, e ogni preset lo consente:
+`get_manifest`, che non ha un comando nella CLI, legge ciò che è in esecuzione.
+Restituisce valori di configurazione, e ogni preset lo consente:
 
 | Campo | Significato |
 |---|---|
