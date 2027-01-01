@@ -216,8 +216,8 @@ COMMANDS: dict[str, CommandHelp] = {
     ),
     "commands": CommandHelp(
         "Also",
-        "Show which commands this orchestrator allows",
-        (("pyorchestrate commands", "allowed and refused"),),
+        "Show what this orchestrator allows to each client",
+        (("pyorchestrate commands", "what the CLI, the console and MCP may do"),),
     ),
     "completion": CommandHelp(
         "Also",
