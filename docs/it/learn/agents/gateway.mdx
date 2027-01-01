@@ -112,7 +112,9 @@ L'[API reference](/api/web) (in inglese) descrive ogni impostazione di
 Imposta `host` e `port` su `GatewayConfig` per scegliere un altro indirizzo. Con
 `port=0`, il sistema operativo sceglie una porta libera, disponibile tramite
 `orchestrator.gateway_address` dopo l'avvio. Usa la modalità daemon
-se il listener deve rimanere attivo mentre i workload scalano a zero.
+se il listener deve rimanere attivo mentre i workload scalano a zero. Il gateway di un
+manifest ascolta su `127.0.0.1`, a meno che tu non lo avvii con
+`pyorchestrate run --gateway-host 0.0.0.0`.
 
 Ogni Route usa un selettore. Le Route basate sul percorso richiedono una
 corrispondenza esatta, distinguendo maiuscole e minuscole. Le Route basate

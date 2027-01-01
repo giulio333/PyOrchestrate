@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `pyorchestrate run` takes `--gateway-host`, the address the HTTP gateway of a manifest
+  listens on: `127.0.0.1`, as before, when it is left out. With `0.0.0.0` the Routes can be
+  called from outside a container, or from other machines. See
+  [Run from a YAML manifest](https://pyorchestrate.mintlify.app/cli/configuration#run-from-a-yaml-manifest).
+
 - `DeploymentSpec` and `JobSpec` take a `description`, and so do the Deployments and Jobs of a
   manifest: what the workload is for, for whoever reads it. The web console shows it on the
   page of the workload and edits it on the Manifest page, `pyorchestrate workload-status`

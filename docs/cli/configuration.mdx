@@ -139,7 +139,12 @@ names, pass `-f` and `--agents`: `pyorchestrate run -f prod.yaml --agents my_age
 | `--agents MODULE:ATTRIBUTE` | A mapping of names to agent classes in that module, for names that survive a class rename |
 | `--app-dir` | Directory `MODULE` is imported from. Defaults to the current one |
 | `--command-port` | `run` only. Port of the command interface, in place of the one in the manifest. It also opens the interface when the manifest has no `commands` section |
+| `--gateway-host` | `run` only. Address the HTTP gateway listens on, in place of `127.0.0.1`. It does nothing when the manifest has no `gateway` section |
 | `--verbose` | `run` only. Show the messages of the framework too, not only those of the agents |
+
+With `--gateway-host 0.0.0.0`, as in a [container](#containers), other machines can call the
+Routes, and nobody asks them for a token. This is why a manifest cannot expose capabilities
+with side effects.
 
 Both commands import the module, so it must not start the application at import
 time, and both run the agents' `Config` validators.
@@ -374,7 +379,7 @@ computes a field from another, such as a URL from a host, compute it in the agen
 | `jobs.NAME.start` | `auto`, the default, or `manual` |
 | `jobs.NAME.dependsOn`, `description` | As for a Deployment |
 | `services.NAME.workload` | The Deployment behind the Service. It cannot be a Job |
-| `gateway.port` | HTTP port on `127.0.0.1`, `8001` by default; `0` picks a free one |
+| `gateway.port` | HTTP port, `8001` by default, on `127.0.0.1` or on the address of `--gateway-host`; `0` picks a free one |
 | `gateway.routes` | Each Route requires `path`, `service` and `capabilities`. Capabilities with side effects cannot be exposed from a manifest |
 
 Unknown fields are rejected. The file is a single UTF-8 document of at most

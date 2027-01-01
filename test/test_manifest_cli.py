@@ -529,6 +529,62 @@ def test_example_manifest_starts_gateway_and_shuts_down(tmp_path):
     assert_bindable(gateway_port)
 
 
+def test_gateway_listens_on_the_host_of_the_option(tmp_path):
+    port = free_port()
+    with running(
+        *("-f", str(example_copy(tmp_path, 0)), *EXAMPLE_AGENTS),
+        *("--command-port", str(port), "--gateway-host", "0.0.0.0"),
+    ) as process:
+        line = first_line(process)
+        prefix = "Manifest started (gateway: http://0.0.0.0:"
+        assert line.startswith(prefix)
+        gateway_port = int(line.removeprefix(prefix).removesuffix(")"))
+        wait_ready(port, "system-disk", 1)
+        route = f"http://127.0.0.1:{gateway_port}/disk/system"
+        with urllib.request.urlopen(route, timeout=10) as response:
+            assert response.status == 200
+        interrupt(process)
+        assert process.wait(20) == 0
+
+
+def test_gateway_host_without_a_gateway_changes_nothing(tmp_path):
+    folder, errors = agents_dir(tmp_path), tmp_path / "errors"
+    args = ("-f", "app.yaml", "--agents", "manifest_agents")
+    with running(
+        *args, "--gateway-host", "0.0.0.0", cwd=folder, errors=errors
+    ) as process:
+        assert first_line(process) == "Manifest started"
+        interrupt(process)
+        assert process.wait(20) == 0
+    assert "gateway" not in errors.read_text().lower()
+
+
+@pytest.mark.parametrize("host", ["", " 0.0.0.0"])
+def test_empty_gateway_host_is_a_usage_error(host):
+    result = run_cli(
+        *("run", "-f", str(EXAMPLE), *EXAMPLE_AGENTS),
+        *("--gateway-host", host),
+    )
+
+    assert result.returncode == 2
+    assert "Argument --gateway-host: " in result.stderr
+
+
+def test_the_host_of_the_gateway_does_not_stop_apply(tmp_path):
+    port, example = free_port(), str(example_copy(tmp_path, 0))
+    with running(
+        *("-f", example, *EXAMPLE_AGENTS),
+        *("--command-port", str(port), "--gateway-host", "0.0.0.0"),
+    ) as process:
+        assert first_line(process).startswith("Manifest started")
+        described = ask(port, "get_manifest")
+        result = run_cli("apply", "-f", example, "--socket", f"tcp://127.0.0.1:{port}")
+    # Told as something a manifest cannot say, and not as a change.
+    assert {"path": ["gateway", "host"], "text": None} in described["code_only"]
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout == "No changes (generation 1)\n"
+
+
 def test_gateway_bind_failure_releases_command_socket(tmp_path):
     port = free_port()
     with listener() as busy:
