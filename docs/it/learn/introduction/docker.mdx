@@ -1,0 +1,218 @@
+---
+title: Docker
+description: Esegui un progetto nell'immagine ufficiale, senza installare Python né un ambiente virtuale.
+---
+
+L'immagine `ghcr.io/giulio333/pyorchestrate` contiene Python e PyOrchestrate con tutti i suoi
+extra. Ci metti il tuo progetto e lo esegui. Devi installare solo
+[Docker](https://docs.docker.com/get-started/get-docker/).
+
+## Creare un progetto
+
+<CodeGroup>
+
+```bash Linux e macOS
+docker run --rm -it -v "$PWD:/app" --user "$(id -u):$(id -g)" \
+  ghcr.io/giulio333/pyorchestrate pyorchestrate create my-project
+```
+
+```powershell Windows
+docker run --rm -it -v "${PWD}:/app" ghcr.io/giulio333/pyorchestrate pyorchestrate create my-project
+```
+
+</CodeGroup>
+
+Scrive i [file di un progetto](/it/learn/introduction/project-structure) in `my-project`.
+Con `--user` sono tuoi, e non di root. Va bene anche un progetto che hai già.
+
+## Aggiungere i file per Docker
+
+Metti questi tre nella cartella del progetto:
+
+```dockerfile Dockerfile
+FROM ghcr.io/giulio333/pyorchestrate
+COPY . .
+```
+
+```text .dockerignore
+.venv
+.git
+logs
+.env
+**/__pycache__
+```
+
+```yaml compose.yaml
+services:
+  app:
+    build: .
+    container_name: my-project
+    ports:
+      - "127.0.0.1:8001:8001"
+      - "127.0.0.1:8000:8000"
+
+  console:
+    build: .
+    network_mode: "service:app"
+    environment:
+      CONSOLE_TOKEN: "${CONSOLE_TOKEN:?choose a token in the file .env}"
+    command:
+      - pyorchestrate-web
+      - --host
+      - 0.0.0.0
+      - --enable-auth
+      - --auth-token-env
+      - CONSOLE_TOKEN
+```
+
+Poi scegli il token della console web in un file `.env`, e tieni quel file fuori da git:
+
+```text .env
+CONSOLE_TOKEN=choose-a-long-secret
+```
+
+## Avviarlo
+
+```bash
+docker compose up --build
+```
+
+```text
+my-project  | Manifest started
+my-project  | 14:43:45  INFO      hello  Hello, world!
+```
+
+Ctrl+C lo ferma. Per lasciarlo in background aggiungi `--detach`, poi leggi i log con
+`docker logs -f my-project` e fermalo con `docker compose stop`. Resta attivo anche quando
+tutti i Job del manifest sono terminati, come fa `pyorchestrate run`.
+
+Ciò che gli agent scrivono in `/app`, log compresi, è nel container: `docker compose down` lo
+rimuove, e anche un avvio con il codice cambiato. Per conservare una cartella, montala sotto
+`app`, come in `volumes: ["./data:/app/data"]`.
+
+## Raggiungerlo da fuori
+
+| Porta | Che cosa c'è | Da fuori |
+| --- | --- | --- |
+| 8001 | Il [gateway HTTP](/it/learn/agents/gateway), se il progetto ne ha uno | Sì, senza token |
+| 8000 | La [console web](/it/cli/web-interface) | Sì, con il token |
+| 5555 | I comandi dell'orchestrator | No: non hanno autenticazione |
+
+`127.0.0.1` in `compose.yaml` riserva le due porte a questo computer. Senza, può usarle ogni
+macchina che lo raggiunge.
+
+La console è su `http://127.0.0.1:8000`. Per cambiare i workload da lì, aggiungi
+`- --allow-control` al suo `command`. Risponde agli indirizzi e a `localhost`: per aprirla con
+un altro nome, aggiungi anche `- --allowed-host=server.example.com`.
+
+La console, la CLI e il server MCP richiedono la sezione `commands` in `orchestrator.yaml`,
+con la porta 5555, come la scrive `create`. Con un'altra porta, aggiungi
+`--socket tcp://127.0.0.1:PORT` alla console, e `--address` con lo stesso valore al server MCP.
+
+## Usare la CLI
+
+Eseguila dentro il container:
+
+```bash
+docker exec my-project pyorchestrate ps
+```
+
+Da un'altra macchina, passa da `ssh`:
+
+```bash
+ssh user@server docker exec my-project pyorchestrate ps
+```
+
+## Collegare applicazioni AI
+
+Il client avvia il [server MCP](/it/cli/mcp-server) nel container, che deve essere in esecuzione:
+
+<Tabs>
+  <Tab title="Claude Code">
+    ```bash
+    claude mcp add pyorchestrate -- docker exec -i my-project pyorchestrate-mcp
+    ```
+  </Tab>
+  <Tab title="Claude Desktop">
+    ```json claude_desktop_config.json
+    {
+      "mcpServers": {
+        "pyorchestrate": {
+          "command": "docker",
+          "args": ["exec", "-i", "my-project", "pyorchestrate-mcp"]
+        }
+      }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Aggiungere le tue librerie
+
+Elencale in un `requirements.txt`, e installale nel `Dockerfile`:
+
+```dockerfile
+FROM ghcr.io/giulio333/pyorchestrate
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+```
+
+Lascia PyOrchestrate fuori dall'elenco, perché l'immagine lo ha già. Il `pyproject.toml`
+scritto da `create` lo nomina, quindi non installare quel file.
+
+## Avviare uno script Python
+
+Se il progetto parte da `starter.py`, aggiungi questa riga al `Dockerfile`:
+
+```dockerfile
+CMD ["python", "starter.py"]
+```
+
+Se ha un gateway, imposta anche `host="0.0.0.0"` nel suo `GatewayConfig`.
+
+## Provare un progetto senza build
+
+Esegui questo comando nella cartella del progetto. Per raggiungere il suo gateway, aggiungi
+`-p 127.0.0.1:8001:8001`.
+
+<CodeGroup>
+
+```bash Linux e macOS
+docker run --rm -it -v "$PWD:/app" --user "$(id -u):$(id -g)" ghcr.io/giulio333/pyorchestrate
+```
+
+```powershell Windows
+docker run --rm -it -v "${PWD}:/app" ghcr.io/giulio333/pyorchestrate
+```
+
+</CodeGroup>
+
+## Dare tempo agli agent lenti
+
+`docker stop` funziona come Ctrl+C: gli agent si chiudono, e `on_close()` viene eseguito. Dopo
+dieci secondi, il tempo che l'orchestrator dà ai suoi agent, Docker termina ciò che resta. Se
+i tuoi ne impiegano quasi altrettanti, usa `docker stop -t 20 my-project`, oppure
+`stop_grace_period: 20s` sotto `app` in `compose.yaml`.
+
+## Eseguire con un altro utente
+
+L'immagine gira come root, come quella di Python da cui parte. Per cambiarlo:
+
+```dockerfile
+FROM ghcr.io/giulio333/pyorchestrate
+RUN useradd --create-home app && chown app /app
+COPY --chown=app . .
+USER app
+```
+
+## Scegliere una versione
+
+`latest`, quella predefinita, è l'ultima versione pubblicata. Per aggiornare, esegui
+`docker compose build --pull` e avvia di nuovo il progetto.
+
+Per restare su una versione, scrivi il suo numero nel `Dockerfile`, come in
+`FROM ghcr.io/giulio333/pyorchestrate:1.2.3`. L'[elenco dei
+tag](https://github.com/giulio333/PyOrchestrate/pkgs/container/pyorchestrate) le contiene
+tutte. Per provare ciò che non è ancora uscito, ne ha anche uno per ogni aggiornamento di
+`main` che ha superato i controlli: `sha-` e i primi 7 caratteri del suo commit.

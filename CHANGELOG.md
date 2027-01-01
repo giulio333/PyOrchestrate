@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0a1] - 2027-01-02
+
 - **Breaking:** PyOrchestrate is on PyPI, as `pyorchestrate-framework`: install it with
   `pip install pyorchestrate-framework` or `uv add pyorchestrate-framework`, and an extra with
   `"pyorchestrate-framework[web]"`. You import it as `PyOrchestrate`, as before. The messages
@@ -14,6 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the address of the repository. The old name no longer installs from the repository: in a
   project with `PyOrchestrate @ git+https://...`, uninstall `PyOrchestrate`, then replace that
   dependency with the new name.
+
+- An official Docker image, `ghcr.io/giulio333/pyorchestrate`, with PyOrchestrate and all its
+  extras, for Intel and ARM. A project runs in it with `FROM` and `COPY . .`, and no Python to
+  install. `latest` is the last version released, and each version has its number as a tag. See
+  [Docker](https://pyorchestrate.mintlify.app/learn/introduction/docker).
+
+- `pyorchestrate run` takes `--gateway-host`, the address the HTTP gateway of a manifest
+  listens on: `127.0.0.1`, as before, when it is left out. With `0.0.0.0` the Routes can be
+  called from outside a container, or from other machines. See
+  [Run from a YAML manifest](https://pyorchestrate.mintlify.app/cli/configuration#run-from-a-yaml-manifest).
 
 - **Breaking, security:** `pyorchestrate-web` answers only to addresses, `localhost` and the name
   in `--host`. With any other name, a site could use the console through your browser. Behind a
@@ -1744,6 +1756,7 @@ First versions tracked before this changelog existed. See the
 [commit history](https://github.com/giulio333/PyOrchestrate/commits/main) for
 details.
 
-[Unreleased]: https://github.com/giulio333/PyOrchestrate/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/giulio333/PyOrchestrate/compare/v0.4.0a1...HEAD
+[0.4.0a1]: https://github.com/giulio333/PyOrchestrate/releases/tag/v0.4.0a1
 [0.3.0]: https://github.com/giulio333/PyOrchestrate/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/giulio333/PyOrchestrate/releases/tag/v0.2.0

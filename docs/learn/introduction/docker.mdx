@@ -1,0 +1,218 @@
+---
+title: Docker
+description: Run a project in the official image, with no Python and no virtual environment to install.
+---
+
+The image `ghcr.io/giulio333/pyorchestrate` has Python and PyOrchestrate with all its
+extras. You put your project in it and run it. All you install is
+[Docker](https://docs.docker.com/get-started/get-docker/).
+
+## Create a project
+
+<CodeGroup>
+
+```bash Linux and macOS
+docker run --rm -it -v "$PWD:/app" --user "$(id -u):$(id -g)" \
+  ghcr.io/giulio333/pyorchestrate pyorchestrate create my-project
+```
+
+```powershell Windows
+docker run --rm -it -v "${PWD}:/app" ghcr.io/giulio333/pyorchestrate pyorchestrate create my-project
+```
+
+</CodeGroup>
+
+It writes the [files of a project](/learn/introduction/project-structure) in `my-project`.
+With `--user` they are yours, and not of root. A project you already have works too.
+
+## Add the files for Docker
+
+Put these three in the directory of the project:
+
+```dockerfile Dockerfile
+FROM ghcr.io/giulio333/pyorchestrate
+COPY . .
+```
+
+```text .dockerignore
+.venv
+.git
+logs
+.env
+**/__pycache__
+```
+
+```yaml compose.yaml
+services:
+  app:
+    build: .
+    container_name: my-project
+    ports:
+      - "127.0.0.1:8001:8001"
+      - "127.0.0.1:8000:8000"
+
+  console:
+    build: .
+    network_mode: "service:app"
+    environment:
+      CONSOLE_TOKEN: "${CONSOLE_TOKEN:?choose a token in the file .env}"
+    command:
+      - pyorchestrate-web
+      - --host
+      - 0.0.0.0
+      - --enable-auth
+      - --auth-token-env
+      - CONSOLE_TOKEN
+```
+
+Then choose the token of the web console in a file `.env`, and keep that file out of git:
+
+```text .env
+CONSOLE_TOKEN=choose-a-long-secret
+```
+
+## Start it
+
+```bash
+docker compose up --build
+```
+
+```text
+my-project  | Manifest started
+my-project  | 14:43:45  INFO      hello  Hello, world!
+```
+
+Ctrl+C stops it. To leave it in the background add `--detach`, then read the logs with
+`docker logs -f my-project` and stop it with `docker compose stop`. It stays up when all the
+Jobs of the manifest have ended, as `pyorchestrate run` does.
+
+What the agents write in `/app`, their logs included, is in the container:
+`docker compose down` removes it, and so does a start with changed code. To keep a directory,
+mount it under `app`, as in `volumes: ["./data:/app/data"]`.
+
+## Reach it from outside
+
+| Port | What is there | From outside |
+| --- | --- | --- |
+| 8001 | The [HTTP gateway](/learn/agents/gateway), if the project has one | Yes, without a token |
+| 8000 | The [web console](/cli/web-interface) | Yes, with the token |
+| 5555 | The commands of the orchestrator | No: they have no authentication |
+
+`127.0.0.1` in `compose.yaml` keeps the two ports on this computer. Without it, every
+machine that reaches this one can use them.
+
+The console is at `http://127.0.0.1:8000`. To change the workloads from there, add
+`- --allow-control` to its `command`. It answers at addresses and at `localhost`: to open it
+with another name, add `- --allowed-host=server.example.com` too.
+
+The console, the CLI and the MCP server need the `commands` section in
+`orchestrator.yaml`, with port 5555, as `create` writes it. With another port, add
+`--socket tcp://127.0.0.1:PORT` to the console, and `--address` with the same value to the
+MCP server.
+
+## Use the CLI
+
+Run it inside the container:
+
+```bash
+docker exec my-project pyorchestrate ps
+```
+
+From another machine, go through `ssh`:
+
+```bash
+ssh user@server docker exec my-project pyorchestrate ps
+```
+
+## Connect an AI application
+
+The client starts the [MCP server](/cli/mcp-server) in the container, which has to be running:
+
+<Tabs>
+  <Tab title="Claude Code">
+    ```bash
+    claude mcp add pyorchestrate -- docker exec -i my-project pyorchestrate-mcp
+    ```
+  </Tab>
+  <Tab title="Claude Desktop">
+    ```json claude_desktop_config.json
+    {
+      "mcpServers": {
+        "pyorchestrate": {
+          "command": "docker",
+          "args": ["exec", "-i", "my-project", "pyorchestrate-mcp"]
+        }
+      }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## Add your libraries
+
+List them in a `requirements.txt`, and install them in the `Dockerfile`:
+
+```dockerfile
+FROM ghcr.io/giulio333/pyorchestrate
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+```
+
+Leave PyOrchestrate out of the list, because the image has it. The `pyproject.toml` that
+`create` writes names it, so do not install that file.
+
+## Start a Python script
+
+If the project starts from `starter.py`, add this line to the `Dockerfile`:
+
+```dockerfile
+CMD ["python", "starter.py"]
+```
+
+If it has a gateway, also set `host="0.0.0.0"` in its `GatewayConfig`.
+
+## Try a project without building
+
+Run this in the directory of the project. To reach its gateway, add `-p 127.0.0.1:8001:8001`.
+
+<CodeGroup>
+
+```bash Linux and macOS
+docker run --rm -it -v "$PWD:/app" --user "$(id -u):$(id -g)" ghcr.io/giulio333/pyorchestrate
+```
+
+```powershell Windows
+docker run --rm -it -v "${PWD}:/app" ghcr.io/giulio333/pyorchestrate
+```
+
+</CodeGroup>
+
+## Give slow agents time to stop
+
+`docker stop` works like Ctrl+C: the agents close, and `on_close()` runs. After ten seconds,
+the time the orchestrator gives to its agents, Docker kills what is left. If yours take
+almost as long, use `docker stop -t 20 my-project`, or `stop_grace_period: 20s` under `app`
+in `compose.yaml`.
+
+## Run as another user
+
+The image runs as root, like the one of Python it starts from. To change that:
+
+```dockerfile
+FROM ghcr.io/giulio333/pyorchestrate
+RUN useradd --create-home app && chown app /app
+COPY --chown=app . .
+USER app
+```
+
+## Choose a version
+
+`latest`, the default, is the last version released. To update, run
+`docker compose build --pull` and start the project again.
+
+To stay on one version, write its number in the `Dockerfile`, as in
+`FROM ghcr.io/giulio333/pyorchestrate:1.2.3`. The
+[list of tags](https://github.com/giulio333/PyOrchestrate/pkgs/container/pyorchestrate) has
+them all. To try what is not released yet, it also has one for each update of `main` that
+passed the checks: `sha-` and the first 7 characters of its commit.
