@@ -315,9 +315,36 @@ def test_command_interface_is_off_unless_the_manifest_asks_for_it():
         ({}, CommandsConfig(5555, "production")),
         ({"port": 6000}, CommandsConfig(6000, "production")),
         ({"allow": "development"}, CommandsConfig(5555, "development")),
+        ({"allow": "Development"}, CommandsConfig(5555, "development")),
+        ({"allow": {"mcp": "Monitoring"}}, CommandsConfig(5555, {"mcp": "monitoring"})),
     ):
         document = changed("orchestrator", "commands", value)
         assert compile_manifest(document, AGENTS).commands == expected
+
+
+@pytest.mark.parametrize(
+    "allow, permissions, described",
+    [
+        ("monitoring", "monitoring", "monitoring"),
+        # Without `cli` the orchestrator would allow it everything: a manifest does not.
+        (
+            {"console": "development"},
+            {"cli": "production", "console": "development"},
+            "console: development",
+        ),
+        (
+            {"mcp": "production", "cli": "development"},
+            {"cli": "development", "mcp": "production"},
+            "cli: development, mcp: production",
+        ),
+    ],
+)
+def test_what_a_manifest_allows_to_each_client(allow, permissions, described):
+    document = changed("orchestrator", "commands", {"allow": allow})
+    commands = compile_manifest(document, AGENTS).commands
+    assert commands.allow == allow
+    assert commands.permissions() == permissions
+    assert commands.described() == described
 
 
 @pytest.mark.parametrize(
@@ -329,6 +356,11 @@ def test_command_interface_is_off_unless_the_manifest_asks_for_it():
         ({"port": True}, "orchestrator.commands.port"),
         ({"allow": "everything"}, "orchestrator.commands.allow"),
         ({"allow": ["ps"]}, "orchestrator.commands.allow"),
+        ({"allow": {}}, "orchestrator.commands.allow: names no client"),
+        ({"allow": {"web": "production"}}, "orchestrator.commands.allow.web"),
+        ({"allow": {"mcp": "everything"}}, "orchestrator.commands.allow.mcp"),
+        ({"allow": {"mcp": ["ps"]}}, "orchestrator.commands.allow.mcp"),
+        ({"allow": {"mcp": None}}, "orchestrator.commands.allow.mcp"),
         ({"host": "0.0.0.0"}, "orchestrator.commands.host"),
     ],
 )

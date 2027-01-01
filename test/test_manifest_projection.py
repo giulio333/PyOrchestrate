@@ -21,6 +21,7 @@ from PyOrchestrate.core.agent import BaseThreadAgent
 from PyOrchestrate.core.base.utilities import LoggerConfig
 from PyOrchestrate.core.capabilities import capability
 from PyOrchestrate.core.capabilities.service import ServiceSpec
+from PyOrchestrate.core.permissions import CLIENTS, ClientPermissions
 from PyOrchestrate.core.utilities.command_handler import (
     CommandHandler,
     CommandPermissions,
@@ -532,6 +533,17 @@ def test_agent_names_are_told_apart(start):
             CommandsConfig(5555, "monitoring"),
         ),
         ({"ps"}, "tcp://127.0.0.1:5555", None),
+        (
+            {"cli": "production", "mcp": "Monitoring"},
+            "tcp://127.0.0.1:5555",
+            CommandsConfig(5555, {"cli": "production", "mcp": "monitoring"}),
+        ),
+        (
+            {"cli": "production", "mcp": CommandPermissions.MONITORING},
+            "tcp://127.0.0.1:5555",
+            CommandsConfig(5555, {"cli": "production", "mcp": "monitoring"}),
+        ),
+        ({"mcp": {"ps"}}, "tcp://127.0.0.1:5555", None),
         (None, "tcp://*:5555", None),
         (None, "ipc:///tmp/socket", None),
     ],
@@ -539,6 +551,34 @@ def test_agent_names_are_told_apart(start):
 def test_commands_come_from_the_configuration(allowed, address, expected):
     config = Orchestrator.Config(allowed_commands=allowed, command_zmq_address=address)
     assert commands_of(config) == expected
+
+
+@pytest.mark.parametrize(
+    "allowed",
+    [None, "production", {"console": "production"}, {"cli": "monitoring"}],
+)
+def test_exported_commands_leave_the_same_permissions(allowed):
+    exported = commands_of(Orchestrator.Config(allowed_commands=allowed))
+    before, after = ClientPermissions(allowed), ClientPermissions(
+        exported.permissions()
+    )
+    assert [before.of(name) for name in CLIENTS] == [after.of(name) for name in CLIENTS]
+
+
+def test_commands_by_client_are_exported_and_need_a_restart_to_change(start, port):
+    engine = start(
+        enable_command_interface=True,
+        command_zmq_address=f"tcp://127.0.0.1:{port}",
+        allowed_commands={"console": "development"},
+    )
+    deploy(engine)
+    document = document_of(engine)
+    allow = {"cli": "development", "console": "development"}
+    assert document["orchestrator"]["commands"] == {"port": port, "allow": allow}
+    assert runtime_of(engine).apply(document).changes == ()
+    document["orchestrator"]["commands"]["allow"] = "development"
+    with pytest.raises(ManifestConflict, match="restart: orchestrator.commands"):
+        runtime_of(engine).apply(document)
 
 
 def test_commands_of_an_orchestrator_started_from_code(start, port):

@@ -91,7 +91,8 @@ class RunConsole:
         ]
         about = "off: no client can connect"
         if self._commands is not None:
-            about = f"tcp://127.0.0.1:{self._commands.port} ({self._commands.allow})"
+            allowed = self._commands.described()
+            about = f"tcp://127.0.0.1:{self._commands.port} ({allowed})"
         grid = table(["", " ", "  "], rows, wraps=["  "])
         grid.show_header = False
         for part in (Text(), grid, Text()):

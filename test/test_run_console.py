@@ -190,8 +190,12 @@ def test_a_program_of_its_own_writes_as_before(project):
 def test_a_terminal_sees_what_was_started_and_how_it_goes(project, colors):
     terminal, theirs = pty.openpty()
     port = free_port()
+    (project / "orchestrator.yaml").write_text(
+        MANIFEST + "orchestrator:\n"
+        f"  commands: {{port: {port}, allow: {{cli: development, mcp: production}}}}\n"
+    )
     process = subprocess.Popen(
-        cli("run", "--command-port", str(port)),
+        cli("run"),
         cwd=project,
         env={
             **environment(),
@@ -230,7 +234,7 @@ def test_a_terminal_sees_what_was_started_and_how_it_goes(project, colors):
             r"^  viewer +Deployment +1 replica, after cleanup *$", head, re.M
         )
         assert re.search(r"^  cleanup +Job *$", head, re.M)
-        assert f"tcp://127.0.0.1:{port}" in head
+        assert f"tcp://127.0.0.1:{port} (cli: development, mcp: production)" in head
         # Admitted is not ready.
         assert "✓" not in head and "Manifest started" not in text
         assert re.search(r"✕ Failed  cleanup +RuntimeError: disk full", rest)

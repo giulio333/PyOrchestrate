@@ -19,7 +19,7 @@ from typing import NoReturn
 from PyOrchestrate._cli_screen import show_failure
 from PyOrchestrate.core.agent.base_agent import AgentProtocol, BaseAgent
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator, RunMode
-from PyOrchestrate.core.utilities.command_handler import CommandPermissions
+from PyOrchestrate.core.permissions import ClientPermissions
 from PyOrchestrate.core.workloads.config_map import prepare_config_map
 from PyOrchestrate.core.workloads.spec import WorkloadSpec, prepare_spec
 from PyOrchestrate.manifest.compiler import (
@@ -192,8 +192,8 @@ def _warn_of_stranded_jobs(
     jobs = [job.name for job in manifest.jobs if job.start == "manual"]
     if commands is None:
         why = "the command interface is off"
-    elif "run_job" not in CommandPermissions.get_preset(commands.allow):
-        why = f"the commands allowed ({commands.allow}) do not include run_job"
+    elif not ClientPermissions(commands.permissions()).some_client_has("run_job"):
+        why = f"the commands allowed ({commands.described()}) do not include run_job"
     else:
         return
     if jobs:
@@ -247,7 +247,7 @@ def run_manifest(
                 logs_collect_level=manifest.logs_collect_level,
                 enable_command_interface=commands is not None,
                 command_zmq_address=f"tcp://127.0.0.1:{commands.port if commands else 0}",
-                allowed_commands=commands.allow if commands else None,
+                allowed_commands=commands.permissions() if commands else None,
             )
         )
         try:
