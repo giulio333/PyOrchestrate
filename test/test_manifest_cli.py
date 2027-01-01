@@ -558,9 +558,11 @@ def test_gateway_host_without_a_gateway_changes_nothing(tmp_path):
         assert first_line(process) == "Manifest started"
         # On Windows Ctrl+C reaches the agent too, and it may still be starting.
         wait_ready(port, "workers", 1)
+        # Before the Ctrl+C: there the agent ends with a traceback, whose paths have
+        # the name of this test.
+        assert "gateway" not in errors.read_text().lower()
         interrupt(process)
         assert process.wait(20) == 0, errors.read_text()
-    assert "gateway" not in errors.read_text().lower()
 
 
 @pytest.mark.parametrize("host", ["", " 0.0.0.0"])
