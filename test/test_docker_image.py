@@ -347,8 +347,10 @@ def test_the_compose_file_of_the_page(tmp_path):
         assert greeting(published(name, 8001)) == {"result": "Hello, world!"}
         url = f"http://{published(name, 8000)}/api/workloads"
         allowed = {"Authorization": f"Bearer {token}"}
-        workloads = answer_of(urllib.request.Request(url, headers=allowed))
-        assert "closing" in json.dumps(workloads)
+        # The console refuses the names it does not know: these two are its own.
+        for host in ({}, {"Host": "localhost"}):
+            call = urllib.request.Request(url, headers=allowed | host)
+            assert "closing" in json.dumps(answer_of(call))
         with pytest.raises(urllib.error.HTTPError) as denied:
             urllib.request.urlopen(url, timeout=10)
         assert denied.value.code in (401, 403)

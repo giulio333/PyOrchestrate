@@ -54,13 +54,15 @@ services:
   console:
     build: .
     network_mode: "service:app"
+    environment:
+      CONSOLE_TOKEN: "${CONSOLE_TOKEN:?choose a token in the file .env}"
     command:
       - pyorchestrate-web
       - --host
       - 0.0.0.0
       - --enable-auth
-      - --auth-token
-      - "${CONSOLE_TOKEN:?choose a token in the file .env}"
+      - --auth-token-env
+      - CONSOLE_TOKEN
 ```
 
 Then choose the token of the web console in a file `.env`, and keep that file out of git:
@@ -100,7 +102,8 @@ mount it under `app`, as in `volumes: ["./data:/app/data"]`.
 machine that reaches this one can use them.
 
 The console is at `http://127.0.0.1:8000`. To change the workloads from there, add
-`- --allow-control` to its `command`.
+`- --allow-control` to its `command`. It answers at addresses and at `localhost`: to open it
+with another name, add `- --allowed-host=server.example.com` too.
 
 The console, the CLI and the MCP server need the `commands` section in
 `orchestrator.yaml`, with port 5555, as `create` writes it. With another port, add
