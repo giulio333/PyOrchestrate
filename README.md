@@ -257,10 +257,12 @@ To open it from another device on the local network, such as a phone, listen on
 every address and ask for a token:
 
 ```bash
-pyorchestrate-web --host 0.0.0.0 --enable-auth --auth-token "choose-a-long-secret"
+export CONSOLE_TOKEN="choose-a-long-secret"
+pyorchestrate-web --host 0.0.0.0 --enable-auth --auth-token-env CONSOLE_TOKEN
 ```
 
-Then open `http://<address of this computer>:8000` on that device. It is read only
+Then open `http://<address of this computer>:8000` on that device, or add
+`--allowed-host` with the name you want to use in place of the address. It is read only
 unless you add `--allow-control`. HTTP does not encrypt the token, so do this only
 on a network you trust.
 

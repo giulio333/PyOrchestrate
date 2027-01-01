@@ -329,7 +329,7 @@ def create_server(
 
     @server.tool(name="list_agents", annotations=_READ_ONLY)
     def list_agents() -> Dict[str, Any]:
-        """List the registered agents with their type, state and configuration."""
+        """List the registered agents with their type, workload and state."""
         return send("ps")
 
     @server.tool(name="agent_status", annotations=_READ_ONLY)

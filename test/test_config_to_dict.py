@@ -1,7 +1,6 @@
 """Tests for BaseClassConfig.to_dict().
 
-The result reaches the CLI and the web interface as the agent's configuration,
-so it has to report everything that actually resolves on the config, in a form
+It has to report everything that actually resolves on the config, in a form
 `json.dumps` accepts.
 """
 
@@ -74,7 +73,7 @@ class TestConfigToDict(unittest.TestCase):
         self.assertNotIn("to_dict", result)
 
     def test_result_is_json_serializable(self):
-        """The CLI pushes this over ZeroMQ as JSON; one bad value failed it all."""
+        """One value that JSON does not know would fail it all."""
         config = DeepConfig(
             logger_config=LoggerConfig(level="INFO", filename="agent.log"),
             validation_policy=ValidationPolicy(ignore_errors=True),

@@ -219,3 +219,13 @@ def test_a_name_loguru_does_not_know_keeps_its_level(level_logs, flavour, name, 
     written = levels_written(level_logs / f"{flavour}-{name}.log")
 
     assert written == LEVELS[LEVELS.index(level) :]
+
+
+def test_a_traceback_has_no_values_of_variables(tmp_path):
+    terminal = run_case("failures", tmp_path)
+
+    files = [(tmp_path / f"{name}.log").read_text() for name in ("process", "thread")]
+    for written in (terminal, *files):
+        assert "connect(password)" in written
+        assert "RuntimeError: refused" in written
+        assert "hunter2" not in written

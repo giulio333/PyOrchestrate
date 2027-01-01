@@ -57,9 +57,8 @@ def _as_serializable(value: Any, depth: int = 0) -> Any:
     """
     Render a configuration value in a form `json.dumps` can handle.
 
-    `to_dict()` is sent over ZeroMQ to the CLI and serialized into the web
-    interface's JSON, so a value it cannot encode fails the whole `ps` response,
-    not just its own field.
+    `to_dict()` promises a dictionary that is ready for JSON, and one value that
+    cannot be encoded would fail the whole of it, not just its own field.
 
     Args:
         value: Configuration value to render.
@@ -261,11 +260,10 @@ class BaseClassConfig(_Settings):
             or later.
 
             Reading only `self.__class__.__dict__` would leave out every
-            inherited default, which `pyorchestrate ps` and `GET /api/agents`
-            print.
+            inherited default.
 
-            Values are rendered JSON-encodable, because that is what both
-            consumers do with them.
+            Values are rendered JSON-encodable. They are all there, secrets
+            included: no command of the orchestrator sends this dictionary.
 
         Returns:
             dict: Dictionary representation of the configuration.

@@ -17,6 +17,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   called from outside a container, or from other machines. See
   [Run from a YAML manifest](https://pyorchestrate.mintlify.app/cli/configuration#run-from-a-yaml-manifest).
 
+- **Breaking, security:** `pyorchestrate-web` answers only to addresses, `localhost` and the name
+  in `--host`. With any other name, a site could use the console through your browser. Behind a
+  proxy that keeps the `Host`, add `--allowed-host console.example.com`. See
+  [Host Names](https://pyorchestrate.mintlify.app/cli/web-interface#host-names).
+
+- `pyorchestrate-web --auth-token-env VARIABLE` reads the token from the environment: the one in
+  `--auth-token` is in the list of processes, where every user of the machine can read it.
+
+- **Breaking, security:** the answers of `ps`, `GET /api/agents` and the MCP tool `list_agents`
+  have no `config` field any more: it had every value of the `Config` of each agent, passwords
+  included. See [`ps`](https://pyorchestrate.mintlify.app/cli/runtime-commands#ps).
+
+- **Security:** the traceback of a logged exception no longer has the values of the variables, in
+  the log file and on the console. Look for secrets in the log files you kept. See
+  [Logging](https://pyorchestrate.mintlify.app/learn/config_and_validation#logging).
+
 - `DeploymentSpec` and `JobSpec` take a `description`, and so do the Deployments and Jobs of a
   manifest: what the workload is for, for whoever reads it. The web console shows it on the
   page of the workload and edits it on the Manifest page, `pyorchestrate workload-status`

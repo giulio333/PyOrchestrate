@@ -103,6 +103,22 @@ def test_list_agents_returns_registered_agent(orchestrator, address):
     assert "worker" in json.dumps(result)
 
 
+def test_list_agents_gives_the_model_no_value_of_a_config(orchestrator, address):
+    class Client(Worker):
+        class Config(Worker.Config):
+            api_key: str
+
+        config: Config
+
+    template = AgentTemplate(Client, config=Client.Config(api_key="sk-secret"))
+    orchestrator.apply(DeploymentSpec("client", template, 1))
+
+    told = json.dumps(call(create_server(address), "list_agents", {}))
+
+    assert '"client"' in told
+    assert "sk-secret" not in told
+
+
 def test_agent_status_of_unknown_agent_is_tool_error(orchestrator, address):
     with pytest.raises(ToolError, match="ghost"):
         call(create_server(address), "agent_status", {"name": "ghost"})
