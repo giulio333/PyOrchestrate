@@ -412,7 +412,7 @@ pyorchestrate status --socket tcp://192.0.2.10:5555
 ```
 
 <Warning title="No transport authentication">
-The command interface does not add authentication or encryption to ZeroMQ. Any client that reaches the port can run every command in `allowed_commands` — `shutdown`, `apply_manifest`, `scale_workload`, `cancel_job` and `run_job` included — read the agent configurations `ps` returns, and through `invoke` call every capability of the Services, those with side effects too when `invoke-control` is allowed. Do not expose it to an untrusted network: prefer the default loopback binding, and back a wider one with firewall rules, a private network and restrictive command permissions. The orchestrator logs a warning at startup whenever the address it binds is reachable from other hosts.
+The command interface does not add authentication or encryption to ZeroMQ. Any client that reaches the port can run every command in `allowed_commands` — `shutdown`, `apply_manifest`, `scale_workload`, `cancel_job` and `run_job` included — read the configuration values `get_manifest` returns, and through `invoke` call every capability of the Services, those with side effects too when `invoke-control` is allowed. Do not expose it to an untrusted network: prefer the default loopback binding, and back a wider one with firewall rules, a private network and restrictive command permissions. The orchestrator logs a warning at startup whenever the address it binds is reachable from other hosts.
 </Warning>
 
 ## Command Permissions
@@ -632,6 +632,8 @@ services:
 ```
 
 The default `tcp://127.0.0.1:5555` is not reachable from another container, so this composition needs the orchestrator to bind `tcp://*:5555` explicitly. Keep port `5555` unpublished so it stays on the Docker network: publishing it to the host puts an unauthenticated control port on the host's interfaces.
+
+For a container that calls the web server as `http://monitor:8000`, add `--allowed-host monitor`: the server [refuses the names it does not know](/cli/web-interface#host-names).
 
 ## Troubleshooting
 

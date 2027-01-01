@@ -108,11 +108,10 @@ def test_a_refused_workload_list_is_a_403():
 release = Event()
 
 
-class Labelled(BaseThreadAgent):
+class Client(BaseThreadAgent):
     class Config(BaseThreadAgent.Config):
-        def __init__(self, labels: dict[str, str] | None = None, **kwargs):
-            super().__init__(**kwargs)
-            self.labels = labels or {}
+        api_key: str
+        region = "the-default-region"
 
     config: Config
 
@@ -121,21 +120,27 @@ class Labelled(BaseThreadAgent):
         release.wait(10)
 
 
-def test_a_key_of_the_user_is_not_dropped():
-    """FastAPI leaves `_sa...` keys out of a dict it serializes by itself."""
-    labels = {"_sales": "north", "team": "a"}
+def test_no_answer_has_the_values_of_a_config():
+    """Any of them may be a secret. A manifest has those it can write, and says so."""
+    paths = [path for path in GET_ROUTES if "{" not in path and path != "/api/manifest"]
     release.clear()
     with running() as orchestrator:
-        template = AgentTemplate(Labelled, config=Labelled.Config(labels=labels))
+        template = AgentTemplate(Client, config=Client.Config(api_key="sk-secret"))
         orchestrator.apply(DeploymentSpec("app", template, 1))
         try:
             wait_for(lambda: orchestrator.workload("app").active == 1)
             with web(orchestrator.config.command_zmq_address) as client:
-                agents = client.get("/api/agents").json()["data"]["agents"]
+                answers = {path: client.get(path) for path in paths}
         finally:
             release.set()
 
-    assert agents[0]["config"]["labels"] == labels
+    assert [
+        agent["agent_name"] for agent in answers["/api/agents"].json()["data"]["agents"]
+    ] == ["app"]
+    for path, response in answers.items():
+        assert response.status_code == 200, path
+        assert "sk-secret" not in response.text, path
+        assert "the-default-region" not in response.text, path
 
 
 @pytest.mark.parametrize(

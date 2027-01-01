@@ -29,7 +29,7 @@ export function live(name: string, of: string, changes: Partial<Agent> = {}): Ag
     return {
         agent_name: name, workload: of, revision: 1, alive: true,
         lifecycle_state: 'ready', started: true,
-        class_name: 'Collector', config: null,
+        class_name: 'Collector',
         ...changes,
     };
 }

@@ -198,14 +198,14 @@ curl http://127.0.0.1:8000/api/orchestrator/status
 ## Monitoraggio web con autenticazione
 
 ```bash
-AUTH_TOKEN=$(openssl rand -hex 32)
+export AUTH_TOKEN=$(openssl rand -hex 32)
 
 pyorchestrate-web \
   --host 127.0.0.1 \
   --port 8000 \
   --socket tcp://127.0.0.1:5555 \
   --enable-auth \
-  --auth-token "$AUTH_TOKEN"
+  --auth-token-env AUTH_TOKEN
 ```
 
 ```bash

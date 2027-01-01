@@ -50,11 +50,13 @@ Impostazioni predefinite:
 | Opzione | Predefinito | Descrizione |
 |---|---|---|
 | `--host` | `127.0.0.1` | Host su cui il server HTTP fa il bind |
+| `--allowed-host` | nessuno | Un altro [nome a cui il server risponde](#nomi-host). Ripetila per aggiungerne altri |
 | `--port` | `8000` | Porta del server HTTP |
 | `--socket` | `tcp://127.0.0.1:5555` | Indirizzo ZeroMQ dell'orchestrator |
 | `--enable-auth` | disabilitata | Richiede l'autenticazione con bearer token |
 | `--allow-control` | disabilitata | Consente le richieste di scale, annullamento e riesecuzione, le chiamate alle capability, le anteprime e le modifiche del manifest |
-| `--auth-token` | nessuno | Token richiesto quando l'autenticazione è abilitata |
+| `--auth-token-env` | nessuna | Variabile d'ambiente che contiene il token, per `--enable-auth` |
+| `--auth-token` | nessuno | Il token stesso, al posto di `--auth-token-env` |
 
 L'opzione si chiama `--socket` per compatibilità, ma si aspetta un indirizzo TCP di ZeroMQ.
 
@@ -754,15 +756,19 @@ Un Job la cui ConfigMap non c'è più non può essere eseguito, e il riferimento
 Abilita in modo esplicito l'autenticazione con bearer token:
 
 ```bash
+export CONSOLE_TOKEN="replace-with-a-secret-token"
+
 pyorchestrate-web \
   --enable-auth \
-  --auth-token "replace-with-a-secret-token"
+  --auth-token-env CONSOLE_TOKEN
 ```
 
 La console chiede il token. Lo tiene solo nella memoria della pagina, mai nell'archivio del browser, nei
 cookie o nell'indirizzo, quindi ricaricando la pagina lo chiede di nuovo.
 
-Passa il token con `--auth-token`: il server non lo legge da una variabile d'ambiente.
+Il server legge il token dalla variabile che indichi, e non parte se la variabile manca o è vuota.
+`--auth-token` accetta il token stesso, ma lì ogni utente della macchina può leggerlo, nell'elenco dei
+processi.
 
 Richiesta autenticata:
 
@@ -785,6 +791,23 @@ Un altro sito non può usare il tuo browser per modificare il sistema: una `POST
 come quelle dei browser, viene rifiutata con `415` se il suo `Content-Type` non è `application/json`. Un
 browser chiede al server prima di inviare quel tipo a un altro sito, e solo le origini consentite dal
 server ricevono un sì. I programmi che non inviano `Origin`, come `curl`, non hanno bisogno di altro.
+
+## Nomi host
+
+Il server risponde a qualsiasi indirizzo della macchina, come `127.0.0.1` o `192.168.1.4`, a
+`localhost` e al nome indicato in `--host`. Rifiuta ogni altro nome con `400`. Altrimenti un sito
+potrebbe far puntare un proprio nome alla tua macchina, e il tuo browser lascerebbe alle sue pagine
+leggere la console e usarla.
+
+Aggiungi il nome quando la console si apre attraverso un proxy che inoltra l'`Host` del browser, o
+quando un altro container chiama il server per nome:
+
+```bash
+pyorchestrate-web --allowed-host console.example.com
+```
+
+Scrivi solo il nome, senza `https://` e senza porta, e ripeti l'opzione per altri nomi. In Python è
+`allowed_hosts` di [`WebServerConfig`](/api/web).
 
 ## Endpoint disponibili
 
@@ -940,7 +963,8 @@ falliscono. Il loro stato segnala il fallimento:
 | `504` | L'orchestrator ha ricevuto il manifest ma non ha risposto entro 5 secondi. Le modifiche potrebbero essere state applicate: rileggi il manifest |
 
 Su ogni endpoint, `415` è la risposta a una `POST` di un browser che non è JSON, come spiega
-[Autenticazione](#autenticazione).
+[Autenticazione](#autenticazione), e `400` con `--allowed-host` in `detail` è la risposta a un
+[nome che il server non conosce](#nomi-host).
 
 Le richieste ZeroMQ vengono eseguite in thread worker. Un orchestrator lento o irraggiungibile non blocca l'event loop web, quindi `/api/health` può ancora rispondere mentre le richieste di monitoraggio attendono il loro timeout di cinque secondi. L'interfaccia di comando può comunque elaborare i comandi in sequenza.
 
@@ -985,11 +1009,12 @@ pyorchestrate-web \
   --host 127.0.0.1 \
   --port 8000 \
   --socket tcp://127.0.0.1:5555 \
+  --allowed-host console.example.com \
   --enable-auth \
-  --auth-token "$AUTH_TOKEN"
+  --auth-token-env AUTH_TOKEN
 ```
 
-Qui è la shell a espandere `AUTH_TOKEN`.
+`console.example.com` è il nome che si apre nel browser, e `AUTH_TOKEN` è nell'ambiente del server.
 
 ## Risoluzione dei problemi
 
