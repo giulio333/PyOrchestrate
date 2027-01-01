@@ -44,7 +44,6 @@ interface AgentState {
 export interface Agent extends AgentState {
     agent_name: string;
     class_name: string;
-    config: Record<string, unknown> | null;
 }
 
 /** null where the orchestrator measured nothing and answered "N/A". */

@@ -11,18 +11,6 @@
           "class_name": "Collector",
           "workload": "collector",
           "revision": 1,
-          "config": {
-            "logger_config": {
-              "level": "DEBUG",
-              "filename": ""
-            },
-            "validation_policy": {
-              "ignore_warnings": true,
-              "ignore_errors": false
-            },
-            "source": "floor-2",
-            "interval": 1.0
-          },
           "alive": true,
           "lifecycle_state": "running",
           "started": true
@@ -32,18 +20,6 @@
           "class_name": "Collector",
           "workload": "collector",
           "revision": 1,
-          "config": {
-            "logger_config": {
-              "level": "DEBUG",
-              "filename": ""
-            },
-            "validation_policy": {
-              "ignore_warnings": true,
-              "ignore_errors": false
-            },
-            "source": "floor-2",
-            "interval": 1.0
-          },
           "alive": true,
           "lifecycle_state": "running",
           "started": true
@@ -53,18 +29,6 @@
           "class_name": "Collector",
           "workload": "collector",
           "revision": 1,
-          "config": {
-            "logger_config": {
-              "level": "DEBUG",
-              "filename": ""
-            },
-            "validation_policy": {
-              "ignore_warnings": true,
-              "ignore_errors": false
-            },
-            "source": "floor-2",
-            "interval": 1.0
-          },
           "alive": true,
           "lifecycle_state": "running",
           "started": true
@@ -74,16 +38,6 @@
           "class_name": "Publisher",
           "workload": "publisher",
           "revision": 1,
-          "config": {
-            "logger_config": {
-              "level": "DEBUG",
-              "filename": ""
-            },
-            "validation_policy": {
-              "ignore_warnings": true,
-              "ignore_errors": false
-            }
-          },
           "alive": true,
           "lifecycle_state": "running",
           "started": true

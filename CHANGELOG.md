@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Breaking, security:** the answers of `ps`, of `GET /api/agents` and of the `list_agents` tool
+  of the MCP server have no `config` field any more. It had every value of the `Config` of each
+  agent, passwords included, for any client and, through the MCP server, for the model. See
+  [`ps`](https://pyorchestrate.mintlify.app/cli/runtime-commands#ps).
+
 - **Security:** the traceback of a logged exception no longer has the values of the variables,
   in the log file and on the console. A password in a variable was written there in clear: look
   for secrets in the log files you kept. See
