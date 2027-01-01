@@ -10,6 +10,11 @@ PyOrchestrate.web_interface.server
 
 .. automodule:: PyOrchestrate.web_interface.server
 
+PyOrchestrate.web_interface.hosts
+---------------------------------
+
+.. automodule:: PyOrchestrate.web_interface.hosts
+
 PyOrchestrate.web_interface.pages
 ---------------------------------
 

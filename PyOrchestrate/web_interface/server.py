@@ -7,14 +7,17 @@ protocol as the CLI. Blocking command requests run in FastAPI worker threads
 so the event loop remains available for health checks and other requests.
 """
 
+import argparse
+from hmac import compare_digest
 import json
 import logging
-from typing import Dict, Any, Optional, List
+import os
+from typing import Annotated, Dict, Any, Optional, List
 from fastapi import FastAPI, HTTPException, Depends, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 import uvicorn
 
@@ -23,12 +26,17 @@ from PyOrchestrate.client import OrchestratorUnavailable, request
 from PyOrchestrate.cli import CLIConstants
 from PyOrchestrate.core.utilities.messaging import is_local_only
 from PyOrchestrate.web_interface.console_api import add_console_routes
+from PyOrchestrate.web_interface.hosts import check_name, refuse_other_hosts
 from PyOrchestrate.web_interface.manifest_api import add_manifest_routes
 from PyOrchestrate.web_interface.pages import add_page_routes
 
 
 class WebServerConfig(BaseModel):
-    """Configuration for the web server."""
+    """Configuration for the web server.
+
+    It answers a request made to an address, to ``localhost``, to the name in ``host``
+    or to one of ``allowed_hosts``, and refuses any other name.
+    """
 
     host: str = "127.0.0.1"
     port: int = 8000
@@ -37,6 +45,7 @@ class WebServerConfig(BaseModel):
     allow_control: bool = False
     auth_token: Optional[str] = None
     cors_origins: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    allowed_hosts: List[Annotated[str, AfterValidator(check_name)]] = []
 
 
 _OPEN_TO_OTHERS = (
@@ -174,6 +183,10 @@ class PyOrchestrateWebServer:
             allow_methods=["GET", "POST"] if self.config.allow_control else ["GET"],
             allow_headers=["*"],
         )
+        # Added last, so it comes before everything else, CORS included.
+        own = self.config.host.lower().removesuffix(".")
+        names = ("localhost", own, *self.config.allowed_hosts)
+        self.app.add_middleware(BaseHTTPMiddleware, dispatch=refuse_other_hosts(names))
 
     def _setup_auth(self):
         """Setup authentication if enabled."""
@@ -181,9 +194,11 @@ class PyOrchestrateWebServer:
             return None
 
         security = HTTPBearer()
+        token = (self.config.auth_token or "").encode()
 
         def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
-            if credentials.credentials != self.config.auth_token:
+            # Without a token of its own, the server lets nobody in.
+            if not token or not compare_digest(credentials.credentials.encode(), token):
                 raise HTTPException(
                     status_code=401, detail="Invalid authentication token"
                 )
@@ -341,12 +356,25 @@ def create_app(config: WebServerConfig) -> FastAPI:
     return server.app
 
 
-def main():
-    """Entry point for the web server."""
-    import argparse
+def _host_option(value: str) -> str:
+    try:
+        return check_name(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
 
+
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="PyOrchestrate Web Interface")
     parser.add_argument("--host", default="127.0.0.1", help="Host to bind to")
+    parser.add_argument(
+        "--allowed-host",
+        action="append",
+        default=[],
+        type=_host_option,
+        metavar="NAME",
+        help="Another name of this server, such as the one of a proxy before it. "
+        "Repeat it for more. Addresses and localhost need none",
+    )
     parser.add_argument(
         "--allow-control", action="store_true", help="Allow workload mutations"
     )
@@ -359,24 +387,44 @@ def main():
     parser.add_argument(
         "--enable-auth", action="store_true", help="Enable token-based authentication"
     )
-    parser.add_argument(
-        "--auth-token", help="Authentication token (required if --enable-auth)"
+    token = parser.add_mutually_exclusive_group()
+    token.add_argument(
+        "--auth-token-env",
+        metavar="VARIABLE",
+        help="Environment variable that holds the token for --enable-auth",
     )
+    token.add_argument(
+        "--auth-token",
+        help="The token itself, which other users of this machine can read in the "
+        "list of processes",
+    )
+    return parser
 
+
+def _read_arguments() -> WebServerConfig:
+    parser = _parser()
     args = parser.parse_args()
-
-    if args.enable_auth and not args.auth_token:
-        parser.error("--auth-token is required when --enable-auth is used")
-
-    config = WebServerConfig(
+    token = args.auth_token
+    if args.auth_token_env is not None:
+        token = os.environ.get(args.auth_token_env)
+        if not token:
+            parser.error(f"the variable {args.auth_token_env} holds no token")
+    if args.enable_auth and not token:
+        parser.error("--enable-auth needs --auth-token-env or --auth-token")
+    return WebServerConfig(
         allow_control=args.allow_control,
         host=args.host,
         port=args.port,
         socket_path=args.socket,
         enable_auth=args.enable_auth,
-        auth_token=args.auth_token,
+        auth_token=token,
+        allowed_hosts=args.allowed_host,
     )
 
+
+def main():
+    """Entry point for the web server."""
+    config = _read_arguments()
     server = PyOrchestrateWebServer(config)
 
     print(f"Starting PyOrchestrate Web Interface on {config.host}:{config.port}")

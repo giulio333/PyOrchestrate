@@ -38,7 +38,7 @@ def client():
         enable_auth=True,
         auth_token="right",
     )
-    with TestClient(create_app(config)) as client:
+    with TestClient(create_app(config), base_url="http://localhost") as client:
         yield client
 
 
