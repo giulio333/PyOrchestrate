@@ -22,7 +22,7 @@ orchestrator = Orchestrator(
 `tcp://127.0.0.1:5555` is the default on both sides: the orchestrator binds it, and CLI clients connect to it. The snippet above spells it out, but an orchestrator that says nothing about `command_zmq_address` binds the same address.
 
 <Warning title="Network exposure">
-Binding anything but loopback — `tcp://*:5555` covers every network interface — exposes the command interface to other hosts, and it authenticates nobody: whoever reaches the port can run every command in `allowed_commands`, `shutdown` included, and through `invoke` every capability of the Services — those with side effects too when `invoke-control` is allowed. The orchestrator logs a warning at startup when the address it binds is reachable from other hosts.
+Binding anything but loopback — `tcp://*:5555` covers every network interface — exposes the command interface to other hosts, and it authenticates nobody: whoever reaches the port can claim to be the CLI and run every command allowed to it, `shutdown` included, and through `invoke` every capability of the Services — those with side effects too when `invoke-control` is allowed. The orchestrator logs a warning at startup when the address it binds is reachable from other hosts.
 </Warning>
 
 ## Command Syntax
@@ -129,7 +129,7 @@ The reason is always carried by `error`, and `code` classifies it:
 | Code | Meaning |
 |---|---|
 | `400` | The command or its arguments are invalid. For `invoke`, malformed arguments or arguments that do not match the capability's schema |
-| `403` | The command is not in `allowed_commands` — see [`commands`](#commands). For `invoke`, also a capability with side effects called without `invoke-control` |
+| `403` | The command is not allowed to the client — see [`commands`](#commands). For `invoke`, also a capability with side effects called without `invoke-control` |
 | `404` | The workload or instance is unknown. For `invoke`, the Service is unknown, or has no such capability or replica |
 | `409` | The workload type is incompatible or admissions are closed. For `apply`, the manifest cannot be applied to this orchestrator as it is now. For `invoke`, no replica is ready, or the exact one is not |
 | `422` | For `invoke`, an [expected error](/learn/agents/expected-errors) of the capability: `reason` has its code and `error_data` its data |
@@ -276,8 +276,8 @@ An orchestrator JSON response has this shape:
 ```
 
 From `run_mode` on they are the [settings](/cli/configuration) it runs with.
-`allowed` is the name of the preset, `all` without restrictions, or `custom` for a set
-of commands. `gateway` is the address of the running
+`allowed` is what the client that asks may do: the name of a preset, `all` without restrictions,
+or `custom`. `gateway` is the address of the running
 [HTTP gateway](/learn/agents/gateway), or `null`.
 
 ## Workload commands
@@ -445,7 +445,7 @@ The orchestrator keeps the latest lines of each agent, as set by
 a line on stderr says how many. `--format json` prints one JSON object for each line.
 
 What agents write may be confidential, so among the presets only `development` allows
-`logs`. Elsewhere add it to `allowed_commands`.
+`logs`. Elsewhere add it to the [commands of `cli`](/cli/configuration#command-permissions).
 
 ## `reported-state`
 
@@ -496,14 +496,26 @@ description of the fields:
 
 ## `commands`
 
-Inspect the command permissions applied by `allowed_commands`:
+Show what each client may do, from [`allowed_commands`](/cli/configuration#command-permissions):
 
 ```bash
 pyorchestrate commands [--socket ZMQ_ADDRESS] [--format {table,json}]
 ```
 
-The first line has how many are allowed. Then `✓` is before those that are, and `✕` before
-those that are refused.
+There is a row for each command, as in these first ones:
+
+```text
+Commands allowed
+
+                 CLI  CONSOLE  MCP
+agent_classes    ✓    ✓        ✓
+apply_manifest   ✓    ✕        ✕
+cancel_job       ✓    ✕        ✕
+capabilities     ✓    ✓        ✓
+```
+
+In JSON, `client` is the one that asks, `cli`, and `allowed_commands` and `restricted_commands`
+are about it. `clients` has the commands allowed to each of the three.
 
 ## `capabilities`
 
@@ -642,8 +654,8 @@ passes without an answer it prints
 `No answer within N s; the call may still be running.`: a call that has started
 is never interrupted. See [Timeouts](/learn/agents/capabilities#timeouts).
 
-Calling a capability with side effects needs `invoke-control` in
-`allowed_commands` besides `invoke`; see
+Calling a capability with side effects needs `invoke-control` among the
+commands of `cli` besides `invoke`; see
 [Permissions](/learn/agents/capabilities#permissions). The codes an `invoke`
 can fail with are listed in [Error Responses](#error-responses).
 
@@ -901,7 +913,7 @@ refuses, `stats` ends with the reason, in the form described in
 `allowed_commands` looks like:
 
 ```text
-Error: Command 'stats' is not allowed. Allowed commands: ps, status
+Error: Command 'stats' is not allowed for the CLI. Name 'cli' in allowed_commands to change it.
 ```
 
 ## `shutdown`
@@ -1005,10 +1017,10 @@ lsof -nP -iTCP:5555 -sTCP:LISTEN
 
 ### Command rejected
 
-A rejection answers with code `403` and already lists what is permitted:
+A rejection answers with code `403` and says to which client the command is refused:
 
 ```text
-Error: Command 'shutdown' is not allowed. Allowed commands: commands, ps, status
+Error: Command 'shutdown' is not allowed for the CLI. Name 'cli' in allowed_commands to change it.
 ```
 
 Inspect the active permissions:

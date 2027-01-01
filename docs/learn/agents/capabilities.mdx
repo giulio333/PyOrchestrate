@@ -328,12 +328,11 @@ These permissions are for callers from outside. An agent that uses `call_service
 
 | `allowed_commands` | `capabilities` | `invoke` | `invoke-control` |
 |---|---|---|---|
-| `None` (default) | yes | yes | yes |
-| `"development"` | yes | yes | yes |
+| `None` (default), `"development"` | yes | yes | only from the CLI and your scripts |
 | `"production"`, `"read_only"` | yes | yes | no |
 | `"monitoring"` | yes | no | no |
 
-An explicit set allows exactly what it lists, for example `{"ps", "capabilities", "invoke", "invoke-control"}`.
+To let the web console or AI call a capability with side effects, [name the client](/cli/configuration#clients-you-do-not-name): `{"cli": "development", "mcp": "development"}`. An explicit set allows exactly what it lists, for example `{"mcp": {"capabilities", "invoke", "invoke-control"}}`.
 
 The MCP server adds a second gate for AI clients: it lists the capabilities with side effects only when started with `--allow-control`. A model can call one only when both the server and the orchestrator allow it.
 

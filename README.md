@@ -239,7 +239,7 @@ Runtime commands use ZeroMQ.
 
 `pyorchestrate-web` serves a web console (a timeline of the runs, the
 workloads with their replicas, how each agent class is made and what to correct in it,
-the event history, what the agents write and, with `--allow-control`, scale, cancel and run) and the same information as a JSON API (requires the `web`
+the event history, what the agents write and, if you allow it, scale, cancel and run) and the same information as a JSON API (requires the `web`
 extra). To try it: `uv run --extra web --extra manifest python examples/single_file/interfaces/web_interface_example.py`.
 
 Beside an orchestrator that is already running, start only the console and open
@@ -248,6 +248,10 @@ Beside an orchestrator that is already running, start only the console and open
 ```bash
 pyorchestrate-web --allow-control
 ```
+
+To change something from it, the orchestrator has to name the console too:
+`allowed_commands={"cli": "development", "console": "development"}`. See
+[Command Permissions](https://pyorchestrate.mintlify.app/cli/configuration#command-permissions).
 
 To open it from another device on the local network, such as a phone, listen on
 every address and ask for a token:

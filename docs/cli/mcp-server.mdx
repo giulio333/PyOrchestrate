@@ -88,7 +88,7 @@ Use the absolute path of the command when the client does not inherit your shell
   </Tab>
 </Tabs>
 
-Enable `--allow-control` to expose Deployment scaling, running and cancelling Jobs, and capabilities with side effects.
+Enable `--allow-control` to expose Deployment scaling, running and cancelling Jobs, and capabilities with side effects. The orchestrator must allow them to `mcp` too: see [Permissions](#permissions).
 
 ## Tools
 
@@ -139,9 +139,15 @@ MCP clients usually read the tool list once, when they connect. Reconnect the cl
 
 ## Permissions
 
-`--allow-control` only decides which tools are listed: the control tools and the capabilities with side effects. What is permitted is still decided by the orchestrator's `allowed_commands`, the same setting that applies to the CLI and the web interface: with the `production` preset, for example, `scale_workload`, `cancel_job` and `run_job` are listed but every call returns `403: Command 'scale_workload' is not allowed`. See [Command Permissions](/cli/configuration#command-permissions).
+`--allow-control` only decides which tools are listed: the control tools and the capabilities with side effects. What is permitted is still decided by the orchestrator, which lets the MCP server change something only if its `allowed_commands` [name `mcp`](/cli/configuration#clients-you-do-not-name):
 
-The same holds for the capabilities with side effects: `--allow-control` lists them, but calling one also needs `invoke-control` in `allowed_commands`. The `production` and `read_only` presets allow `invoke` without `invoke-control`, so there such a tool answers `403`; the default, `allowed_commands=None`, allows both. See [Capabilities — Permissions](/learn/agents/capabilities#permissions).
+```python
+allowed_commands={"cli": "development", "mcp": "development"}
+```
+
+Without the name, `scale_workload`, `cancel_job` and `run_job` are listed but every call returns `403: Command 'scale_workload' is not allowed for the MCP server`. In a manifest the same goes under `orchestrator.commands.allow`. See [Command Permissions](/cli/configuration#command-permissions).
+
+The same holds for the capabilities with side effects: `--allow-control` lists them, but calling one also needs `invoke-control` among the commands of `mcp`. The `production` and `read_only` presets allow `invoke` without `invoke-control`, and so does the default, so there such a tool answers `403`; `"mcp": "development"` allows both. See [Capabilities — Permissions](/learn/agents/capabilities#permissions).
 
 <Warning title="Local use only">
 The command interface does not authenticate clients. Keep the orchestrator bound to `127.0.0.1`, run the MCP server on the same machine, and restrict `allowed_commands` when the model should only observe.

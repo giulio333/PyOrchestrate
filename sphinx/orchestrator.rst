@@ -21,6 +21,11 @@ PyOrchestrate.core.orchestrator.reported_states
 
 .. automodule:: PyOrchestrate.core.orchestrator.reported_states
 
+PyOrchestrate.core.permissions
+------------------------------
+
+.. automodule:: PyOrchestrate.core.permissions
+
 PyOrchestrate.core.orchestrator.connections
 -------------------------------------------
 

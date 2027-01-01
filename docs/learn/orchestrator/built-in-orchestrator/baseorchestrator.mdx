@@ -20,7 +20,7 @@ accepted workload work has settled. Use `RunMode.DAEMON` for a service that
 should continue accepting workloads while idle.
 
 The command interface listens on loopback by default. Configure
-`allowed_commands` to restrict remote operations, or set
+`allowed_commands` to say what each client may do, or set
 `enable_command_interface=False` to disable ZeroMQ command access. Configure `gateway` to enable the
 [HTTP listener for Service capabilities](/learn/agents/gateway).
 

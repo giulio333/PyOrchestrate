@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Breaking:** the web console and the MCP server change something only if
+  `allowed_commands` names them. It takes a value for each client, `cli`, `console` and
+  `mcp`, and so does `orchestrator.commands.allow` in a manifest. A client that is not named
+  has what the CLI has, without `scale_workload`, `cancel_job`, `run_job`, `apply_manifest`,
+  `shutdown` and `invoke-control`. The CLI and your scripts are as before. If you start
+  `pyorchestrate-web` or `pyorchestrate-mcp` with `--allow-control`, name the client too:
+
+  ```yaml
+  # Before
+  commands: {allow: development}
+  # After
+  commands: {allow: {cli: development, console: development}}
+  ```
+
+  In Python it is `allowed_commands={"cli": "development", "console": "development"}`. See
+  [Command Permissions](https://pyorchestrate.mintlify.app/cli/configuration#command-permissions).
+
+- `pyorchestrate commands` shows what the CLI, the web console and the MCP server may do, in
+  a column each. The `commands` command is allowed to every client, and its answer has two new
+  fields: `client`, who it is for, and `clients`, with the commands of each.
+
+- A refused command says to which client, and where to change it, in place of the list of the
+  commands that are allowed.
+
 - `DeploymentSpec` and `JobSpec` take a `description`, and so do the Deployments and Jobs of a
   manifest: what the workload is for, for whoever reads it. The web console shows it on the
   page of the workload and edits it on the Manifest page, `pyorchestrate workload-status`

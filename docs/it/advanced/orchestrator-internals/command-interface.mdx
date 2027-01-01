@@ -11,7 +11,7 @@ description: Come i client esterni raggiungono l'orchestrator, comando per coman
 |---|---|
 | Trasporto | [`CommandServer`](/it/advanced/utilities/message-transport#il-canale-dei-comandi), un socket ZeroMQ ROUTER |
 | Gestione delle richieste | `CommandHandler.execute_command_msg()`, nel thread del socket; `CapabilityBroker` per `invoke` |
-| Controllo dei permessi | `CommandPermissions` e `allowed_commands` |
+| Controllo dei permessi | `ClientPermissions`, da `allowed_commands` |
 | Protocollo delle risposte | Risposte strutturate ai comandi come `ServiceMessage` |
 | Storico degli errori | Le operazioni fallite dell'interfaccia vengono registrate come eventi `CLI_ERROR` |
 | Ciclo di vita | Avviata e arrestata con i channel handler dell'orchestrator |
@@ -46,7 +46,7 @@ orchestrator = Orchestrator(
 |---|---|---|
 | `enable_command_interface` | `True` | Crea e avvia l'interfaccia di comando esterna |
 | `command_zmq_address` | `"tcp://127.0.0.1:5555"` | Indirizzo di bind del ROUTER, solo loopback per impostazione predefinita |
-| `allowed_commands` | `None` | Nome di un preset, insieme esplicito di comandi o tutti i comandi |
+| `allowed_commands` | `None` | Nome di un preset o insieme esplicito di comandi, uno per ogni client o uno solo |
 
 L'interfaccia di comando si avvia durante l'inizializzazione di `Orchestrator` e si ferma durante il suo arresto. `stop()` conclude il thread di polling prima di chiudere il socket ROUTER, e a un'interfaccia che nessuno ha fermato si applicano le stesse [regole di arresto dell'handler del router](/it/advanced/orchestrator-internals/message-router#arresto-del-thread-di-polling).
 
@@ -182,7 +182,7 @@ La risposta è:
 | Codice | Quando |
 |---|---|
 | `400` | Un filtro è sconosciuto o non ha senso |
-| `403` | `logs` non è tra gli `allowed_commands` |
+| `403` | `logs` non è tra i comandi del client |
 | `409` | Questo orchestrator è dentro un pool, e le righe le raccoglie quello che esegue il pool |
 | `503` | `start()` non è ancora stato chiamato, o non è stato possibile aprire la porta per le righe |
 
@@ -329,6 +329,12 @@ richiesta di arresto mantiene riservato lo slot fino all'uscita osservata.
 `shutdown` chiude le ammissioni e risveglia chi è in attesa in `join()`, per completare la chiusura.
 Per i payload delle risposte, vedi [Comandi runtime](/it/cli/runtime-commands).
 
+## Permessi
+
+Ogni richiesta è controllata con i permessi del client che la invia, indicato dal suo `sender`: `web_interface` è `console`, `mcp_server` è `mcp` e ogni altro è `cli`. Nulla prova chi sia il mittente. `ClientPermissions` calcola i comandi dei tre alla creazione dell'orchestrator, secondo [le regole di `allowed_commands`](/it/cli/configuration#permessi-dei-comandi). Lo stesso risultato vale per `invoke-control`, per `writable` in `get_manifest` e per `allowed` in `status`. I log vengono raccolti quando almeno un client ha `logs`.
+
+`commands` è sempre consentito. Risponde per il client che chiede, indicato in `client`, e riporta i comandi di ciascuno in `clients`. Un orchestrator la cui risposta non ha `client` è di una versione precedente, e ha un solo insieme di comandi per tutti.
+
 ## Preset dei permessi
 
 `CommandPermissions` offre quattro preset:
@@ -391,15 +397,15 @@ orchestrator = Orchestrator(
 )
 ```
 
-Oppure un insieme esplicito:
+Oppure un insieme esplicito, o un valore per ogni client:
 
 ```python
 orchestrator = Orchestrator(
-    allowed_commands={"ps", "status", "commands"},
+    allowed_commands={"cli": {"ps", "status"}, "mcp": "monitoring"},
 )
 ```
 
-`None` consente tutti i comandi registrati, compreso `invoke-control`. Le liste non sono accettate, e un insieme con un nome sconosciuto genera `ValueError` alla creazione dell'orchestrator, prima dell'avvio dei suoi plugin.
+`None` consente a `cli` tutti i comandi registrati, compreso `invoke-control`. Le liste non sono accettate, e un comando, un preset o un client sconosciuto genera `ValueError` alla creazione dell'orchestrator, prima dell'avvio dei suoi plugin.
 
 ## Protocollo delle richieste
 
@@ -495,7 +501,7 @@ Il trasporto dei comandi non aggiunge autenticazione né cifratura, quindi chi r
 
 1. usa una rete privata fidata;
 2. limita la porta con regole di firewall;
-3. configura per `allowed_commands` un preset o un insieme restrittivo;
+3. in `allowed_commands` dai a `cli` un preset o un insieme restrittivo, perché chiunque può dichiararsi tale;
 4. evita di esporre il socket ROUTER direttamente alla rete Internet pubblica.
 
 L'autenticazione web protegge l'accesso HTTP a `pyorchestrate-web`; non autentica i client ZeroMQ diretti.

@@ -13,8 +13,8 @@ console and for any client that sends the
 What the agents write does not change, and neither do the console and the files.
 
 The collector exists only when somebody may read the lines: the command interface is
-enabled and `logs` is among its `allowed_commands`. Otherwise there is no port, no thread
-and no memory taken.
+enabled and its `allowed_commands` give `logs` to some client. Otherwise there is no port, no
+thread and no memory taken.
 
 ## The way of a line
 

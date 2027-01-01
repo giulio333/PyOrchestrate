@@ -40,7 +40,7 @@ PyOrchestrate offre anche una console web per osservare l'orchestrator e cambiar
 
 - **Console web**: `pyorchestrate-web` mostra la timeline delle esecuzioni, i workload, le repliche e lo storico degli eventi
 - **Classi di agent**: [com'è fatta ciascuna](/it/cli/web-interface#agents) e cosa correggere
-- **Controllo dei workload**: con `--allow-control` puoi cambiare le repliche dei Deployment, annullare i Job ed eseguirli
+- **Controllo dei workload**: con `--allow-control`, e con il [permesso dell'orchestrator](/it/cli/configuration#i-client-che-non-nomini), puoi cambiare le repliche dei Deployment, annullare i Job ed eseguirli
 - **Configurazione**: [modifica ciò che è in esecuzione](/it/cli/web-interface#modificare-la-configurazione-in-esecuzione) da un modulo o in YAML, con un'anteprima
 - **Autenticazione**: un token facoltativo per proteggere l'accesso
 - **Accesso remoto**: leggi i dati dell'orchestrator da un browser o da un client REST
@@ -184,7 +184,7 @@ graph TD
 - **Indirizzo di rete**: `command_zmq_address` vale `tcp://127.0.0.1:5555` per impostazione predefinita, raggiungibile solo da questa macchina
 - **Esposizione remota**: il bind su `tcp://*:5555` espone l'interfaccia di comando su tutte le interfacce di rete. Nulla autentica il client, quindi chi raggiunge la porta può eseguire ogni comando consentito, compreso `invoke` sulle capability dei Service; quando usa un indirizzo di questo tipo, l'orchestrator scrive un avviso nel log all'avvio
 - **Validazione dei comandi**: ogni comando viene validato prima dell'esecuzione
-- **Restrizione dei comandi**: usa `allowed_commands` per scegliere un preset o indicare un insieme esplicito di comandi consentiti
+- **Restrizione dei comandi**: usa `allowed_commands` per dire [cosa può fare ogni client](/it/cli/configuration#permessi-dei-comandi). La console web e il server MCP modificano qualcosa solo se li nomini
 
 ## Prossimi passi
 

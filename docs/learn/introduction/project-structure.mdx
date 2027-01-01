@@ -102,7 +102,7 @@ pyorchestrate create shop --template python --agent looping --yes
 | `--template` | `manifest` (default) or `python` |
 | `--agent` | The first agent runs at intervals with `periodic` (default), continuously with `looping`, once with `base` |
 | `--gateway` | Expose the agent [over HTTP](/learn/agents/gateway). Not with `--agent base`: it becomes a [Job](/learn/orchestrator/jobs), which the gateway cannot reach |
-| `--allow` | What the CLI and the web console may do: `development` (default), `production`, `monitoring` or `read_only` |
+| `--allow` | What the CLI may do: `development` (default), `production`, `monitoring` or `read_only`. The web console and AI can only look until you [name them](/cli/configuration#clients-you-do-not-name) |
 | `--port` | The port the CLI connects to, `5555` by default. The commands read it in `orchestrator.yaml`; with `--template python`, pass them `--socket` |
 | `--minimal` | Only `agents/` and the file that starts it |
 | `--yes` | Take the default of every choice that is not given |
