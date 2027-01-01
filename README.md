@@ -61,6 +61,10 @@ monitoring interface and the embedded HTTP gateway:
 uv add "PyOrchestrate[web] @ git+https://github.com/giulio333/PyOrchestrate.git"
 ```
 
+With Docker there is nothing to install: put `FROM ghcr.io/giulio333/pyorchestrate` and
+`COPY . .` in the `Dockerfile` of your project. See
+[Docker](https://pyorchestrate.mintlify.app/learn/introduction/docker).
+
 For development, [`uv`](https://docs.astral.sh/uv/) reproduces the exact locked
 environment, dev tools included — see [CONTRIBUTING.md](CONTRIBUTING.md):
 

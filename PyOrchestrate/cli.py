@@ -50,6 +50,7 @@ from PyOrchestrate._cli_screen import (
 from PyOrchestrate._cli_status import Refused, status_view
 from PyOrchestrate._cli_tables import renderable
 from PyOrchestrate.client import WORKLOAD_COMMANDS, OrchestratorUnavailable, request
+from PyOrchestrate.core.capabilities.service import valid_name
 from PyOrchestrate.manifest.yaml_loader import DEFAULT_AGENTS, DEFAULT_MANIFEST
 
 
@@ -723,6 +724,13 @@ class ArgumentParser:
         return int(text)
 
     @staticmethod
+    def _host(text: str) -> str:
+        """Parse ``--gateway-host``: what ``GatewayConfig`` takes as ``host``."""
+        if not valid_name(text):
+            raise argparse.ArgumentTypeError("must be an address, such as 0.0.0.0")
+        return text
+
+    @staticmethod
     def _add_manifest_commands(subparsers) -> None:
         """Add ``validate`` and ``run``, which act on a local YAML manifest."""
         for name in ("validate", "run"):
@@ -757,6 +765,15 @@ class ArgumentParser:
                     help=(
                         "Port on 127.0.0.1 for CLI and web clients to inspect the "
                         "orchestrator (default: what the manifest says)"
+                    ),
+                )
+                parser.add_argument(
+                    "--gateway-host",
+                    type=ArgumentParser._host,
+                    metavar="HOST",
+                    help=(
+                        "Address the HTTP gateway listens on, such as 0.0.0.0 in a "
+                        "container (default: 127.0.0.1)"
                     ),
                 )
                 parser.add_argument(

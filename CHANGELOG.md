@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- An official Docker image, `ghcr.io/giulio333/pyorchestrate`, with PyOrchestrate and all its
+  extras, for Intel and ARM. A project runs in it with `FROM` and `COPY . .`, and no Python to
+  install. `latest` follows `main`, and each update of `main` has a tag of its own. See
+  [Docker](https://pyorchestrate.mintlify.app/learn/introduction/docker).
+
+- `pyorchestrate run` takes `--gateway-host`, the address the HTTP gateway of a manifest
+  listens on: `127.0.0.1`, as before, when it is left out. With `0.0.0.0` the Routes can be
+  called from outside a container, or from other machines. See
+  [Run from a YAML manifest](https://pyorchestrate.mintlify.app/cli/configuration#run-from-a-yaml-manifest).
+
 - **Breaking, security:** `pyorchestrate-web` answers only to addresses, `localhost` and the name
   in `--host`. With any other name, a site could use the console through your browser. Behind a
   proxy that keeps the `Host`, add `--allowed-host console.example.com`. See

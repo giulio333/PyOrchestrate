@@ -222,3 +222,127 @@ jobs:
         working-directory: frontend
         env:
           PYTHON: python
+
+  # The official image, built and then tried with real projects. Not in the matrix of
+  # `build`, whose suite needs no Docker.
+  image:
+    name: image (${{ matrix.architecture }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      # A failure on one must not hide those of the other.
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ubuntu-latest
+          # Recent Macs download this one.
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Without `setup-buildx-action`: its builder does not see the images of this
+      # machine, and the tests build projects that start from this one.
+      # No provenance: it would make of each architecture an index of its own.
+      - name: Build the image
+        run: docker build --provenance=false --tag pyorchestrate:tested .
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # The tests are also clients, of the commands and of the MCP server.
+      - name: Install repository
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest pytest-xdist
+          pip install -r requirements.txt
+          pip install -e ".[web,mcp,manifest]"
+
+      - name: Test the image
+        run: pytest test/test_docker_image.py -v --durations=0 --junitxml=junit/image.xml
+        env:
+          PYORCHESTRATE_IMAGE: pyorchestrate:tested
+
+      # Skipped tests are green too, and here they would publish an image nobody tried.
+      - name: The tests were not skipped
+        run: |
+          python - <<'EOF'
+          from xml.etree import ElementTree
+
+          suite = ElementTree.parse("junit/image.xml").getroot().find("testsuite")
+          tests, skipped = int(suite.get("tests")), int(suite.get("skipped"))
+          raise SystemExit(f"{skipped} of {tests} skipped" if skipped or not tests else 0)
+          EOF
+
+      # What is published is what was tried here.
+      - name: Save the image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: docker save pyorchestrate:tested | gzip > image.tar.gz
+
+      - name: Upload the image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.architecture }}
+          path: image.tar.gz
+          compression-level: 0
+          retention-days: 1
+
+  # Only from main, and only when every other job has passed. Not in a fork, whose token
+  # cannot write this package.
+  publish-image:
+    needs: [build, other-systems, frontend, browser, image]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && github.repository == 'giulio333/PyOrchestrate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # No other job can write packages.
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # Written out: a registry refuses the capitals of the name of the repository.
+      IMAGE: ghcr.io/giulio333/pyorchestrate
+    defaults:
+      run:
+        # With `pipefail`, which the default shell does not have.
+        shell: bash
+
+    steps:
+      - name: Download the images
+        uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+
+      - name: Log in to the registry
+        run: echo "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # With skopeo, which compresses the layers. Not every runner saves them compressed,
+      # and `docker push` would publish those of ARM as they are, three times as big.
+      - name: Publish the image of this commit
+        run: |
+          tag="$IMAGE:sha-${GITHUB_SHA::7}"
+          for architecture in amd64 arm64; do
+            gunzip "image-$architecture/image.tar.gz"
+            skopeo copy "docker-archive:image-$architecture/image.tar" "docker://$tag-$architecture"
+          done
+          docker buildx imagetools create --tag "$tag" "$tag-amd64" "$tag-arm64"
+
+      # A slow run of an old commit must not bring `latest` back.
+      - name: Move latest, if this is still the last commit of main
+        run: |
+          last=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)
+          if [ "$last" = "$GITHUB_SHA" ]; then
+            docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:sha-${GITHUB_SHA::7}"
+          else
+            echo "main is at $last: latest stays where it is"
+          fi
