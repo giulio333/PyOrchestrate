@@ -28,7 +28,7 @@ class Export(BaseThreadAgent):
 @contextmanager
 def console() -> Iterator[tuple[Orchestrator, int]]:
     """A running Job and a real web server that may cancel it."""
-    with running() as engine:
+    with running({"console": "development"}) as engine:
         engine.apply(JobSpec("export", AgentTemplate(Export)))
         wait_for(lambda: engine.workload("export").active)
         config = WebServerConfig(

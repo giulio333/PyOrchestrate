@@ -44,8 +44,8 @@ class Store(BaseThreadAgent):
 
 
 @contextmanager
-def store(allowed: str | None = None) -> Iterator[Orchestrator]:
-    with running(allowed) as orchestrator:
+def store(allowed: str = "development") -> Iterator[Orchestrator]:
+    with running({"console": allowed}) as orchestrator:
         orchestrator.apply(DeploymentSpec("store", AgentTemplate(Store), 1))
         orchestrator.apply_service(ServiceSpec("store", "store"))
         wait_for(lambda: orchestrator.workload("store").ready == 1)

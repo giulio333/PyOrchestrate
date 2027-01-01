@@ -43,6 +43,8 @@ class Worker(LoopingThreadAgent):
 
 
 def make_orchestrator(address: str, **config) -> Orchestrator:
+    # Without its name MCP can only look, whatever the CLI may do.
+    config.setdefault("allowed_commands", {"mcp": "development"})
     result = Orchestrator(
         config=Orchestrator.Config(
             run_mode=RunMode.DAEMON,
@@ -336,6 +338,7 @@ def capability_orchestrator(agents: dict, replicas: int = 1, **config) -> Iterat
 def make_capability_orchestrator(
     address: str, agents: dict, replicas: int = 1, **config
 ) -> Orchestrator:
+    config.setdefault("allowed_commands", {"mcp": "development"})
     result = Orchestrator(
         config=Orchestrator.Config(
             run_mode=RunMode.DAEMON,

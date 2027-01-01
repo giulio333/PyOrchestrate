@@ -25,6 +25,7 @@ from PyOrchestrate.core.orchestrator.call_ledger import client_name
 from PyOrchestrate.core.orchestrator.channel_handler import ChannelHandler
 from PyOrchestrate.core.orchestrator.event_store import EventStore
 from PyOrchestrate.core.orchestrator.service_call import Outcome
+from PyOrchestrate.core.permissions import AllowedCommands
 
 if TYPE_CHECKING:
     from loguru import Logger
@@ -99,7 +100,7 @@ class CommandInterface:
         self,
         orchestrator,
         zmq_address: str,
-        allowed_commands: set[str] | str | None,
+        allowed_commands: AllowedCommands,
         event_store: EventStore,
         logger: "Logger",
     ):
@@ -112,7 +113,7 @@ class CommandInterface:
                 "tcp://127.0.0.1:5555"). An address reachable from other hosts,
                 such as "tcp://*:5555", is bound as asked and logs a warning:
                 the interface authenticates nobody.
-            allowed_commands: Set of allowed commands, preset name, or None for all
+            allowed_commands: What each client may do, as ``ClientPermissions`` takes it
             event_store: EventStore for tracking command execution
             logger: Logger instance for logging
         """

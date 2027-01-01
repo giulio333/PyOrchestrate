@@ -202,6 +202,6 @@ def test_unknown_commands_are_refused_before_anything_is_open():
     try:
         assert orchestrator.command_interface is not None
         handler = orchestrator.command_interface.command_handler
-        assert handler.allowed_commands == {"ps", "shutdown"}
+        assert handler.permissions.of("cli") == {"ps", "shutdown", "commands"}
     finally:
         orchestrator.shutdown()

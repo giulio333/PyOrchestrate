@@ -18,6 +18,7 @@ from PyOrchestrate import (
     __version__,
 )
 from PyOrchestrate.agent import BaseThreadAgent
+from PyOrchestrate.core.permissions import AllowedCommands
 from PyOrchestrate.core.utilities import command_handler
 from PyOrchestrate.core.utilities.command_handler import (
     CommandException,
@@ -31,9 +32,8 @@ from test.test_workload_lifecycle import Finite, wait_for
 
 NO_CONTROL = "Start pyorchestrate-web with --allow-control to change anything."
 NOT_ALLOWED = (
-    "The orchestrator does not allow scale, cancel and run: add scale_workload, "
-    "cancel_job and run_job to its command permissions, or use the development "
-    "preset."
+    "The orchestrator does not allow the console to scale, cancel and run: name "
+    "'console' in its allowed_commands, for instance with the development preset."
 )
 NOT_TOLD = (
     "The orchestrator does not say what it allows: add commands to its command "
@@ -50,7 +50,7 @@ NO_CLASSES = (
 
 
 @contextmanager
-def running(allowed_commands: set[str] | str | None = None) -> Iterator[Orchestrator]:
+def running(allowed_commands: AllowedCommands = None) -> Iterator[Orchestrator]:
     """A started engine that accepts the given commands."""
     with TemporaryDirectory(prefix="pyo-", dir=TEMPORARY) as directory:
         orchestrator = Orchestrator(
@@ -70,31 +70,24 @@ def web(address: str, **config) -> TestClient:
     return TestClient(create_app(WebServerConfig(socket_path=address, **config)))
 
 
-def refuses_commands(allowed) -> bool:
-    """Whether these allowed commands leave out `commands`."""
-    return isinstance(allowed, set) and "commands" not in allowed
-
-
 @pytest.mark.parametrize(
     "allow_control, allowed, can, reason",
     [
         (False, None, set(), NO_CONTROL),
-        (True, None, {"scale", "cancel", "run"}, None),
+        # Without its name the console can only look, whatever the CLI may do.
+        (True, None, set(), NOT_ALLOWED),
         (True, "development", {"scale", "cancel", "run"}, None),
         (True, "production", set(), NOT_ALLOWED),
-        (True, {"commands", "scale_workload"}, {"scale"}, None),
-        (True, {"commands", "cancel_job"}, {"cancel"}, None),
-        (True, {"commands", "run_job"}, {"run"}, None),
-        (True, {"commands", "status"}, set(), NOT_ALLOWED),
-        # Without `commands` there is no telling what else is allowed.
-        (True, {"status", "scale_workload"}, set(), NOT_TOLD),
-        (True, {"status", "list_workloads", "scale_workload"}, set(), NOT_TOLD),
+        (True, {"scale_workload"}, {"scale"}, None),
+        (True, {"cancel_job"}, {"cancel"}, None),
+        (True, {"run_job"}, {"run"}, None),
+        (True, {"status"}, set(), NOT_ALLOWED),
         (False, "production", set(), NO_CONTROL),
         (False, {"status"}, set(), NO_CONTROL),
     ],
 )
 def test_console_says_what_can_be_done(allow_control, allowed, can, reason):
-    with running(allowed) as orchestrator:
+    with running(None if allowed is None else {"console": allowed}) as orchestrator:
         address = orchestrator.config.command_zmq_address
         with web(address, allow_control=allow_control) as client:
             response = client.get("/api/console")
@@ -102,14 +95,13 @@ def test_console_says_what_can_be_done(allow_control, allowed, can, reason):
     assert response.status_code == 200, response.text
     assert response.json() == {
         "version": __version__,
-        # Told by `commands`: without it there is no telling.
-        "orchestrator_version": None if refuses_commands(allowed) else __version__,
+        "orchestrator_version": __version__,
         "socket": address,
         "can_scale": "scale" in can,
         "can_cancel": "cancel" in can,
         "can_run": "run" in can,
         "can_invoke": allow_control and allowed in (None, "development", "production"),
-        "can_invoke_side_effects": allow_control and allowed in (None, "development"),
+        "can_invoke_side_effects": allow_control and allowed == "development",
         "read_only": reason,
     }
 
@@ -154,10 +146,27 @@ def test_console_reports_a_missing_orchestrator():
     assert response.json()["detail"] == f"Cannot connect to orchestrator at {address}"
 
 
+def test_an_earlier_orchestrator_may_refuse_commands(monkeypatch):
+    """Today `commands` is always allowed: one that refuses it is of another version."""
+
+    def refuse(client):
+        raise CommandException("Command 'commands' is not allowed", 403)
+
+    with running({"console": "development"}) as orchestrator:
+        handler = orchestrator.command_interface.command_handler
+        monkeypatch.setattr(handler, "_cmd_allowed_commands", refuse)
+        address = orchestrator.config.command_zmq_address
+        with web(address, allow_control=True) as client:
+            answer = client.get("/api/console").json()
+
+    assert (answer["read_only"], answer["can_scale"]) == (NOT_TOLD, False)
+    assert answer["orchestrator_version"] is None
+
+
 def test_console_passes_on_a_failure_of_commands(monkeypatch):
     """Only a refusal means "read only": anything else is an error."""
 
-    def fail():
+    def fail(client):
         raise CommandException("The list is broken", 500)
 
     with running() as orchestrator:

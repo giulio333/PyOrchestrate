@@ -18,9 +18,8 @@ if TYPE_CHECKING:
 
 _NO_CONTROL = "Start pyorchestrate-web with --allow-control to change anything."
 _NOT_ALLOWED = (
-    "The orchestrator does not allow scale, cancel and run: add scale_workload, "
-    "cancel_job and run_job to its command permissions, or use the development "
-    "preset."
+    "The orchestrator does not allow the console to scale, cancel and run: name "
+    "'console' in its allowed_commands, for instance with the development preset."
 )
 _NOT_TOLD = (
     "The orchestrator does not say what it allows: add commands to its command "

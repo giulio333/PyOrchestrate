@@ -62,7 +62,7 @@ from PyOrchestrate.core.orchestrator.event_store import (
     EventStore,
     RingBufferStore,
 )
-from PyOrchestrate.core.utilities.command_handler import CommandPermissions
+from PyOrchestrate.core.permissions import CLIENTS, AllowedCommands, ClientPermissions
 from PyOrchestrate.core.utilities.event import OrchestratorEvent
 from PyOrchestrate.core.utilities.validation import check
 
@@ -175,8 +175,17 @@ class OrchestratorConfig(BaseClass.Config):
     somewhere reachable -- ``"tcp://*:5555"`` for every interface -- is a
     deliberate choice, and one the orchestrator logs a warning for.
     """
-    allowed_commands: set[str] | str | None = None
-    """Allowed commands for CLI interface. Can be a set of commands, a preset name, or None for all commands."""
+    allowed_commands: AllowedCommands = None
+    """What the clients of the command interface may do.
+
+    The name of a preset or a set of commands, or a dictionary with one of them for each
+    client, as in ``{"cli": "development", "console": "production"}``. The clients are
+    ``cli``, which the scripts of the user count as, ``console`` and ``mcp``. None allows
+    everything to ``cli``, which also happens when a dictionary leaves it out.
+
+    The console and the MCP server change something only if they are named. Otherwise
+    they have what ``cli`` has, without the commands that change something.
+    """
     run_mode: RunMode = RunMode.STOP_ON_EMPTY
     """Execution mode for the orchestrator. Defaults to RunMode.STOP_ON_EMPTY."""
     history_max_events: int = 5000
@@ -211,7 +220,7 @@ class OrchestratorConfig(BaseClass.Config):
         agent_stop_timeout: float | None = None,
         enable_command_interface: bool | None = None,
         command_zmq_address: str | None = None,
-        allowed_commands: set[str] | str | None = None,
+        allowed_commands: AllowedCommands = None,
         run_mode: RunMode | None = None,
         history_max_events: int | None = None,
         history_max_calls: int | None = None,
@@ -235,8 +244,9 @@ class OrchestratorConfig(BaseClass.Config):
             enable_command_interface (bool | None, optional): Enable external command interface via ZeroMQ. Defaults to None.
             command_zmq_address (str | None, optional): ZeroMQ address for external commands. Defaults to None,
                 which keeps the local-only ``"tcp://127.0.0.1:5555"``.
-            allowed_commands (set[str] | str | None, optional): Allowed commands for CLI interface. Can be a set of commands, a preset name, or None for all commands. Creating the
-                orchestrator raises ValueError for a command that does not exist. Defaults to None.
+            allowed_commands (AllowedCommands, optional): A preset name or a set of commands, or a dictionary
+                with one for each client. Creating the orchestrator raises ValueError for a client, a preset
+                or a command that does not exist. Defaults to None, which allows everything to the CLI.
             run_mode (RunMode | None, optional): Execution mode for the orchestrator. If None, defaults to RunMode.STOP_ON_EMPTY
                 (stops when all agents finish).
             history_max_events (int | None, optional): Maximum number of events to store in history (ring buffer size). Defaults to None.
@@ -470,10 +480,12 @@ class Orchestrator(BaseClass):
         self._info()
 
         self.validate_config()
-        if isinstance(self.config.allowed_commands, set):
-            # The command interface refuses them too, but after the plugins have
-            # started and its port is open.
-            CommandPermissions.validate_commands(self.config.allowed_commands)
+        # The command interface refuses a wrong one too, but after the plugins have
+        # started and its port is open.
+        permissions = ClientPermissions(self.config.allowed_commands)
+        if self.config.enable_command_interface:
+            told = ", ".join(f"{name} {permissions.label(name)}" for name in CLIENTS)
+            self.logger.debug(f"Config: allowed_commands: {told}")
 
         self.memory = OMemory()
         self.msg_channel = AgentHub()
@@ -740,7 +752,7 @@ class Orchestrator(BaseClass):
         if (
             self._log_target is not None
             or interface is None
-            or "logs" not in interface.command_handler.allowed_commands
+            or not interface.command_handler.permissions.some_client_has("logs")
         ):
             return
 
@@ -1381,17 +1393,6 @@ class Orchestrator(BaseClass):
             self.logger.debug(
                 f"Config: command_zmq_address={self.config.command_zmq_address}"
             )
-            # Log allowed commands information
-            if self.config.allowed_commands is None:
-                self.logger.debug("Config: allowed_commands=ALL (no restrictions)")
-            elif isinstance(self.config.allowed_commands, str):
-                self.logger.debug(
-                    f"Config: allowed_commands={self.config.allowed_commands} (preset)"
-                )
-            elif isinstance(self.config.allowed_commands, set):
-                self.logger.debug(
-                    f"Config: allowed_commands={sorted(self.config.allowed_commands)} (custom)"
-                )
         # Log run_mode explicitly (mandatory)
         rm = getattr(self.config, "run_mode", None)
         if isinstance(rm, RunMode):
