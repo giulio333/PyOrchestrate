@@ -548,14 +548,18 @@ def test_gateway_listens_on_the_host_of_the_option(tmp_path):
 
 
 def test_gateway_host_without_a_gateway_changes_nothing(tmp_path):
-    folder, errors = agents_dir(tmp_path), tmp_path / "errors"
-    args = ("-f", "app.yaml", "--agents", "manifest_agents")
+    folder, port, errors = agents_dir(tmp_path), free_port(), tmp_path / "errors"
     with running(
-        *args, "--gateway-host", "0.0.0.0", cwd=folder, errors=errors
+        *("-f", "app.yaml", "--agents", "manifest_agents"),
+        *("--command-port", str(port), "--gateway-host", "0.0.0.0"),
+        cwd=folder,
+        errors=errors,
     ) as process:
         assert first_line(process) == "Manifest started"
+        # On Windows Ctrl+C reaches the agent too, and it may still be starting.
+        wait_ready(port, "workers", 1)
         interrupt(process)
-        assert process.wait(20) == 0
+        assert process.wait(20) == 0, errors.read_text()
     assert "gateway" not in errors.read_text().lower()
 
 
