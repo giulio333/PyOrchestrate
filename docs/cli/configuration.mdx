@@ -633,6 +633,8 @@ services:
 
 The default `tcp://127.0.0.1:5555` is not reachable from another container, so this composition needs the orchestrator to bind `tcp://*:5555` explicitly. Keep port `5555` unpublished so it stays on the Docker network: publishing it to the host puts an unauthenticated control port on the host's interfaces.
 
+For a container that calls the web server as `http://monitor:8000`, add `--allowed-host monitor`: the server [refuses the names it does not know](/cli/web-interface#host-names).
+
 ## Troubleshooting
 
 ### Connection failure

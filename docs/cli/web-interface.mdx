@@ -52,11 +52,13 @@ Default settings:
 | Option | Default | Description |
 |---|---|---|
 | `--host` | `127.0.0.1` | HTTP server bind host |
+| `--allowed-host` | none | Another [name the server answers to](#host-names). Repeat it for more |
 | `--port` | `8000` | HTTP server port |
 | `--socket` | `tcp://127.0.0.1:5555` | Orchestrator ZeroMQ address |
 | `--enable-auth` | disabled | Require bearer-token authentication |
 | `--allow-control` | disabled | Permit scale, cancel, run and capability calls, and manifest previews and changes |
-| `--auth-token` | none | Token required when authentication is enabled |
+| `--auth-token-env` | none | Environment variable that holds the token, for `--enable-auth` |
+| `--auth-token` | none | The token itself, in place of `--auth-token-env` |
 
 The option is named `--socket` for compatibility, but it expects a ZeroMQ TCP address.
 
@@ -773,15 +775,19 @@ A Job whose ConfigMap is gone cannot run, and the reference reads `No longer the
 Enable bearer-token authentication explicitly:
 
 ```bash
+export CONSOLE_TOKEN="replace-with-a-secret-token"
+
 pyorchestrate-web \
   --enable-auth \
-  --auth-token "replace-with-a-secret-token"
+  --auth-token-env CONSOLE_TOKEN
 ```
 
 The console asks for the token. It is kept only in the memory of the page, never
 in storage, cookies or the address, so reloading the page asks again.
 
-Pass the token through `--auth-token`: the server does not read it from an environment variable.
+The server reads the token from the variable you name, and does not start if the variable is
+missing or empty. `--auth-token` takes the token itself, but there every user of the machine can
+read it, in the list of processes.
 
 Authenticated request:
 
@@ -805,6 +811,23 @@ an `Origin` header, as those of browsers do, is refused with `415` unless its
 `Content-Type` is `application/json`. A browser asks the server before it sends
 that type to another site, and only the origins the server allows get a yes.
 Programs that send no `Origin`, such as `curl`, need nothing more.
+
+## Host Names
+
+The server answers at any address of the machine, such as `127.0.0.1` or `192.168.1.4`, at
+`localhost` and at the name given to `--host`. It refuses every other name with `400`. A site could
+otherwise point a name of its own at your machine, and your browser would let its pages read the
+console and use it.
+
+Add the name when people open the console through a proxy that passes on the `Host` of the browser,
+or when another container calls the server by its name:
+
+```bash
+pyorchestrate-web --allowed-host console.example.com
+```
+
+Write the name alone, without `https://` and without a port, and repeat the option for more names.
+In Python it is `allowed_hosts` of [`WebServerConfig`](/api/web).
 
 ## Available Endpoints
 
@@ -963,7 +986,8 @@ The `/api/manifest` endpoints also answer with the result alone, and with
 | `504` | The orchestrator received the manifest but did not answer within 5 seconds. The changes may have been applied: read the manifest again |
 
 On every endpoint, `415` is the answer to a `POST` from a browser that is not
-JSON, as [Authentication](#authentication) explains.
+JSON, as [Authentication](#authentication) explains, and `400` with `--allowed-host` in its
+`detail` is the answer to a [name the server does not know](#host-names).
 
 ZeroMQ requests run in worker threads. A slow or unreachable orchestrator does not block the web event loop, so `/api/health` can still respond while monitoring requests wait for their five-second timeout. The command interface may still process commands sequentially.
 
@@ -1008,11 +1032,12 @@ pyorchestrate-web \
   --host 127.0.0.1 \
   --port 8000 \
   --socket tcp://127.0.0.1:5555 \
+  --allowed-host console.example.com \
   --enable-auth \
-  --auth-token "$AUTH_TOKEN"
+  --auth-token-env AUTH_TOKEN
 ```
 
-Here the shell expands `AUTH_TOKEN`.
+`console.example.com` is the name people open, and `AUTH_TOKEN` is in the environment of the server.
 
 ## Troubleshooting
 

@@ -635,6 +635,8 @@ services:
 
 L'indirizzo predefinito `tcp://127.0.0.1:5555` non è raggiungibile da un altro container, quindi in questa composizione l'orchestrator deve fare il bind esplicito su `tcp://*:5555`. Non pubblicare la porta `5555`, così resta nella rete Docker: pubblicarla sull'host mette una porta di controllo senza autenticazione sulle sue interfacce.
 
+Per un container che chiama il server web come `http://monitor:8000`, aggiungi `--allowed-host monitor`: il server [rifiuta i nomi che non conosce](/it/cli/web-interface#nomi-host).
+
 ## Risoluzione dei problemi
 
 ### Connessione non riuscita

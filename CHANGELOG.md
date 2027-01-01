@@ -7,14 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- **Breaking, security:** the answers of `ps`, of `GET /api/agents` and of the `list_agents` tool
-  of the MCP server have no `config` field any more. It had every value of the `Config` of each
-  agent, passwords included, for any client and, through the MCP server, for the model. See
-  [`ps`](https://pyorchestrate.mintlify.app/cli/runtime-commands#ps).
+- **Breaking, security:** `pyorchestrate-web` answers only to addresses, `localhost` and the name
+  in `--host`. With any other name, a site could use the console through your browser. Behind a
+  proxy that keeps the `Host`, add `--allowed-host console.example.com`. See
+  [Host Names](https://pyorchestrate.mintlify.app/cli/web-interface#host-names).
 
-- **Security:** the traceback of a logged exception no longer has the values of the variables,
-  in the log file and on the console. A password in a variable was written there in clear: look
-  for secrets in the log files you kept. See
+- `pyorchestrate-web --auth-token-env VARIABLE` reads the token from the environment: the one in
+  `--auth-token` is in the list of processes, where every user of the machine can read it.
+
+- **Breaking, security:** the answers of `ps`, `GET /api/agents` and the MCP tool `list_agents`
+  have no `config` field any more: it had every value of the `Config` of each agent, passwords
+  included. See [`ps`](https://pyorchestrate.mintlify.app/cli/runtime-commands#ps).
+
+- **Security:** the traceback of a logged exception no longer has the values of the variables, in
+  the log file and on the console. Look for secrets in the log files you kept. See
   [Logging](https://pyorchestrate.mintlify.app/learn/config_and_validation#logging).
 
 - `DeploymentSpec` and `JobSpec` take a `description`, and so do the Deployments and Jobs of a

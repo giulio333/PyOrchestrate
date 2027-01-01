@@ -25,7 +25,7 @@ async def request(app, path):
         "path": path,
         "raw_path": path.encode(),
         "query_string": query.encode(),
-        "headers": [(b"accept", b"application/json")],
+        "headers": [(b"host", b"localhost"), (b"accept", b"application/json")],
         "client": ("127.0.0.1", 12345),
         "server": ("test", 80),
     }

@@ -67,7 +67,8 @@ def running(allowed_commands: set[str] | str | None = None) -> Iterator[Orchestr
 
 
 def web(address: str, **config) -> TestClient:
-    return TestClient(create_app(WebServerConfig(socket_path=address, **config)))
+    app = create_app(WebServerConfig(socket_path=address, **config))
+    return TestClient(app, base_url="http://localhost")
 
 
 def refuses_commands(allowed) -> bool:
