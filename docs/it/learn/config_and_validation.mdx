@@ -139,6 +139,9 @@ Gli stessi messaggi vanno anche sulla console, con un solo livello per tutto il 
 quello del primo logger creato. Per un agent in un thread è il livello
 dell'orchestrator.
 
+Con `self.logger.exception()` viene scritto anche il traceback, senza i valori delle
+variabili, che possono essere segreti. Quello che metti in un messaggio è scritto così com'è.
+
 ### Senza file di log
 
 Per non scrivere alcun log su disco, né dell'orchestrator né dei suoi agent, disattiva i

@@ -42,6 +42,31 @@ class SpeakingThread(BaseThreadAgent):
             self.logger.log(level, f"said at {level}")
 
 
+def connect(password: str) -> None:
+    raise RuntimeError("refused")
+
+
+def log_a_failure(agent: BaseProcessAgent | BaseThreadAgent) -> None:
+    # Joined here: written whole, it would be in the line of code of the traceback.
+    password = "".join(("hun", "ter2"))
+    try:
+        connect(password)
+    except RuntimeError:
+        agent.logger.exception("cannot connect")
+
+
+class FailingProcess(BaseProcessAgent):
+    def execute(self):
+        super().execute()
+        log_a_failure(self)
+
+
+class FailingThread(BaseThreadAgent):
+    def execute(self):
+        super().execute()
+        log_a_failure(self)
+
+
 class Pool(PoolProcessAgent):
     class Config(PoolProcessAgent.Config):
         workloads = [
@@ -115,6 +140,11 @@ def levels(logs: Path) -> None:
     )
 
 
+def failures(logs: Path) -> None:
+    LoggerFactory.set_defaults(log_path=logs)
+    run_jobs(JobSpec("process", FailingProcess), JobSpec("thread", FailingThread))
+
+
 def main(case: str, logs: str, start_method: str = "spawn") -> None:
     multiprocessing.set_start_method(start_method)
     cases = {
@@ -122,6 +152,7 @@ def main(case: str, logs: str, start_method: str = "spawn") -> None:
         "no_directory": no_directory,
         "no_files": no_files,
         "levels": levels,
+        "failures": failures,
     }
     cases[case](Path(logs))
 

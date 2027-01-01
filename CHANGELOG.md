@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Security:** the traceback of a logged exception no longer has the values of the variables,
+  in the log file and on the console. A password in a variable was written there in clear: look
+  for secrets in the log files you kept. See
+  [Logging](https://pyorchestrate.mintlify.app/learn/config_and_validation#logging).
+
 - `DeploymentSpec` and `JobSpec` take a `description`, and so do the Deployments and Jobs of a
   manifest: what the workload is for, for whoever reads it. The web console shows it on the
   page of the workload and edits it on the Manifest page, `pyorchestrate workload-status`
