@@ -40,6 +40,9 @@ const lines = (page: Page, workload: string) =>
 const running = (page: Page, count: number, timeout = 5000) => expect.poll(
     () => said(fact(page)), { timeout }).toBe(`${count} agents running`);
 const drawing = (page: Page) => page.getByRole('slider', { name: 'Agents over time' });
+/** An engine that has just started has one moment, which is the first and the last. */
+const severalMoments = (page: Page) =>
+    expect(drawing(page)).not.toHaveAttribute('aria-valuemax', '0', { timeout: 10_000 });
 const animations = (page: Page) => page.evaluate(() => document.getAnimations().length);
 
 /** Wait for a line started a moment ago to show three pixels under the pointer. */
@@ -151,6 +154,7 @@ test('the title tells the moment under the pointer, and nothing moves', async ({
 
 test('the arrows walk the moments, from a single stop of Tab', async ({ page, console }) => {
     await open(page, console.url);
+    await severalMoments(page);
     await note(page).getByRole('link', { name: 'cleanup' }).focus();
     await page.keyboard.press('Tab');
     await expect(drawing(page)).toBeFocused();
@@ -180,6 +184,7 @@ test.describe('on a phone', () => {
 
     test('a finger that goes along the drawing reads it, until it is lifted', async ({ page, console }) => {
         await open(page, console.url);
+        await severalMoments(page);
         const box = (await drawing(page).boundingBox())!;
         const touch = await page.context().newCDPSession(page);
         const at = (type: string, part?: number) => touch.send('Input.dispatchTouchEvent', {
