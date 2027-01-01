@@ -77,10 +77,7 @@ def test_missing_driver_names_install_extra(monkeypatch):
     plugin = PostgreSQLPlugin(dsn_env="TEST_DATABASE_DSN")
     with pytest.raises(RuntimeError) as error:
         plugin.initialize()
-    assert (
-        'pip install "PyOrchestrate[postgresql] @ '
-        'git+https://github.com/giulio333/PyOrchestrate.git"'
-    ) in str(error.value)
+    assert 'pip install "pyorchestrate-framework[postgresql]"' in str(error.value)
     assert not plugin.available
 
 

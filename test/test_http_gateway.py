@@ -702,10 +702,7 @@ def test_missing_web_extra_names_the_install_command():
         [sys.executable, "-c", code], capture_output=True, text=True, timeout=30
     )
 
-    assert (
-        'pip install "PyOrchestrate[web] @ '
-        'git+https://github.com/giulio333/PyOrchestrate.git"'
-    ) in result.stdout, result.stderr
+    assert 'pip install "pyorchestrate-framework[web]"' in result.stdout, result.stderr
 
 
 def test_gateway_bind_failure_can_retry_start():

@@ -4,8 +4,10 @@ requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "PyOrchestrate"
-version = "0.3.0"
+# `PyOrchestrate` is the name to import. PyPI refuses it as the name of a package: it is
+# too similar to `py-orchestrate`, another project.
+name = "pyorchestrate-framework"
+version = "0.4.0a1"
 description = "Framework to orchestrate multi-process and multi-thread Python applications made of agents"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -29,6 +31,7 @@ classifiers = [
     "Intended Audience :: Developers",
     "Operating System :: POSIX :: Linux",
     "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -49,9 +52,8 @@ dependencies = [
     "rich>=13.9.0",
 ]
 
-# PyOrchestrate is not on PyPI yet: install it with an extra from the repository,
-# `pip install "PyOrchestrate[web] @ git+https://github.com/giulio333/PyOrchestrate.git"`,
-# or with `uv sync --extra web` in a checkout.
+# Install it with an extra with `pip install "pyorchestrate-framework[web]"`, or with
+# `uv sync --extra web` in a checkout.
 [project.optional-dependencies]
 # The web interface is the only consumer of fastapi/uvicorn/pydantic: they
 # were core dependencies for everyone while serving a subset of users.
@@ -80,8 +82,10 @@ postgresql = [
 
 [project.urls]
 Homepage = "https://github.com/giulio333/PyOrchestrate"
+Documentation = "https://pyorchestrate.mintlify.app"
 Repository = "https://github.com/giulio333/PyOrchestrate"
 Issues = "https://github.com/giulio333/PyOrchestrate/issues"
+Changelog = "https://github.com/giulio333/PyOrchestrate/blob/main/CHANGELOG.md"
 
 [project.scripts]
 pyorchestrate = "PyOrchestrate.cli:main"

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Breaking:** PyOrchestrate is on PyPI, as `pyorchestrate-framework`: install it with
+  `pip install pyorchestrate-framework` or `uv add pyorchestrate-framework`, and an extra with
+  `"pyorchestrate-framework[web]"`. You import it as `PyOrchestrate`, as before. The messages
+  about a missing extra and the projects of `pyorchestrate create` name it, where they gave
+  the address of the repository. The old name no longer installs from the repository: in a
+  project with `PyOrchestrate @ git+https://...`, uninstall `PyOrchestrate`, then replace that
+  dependency with the new name.
+
 - `DeploymentSpec` and `JobSpec` take a `description`, and so do the Deployments and Jobs of a
   manifest: what the workload is for, for whoever reads it. The web console shows it on the
   page of the workload and edits it on the Manifest page, `pyorchestrate workload-status`
@@ -204,10 +212,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Without log files](https://pyorchestrate.mintlify.app/learn/config_and_validation#without-log-files)
   and `examples/single_file/orchestration/example_without_log_files.py`.
 
-- The messages about a missing extra give a command that works. They named the package
-  alone, which is not on PyPI yet: now they have the address of the repository too, like
-  what `pyorchestrate create` prints. They are those of `PostgreSQLPlugin`, of the YAML
-  manifests, of the Manifest page and of the HTTP gateway, which gave no command.
+- The message of the HTTP gateway about the missing `web` extra gives the command that
+  installs it, as those of `PostgreSQLPlugin`, of the YAML manifests and of the Manifest
+  page do.
 
 - An agent can show how its work is going: `self.report_state(QueueState(pending=42))` takes
   an instance of a dataclass with plain fields, and `Annotated[int, "text"]` describes one.
@@ -784,7 +791,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   declaring ConfigMaps, Deployments, Services and gateway Routes. `--agents`
   names the Python module that defines the agent classes, and the manifest's
   `orchestrator.commands` opens the command interface. The new `manifest`
-  extra (`pip install "PyOrchestrate[manifest] @ git+https://github.com/giulio333/PyOrchestrate.git"`)
+  extra (`pip install "pyorchestrate-framework[manifest]"`)
   installs PyYAML. See
   [Run from a YAML manifest](https://pyorchestrate.mintlify.app/cli/configuration#run-from-a-yaml-manifest).
 
@@ -1092,7 +1099,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pyorchestrate-mcp`, an MCP server that exposes a running orchestrator to
   AI applications speaking the Model Context Protocol (Claude Desktop, Claude
   Code, Codex). It is installed by the new `mcp` extra
-  (`pip install "PyOrchestrate[mcp] @ git+https://github.com/giulio333/PyOrchestrate.git"`),
+  (`pip install "pyorchestrate-framework[mcp]"`),
   runs on the `stdio` transport, and
   forwards every tool call to the command interface, like the web interface.
   The tools `list_agents`, `agent_status`, `dependencies`, `stats`, `history`

@@ -182,6 +182,23 @@ documentation ends up describing methods that no longer exist.
 User-visible changes go in `CHANGELOG.md`, under `[Unreleased]`. Mark anything
 that breaks an existing user's code as **Breaking**.
 
+## Releasing
+
+For maintainers. `.github/workflows/publish.yml` builds the package, tries it and
+publishes it, with no token stored anywhere: PyPI trusts the workflow.
+
+1. In a pull request, set the version in `pyproject.toml`, run `uv lock`, and close
+   `[Unreleased]` in `CHANGELOG.md` as a dated section, with a new empty one above it.
+   Update the table of `SECURITY.md` when the minor version changes. An alpha is
+   `0.4.0a1`, a release candidate `0.4.0rc1`.
+2. Once it is merged and the checks of that commit are green, create a GitHub release on
+   it, with the tag `v` and the version, as `v0.4.0a1`. Mark it as a pre-release if it is
+   one. The tag starts the publication on PyPI, then gives the number to the Docker image
+   that those checks made.
+
+PyPI never takes the same version twice, not even after it is deleted: a mistake needs a
+new number.
+
 ## Commit messages
 
 Follow the existing convention, in English:

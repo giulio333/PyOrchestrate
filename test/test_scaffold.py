@@ -119,8 +119,7 @@ def test_pyproject_gets_a_valid_name(name, expected):
 def test_project_depends_on_the_extras_it_needs(options, extras):
     project = tomllib.loads(render(options)["pyproject.toml"])["project"]
 
-    source = "git+https://github.com/giulio333/PyOrchestrate.git"
-    assert project["dependencies"] == [f"PyOrchestrate{extras} @ {source}"]
+    assert project["dependencies"] == [f"pyorchestrate-framework{extras}"]
 
 
 @contextmanager

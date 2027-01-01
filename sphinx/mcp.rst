@@ -3,7 +3,7 @@ MCP Server
 
 MCP server exposing a running orchestrator to AI applications
 (``pyorchestrate-mcp``). Requires the ``mcp`` extra:
-``pip install "PyOrchestrate[mcp] @ git+https://github.com/giulio333/PyOrchestrate.git"``.
+``pip install "pyorchestrate-framework[mcp]"``.
 
 PyOrchestrate.mcp_server.server
 -------------------------------
