@@ -21,7 +21,7 @@ orchestrator = Orchestrator(
 `tcp://127.0.0.1:5555` è il valore predefinito da entrambe le parti: l'orchestrator vi fa il bind e i client della CLI vi si connettono. L'esempio sopra lo scrive per esteso, ma un orchestrator che non indica `command_zmq_address` usa lo stesso indirizzo.
 
 <Warning title="Esposizione in rete">
-Un bind diverso da quello di loopback (`tcp://*:5555` copre tutte le interfacce di rete) espone l'interfaccia di comando ad altri host, e questa non autentica nessuno: chi raggiunge la porta può eseguire ogni comando in `allowed_commands`, compreso `shutdown`, e tramite `invoke` ogni capability dei Service, anche quelle con effetti collaterali quando `invoke-control` è consentito. L'orchestrator scrive un avviso nel log all'avvio quando il suo indirizzo è raggiungibile da altri host.
+Un bind diverso da quello di loopback (`tcp://*:5555` copre tutte le interfacce di rete) espone l'interfaccia di comando ad altri host, e questa non autentica nessuno: chi raggiunge la porta può dichiararsi la CLI ed eseguire ogni comando che le è consentito, compreso `shutdown`, e tramite `invoke` ogni capability dei Service, anche quelle con effetti collaterali quando `invoke-control` è consentito. L'orchestrator scrive un avviso nel log all'avvio quando il suo indirizzo è raggiungibile da altri host.
 </Warning>
 
 ## Sintassi dei comandi
@@ -130,7 +130,7 @@ Il motivo è sempre in `error`, e `code` lo classifica:
 | Codice | Significato |
 |---|---|
 | `400` | Il comando o i suoi argomenti non sono validi. Per `invoke`, argomenti malformati o che non corrispondono allo schema della capability |
-| `403` | Il comando non è in `allowed_commands`: vedi [`commands`](#commands). Per `invoke`, anche una capability con effetti collaterali chiamata senza `invoke-control` |
+| `403` | Il comando non è consentito al client: vedi [`commands`](#commands). Per `invoke`, anche una capability con effetti collaterali chiamata senza `invoke-control` |
 | `404` | Il workload o l'istanza sono sconosciuti. Per `invoke`, il Service è sconosciuto, o non ha quella capability o quella replica |
 | `409` | Il tipo di workload non è compatibile o le ammissioni sono chiuse. Per `apply`, il manifest non si può applicare a questo orchestrator così com'è ora. Per `invoke`, nessuna replica è pronta, oppure non lo è quella precisa |
 | `422` | Per `invoke`, un [errore previsto](/it/learn/agents/expected-errors) della capability: `reason` contiene il suo codice ed `error_data` i suoi dati |
@@ -275,8 +275,8 @@ La risposta JSON per l'orchestrator ha questa forma:
 ```
 
 Da `run_mode` in poi sono le [impostazioni](/it/cli/configuration) con cui è in esecuzione.
-`allowed` è il nome del preset, `all` senza restrizioni o `custom` per un insieme di
-comandi. `gateway` è l'indirizzo del [gateway HTTP](/it/learn/agents/gateway) in
+`allowed` è ciò che può fare il client che chiede: il nome di un preset, `all` senza
+restrizioni o `custom`. `gateway` è l'indirizzo del [gateway HTTP](/it/learn/agents/gateway) in
 esecuzione, o `null`.
 
 ## Comandi per i workload
@@ -446,7 +446,7 @@ stampare, una riga su stderr dice quante. `--format json` stampa un oggetto JSON
 riga.
 
 Ciò che gli agent scrivono può essere riservato, quindi fra i preset solo `development`
-consente `logs`. Negli altri casi aggiungilo ad `allowed_commands`.
+consente `logs`. Negli altri casi aggiungilo ai [comandi di `cli`](/it/cli/configuration#permessi-dei-comandi).
 
 ## `reported-state`
 
@@ -497,14 +497,26 @@ descrizione dei campi:
 
 ## `commands`
 
-Ispeziona i permessi dei comandi applicati da `allowed_commands`:
+Mostra cosa può fare ogni client, in base ad [`allowed_commands`](/it/cli/configuration#permessi-dei-comandi):
 
 ```bash
 pyorchestrate commands [--socket ZMQ_ADDRESS] [--format {table,json}]
 ```
 
-La prima riga dice quanti sono consentiti. Poi `✓` precede quelli consentiti e `✕` quelli
-rifiutati.
+C'è una riga per ogni comando, come in queste prime:
+
+```text
+Commands allowed
+
+                 CLI  CONSOLE  MCP
+agent_classes    ✓    ✓        ✓
+apply_manifest   ✓    ✕        ✕
+cancel_job       ✓    ✕        ✕
+capabilities     ✓    ✓        ✓
+```
+
+In JSON, `client` è quello che chiede, `cli`, e `allowed_commands` e `restricted_commands`
+riguardano lui. `clients` contiene i comandi consentiti a ciascuno dei tre.
 
 ## `capabilities`
 
@@ -641,8 +653,8 @@ il `504` dell'orchestrator arriva per primo. Se anche quel tempo passa senza una
 stampa `No answer within N s; the call may still be running.`: una chiamata iniziata non
 viene mai interrotta. Vedi [Timeout](/it/learn/agents/capabilities#timeout).
 
-Per chiamare una capability con effetti collaterali serve `invoke-control` in
-`allowed_commands`, oltre a `invoke`; vedi
+Per chiamare una capability con effetti collaterali serve `invoke-control` tra i
+comandi di `cli`, oltre a `invoke`; vedi
 [Permessi](/it/learn/agents/capabilities#permessi). I codici con cui un `invoke` può
 fallire sono elencati in [Risposte di errore](#risposte-di-errore).
 
@@ -899,7 +911,7 @@ rifiuta, `stats` termina con il motivo, nella forma descritta in
 `allowed_commands`:
 
 ```text
-Error: Command 'stats' is not allowed. Allowed commands: ps, status
+Error: Command 'stats' is not allowed for the CLI. Name 'cli' in allowed_commands to change it.
 ```
 
 ## `shutdown`
@@ -1002,10 +1014,10 @@ lsof -nP -iTCP:5555 -sTCP:LISTEN
 
 ### Comando rifiutato
 
-Un rifiuto risponde con il codice `403` ed elenca già ciò che è consentito:
+Un rifiuto risponde con il codice `403` e dice a quale client è negato il comando:
 
 ```text
-Error: Command 'shutdown' is not allowed. Allowed commands: commands, ps, status
+Error: Command 'shutdown' is not allowed for the CLI. Name 'cli' in allowed_commands to change it.
 ```
 
 Ispeziona i permessi attivi:

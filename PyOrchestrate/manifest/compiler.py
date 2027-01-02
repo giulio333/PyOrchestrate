@@ -9,7 +9,7 @@ from PyOrchestrate.core.base.utilities import LoggerConfig
 from PyOrchestrate.core.capabilities import collect_capabilities
 from PyOrchestrate.core.capabilities.service import ServiceSpec
 from PyOrchestrate.core.orchestrator.orchestrator import Orchestrator
-from PyOrchestrate.core.utilities.command_handler import CommandPermissions
+from PyOrchestrate.core.permissions import CLIENTS, CommandPermissions
 from PyOrchestrate.core.utilities.validation import ConfigValidationError
 from PyOrchestrate.core.workloads.config_map import (
     ConfigMapRef,
@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 
 _ENGINE = "PyOrchestrate.core.workloads."
 LOG_LEVELS: tuple[str, ...] = get_args(LoggerConfig.__annotations__["level"])
+_DEFAULT_ALLOW = "production"
 
 
 @dataclass(frozen=True)
@@ -53,8 +54,24 @@ class CommandsConfig:
     """The command interface of a manifest, on ``127.0.0.1``."""
 
     port: int = 5555
-    allow: str = "production"
-    """Preset of the commands clients may run."""
+    allow: str | Mapping[str, str] = _DEFAULT_ALLOW
+    """The preset of what the clients may do, or one for each client that is named."""
+
+    def permissions(self) -> str | dict[str, str]:
+        """Return the value of ``allowed_commands`` that says the same.
+
+        To a ``cli`` that is not named, the orchestrator would allow everything.
+        """
+        if isinstance(self.allow, str):
+            return self.allow
+        return {"cli": _DEFAULT_ALLOW, **self.allow}
+
+    def described(self) -> str:
+        """Return what is allowed on one line, as it was written."""
+        if isinstance(self.allow, str):
+            return self.allow
+        named = [client for client in CLIENTS if client in self.allow]
+        return ", ".join(f"{client}: {self.allow[client]}" for client in named)
 
 
 @dataclass(frozen=True)
@@ -174,12 +191,25 @@ def _commands(value: object) -> CommandsConfig:
     port = _integer(entry.get("port", CommandsConfig.port), f"{path}.port", 1)
     if port > 65535:
         raise ManifestError(f"{path}.port: must be at most 65535")
-    allow = _string(entry.get("allow", CommandsConfig.allow), f"{path}.allow")
+    allow, path = entry.get("allow", _DEFAULT_ALLOW), f"{path}.allow"
+    if not isinstance(allow, Mapping):
+        return CommandsConfig(port, _preset(allow, path))
+    if not allow:
+        raise ManifestError(f"{path}: names no client")
+    named = _fields(allow, path, optional=CLIENTS)
+    return CommandsConfig(
+        port,
+        {client: _preset(value, f"{path}.{client}") for client, value in named.items()},
+    )
+
+
+def _preset(value: object, path: str) -> str:
+    name = _string(value, path).lower()
     try:
-        CommandPermissions.get_preset(allow)
+        CommandPermissions.get_preset(name)
     except ValueError as error:
-        raise ManifestError(f"{path}.allow: {error}") from error
-    return CommandsConfig(port, allow)
+        raise ManifestError(f"{path}: {error}") from error
+    return name
 
 
 def _describe(error: Exception) -> str:

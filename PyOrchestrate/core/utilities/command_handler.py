@@ -26,6 +26,13 @@ from PyOrchestrate.core.orchestrator.call_ledger import Caller, client_name
 from PyOrchestrate.core.orchestrator.event_store import EventRecord
 from PyOrchestrate.core.orchestrator.service_call import Reply, ServiceCall
 from PyOrchestrate.core.orchestrator.service_listing import list_services
+from PyOrchestrate.core.permissions import (
+    CLIENTS,
+    AllowedCommands,
+    ClientPermissions,
+    CommandPermissions,
+    client_of,
+)
 from PyOrchestrate.core.utilities.messaging import ServiceMessage
 
 if TYPE_CHECKING:
@@ -34,145 +41,8 @@ if TYPE_CHECKING:
 
 # How the history names the clients that call a capability.
 _SOURCES = {"cli": "cli", "mcp_server": "mcp", "web_interface": "console"}
-
-
-class CommandPermissions:
-    """
-    Command permissions management for PyOrchestrate CLI interface.
-
-    Provides predefined permission sets for different environments and
-    utilities for command filtering.
-    """
-
-    # All available commands
-    ALL_COMMANDS = {
-        "ps",
-        "scale_workload",
-        "cancel_job",
-        "run_job",
-        "apply_manifest",
-        "get_manifest",
-        "status",
-        "list_workloads",
-        "workload_status",
-        "stats",
-        "history",
-        "history-stats",
-        "shutdown",
-        "commands",
-        "capabilities",
-        "agent_classes",
-        "connections",
-        "reported_state",
-        # In no other preset: what agents write may be confidential.
-        "logs",
-        "invoke",
-        # A permission, not a command: it lets `invoke` call capabilities that
-        # declare side effects. `execute_command` never runs it by itself.
-        "invoke-control",
-    }
-
-    # Predefined permission sets
-    PRODUCTION = {
-        "ps",
-        "get_manifest",
-        "status",
-        "list_workloads",
-        "workload_status",
-        "stats",
-        "history",
-        "history-stats",
-        "commands",
-        "capabilities",
-        "agent_classes",
-        "connections",
-        "reported_state",
-        "invoke",
-    }
-
-    DEVELOPMENT = ALL_COMMANDS.copy()
-
-    READ_ONLY = {
-        "ps",
-        "get_manifest",
-        "status",
-        "list_workloads",
-        "workload_status",
-        "stats",
-        "history",
-        "history-stats",
-        "commands",
-        "capabilities",
-        "agent_classes",
-        "connections",
-        "reported_state",
-        "invoke",
-    }
-
-    MONITORING = {
-        "list_workloads",
-        "workload_status",
-        "ps",
-        "get_manifest",
-        "status",
-        "stats",
-        "history",
-        "history-stats",
-        "commands",
-        "capabilities",
-        "agent_classes",
-        "connections",
-        "reported_state",
-    }
-
-    @classmethod
-    def validate_commands(cls, commands: Set[str]) -> Set[str]:
-        """
-        Refuse unknown commands.
-
-        Args:
-            commands: Set of command names to validate
-
-        Returns:
-            A copy of the set
-
-        Raises:
-            ValueError: If some names are not commands, with a list of them
-        """
-        unknown = commands - cls.ALL_COMMANDS
-        if unknown:
-            names = ", ".join(sorted(map(repr, unknown)))
-            raise ValueError(f"unknown commands in allowed_commands: {names}")
-        return commands.copy()
-
-    @classmethod
-    def get_preset(cls, preset_name: str) -> Set[str]:
-        """
-        Get a predefined permission set.
-
-        Args:
-            preset_name: Name of the preset (production, development, read_only, monitoring)
-
-        Returns:
-            Set of allowed commands
-
-        Raises:
-            ValueError: If preset_name is not recognized
-        """
-        presets = {
-            "production": cls.PRODUCTION,
-            "development": cls.DEVELOPMENT,
-            "read_only": cls.READ_ONLY,
-            "monitoring": cls.MONITORING,
-        }
-
-        if preset_name.lower() not in presets:
-            available = ", ".join(presets.keys())
-            raise ValueError(
-                f"Unknown preset '{preset_name}'. Available presets: {available}"
-            )
-
-        return presets[preset_name.lower()].copy()
+# How a refusal names those that the permissions tell apart.
+_CLIENT_TITLES = {"cli": "the CLI", "console": "the console", "mcp": "the MCP server"}
 
 
 class CommandException(Exception):
@@ -221,14 +91,15 @@ class CommandHandler:
     def __init__(
         self,
         orchestrator: "Orchestrator",
-        allowed_commands: set[str] | str | None = None,
+        allowed_commands: AllowedCommands = None,
     ):
         """
         Initialize the command handler with an orchestrator reference.
 
         Args:
             orchestrator: The orchestrator instance to operate on
-            allowed_commands: Set of allowed commands, preset name, or None for all commands
+            allowed_commands: A preset name or a set of commands, one for each client or
+                a single one, or None. See ``ClientPermissions``.
         """
         self.orchestrator = orchestrator
         self.logger = orchestrator.logger
@@ -239,28 +110,15 @@ class CommandHandler:
         # requests is what makes the percentage meaningful.
         self._process_cache: Dict[int, Any] = {}
 
-        # Process allowed_commands
-        if allowed_commands is None:
-            self.allowed_commands = CommandPermissions.ALL_COMMANDS.copy()
-        elif isinstance(allowed_commands, str):
-            self.allowed_commands = CommandPermissions.get_preset(allowed_commands)
-        elif isinstance(allowed_commands, set):
-            self.allowed_commands = CommandPermissions.validate_commands(
-                allowed_commands
-            )
-        else:
-            raise ValueError(
-                "allowed_commands must be a set, string preset name, or None"
-            )
+        self.permissions = ClientPermissions(allowed_commands)
+        """What each client may do."""
 
-        self.logger.debug(
-            f"Command handler initialized with allowed commands: {sorted(self.allowed_commands)}"
-        )
-
-    def _require_allowed(self, command: str) -> None:
-        if command not in self.allowed_commands:
+    def _require_allowed(self, command: str, client: str) -> None:
+        if command not in self.permissions.of(client):
             raise CommandException(
-                message=f"Command '{command}' is not allowed. Allowed commands: {', '.join(sorted(self.allowed_commands))}",
+                message=f"Command '{command}' is not allowed for "
+                f"{_CLIENT_TITLES[client]}. Name '{client}' in allowed_commands to "
+                "change it.",
                 code=403,
             )
 
@@ -268,6 +126,7 @@ class CommandHandler:
         self,
         command: str,
         args: list,
+        client: str = "cli",
     ) -> dict:
         """Execute external commands and return structured responses.
 
@@ -276,12 +135,13 @@ class CommandHandler:
         Args:
             command: Name of the command.
             args: Its arguments.
+            client: Whose permissions count, one of ``CLIENTS``.
 
         Returns:
             dict: The data of the response.
         """
 
-        self._require_allowed(command)
+        self._require_allowed(command, client)
 
         if command in ["ps"]:
             return self._cmd_list_agents()
@@ -294,7 +154,7 @@ class CommandHandler:
         }:
             return self._cmd_workload(command, args)
         elif command == "get_manifest":
-            return self._cmd_get_manifest(args)
+            return self._cmd_get_manifest(args, client)
         elif command == "apply_manifest":
             return self._cmd_apply_manifest(args)
         elif command == "status" and args:
@@ -302,7 +162,7 @@ class CommandHandler:
                 args[0],
             )
         elif command == "status":
-            return self._cmd_orchestrator_status()
+            return self._cmd_orchestrator_status(client)
         elif command == "stats":
             return self._cmd_stats()
         elif command == "history":
@@ -314,7 +174,7 @@ class CommandHandler:
                 args,
             )
         elif command == "commands":
-            return self._cmd_allowed_commands()
+            return self._cmd_allowed_commands(client)
         elif command == "capabilities":
             return self._cmd_capabilities(args)
         elif command == "agent_classes":
@@ -364,7 +224,7 @@ class CommandHandler:
             )
 
         try:
-            result = self.execute_command(command, args)
+            result = self.execute_command(command, args, client_of(request_msg.sender))
             return ServiceMessage.create_command_response(
                 sender="command_handler",
                 status="success",
@@ -462,7 +322,7 @@ class CommandHandler:
             raise CommandException(str(error), code) from error
         return self._workload_data(status)
 
-    def _cmd_get_manifest(self, args: list) -> dict:
+    def _cmd_get_manifest(self, args: list, client: str) -> dict:
         """Describe the running resources as a manifest, and the Job named, if any."""
         from PyOrchestrate.manifest.runtime import runtime_of
 
@@ -475,7 +335,7 @@ class CommandHandler:
         return {
             **described,
             **self._cmd_workload("list_workloads", []),
-            "writable": "apply_manifest" in self.allowed_commands,
+            "writable": "apply_manifest" in self.permissions.of(client),
         }
 
     def _cmd_apply_manifest(self, args: list) -> dict:
@@ -552,13 +412,10 @@ class CommandHandler:
                 f"Failed to get status for {agent_name}: {str(e)}", code=500
             )
 
-    def _cmd_orchestrator_status(
-        self,
-    ) -> dict:
+    def _cmd_orchestrator_status(self, client: str) -> dict:
         """Get overall orchestrator status, and the settings it runs with."""
         try:
             config = self.orchestrator.config
-            allowed = config.allowed_commands
             gateway = self.orchestrator.gateway_address
             return {
                 "total_agents": len(self.orchestrator.memory.agents),
@@ -582,11 +439,7 @@ class CommandHandler:
                 "agent_stop_timeout": config.agent_stop_timeout,
                 "history_max_events": config.history_max_events,
                 "history_max_calls": config.history_max_calls,
-                "allowed": (
-                    "all"
-                    if allowed is None
-                    else allowed.lower() if isinstance(allowed, str) else "custom"
-                ),
+                "allowed": self.permissions.label(client),
                 "gateway": f"{gateway[0]}:{gateway[1]}" if gateway else None,
             }
 
@@ -849,7 +702,7 @@ class CommandHandler:
 
         The command interface runs it: its answer comes later, through ``reply``.
         Side effects are allowed only when ``invoke-control`` is among the
-        allowed commands.
+        commands of the client.
 
         Args:
             args: ``[service, capability, arguments, timeout, replica]``, the last
@@ -865,7 +718,8 @@ class CommandHandler:
             CommandException: 403 when ``invoke`` is not allowed, 400 on malformed
                 arguments.
         """
-        self._require_allowed("invoke")
+        permissions = client_of(sender)
+        self._require_allowed("invoke", permissions)
         service, capability = (*args, None, None)[:2]
         arguments = args[2] if len(args) > 2 else {}
         timeout, replica = (*args[3:], None, None)[:2]
@@ -892,7 +746,7 @@ class CommandHandler:
             service,
             capability,
             arguments,
-            "invoke-control" in self.allowed_commands,
+            "invoke-control" in self.permissions.of(permissions),
             reply,
             deadline=None if timeout is None else received_at + timeout,
             caller=Caller("client", client),
@@ -1026,22 +880,21 @@ class CommandHandler:
                 f"Failed to get event statistics: {str(e)}", code=500
             )
 
-    def _cmd_allowed_commands(
-        self,
-    ) -> dict:
-        """List allowed commands for this orchestrator instance."""
+    def _cmd_allowed_commands(self, client: str) -> dict:
+        """List what the client that asks may do, and what each of them may."""
         try:
+            allowed = self.permissions.of(client)
+            refused = CommandPermissions.ALL_COMMANDS - allowed
             return {
                 "version": __version__,
-                "allowed_commands": sorted(list(self.allowed_commands)),
-                "total_available_commands": sorted(
-                    list(CommandPermissions.ALL_COMMANDS)
-                ),
-                "restrictions_active": len(self.allowed_commands)
-                < len(CommandPermissions.ALL_COMMANDS),
-                "restricted_commands": sorted(
-                    list(CommandPermissions.ALL_COMMANDS - self.allowed_commands)
-                ),
+                "client": client,
+                "clients": {
+                    name: sorted(self.permissions.of(name)) for name in CLIENTS
+                },
+                "allowed_commands": sorted(allowed),
+                "total_available_commands": sorted(CommandPermissions.ALL_COMMANDS),
+                "restrictions_active": bool(refused),
+                "restricted_commands": sorted(refused),
             }
         except Exception as e:
             raise CommandException(

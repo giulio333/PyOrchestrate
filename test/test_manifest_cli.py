@@ -724,20 +724,51 @@ def test_run_of_jobs_only_runs_them_and_stays_up(tmp_path):
     assert "Warning: " not in (tmp_path / "errors").read_text()
 
 
+def test_a_manifest_allows_the_commands_by_client(tmp_path):
+    folder, port = agents_dir(tmp_path), free_port()
+    (folder / "app.yaml").write_text(
+        WORKER + "orchestrator:\n"
+        f"  commands: {{port: {port}, allow: {{console: development}}}}\n"
+    )
+    args = ("-f", "app.yaml", "--agents", "manifest_agents")
+    with running(*args, cwd=folder) as process:
+        assert first_line(process) == "Manifest started"
+        codes = [
+            request(
+                *(f"tcp://127.0.0.1:{port}", "scale_workload", ["workers", 1]),
+                sender=sender,
+                timeout=5,
+            )["code"]
+            for sender in ("cli", "mcp_server", "web_interface")
+        ]
+    assert codes == [403, 403, 0]
+
+
 @pytest.mark.parametrize(
-    ("commands", "with_port", "why"),
+    ("allow", "with_port", "why"),
     [
-        (False, False, "the command interface is off"),
+        (None, False, "the command interface is off"),
         # The option opens the interface with the default preset.
-        (False, True, "the commands allowed (production) do not include run_job"),
-        (True, False, "the commands allowed (production) do not include run_job"),
+        (None, True, "the commands allowed (production) do not include run_job"),
+        (
+            "production",
+            False,
+            "the commands allowed (production) do not include run_job",
+        ),
+        (
+            "{cli: monitoring, mcp: production}",
+            False,
+            "the commands allowed (cli: monitoring, mcp: production) do not include "
+            "run_job",
+        ),
+        ("{cli: monitoring, console: development}", False, None),
     ],
 )
-def test_run_warns_of_the_jobs_nobody_can_run(tmp_path, commands, with_port, why):
+def test_run_warns_of_the_jobs_nobody_can_run(tmp_path, allow, with_port, why):
     folder, port, errors = agents_dir(tmp_path), free_port(), tmp_path / "errors"
-    if commands:
+    if allow:
         (folder / "jobs.yaml").write_text(
-            JOBS + f"orchestrator: {{commands: {{port: {port}}}}}\n"
+            JOBS + f"orchestrator: {{commands: {{port: {port}, allow: {allow}}}}}\n"
         )
     options = ("--command-port", str(port)) if with_port else ()
     with running(*JOBS_ARGS, *options, cwd=folder, errors=errors) as process:
@@ -745,7 +776,8 @@ def test_run_warns_of_the_jobs_nobody_can_run(tmp_path, commands, with_port, why
         ask_to_end(process)
         assert process.wait(20) == 0
     lines = [ln for ln in errors.read_text().splitlines() if "Warning: " in ln]
-    assert lines == [f"Warning: {why}, so nobody can run these Jobs: later, other"]
+    warning = f"Warning: {why}, so nobody can run these Jobs: later, other"
+    assert lines == ([warning] if why else [])
 
 
 def test_the_file_of_run_changes_nothing_when_applied(tmp_path):

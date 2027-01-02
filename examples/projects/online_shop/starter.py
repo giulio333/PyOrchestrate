@@ -26,6 +26,8 @@ def build_shop(address: str = "tcp://127.0.0.1:5555") -> Orchestrator:
         run_mode=RunMode.DAEMON,
         max_workers=8,
         command_zmq_address=address,
+        # Without its name the web console can only look.
+        allowed_commands={"console": "development"},
         logger_config=LoggerConfig(level="INFO"),
         name="online_shop",
     )

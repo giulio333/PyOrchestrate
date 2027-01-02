@@ -219,7 +219,7 @@ La riga in fondo somma tutti i chiamanti dall'avvio dell'orchestrator, per esemp
 come `pyorchestrate invoke`; accanto al modulo ci sono la risposta e la replica che l'ha data.
 Un errore previsto è in ambra, con il codice e i dati; ogni altro errore è in rosso.
 Richiede `--allow-control` sul server web e `invoke` tra i
-[permessi dei comandi](/it/cli/configuration#permessi-dei-comandi), più `invoke-control` per quelle
+[permessi dei comandi](/it/cli/configuration#permessi-dei-comandi) di `console`, più `invoke-control` per quelle
 con side effect, che chiedono anche un'altra conferma prima di partire.
 
 A destra:
@@ -563,13 +563,11 @@ tutto.
 
 ### Permessi richiesti
 
-I [permessi dei comandi](/it/cli/configuration#permessi-dei-comandi) si applicano alla console come a
-qualsiasi client:
+I [permessi dei comandi](/it/cli/configuration#permessi-dei-comandi) di `console` dicono cosa può fare:
 
 | Comando | Necessario per |
 |---|---|
 | `list_workloads`, `ps`, `history` | Tutto. Se ne manca uno, la console mostra il rifiuto al posto dei dati |
-| `commands` | Offrire Scale, Cancel e Run |
 | `stats` | Processo, CPU e memoria delle repliche. Senza, quelle celle restano vuote e la pagina spiega perché |
 | `get_manifest` | Le impostazioni di un workload e la pagina Manifest |
 | `agent_classes` | Le pagine Agents e il link da un workload alla sua classe. Senza, le pagine dicono cosa consentire |
@@ -582,10 +580,19 @@ qualsiasi client:
 | `run_job` | Run e Run again |
 | `apply_manifest` | Anteprima e applicazione nella pagina Manifest |
 
-Ogni preset li consente tutti tranne gli ultimi cinque. Questi sono nel preset `development`, e sono
-consentiti quando `allowed_commands` non è impostato. Un orchestrator avviato da un manifest usa il
-preset `production` per impostazione predefinita, quindi i log e queste modifiche richiedono
-`allow: development` in `orchestrator.commands`.
+Ogni preset li consente tutti tranne gli ultimi cinque, che sono in `development`. **Gli ultimi
+quattro modificano qualcosa, quindi la console li ha solo se la [nomini](/it/cli/configuration#i-client-che-non-nomini)**:
+
+```yaml
+orchestrator:
+  commands:
+    allow:
+      cli: development
+      console: development
+```
+
+In Python è `allowed_commands={"cli": "development", "console": "development"}`. Per leggere solo
+i log non serve nominarla: basta `allow: development`, oppure un `allowed_commands` non impostato.
 La console non usa `history-stats`.
 
 ### Limiti
@@ -618,8 +625,8 @@ La console non usa `history-stats`.
 `/manifest` mostra Deployment, Job, ConfigMap, Service, Route e slot worker dell'orchestrator, e li
 modifica senza riavvio. Funziona allo stesso modo sia che l'abbia avviato
 [`pyorchestrate run`](/it/cli/configuration#eseguire-un-manifest-yaml) sia che l'abbia avviato un
-programma Python. Installa anche l'extra `manifest` e consenti le modifiche. Deve consentirle anche
-l'orchestrator: in un manifest, `orchestrator.commands` richiede `allow: development`.
+programma Python. Installa anche l'extra `manifest` e consenti le modifiche. Deve consentirle alla
+console anche l'orchestrator, [nominandola](#permessi-richiesti).
 
 <CodeGroup>
 
@@ -871,7 +878,7 @@ curl http://127.0.0.1:8000/api/console
 | `can_run` | `--allow-control` è impostato e l'orchestrator consente `run_job` |
 | `can_invoke` | `--allow-control` è impostato e l'orchestrator consente `invoke` |
 | `can_invoke_side_effects` | Come sopra, e l'orchestrator consente `invoke-control` |
-| `read_only` | Perché il client non dovrebbe offrire modifiche: manca `--allow-control`, oppure i [permessi dei comandi](/it/cli/configuration#permessi-dei-comandi) dell'orchestrator non consentono nessuno dei tre comandi, o non consentono `commands`. `null` quando è possibile almeno una modifica |
+| `read_only` | Perché il client non dovrebbe offrire modifiche: manca `--allow-control`, oppure i [permessi dei comandi](/it/cli/configuration#permessi-dei-comandi) dell'orchestrator non consentono alla console nessuno dei tre comandi. `null` quando è possibile almeno una modifica |
 
 Un orchestrator che non consente il comando `commands` non dice cos'altro consente, quindi ogni
 indicatore è `false`, anche se una richiesta verrebbe accettata.
@@ -955,7 +962,7 @@ falliscono. Il loro stato segnala il fallimento:
 | Stato | Significato |
 |---|---|
 | `400` | Lo YAML o il manifest non è valido. Un errore YAML riporta riga e colonna |
-| `403` | Il server è in esecuzione senza `--allow-control`, o l'orchestrator non consente il comando |
+| `403` | Il server è in esecuzione senza `--allow-control`, o l'orchestrator non consente il comando alla console |
 | `409` | Il manifest non si può applicare nella situazione attuale: nel frattempo qualcosa è cambiato o l'orchestrator è stato riavviato, una rimozione non è stata confermata, o un campo richiede un riavvio |
 | `422` | Il corpo della richiesta non ha la forma attesa |
 | `501` | L'extra `manifest` non è installato |

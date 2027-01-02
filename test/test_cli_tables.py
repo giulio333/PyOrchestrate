@@ -8,6 +8,7 @@ from PyOrchestrate import AgentTemplate, DeploymentSpec, JobSpec, Orchestrator
 from PyOrchestrate._cli_screen import plain_text
 from PyOrchestrate._cli_tables import renderable, workload_state
 from PyOrchestrate.agent import BaseThreadAgent
+from PyOrchestrate.core.permissions import CommandPermissions
 from PyOrchestrate.core.utilities.command_handler import CommandHandler
 from test.test_agent_classes_command import running
 from test.test_workload_lifecycle import wait_for
@@ -113,9 +114,24 @@ def test_ps_has_whole_names_and_one_state(engine):
     assert cells(text, "export")[-1] == "Running"
 
 
-def test_commands_marks_what_is_refused(engine):
-    handler = CommandHandler(engine, allowed_commands={"ps", "commands"})
-    text = plain_text(renderable("commands", handler.execute_command("commands", [])))
+def test_commands_has_a_column_for_each_client(engine):
+    handler = CommandHandler(engine, {"cli": {"ps", "shutdown"}, "mcp": {"ps"}})
+    answer = handler.execute_command("commands", [])
+    lines = plain_text(renderable("commands", answer)).splitlines()
+
+    assert lines[0] == "Commands allowed"
+    assert lines[2].split() == ["CLI", "CONSOLE", "MCP"]
+    rows = {line.split()[0]: line.split()[1:] for line in lines[3:]}
+    assert rows["ps"] == ["✓", "✓", "✓"]
+    assert rows["shutdown"] == ["✓", "✕", "✕"]
+    assert rows["scale_workload"] == ["✕", "✕", "✕"]
+    assert list(rows) == sorted(CommandPermissions.ALL_COMMANDS)
+
+
+def test_commands_of_an_earlier_orchestrator_is_a_list(engine):
+    answer = CommandHandler(engine, {"ps"}).execute_command("commands", [])
+    del answer["clients"], answer["client"]
+    text = plain_text(renderable("commands", answer))
 
     assert text.splitlines()[0] == "2 of 21 commands allowed"
     assert "✓ ps" in text and "✕ shutdown" in text

@@ -283,8 +283,8 @@ def test_table_output_reports_why_a_command_failed(cli_response):
 def test_stats_reports_why_the_orchestrator_refused_the_command(orchestrator, capfd):
     """Every `stats` failure printed `Error: Unknown error`: it read `message`.
 
-    The reason travels under `error`, so the one thing the user needed -- which
-    commands are allowed -- was the one thing dropped.
+    The reason travels under `error`, so the one thing the user needed -- that it is
+    not allowed, and where to change it -- was the one thing dropped.
     """
     handler = CommandHandler(orchestrator, allowed_commands={"ps"})
     command = StatsCommand(ProtocolClient(handler), OutputFormatter())
@@ -292,7 +292,7 @@ def test_stats_reports_why_the_orchestrator_refused_the_command(orchestrator, ca
     command.execute(argparse.Namespace(interval=1.0))
 
     assert (
-        "Error: Command 'stats' is not allowed. Allowed commands: ps"
+        "Error: Command 'stats' is not allowed for the CLI. Name 'cli' in"
         in capfd.readouterr().out
     )
 

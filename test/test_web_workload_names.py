@@ -18,7 +18,7 @@ def path(name: str) -> str:
 
 @pytest.mark.parametrize("name", [SLASHED, LIKE_A_ROUTE, "a/cancel"])
 def test_a_name_with_a_slash_is_reached(name):
-    with running() as engine:
+    with running({"console": "development"}) as engine:
         engine.apply(DeploymentSpec(name, AgentTemplate(Finite), 0))
         address = engine.config.command_zmq_address
         with web(address, allow_control=True) as client:
@@ -32,7 +32,7 @@ def test_a_name_with_a_slash_is_reached(name):
 
 
 def test_a_job_with_a_slash_is_cancelled():
-    with running() as engine:
+    with running({"console": "development"}) as engine:
         engine.apply(JobSpec(SLASHED, AgentTemplate(Finite)))
         with web(engine.config.command_zmq_address, allow_control=True) as client:
             response = client.post(f"{path(SLASHED)}/cancel")
@@ -43,7 +43,7 @@ def test_a_job_with_a_slash_is_cancelled():
 
 @pytest.mark.parametrize("name", [SLASHED, "a/run", "run"])
 def test_a_job_with_a_slash_runs_again(name):
-    with running() as engine:
+    with running({"console": "development"}) as engine:
         first = engine.apply(JobSpec(name, AgentTemplate(Finite)))
         wait_for(lambda: engine.workload(name).result is not None)
         with web(engine.config.command_zmq_address, allow_control=True) as client:
@@ -56,7 +56,7 @@ def test_a_job_with_a_slash_runs_again(name):
 
 
 def test_the_other_routes_still_answer():
-    with running() as engine:
+    with running({"console": "development"}) as engine:
         engine.apply(DeploymentSpec("plain", AgentTemplate(Finite), 0))
         with web(engine.config.command_zmq_address, allow_control=True) as client:
             listed = client.get("/api/workloads")

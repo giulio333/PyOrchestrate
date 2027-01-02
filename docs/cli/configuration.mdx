@@ -28,7 +28,7 @@ The same settings can go in an `Orchestrator.Config(...)`, passed to `Orchestrat
 |---|---|---|---|
 | `enable_command_interface` | `bool` | `True` | Enable the external command interface |
 | `command_zmq_address` | `str` | `"tcp://127.0.0.1:5555"` | Address on which the orchestrator binds its ZeroMQ ROUTER socket. Loopback by default, so only this machine reaches it |
-| `allowed_commands` | `set[str]`, preset `str`, or `None` | `None` | Restrict accepted commands; `None` allows every command |
+| `allowed_commands` | preset `str`, `set[str]`, a dictionary of them by client, or `None` | `None` | What each client may do, see [Command Permissions](#command-permissions) |
 | `run_mode` | `RunMode` | `RunMode.STOP_ON_EMPTY` | Decide whether the orchestrator exits when no work remains |
 | `history_max_events` | `int` | `5000` | Event history capacity |
 | `history_max_calls` | `int` | `5000` | How many [calls to the Services](/learn/agents/capabilities#history) the history keeps, apart from the other events; `0` records none |
@@ -56,10 +56,12 @@ version: 1
 
 orchestrator:
   maxWorkers: 3
-  # Lets the pyorchestrate CLI inspect and change it while it runs.
+  # Lets the pyorchestrate CLI and the web console inspect and change it while it runs.
   commands:
     port: 5555
-    allow: development
+    allow:
+      cli: development
+      console: development
 
 # Values shared by several Deployments.
 configMaps:
@@ -195,7 +197,7 @@ replicas, the attempts and when it starts:
 ```yaml
 version: 1
 orchestrator:
-  commands: {allow: development}
+  commands: {allow: {cli: development, console: development}}
 jobs:
   download:
     agent: Download
@@ -210,8 +212,9 @@ jobs:
 - To correct a Job, change the file and [apply it](#apply-changes). **That never starts
   a Job that is already there**: its next run uses the new settings.
 - `run` stays up when the Jobs have ended, also with a file of Jobs only.
-- Running a Job needs the `run_job` command, which `allow: development` permits. When
-  nobody could run the `manual` Jobs of the file, `run` names them on stderr and goes on.
+- Running a Job needs the `run_job` command, which `development` permits to the
+  [client that has it](#command-permissions). When nobody could run the `manual` Jobs of the
+  file, `run` names them on stderr and goes on.
 - The replicas must leave a worker slot free. `validate` and `run` refuse a file whose
   Deployments take them all, because its Jobs would wait forever.
 - A name is of a Deployment or of a Job. To move it to the other section, remove it
@@ -261,7 +264,7 @@ For a Job the last column says what happens to it: `starts now`, `waits to be ru
 `depends on db and migrate`, or `depends on nothing`, and for a changed `description`
 `description changed` or `description removed`.
 
-`apply` needs `orchestrator.commands` with `allow: development`; the default
+`apply` needs `development` for `cli` under `orchestrator.commands.allow`; the default
 `production` preset refuses it. It does not take `--agents`: the running process
 checks the file with the agent classes it already has. Changes to the
 agents' **code** need a restart. The
@@ -314,7 +317,7 @@ file again to finish.
 ### Orchestrators Started from Python
 
 `apply` also works on an orchestrator started by a Python program, when its
-[command permissions](#command-permissions) allow `apply_manifest`: the default
+[command permissions](#command-permissions) allow `apply_manifest` to `cli`: the default
 `allowed_commands=None` does. The file can name the classes of the Deployments and Jobs
 the program has applied, as `Class` or `module.Class`. When two of them share a name, use
 `module.Class`.
@@ -364,7 +367,7 @@ computes a field from another, such as a URL from a host, compute it in the agen
 | `orchestrator.maxWorkers` | Worker slots, `5` by default. The replicas of all Deployments must fit, with one slot left when there are Jobs |
 | `orchestrator.commands` | Opens the [command interface](#command-permissions) on `127.0.0.1` for the CLI, the web interface and the MCP server. Without this section it is closed |
 | `orchestrator.commands.port` | `5555` by default, the port the CLI connects to |
-| `orchestrator.commands.allow` | Permission preset, `production` by default. `development` also allows [`apply`](#apply-changes), `scale`, `cancel`, `run-job`, `shutdown` and capabilities with side effects |
+| `orchestrator.commands.allow` | A preset, or one for each of `cli`, `console` and `mcp`: see [Command Permissions](#command-permissions). `production` by default. `development` also allows [`apply`](#apply-changes), `scale`, `cancel`, `run-job`, `shutdown` and capabilities with side effects |
 | `orchestrator.logger` | The orchestrator's own [log](/learn/config_and_validation#logging): `level`, `DEBUG` by default, and `filename`. It does not set the level of the agents |
 | `orchestrator.logs.collectLevel` | Lowest level collected of what the agents write, `DEBUG` by default, for [reading the logs from a client](/learn/config_and_validation#read-the-logs-from-a-client). It does not change their files |
 | `configMaps.NAME` | JSON-compatible settings by key, to share between Deployments and Jobs. Keep secrets out of it |
@@ -417,14 +420,36 @@ pyorchestrate status --socket tcp://192.0.2.10:5555
 ```
 
 <Warning title="No transport authentication">
-The command interface does not add authentication or encryption to ZeroMQ. Any client that reaches the port can run every command in `allowed_commands` — `shutdown`, `apply_manifest`, `scale_workload`, `cancel_job` and `run_job` included — read the configuration values `get_manifest` returns, and through `invoke` call every capability of the Services, those with side effects too when `invoke-control` is allowed. Do not expose it to an untrusted network: prefer the default loopback binding, and back a wider one with firewall rules, a private network and restrictive command permissions. The orchestrator logs a warning at startup whenever the address it binds is reachable from other hosts.
+The command interface does not add authentication or encryption to ZeroMQ. Any program that reaches the port can claim to be the CLI and run every command allowed to it — `shutdown`, `apply_manifest`, `scale_workload`, `cancel_job` and `run_job` included — read the configuration values `get_manifest` returns, and through `invoke` call every capability of the Services, those with side effects too when `invoke-control` is allowed. Do not expose it to an untrusted network: prefer the default loopback binding, and back a wider one with firewall rules, a private network and restrictive command permissions. The orchestrator logs a warning at startup whenever the address it binds is reachable from other hosts.
 </Warning>
 
 ## Command Permissions
 
-The permissions are enforced by the orchestrator on every request, whichever client sends it: the CLI, the [web interface](/cli/web-interface) and the [MCP server](/cli/mcp-server) are all subject to the same `allowed_commands`.
+`allowed_commands` says what each client may do, and the orchestrator checks it on every request. The clients are `cli`, `console`, which is the [web interface](/cli/web-interface), and `mcp`, the [MCP server](/cli/mcp-server):
 
-`allowed_commands=None` enables every registered command. You can instead use a predefined preset:
+```python
+orchestrator = Orchestrator(
+    command_zmq_address="tcp://127.0.0.1:5555",
+    allowed_commands={
+        "cli": "development",
+        "console": "development",
+        "mcp": "production",
+    },
+)
+```
+
+In a [manifest](#run-from-a-yaml-manifest) it is `allow`:
+
+```yaml
+orchestrator:
+  commands:
+    allow:
+      cli: development
+      console: development
+      mcp: production
+```
+
+The value of a client is a preset:
 
 | Preset | Intended use |
 |---|---|
@@ -433,21 +458,45 @@ The permissions are enforced by the orchestrator on every request, whichever cli
 | `"read_only"` | The same as `"production"` |
 | `"monitoring"` | Status, statistics, agent classes, connections, reported state, history, command inspection and the list of capabilities, without calling them |
 
-```python
-orchestrator = Orchestrator(
-    command_zmq_address="tcp://127.0.0.1:5555",
-    allowed_commands="monitoring",
-)
-```
-
-Or provide an explicit set:
+In Python it can also be a set of commands:
 
 ```python
 orchestrator = Orchestrator(
     command_zmq_address="tcp://127.0.0.1:5555",
-    allowed_commands={"ps", "status", "commands"},
+    allowed_commands={"cli": {"ps", "status"}, "mcp": "monitoring"},
 )
 ```
+
+### Clients you do not name
+
+- **`console` and `mcp`** can look, and not change anything. They have what `cli` has, without
+  `scale_workload`, `cancel_job`, `run_job`, `apply_manifest`, `shutdown` and `invoke-control`.
+- **`cli`** has every command in Python, and `production` in a manifest.
+
+A single value is the one of `cli`: `allowed_commands="development"` is the same as
+`{"cli": "development"}`. Your scripts that use [`request`](/api/client) have the permissions
+of `cli` too.
+
+| `allowed_commands` | CLI and scripts | Web console | MCP server |
+|---|---|---|---|
+| `None` (default) | everything | everything, without changes | everything, without changes |
+| `"development"` | everything | everything, without changes | everything, without changes |
+| `"production"` | `production` | `production` | `production` |
+| `"monitoring"` | `monitoring` | `monitoring` | `monitoring` |
+| `{"console": "development"}` | everything | everything | everything, without changes |
+| `{"cli": "production", "console": "development"}` | `production` | everything | `production` |
+
+Check the result while the orchestrator runs:
+
+```bash
+pyorchestrate commands
+```
+
+**This protects from mistakes, not from an attack.** The name of a client is written by the
+code of the CLI, of the console and of the MCP server, so whoever uses them cannot change it.
+A program that reaches the port can claim to be any of them.
+
+### Commands
 
 The available command names are:
 
@@ -477,26 +526,20 @@ run_job
 <Warning>
 `logs` gives what the agents write with their logger, which may be confidential. With
 `allowed_commands=None`, the default, every client that reaches the command interface can read
-it. Choose another preset or a set without `logs` to keep it to the log files: then nothing is
-collected.
+it. To keep it to the log files, give `logs` to no client, as with another preset: then nothing
+is collected.
 </Warning>
 
-The set also accepts `invoke-control`, which is a permission rather than a command: together with `invoke` it allows calling the capabilities declared with side effects. `None` includes it. See [Capabilities — Permissions](/learn/agents/capabilities#permissions).
+`commands` is always allowed, even to a client whose set does not name it: it tells what the client may do.
 
-Any other name in the set raises `ValueError` when you create the orchestrator.
+A set also accepts `invoke-control`, which is a permission rather than a command: together with `invoke` it allows calling the capabilities declared with side effects. See [Capabilities — Permissions](/learn/agents/capabilities#permissions).
 
-Unknown names in a custom set are ignored. Passing a list is invalid; use a `set`.
+A command, a preset or a client that does not exist raises `ValueError` when you create the orchestrator. So does a list: use a `set`.
 
 Two permissions reach further than their name. `get_manifest`, which every preset
 allows, gives the `Config` values of the Deployments and Jobs of the manifest, and those
 of any other Job when it is asked for by name. `apply_manifest` can start work without
 `scale_workload` or `run_job`: more replicas, or a new Job with `start: auto`.
-
-Inspect the effective permissions at runtime:
-
-```bash
-pyorchestrate commands
-```
 
 ## Long-Running Orchestrators
 
@@ -644,7 +687,7 @@ Inspect the effective permission set:
 pyorchestrate commands
 ```
 
-Then update `allowed_commands` if the operation should be permitted.
+Then update `allowed_commands` if the operation should be permitted. For the web console and the MCP server, [name the client](#clients-you-do-not-name).
 
 ### Address already in use
 

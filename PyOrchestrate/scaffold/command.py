@@ -92,7 +92,8 @@ def _choose(args: argparse.Namespace) -> tuple[Path, ProjectOptions]:
             f"Expose the agent over HTTP, on http://127.0.0.1:{GATEWAY_PORT}?", False
         )
     allow = args.allow or ask.choice(
-        "What may the CLI and the web console do?", _PERMISSIONS
+        "What may the CLI do? The web console and AI can only look until you name them",
+        _PERMISSIONS,
     )
     full = args.full
     if full is None:

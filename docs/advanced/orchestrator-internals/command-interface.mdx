@@ -12,7 +12,7 @@ title: CommandInterface
 |---|---|
 | Transport | [`CommandServer`](/advanced/utilities/message-transport#the-channel-of-the-commands), a ZeroMQ ROUTER socket |
 | Request handling | `CommandHandler.execute_command_msg()`, in the socket thread; `CapabilityBroker` for `invoke` |
-| Permission checks | `CommandPermissions` and `allowed_commands` |
+| Permission checks | `ClientPermissions`, from `allowed_commands` |
 | Response protocol | Structured `ServiceMessage` command responses |
 | Error history | Failed interface operations are recorded as `CLI_ERROR` events |
 | Lifecycle | Started and stopped with the orchestrator channel handlers |
@@ -47,7 +47,7 @@ orchestrator = Orchestrator(
 |---|---|---|
 | `enable_command_interface` | `True` | Create and start the external command interface |
 | `command_zmq_address` | `"tcp://127.0.0.1:5555"` | ROUTER bind address, loopback-only by default |
-| `allowed_commands` | `None` | Preset name, explicit command set, or all commands |
+| `allowed_commands` | `None` | Preset name or explicit command set, one for each client or a single one |
 
 The command interface starts during `Orchestrator` initialization and stops during orchestrator shutdown. `stop()` ends the polling thread before closing the ROUTER socket, and the same [shutdown rules as the router's handler](/advanced/orchestrator-internals/message-router#shutdown-of-the-polling-thread) apply to an interface nobody stopped.
 
@@ -183,7 +183,7 @@ The answer is:
 | Code | When |
 |---|---|
 | `400` | A filter is unknown or makes no sense |
-| `403` | `logs` is not among the `allowed_commands` |
+| `403` | `logs` is not among the commands of the client |
 | `409` | This orchestrator is inside a pool, and the one that runs the pool collects the lines |
 | `503` | `start()` was not called yet, or the port for the lines could not be opened |
 
@@ -328,6 +328,12 @@ attempts. A stop request keeps the slot reserved until the observed exit.
 `shutdown` closes admissions and wakes any caller in `join()` to finish
 teardown. See [Runtime Commands](/cli/runtime-commands) for response payloads.
 
+## Permissions
+
+Each request is checked with the permissions of the client that sends it, which its `sender` tells: `web_interface` is `console`, `mcp_server` is `mcp`, and any other is `cli`. Nothing proves who the sender is. `ClientPermissions` computes the commands of the three when the orchestrator is created, by [the rules of `allowed_commands`](/cli/configuration#command-permissions). The same answer holds for `invoke-control`, for `writable` in `get_manifest` and for `allowed` in `status`. The logs are collected when at least one client has `logs`.
+
+`commands` is always allowed. It answers for the client that asks, named in `client`, and has the commands of each one in `clients`. An orchestrator whose answer has no `client` is of an earlier version, and has one set of commands for everybody.
+
 ## Permission Presets
 
 `CommandPermissions` provides four presets:
@@ -390,15 +396,15 @@ orchestrator = Orchestrator(
 )
 ```
 
-Or an explicit set:
+Or an explicit set, or one value for each client:
 
 ```python
 orchestrator = Orchestrator(
-    allowed_commands={"ps", "status", "commands"},
+    allowed_commands={"cli": {"ps", "status"}, "mcp": "monitoring"},
 )
 ```
 
-`None` allows all registered commands, `invoke-control` included. Lists are not accepted, and a set with an unknown name raises `ValueError` when the orchestrator is created, before its plugins start.
+`None` allows all registered commands to `cli`, `invoke-control` included. Lists are not accepted, and an unknown command, preset or client raises `ValueError` when the orchestrator is created, before its plugins start.
 
 ## Request Protocol
 
@@ -494,7 +500,7 @@ The command transport does not add authentication or encryption, so whoever reac
 
 1. use a trusted private network;
 2. restrict the port with firewall rules;
-3. configure a restrictive `allowed_commands` preset or set;
+3. give `cli` a restrictive preset or set in `allowed_commands`, as anyone can claim to be it;
 4. avoid exposing the ROUTER socket directly to the public internet.
 
 Web authentication protects HTTP access to `pyorchestrate-web`; it does not authenticate direct ZeroMQ clients.

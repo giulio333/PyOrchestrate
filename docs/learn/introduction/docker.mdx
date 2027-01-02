@@ -101,9 +101,19 @@ mount it under `app`, as in `volumes: ["./data:/app/data"]`.
 `127.0.0.1` in `compose.yaml` keeps the two ports on this computer. Without it, every
 machine that reaches this one can use them.
 
-The console is at `http://127.0.0.1:8000`. To change the workloads from there, add
-`- --allow-control` to its `command`. It answers at addresses and at `localhost`: to open it
-with another name, add `- --allowed-host=server.example.com` too.
+The console is at `http://127.0.0.1:8000`. It answers at addresses and at `localhost`: to
+open it with another name, add `- --allowed-host=server.example.com` to its `command`.
+
+To change the workloads from there, add `- --allow-control` to its `command`, and
+[name the console](/cli/configuration#clients-you-do-not-name) in `orchestrator.yaml`:
+
+```yaml
+orchestrator:
+  commands:
+    allow:
+      cli: development
+      console: development
+```
 
 The console, the CLI and the MCP server need the `commands` section in
 `orchestrator.yaml`, with port 5555, as `create` writes it. With another port, add

@@ -41,4 +41,7 @@ After one of these changes, restart the project.
 - **Add an agent:** write it in a new file of `agents/`, import it in
   `agents/__init__.py` and add it to `$entry`.
 - **Change the port:** set another one in `$entry`$new_port.
-- **Change what the commands may do:** set $allow_field in `$entry`.
+- **Change what the commands may do:** set $allow_field in `$entry`. The web console can
+  only look. To change things from it too, write
+  `$allow_console`
+  and start it with `pyorchestrate-web --allow-control`.

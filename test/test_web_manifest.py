@@ -34,7 +34,9 @@ def web(address, **config) -> TestClient:
 
 
 @contextmanager
-def started(source: str = "manifest", label: str = "own") -> Iterator[Orchestrator]:
+def started(
+    source: str = "manifest", label: str = "own", console: str = "development"
+) -> Iterator[Orchestrator]:
     """An orchestrator at generation 1, admitted by a manifest or by a program."""
     release.set()
     document = deepcopy(DOCUMENT)
@@ -47,6 +49,7 @@ def started(source: str = "manifest", label: str = "own") -> Iterator[Orchestrat
             command_zmq_address=f"tcp://127.0.0.1:{free_port()}",
             max_workers=manifest.max_workers,
             gateway=manifest.gateway,
+            allowed_commands={"console": console},
         )
     )
     try:
@@ -392,15 +395,15 @@ def test_the_console_is_packaged(tmp_path):
     assert f"{app}/THIRD_PARTY_LICENSES.txt" in names
 
 
-def test_control_also_needs_the_permission_of_the_orchestrator(engine, monkeypatch):
-    handler = engine.command_interface.command_handler
-    monkeypatch.setattr(handler, "allowed_commands", {"get_manifest", "commands"})
-    with web(engine.config.command_zmq_address, allow_control=True) as client:
-        state = read(client)
-        assert state["can_apply"] is False
-        assert "allow: development" in state["read_only"]
-    with web(engine.config.command_zmq_address) as client:
-        assert "--allow-control" in read(client)["read_only"]
+def test_control_also_needs_the_permission_of_the_orchestrator():
+    with started(console="production") as engine:
+        address = engine.config.command_zmq_address
+        with web(address, allow_control=True) as client:
+            state = read(client)
+            assert state["can_apply"] is False
+            assert "console: development" in state["read_only"]
+        with web(address) as client:
+            assert "--allow-control" in read(client)["read_only"]
 
 
 def test_a_slow_preview_is_not_a_missing_orchestrator(engine, monkeypatch):

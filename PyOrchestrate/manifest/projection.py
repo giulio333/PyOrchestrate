@@ -15,7 +15,7 @@ from PyOrchestrate.core.orchestrator.orchestrator import (
     RunMode,
 )
 from PyOrchestrate.core.orchestrator.resources import Resources
-from PyOrchestrate.core.utilities.command_handler import CommandPermissions
+from PyOrchestrate.core.permissions import CLIENTS, ClientValue, CommandPermissions
 from PyOrchestrate.core.workloads.config_map import (
     ConfigMapRef,
     PreparedConfigMap,
@@ -75,15 +75,26 @@ def commands_of(config: OrchestratorConfig) -> CommandsConfig | None:
     address = _LOCAL_ADDRESS.fullmatch(config.command_zmq_address)
     if not config.enable_command_interface or address is None:
         return None
-    allowed = config.allowed_commands
-    if allowed is None:
-        allowed = CommandPermissions.ALL_COMMANDS
+    port, allowed = int(address[1]), config.allowed_commands
+    if not isinstance(allowed, Mapping):
+        preset = _preset_of(allowed)
+        return None if preset is None else CommandsConfig(port, preset)
+    # Always with `cli`: without it a manifest would allow it less than a Config.
+    named = [client for client in CLIENTS if client == "cli" or client in allowed]
+    found = {client: _preset_of(allowed.get(client)) for client in named}
+    presets = {client: preset for client, preset in found.items() if preset is not None}
+    return CommandsConfig(port, presets) if len(presets) == len(found) else None
+
+
+def _preset_of(allowed: ClientValue | None) -> str | None:
+    """Return the preset that says the same as a value, None if there is none."""
     if isinstance(allowed, str):
-        return CommandsConfig(int(address[1]), allowed.lower())
-    for preset in _PRESETS:
-        if CommandPermissions.get_preset(preset) == allowed:
-            return CommandsConfig(int(address[1]), preset)
-    return None
+        return allowed.lower()
+    commands = CommandPermissions.ALL_COMMANDS if allowed is None else allowed
+    return next(
+        (name for name in _PRESETS if CommandPermissions.get_preset(name) == commands),
+        None,
+    )
 
 
 def _name_agents(
@@ -316,7 +327,11 @@ def project(
     code_only = _settings_in_code(config, commands, logger, collect_level)
     orchestrator: _Document = {"maxWorkers": resources.max_workers}
     if commands is not None:
-        orchestrator["commands"] = {"port": commands.port, "allow": commands.allow}
+        allow = commands.allow
+        orchestrator["commands"] = {
+            "port": commands.port,
+            "allow": allow if isinstance(allow, str) else dict(allow),
+        }
     if logger is not None:
         section: dict[str, str] = {"level": logger.level}
         if logger.filename:

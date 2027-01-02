@@ -5,7 +5,8 @@ orchestrator:
   # Lets the CLI and the web console connect, from this machine only.
   commands:
     port: $port
-    # development, production or monitoring: what they may do.
+    # development, production or monitoring: what the CLI may do. The web console can
+    # only look until it is named here: {cli: $allow, console: development}
     allow: $allow
 
 $workload$gateway

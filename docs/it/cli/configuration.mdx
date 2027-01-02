@@ -27,7 +27,7 @@ Le stesse impostazioni si possono mettere in una `Orchestrator.Config(...)`, da 
 |---|---|---|---|
 | `enable_command_interface` | `bool` | `True` | Abilita l'interfaccia di comando esterna |
 | `command_zmq_address` | `str` | `"tcp://127.0.0.1:5555"` | Indirizzo su cui l'orchestrator fa il bind del suo socket ZeroMQ ROUTER. Per impostazione predefinita è quello di loopback, quindi lo raggiunge solo questa macchina |
-| `allowed_commands` | `set[str]`, preset `str` o `None` | `None` | Limita i comandi accettati; `None` li consente tutti |
+| `allowed_commands` | preset `str`, `set[str]`, un dizionario con uno di questi per client, o `None` | `None` | Cosa può fare ogni client, vedi [Permessi dei comandi](#permessi-dei-comandi) |
 | `run_mode` | `RunMode` | `RunMode.STOP_ON_EMPTY` | Decide se l'orchestrator termina quando non resta lavoro |
 | `history_max_events` | `int` | `5000` | Capacità dello storico degli eventi |
 | `history_max_calls` | `int` | `5000` | Quante [chiamate ai Service](/it/learn/agents/capabilities#storico) conserva lo storico, a parte dagli altri eventi; con `0` non vengono registrate |
@@ -56,10 +56,12 @@ version: 1
 
 orchestrator:
   maxWorkers: 3
-  # Lets the pyorchestrate CLI inspect and change it while it runs.
+  # Lets the pyorchestrate CLI and the web console inspect and change it while it runs.
   commands:
     port: 5555
-    allow: development
+    allow:
+      cli: development
+      console: development
 
 # Values shared by several Deployments.
 configMaps:
@@ -196,7 +198,7 @@ delle repliche, i tentativi e quando parte:
 ```yaml
 version: 1
 orchestrator:
-  commands: {allow: development}
+  commands: {allow: {cli: development, console: development}}
 jobs:
   download:
     agent: Download
@@ -211,8 +213,9 @@ jobs:
 - Per correggere un Job, cambia il file e [applicalo](#applicare-le-modifiche). **Questo non
   fa mai partire un Job che c'è già**: la sua prossima esecuzione usa le nuove impostazioni.
 - `run` resta attivo quando i Job sono finiti, anche con un file di soli Job.
-- Per eseguire un Job serve il comando `run_job`, consentito da `allow: development`. Se
-  nessuno potrebbe eseguire i Job `manual` del file, `run` li elenca su stderr e prosegue.
+- Per eseguire un Job serve il comando `run_job`, che `development` consente al
+  [client che lo ha](#permessi-dei-comandi). Se nessuno potrebbe eseguire i Job `manual` del
+  file, `run` li elenca su stderr e prosegue.
 - Le repliche devono lasciare libero uno slot worker. `validate` e `run` rifiutano un file i
   cui Deployment li occupano tutti, perché i suoi Job aspetterebbero per sempre.
 - Un nome è di un Deployment o di un Job. Per spostarlo nell'altra sezione, rimuovilo con un
@@ -263,7 +266,7 @@ esecuzione) o `stops the current run` (ferma quella in corso). Per un `dependsOn
 dice `depends on db and migrate`, o `depends on nothing` (non dipende da nulla), e per una
 `description` cambiata `description changed` o `description removed` (tolta).
 
-`apply` richiede `orchestrator.commands` con `allow: development`; il preset predefinito
+`apply` richiede `development` per `cli` in `orchestrator.commands.allow`; il preset predefinito
 `production` lo rifiuta. Non accetta `--agents`: il processo in esecuzione controlla il
 file con le classi di agent che ha già. Le modifiche al **codice** degli agent richiedono
 un riavvio. L'[interfaccia web](/it/cli/web-interface#modificare-la-configurazione-in-esecuzione)
@@ -316,7 +319,7 @@ completare.
 ### Orchestrator avviati da Python
 
 `apply` funziona anche su un orchestrator avviato da un programma Python, quando i suoi
-[permessi dei comandi](#permessi-dei-comandi) consentono `apply_manifest`: il valore
+[permessi dei comandi](#permessi-dei-comandi) consentono `apply_manifest` a `cli`: il valore
 predefinito `allowed_commands=None` lo consente. Il file può indicare le classi dei
 Deployment e dei Job applicati dal programma, come `Class` o `module.Class`. Quando due di
 loro hanno lo stesso nome, usa `module.Class`.
@@ -366,7 +369,7 @@ altrimenti conserva il valore dell'host predefinito.
 | `orchestrator.maxWorkers` | Slot worker, `5` per impostazione predefinita. Devono bastare per le repliche di tutti i Deployment, con uno slot libero quando ci sono Job |
 | `orchestrator.commands` | Apre l'[interfaccia di comando](#permessi-dei-comandi) su `127.0.0.1` per la CLI, l'interfaccia web e il server MCP. Senza questa sezione resta chiusa |
 | `orchestrator.commands.port` | `5555` per impostazione predefinita, la porta a cui si connette la CLI |
-| `orchestrator.commands.allow` | Preset dei permessi, `production` per impostazione predefinita. `development` consente anche [`apply`](#applicare-le-modifiche), `scale`, `cancel`, `run-job`, `shutdown` e le capability con effetti collaterali |
+| `orchestrator.commands.allow` | Un preset, o uno per ciascuno tra `cli`, `console` e `mcp`: vedi [Permessi dei comandi](#permessi-dei-comandi). `production` per impostazione predefinita. `development` consente anche [`apply`](#applicare-le-modifiche), `scale`, `cancel`, `run-job`, `shutdown` e le capability con effetti collaterali |
 | `orchestrator.logger` | Il [log](/it/learn/config_and_validation#log) dell'orchestratore: `level`, `DEBUG` per impostazione predefinita, e `filename`. Non imposta il livello degli agent |
 | `orchestrator.logs.collectLevel` | Livello minimo raccolto di ciò che scrivono gli agent, `DEBUG` per impostazione predefinita, per [leggere i log da un client](/it/learn/config_and_validation#leggere-i-log-da-un-client). Non cambia i loro file |
 | `configMaps.NAME` | Impostazioni compatibili con JSON, per chiave, da condividere tra Deployment e Job. Non metterci segreti |
@@ -419,14 +422,36 @@ pyorchestrate status --socket tcp://192.0.2.10:5555
 ```
 
 <Warning title="Nessuna autenticazione del trasporto">
-L'interfaccia di comando non aggiunge autenticazione né cifratura a ZeroMQ. Qualsiasi client che raggiunge la porta può eseguire ogni comando in `allowed_commands`, compresi `shutdown`, `apply_manifest`, `scale_workload`, `cancel_job` e `run_job`, leggere i valori di configurazione restituiti da `get_manifest` e, tramite `invoke`, chiamare ogni capability dei Service, anche quelle con effetti collaterali quando `invoke-control` è consentito. Non esporla a una rete non fidata: preferisci il bind predefinito su loopback, e proteggine uno più ampio con regole di firewall, una rete privata e permessi dei comandi restrittivi. L'orchestrator scrive un avviso nel log all'avvio ogni volta che il suo indirizzo è raggiungibile da altri host.
+L'interfaccia di comando non aggiunge autenticazione né cifratura a ZeroMQ. Qualsiasi programma che raggiunge la porta può dichiararsi la CLI ed eseguire ogni comando che le è consentito, compresi `shutdown`, `apply_manifest`, `scale_workload`, `cancel_job` e `run_job`, leggere i valori di configurazione restituiti da `get_manifest` e, tramite `invoke`, chiamare ogni capability dei Service, anche quelle con effetti collaterali quando `invoke-control` è consentito. Non esporla a una rete non fidata: preferisci il bind predefinito su loopback, e proteggine uno più ampio con regole di firewall, una rete privata e permessi dei comandi restrittivi. L'orchestrator scrive un avviso nel log all'avvio ogni volta che il suo indirizzo è raggiungibile da altri host.
 </Warning>
 
 ## Permessi dei comandi
 
-I permessi vengono applicati dall'orchestrator a ogni richiesta, qualunque client la invii: la CLI, l'[interfaccia web](/it/cli/web-interface) e il [server MCP](/it/cli/mcp-server) sono tutti soggetti allo stesso `allowed_commands`.
+`allowed_commands` dice cosa può fare ogni client, e l'orchestrator lo controlla a ogni richiesta. I client sono `cli`, `console`, cioè l'[interfaccia web](/it/cli/web-interface), e `mcp`, il [server MCP](/it/cli/mcp-server):
 
-`allowed_commands=None` abilita ogni comando registrato. In alternativa puoi usare un preset:
+```python
+orchestrator = Orchestrator(
+    command_zmq_address="tcp://127.0.0.1:5555",
+    allowed_commands={
+        "cli": "development",
+        "console": "development",
+        "mcp": "production",
+    },
+)
+```
+
+In un [manifest](#eseguire-un-manifest-yaml) è `allow`:
+
+```yaml
+orchestrator:
+  commands:
+    allow:
+      cli: development
+      console: development
+      mcp: production
+```
+
+Il valore di un client è un preset:
 
 | Preset | Uso previsto |
 |---|---|
@@ -435,21 +460,45 @@ I permessi vengono applicati dall'orchestrator a ogni richiesta, qualunque clien
 | `"read_only"` | Uguale a `"production"` |
 | `"monitoring"` | Stato, statistiche, classi di agent, connessioni, stato riportato, storico, ispezione dei comandi ed elenco delle capability, senza poterle chiamare |
 
-```python
-orchestrator = Orchestrator(
-    command_zmq_address="tcp://127.0.0.1:5555",
-    allowed_commands="monitoring",
-)
-```
-
-Oppure indica un insieme esplicito:
+In Python può essere anche un insieme di comandi:
 
 ```python
 orchestrator = Orchestrator(
     command_zmq_address="tcp://127.0.0.1:5555",
-    allowed_commands={"ps", "status", "commands"},
+    allowed_commands={"cli": {"ps", "status"}, "mcp": "monitoring"},
 )
 ```
+
+### I client che non nomini
+
+- **`console` e `mcp`** possono guardare, ma non modificare nulla. Hanno ciò che ha `cli`, senza
+  `scale_workload`, `cancel_job`, `run_job`, `apply_manifest`, `shutdown` e `invoke-control`.
+- **`cli`** ha tutti i comandi in Python, e `production` in un manifest.
+
+Un valore unico è quello di `cli`: `allowed_commands="development"` equivale a
+`{"cli": "development"}`. Anche i tuoi script che usano [`request`](/api/client) hanno i
+permessi di `cli`.
+
+| `allowed_commands` | CLI e script | Console web | Server MCP |
+|---|---|---|---|
+| `None` (predefinito) | tutto | tutto, senza modifiche | tutto, senza modifiche |
+| `"development"` | tutto | tutto, senza modifiche | tutto, senza modifiche |
+| `"production"` | `production` | `production` | `production` |
+| `"monitoring"` | `monitoring` | `monitoring` | `monitoring` |
+| `{"console": "development"}` | tutto | tutto | tutto, senza modifiche |
+| `{"cli": "production", "console": "development"}` | `production` | tutto | `production` |
+
+Controlla il risultato mentre l'orchestrator è in esecuzione:
+
+```bash
+pyorchestrate commands
+```
+
+**Questo protegge dagli errori, non da un attacco.** Il nome di un client lo scrive il codice
+della CLI, della console e del server MCP, quindi chi li usa non può cambiarlo. Un programma
+che raggiunge la porta può dichiararsi uno qualsiasi di loro.
+
+### Comandi
 
 I nomi dei comandi disponibili sono:
 
@@ -479,26 +528,20 @@ run_job
 <Warning>
 `logs` restituisce ciò che gli agent scrivono con il loro logger, che può essere riservato. Con
 `allowed_commands=None`, il valore predefinito, può leggerlo ogni client che raggiunge
-l'interfaccia di comando. Scegli un altro preset o un insieme senza `logs` per lasciarlo solo
-nei file di log: in quel caso non viene raccolto nulla.
+l'interfaccia di comando. Per lasciarlo solo nei file di log non dare `logs` a nessun client, come
+con un altro preset: in quel caso non viene raccolto nulla.
 </Warning>
 
-L'insieme accetta anche `invoke-control`, che è un permesso e non un comando: insieme a `invoke` permette di chiamare le capability dichiarate con effetti collaterali. `None` lo comprende. Vedi [Permessi delle capability](/it/learn/agents/capabilities#permessi).
+`commands` è sempre consentito, anche a un client il cui insieme non lo nomina: dice cosa può fare quel client.
 
-Ogni altro nome nell'insieme genera `ValueError` quando crei l'orchestrator.
+Un insieme accetta anche `invoke-control`, che è un permesso e non un comando: insieme a `invoke` permette di chiamare le capability dichiarate con effetti collaterali. Vedi [Permessi delle capability](/it/learn/agents/capabilities#permessi).
 
-I nomi sconosciuti in un insieme personalizzato vengono ignorati. Passare una lista non è valido: usa un `set`.
+Un comando, un preset o un client che non esiste genera `ValueError` quando crei l'orchestrator. Lo stesso vale per una lista: usa un `set`.
 
 Due permessi arrivano più lontano del loro nome. `get_manifest`, che ogni preset consente,
 restituisce i valori della `Config` dei Deployment e dei Job del manifest, e quelli di
 qualsiasi altro Job quando lo chiedi per nome. `apply_manifest` può avviare lavoro senza
 `scale_workload` né `run_job`: altre repliche, o un nuovo Job con `start: auto`.
-
-Ispeziona i permessi in vigore durante l'esecuzione:
-
-```bash
-pyorchestrate commands
-```
 
 ## Orchestrator di lunga durata
 
@@ -646,7 +689,7 @@ Ispeziona i permessi in vigore:
 pyorchestrate commands
 ```
 
-Poi aggiorna `allowed_commands` se l'operazione deve essere consentita.
+Poi aggiorna `allowed_commands` se l'operazione deve essere consentita. Per la console web e il server MCP, [nomina il client](#i-client-che-non-nomini).
 
 ### Indirizzo già in uso
 

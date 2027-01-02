@@ -90,7 +90,7 @@ Usa il percorso assoluto del comando quando il client non eredita il `PATH` dell
 Per un progetto in un container, il client avvia lì il server: vedi
 [Docker](/it/learn/introduction/docker#collegare-applicazioni-ai).
 
-Usa `--allow-control` per esporre la modifica delle repliche dei Deployment, l'annullamento e la riesecuzione dei Job e le capability con effetti collaterali.
+Usa `--allow-control` per esporre la modifica delle repliche dei Deployment, l'annullamento e la riesecuzione dei Job e le capability con effetti collaterali. Anche l'orchestrator deve consentirli a `mcp`: vedi [Permessi](#permessi).
 
 ## Tool
 
@@ -141,9 +141,15 @@ Di solito i client MCP leggono l'elenco dei tool una sola volta, quando si conne
 
 ## Permessi
 
-`--allow-control` decide solo quali tool vengono elencati: quelli di controllo e le capability con effetti collaterali. Cosa è consentito lo decide sempre `allowed_commands` dell'orchestrator, la stessa impostazione che vale per la CLI e per l'interfaccia web: con il preset `production`, per esempio, `scale_workload`, `cancel_job` e `run_job` sono elencati, ma ogni chiamata restituisce `403: Command 'scale_workload' is not allowed`. Vedi [Permessi dei comandi](/it/cli/configuration#permessi-dei-comandi).
+`--allow-control` decide solo quali tool vengono elencati: quelli di controllo e le capability con effetti collaterali. Cosa è consentito lo decide sempre l'orchestrator, che lascia modificare qualcosa al server MCP solo se il suo `allowed_commands` [nomina `mcp`](/it/cli/configuration#i-client-che-non-nomini):
 
-Lo stesso vale per le capability con effetti collaterali: `--allow-control` le elenca, ma per chiamarne una serve anche `invoke-control` in `allowed_commands`. I preset `production` e `read_only` consentono `invoke` senza `invoke-control`, quindi lì un tool di questo tipo risponde `403`; il valore predefinito, `allowed_commands=None`, li consente entrambi. Vedi [Permessi delle capability](/it/learn/agents/capabilities#permessi).
+```python
+allowed_commands={"cli": "development", "mcp": "development"}
+```
+
+Senza il nome, `scale_workload`, `cancel_job` e `run_job` sono elencati, ma ogni chiamata restituisce `403: Command 'scale_workload' is not allowed for the MCP server`. In un manifest lo stesso va in `orchestrator.commands.allow`. Vedi [Permessi dei comandi](/it/cli/configuration#permessi-dei-comandi).
+
+Lo stesso vale per le capability con effetti collaterali: `--allow-control` le elenca, ma per chiamarne una serve anche `invoke-control` tra i comandi di `mcp`. I preset `production` e `read_only` consentono `invoke` senza `invoke-control`, e così il valore predefinito, quindi lì un tool di questo tipo risponde `403`; `"mcp": "development"` li consente entrambi. Vedi [Permessi delle capability](/it/learn/agents/capabilities#permessi).
 
 <Warning title="Solo per uso locale">
 L'interfaccia di comando non autentica i client. Mantieni l'orchestrator su `127.0.0.1`, esegui il server MCP sulla stessa macchina e limita `allowed_commands` quando il modello deve solo osservare.

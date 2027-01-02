@@ -101,9 +101,19 @@ rimuove, e anche un avvio con il codice cambiato. Per conservare una cartella, m
 `127.0.0.1` in `compose.yaml` riserva le due porte a questo computer. Senza, può usarle ogni
 macchina che lo raggiunge.
 
-La console è su `http://127.0.0.1:8000`. Per cambiare i workload da lì, aggiungi
-`- --allow-control` al suo `command`. Risponde agli indirizzi e a `localhost`: per aprirla con
-un altro nome, aggiungi anche `- --allowed-host=server.example.com`.
+La console è su `http://127.0.0.1:8000`. Risponde agli indirizzi e a `localhost`: per
+aprirla con un altro nome, aggiungi `- --allowed-host=server.example.com` al suo `command`.
+
+Per cambiare i workload da lì, aggiungi `- --allow-control` al suo `command` e
+[nomina la console](/it/cli/configuration#i-client-che-non-nomini) in `orchestrator.yaml`:
+
+```yaml
+orchestrator:
+  commands:
+    allow:
+      cli: development
+      console: development
+```
 
 La console, la CLI e il server MCP richiedono la sezione `commands` in `orchestrator.yaml`,
 con la porta 5555, come la scrive `create`. Con un'altra porta, aggiungi

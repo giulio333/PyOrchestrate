@@ -219,7 +219,7 @@ The line at the end adds up all its callers since the orchestrator started, such
 as `pyorchestrate invoke` does; the answer and the replica that gave it are beside the form. An
 expected error is amber, with its code and data; any other error is red. It
 needs `--allow-control` on the web server and `invoke` among the
-[command permissions](/cli/configuration#command-permissions), and `invoke-control` for one with
+[command permissions](/cli/configuration#command-permissions) of `console`, and `invoke-control` for one with
 side effects, which also asks once more before running.
 
 On the right:
@@ -575,13 +575,11 @@ restarted the console notices that it is another one and reads everything again.
 
 ### What the Orchestrator Must Allow
 
-The [command permissions](/cli/configuration#command-permissions) apply to the
-console as to any client:
+The [command permissions](/cli/configuration#command-permissions) of `console` say what it can do:
 
 | Command | Needed for |
 |---|---|
 | `list_workloads`, `ps`, `history` | Everything. Without one of them the console shows the refusal instead of the data |
-| `commands` | Offering Scale, Cancel and Run at all |
 | `stats` | Process, CPU and memory of the replicas. Without it those cells stay empty and the page says why |
 | `get_manifest` | The Settings of a workload and the Manifest page |
 | `agent_classes` | The Agents pages, and the link from a workload to its class. Without it the pages say what to allow |
@@ -594,11 +592,20 @@ console as to any client:
 | `run_job` | Run and Run again |
 | `apply_manifest` | Preview and Apply on the Manifest page |
 
-Every preset allows all but the last five. Those are in the `development` preset,
-and allowed when `allowed_commands` is not set. An orchestrator started from a manifest
-runs the `production` preset by default, so the logs and these changes need
-`allow: development` under `orchestrator.commands`.
-`history-stats` is not used by the console.
+Every preset allows all but the last five, which are in `development`. **The last four change
+something, so the console has them only if you [name it](/cli/configuration#clients-you-do-not-name)**:
+
+```yaml
+orchestrator:
+  commands:
+    allow:
+      cli: development
+      console: development
+```
+
+In Python it is `allowed_commands={"cli": "development", "console": "development"}`. To only
+read the logs there is no need to name it: `allow: development` is enough, and so is an
+`allowed_commands` that is not set. `history-stats` is not used by the console.
 
 ### Limits
 
@@ -633,8 +640,8 @@ runs the `production` preset by default, so the logs and these changes need
 of the orchestrator, and changes them without a restart. It works the same way
 whether [`pyorchestrate run`](/cli/configuration#run-from-a-yaml-manifest) or a
 Python program started it. Install the `manifest` extra as well, and allow the
-changes. The orchestrator must allow them too: in a manifest,
-`orchestrator.commands` needs `allow: development`.
+changes. The orchestrator must allow them to the console too, by
+[its name](#what-the-orchestrator-must-allow).
 
 <CodeGroup>
 
@@ -891,7 +898,7 @@ curl http://127.0.0.1:8000/api/console
 | `can_run` | `--allow-control` is set and the orchestrator allows `run_job` |
 | `can_invoke` | `--allow-control` is set and the orchestrator allows `invoke` |
 | `can_invoke_side_effects` | The same, and the orchestrator allows `invoke-control` |
-| `read_only` | Why the client should offer no change: `--allow-control` is missing, or the orchestrator's [command permissions](/cli/configuration#command-permissions) allow none of the three commands, or do not allow `commands`. `null` when at least one change is possible |
+| `read_only` | Why the client should offer no change: `--allow-control` is missing, or the orchestrator's [command permissions](/cli/configuration#command-permissions) allow the console none of the three commands. `null` when at least one change is possible |
 
 An orchestrator that does not allow the `commands` command does not say what else
 it allows, so every flag is `false`, even if a request would be accepted.
@@ -978,7 +985,7 @@ The `/api/manifest` endpoints also answer with the result alone, and with
 | Status | Meaning |
 |---|---|
 | `400` | The YAML or the manifest is not valid. A YAML error gives its line and column |
-| `403` | The server runs without `--allow-control`, or the orchestrator does not allow the command |
+| `403` | The server runs without `--allow-control`, or the orchestrator does not allow the command to the console |
 | `409` | The manifest cannot be applied as things are now: something changed or the orchestrator was started again in the meantime, a removal was not confirmed, or a field needs a restart |
 | `422` | The request body does not have the expected shape |
 | `501` | The `manifest` extra is not installed |

@@ -13,7 +13,7 @@ import urllib.request
 
 import pytest
 
-from PyOrchestrate.manifest.commands import CommandPermissions
+from PyOrchestrate.core.permissions import CommandPermissions
 from PyOrchestrate.scaffold.project import (
     ProjectConflictError,
     ProjectOptions,
@@ -284,6 +284,23 @@ def test_readme_tells_when_a_change_needs_a_restart(template, agent, gateway):
 
     assert "restart the project" in readme[readme.index("## Change it") :]
     assert ("pyorchestrate workloads" in readme) == (agent == "base")
+
+
+@pytest.mark.parametrize(
+    "template, allow, line",
+    [
+        ("manifest", "development", "allow: {cli: development, console: development}"),
+        ("manifest", "monitoring", "allow: {cli: monitoring, console: development}"),
+        (
+            "python",
+            "development",
+            'allowed_commands={"cli": "development", "console": "development"}',
+        ),
+    ],
+)
+def test_the_readme_tells_how_to_let_the_console_change_things(template, allow, line):
+    readme = render(ProjectOptions(template=template, allow=allow))["README.md"]
+    assert f"`{line}`" in readme
 
 
 def test_dangling_symlink_is_a_conflict(tmp_path):

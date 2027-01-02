@@ -285,6 +285,16 @@ def _status(data: Data) -> RenderableType:
 
 def _commands(data: Data) -> RenderableType:
     available = data.get("total_available_commands", [])
+    if "clients" in data:
+        clients = {name: set(allowed) for name, allowed in data["clients"].items()}
+        marks = {True: Text("✓"), False: Text("✕", SOFT)}
+        rows = [
+            [name, *(marks[name in allowed] for allowed in clients.values())]
+            for name in available
+        ]
+        header = ["", *(name.upper() for name in clients)]
+        return Group(Text("Commands allowed", TITLE), Text(), table(header, rows))
+    # An orchestrator older than the CLI has one list for everybody.
     refused = set(data.get("restricted_commands", []))
     allowed = [name for name in available if name not in refused]
     head = f"{len(allowed)} of {len(available)} commands allowed"

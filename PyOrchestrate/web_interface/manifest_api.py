@@ -97,8 +97,9 @@ def _state(data: dict[str, Any], allow_control: bool) -> dict[str, Any]:
         read_only = "Start pyorchestrate-web with --allow-control to change anything."
     elif not writable:
         read_only = (
-            "The orchestrator does not allow the apply_manifest command: a manifest "
-            "needs commands with allow: development."
+            "The orchestrator does not allow the console to apply a manifest: name "
+            "'console' in its command permissions, for instance with "
+            "console: development."
         )
     return {
         **data,

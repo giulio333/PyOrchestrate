@@ -300,12 +300,11 @@ Questi permessi valgono per chi chiama dall'esterno. Un agent che usa `call_serv
 
 | `allowed_commands` | `capabilities` | `invoke` | `invoke-control` |
 |---|---|---|---|
-| `None` (predefinito) | sì | sì | sì |
-| `"development"` | sì | sì | sì |
+| `None` (predefinito), `"development"` | sì | sì | solo dalla CLI e dai tuoi script |
 | `"production"`, `"read_only"` | sì | sì | no |
 | `"monitoring"` | sì | no | no |
 
-Un insieme esplicito permette esattamente ciò che elenca, per esempio `{"ps", "capabilities", "invoke", "invoke-control"}`.
+Perché la console web o l'AI possano chiamare una capability con effetti collaterali, [nomina il client](/it/cli/configuration#i-client-che-non-nomini): `{"cli": "development", "mcp": "development"}`. Un insieme esplicito permette esattamente ciò che elenca, per esempio `{"mcp": {"capabilities", "invoke", "invoke-control"}}`.
 
 Il server MCP aggiunge un secondo controllo per i client AI: elenca le capability con effetti collaterali solo se viene avviato con `--allow-control`. Un modello può chiamarne una solo se sia il server sia l'orchestrator lo consentono.
 

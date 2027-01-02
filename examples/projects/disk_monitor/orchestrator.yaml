@@ -2,10 +2,12 @@ version: 1
 
 orchestrator:
   maxWorkers: 3
-  # Lets the pyorchestrate CLI inspect and change it while it runs.
+  # Lets the pyorchestrate CLI and the web console inspect and change it while it runs.
   commands:
     port: 5555
-    allow: development
+    allow:
+      cli: development
+      console: development
   # The orchestrator's own log, in logs/Orchestrator.log and on the console.
   logger:
     level: INFO

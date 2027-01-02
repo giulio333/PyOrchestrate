@@ -309,7 +309,7 @@ def test_run_job_has_a_permission_of_its_own(engine):
         "read_only": False,
         "monitoring": False,
     }
-    assert "run_job" in CommandHandler(engine).allowed_commands
+    assert "run_job" in CommandHandler(engine).permissions.of("cli")
     for commands in ("production", {"cancel_job"}):
         with pytest.raises(CommandException, match="not allowed") as error:
             CommandHandler(engine, commands).execute_command("run_job", ["once"])

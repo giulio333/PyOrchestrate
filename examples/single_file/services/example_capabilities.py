@@ -111,10 +111,10 @@ def build_orchestrator(address: str = ADDRESS) -> Orchestrator:
     orchestrator = Orchestrator(
         run_mode=RunMode.DAEMON,
         command_zmq_address=address,
-        # The default (None) allows every command, `invoke-control`
-        # included, so `valve.open` can be called. A preset such as
-        # "production" would allow only capabilities without side effects.
-        allowed_commands=None,
+        # "development" allows every command, `invoke-control` included, so
+        # `valve.open` can be called. "production" would allow only capabilities
+        # without side effects, which is also all that AI can call until `mcp` is named.
+        allowed_commands={"cli": "development", "mcp": "development"},
         name="garden",
     )
     orchestrator.start()

@@ -18,6 +18,7 @@ def orchestrator(address):
             run_mode=RunMode.DAEMON,
             enable_command_interface=True,
             command_zmq_address=address,
+            allowed_commands={"console": "development"},
         ),
         name="web_orchestrator",
     )
