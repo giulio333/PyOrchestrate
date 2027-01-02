@@ -244,7 +244,7 @@ def test_a_terminal_sees_what_was_started_and_how_it_goes(project, colors):
 
         interrupt(process)
         wait_for_text(read, "Stopping the agents")
-        assert process.wait(20) == 0
+        assert process.wait(20) == 0, read()
         _, stopping, ending = read().partition("Stopping the agents")
         assert (stopping, ending.strip()) == ("Stopping the agents", "")
     finally:
