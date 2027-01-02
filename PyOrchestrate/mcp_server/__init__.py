@@ -9,7 +9,7 @@ the web interface use, and the orchestrator's ``allowed_commands`` decide what
 is permitted.
 
 Requires the ``mcp`` extra:
-``pip install "PyOrchestrate[mcp] @ git+https://github.com/giulio333/PyOrchestrate.git"``.
+``pip install "pyorchestrate-framework[mcp]"``.
 """
 
 from PyOrchestrate.mcp_server.server import create_server

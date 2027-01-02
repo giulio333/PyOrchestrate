@@ -1,0 +1,8 @@
+# Only what the wheel and the image need.
+*
+!PyOrchestrate
+!pyproject.toml
+!README.md
+!LICENSE
+!requirements.txt
+**/__pycache__

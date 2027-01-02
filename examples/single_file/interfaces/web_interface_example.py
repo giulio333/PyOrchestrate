@@ -4,7 +4,7 @@
     python examples/single_file/interfaces/web_interface_example.py --port 8001   # if 8000 is taken
 
 It needs the web extra, and the manifest one for the settings and the Manifest
-page: ``pip install "PyOrchestrate[web,manifest] @ git+https://github.com/giulio333/PyOrchestrate.git"``.
+page: ``pip install "pyorchestrate-framework[web,manifest]"``.
 Open the address it prints, and stop both with Ctrl-C.
 """
 

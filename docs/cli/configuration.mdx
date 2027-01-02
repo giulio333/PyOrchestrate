@@ -111,11 +111,11 @@ Install the `manifest` extra, plus `web` when the file has a `gateway`:
 <CodeGroup>
 
 ```bash uv
-uv add "PyOrchestrate[manifest,web] @ git+https://github.com/giulio333/PyOrchestrate.git"
+uv add "pyorchestrate-framework[manifest,web]"
 ```
 
 ```bash pip
-pip install "PyOrchestrate[manifest,web] @ git+https://github.com/giulio333/PyOrchestrate.git"
+pip install "pyorchestrate-framework[manifest,web]"
 ```
 
 </CodeGroup>
@@ -141,7 +141,12 @@ names, pass `-f` and `--agents`: `pyorchestrate run -f prod.yaml --agents my_age
 | `--agents MODULE:ATTRIBUTE` | A mapping of names to agent classes in that module, for names that survive a class rename |
 | `--app-dir` | Directory `MODULE` is imported from. Defaults to the current one |
 | `--command-port` | `run` only. Port of the command interface, in place of the one in the manifest. It also opens the interface when the manifest has no `commands` section |
+| `--gateway-host` | `run` only. Address the HTTP gateway listens on, in place of `127.0.0.1`. It does nothing when the manifest has no `gateway` section |
 | `--verbose` | `run` only. Show the messages of the framework too, not only those of the agents |
+
+With `--gateway-host 0.0.0.0`, as in a [container](#containers), other machines can call the
+Routes, and nobody asks them for a token. This is why a manifest cannot expose capabilities
+with side effects.
 
 Both commands import the module, so it must not start the application at import
 time, and both run the agents' `Config` validators.
@@ -377,7 +382,7 @@ computes a field from another, such as a URL from a host, compute it in the agen
 | `jobs.NAME.start` | `auto`, the default, or `manual` |
 | `jobs.NAME.dependsOn`, `description` | As for a Deployment |
 | `services.NAME.workload` | The Deployment behind the Service. It cannot be a Job |
-| `gateway.port` | HTTP port on `127.0.0.1`, `8001` by default; `0` picks a free one |
+| `gateway.port` | HTTP port, `8001` by default, on `127.0.0.1` or on the address of `--gateway-host`; `0` picks a free one |
 | `gateway.routes` | Each Route requires `path`, `service` and `capabilities`. Capabilities with side effects cannot be exposed from a manifest |
 
 Unknown fields are rejected. The file is a single UTF-8 document of at most
@@ -654,27 +659,12 @@ for the validation policy.
 
 ## Containers
 
-TCP-based ZeroMQ does not require a shared socket volume. The orchestrator and its client need network connectivity and matching ports.
+[Docker](/learn/introduction/docker) shows how to run a project in the official image. The
+port of the commands stays closed there: the CLI and the MCP server run inside the container,
+with `docker exec`, and the web console is a second container that shares its network.
 
-For two containers on the same Compose network:
-
-```yaml
-services:
-  orchestrator:
-    build: .
-    command: python orchestrator.py
-
-  monitor:
-    build: .
-    command:
-      - pyorchestrate-web
-      - --host
-      - 0.0.0.0
-      - --socket
-      - tcp://orchestrator:5555
-```
-
-The default `tcp://127.0.0.1:5555` is not reachable from another container, so this composition needs the orchestrator to bind `tcp://*:5555` explicitly. Keep port `5555` unpublished so it stays on the Docker network: publishing it to the host puts an unauthenticated control port on the host's interfaces.
+Do not open the port to other containers either. It asks nobody who they are, and whoever
+reaches it can run every allowed command.
 
 For a container that calls the web server as `http://monitor:8000`, add `--allowed-host monitor`: the server [refuses the names it does not know](/cli/web-interface#host-names).
 

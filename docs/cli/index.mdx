@@ -59,16 +59,16 @@ The runtime commands enable DevOps workflows, monitoring integration, and dynami
 
 ## Installation
 
-The CLI is automatically installed when you install PyOrchestrate:
+The CLI is automatically installed with PyOrchestrate. The package is `pyorchestrate-framework`, and you import it as `PyOrchestrate`:
 
 <CodeGroup>
 
 ```bash uv
-uv add "PyOrchestrate @ git+https://github.com/giulio333/PyOrchestrate.git"
+uv add pyorchestrate-framework
 ```
 
 ```bash pip
-pip install "PyOrchestrate @ git+https://github.com/giulio333/PyOrchestrate.git"
+pip install pyorchestrate-framework
 ```
 
 </CodeGroup>
@@ -144,12 +144,12 @@ orchestrator running, start the monitor in another terminal:
 <CodeGroup>
 
 ```bash uv
-uv add "PyOrchestrate[web] @ git+https://github.com/giulio333/PyOrchestrate.git"
+uv add "pyorchestrate-framework[web]"
 uv run pyorchestrate-web
 ```
 
 ```bash pip
-pip install "PyOrchestrate[web] @ git+https://github.com/giulio333/PyOrchestrate.git"
+pip install "pyorchestrate-framework[web]"
 pyorchestrate-web
 ```
 

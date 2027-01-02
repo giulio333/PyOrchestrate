@@ -58,16 +58,16 @@ I comandi runtime si prestano ai flussi DevOps, all'integrazione con i sistemi d
 
 ## Installazione
 
-La CLI viene installata insieme a PyOrchestrate:
+La CLI viene installata insieme a PyOrchestrate. Il pacchetto si chiama `pyorchestrate-framework` e si importa come `PyOrchestrate`:
 
 <CodeGroup>
 
 ```bash uv
-uv add "PyOrchestrate @ git+https://github.com/giulio333/PyOrchestrate.git"
+uv add pyorchestrate-framework
 ```
 
 ```bash pip
-pip install "PyOrchestrate @ git+https://github.com/giulio333/PyOrchestrate.git"
+pip install pyorchestrate-framework
 ```
 
 </CodeGroup>
@@ -143,12 +143,12 @@ in esecuzione, avvia il monitoraggio in un altro terminale:
 <CodeGroup>
 
 ```bash uv
-uv add "PyOrchestrate[web] @ git+https://github.com/giulio333/PyOrchestrate.git"
+uv add "pyorchestrate-framework[web]"
 uv run pyorchestrate-web
 ```
 
 ```bash pip
-pip install "PyOrchestrate[web] @ git+https://github.com/giulio333/PyOrchestrate.git"
+pip install "pyorchestrate-framework[web]"
 pyorchestrate-web
 ```
 

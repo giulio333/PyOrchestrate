@@ -111,7 +111,9 @@ The [API reference](/api/web) describes every setting of `GatewayConfig` and
 Set `host` and `port` on `GatewayConfig` to choose another bind address. With
 `port=0`, the OS chooses a free port, available from
 `orchestrator.gateway_address` after startup. Use daemon mode
-when the listener should stay up while workloads scale to zero.
+when the listener should stay up while workloads scale to zero. The gateway of a
+manifest listens on `127.0.0.1`, unless you start it with
+`pyorchestrate run --gateway-host 0.0.0.0`.
 
 Each Route uses one selector. Path Routes match exact, case-sensitive paths.
 Hostname Routes match the path `/` using the request's `Host`, ignoring case,

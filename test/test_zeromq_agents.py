@@ -161,8 +161,9 @@ def test_messages_queued_by_a_process_agent_arrive():
 
     def read_late():
         context = zmq.Context()
+        # With its default limit. With a limit of one message, plain ZeroMQ loses some on
+        # macOS when the other side closes, whatever the plugin does.
         pull = context.socket(zmq.PULL)
-        pull.rcvhwm = 1
         pull.rcvtimeo = 8_000
         pull.connect(address)  # The plugin's PUSH socket is the side that binds.
         time.sleep(1.5)

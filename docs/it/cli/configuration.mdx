@@ -111,11 +111,11 @@ Installa l'extra `manifest`, e anche `web` quando il file ha un `gateway`:
 <CodeGroup>
 
 ```bash uv
-uv add "PyOrchestrate[manifest,web] @ git+https://github.com/giulio333/PyOrchestrate.git"
+uv add "pyorchestrate-framework[manifest,web]"
 ```
 
 ```bash pip
-pip install "PyOrchestrate[manifest,web] @ git+https://github.com/giulio333/PyOrchestrate.git"
+pip install "pyorchestrate-framework[manifest,web]"
 ```
 
 </CodeGroup>
@@ -141,7 +141,12 @@ altri, passa `-f` e `--agents`: `pyorchestrate run -f prod.yaml --agents my_agen
 | `--agents MODULE:ATTRIBUTE` | Una mappa da nomi a classi di agent in quel modulo, per avere nomi che resistono a una rinomina della classe |
 | `--app-dir` | Cartella da cui importare `MODULE`. Il valore predefinito è quella corrente |
 | `--command-port` | Solo per `run`. Porta dell'interfaccia di comando, al posto di quella del manifest. Apre l'interfaccia anche quando il manifest non ha una sezione `commands` |
+| `--gateway-host` | Solo per `run`. Indirizzo su cui ascolta il gateway HTTP, al posto di `127.0.0.1`. Non fa nulla quando il manifest non ha una sezione `gateway` |
 | `--verbose` | Solo per `run`. Mostra anche i messaggi del framework, non solo quelli degli agent |
+
+Con `--gateway-host 0.0.0.0`, come in un [container](#container), altre macchine possono
+chiamare le Route, e nessuno chiede loro un token. Per questo un manifest non può esporre
+capability con effetti collaterali.
 
 Entrambi i comandi importano il modulo, che quindi non deve avviare l'applicazione
 durante l'importazione, ed eseguono i validatori di `Config` degli agent.
@@ -379,7 +384,7 @@ altrimenti conserva il valore dell'host predefinito.
 | `jobs.NAME.start` | `auto`, il valore predefinito, o `manual` |
 | `jobs.NAME.dependsOn`, `description` | Come per un Deployment |
 | `services.NAME.workload` | Il Deployment dietro il Service. Non può essere un Job |
-| `gateway.port` | Porta HTTP su `127.0.0.1`, `8001` per impostazione predefinita; `0` ne sceglie una libera |
+| `gateway.port` | Porta HTTP, `8001` per impostazione predefinita, su `127.0.0.1` o sull'indirizzo di `--gateway-host`; `0` ne sceglie una libera |
 | `gateway.routes` | Ogni Route richiede `path`, `service` e `capabilities`. Da un manifest non si possono esporre capability con effetti collaterali |
 
 I campi sconosciuti vengono rifiutati. Il file è un singolo documento UTF-8 di al massimo
@@ -656,27 +661,12 @@ descrive la policy.
 
 ## Container
 
-ZeroMQ su TCP non richiede un volume condiviso per il socket. L'orchestrator e il suo client hanno bisogno di connettività di rete e della stessa porta.
+[Docker](/it/learn/introduction/docker) mostra come eseguire un progetto nell'immagine
+ufficiale. Lì la porta dei comandi resta chiusa: la CLI e il server MCP girano dentro il
+container, con `docker exec`, e la console web è un secondo container che ne condivide la rete.
 
-Per due container sulla stessa rete Compose:
-
-```yaml
-services:
-  orchestrator:
-    build: .
-    command: python orchestrator.py
-
-  monitor:
-    build: .
-    command:
-      - pyorchestrate-web
-      - --host
-      - 0.0.0.0
-      - --socket
-      - tcp://orchestrator:5555
-```
-
-L'indirizzo predefinito `tcp://127.0.0.1:5555` non è raggiungibile da un altro container, quindi in questa composizione l'orchestrator deve fare il bind esplicito su `tcp://*:5555`. Non pubblicare la porta `5555`, così resta nella rete Docker: pubblicarla sull'host mette una porta di controllo senza autenticazione sulle sue interfacce.
+Non aprire la porta nemmeno agli altri container. Non chiede a nessuno chi è, e chi la
+raggiunge può eseguire ogni comando consentito.
 
 Per un container che chiama il server web come `http://monitor:8000`, aggiungi `--allowed-host monitor`: il server [rifiuta i nomi che non conosce](/it/cli/web-interface#nomi-host).
 

@@ -263,7 +263,7 @@ def test_kept_pyproject_is_told_what_it_lacks(tmp_path):
     result = run_cli("create", ".", cwd=tmp_path)
 
     assert result.returncode == 0, result.stderr
-    assert '"PyOrchestrate[manifest] @ git+' in result.stdout
+    assert '"pyorchestrate-framework[manifest]"' in result.stdout
     assert 'pythonpath = ["."]' in result.stdout
 
 
@@ -323,7 +323,7 @@ def test_missing_extra_is_shown_before_the_start(tmp_path):
     )
 
     assert result.returncode == 0, result.stderr
-    install = result.stdout.index('pip install "PyOrchestrate[manifest] @ git+')
+    install = result.stdout.index('pip install "pyorchestrate-framework[manifest]"')
     sync = result.stdout.index("uv sync")
     # `uv sync` fills the .venv of the project, not the environment in use.
     activate = result.stdout.index("source .venv/bin/activate")

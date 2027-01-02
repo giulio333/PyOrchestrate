@@ -108,6 +108,9 @@ Conventions that silently break things when ignored:
   Documentation and examples never teach `core` for a name that has a public path, and a
   path that was published does not change: tutorials and videos show it. Inside the
   package, import from `core`.
+- **The package is `pyorchestrate-framework`, the import is `PyOrchestrate`.** PyPI refuses
+  the second as a package name, too similar to `py-orchestrate`, another project. What tells
+  a user to install takes the name from `PyOrchestrate/_install.py`.
 - **The version number has one source**, `pyproject.toml`, exposed as
   `PyOrchestrate.__version__`. Never write the literal anywhere else.
 - **The annotations are shipped** (`PyOrchestrate/py.typed`), so a type checker

@@ -209,6 +209,7 @@ def run_manifest(
     agents: Mapping[str, type[AgentProtocol]],
     *,
     command_port: int | None = None,
+    gateway_host: str | None = None,
     path: Path = Path(DEFAULT_MANIFEST),
 ) -> None:
     """Run a manifest until a signal or a ``shutdown`` command, then stop the agents.
@@ -226,6 +227,8 @@ def run_manifest(
         command_port: Port on ``127.0.0.1`` for the command interface, in place
             of the manifest's. None keeps what the manifest says: without a
             ``commands`` section the interface is disabled.
+        gateway_host: Address the gateway listens on. None keeps ``127.0.0.1``.
+            It does nothing when the manifest has no gateway.
         path: The file of the manifest, to name it.
 
     Raises:
@@ -234,6 +237,9 @@ def run_manifest(
     commands = manifest.commands
     if command_port is not None:
         commands = replace(commands or CommandsConfig(), port=command_port)
+    gateway = manifest.gateway
+    if gateway is not None and gateway_host is not None:
+        gateway = replace(gateway, host=gateway_host)
     console = RunConsole(path, manifest, commands)
     console.opening()
     _warn_of_stranded_jobs(manifest, commands)
@@ -242,7 +248,7 @@ def run_manifest(
             Orchestrator.Config(
                 run_mode=RunMode.DAEMON,
                 max_workers=manifest.max_workers,
-                gateway=manifest.gateway,
+                gateway=gateway,
                 logger_config=manifest.logger,
                 logs_collect_level=manifest.logs_collect_level,
                 enable_command_interface=commands is not None,
@@ -297,7 +303,11 @@ def execute(args: argparse.Namespace) -> int:
             LoggerFactory._console = "verbose" if args.verbose else "agents"
             LoggerFactory._console_width = name_width(manifest)
             run_manifest(
-                manifest, agents, command_port=args.command_port, path=args.file
+                manifest,
+                agents,
+                command_port=args.command_port,
+                gateway_host=args.gateway_host,
+                path=args.file,
             )
     except SurvivingAgentsError as error:
         show_failure(str(error), error=True)

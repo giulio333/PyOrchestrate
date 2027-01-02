@@ -15,11 +15,11 @@ description: Rendi un orchestrator in esecuzione accessibile alle applicazioni A
 <CodeGroup>
 
 ```bash uv
-uv add "PyOrchestrate[mcp] @ git+https://github.com/giulio333/PyOrchestrate.git"
+uv add "pyorchestrate-framework[mcp]"
 ```
 
 ```bash pip
-pip install "PyOrchestrate[mcp] @ git+https://github.com/giulio333/PyOrchestrate.git"
+pip install "pyorchestrate-framework[mcp]"
 ```
 
 </CodeGroup>
@@ -27,7 +27,7 @@ pip install "PyOrchestrate[mcp] @ git+https://github.com/giulio333/PyOrchestrate
 L'extra `mcp` installa l'SDK MCP e il comando `pyorchestrate-mcp`. Per eseguirlo senza un'installazione globale, usa `uvx`:
 
 ```bash
-uvx --from "PyOrchestrate[mcp] @ git+https://github.com/giulio333/PyOrchestrate.git" pyorchestrate-mcp
+uvx --from "pyorchestrate-framework[mcp]" pyorchestrate-mcp
 ```
 
 ## Come viene eseguito
@@ -86,6 +86,9 @@ Usa il percorso assoluto del comando quando il client non eredita il `PATH` dell
     ```
   </Tab>
 </Tabs>
+
+Per un progetto in un container, il client avvia lì il server: vedi
+[Docker](/it/learn/introduction/docker#collegare-applicazioni-ai).
 
 Usa `--allow-control` per esporre la modifica delle repliche dei Deployment, l'annullamento e la riesecuzione dei Job e le capability con effetti collaterali. Anche l'orchestrator deve consentirli a `mcp`: vedi [Permessi](#permessi).
 
