@@ -1,0 +1,134 @@
+name: Publish
+
+# A tag such as `v0.4.0a1` publishes that version on PyPI, and gives its number to the
+# Docker image of the same commit. See "Releasing" in CONTRIBUTING.md.
+#
+# There is no token: PyPI has this repository, this file and the environment `pypi` as a
+# trusted publisher. Renaming one of them here means changing it there too.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history: the step below looks for the commit in `main`.
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # PyPI never takes a version twice, so a wrong tag must stop before it.
+      - name: The tag is the version of the package, on main
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The tag is $TAG and pyproject.toml says $version"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$TAG is not on a commit of main"
+            exit 1
+          fi
+
+      - name: Build
+        run: |
+          python -m pip install --upgrade pip
+          pip install uv twine
+          uv build
+          twine check --strict dist/*
+
+      # Outside the checkout, or Python would import the sources and not the wheel.
+      - name: Try the wheel
+        run: |
+          wheel=$(realpath dist/*.whl)
+          cd "$RUNNER_TEMP"
+          uv venv try
+          uv pip install --python try "pyorchestrate-framework[web,mcp,manifest] @ file://$wheel"
+          source try/bin/activate
+          pyorchestrate-web --help > /dev/null
+          pyorchestrate-mcp --help > /dev/null
+          pyorchestrate create demo --yes
+          (cd demo && pyorchestrate validate)
+          # The example of the README, which ends by itself.
+          timeout 60 python "$GITHUB_WORKSPACE/examples/single_file/agents/example_periodic_agent.py"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/pyorchestrate-framework/
+    permissions:
+      id-token: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  # The image of a version is the one that `main` has tried and published for the same
+  # commit. It gets the number as another name, and is not built again.
+  image:
+    needs: pypi
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # No other job here can write packages.
+    permissions:
+      packages: write
+    env:
+      IMAGE: ghcr.io/giulio333/pyorchestrate
+    defaults:
+      run:
+        # With `pipefail`, which the default shell does not have.
+        shell: bash
+
+    steps:
+      - name: Log in to the registry
+        run: echo "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Like pip: a pre-release is what one gets by default only until there is a stable
+      # version.
+      - name: Give the image its version
+        run: |
+          tried="$IMAGE:sha-${GITHUB_SHA::7}"
+          version="${GITHUB_REF_NAME#v}"
+          if ! docker buildx imagetools inspect "$tried" > /dev/null; then
+            echo "::error::There is no $tried. The job publish-image of main makes it when every check of this commit has passed: run this job again after it"
+            exit 1
+          fi
+          stable='^[0-9]+(\.[0-9]+)*$'
+          published=$(skopeo list-tags "docker://$IMAGE" | jq --raw-output '.Tags[]')
+          names=(--tag "$IMAGE:$version")
+          if [[ $version =~ $stable ]] || ! grep --quiet --extended-regexp "$stable" <<< "$published"; then
+            names+=(--tag "$IMAGE:latest")
+          else
+            echo "$version is a pre-release and there is a stable version: latest stays where it is"
+          fi
+          docker buildx imagetools create "${names[@]}" "$tried"

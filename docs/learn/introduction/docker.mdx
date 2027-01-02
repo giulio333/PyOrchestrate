@@ -208,11 +208,11 @@ USER app
 
 ## Choose a version
 
-`latest`, the default, follows the `main` branch. To update, run `docker compose build --pull`
-and start the project again.
+`latest`, the default, is the last version released. To update, run
+`docker compose build --pull` and start the project again.
 
-To stay on one version, write its tag in the `Dockerfile`, as in
-`FROM ghcr.io/giulio333/pyorchestrate:sha-1a2b3c4`. The
+To stay on one version, write its number in the `Dockerfile`, as in
+`FROM ghcr.io/giulio333/pyorchestrate:1.2.3`. The
 [list of tags](https://github.com/giulio333/PyOrchestrate/pkgs/container/pyorchestrate) has
-one for each update of `main` that passed the checks: `sha-` and the first 7 characters of
-its commit.
+them all. To try what is not released yet, it also has one for each update of `main` that
+passed the checks: `sha-` and the first 7 characters of its commit.

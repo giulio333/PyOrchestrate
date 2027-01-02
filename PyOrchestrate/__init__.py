@@ -9,7 +9,7 @@ the CLI and the web interface import it from here instead of repeating it.
 from importlib.metadata import PackageNotFoundError, version as _version
 
 try:
-    __version__ = _version("PyOrchestrate")
+    __version__ = _version("pyorchestrate-framework")
 except PackageNotFoundError:  # pragma: no cover - source checkout only
     # The package is not installed. There is nothing to read the version from:
     # once installed, pyproject.toml is not shipped next to the code, and

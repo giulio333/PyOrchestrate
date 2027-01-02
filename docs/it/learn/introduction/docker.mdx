@@ -208,11 +208,11 @@ USER app
 
 ## Scegliere una versione
 
-`latest`, quella predefinita, segue il ramo `main`. Per aggiornare, esegui
+`latest`, quella predefinita, è l'ultima versione pubblicata. Per aggiornare, esegui
 `docker compose build --pull` e avvia di nuovo il progetto.
 
-Per restare su una versione, scrivi il suo tag nel `Dockerfile`, come in
-`FROM ghcr.io/giulio333/pyorchestrate:sha-1a2b3c4`. L'[elenco dei
-tag](https://github.com/giulio333/PyOrchestrate/pkgs/container/pyorchestrate) ne ha uno per
-ogni aggiornamento di `main` che ha superato i controlli: `sha-` e i primi 7 caratteri del suo
-commit.
+Per restare su una versione, scrivi il suo numero nel `Dockerfile`, come in
+`FROM ghcr.io/giulio333/pyorchestrate:1.2.3`. L'[elenco dei
+tag](https://github.com/giulio333/PyOrchestrate/pkgs/container/pyorchestrate) le contiene
+tutte. Per provare ciò che non è ancora uscito, ne ha anche uno per ogni aggiornamento di
+`main` che ha superato i controlli: `sha-` e i primi 7 caratteri del suo commit.

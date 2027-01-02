@@ -7,9 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0a1] - 2027-01-02
+
+- **Breaking:** PyOrchestrate is on PyPI, as `pyorchestrate-framework`: install it with
+  `pip install pyorchestrate-framework` or `uv add pyorchestrate-framework`, and an extra with
+  `"pyorchestrate-framework[web]"`. You import it as `PyOrchestrate`, as before. The messages
+  about a missing extra and the projects of `pyorchestrate create` name it, where they gave
+  the address of the repository. The old name no longer installs from the repository: in a
+  project with `PyOrchestrate @ git+https://...`, uninstall `PyOrchestrate`, then replace that
+  dependency with the new name.
+
 - An official Docker image, `ghcr.io/giulio333/pyorchestrate`, with PyOrchestrate and all its
   extras, for Intel and ARM. A project runs in it with `FROM` and `COPY . .`, and no Python to
-  install. `latest` follows `main`, and each update of `main` has a tag of its own. See
+  install. `latest` is the last version released, and each version has its number as a tag. See
   [Docker](https://pyorchestrate.mintlify.app/learn/introduction/docker).
 
 - `pyorchestrate run` takes `--gateway-host`, the address the HTTP gateway of a manifest
@@ -230,10 +240,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Without log files](https://pyorchestrate.mintlify.app/learn/config_and_validation#without-log-files)
   and `examples/single_file/orchestration/example_without_log_files.py`.
 
-- The messages about a missing extra give a command that works. They named the package
-  alone, which is not on PyPI yet: now they have the address of the repository too, like
-  what `pyorchestrate create` prints. They are those of `PostgreSQLPlugin`, of the YAML
-  manifests, of the Manifest page and of the HTTP gateway, which gave no command.
+- The message of the HTTP gateway about the missing `web` extra gives the command that
+  installs it, as those of `PostgreSQLPlugin`, of the YAML manifests and of the Manifest
+  page do.
 
 - An agent can show how its work is going: `self.report_state(QueueState(pending=42))` takes
   an instance of a dataclass with plain fields, and `Annotated[int, "text"]` describes one.
@@ -810,7 +819,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   declaring ConfigMaps, Deployments, Services and gateway Routes. `--agents`
   names the Python module that defines the agent classes, and the manifest's
   `orchestrator.commands` opens the command interface. The new `manifest`
-  extra (`pip install "PyOrchestrate[manifest] @ git+https://github.com/giulio333/PyOrchestrate.git"`)
+  extra (`pip install "pyorchestrate-framework[manifest]"`)
   installs PyYAML. See
   [Run from a YAML manifest](https://pyorchestrate.mintlify.app/cli/configuration#run-from-a-yaml-manifest).
 
@@ -1118,7 +1127,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pyorchestrate-mcp`, an MCP server that exposes a running orchestrator to
   AI applications speaking the Model Context Protocol (Claude Desktop, Claude
   Code, Codex). It is installed by the new `mcp` extra
-  (`pip install "PyOrchestrate[mcp] @ git+https://github.com/giulio333/PyOrchestrate.git"`),
+  (`pip install "pyorchestrate-framework[mcp]"`),
   runs on the `stdio` transport, and
   forwards every tool call to the command interface, like the web interface.
   The tools `list_agents`, `agent_status`, `dependencies`, `stats`, `history`
@@ -1747,6 +1756,7 @@ First versions tracked before this changelog existed. See the
 [commit history](https://github.com/giulio333/PyOrchestrate/commits/main) for
 details.
 
-[Unreleased]: https://github.com/giulio333/PyOrchestrate/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/giulio333/PyOrchestrate/compare/v0.4.0a1...HEAD
+[0.4.0a1]: https://github.com/giulio333/PyOrchestrate/releases/tag/v0.4.0a1
 [0.3.0]: https://github.com/giulio333/PyOrchestrate/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/giulio333/PyOrchestrate/releases/tag/v0.2.0

@@ -126,6 +126,5 @@ def test_missing_extra_names_the_install_command(tmp_path):
     )
 
     assert (
-        'pip install "PyOrchestrate[manifest] @ '
-        'git+https://github.com/giulio333/PyOrchestrate.git"'
-    ) in result.stdout, result.stderr
+        'pip install "pyorchestrate-framework[manifest]"' in result.stdout
+    ), result.stderr

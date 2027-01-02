@@ -336,13 +336,3 @@ jobs:
             skopeo copy "docker-archive:image-$architecture/image.tar" "docker://$tag-$architecture"
           done
           docker buildx imagetools create --tag "$tag" "$tag-amd64" "$tag-arm64"
-
-      # A slow run of an old commit must not bring `latest` back.
-      - name: Move latest, if this is still the last commit of main
-        run: |
-          last=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)
-          if [ "$last" = "$GITHUB_SHA" ]; then
-            docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:sha-${GITHUB_SHA::7}"
-          else
-            echo "main is at $last: latest stays where it is"
-          fi

@@ -22,7 +22,7 @@ cd docs
 npx mint dev
 ```
 
-Open [localhost:3000](http://localhost:3000). See [Contributing](CONTRIBUTING.md#documentation) for link checks and API reference generation.
+Open [localhost:3000](http://localhost:3000). See [Contributing](https://github.com/giulio333/PyOrchestrate/blob/main/CONTRIBUTING.md#documentation) for link checks and API reference generation.
 
 ## Features
 
@@ -42,23 +42,30 @@ Open [localhost:3000](http://localhost:3000). See [Contributing](CONTRIBUTING.md
 
 Python 3.11+ is required.
 
-PyOrchestrate is not on PyPI yet: install it from this repository, in your project.
+The package is `pyorchestrate-framework`, and you import it as `PyOrchestrate`. It is in alpha:
+until the first stable version, this installs the latest pre-release.
 
 ``` bash
-uv add "PyOrchestrate @ git+https://github.com/giulio333/PyOrchestrate.git"
+uv add pyorchestrate-framework
 ```
 
 With pip:
 
 ``` bash
-pip install "PyOrchestrate @ git+https://github.com/giulio333/PyOrchestrate.git"
+pip install pyorchestrate-framework
 ```
 
 This also installs the `pyorchestrate` CLI. Install the `web` extra for the
 monitoring interface and the embedded HTTP gateway:
 
 ``` bash
-uv add "PyOrchestrate[web] @ git+https://github.com/giulio333/PyOrchestrate.git"
+uv add "pyorchestrate-framework[web]"
+```
+
+To try what is not released yet, install from the repository:
+
+``` bash
+uv add "pyorchestrate-framework @ git+https://github.com/giulio333/PyOrchestrate.git"
 ```
 
 With Docker there is nothing to install: put `FROM ghcr.io/giulio333/pyorchestrate` and
@@ -66,7 +73,7 @@ With Docker there is nothing to install: put `FROM ghcr.io/giulio333/pyorchestra
 [Docker](https://pyorchestrate.mintlify.app/learn/introduction/docker).
 
 For development, [`uv`](https://docs.astral.sh/uv/) reproduces the exact locked
-environment, dev tools included — see [CONTRIBUTING.md](CONTRIBUTING.md):
+environment, dev tools included — see [CONTRIBUTING.md](https://github.com/giulio333/PyOrchestrate/blob/main/CONTRIBUTING.md):
 
 ``` bash
 uv sync --extra web
@@ -79,7 +86,7 @@ uv run pytest -n auto
 
 Define an agent by inheriting from one of the built-in classes, then hand it to
 an `Orchestrator`. Here is a `FileWriter` that logs a message every second and
-stops after five cycles ([`examples/single_file/agents/example_periodic_agent.py`](examples/single_file/agents/example_periodic_agent.py)):
+stops after five cycles ([`examples/single_file/agents/example_periodic_agent.py`](https://github.com/giulio333/PyOrchestrate/blob/main/examples/single_file/agents/example_periodic_agent.py)):
 
 ``` python
 from PyOrchestrate import JobSpec, Orchestrator
@@ -215,7 +222,7 @@ Plugins are initialized after the configuration is validated and before
 > as the examples do.
 
 → [Communication plugins](https://pyorchestrate.mintlify.app/learn/agents/plugins/communication-plugins) ·
-runnable examples in [`examples/single_file/communication/`](examples/single_file/communication/)
+runnable examples in [`examples/single_file/communication/`](https://github.com/giulio333/PyOrchestrate/tree/main/examples/single_file/communication/)
 
 * * *
 
@@ -280,11 +287,11 @@ over the Model Context Protocol, each capability of a Service as a tool (require
 ## Contributing
 
 Bug reports, feature requests and pull requests are welcome. Read
-[CONTRIBUTING.md](CONTRIBUTING.md) first: it covers the development
+[CONTRIBUTING.md](https://github.com/giulio333/PyOrchestrate/blob/main/CONTRIBUTING.md) first: it covers the development
 environment, the checks CI runs and how the documentation is built. Everything
 in this repository is written in English, apart from the Italian version of the
 documentation.
 
 ## License
 
-PyOrchestrate is released under the [MIT License](LICENSE).
+PyOrchestrate is released under the [MIT License](https://github.com/giulio333/PyOrchestrate/blob/main/LICENSE).
